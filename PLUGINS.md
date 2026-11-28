@@ -1312,6 +1312,7 @@ installed from a `.zip` open read-only.
 |---|---|
 | **Code** | An editor with line numbers, colours for JavaScript and Lua, and a row of keys a phone keyboard hides (`{ } ( ) ; = " '`). **Save & Run** installs the text as the plugin and reloads it at once, with no file to import. A failed run shows its error above the tabs; if the message names a line, tap it to jump there. |
 | **Log** | The mod's log and its call statistics (calls, average and slowest call, slow calls, errors). **Copy report** puts one text on the clipboard: plugin and app versions, Android and device, permissions, statistics, the last 20 log lines, and the code around the last error. Paste it when you ask for help. |
+| **Scene** | A live look at the plugin's 3D scene (see below). |
 | **Patch** | Apply a few changes without re-importing the whole file (format below). **Apply** puts the result in the editor, **Apply & Run** also saves and reloads it. |
 | **Shell** | A basic shell (`/system/bin/sh`, 10 second limit) for the keyboard's private files (`~` is the app's files folder, plugins are in `~/plugins`). It is started only by what you type here: plugins cannot use it. Built-in commands: `help`, `reload`, `log [n]`, `errors`, `report`, `undo`, `versions`, `plugins`, `version`, `clear`, `cd`. |
 
@@ -1338,4 +1339,27 @@ kb.log("started");
 - Leave `replace` empty to delete the lines.
 - `append` adds text at the end of the file.
 - Several blocks can follow each other. They are applied together: if one does not match, nothing is changed.
+
+### The Scene tab: viewport, explorer, properties
+
+The Scene tab shows what the plugin's `gl` layers with `scene: { … }` have on screen right now, using the same scene the
+keyboard draws, so `kb.scene(...)` animations are visible too. Turn the plugin on and open the keyboard once so that the
+scene exists.
+
+- **Viewport.** Drag to turn around the scene, pinch to zoom, tap an object to select it (it gets an orange outline).
+  **Frame all** centres the view; **Plugin camera** shows the scene through the camera the plugin set. It is a quick CPU
+  preview, so pictures (textures) and shaders are not drawn, and very large scenes are thinned out to stay fast.
+- **Explorer.** Objects (tap one to select it, the eye hides or shows it), the camera, lights and models of the scene,
+  plus the 2D elements, toolbar buttons and panels the plugin made. 2D elements (`kb.overlay` shapes, lines, text, pixels)
+  are drawn in a small preview of the keyboard's top-left corner.
+- **Properties.** For the selected object: position, rotation and scale sliders, visible, and colour swatches. The change
+  happens at once on the real keyboard. With **Update the code as I edit** on (the default), the new numbers are written
+  into the editor when you let go of a slider, in the line where the object is declared. Press **Save & Run** to keep them.
+- **Go to code** jumps to the line of the selected object; in the Code tab, put the cursor on a line with an object's
+  `id` and tap **Show «id» in the scene**.
+
+The code is only changed where an object is written as a plain literal, for example
+`{ id: "tower", model: "cube", pos: [-2, 1, 0] }` (or `id = "tower"` and `pos = {-2, 1, 0}` in Lua). If the numbers come
+from a loop or a formula, or the id is built at run time, the change is live only and the Studio says so. A field that is
+missing (no `pos` yet) is added right after the `id`.
 

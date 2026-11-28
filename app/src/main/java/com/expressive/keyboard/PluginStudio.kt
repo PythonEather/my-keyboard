@@ -199,6 +199,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
     }
 
     var tab by remember { mutableIntStateOf(0) }
+    var sceneSelect by remember { mutableStateOf<String?>(null) }
     var runAt by remember(id) { mutableLongStateOf(0L) }
     var status by remember(id) { mutableStateOf<String?>(null) }
     var confirmClose by remember { mutableStateOf(false) }
@@ -291,7 +292,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
                     val n = errorLine(banner)
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(12.dp)).background(cs.errorContainer)
-                            .clickable { if (n != null) jumpToLine(n) else tab = 1 }.padding(10.dp),
+                            .clickable { if (n != null) jumpToLine(n) else tab = 2 }.padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(Icons.Rounded.ErrorOutline, null, tint = cs.onErrorContainer, modifier = Modifier.size(18.dp))
@@ -308,7 +309,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
                 }
                 // ---------- tabs
                 SecondaryTabRow(selectedTabIndex = tab) {
-                    listOf(tr("Code"), tr("Log"), tr("Patch"), tr("Shell")).forEachIndexed { i, t ->
+                    listOf(tr("Code"), tr("Scene"), tr("Log"), tr("Patch"), tr("Shell")).forEachIndexed { i, t ->
                         Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
                     }
                 }
@@ -317,10 +318,17 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
                         !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                         tab == 0 -> StudioCodeTab(
                             tfv = tfv, onChange = { edit(it) }, editable = editable, tooBig = tooBig, lua = lua,
-                            vScroll = vScroll, plugin = plugin
+                            vScroll = vScroll, plugin = plugin,
+                            onShowInScene = { sceneSelect = it; tab = 1 }
                         )
-                        tab == 1 -> StudioLogTab(plugin, tfv.text, onJump = { jumpToLine(it) })
-                        tab == 2 -> StudioPatchTab(
+                        tab == 1 -> StudioSceneTab(
+                            plugin = plugin, source = tfv.text, lua = lua, editable = editable,
+                            selectRequest = sceneSelect, onSelectRequestHandled = { sceneSelect = null },
+                            onSourceEdit = { edit(TextFieldValue(it, tfv.selection)) },
+                            onGoToLine = { jumpToLine(it) }
+                        )
+                        tab == 2 -> StudioLogTab(plugin, tfv.text, onJump = { jumpToLine(it) })
+                        tab == 3 -> StudioPatchTab(
                             editable = editable,
                             current = tfv.text,
                             onApplied = { text, run ->
@@ -389,7 +397,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
 @Composable
 private fun StudioCodeTab(
     tfv: TextFieldValue, onChange: (TextFieldValue) -> Unit, editable: Boolean, tooBig: Boolean, lua: Boolean,
-    vScroll: androidx.compose.foundation.ScrollState, plugin: KeyboardPlugin
+    vScroll: androidx.compose.foundation.ScrollState, plugin: KeyboardPlugin, onShowInScene: (String) -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -415,6 +423,21 @@ private fun StudioCodeTab(
     Column(Modifier.fillMaxSize()) {
         if (!editable && plugin.files.isNotEmpty()) {
             Text(tr("Plugins installed from a .zip cannot be edited here yet: they carry pictures and data files. Edit the files on your computer and import the .zip again."), Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+        // the line under the cursor names a 3D object of the running scene: offer to show it
+        val cur = tfv.selection.start.coerceIn(0, tfv.text.length)
+        val lineText = remember(tfv.text, cur) {
+            val ls = tfv.text.lastIndexOf('\n', cur - 1) + 1
+            val le = tfv.text.indexOf('\n', cur).let { if (it < 0) tfv.text.length else it }
+            tfv.text.substring(ls, le)
+        }
+        val sceneIds = remember(lineText) { if (lineText.length > 400) emptyList() else studioSceneIds(plugin.id).filter { lineText.contains("\"$it\"") || lineText.contains("'$it'") } }
+        if (sceneIds.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                sceneIds.forEach { sid ->
+                    AssistChip(onClick = { onShowInScene(sid) }, label = { Text(tr("Show «{0}» in the scene", sid)) }, leadingIcon = { Icon(Icons.Rounded.ViewInAr, null, Modifier.size(16.dp)) })
+                }
+            }
         }
         if (editable) {
             // keys a phone keyboard hides behind other layers

@@ -382,6 +382,13 @@ object ScriptHost {
         }
     }
 
+    /** What a plugin draws over the keyboard (kb.overlay) and under the keys (kb.background) right now: the Plugin Studio shows it. */
+    fun overlayOf(pluginId: String): List<OverlayItem> = mods[pluginId]?.overlay.orEmpty()
+    fun backgroundOf(pluginId: String): List<OverlayItem> = mods[pluginId]?.background.orEmpty()
+    /** Titles of the toolbar buttons and panels a plugin added, for the Studio's explorer. */
+    fun buttonsOf(pluginId: String): List<ScriptButton> = mods[pluginId]?.buttons?.values?.map { it.first }.orEmpty()
+    fun panelsOf(pluginId: String): List<ScriptPanel> = mods[pluginId]?.panels?.values?.map { it.first }.orEmpty()
+
     /** Сводка по вызовам мода: движок, лимит, число и время вызовов, медленные, таймауты. */
     fun diagnostics(pluginId: String): String? {
         val m = mods[pluginId] ?: return null
