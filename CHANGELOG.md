@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 11.2.42
+- Skeletal animation for the built-in 3D engine: a `.glb` / `.gltf` model with bones and clips now moves. `anim: "walk"` or `{ clip, speed, loop, time, fade }` plays a clip and blends into the next one, `pose: { Head: { rot: [0, 30, 0] } }` turns single bones on top of the clip (or instead of it with `mode: "set"`). `kb.supports("scene3dSkin")`
+- Skinning runs on the GPU (up to 64 bones per skin, 4 per vertex; a phone with too little shader room draws a model with more bones in its rest pose), so an animated model costs about as much as a static one. A layer draws frames only while something moves
+- Plugin Studio: the Scene tab shows skinned models in the preview, plays their clips and has a row of clip chips for the selected object (tap to play, tap again to stop)
+- Plugin tests: 27 new unit tests for skins, clips, blending, poses and joint matrices
+
 ## 11.2.39
 - Smoother GL layers: a layer now draws on the display's vsync instead of sleeping to its frame rate, so the picture judders less on the TextureView. The frame rate you ask for is kept on average (24 fps on a 60 Hz screen alternates 2 and 3 display frames). If no vsync arrives for 80 ms the layer falls back to a timed wait and never stalls
 - The resolution governor moves in fixed steps (1, 0.85, 0.72 ... down to the minimum) instead of many small ones, so the buffers are reallocated less often. A step up that has to be undone at once makes the next step up wait twice as long. `minScale: 1` locks the resolution. `minScale` still multiplies `scale`, now spelled out in PLUGINS.md

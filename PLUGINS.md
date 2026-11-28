@@ -541,7 +541,7 @@ An object's rotation `[x, y, z]` is applied as Y · X · Z (yaw, pitch, roll). S
 | `ambient` | The light that is everywhere: a color (default `"#333333"`) |
 | `lights` | Up to 8. `{ type: "sun", dir, color, intensity }` (a directional light; `dir` is the way the rays travel) or `{ type: "point", pos, color, intensity, range }` (`range` 0 = fades with distance squared; otherwise reaches zero at that distance) |
 | `fog` | `{ color, density }` (exponential; `null` = none) |
-| `objects` | A list of up to 256: `{ id, model, pos, rot, scale, visible, material }`. `scale` is `[x, y, z]` or one number. Without an `id` an object is called `o0`, `o1`, ... |
+| `objects` | A list of up to 256: `{ id, model, pos, rot, scale, visible, material, anim, pose }` (`anim` and `pose` are for models with a skeleton, see below). `scale` is `[x, y, z]` or one number. Without an `id` an object is called `o0`, `o1`, ... |
 
 `material` changes how an object looks; whatever it does not name comes from the model (an `.mtl` or glTF material, its color and picture):
 `color`, `emissive` (adds light-independent color), `specular` (0..4, the strength of the highlight) and `shininess` (1..512), `texture` (a picture of the
@@ -559,7 +559,32 @@ far). A raymarcher can then build the same ray as the engine's camera and write 
 value of a point `z` units in front of the camera `((far + near) / (far - near) - 2 * far * near / ((far - near) * z)) * 0.5 + 0.5`, objects hide behind walls and
 show in front of them. Errors (a model that did not load, a missing picture or file) go to the mod's **Script log** once and to `kb.glError`.
 
-Not in this version: skinned animation, shadows, bloom and other post effects, normal maps. Models are static; move or rotate objects from the mod.
+#### Skeletal animation (`anim`, `pose`)
+
+A `.glb` / `.gltf` model with a skin (bones, vertex weights and animation clips) moves its mesh by itself. Check with `kb.supports("scene3dSkin")`.
+The clips are the ones stored in the file; the bones are its nodes. Skinning runs on the GPU, so a skinned model costs about the same as a static one.
+Up to 64 bones per skin (a phone whose vertex shader has little room holds fewer: a model with more bones than that is drawn in its rest pose and the Script log says so), 4 bones per vertex, 64 clips per file. Clips may use `STEP`, `LINEAR` and `CUBICSPLINE` keys on translation, rotation and scale.
+
+```js
+kb.overlay([{ type: "gl", id: "demo", fps: 30, scene: {
+  models: { octo: { src: "tentacle.glb", fit: 1.5, center: "base" } },
+  objects: [{ id: "t", model: "octo", anim: "wave" }]
+} }]);
+kb.scene("demo", { objects: { t: { anim: { clip: "wave", speed: 2, fade: 0.3 } } } });                // another clip fades in
+kb.scene("demo", { objects: { t: { pose: { Bone2: { rot: [0, 0, 25] } } } } });                        // turn one bone on top of the clip
+kb.scene("demo", { objects: { t: { anim: null, pose: null } } });                                      // stop and release everything
+```
+
+| Field | Description |
+|---|---|
+| `anim` | A clip name, or `{ clip, speed, loop, time, fade }`. `speed` is a factor (negative plays backwards, 0 holds the pose), `loop` defaults to `true`, `time` jumps to a second of the clip, `fade` is the seconds a change of clip takes to blend (default 0.2). Sending the same clip again does not restart it. `null` or `false` stops (the model fades back to its rest pose) |
+| `pose` | `{ boneName: { rot, pos, scale, mode } }`, up to 64 bones. By default the numbers are added to the clip (`rot` is degrees `[x, y, z]`, `pos` a shift in model units); `mode: "set"` replaces the clip on that bone. `boneName: null` releases one bone, `pose: null` all of them. This is how a mod aims a head or points an arm while a walk clip plays |
+
+The layer keeps drawing frames while a clip plays or fades and goes idle again when nothing moves, so a model that is not animated costs nothing.
+In Plugin Studio the Scene tab plays the clips too: select an object and tap a clip chip to play it (live only, your code is not changed) and tap it again to stop. The CPU preview shows the skin.
+Bone names are the glTF node names of the file.
+
+Not in this version: shadows, bloom and other post effects, normal maps, morph targets (blend shapes).
 
 ### Installing and updating from a link
 In the plugin settings, **Install from a link** takes an https address of a plugin file (`.js`, `.json` or a `.zip` with media). A GitHub page

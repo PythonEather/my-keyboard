@@ -3,6 +3,7 @@ package com.expressive.keyboard
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -14,7 +15,8 @@ import kotlin.math.sqrt
  * Models for the built-in 3D engine: Wavefront OBJ (+ MTL), glTF 2.0 (.glb and .gltf) and a few built-in shapes.
  * No Android classes here, so everything is unit-tested on a plain JVM. A loaded model is a list of parts, one per material,
  * with positions, normals and texture coordinates (0,0 = bottom-left of the picture, like the GL layer's textures).
- * Not supported yet: skeletal animation and morph targets (a skinned model is drawn in its rest pose), Draco/meshopt compression.
+ * Skeletal animation: a glTF with skins keeps its skeleton and animation clips (see Scene3dSkin.kt). Not supported yet: morph targets,
+ * Draco/meshopt compression.
  */
 
 /** Surface of a model part. Colours are not premultiplied. */
@@ -40,9 +42,29 @@ class ModelPart(
     val normals: FloatArray,
     val uvs: FloatArray,
     val indices: IntArray,
-    val material: ModelMaterial?
+    val material: ModelMaterial?,
+    /** Skinned part: 4 palette entries per vertex (whole numbers kept as floats, so they can be a vertex attribute) and their weights. */
+    val joints: FloatArray? = null,
+    val weights: FloatArray? = null
 ) {
     val vertexCount: Int get() = positions.size / 3
+
+    val skinned: Boolean get() = joints != null && weights != null
+
+    /** position(3), normal(3), uv(2), joints(4), weights(4) per vertex: the layout of a skinned part's vertex buffer. */
+    fun interleavedSkinned(): FloatArray {
+        val n = vertexCount
+        val j = joints
+        val w = weights
+        val o = FloatArray(n * 16)
+        for (i in 0 until n) {
+            o[i * 16] = positions[i * 3]; o[i * 16 + 1] = positions[i * 3 + 1]; o[i * 16 + 2] = positions[i * 3 + 2]
+            o[i * 16 + 3] = normals[i * 3]; o[i * 16 + 4] = normals[i * 3 + 1]; o[i * 16 + 5] = normals[i * 3 + 2]
+            o[i * 16 + 6] = uvs[i * 2]; o[i * 16 + 7] = uvs[i * 2 + 1]
+            if (j != null && w != null) for (k in 0 until 4) { o[i * 16 + 8 + k] = j[i * 4 + k]; o[i * 16 + 12 + k] = w[i * 4 + k] }
+        }
+        return o
+    }
 
     /** position(3), normal(3), uv(2) per vertex: the layout the engine's vertex buffer uses. */
     fun interleaved(): FloatArray {
@@ -57,16 +79,27 @@ class ModelPart(
     }
 }
 
-class ModelData(val parts: List<ModelPart>) {
+class ModelData(
+    val parts: List<ModelPart>,
+    /** The bones of a skinned model (null for a model without skeleton). */
+    val skeleton: Skeleton? = null,
+    /** The animation clips of the file by name. */
+    val clips: Map<String, AnimClip> = emptyMap()
+) {
     val triangleCount: Int get() = parts.sumOf { it.indices.size / 3 }
     val vertexCount: Int get() = parts.sumOf { it.vertexCount }
 
-    /** minX, minY, minZ, maxX, maxY, maxZ */
-    fun bounds(): FloatArray {
+    /** minX, minY, minZ, maxX, maxY, maxZ (of the rest pose for a skinned model) */
+    fun bounds(): FloatArray = boundsUnder(null)
+
+    private fun boundsUnder(m: FloatArray?): FloatArray {
         val b = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
+        val t = FloatArray(3)
         for (p in parts) for (i in 0 until p.vertexCount) {
+            if (m == null) { t[0] = p.positions[i * 3]; t[1] = p.positions[i * 3 + 1]; t[2] = p.positions[i * 3 + 2] }
+            else Mat4.transformPoint(m, p.positions[i * 3], p.positions[i * 3 + 1], p.positions[i * 3 + 2], t, 0)
             for (a in 0 until 3) {
-                val v = p.positions[i * 3 + a]
+                val v = t[a]
                 if (v < b[a]) b[a] = v
                 if (v > b[3 + a]) b[3 + a] = v
             }
@@ -79,14 +112,11 @@ class ModelData(val parts: List<ModelPart>) {
      * The model after the options of `models: { name: { rotate, center, fit, scale } }`:
      * rotate (degrees, fixes a model exported with Z up), then center ("base": feet on y = 0 and centred in x/z, "center", or "none"),
      * then fit (the longest side becomes this many units) and scale.
+     * A skinned model keeps its vertices as they are and gets the same change as the skeleton's `bake` (applied after skinning).
      */
     fun baked(rotate: FloatArray?, center: String, fit: Float, scale: Float): ModelData {
-        var data = this
-        if (rotate != null && (rotate[0] != 0f || rotate[1] != 0f || rotate[2] != 0f)) {
-            val m = Mat4.rotation(rotate[0], rotate[1], rotate[2])
-            data = data.transformed(m, Mat4.normalMatrix(m))
-        }
-        val b = data.bounds()
+        val rot = if (rotate != null && (rotate[0] != 0f || rotate[1] != 0f || rotate[2] != 0f)) Mat4.rotation(rotate[0], rotate[1], rotate[2]) else null
+        val b = boundsUnder(rot)
         val size = max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2]))
         var s = scale
         if (fit > 0f && size > 1e-9f) s *= fit / size
@@ -97,20 +127,28 @@ class ModelData(val parts: List<ModelPart>) {
             "base" -> { tx = -(b[0] + b[3]) / 2f; ty = -b[1]; tz = -(b[2] + b[5]) / 2f }
             "center" -> { tx = -(b[0] + b[3]) / 2f; ty = -(b[1] + b[4]) / 2f; tz = -(b[2] + b[5]) / 2f }
         }
-        if (tx == 0f && ty == 0f && tz == 0f && s == 1f) return data
-        val m = Mat4.multiply(Mat4.scale(s, s, s), Mat4.translation(tx, ty, tz))
-        return data.transformed(m, floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f))
+        val place = if (tx == 0f && ty == 0f && tz == 0f && s == 1f) null else Mat4.multiply(Mat4.scale(s, s, s), Mat4.translation(tx, ty, tz))
+        if (rot == null && place == null) return this
+        val total = when {
+            rot != null && place != null -> Mat4.multiply(place, rot)
+            rot != null -> rot
+            else -> place!!
+        }
+        // the scale is uniform, so the normals only turn with the rotation
+        val nm = if (rot != null) Mat4.normalMatrix(rot) else floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
+        val moved = parts.map { p -> if (p.skinned) p else transformed(p, total, nm) }
+        return ModelData(moved, skeleton?.withBake(total), clips)
     }
 
-    private fun transformed(m: FloatArray, nm: FloatArray): ModelData = ModelData(parts.map { p ->
+    private fun transformed(p: ModelPart, m: FloatArray, nm: FloatArray): ModelPart {
         val pos = FloatArray(p.positions.size)
         val nor = FloatArray(p.normals.size)
         for (i in 0 until p.vertexCount) {
             Mat4.transformPoint(m, p.positions[i * 3], p.positions[i * 3 + 1], p.positions[i * 3 + 2], pos, i * 3)
             applyNormal(nm, p.normals, i * 3, nor)
         }
-        ModelPart(pos, nor, p.uvs, p.indices, p.material)
-    })
+        return ModelPart(pos, nor, p.uvs, p.indices, p.material)
+    }
 
     companion object {
         const val MAX_VERTICES = 600_000
@@ -150,23 +188,29 @@ internal class IntList(cap: Int = 64) {
 }
 
 /** Collects the vertices and triangles of one part. */
-internal class PartBuilder(val material: ModelMaterial?) {
+internal class PartBuilder(val material: ModelMaterial?, val skinned: Boolean = false) {
     val pos = FloatList()
+    val jnt = FloatList()
+    val wgt = FloatList()
     val nrm = FloatList()
     val uv = FloatList()
     val idx = IntList()
     val shared = HashMap<Long, Int>()
     val vertexCount: Int get() = pos.size / 3
 
-    fun vertex(px: Float, py: Float, pz: Float, nx: Float, ny: Float, nz: Float, u: Float, v: Float): Int {
+    /** [skin]: for a skinned builder the 4 joint entries followed by their 4 weights. */
+    fun vertex(px: Float, py: Float, pz: Float, nx: Float, ny: Float, nz: Float, u: Float, v: Float, skin: FloatArray? = null): Int {
         require(vertexCount < ModelData.MAX_VERTICES) { "the model has more than ${ModelData.MAX_VERTICES} vertices" }
         pos.add3(px, py, pz); nrm.add3(nx, ny, nz); uv.add(u); uv.add(v)
+        if (skinned) {
+            for (k in 0 until 4) { jnt.add(skin?.get(k) ?: 0f); wgt.add(skin?.get(4 + k) ?: 0f) }
+        }
         return vertexCount - 1
     }
 
     fun tri(a: Int, b: Int, c: Int) { idx.add(a); idx.add(b); idx.add(c) }
 
-    fun build(): ModelPart = ModelPart(pos.toArray(), nrm.toArray(), uv.toArray(), idx.toArray(), material)
+    fun build(): ModelPart = ModelPart(pos.toArray(), nrm.toArray(), uv.toArray(), idx.toArray(), material, if (skinned) jnt.toArray() else null, if (skinned) wgt.toArray() else null)
 }
 
 internal fun faceNormal(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, cx: Float, cy: Float, cz: Float): FloatArray {
@@ -453,6 +497,9 @@ fun joinPath(dir: String, name: String): String {
 
 object GltfParser {
     private const val MAX_IMAGE = 16 * 1024 * 1024
+    private const val MAX_CLIPS = 64
+    /** More palette entries than this over all skins of a file and the model is loaded without its skeleton. */
+    private const val MAX_PALETTE_ENTRIES = 256
 
     /** [bytes]: a .glb file, or the text of a .gltf. [resolve] reads a file next to the model (an external .bin or picture) by its uri. */
     fun parse(bytes: ByteArray, resolve: (String) -> ByteArray?): ModelData {
@@ -611,6 +658,160 @@ object GltfParser {
             return mat
         }
 
+        // ---- skeleton: the node tree of the file, the joints of its skins and its animations
+        class SkinInfo(val offset: Int, val joints: IntArray)
+
+        var skinInfos: List<SkinInfo> = emptyList()
+        var skNodeOf: IntArray = IntArray(0)
+        var skeletonBase: Skeleton? = null
+        var anySkinned = false
+
+        private fun len3(x: Float, y: Float, z: Float): Float = kotlin.math.sqrt(x * x + y * y + z * z)
+
+        /** Translation, rotation (quaternion) and scale of a node, from its TRS fields or by taking its matrix apart. */
+        fun nodeRest(n: Map<*, *>): Triple<FloatArray, FloatArray, FloatArray> {
+            val m = (n["matrix"] as? List<*>)?.takeIf { it.size == 16 }
+            if (m != null) {
+                val a = FloatArray(16) { SceneValues.num(m[it], if (it % 5 == 0) 1f else 0f) }
+                var sx = len3(a[0], a[1], a[2]); val sy = len3(a[4], a[5], a[6]); val sz = len3(a[8], a[9], a[10])
+                if (Mat4.determinant3(a) < 0f) sx = -sx
+                val ux = if (abs(sx) > 1e-9f) sx else 1f
+                val uy = if (sy > 1e-9f) sy else 1f
+                val uz = if (sz > 1e-9f) sz else 1f
+                val r = floatArrayOf(a[0] / ux, a[1] / ux, a[2] / ux, 0f, a[4] / uy, a[5] / uy, a[6] / uy, 0f, a[8] / uz, a[9] / uz, a[10] / uz, 0f, 0f, 0f, 0f, 1f)
+                return Triple(floatArrayOf(a[12], a[13], a[14]), Quat.fromMatrix(r), floatArrayOf(ux, uy, uz))
+            }
+            val t = SceneValues.vec3(n["translation"], floatArrayOf(0f, 0f, 0f))
+            val s = SceneValues.vec3(n["scale"], floatArrayOf(1f, 1f, 1f))
+            val q = (n["rotation"] as? List<*>)?.takeIf { it.size == 4 }
+            val r = if (q != null) Quat.normalize(floatArrayOf(SceneValues.num(q[0], 0f), SceneValues.num(q[1], 0f), SceneValues.num(q[2], 0f), SceneValues.num(q[3], 1f))) else Quat.identity()
+            return Triple(t, r, s)
+        }
+
+        /** Builds the skeleton (all nodes, parents first, and the palette of every skin) when the file has skins; otherwise skinned meshes load as plain meshes. */
+        fun prepareSkeleton() {
+            val nodes = list("nodes")
+            val skins = list("skins")
+            val n = nodes.size
+            if (skins.isEmpty() || n == 0 || n > Skeleton.MAX_NODES) return
+            val parentOf = IntArray(n) { -1 }
+            for (i in 0 until n) (map(nodes[i])["children"] as? List<*>)?.forEach { c ->
+                val ci = int(c, -1)
+                if (ci in 0 until n && ci != i && parentOf[ci] < 0) parentOf[ci] = i
+            }
+            val childrenOf = Array(n) { ArrayList<Int>() }
+            for (i in 0 until n) (map(nodes[i])["children"] as? List<*>)?.forEach { c ->
+                val ci = int(c, -1)
+                if (ci in 0 until n && parentOf[ci] == i) childrenOf[i].add(ci)
+            }
+            val order = IntArray(n)
+            val skOf = IntArray(n) { -1 }
+            var cnt = 0
+            val stack = ArrayList<Int>()
+            for (r in 0 until n) {
+                if (parentOf[r] >= 0) continue
+                stack.add(r)
+                while (stack.isNotEmpty()) {
+                    val v = stack.removeAt(stack.size - 1)
+                    if (skOf[v] >= 0) continue
+                    skOf[v] = cnt
+                    order[cnt++] = v
+                    val ch = childrenOf[v]
+                    for (k in ch.indices.reversed()) stack.add(ch[k])
+                }
+            }
+            if (cnt == 0) return
+            val names = Array(cnt) { i -> (map(nodes[order[i]])["name"] as? String)?.takeIf { it.isNotBlank() } ?: "node${order[i]}" }
+            val parent = IntArray(cnt) { i -> val po = parentOf[order[i]]; if (po < 0) -1 else skOf[po] }
+            val restT = FloatArray(cnt * 3)
+            val restR = FloatArray(cnt * 4)
+            val restS = FloatArray(cnt * 3)
+            for (i in 0 until cnt) {
+                val (t, r, sc) = nodeRest(map(nodes[order[i]]))
+                for (c in 0 until 3) { restT[i * 3 + c] = t[c]; restS[i * 3 + c] = sc[c] }
+                for (c in 0 until 4) restR[i * 4 + c] = r[c]
+            }
+            val infos = ArrayList<SkinInfo>()
+            var total = 0
+            for (sk in skins) {
+                val joints = (map(sk)["joints"] as? List<*>)?.map { int(it, -1) }?.toIntArray() ?: IntArray(0)
+                infos.add(SkinInfo(total, joints))
+                total += joints.size
+                if (total > MAX_PALETTE_ENTRIES) return
+            }
+            val palette = IntArray(total)
+            val ibm = FloatArray(total * 16)
+            for ((si, info) in infos.withIndex()) {
+                val acc = map(skins[si])["inverseBindMatrices"]?.let { runCatching { accessor(int(it)) }.getOrNull() }?.takeIf { it.comps == 16 && it.count >= info.joints.size }
+                for (k in info.joints.indices) {
+                    val node = info.joints[k]
+                    palette[info.offset + k] = if (node in 0 until n && skOf[node] >= 0) skOf[node] else 0
+                    val e = (info.offset + k) * 16
+                    if (acc != null) System.arraycopy(acc.data, k * 16, ibm, e, 16)
+                    else { val id = Mat4.identity(); System.arraycopy(id, 0, ibm, e, 16) }
+                }
+            }
+            skNodeOf = skOf
+            skinInfos = infos
+            skeletonBase = Skeleton(names, parent, restT, restR, restS, palette, ibm)
+        }
+
+        /** The animations of the file, as clips of the joints they move (translation, rotation and scale; weights are not supported). */
+        fun readClips(): Map<String, AnimClip> {
+            val out = LinkedHashMap<String, AnimClip>()
+            for ((ai, a) in list("animations").withIndex()) {
+                if (out.size >= MAX_CLIPS) break
+                val am = map(a)
+                val samplers = am["samplers"] as? List<*> ?: continue
+                val chans = ArrayList<AnimChannel>()
+                for (c in (am["channels"] as? List<*>) ?: emptyList<Any?>()) {
+                    try {
+                        val cm = map(c)
+                        val target = map(cm["target"])
+                        val path = when (target["path"]) {
+                            "translation" -> AnimChannel.T
+                            "rotation" -> AnimChannel.R
+                            "scale" -> AnimChannel.S
+                            else -> continue
+                        }
+                        val node = int(target["node"], -1)
+                        if (node !in skNodeOf.indices || skNodeOf[node] < 0) continue
+                        val sm = map(samplers.getOrNull(int(cm["sampler"], -1)))
+                        if (sm.isEmpty() || sm["input"] == null || sm["output"] == null) continue
+                        val interp = when (sm["interpolation"]) { "STEP" -> AnimChannel.STEP; "CUBICSPLINE" -> AnimChannel.CUBIC; else -> AnimChannel.LINEAR }
+                        val times = accessor(int(sm["input"])).data
+                        val values = accessor(int(sm["output"])).data
+                        val comps = if (path == AnimChannel.R) 4 else 3
+                        if (times.isEmpty() || values.size != times.size * comps * (if (interp == AnimChannel.CUBIC) 3 else 1)) continue
+                        chans.add(AnimChannel(skNodeOf[node], path, times, values, interp))
+                    } catch (e: IllegalArgumentException) {
+                        // a broken channel is left out; the others still play
+                    }
+                }
+                if (chans.isEmpty()) continue
+                var name = (am["name"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: "anim$ai"
+                if (out.containsKey(name)) name = "$name#$ai"
+                out[name] = AnimClip(name, chans)
+            }
+            return out
+        }
+
+        /** 4 joint entries (shifted to this skin's place in the palette) and their 4 weights, which add up to 1. */
+        fun skinOf(v: Int, info: SkinInfo, j: Accessor, w: Accessor): FloatArray {
+            val o = FloatArray(8)
+            var sum = 0f
+            for (k in 0 until 4) {
+                var ji = j.data[v * 4 + k].toInt()
+                if (ji < 0 || ji >= info.joints.size) ji = 0
+                o[k] = (info.offset + ji).toFloat()
+                val wv = max(0f, w.data[v * 4 + k])
+                o[4 + k] = wv
+                sum += wv
+            }
+            if (sum > 1e-6f) for (k in 0 until 4) o[4 + k] /= sum else o[4] = 1f
+            return o
+        }
+
         fun nodeMatrix(n: Map<*, *>): FloatArray {
             (n["matrix"] as? List<*>)?.takeIf { it.size == 16 }?.let { l -> return FloatArray(16) { SceneValues.num(l[it], if (it % 5 == 0) 1f else 0f) } }
             val t = SceneValues.vec3(n["translation"], floatArrayOf(0f, 0f, 0f))
@@ -625,14 +826,13 @@ object GltfParser {
             val n = map(list("nodes").getOrNull(node))
             if (n.isEmpty()) return
             val world = Mat4.multiply(parent, nodeMatrix(n))
-            n["mesh"]?.let { addMesh(int(it), world) }
+            n["mesh"]?.let { addMesh(int(it), world, int(n["skin"], -1)) }
             (n["children"] as? List<*>)?.forEach { visit(int(it, -1), world, depth + 1) }
         }
 
-        fun addMesh(index: Int, world: FloatArray) {
+        fun addMesh(index: Int, nodeWorld: FloatArray, skinIndex: Int = -1) {
             val mesh = map(list("meshes").getOrNull(index))
-            val nm = Mat4.normalMatrix(world)
-            val mirrored = Mat4.determinant3(world) < 0f
+            val info = if (skinIndex >= 0 && skeletonBase != null) skinInfos.getOrNull(skinIndex) else null
             for (p in (mesh["primitives"] as? List<*>) ?: emptyList<Any?>()) {
                 val prim = map(p)
                 if (int(prim["mode"], 4) != 4) continue // only triangle lists
@@ -644,8 +844,17 @@ object GltfParser {
                 val uv = attrs["TEXCOORD_0"]?.let { accessor(int(it)) }?.takeIf { it.comps == 2 && it.count == pos.count }
                 val idx = prim["indices"]?.let { indices(int(it)) } ?: IntArray(pos.count) { it }
                 require(idx.all { it in 0 until pos.count }) { "glTF: an index points outside the vertices" }
+                val ja = if (info != null) attrs["JOINTS_0"]?.let { accessor(int(it)) }?.takeIf { it.comps == 4 && it.count == pos.count } else null
+                val wa = if (info != null) attrs["WEIGHTS_0"]?.let { accessor(int(it)) }?.takeIf { it.comps == 4 && it.count == pos.count } else null
+                val skinned = info != null && ja != null && wa != null
+                if (skinned) anySkinned = true
+                // the transform of a skinned mesh's own node is ignored (glTF): its joints place it
+                val world = if (skinned) Mat4.identity() else nodeWorld
+                val nm = Mat4.normalMatrix(world)
+                val mirrored = Mat4.determinant3(world) < 0f
+                fun skinAt(v: Int): FloatArray? = if (skinned) skinOf(v, info!!, ja!!, wa!!) else null
                 val key = int(prim["material"], -1)
-                val b = builders.getOrPut(key) { PartBuilder(material(key)) }
+                val b = builders.getOrPut((key + 1) * 2 + (if (skinned) 1 else 0)) { PartBuilder(material(key), skinned) }
                 val tris = idx.size / 3
                 val tmp = FloatArray(3)
                 if (nor != null) {
@@ -654,7 +863,7 @@ object GltfParser {
                     for (v in 0 until pos.count) {
                         Mat4.transformPoint(world, pos.data[v * 3], pos.data[v * 3 + 1], pos.data[v * 3 + 2], tmp, 0)
                         ModelData.applyNormal(nm, nor.data, v * 3, nx, 0)
-                        b.vertex(tmp[0], tmp[1], tmp[2], nx[0], nx[1], nx[2], uv?.data?.get(v * 2) ?: 0f, if (uv != null) 1f - uv.data[v * 2 + 1] else 0f)
+                        b.vertex(tmp[0], tmp[1], tmp[2], nx[0], nx[1], nx[2], uv?.data?.get(v * 2) ?: 0f, if (uv != null) 1f - uv.data[v * 2 + 1] else 0f, skinAt(v))
                     }
                     for (t in 0 until tris) {
                         if (mirrored) b.tri(base + idx[t * 3], base + idx[t * 3 + 2], base + idx[t * 3 + 1])
@@ -672,7 +881,7 @@ object GltfParser {
                         val src = intArrayOf(i0, i1, i2)
                         for (c in 0 until 3) {
                             val v = src[c]
-                            ids[c] = b.vertex(wp[v * 3], wp[v * 3 + 1], wp[v * 3 + 2], fn[0], fn[1], fn[2], uv?.data?.get(v * 2) ?: 0f, if (uv != null) 1f - uv.data[v * 2 + 1] else 0f)
+                            ids[c] = b.vertex(wp[v * 3], wp[v * 3 + 1], wp[v * 3 + 2], fn[0], fn[1], fn[2], uv?.data?.get(v * 2) ?: 0f, if (uv != null) 1f - uv.data[v * 2 + 1] else 0f, skinAt(v))
                         }
                         b.tri(ids[0], ids[1], ids[2])
                     }
@@ -681,6 +890,7 @@ object GltfParser {
         }
 
         fun read(): ModelData {
+            prepareSkeleton()
             val scenes = list("scenes")
             val roots = ArrayList<Int>()
             if (scenes.isNotEmpty()) {
@@ -694,7 +904,8 @@ object GltfParser {
             for (r in roots) visit(r, Mat4.identity(), 0)
             val parts = builders.values.filter { it.idx.size > 0 }.map { it.build() }
             require(parts.isNotEmpty()) { "the glTF file has no triangle meshes" }
-            return ModelData(parts)
+            val sk = if (anySkinned) skeletonBase else null
+            return ModelData(parts, sk, if (sk != null) readClips() else emptyMap())
         }
     }
 

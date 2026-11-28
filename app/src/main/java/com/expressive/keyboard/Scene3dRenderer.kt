@@ -13,24 +13,33 @@ import java.nio.ByteOrder
 internal object Scene3dShaders {
     const val MAX_LIGHTS = 8
 
-    const val VERT = """
-attribute vec3 aPos;
-attribute vec3 aNormal;
-attribute vec2 aUv;
-uniform mat4 uViewProj;
-uniform mat4 uModel;
-uniform mat3 uNormalMat;
-varying vec3 vWorld;
-varying vec3 vNormal;
-varying vec2 vUv;
-void main() {
-  vec4 w = uModel * vec4(aPos, 1.0);
-  vWorld = w.xyz;
-  vNormal = uNormalMat * aNormal;
-  vUv = aUv;
-  gl_Position = uViewProj * w;
-}
-"""
+    /**
+     * The vertex shader. A skinned part is moved by up to 4 joint matrices before the object's own matrix: [palette] is how many joints
+     * the phone's vertex shader can hold (3 rows of a vec4 each), 0 for none. [uSkin] is 0 for plain parts, which do not use the joints.
+     */
+    fun vert(palette: Int): String {
+        val skin = palette > 0
+        val sb = StringBuilder()
+        sb.append("attribute vec3 aPos;\nattribute vec3 aNormal;\nattribute vec2 aUv;\n")
+        if (skin) sb.append("attribute vec4 aJoints;\nattribute vec4 aWeights;\nuniform float uSkin;\nuniform vec4 uPal[").append(palette * 3).append("];\n")
+        sb.append("uniform mat4 uViewProj;\nuniform mat4 uModel;\nuniform mat3 uNormalMat;\nvarying vec3 vWorld;\nvarying vec3 vNormal;\nvarying vec2 vUv;\nvoid main() {\n")
+        sb.append("  vec4 lp = vec4(aPos, 1.0);\n  vec3 ln = aNormal;\n")
+        if (skin) sb.append(
+            "  if (uSkin > 0.5) {\n" +
+                "    vec3 sp = vec3(0.0);\n    vec3 sn = vec3(0.0);\n" +
+                "    for (int k = 0; k < 4; k++) {\n" +
+                "      float wt = aWeights[k];\n" +
+                "      if (wt > 0.0) {\n" +
+                "        int j = int(aJoints[k] + 0.5) * 3;\n" +
+                "        vec4 r0 = uPal[j];\n        vec4 r1 = uPal[j + 1];\n        vec4 r2 = uPal[j + 2];\n" +
+                "        sp += wt * vec3(dot(r0, lp), dot(r1, lp), dot(r2, lp));\n" +
+                "        sn += wt * vec3(dot(r0.xyz, ln), dot(r1.xyz, ln), dot(r2.xyz, ln));\n" +
+                "      }\n    }\n" +
+                "    lp = vec4(sp, 1.0);\n    ln = sn;\n  }\n"
+        )
+        sb.append("  vec4 w = uModel * lp;\n  vWorld = w.xyz;\n  vNormal = uNormalMat * ln;\n  vUv = aUv;\n  gl_Position = uViewProj * w;\n}\n")
+        return sb.toString()
+    }
 
     const val FRAG = """
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -120,14 +129,18 @@ internal class Scene3dRenderer(
     /** Binds the picture of a texture spec to [unit] and points the sampler at [loc] with it. */
     private val bindTexture: (GlTexSpec, Int, Int) -> Unit
 ) {
-    private class GpuPart(val vbo: Int, val ibo: Int, val count: Int, val wide: Boolean, val material: ModelMaterial?, val texture: GlTexSpec?)
-    private class GpuModel(val key: String, val parts: List<GpuPart>)
+    private class GpuPart(val vbo: Int, val ibo: Int, val count: Int, val wide: Boolean, val material: ModelMaterial?, val texture: GlTexSpec?, val skinned: Boolean)
+
+    /** [skeleton] is set when the GPU moves the model's skinned parts (null: it has none, or it is drawn in its rest pose). */
+    private class GpuModel(val key: String, val parts: List<GpuPart>, val skeleton: Skeleton?, val clips: Map<String, AnimClip>)
 
     /** One surface after the model's own material and the mod's overrides are combined. */
     private class Surface(
         val part: GpuPart, val model: FloatArray, val normal: FloatArray, val color: FloatArray, val emissive: FloatArray,
         val specular: Float, val shininess: Float, val texture: GlTexSpec?, val unlit: Boolean, val doubleSided: Boolean, val alphaCut: Float,
-        val translucent: Boolean, val distance: Float
+        val translucent: Boolean, val distance: Float,
+        /** The joint matrices of the object this frame, as the rows the vertex shader reads (skinned parts only). */
+        val rows: FloatArray?
     )
 
     private var program = 0
@@ -139,6 +152,8 @@ internal class Scene3dRenderer(
     private val specs = LinkedHashMap<String, GlTexSpec>()
     private var syncedSpec: SceneSpec? = null
     private var wideWarned = false
+    private var restWarned = false
+    private var palCap = -1
 
     /** The pictures this scene uses (inside models and named by objects): the texture pool must keep them. */
     fun textureSpecs(): Collection<GlTexSpec> = specs.values
@@ -171,6 +186,7 @@ internal class Scene3dRenderer(
         objectSpecs.clear()
         program = 0
         programFailed = false
+        palCap = -1
         locs.clear()
     }
 
@@ -180,10 +196,19 @@ internal class Scene3dRenderer(
 
     // ------------------------------------------------------------------ program
 
+    /** How many joints the vertex shader can hold: what the phone's uniform space leaves after the matrices (3 vectors per joint), at most [Skeleton.MAX_PALETTE]. */
+    private fun paletteCap(): Int {
+        if (palCap >= 0) return palCap
+        val v = IntArray(1)
+        GLES20.glGetIntegerv(GLES20.GL_MAX_VERTEX_UNIFORM_VECTORS, v, 0)
+        palCap = ((v[0] - 16) / 3).coerceIn(0, Skeleton.MAX_PALETTE)
+        return palCap
+    }
+
     private fun ensureProgram(): Boolean {
         if (program != 0) return true
         if (programFailed) return false
-        val vs = compile(GLES20.GL_VERTEX_SHADER, Scene3dShaders.VERT)
+        val vs = compile(GLES20.GL_VERTEX_SHADER, Scene3dShaders.vert(paletteCap()))
         val fs = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, Scene3dShaders.FRAG) else 0
         if (vs == 0 || fs == 0) {
             programFailed = true
@@ -195,6 +220,8 @@ internal class Scene3dRenderer(
         GLES20.glBindAttribLocation(p, 0, "aPos")
         GLES20.glBindAttribLocation(p, 1, "aNormal")
         GLES20.glBindAttribLocation(p, 2, "aUv")
+        GLES20.glBindAttribLocation(p, 3, "aJoints")
+        GLES20.glBindAttribLocation(p, 4, "aWeights")
         GLES20.glLinkProgram(p)
         GLES20.glDeleteShader(vs)
         GLES20.glDeleteShader(fs)
@@ -210,7 +237,7 @@ internal class Scene3dRenderer(
         locs = HashMap()
         for (n in arrayOf(
             "uViewProj", "uModel", "uNormalMat", "uCamPos", "uAmbient", "uFog", "uLightPos", "uLightCol", "uLightCount",
-            "uColor", "uEmissive", "uSpec", "uHasTex", "uUnlit", "uAlphaCut", "uTex"
+            "uColor", "uEmissive", "uSpec", "uHasTex", "uUnlit", "uAlphaCut", "uTex", "uSkin", "uPal"
         )) locs[n] = GLES20.glGetUniformLocation(p, n)
         return true
     }
@@ -272,7 +299,23 @@ internal class Scene3dRenderer(
     private fun upload(key: String, data: ModelData): GpuModel {
         val parts = ArrayList<GpuPart>()
         val wideOk = glVersion() >= 3 || uintOk()
-        for (p in data.parts) {
+        val sk = data.skeleton
+        val onGpu = sk != null && sk.paletteSize <= paletteCap()
+        var restPalette: FloatArray? = null
+        if (sk != null && !onGpu && data.parts.any { it.skinned } && !restWarned) {
+            restWarned = true
+            say("scene: a model has ${sk.paletteSize} joints, this phone's vertex shader holds ${paletteCap()}: it is drawn in its rest pose")
+        }
+        for (src in data.parts) {
+            var p = src
+            if (p.skinned && !onGpu && sk != null) {
+                // too many joints for this phone: skin once in the rest pose on the CPU and draw the part as a plain mesh
+                val pal = restPalette ?: Skinning.palette(sk, emptyMap(), AnimPlayState(), emptyMap(), 0L).also { restPalette = it }
+                val op = FloatArray(p.positions.size)
+                val on = FloatArray(p.normals.size)
+                Skinning.skinPart(p, pal, op, on)
+                p = ModelPart(op, on, p.uvs, p.indices, p.material)
+            }
             val wide = p.vertexCount > 65535
             if (wide && !wideOk) {
                 if (!wideWarned) { wideWarned = true; say("scene: this device cannot draw a model part of more than 65535 vertices (no OES_element_index_uint)") }
@@ -280,7 +323,7 @@ internal class Scene3dRenderer(
             }
             val ids = IntArray(2)
             GLES20.glGenBuffers(2, ids, 0)
-            val vb = p.interleaved()
+            val vb = if (p.skinned) p.interleavedSkinned() else p.interleaved()
             val vbuf = ByteBuffer.allocateDirect(vb.size * 4).order(ByteOrder.nativeOrder())
             vbuf.asFloatBuffer().put(vb)
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ids[0])
@@ -307,9 +350,9 @@ internal class Scene3dRenderer(
                 else -> null
             }
             tex?.let { specs.putIfAbsent(it.key, it) }
-            parts.add(GpuPart(ids[0], ids[1], p.indices.size, wide, m, tex))
+            parts.add(GpuPart(ids[0], ids[1], p.indices.size, wide, m, tex, p.skinned))
         }
-        return GpuModel(key, parts)
+        return GpuModel(key, parts, if (onGpu && parts.any { it.skinned }) sk else null, data.clips)
     }
 
     // ------------------------------------------------------------------ drawing
@@ -317,10 +360,13 @@ internal class Scene3dRenderer(
     /**
      * Draws the objects of [state] seen by [frame]. [depthBuffer] is false when the phone gave no depth buffer
      * (objects then simply overlap in drawing order). [blendOn] is the layer's own blend state, restored afterwards.
+     * Returns true while an object is playing an animation, so the layer must keep drawing frames.
      */
-    fun draw(spec: SceneSpec, state: SceneState, frame: SceneFrame, depthBuffer: Boolean, blendOn: Boolean) {
+    fun draw(spec: SceneSpec, state: SceneState, frame: SceneFrame, depthBuffer: Boolean, blendOn: Boolean): Boolean {
         sync(spec)
-        if (!ensureProgram()) return
+        if (!ensureProgram()) return false
+        var moving = false
+        val now = SceneClock.nowNs()
         val opaque = ArrayList<Surface>()
         val translucent = ArrayList<Surface>()
         val resolved = HashMap<String, GpuModel?>()
@@ -334,6 +380,13 @@ internal class Scene3dRenderer(
             val dy = o.pos[1] - cam[1]
             val dz = o.pos[2] - cam[2]
             val dist = dx * dx + dy * dy + dz * dz
+            var rows: FloatArray? = null
+            val sk = gpu.skeleton
+            if (sk != null) {
+                // the joint matrices of this object for this moment: its clip (and the fade from the last one) plus the joint poses of the mod
+                rows = Skinning.packRows(Skinning.palette(sk, gpu.clips, o.anim, o.pose, now))
+                if (o.anim.isMoving(now, gpu.clips)) moving = true
+            }
             val ov = o.material
             for (p in gpu.parts) {
                 val m = p.material
@@ -348,12 +401,13 @@ internal class Scene3dRenderer(
                     p, model, normal, color, emissive,
                     ov.specular ?: m?.specular ?: 0.2f, ov.shininess ?: m?.shininess ?: 32f, tex,
                     ov.unlit ?: false, ov.doubleSided ?: m?.doubleSided ?: false, ov.alphaCut ?: m?.alphaCut ?: 0f,
-                    color[3] < 0.999f || m?.translucent == true, dist
+                    color[3] < 0.999f || m?.translucent == true, dist,
+                    if (p.skinned) rows else null
                 )
                 if (s.translucent) translucent.add(s) else opaque.add(s)
             }
         }
-        if (opaque.isEmpty() && translucent.isEmpty()) return
+        if (opaque.isEmpty() && translucent.isEmpty()) return moving
         translucent.sortByDescending { it.distance }
 
         GLES20.glUseProgram(program)
@@ -403,7 +457,8 @@ internal class Scene3dRenderer(
         }
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
-        for (a in 0..2) GLES20.glDisableVertexAttribArray(a)
+        for (a in 0..4) GLES20.glDisableVertexAttribArray(a)
+        return moving
     }
 
     /** Draws one surface; returns whether back-face culling is on afterwards. */
@@ -430,13 +485,27 @@ internal class Scene3dRenderer(
             GLES20.glUniform1f(loc("uHasTex"), 0f)
         }
         val p = s.part
+        val rows = s.rows
+        val skin = p.skinned && rows != null
+        GLES20.glUniform1f(loc("uSkin"), if (skin) 1f else 0f)
+        if (skin) GLES20.glUniform4fv(loc("uPal"), rows!!.size / 4, rows, 0)
+        val stride = if (p.skinned) 64 else 32
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, p.vbo)
         GLES20.glEnableVertexAttribArray(0)
-        GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, 32, 0)
+        GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, stride, 0)
         GLES20.glEnableVertexAttribArray(1)
-        GLES20.glVertexAttribPointer(1, 3, GLES20.GL_FLOAT, false, 32, 12)
+        GLES20.glVertexAttribPointer(1, 3, GLES20.GL_FLOAT, false, stride, 12)
         GLES20.glEnableVertexAttribArray(2)
-        GLES20.glVertexAttribPointer(2, 2, GLES20.GL_FLOAT, false, 32, 24)
+        GLES20.glVertexAttribPointer(2, 2, GLES20.GL_FLOAT, false, stride, 24)
+        if (skin) {
+            GLES20.glEnableVertexAttribArray(3)
+            GLES20.glVertexAttribPointer(3, 4, GLES20.GL_FLOAT, false, stride, 32)
+            GLES20.glEnableVertexAttribArray(4)
+            GLES20.glVertexAttribPointer(4, 4, GLES20.GL_FLOAT, false, stride, 48)
+        } else {
+            GLES20.glDisableVertexAttribArray(3)
+            GLES20.glDisableVertexAttribArray(4)
+        }
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, p.ibo)
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, p.count, if (p.wide) GLES20.GL_UNSIGNED_INT else GLES20.GL_UNSIGNED_SHORT, 0)
         return cull

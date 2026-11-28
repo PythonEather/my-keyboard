@@ -61,6 +61,13 @@ object ScenePreview {
 
         @Synchronized fun problemList(): List<String> = problems.toList()
 
+        /** The animation clips of a model that is already loaded (never loads one: the screen thread asks this). */
+        @Synchronized fun clipsOf(name: String): Map<String, AnimClip> = loaded[name]?.clips ?: emptyMap()
+
+        /** True when something in [state] plays an animation right now, so the preview must be drawn again. */
+        fun isAnimating(state: SceneState, nowNs: Long): Boolean =
+            state.objects.values.any { it.visible && it.anim.isMoving(nowNs, clipsOf(it.model)) }
+
         /** What is drawn for a model that could not be loaded. */
         fun placeholder(): ModelData = unit
     }
@@ -142,6 +149,7 @@ object ScenePreview {
         }
         val frame = SceneFrame.of(cam, w.toFloat() / h)
         val vp = frame.viewProj
+        val now = SceneClock.nowNs()
         val objs = state.objects.values.filter { it.visible }
         val ids = objs.map { it.id }
 
@@ -173,9 +181,19 @@ object ScenePreview {
             val mvp = Mat4.multiply(vp, m)
             val nm = Mat4.normalMatrix(m)
             val selected = o.id == selectedId
+            // a model with a skeleton is moved by the clip it plays and the joint poses of the mod, as on the keyboard
+            val sk = model.skeleton
+            val palette = if (sk != null && model.parts.any { it.skinned }) Skinning.palette(sk, model.clips, o.anim, o.pose, now) else null
             for (part in model.parts) {
                 val n = part.vertexCount
                 if (n == 0) continue
+                var partPos = part.positions
+                var partNor = part.normals
+                if (palette != null && part.skinned) {
+                    partPos = FloatArray(n * 3)
+                    partNor = FloatArray(n * 3)
+                    Skinning.skinPart(part, palette, partPos, partNor)
+                }
                 val base = o.material.color ?: part.material?.color ?: floatArrayOf(1f, 1f, 1f, 1f)
                 val unlit = o.material.unlit == true
                 val emissive = o.material.emissive ?: part.material?.emissive ?: floatArrayOf(0f, 0f, 0f)
@@ -184,14 +202,14 @@ object ScenePreview {
                 val wn = FloatArray(3)
                 val world = FloatArray(3)
                 for (i in 0 until n) {
-                    val px = part.positions[i * 3]; val py = part.positions[i * 3 + 1]; val pz = part.positions[i * 3 + 2]
+                    val px = partPos[i * 3]; val py = partPos[i * 3 + 1]; val pz = partPos[i * 3 + 2]
                     clip[0] = mvp[0] * px + mvp[4] * py + mvp[8] * pz + mvp[12]
                     clip[1] = mvp[1] * px + mvp[5] * py + mvp[9] * pz + mvp[13]
                     clip[2] = mvp[2] * px + mvp[6] * py + mvp[10] * pz + mvp[14]
                     clip[3] = mvp[3] * px + mvp[7] * py + mvp[11] * pz + mvp[15]
                     val o7 = i * 7
                     vx[o7] = clip[0]; vx[o7 + 1] = clip[1]; vx[o7 + 2] = clip[2]; vx[o7 + 3] = clip[3]
-                    ModelData.applyNormal(nm, part.normals, i * 3, wn, 0)
+                    ModelData.applyNormal(nm, partNor, i * 3, wn, 0)
                     // the normal is turned toward the viewer, so that back faces are lit too (the preview draws both sides)
                     Mat4.transformPoint(m, px, py, pz, world, 0)
                     var lr: Float; var lg: Float; var lb: Float

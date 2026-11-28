@@ -89,7 +89,18 @@ class SceneObject(
     var visible: Boolean = true,
     var material: SceneMaterial = SceneMaterial()
 ) {
-    fun copy() = SceneObject(id, model, pos.copyOf(), rot.copyOf(), scale.copyOf(), visible, material.copy())
+    /** The clip a skinned model plays (`anim` of the object). */
+    var anim: AnimPlayState = AnimPlayState()
+
+    /** Joint poses set by the mod (`pose` of the object), by joint name. */
+    var pose: LinkedHashMap<String, JointPose> = LinkedHashMap()
+
+    fun copy(): SceneObject {
+        val o = SceneObject(id, model, pos.copyOf(), rot.copyOf(), scale.copyOf(), visible, material.copy())
+        o.anim = anim.copy()
+        for ((k, v) in pose) o.pose[k] = v.copy()
+        return o
+    }
 
     fun apply(m: Map<*, *>) {
         if (m["model"] is String) model = m["model"] as String
@@ -98,6 +109,24 @@ class SceneObject(
         if (m.containsKey("scale")) scale = SceneValues.vec3(m["scale"], scale, spread = true)
         if (m.containsKey("visible")) visible = m["visible"] != false
         (m["material"] as? Map<*, *>)?.let { material.apply(it) }
+        if (m.containsKey("anim")) anim.apply(m["anim"], SceneClock.nowNs())
+        if (m.containsKey("pose")) applyPose(m["pose"])
+    }
+
+    /** `pose: { jointName: { rot, pos, scale, mode } }`: a joint with `null` is released, `pose: null` releases all of them. */
+    private fun applyPose(v: Any?) {
+        if (v == null) { pose.clear(); return }
+        val m = v as? Map<*, *> ?: return
+        for ((k, jv) in m) {
+            val name = k?.toString()?.take(80)?.takeIf { it.isNotEmpty() } ?: continue
+            if (jv == null) { pose.remove(name); continue }
+            val fields = jv as? Map<*, *> ?: continue
+            val existing = pose[name]
+            if (existing == null && pose.size >= JointPose.MAX_POSES) continue
+            val jp = existing ?: JointPose().also { pose[name] = it }
+            jp.apply(fields)
+            if (jp.isEmpty) pose.remove(name)
+        }
     }
 }
 

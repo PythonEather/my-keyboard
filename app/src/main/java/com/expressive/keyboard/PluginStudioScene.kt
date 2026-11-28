@@ -142,6 +142,7 @@ private fun SceneViewport(
     var shown by remember(layerKey) { mutableStateOf(spec.initial.copy()) }
     var tick by remember(layerKey) { mutableIntStateOf(0) }
     var camTick by remember(layerKey) { mutableIntStateOf(0) }
+    var animTick by remember(layerKey) { mutableIntStateOf(0) }
     var selected by remember(layerKey) { mutableStateOf<String?>(null) }
     var useSceneCamera by remember(layerKey) { mutableStateOf(false) }
     var frame by remember(layerKey) { mutableStateOf<ScenePreview.Frame?>(null) }
@@ -177,11 +178,18 @@ private fun SceneViewport(
             delay(300)
         }
     }
+    // a playing skeletal animation: draw again about 8 times a second for as long as something moves
+    LaunchedEffect(layerKey) {
+        while (true) {
+            delay(120)
+            if (cache.isAnimating(shown, SceneClock.nowNs())) animTick++
+        }
+    }
     LaunchedEffect(selectRequest) {
         if (selectRequest != null) { selected = selectRequest; onSelectRequestHandled() }
     }
     // draw
-    LaunchedEffect(layerKey, tick, camTick, selected, useSceneCamera) {
+    LaunchedEffect(layerKey, tick, camTick, animTick, selected, useSceneCamera) {
         val st = shown
         val result = withContext(Dispatchers.Default) {
             val cam = if (useSceneCamera) st.camera else {
@@ -261,6 +269,7 @@ private fun SceneViewport(
         PropertiesPanel(
             obj = sel, source = source, lua = lua, editable = editable, updateCode = updateCode,
             onUpdateCode = { updateCode = it }, note = note,
+            clips = remember(tick, frame) { cache.clipsOf(sel.model).keys.toList() },
             extent = ScenePreview.bounds(shown, cache)?.let { b -> max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])) } ?: 10f,
             onPatch = { p -> patch(p) },
             onWrite = { edit ->
@@ -327,7 +336,7 @@ private fun ExplorerHeader(text: String) {
 @Composable
 private fun PropertiesPanel(
     obj: SceneObject, source: String, lua: Boolean, editable: Boolean, updateCode: Boolean, onUpdateCode: (Boolean) -> Unit,
-    note: String?, extent: Float,
+    note: String?, clips: List<String>, extent: Float,
     onPatch: (Map<String, Any?>) -> Unit, onWrite: (SceneSource.Edit?) -> Unit, onGoToLine: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
@@ -356,6 +365,20 @@ private fun PropertiesPanel(
                 onPatch(mapOf("objects" to mapOf(id to mapOf("visible" to it))))
                 if (updateCode && editable) onWrite(SceneSource.setBool(source, id, "visible", it, lua))
             })
+        }
+        if (clips.isNotEmpty()) {
+            // the clips of the model: tap one to play it (live only: the code is not changed), tap it again to stop
+            Text(tr("Animation"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val playing = obj.anim.cur?.clip
+                for (name in clips) {
+                    FilterChip(
+                        selected = name == playing,
+                        onClick = { onPatch(mapOf("objects" to mapOf(id to mapOf("anim" to (if (name == playing) null else name))))) },
+                        label = { Text(name, maxLines = 1) }
+                    )
+                }
+            }
         }
         // colour
         val current = obj.material.color

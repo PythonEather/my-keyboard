@@ -25,6 +25,7 @@ internal fun WhatsNewPage(onNavigate: (SettingsPage) -> Unit) {
     InfoCard(Icons.Rounded.NewReleases, tr("В версии {0}", BuildConfig.VERSION_NAME.substringBefore('-')))
     SettingsSection("Моды") {
         InfoCard(Icons.Rounded.Code, "Plugin Studio: tap \"Edit code\" on a plugin card to edit it inside the app. Save & Run reloads it at once, errors show with a tappable line number, Copy report gives you one text to paste when asking for help, and find/replace patches, saved versions and a basic shell are built in. The new Scene tab shows the plugin's 3D scene live: orbit around it, tap an object to select it, move it with sliders and the numbers are written into your code")
+        InfoCard(Icons.Rounded.Code, "3D models can move: a .glb with bones and clips plays with anim: \"walk\" in a scene, and pose: { Head: { rot: [0, 30, 0] } } turns single bones. The Scene tab in Plugin Studio plays the clips too")
         InfoCard(Icons.Rounded.AddPhotoAlternate, "Настройка-картинка для модов: { \"type\": \"image\" } даёт кнопку «Выбрать картинку», а kb.config().photo отдаётся шейдеру как текстура")
         InfoCard(Icons.Rounded.Image, "Картинки в GL-слоях: textures: { iTex0: \"brick.png\" } даёт шейдеру sampler2D из файла мода (повтор, зеркало, nearest, mipmap)")
     }

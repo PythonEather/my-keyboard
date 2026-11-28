@@ -1,0 +1,14 @@
+{
+  "id": "gl.skin.demo",
+  "name": "3D skeleton demo",
+  "version": "1.0",
+  "description": "A tentacle with three bones waves in the built-in 3D engine. Shows anim (clips), pose (turning one bone) and kb.scene.",
+  "icon": "🐙",
+  "scriptEngine": "quickjs",
+  "main": "main.js",
+  "config": [
+    { "id": "speed", "title": "Wave speed", "type": "slider", "min": 0, "max": 4, "step": 0.5, "default": 1 },
+    { "id": "bend", "title": "Bend the tip (degrees)", "type": "slider", "min": -60, "max": 60, "step": 5, "default": 0 },
+    { "id": "orbit", "title": "Camera orbit", "type": "toggle", "default": true }
+  ]
+}

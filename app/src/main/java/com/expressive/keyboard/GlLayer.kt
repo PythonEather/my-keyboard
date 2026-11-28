@@ -336,6 +336,9 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
 
     /** The shader reads time, touch, tilt or audio, so every frame differs. A static shader is redrawn only when something changed. */
     private var animated = true
+
+    /** An object of the 3D scene is playing a skeletal animation: frames must keep coming although the shader itself does not animate. */
+    private var sceneMoving = false
     private var uintOk = false
     private var wideWarned = false
     private var instWarned = false
@@ -503,7 +506,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
             }
             val live = GlSupport.liveVersion
             val changed = wasPaused || p !== lastPrepared || live != lastLive || viewW != lastW || viewH != lastH
-            if (!changed && !animated) {
+            if (!changed && !animated && !sceneMoving) {
                 // nothing moved and the shader does not animate: the last frame stays on the screen
                 GlSupport.recordSkip()
                 LockSupport.parkNanos(16_000_000L)
@@ -983,7 +986,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
             }
             drawMesh(p, w, h, t, frame)
         }
-        if (scene != null && sceneState != null && camFrame != null) drawScene(item, scene, sceneState, camFrame, useDepth)
+        sceneMoving = if (scene != null && sceneState != null && camFrame != null) drawScene(item, scene, sceneState, camFrame, useDepth) else false
         if (offscreen) {
             blit(w, h, fboTex[fbCur], item)
             fbCur = 1 - fbCur
@@ -1006,7 +1009,8 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         GlSupport.fail(item.frag, sceneErrors.joinToString("; "))
     }
 
-    private fun drawScene(item: OverlayItem.Gl, spec: SceneSpec, state: SceneState, cam: SceneFrame, depth: Boolean) {
+    /** Draws the 3D objects; returns true while one of them plays an animation. */
+    private fun drawScene(item: OverlayItem.Gl, spec: SceneSpec, state: SceneState, cam: SceneFrame, depth: Boolean): Boolean {
         val r = scene3d ?: Scene3dRenderer(
             readFile = { path -> GlTextureFiles.get(pluginOf(), path)?.let { it.load() } },
             stampOf = { path -> GlTextureFiles.get(pluginOf(), path)?.stamp ?: -1 },
@@ -1016,7 +1020,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
             bindTexture = { tex, loc, unit -> prepared?.item?.let { texturePool.bindSpec(it, tex, loc, unit) } }
         ).also { scene3d = it }
         texturePool.sync(item)
-        r.draw(spec, state, cam, depth, item.blend)
+        return r.draw(spec, state, cam, depth, item.blend)
     }
 
     private fun drawIndexed(m: GlMesh, type: Int, inst: Int) {
