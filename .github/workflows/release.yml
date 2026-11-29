@@ -47,6 +47,11 @@ jobs:
             echo "found=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # Never publish an app whose settings object is too big for one call (11.2.46 was, and it crashed at start)
+      - name: Settings size check
+        if: steps.exists.outputs.found == 'false'
+        run: node tools/check-settings-size.mjs
+
       - name: Android setup
         if: steps.exists.outputs.found == 'false'
         uses: ./.github/actions/android-setup

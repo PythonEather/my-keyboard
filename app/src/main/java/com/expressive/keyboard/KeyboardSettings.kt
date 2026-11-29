@@ -279,15 +279,7 @@ data class KeyboardSettings(
     /** How strongly a pressed key changes color / glows: 0 = no color change at all, 1 = as the theme draws it. */
     val pressHighlight: Float = 1f,
     /** Neighbour push: keys around a pressed key slide away and bounce back (visual only). */
-    val keyPush: Boolean = false,
-    val keyPushStrength: Float = 4f,
-    val keyPushRings: Float = 1.5f,
-    val keyPushBounce: Float = 0.35f,
-    val keyPushSpeed: Float = 1f,
-    /** AWAY (push away), TOWARD (pull in like a magnet) or SWIRL (swirl around the pressed key). */
-    val keyPushMode: String = "AWAY",
-    /** How much the pushed keys get squeezed (0 = not at all). */
-    val keyPushSquash: Float = 0f,
+    val keyPushCfg: KeyPushSettings = KeyPushSettings(),
     /** Wash: a colour wave that slides across ?123, emoji, language, Shift, Enter and the toolbar buttons when tapped. */
     val buttonWash: Boolean = true,
     val buttonWashSpeed: Float = 1f,
@@ -304,33 +296,11 @@ data class KeyboardSettings(
     val tiltParallaxStrength: Float = 1f,
     val tiltParallaxInvert: Boolean = false,
     /** Typing glow: a neon strip along the keyboard that gets brighter and faster the quicker you type. */
-    val typingGlow: Boolean = false,
-    val typingGlowEdge: String = "TOP",
-    val typingGlowColor: String = "ACCENT",
-    val typingGlowMax: Float = 0.8f,
-    val typingGlowFullCps: Float = 7f,
-    val typingGlowCalm: Float = 2f,
-    val typingGlowThickness: Float = 4f,
+    val typingGlowCfg: TypingGlowSettings = TypingGlowSettings(),
     /** Glow along the edge of the special keys (Backspace, Enter, ?123): a soft coloured edge in a colour the user picks. */
-    val keyGlow: Boolean = false,
-    val keyGlowKeys: String = "ACTION",
-    val keyGlowColor: Int = KeyGlow.DEFAULT_COLOR,
-    val keyGlowStrength: Float = 0.7f,
-    val keyGlowStyle: String = "PHOTO",
-    val keyGlowSync: Boolean = true,
-    val keyGlowSize: Float = 0f,
-    val keyGlowX: Float = 0f,
-    val keyGlowY: Float = 0f,
-    val keyGlowRound: Float = 0.5f,
-    val keyGlowWidth: Float = 10f,
-    val keyGlowSpill: Float = 0.6f,
-    val keyGlowSpread: Float = 2.2f,
+    val keyGlowCfg: KeyGlowSettings = KeyGlowSettings(),
     /** Edge swipe: swipe in from the screen edge to shrink the keyboard to that side (one-hand mode). */
-    val edgeSwipe: Boolean = false,
-    val edgeSwipeZoneDp: Float = 18f,
-    val edgeSwipeDistanceDp: Float = 64f,
-    val edgeSwipeOpposite: String = "EXIT",
-    val edgeSwipeHaptic: Boolean = true,
+    val edgeSwipeCfg: EdgeSwipeSettings = EdgeSwipeSettings(),
     /** Themes by app and by time of day (the looks themselves are saved in `look_presets`). */
     val perAppThemes: Boolean = false,
     val dayNight: Boolean = false,
@@ -505,6 +475,41 @@ data class KeyboardSettings(
     /** Не хранится: клавиатура в альбомной ориентации — ниже клавиши и шапка. */
     val landscape: Boolean = false
 ) {
+    // The settings of one feature live in one small object (see KeyboardSettingGroups.kt): the constructor of this class
+    // can take 255 words at most once compiled, and every field here used one. These read like ordinary properties.
+    val keyPush: Boolean get() = keyPushCfg.on
+    val keyPushStrength: Float get() = keyPushCfg.strength
+    val keyPushRings: Float get() = keyPushCfg.rings
+    val keyPushBounce: Float get() = keyPushCfg.bounce
+    val keyPushSpeed: Float get() = keyPushCfg.speed
+    val keyPushMode: String get() = keyPushCfg.mode
+    val keyPushSquash: Float get() = keyPushCfg.squash
+    val typingGlow: Boolean get() = typingGlowCfg.on
+    val typingGlowEdge: String get() = typingGlowCfg.edge
+    val typingGlowColor: String get() = typingGlowCfg.color
+    val typingGlowMax: Float get() = typingGlowCfg.max
+    val typingGlowFullCps: Float get() = typingGlowCfg.fullCps
+    val typingGlowCalm: Float get() = typingGlowCfg.calm
+    val typingGlowThickness: Float get() = typingGlowCfg.thickness
+    val keyGlow: Boolean get() = keyGlowCfg.on
+    val keyGlowKeys: String get() = keyGlowCfg.keys
+    val keyGlowColor: Int get() = keyGlowCfg.color
+    val keyGlowStrength: Float get() = keyGlowCfg.strength
+    val keyGlowStyle: String get() = keyGlowCfg.style
+    val keyGlowSync: Boolean get() = keyGlowCfg.sync
+    val keyGlowSize: Float get() = keyGlowCfg.size
+    val keyGlowX: Float get() = keyGlowCfg.x
+    val keyGlowY: Float get() = keyGlowCfg.y
+    val keyGlowRound: Float get() = keyGlowCfg.round
+    val keyGlowWidth: Float get() = keyGlowCfg.width
+    val keyGlowSpill: Float get() = keyGlowCfg.spill
+    val keyGlowSpread: Float get() = keyGlowCfg.spread
+    val edgeSwipe: Boolean get() = edgeSwipeCfg.on
+    val edgeSwipeZoneDp: Float get() = edgeSwipeCfg.zoneDp
+    val edgeSwipeDistanceDp: Float get() = edgeSwipeCfg.distanceDp
+    val edgeSwipeOpposite: String get() = edgeSwipeCfg.opposite
+    val edgeSwipeHaptic: Boolean get() = edgeSwipeCfg.haptic
+
     val toolbarOrderList: List<String> get() = toolbarOrder.split(',').filter { it.isNotBlank() }
     val toolbarHiddenSet: Set<String> get() = toolbarHidden.split(',').filter { it.isNotBlank() }.toSet()
     val userLayoutMap: Map<String, List<String>> by lazy { UserLayouts.parse(userLayouts) }
@@ -754,13 +759,15 @@ object KeyboardPrefs {
             showGlobeKey = p.getBoolean("show_globe_key", true),
             pressAnimation = p.getFloat("press_animation", 1f).coerceIn(0f, 2f),
             pressHighlight = p.getFloat("press_highlight", 1f).coerceIn(0f, 1f),
-            keyPush = p.getBoolean("key_push", false),
-            keyPushStrength = p.getFloat("key_push_strength", 4f).coerceIn(1f, 14f),
-            keyPushRings = p.getFloat("key_push_rings", 1.5f).coerceIn(1f, 4f),
-            keyPushBounce = p.getFloat("key_push_bounce", 0.35f).coerceIn(0.15f, 1f),
-            keyPushSpeed = p.getFloat("key_push_speed", 1f).coerceIn(0.5f, 2f),
-            keyPushMode = (p.getString("key_push_mode", "AWAY") ?: "AWAY").takeIf { it == "TOWARD" || it == "SWIRL" } ?: "AWAY",
-            keyPushSquash = p.getFloat("key_push_squash", 0f).coerceIn(0f, 0.3f),
+            keyPushCfg = KeyPushSettings(
+                on = p.getBoolean("key_push", false),
+                strength = p.getFloat("key_push_strength", 4f).coerceIn(1f, 14f),
+                rings = p.getFloat("key_push_rings", 1.5f).coerceIn(1f, 4f),
+                bounce = p.getFloat("key_push_bounce", 0.35f).coerceIn(0.15f, 1f),
+                speed = p.getFloat("key_push_speed", 1f).coerceIn(0.5f, 2f),
+                mode = (p.getString("key_push_mode", "AWAY") ?: "AWAY").takeIf { it == "TOWARD" || it == "SWIRL" } ?: "AWAY",
+                squash = p.getFloat("key_push_squash", 0f).coerceIn(0f, 0.3f)
+            ),
             buttonWash = p.getBoolean("button_wash", true),
             buttonWashSpeed = p.getFloat("button_wash_speed", 1f).coerceIn(0.5f, 2.5f),
             buttonWashStrength = p.getFloat("button_wash_strength", 0.55f).coerceIn(0.1f, 1f),
@@ -773,31 +780,37 @@ object KeyboardPrefs {
             tiltParallax = p.getBoolean("tilt_parallax", false),
             tiltParallaxStrength = p.getFloat("tilt_parallax_strength", 1f).coerceIn(0.2f, 2.5f),
             tiltParallaxInvert = p.getBoolean("tilt_parallax_invert", false),
-            typingGlow = p.getBoolean("typing_glow", false),
-            typingGlowEdge = (p.getString("typing_glow_edge", "TOP") ?: "TOP").takeIf { it == "BOTTOM" } ?: "TOP",
-            typingGlowColor = (p.getString("typing_glow_color", "ACCENT") ?: "ACCENT").takeIf { it == "RAINBOW" } ?: "ACCENT",
-            typingGlowMax = p.getFloat("typing_glow_max", 0.8f).coerceIn(0.2f, 1f),
-            typingGlowFullCps = p.getFloat("typing_glow_full_cps", 7f).coerceIn(3f, 14f),
-            typingGlowCalm = p.getFloat("typing_glow_calm", 2f).coerceIn(0.5f, 6f),
-            typingGlowThickness = p.getFloat("typing_glow_thickness", 4f).coerceIn(2f, 12f),
-            keyGlow = p.getBoolean("key_glow", false),
-            keyGlowKeys = KeyGlow.mode(p.getString("key_glow_keys", "ACTION")),
-            keyGlowColor = p.getInt("key_glow_color", KeyGlow.DEFAULT_COLOR),
-            keyGlowStrength = p.getFloat("key_glow_strength", 0.7f).coerceIn(0.2f, 1f),
-            keyGlowStyle = KeyGlow.style(p.getString("key_glow_style", "PHOTO")),
-            keyGlowSync = p.getBoolean("key_glow_sync", true),
-            keyGlowSize = p.getFloat("key_glow_size", 0f).coerceIn(-10f, 8f),
-            keyGlowX = p.getFloat("key_glow_x", 0f).coerceIn(-10f, 10f),
-            keyGlowY = p.getFloat("key_glow_y", 0f).coerceIn(-10f, 10f),
-            keyGlowRound = p.getFloat("key_glow_round", 0.5f).coerceIn(0f, 1f),
-            keyGlowWidth = p.getFloat("key_glow_width", 10f).coerceIn(3f, 24f),
-            keyGlowSpill = p.getFloat("key_glow_spill", 0.6f).coerceIn(0f, 1f),
-            keyGlowSpread = p.getFloat("key_glow_spread", 2.2f).coerceIn(1f, 4f),
-            edgeSwipe = p.getBoolean("edge_swipe", false),
-            edgeSwipeZoneDp = p.getFloat("edge_swipe_zone_dp", 18f).coerceIn(10f, 40f),
-            edgeSwipeDistanceDp = p.getFloat("edge_swipe_distance_dp", 64f).coerceIn(30f, 140f),
-            edgeSwipeOpposite = (p.getString("edge_swipe_opposite", "EXIT") ?: "EXIT").takeIf { it == "SWITCH" } ?: "EXIT",
-            edgeSwipeHaptic = p.getBoolean("edge_swipe_haptic", true),
+            typingGlowCfg = TypingGlowSettings(
+                on = p.getBoolean("typing_glow", false),
+                edge = (p.getString("typing_glow_edge", "TOP") ?: "TOP").takeIf { it == "BOTTOM" } ?: "TOP",
+                color = (p.getString("typing_glow_color", "ACCENT") ?: "ACCENT").takeIf { it == "RAINBOW" } ?: "ACCENT",
+                max = p.getFloat("typing_glow_max", 0.8f).coerceIn(0.2f, 1f),
+                fullCps = p.getFloat("typing_glow_full_cps", 7f).coerceIn(3f, 14f),
+                calm = p.getFloat("typing_glow_calm", 2f).coerceIn(0.5f, 6f),
+                thickness = p.getFloat("typing_glow_thickness", 4f).coerceIn(2f, 12f)
+            ),
+            keyGlowCfg = KeyGlowSettings(
+                on = p.getBoolean("key_glow", false),
+                keys = KeyGlow.mode(p.getString("key_glow_keys", "ACTION")),
+                color = p.getInt("key_glow_color", KeyGlow.DEFAULT_COLOR),
+                strength = p.getFloat("key_glow_strength", 0.7f).coerceIn(0.2f, 1f),
+                style = KeyGlow.style(p.getString("key_glow_style", "PHOTO")),
+                sync = p.getBoolean("key_glow_sync", true),
+                size = p.getFloat("key_glow_size", 0f).coerceIn(-10f, 8f),
+                x = p.getFloat("key_glow_x", 0f).coerceIn(-10f, 10f),
+                y = p.getFloat("key_glow_y", 0f).coerceIn(-10f, 10f),
+                round = p.getFloat("key_glow_round", 0.5f).coerceIn(0f, 1f),
+                width = p.getFloat("key_glow_width", 10f).coerceIn(3f, 24f),
+                spill = p.getFloat("key_glow_spill", 0.6f).coerceIn(0f, 1f),
+                spread = p.getFloat("key_glow_spread", 2.2f).coerceIn(1f, 4f)
+            ),
+            edgeSwipeCfg = EdgeSwipeSettings(
+                on = p.getBoolean("edge_swipe", false),
+                zoneDp = p.getFloat("edge_swipe_zone_dp", 18f).coerceIn(10f, 40f),
+                distanceDp = p.getFloat("edge_swipe_distance_dp", 64f).coerceIn(30f, 140f),
+                opposite = (p.getString("edge_swipe_opposite", "EXIT") ?: "EXIT").takeIf { it == "SWITCH" } ?: "EXIT",
+                haptic = p.getBoolean("edge_swipe_haptic", true)
+            ),
             perAppThemes = p.getBoolean("per_app_themes", false),
             dayNight = p.getBoolean("day_night", false),
             dayNightMode = (p.getString("day_night_mode", "TIMES") ?: "TIMES").takeIf { it == "SUNSET" || it == "SYSTEM" } ?: "TIMES",

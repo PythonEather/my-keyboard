@@ -30,6 +30,10 @@ jobs:
       - name: Plugin tests (Node mock of kb + shader compile)
         run: node tools/plugin-test/run.mjs --require-glslang
 
+      # KeyboardSettings must not grow past what one call can pass in the compiled app (11.2.46 did and the app crashed at start)
+      - name: Settings size check
+        run: node tools/check-settings-size.mjs
+
       - name: Android setup
         uses: ./.github/actions/android-setup
 

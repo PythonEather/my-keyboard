@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 11.2.47
+- Fix: the app did not open after 11.2.46 (and the keyboard could not start). The settings object had grown past the 255 values one call can pass once the app is built, so the call was cut and the app crashed at launch. The settings of key glow, typing glow, key push and edge swipe now live in four small objects; nothing changes for you, your settings are kept.
+- A check (`tools/check-settings-size.mjs`) now runs before every build and release and stops them if the settings object gets near that limit again
+
 ## 11.2.46
 - Key glow fits the key: it uses the theme's exact outline (size, corners, shape). Turn **Sync with key size** off to set size, position and roundness yourself.
 - New glow styles: **Solid + spill light** (new default: coloured keys whose light falls on the keys around them), **Edge ring** and **From the bottom**. The emoji key can glow too.
