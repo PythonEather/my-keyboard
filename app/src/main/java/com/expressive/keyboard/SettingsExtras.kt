@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -115,6 +116,29 @@ internal fun ExtrasPage(settings: KeyboardSettings) {
                 Icons.Rounded.Straighten, "Strip thickness", settings.typingGlowThickness, 2f..12f,
                 { "${it.roundToInt()} dp" }, { putF("typing_glow_thickness", it) }
             )
+        }
+    }
+
+    var glowPicker by remember { mutableStateOf(false) }
+    SettingsSection("Key glow") {
+        ToggleItem(
+            Icons.Rounded.AutoAwesome, "Key glow",
+            "A soft glow along the edge of the special keys, in the colour you pick",
+            settings.keyGlow
+        ) { putB("key_glow", it) }
+        if (settings.keyGlow) {
+            ChoiceItem(
+                Icons.Rounded.Straighten, "Glowing keys", null,
+                listOf("ACTION" to "Backspace, Enter, ?123", "ENTER" to "Enter only", "ALL" to "Every key"), settings.keyGlowKeys
+            ) { putS("key_glow_keys", it) }
+            ColorRow("Glow colour", settings.keyGlowColor, Color(KeyGlow.DEFAULT_COLOR)) { glowPicker = true }
+            SliderItem(Icons.Rounded.Animation, "Glow strength", settings.keyGlowStrength, 0.2f..1f, pct, { putF("key_glow_strength", it) })
+        }
+    }
+    if (glowPicker) {
+        ColorPickerDialog("Glow colour", settings.keyGlowColor, allowAuto = false, onDismiss = { glowPicker = false }) { c ->
+            KeyboardPrefs.edit(context) { putInt("key_glow_color", c or -0x1000000) }
+            glowPicker = false
         }
     }
 

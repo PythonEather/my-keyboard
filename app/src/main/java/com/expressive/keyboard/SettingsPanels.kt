@@ -120,7 +120,7 @@ internal object PageTabs {
         )
         SettingsPage.EXTRAS -> listOf(
             PageTab("Touch", Icons.Rounded.TouchApp, listOf("Press shockwave", "Space bar cursor ticks", "Edge swipe for one hand"), others = true),
-            PageTab("Light", Icons.Rounded.LightMode, listOf("Tilt parallax", "Typing glow"))
+            PageTab("Light", Icons.Rounded.LightMode, listOf("Tilt parallax", "Typing glow", "Key glow"))
         )
         SettingsPage.AUTO_THEMES -> listOf(
             PageTab("My themes", Icons.Rounded.Save, listOf("Saved looks"), others = true),

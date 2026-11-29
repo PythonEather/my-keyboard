@@ -311,6 +311,11 @@ data class KeyboardSettings(
     val typingGlowFullCps: Float = 7f,
     val typingGlowCalm: Float = 2f,
     val typingGlowThickness: Float = 4f,
+    /** Glow along the edge of the special keys (Backspace, Enter, ?123): a soft coloured edge in a colour the user picks. */
+    val keyGlow: Boolean = false,
+    val keyGlowKeys: String = "ACTION",
+    val keyGlowColor: Int = KeyGlow.DEFAULT_COLOR,
+    val keyGlowStrength: Float = 0.7f,
     /** Edge swipe: swipe in from the screen edge to shrink the keyboard to that side (one-hand mode). */
     val edgeSwipe: Boolean = false,
     val edgeSwipeZoneDp: Float = 18f,
@@ -766,6 +771,10 @@ object KeyboardPrefs {
             typingGlowFullCps = p.getFloat("typing_glow_full_cps", 7f).coerceIn(3f, 14f),
             typingGlowCalm = p.getFloat("typing_glow_calm", 2f).coerceIn(0.5f, 6f),
             typingGlowThickness = p.getFloat("typing_glow_thickness", 4f).coerceIn(2f, 12f),
+            keyGlow = p.getBoolean("key_glow", false),
+            keyGlowKeys = KeyGlow.mode(p.getString("key_glow_keys", "ACTION")),
+            keyGlowColor = p.getInt("key_glow_color", KeyGlow.DEFAULT_COLOR),
+            keyGlowStrength = p.getFloat("key_glow_strength", 0.7f).coerceIn(0.2f, 1f),
             edgeSwipe = p.getBoolean("edge_swipe", false),
             edgeSwipeZoneDp = p.getFloat("edge_swipe_zone_dp", 18f).coerceIn(10f, 40f),
             edgeSwipeDistanceDp = p.getFloat("edge_swipe_distance_dp", 64f).coerceIn(30f, 140f),
@@ -910,14 +919,14 @@ object KeyboardPrefs {
             "key_height_dp", "header_height_dp", "landscape_scale", "corner_radius_dp", "key_spacing_dp", "row_spacing_dp", "bottom_offset_dp",
             "wave_amplitude_percent", "vibration_ms", "vibration_amplitude", "long_press_ms", "enter_hold_ms", "key_opacity", "bg_transparency", "bg_dim",
             "photo_zoom", "photo_width", "photo_height", "photo_x", "photo_y",
-            "bg_blur_dp", "window_blur_dp", "key_label_scale", "side_padding_dp", "one_handed_w", "float_width", "float_key_height_dp", "flick_sensitivity", "space_cursor_speed", "space_line_speed", "enter_width", "number_row_scale", "press_animation", "press_highlight", "key_push_strength", "key_push_rings", "key_push_bounce", "key_push_speed", "key_push_squash", "button_wash_speed", "button_wash_strength", "shockwave_speed", "shockwave_strength", "shockwave_reach", "shockwave_ripple", "tilt_parallax_strength", "typing_glow_max", "typing_glow_full_cps", "typing_glow_calm", "typing_glow_thickness", "edge_swipe_zone_dp", "edge_swipe_distance_dp", "sound_key_pitch", "sound_wobble", "emoji_key_width", "emoji_key_icon_scale", "page_switch_anim", "sound_volume", "anim_speed"
+            "key_glow_strength", "bg_blur_dp", "window_blur_dp", "key_label_scale", "side_padding_dp", "one_handed_w", "float_width", "float_key_height_dp", "flick_sensitivity", "space_cursor_speed", "space_line_speed", "enter_width", "number_row_scale", "press_animation", "press_highlight", "key_push_strength", "key_push_rings", "key_push_bounce", "key_push_speed", "key_push_squash", "button_wash_speed", "button_wash_strength", "shockwave_speed", "shockwave_strength", "shockwave_reach", "shockwave_ripple", "tilt_parallax_strength", "typing_glow_max", "typing_glow_full_cps", "typing_glow_calm", "typing_glow_thickness", "edge_swipe_zone_dp", "edge_swipe_distance_dp", "sound_key_pitch", "sound_wobble", "emoji_key_width", "emoji_key_icon_scale", "page_switch_anim", "sound_volume", "anim_speed"
         ).forEach { put(it, 'f') }
         listOf(
             "wave_count", "seed_color", "color_background", "color_key", "color_key_text", "color_func",
-            "color_func_text", "color_accent", "color_accent_text", "font_weight", "clipboard_size", "custom_dpi", "day_start_min", "night_start_min"
+            "color_func_text", "color_accent", "color_accent_text", "key_glow_color", "font_weight", "clipboard_size", "custom_dpi", "day_start_min", "night_start_min"
         ).forEach { put(it, 'i') }
         listOf(
-            "dynamic_shadow", "bg_frost_static", "show_number_row", "show_key_borders", "key_preview", "key_background", "emoji_return_keyboard", "auto_capitalize", "auto_correct_enabled",
+            "key_glow", "dynamic_shadow", "bg_frost_static", "show_number_row", "show_key_borders", "key_preview", "key_background", "emoji_return_keyboard", "auto_capitalize", "auto_correct_enabled",
             "double_space_period", "haptics_enabled", "vibrate_on_release", "strong_special_keys", "sound_enabled",
             "show_hints", "show_header", "number_pad", "floating_keyboard", "liquid_glass", "glass_merge", "myanmar_visual", "show_suggestions", "inline_calculator", "enter_hold_send", "show_mic_button", "suggestions_full_width", "show_emoji_key", "show_globe_key", "panel_animations",
             "backspace_swipe", "swipe_down_hide", "clipboard_history", "clip_offer_top", "key_push", "button_wash", "shockwave", "shockwave_ring", "tilt_parallax", "tilt_parallax_invert", "typing_glow", "edge_swipe", "edge_swipe_haptic", "per_app_themes", "day_night", "space_ticks", "space_tick_lines", "typing_stats", "instant_input", "glide_typing", "glide_trail", "swipe_up_hint",
@@ -925,7 +934,7 @@ object KeyboardPrefs {
             "system_spellcheck", "edit_bar", "auto_space_punct", "eco_mode", "eco_press", "eco_panels", "eco_blur", "eco_trail", "eco_preview", "eco_haptics", "eco_sound", "eco_suggestions", "dash_merge", "clip_screenshots", "correct_everywhere", "dynamic_zones", "ai_voice_cleanup", "tools_button", "pinned_tools", "landscape_split"
         ).forEach { put(it, 'b') }
         listOf(
-            "theme_mode", "accent_shape_preset", "popup_shape_preset", "haptic_mode", "font_style", "color_source", "one_handed", "space_swipe", "photo_fit", "key_push_mode", "emoji_key_pos", "typing_glow_edge", "typing_glow_color", "edge_swipe_opposite", "day_night_mode", "space_tick_strength",
+            "theme_mode", "key_glow_keys", "accent_shape_preset", "popup_shape_preset", "haptic_mode", "font_style", "color_source", "one_handed", "space_swipe", "photo_fit", "key_push_mode", "emoji_key_pos", "typing_glow_edge", "typing_glow_color", "edge_swipe_opposite", "day_night_mode", "space_tick_strength",
             "eco_when", "globe_long_press", "tools_long_press", "window_blur", "hold_mode", "ai_provider", "space_long_action", "languages", "auto_correct_strength", "translate_target", "gemini_model", "anthropic_model", "openai_model", "groq_model", "openrouter_model", "toolbar_order", "toolbar_hidden", "user_layouts",
             "space_left_key", "space_right_key", "mic_action", "popup_style", "key_variants", "sound_style", "emoji_style", "clipboard_keep", "app_language", "design_style", "shape_amount", "skin_options", "anim_press", "anim_popup", "anim_panel", "anim_panel_cfg", "anim_open", "anim_open_cfg", "custom_anims", "lang_layouts"
         ).forEach { put(it, 's') }

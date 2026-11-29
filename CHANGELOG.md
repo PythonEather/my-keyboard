@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 11.2.45
+- Key glow: a soft coloured glow along the edge of Backspace, Enter and ?123, in a colour you pick (red by default). Settings → Extra effects → Light → Key glow: on/off, which keys (special keys, Enter only, every key), colour and strength. It is drawn as a few strokes inside the key, with no blur, so it costs almost nothing on a slow phone. Plugins can set it with `key_glow`, `key_glow_keys`, `key_glow_color` and `key_glow_strength`
+- Plugin Studio edits plugins with files: a .zip plugin (Lua or QuickJS) now opens for editing instead of "cannot be edited here yet". The new **Files** tab lists every file, edits the text ones (the manifest, scripts, maps, entities, data), adds and removes files and warns about mistakes in map and entity files. The main script stays in the Code tab
+- **Update plugin** replaces the old "click the plugin, edit the code, save" flow for a plugin with files: it keeps the previous version in Saved versions, installs the new one and runs it. **Build .zip** writes the whole plugin (saved or not) as a .zip you can share or import again
+- New plugin in Studio: Settings → Plugins → Install → "New plugin in Studio" makes a Lua or QuickJS plugin with a main script, a starter map and a starter entity, and opens it in Studio
+- Maps, entities and models are separate files: `maps/<name>.json` (where things stand), `entities/<name>.json` (a thing placed many times) and `models/…` (the models). A plugin reads them with the new `kb.loadMap(path)` and `kb.loadEntity(name)`; nothing has to be merged into one big script or one big mesh. `kb.supports("worldFiles")` is `true` on this version. The format is in PLUGINS.md
+- The Studio **Scene** tab draws every map file of the plugin, with orbit, zoom and tap-to-select, using the same preview as a running scene. It shows the first 256 objects and 16 models (the scene's own limits); the file has no such limit
+- Not in this version: the keyboard does not stream map tiles while you walk (the plan for 11.2.46), and the preview does not draw pictures or shaders
+
 ## 11.2.44
 - Bigger script limits: a Lua or JS mod now gets 256 MB of memory (was 64 MB) and up to 6,000,000 values per host call or result (was 2,000,000). A big world no longer has to be trimmed to squeeze through
 - `callBudgetMs` in the manifest now goes up to 10000 (was 2000), and the load call gets the same budget when it is larger than 2 s

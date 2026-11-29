@@ -3,8 +3,11 @@ package com.expressive.keyboard
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -165,22 +168,35 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
     val density = LocalDensity.current
     val id = plugin.id
     val snaps = remember { PluginSnapshots(File(context.filesDir, "plugin_snapshots")) }
-    val editable = !plugin.builtIn && plugin.files.isEmpty()
+    // a plugin with files (a .zip, or one made in Studio) is edited as a package: the main script in the Code tab, the rest in Files
+    val isPkg = !plugin.builtIn && plugin.files.isNotEmpty()
+    val editable = !plugin.builtIn
     val lua = plugin.scriptEngine == PluginScriptEngine.LUA
+    var pkg by remember(id) { mutableStateOf("") }
+    var pkgSaved by remember(id) { mutableStateOf("") }
+    var mapRequest by remember(id) { mutableStateOf<String?>(null) }
 
     // the source as it is installed now; "saved" follows what was last written by Save & Run
     var loaded by remember(id) { mutableStateOf(false) }
     var saved by remember(id) { mutableStateOf("") }
     var tfv by remember(id) { mutableStateOf(TextFieldValue("")) }
     LaunchedEffect(id) {
-        val text = withContext(Dispatchers.IO) {
-            PluginRepository.exportScript(context, plugin) ?: PluginRepository.exportSource(context, plugin)?.second ?: ""
+        val r = withContext(Dispatchers.IO) {
+            if (isPkg) {
+                val stored = PluginRepository.exportSource(context, plugin)?.second.orEmpty()
+                val script = runCatching { PluginPackage.read(stored, PluginPackage.mainPath(stored)) }.getOrNull() ?: plugin.script.orEmpty()
+                stored to script
+            } else {
+                null to (PluginRepository.exportScript(context, plugin) ?: PluginRepository.exportSource(context, plugin)?.second ?: "")
+            }
         }
-        saved = text
-        tfv = TextFieldValue(text)
+        r.first?.let { pkg = it; pkgSaved = it }
+        saved = r.second
+        tfv = TextFieldValue(r.second)
         loaded = true
     }
-    val dirty = loaded && tfv.text != saved
+    val pkgDirty = isPkg && pkg != pkgSaved
+    val dirty = loaded && (tfv.text != saved || pkgDirty)
     val tooBig = tfv.text.length > EDITOR_LIMIT
 
     // undo inside the editor (separate from the saved versions)
@@ -219,13 +235,18 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
 
     fun saveAndRun(text: String = tfv.text, closeAfter: Boolean = false) {
         scope.launch {
-            val previous = saved
+            // for a package the saved versions hold the whole stored plugin, for a single script only its text
+            val previous = if (isPkg) pkgSaved else saved
             val r = withContext(Dispatchers.IO) {
-                snaps.save(id, previous)
-                PluginRepository.importText(context, text)
+                runCatching {
+                    val full = if (isPkg) PluginPackage.write(pkg, PluginPackage.mainPath(pkg), text) else text
+                    snaps.save(id, previous)
+                    PluginRepository.importText(context, full).getOrThrow() to full
+                }
             }
-            r.onSuccess { p ->
+            r.onSuccess { (p, full) ->
                 saved = text
+                if (isPkg) { pkg = full; pkgSaved = full }
                 if (text != tfv.text) tfv = TextFieldValue(text)
                 runAt = System.currentTimeMillis()
                 status = null
@@ -247,8 +268,34 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
 
     fun restore(text: String) {
         history += tfv.text
-        tfv = TextFieldValue(text)
-        saveAndRun(text)
+        if (isPkg) {
+            val script = runCatching { PluginPackage.read(text, PluginPackage.mainPath(text)) }.getOrNull() ?: tfv.text
+            pkg = text
+            tfv = TextFieldValue(script)
+            saveAndRun(script)
+        } else {
+            tfv = TextFieldValue(text)
+            saveAndRun(text)
+        }
+    }
+
+    // Build .zip: the whole plugin (as it is in the Studio, saved or not) written to a file the user picks
+    val zipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    val full = PluginPackage.write(pkg, PluginPackage.mainPath(pkg), tfv.text)
+                    val z = PluginPackage.toZip(full) { mark -> PluginParser.mediaFile(context, id, mark)?.readBytes() }
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(z.bytes) } ?: error("cannot open file")
+                    z.missing
+                }
+            }
+            val msg = r.fold(
+                { missing -> if (missing.isEmpty()) tr("Saved the .zip") else tr("Saved the .zip without: {0}", missing.joinToString(", ")) },
+                { tr("Could not build the .zip: {0}", it.message) }
+            )
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+        }
     }
 
     fun requestClose() { if (dirty) confirmClose = true else onClose() }
@@ -268,7 +315,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text(tr(plugin.name), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         Text(
-                            (if (!editable) tr("read only") else if (dirty) tr("not saved") else tr("saved")) + " · " + (if (lua) "Lua" else "JavaScript") + " · " + tfv.text.count { it == '\n' }.plus(1) + " " + tr("lines"),
+                            (if (!editable) tr("read only") else if (dirty) tr("not saved") else tr("saved")) + " · " + (if (lua) "Lua" else "JavaScript") + (if (isPkg) " · " + tr("package") else "") + " · " + tfv.text.count { it == '\n' }.plus(1) + " " + tr("lines"),
                             style = MaterialTheme.typography.bodySmall, color = if (dirty) cs.tertiary else cs.onSurfaceVariant
                         )
                     }
@@ -280,7 +327,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
                         Button(onClick = { saveAndRun() }, enabled = loaded) {
                             Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(tr("Save & Run"))
+                            Text(if (isPkg) tr("Update plugin") else tr("Save & Run"))
                         }
                         Spacer(Modifier.width(4.dp))
                     }
@@ -308,9 +355,12 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
                     Text("⏸ " + it, Modifier.padding(horizontal = 16.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = cs.error)
                 }
                 // ---------- tabs
-                SecondaryTabRow(selectedTabIndex = tab) {
-                    listOf(tr("Code"), tr("Scene"), tr("Log"), tr("Patch"), tr("Shell")).forEachIndexed { i, t ->
-                        Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
+                // tab codes: 0 Code, 1 Scene, 2 Log, 3 Patch, 4 Shell, 5 Files (plugins with files only, after Code)
+                val tabCodes = if (isPkg) listOf(0, 5, 1, 2, 3, 4) else listOf(0, 1, 2, 3, 4)
+                val tabNames = mapOf(0 to tr("Code"), 1 to tr("Scene"), 2 to tr("Log"), 3 to tr("Patch"), 4 to tr("Shell"), 5 to tr("Files"))
+                SecondaryTabRow(selectedTabIndex = tabCodes.indexOf(tab).coerceAtLeast(0)) {
+                    tabCodes.forEach { code ->
+                        Tab(selected = tab == code, onClick = { tab = code }, text = { Text(tabNames[code].orEmpty()) })
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -321,11 +371,26 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
                             vScroll = vScroll, plugin = plugin,
                             onShowInScene = { sceneSelect = it; tab = 1 }
                         )
-                        tab == 1 -> StudioSceneTab(
-                            plugin = plugin, source = tfv.text, lua = lua, editable = editable,
-                            selectRequest = sceneSelect, onSelectRequestHandled = { sceneSelect = null },
-                            onSourceEdit = { edit(TextFieldValue(it, tfv.selection)) },
-                            onGoToLine = { jumpToLine(it) }
+                        tab == 1 -> {
+                            val sceneTab: @Composable () -> Unit = {
+                                StudioSceneTab(
+                                    plugin = plugin, source = tfv.text, lua = lua, editable = editable,
+                                    selectRequest = sceneSelect, onSelectRequestHandled = { sceneSelect = null },
+                                    onSourceEdit = { edit(TextFieldValue(it, tfv.selection)) },
+                                    onGoToLine = { jumpToLine(it) }
+                                )
+                            }
+                            if (isPkg) StudioSceneOrMaps(pkg, mapRequest, { mapRequest = null }, sceneTab) else sceneTab()
+                        }
+                        tab == 5 -> StudioFilesTab(
+                            pkg = pkg, editable = editable,
+                            onChange = { pkg = it },
+                            onOpenMain = { tab = 0 },
+                            onPreviewMap = { mapRequest = it; tab = 1 },
+                            onBuildZip = {
+                                val stem = id.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "plugin" }
+                                zipLauncher.launch("$stem.zip")
+                            }
                         )
                         tab == 2 -> StudioLogTab(plugin, tfv.text, onJump = { jumpToLine(it) })
                         tab == 3 -> StudioPatchTab(

@@ -331,6 +331,9 @@ internal fun KeyView(
     val cGx by rememberUpdatedState(gx)
     val cGy by rememberUpdatedState(gy)
     val fr = shapeFractions(key.type)
+    val glowOn = settings.keyGlow && KeyGlow.applies(settings.keyGlowKeys, key.type)
+    val glowColor = remember(settings.keyGlowColor) { Color(settings.keyGlowColor) }
+    val glowStrength = settings.keyGlowStrength
     val capPx = with(LocalDensity.current) { settings.cornerRadiusDp.dp.toPx() }
     val border = settings.showKeyBorders
     val borderColor = palette.outline
@@ -969,7 +972,9 @@ internal fun KeyView(
             .drawBehind {
                 val w = wash.value
                 if (w > 0f) drawWash(w, washColor, fr.first * min(size.width, size.height))
-            },
+            }
+            // key glow: a coloured edge on the special keys (static: it is not redrawn while the key does not change)
+            .then(if (glowOn) Modifier.drawBehind { drawKeyGlow(glowColor, glowStrength, fr.first * min(size.width, size.height)) } else Modifier),
         contentAlignment = Alignment.Center
     ) {
         val st = style

@@ -1145,6 +1145,14 @@ object ScriptHost {
         return android.util.Base64.encodeToString(f.readBytes(), android.util.Base64.NO_WRAP)
     }
 
+    /** A text file of the mod's archive (a map, an entity …); null if the mod has no such file. */
+    private fun pluginText(ctx: Context, m: Mod, path: String): String? {
+        val b64 = fileBase64(ctx, m, path) ?: return null
+        val bytes = runCatching { android.util.Base64.decode(b64.substringAfter("base64,", b64), android.util.Base64.DEFAULT) }.getOrNull() ?: return null
+        require(bytes.size <= WorldFiles.MAX_FILE_CHARS) { "file \"$path\" is larger than 4 MB" }
+        return bytes.toString(Charsets.UTF_8)
+    }
+
     /** Звук из data: URI или файла архива мода. Большие файлы архива (музыка) играют прямо с диска, без загрузки в память. */
     private fun playAudio(ctx: Context, m: Mod, src: String, o: Map<String, Any?>): Int {
         val loop = o["loop"] == true
@@ -1465,10 +1473,26 @@ object ScriptHost {
             registerSceneTextures(m, named)
             true
         }
+        // maps, entities and models as separate files of the mod: kb.loadMap("maps/valley.json"), kb.loadEntity("villager")
+        def(kb, "loadMap") { a ->
+            val path = WorldFiles.cleanPath(str(a, 0)) ?: throw IllegalArgumentException("loadMap: \"${str(a, 0)}\" is not a valid file name")
+            val text = pluginText(ctx, m, path) ?: throw IllegalArgumentException("loadMap: the mod has no file \"$path\"")
+            val resolved = WorldFiles.resolve(WorldFiles.parseMap(path, text)) { p -> pluginText(ctx, m, p) }
+            for (p in resolved.problems.take(8)) log(id, "⚠ " + p)
+            WorldFiles.toScript(resolved)
+        }
+        def(kb, "loadEntity") { a ->
+            val path = WorldFiles.entityPath(str(a, 0)) ?: throw IllegalArgumentException("loadEntity: \"${str(a, 0)}\" is not a valid entity name")
+            val text = pluginText(ctx, m, path) ?: throw IllegalArgumentException("loadEntity: the mod has no file \"$path\"")
+            val problems = ArrayList<String>()
+            val e = WorldFiles.parseEntity(path, text, problems)
+            for (p in problems.take(8)) log(id, "⚠ " + p)
+            e?.let { WorldFiles.entityToScript(it) }
+        }
         def(kb, "supports") { a ->
             when (str(a, 0)) {
                 "shader", "postEffect" -> ModShaders.supported
-                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glCull", "glBigMesh", "bigScript", "imageSettings", "scene3d", "scene3dSkin" -> true
+                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glCull", "glBigMesh", "bigScript", "worldFiles", "imageSettings", "scene3d", "scene3dSkin" -> true
                 "labelBlur" -> android.os.Build.VERSION.SDK_INT >= 31
                 "particles", "keyEffects", "pointer" -> true
                 "sensors" -> ModSensors.available(ctx)

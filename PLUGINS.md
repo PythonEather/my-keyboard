@@ -506,7 +506,7 @@ mesh: {
   longer freeze the first frames. Updating the GPU driver or the system invalidates it by itself.
 - **`kb.glDebug(true)`** shows one line per GL layer over the keyboard: fps, frame time, resolution factor, heat level and the last shader error
   (`kb.glDebug(false)` hides it). The same numbers (plus shader cache hits) are in the mod's diagnostics.
-- `kb.supports("glFeedback")`, `kb.supports("glInstancing")`, `kb.supports("glDebug")`, `kb.supports("glQuality")`, `kb.supports("glTextures")`, `kb.supports("glBigMesh")`, `kb.supports("bigScript")`, `kb.supports("imageSettings")` and `kb.supports("scene3d")` are `true` in versions that have these.
+- `kb.supports("glFeedback")`, `kb.supports("glInstancing")`, `kb.supports("glDebug")`, `kb.supports("glQuality")`, `kb.supports("glTextures")`, `kb.supports("glBigMesh")`, `kb.supports("bigScript")`, `kb.supports("worldFiles")`, `kb.supports("imageSettings")` and `kb.supports("scene3d")` are `true` in versions that have these.
 
 If the shader fails to compile or link, the reason goes to the mod's **Script log** and `kb.glError(fragSource)` returns it (or `null`).
 Reading the same uniform name in both stages with different precision is a common link error: declare it `highp` in both, or only in one stage.
@@ -588,6 +588,47 @@ In Plugin Studio the Scene tab plays the clips too: select an object and tap a c
 Bone names are the glTF node names of the file.
 
 Not in this version: shadows, bloom and other post effects, normal maps, morph targets (blend shapes).
+
+### Maps, entities and models as separate files (`kb.loadMap`, 11.2.45)
+
+A world does not have to be built by one script. A plugin with files (a .zip, or a plugin made in Plugin Studio) can keep each map,
+each thing that is placed many times and each model in its own file:
+
+```
+plugin.json   main.lua (or main.js)
+maps/valley.json         where things stand, plus an optional camera, lights, fog and ground
+entities/villager.json   a thing that can be placed many times: its model, size, clip and any numbers the game wants
+models/villager.glb      the models (.glb, .gltf, .obj)
+```
+
+A map (`"format": "kb-map"`):
+
+```json
+{
+  "format": "kb-map", "name": "Valley", "size": [200, 200], "ground": { "color": [0.25, 0.45, 0.22] },
+  "camera": { "pos": [0, 30, 60], "target": [0, 0, 0] },
+  "objects": [
+    { "id": "elder", "entity": "villager", "pos": [4, 0, 9], "rot": [0, 90, 0], "dialog": "Welcome" },
+    { "id": "rock1", "model": "models/rock.glb", "pos": [12, 0, -3], "scale": 2 }
+  ]
+}
+```
+
+An entity (`"format": "kb-entity"`): `{ "name": "villager", "model": "models/villager.glb", "scale": 1.2, "anim": "idle", "hp": 30 }`.
+
+- An object names an `entity` (the file `entities/<name>.json`) or a `model`. Its `scale` is multiplied by the entity's. Every other key of an
+  object or an entity (`hp`, `dialog`, …) is handed to the script untouched in `data`; the object's own value wins over the entity's.
+- `id` is optional (`o1`, `o2`, … by position) and must be unique in the map. A map may hold up to 100,000 objects.
+- `kb.loadMap("maps/valley.json")` returns `{ name, path, size, ground, camera, lights, ambient, fog, objects, problems }`; each object is
+  `{ id, model, entity, pos, rot, scale, anim, data }`. Problems (a missing entity, a bad object) are in `problems` and in the log, the rest of
+  the map still loads. `kb.loadEntity("villager")` returns `{ name, path, model, scale, anim, data }` or `nil`.
+- Files are text (up to 4 MB each); models are read by the scene as usual. Check `kb.supports("worldFiles")`.
+- The files are not merged into one mesh: the script decides what to draw and when, so a big map can be drawn from several smaller meshes.
+  The keyboard does not load map tiles by itself yet (planned for 11.2.46).
+
+In Plugin Studio (a plugin with files) the **Files** tab lists every file, edits the text ones, adds `maps/` and `entities/` files and
+shows problems; the **Scene** tab has a chip for each map and draws it with the same preview as a running scene. The preview draws the first
+256 objects and at most 16 different models (the built-in scene's own limits); the file itself has no such limit.
 
 ### Installing and updating from a link
 In the plugin settings, **Install from a link** takes an https address of a plugin file (`.js`, `.json` or a `.zip` with media). A GitHub page
@@ -1114,17 +1155,17 @@ Floating-point numbers: `key_height_dp`, `corner_radius_dp`, `key_spacing_dp`, `
 `side_padding_dp`, `key_label_scale`, `key_opacity`, `press_animation`, `press_highlight`, `page_switch_anim`, `long_press_ms`, `vibration_ms`,
 `vibration_amplitude`, `bg_dim`, `bg_blur_dp`, `one_handed_width`, `wave_amplitude_percent`, `sound_volume`, `shockwave_speed`,
 `shockwave_strength`, `shockwave_reach`, `shockwave_ripple`, `tilt_parallax_strength`, `typing_glow_max`, `typing_glow_full_cps`,
-`typing_glow_calm`, `typing_glow_thickness`, `edge_swipe_zone_dp`, `edge_swipe_distance_dp`, `sound_key_pitch`, `sound_wobble`.
+`typing_glow_calm`, `typing_glow_thickness`, `key_glow_strength` (0.2 … 1), `edge_swipe_zone_dp`, `edge_swipe_distance_dp`, `sound_key_pitch`, `sound_wobble`.
 Integers and colors (`"#hex"`): `color_background`, `color_key`, `color_key_text`, `color_func`, `color_func_text`,
-`color_accent`, `color_accent_text`, `seed_color`, `wave_count`, `font_weight`, `clipboard_size`, `day_start_min`, `night_start_min`
+`color_accent`, `color_accent_text`, `key_glow_color`, `seed_color`, `wave_count`, `font_weight`, `clipboard_size`, `day_start_min`, `night_start_min`
 (minutes after midnight).
 Yes/no: `show_number_row`, `show_key_borders`, `key_preview`, `show_hints`, `show_suggestions`, `show_mic_button`,
 `show_emoji_key`, `show_globe_key`, `panel_animations`, `auto_capitalize`, `auto_correct_enabled`,
 `double_space_period`, `haptics_enabled`, `vibrate_on_release`, `strong_special_keys`, `sound_enabled`,
 `backspace_swipe`, `clipboard_history`, `instant_input`, `glide_typing`, `glide_trail`, `swipe_up_hint`,
 `space_long_press`, `auto_pair`, `incognito`, `shockwave`, `shockwave_ring`, `tilt_parallax`, `tilt_parallax_invert`, `typing_glow`,
-`edge_swipe`, `edge_swipe_haptic`, `per_app_themes`, `day_night`, `space_ticks`, `space_tick_lines`, `typing_stats`.
-Text choices: `typing_glow_edge` (`TOP`, `BOTTOM`), `typing_glow_color` (`ACCENT`, `RAINBOW`), `edge_swipe_opposite` (`EXIT`, `SWITCH`),
+`edge_swipe`, `edge_swipe_haptic`, `per_app_themes`, `day_night`, `space_ticks`, `space_tick_lines`, `typing_stats`, `key_glow`.
+Text choices: `key_glow_keys` (`ACTION`, `ENTER`, `ALL`), `typing_glow_edge` (`TOP`, `BOTTOM`), `typing_glow_color` (`ACCENT`, `RAINBOW`), `edge_swipe_opposite` (`EXIT`, `SWITCH`),
 `day_night_mode` (`TIMES`, `SUNSET`, `SYSTEM`), `space_tick_strength` (`SOFT`, `NORMAL`, `STRONG`).
 Strings: `theme_mode`, `accent_shape_preset`, `haptic_mode`, `font_style`, `color_source`, `one_handed`, `space_swipe`.
 
@@ -1333,14 +1374,15 @@ Settings → Plugins → Plugin security. With the reminder off the dot still sh
 
 ## Plugin Studio: edit a plugin inside the app
 
-Open **Settings → Plugins and mods**, expand one of your plugins and tap **Edit code**. Built-in plugins and plugins
-installed from a `.zip` open read-only.
+Open **Settings → Plugins and mods**, expand one of your plugins and tap **Edit code**. Built-in plugins open read-only.
+A plugin installed from a `.zip` (Lua or QuickJS) opens for editing too, with a **Files** tab (see below).
 
 | Tab | What it does |
 |---|---|
 | **Code** | An editor with line numbers, colours for JavaScript and Lua, and a row of keys a phone keyboard hides (`{ } ( ) ; = " '`). **Save & Run** installs the text as the plugin and reloads it at once, with no file to import. A failed run shows its error above the tabs; if the message names a line, tap it to jump there. |
 | **Log** | The mod's log and its call statistics (calls, average and slowest call, slow calls, errors). **Copy report** puts one text on the clipboard: plugin and app versions, Android and device, permissions, statistics, the last 20 log lines, and the code around the last error. Paste it when you ask for help. |
 | **Scene** | A live look at the plugin's 3D scene (see below). |
+| **Files** | Only for a plugin with files (a `.zip`, or one made in Studio): every file of the plugin, with editing of the text ones, adding and removing files, **Update plugin** (keeps the old version in Saved versions) and **Build .zip**. |
 | **Patch** | Apply a few changes without re-importing the whole file (format below). **Apply** puts the result in the editor, **Apply & Run** also saves and reloads it. |
 | **Shell** | A basic shell (`/system/bin/sh`, 10 second limit) for the keyboard's private files (`~` is the app's files folder, plugins are in `~/plugins`). It is started only by what you type here: plugins cannot use it. Built-in commands: `help`, `reload`, `log [n]`, `errors`, `report`, `undo`, `versions`, `plugins`, `version`, `clear`, `cd`. |
 

@@ -148,6 +148,7 @@ internal fun PluginsPage(settings: KeyboardSettings) {
     var expanded by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf<KeyboardPlugin?>(null) }
     var studioId by remember { mutableStateOf<String?>(null) }
+    var newPluginDialog by remember { mutableStateOf(false) }
     var pendingNetwork by remember { mutableStateOf<KeyboardPlugin?>(null) }
 
     var linkDialog by remember { mutableStateOf(false) }
@@ -248,6 +249,9 @@ internal fun PluginsPage(settings: KeyboardSettings) {
                 }
             })
         }
+        ActionItem(Icons.Rounded.Add, "New plugin in Studio", "Start a Lua or QuickJS plugin with a main script, a map and an entity file, and build it in Plugin Studio", onClick = {
+            newPluginDialog = true
+        })
         ActionItem(Icons.Rounded.Code, "Сохранить пример мода (.js)", "Своя панель, кнопка, реакция на слова и хранилище", onClick = {
             modExampleLauncher.launch("my-mod.js")
         })
@@ -291,6 +295,36 @@ internal fun PluginsPage(settings: KeyboardSettings) {
 
     studioId?.let { sid ->
         plugins.firstOrNull { it.id == sid }?.let { sp -> PluginStudioDialog(sp, onClose = { studioId = null }) }
+    }
+
+    if (newPluginDialog) {
+        var newName by remember { mutableStateOf("") }
+        var newLua by remember { mutableStateOf(true) }
+        AlertDialog(
+            onDismissRequest = { newPluginDialog = false },
+            title = { Text(tr("New plugin in Studio")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = newName, onValueChange = { newName = it }, singleLine = true, label = { Text(tr("Plugin name")) })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = newLua, onClick = { newLua = true }, label = { Text("Lua") })
+                        FilterChip(selected = !newLua, onClick = { newLua = false }, label = { Text("QuickJS") })
+                    }
+                    Text(tr("The plugin starts with main script, maps/start.json and entities/marker.json. Edit them in Studio and press Update plugin."), style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = newName.isNotBlank(), onClick = {
+                    val id = PluginPackage.idFromName(newName, plugins.map { it.id }.toSet())
+                    val stored = PluginPackage.newPlugin(id, newName.trim(), newLua)
+                    PluginRepository.importText(context, stored)
+                        .onSuccess { studioId = it.id }
+                        .onFailure { Toast.makeText(context, it.message ?: "", Toast.LENGTH_LONG).show() }
+                    newPluginDialog = false
+                }) { Text(tr("Create")) }
+            },
+            dismissButton = { TextButton(onClick = { newPluginDialog = false }) { Text(tr("Cancel")) } }
+        )
     }
 
     if (linkDialog) {
