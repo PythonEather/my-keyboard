@@ -7,6 +7,23 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
+| 11.2.46 | 2026-11-29 | `bd29627` | 11.2.46: streamed tiles, key glow fit, Studio layout |
+| 11.2.45 | 2026-11-29 | `2641b3a` | 11.2.45: Studio zip plugins, map files, key glow |
+| 11.2.44 | 2026-11-29 | `f444474` | 11.2.44: bigger script limits |
+| 11.2.43 | 2026-11-29 | `3faf7df` | 11.2.43: GL meshes up to 5,000,000 numbers, kb.supports glBigMesh |
+| 11.2.42 | 2026-11-29 | `d98b3b0` | 11.2.42: skeletal animation |
+| 11.2.41 | 2026-11-29 | `e9833b7` | 11.2.41: Scene tab |
+| 11.2.40 | 2026-11-28 | `af0b317` | 11.2.40: Plugin Studio |
+| 11.2.39 | 2026-11-28 | `7b61d4d` | 11.2.39: GL performance |
+| 11.2.38 | 2026-11-28 | `daacec6` | 11.2.38 |
+| 11.2.37 | 2026-11-28 | `7cd60fe` | 11.2.37 |
+| 11.2.36 | 2026-11-28 | `dc8aada` | 11.2.36 |
+| 11.2.35 | 2026-11-27 | `981bbfa` | 11.2.35 |
+| 11.2.34 | 2026-11-27 | `f57f83b` | 11.2.34 |
+| 11.2.33 | 2026-11-27 | `58a7371` | 11.2.33: tabbed settings pages |
+| 11.2.32 | 2026-11-27 | `30a9703` | 11.2.32: settings redesign and round search |
+| 11.2.31 | 2026-11-27 | `217fbee` | 11.2.31: home screen redesign |
+| 11.2.30 | 2026-11-27 | `111dab2` | 11.2.30: new release signing key |
 | 11.2.29 | 2026-11-27 | `879968b` | 11.2.29: full backup |
 | 11.2.28 | 2026-11-27 | `be53209` | 11.2.28: shockwave, tilt parallax, typing glow, edge swipe, themes by app and time, layout profiles, sound packs, cursor ticks, typing stats |
 | 11.2.27 | 2026-11-27 | `d57e742` | 11.2.27: wash, emoji button, plugin changelog, clipboard categories, About redesign |
