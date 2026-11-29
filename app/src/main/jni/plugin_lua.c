@@ -35,10 +35,10 @@
 
 enum RunMode { BOOTSTRAP, EVAL };
 
-#define MEMORY_LIMIT (64u * 1024u * 1024u)
+#define MEMORY_LIMIT (256u * 1024u * 1024u)
 #define HOOK_COUNT 10000
 #define DATA_LIMIT (16u * 1024u * 1024u)   /* string bytes per host call or result */
-#define DATA_NODES 2000000u                 /* values (numbers, strings, tables) per host call or result */
+#define DATA_NODES 6000000u                 /* values (numbers, strings, tables) per host call or result */
 #define MAX_DEPTH 32                        /* nesting converted from Lua; deeper values become nil */
 #define MAX_JAVA_DEPTH 64
 

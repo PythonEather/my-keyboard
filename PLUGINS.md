@@ -13,7 +13,7 @@ add its own panels, buttons, keys and suggestions, store data, use the network, 
 **draw and animate anything on top of the keyboard** (including OpenGL shaders and lit 3D models), find out where each key is, "press" keys, and change the layout
 and the look on the fly. For example, you can make a character that walks over the keys and types (example below).
 The script runs in a sandbox: it has no access to Java or to other apps' files (each mod has its own folder, `kb.files`);
-anything that touches text, the network, links and AI needs a permission; and every script call has a time limit (300 ms by default, up to 2 s with `callBudgetMs`; loading — 2 s),
+anything that touches text, the network, links and AI needs a permission; and every script call has a time limit (300 ms by default, up to 10 s with `callBudgetMs`; loading — 2 s, or `callBudgetMs` if that is larger),
 so a stuck mod cannot freeze the keyboard. The limit is per call, not per frame: drawing does not run in the script (see below). Errors and `console.log` output are shown in the plugin card ("Script log").
 
 Scripts run on Rhino by default. To pick QuickJS for a particular mod, add
@@ -53,7 +53,7 @@ Plugins here are not limited to a few buttons, to Android 13+ shaders or to a 30
 Three things people often get wrong:
 
 - **"Shaders need Android 13+."** Only AGSL does. GLSL layers are plain OpenGL ES and work on every Android version the app installs on.
-- **"Scripts are limited to 300 ms."** That is the default budget of *one script call*, and `callBudgetMs` raises it to 2000. Heavy
+- **"Scripts are limited to 300 ms."** That is the default budget of *one script call*, and `callBudgetMs` raises it to 10000. Heavy
   drawing never runs inside the script: GL layers render on their own thread, particles, batches and retained groups are drawn by the
   keyboard, so a mod only sets parameters and the budget is almost never the limit.
 - **"It is the same as the official keyboard."** This is an independent fork with its own releases. It started from the original and adds
@@ -72,7 +72,7 @@ Three things people often get wrong:
 | `config` | no | The mod's own settings — they appear in its card (see "Mod settings") |
 | `script` | no | The mod's JavaScript (a string or an array of strings) |
 | `scriptEngine` | no | `rhino` (default), `quickjs` or `lua` |
-| `callBudgetMs` | no | How many ms one script call gets: 300 (default) … 2000. Needed by heavy mods (3D, big meshes). Time spent inside `kb.*` functions (for example parsing a mesh in `kb.overlay`) does not count toward the limit (Rhino) |
+| `callBudgetMs` | no | How many ms one script call gets: 300 (default) … 10000. Needed by heavy mods (3D, big meshes). Time spent inside `kb.*` functions (for example parsing a mesh in `kb.overlay`) does not count toward the limit (Rhino) |
 | `display` | no | The mod's own screen: `fullscreen`, `landscape`, `landscape-right` or `floating` (see "The mod's own screen") |
 | `enabledByDefault` | no | `false` — a built-in plugin appears turned off |
 
@@ -506,7 +506,7 @@ mesh: {
   longer freeze the first frames. Updating the GPU driver or the system invalidates it by itself.
 - **`kb.glDebug(true)`** shows one line per GL layer over the keyboard: fps, frame time, resolution factor, heat level and the last shader error
   (`kb.glDebug(false)` hides it). The same numbers (plus shader cache hits) are in the mod's diagnostics.
-- `kb.supports("glFeedback")`, `kb.supports("glInstancing")`, `kb.supports("glDebug")`, `kb.supports("glQuality")`, `kb.supports("glTextures")`, `kb.supports("glBigMesh")`, `kb.supports("imageSettings")` and `kb.supports("scene3d")` are `true` in versions that have these.
+- `kb.supports("glFeedback")`, `kb.supports("glInstancing")`, `kb.supports("glDebug")`, `kb.supports("glQuality")`, `kb.supports("glTextures")`, `kb.supports("glBigMesh")`, `kb.supports("bigScript")`, `kb.supports("imageSettings")` and `kb.supports("scene3d")` are `true` in versions that have these.
 
 If the shader fails to compile or link, the reason goes to the mod's **Script log** and `kb.glError(fragSource)` returns it (or `null`).
 Reading the same uniform name in both stages with different precision is a common link error: declare it `highp` in both, or only in one stage.
@@ -680,7 +680,7 @@ The `kb.*` functions, events, permissions and time limits are the same as for Ja
 - **`kb.json.encode(value)` and `kb.json.decode(text)`** for JSON. `kb.storage.get(key, fallback)` and `kb.storage.set(key, value)` keep Lua values.
 - **`print(...)`** and `console.log(...)` write to the Script log.
 - **`require("lib.maze")`** (or `require("lib/maze.lua")`) loads another `.lua` file from the mod's `.zip`; the result is cached.
-- **Sandbox.** The standard libraries `base`, `coroutine`, `table`, `string`, `utf8` and `math` are there. `io`, `os`, `debug`, `package`, `dofile`, `loadfile`, `collectgarbage` and `string.dump` are removed, and `load` reads text only. A script gets 64 MB of memory, and a script that runs past its time limit is stopped even if it wraps the loop in `pcall`.
+- **Sandbox.** The standard libraries `base`, `coroutine`, `table`, `string`, `utf8` and `math` are there. `io`, `os`, `debug`, `package`, `dofile`, `loadfile`, `collectgarbage` and `string.dump` are removed, and `load` reads text only. A script gets 256 MB of memory (64 MB before 11.2.44; check `kb.supports("bigScript")`), and a script that runs past its time limit is stopped even if it wraps the loop in `pcall`.
 - Lua mods are not covered by the `tools/plugin-test` check (it runs JavaScript in Node).
 
 ## Sound, vibration, voice

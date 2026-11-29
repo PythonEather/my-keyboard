@@ -321,7 +321,7 @@ data class KeyboardPlugin(
     /** Свои настройки мода (блок "config"). */
     val config: List<ModOption> = emptyList(),
     val scriptEngine: PluginScriptEngine = PluginScriptEngine.RHINO,
-    /** Сколько мс даётся одному вызову скрипта (манифест: "callBudgetMs", 300..2000). */
+    /** Сколько мс даётся одному вызову скрипта (манифест: "callBudgetMs", 300..10000). */
     val callBudgetMs: Int = 300,
     /**
      * Свой экран мода (манифест: "display"): "fullscreen" — на весь экран, "floating" — плавающая панель,
@@ -537,7 +537,7 @@ object PluginParser {
             "lua" -> PluginScriptEngine.LUA
             else -> throw IllegalArgumentException("scriptEngine: expected rhino, quickjs or lua")
         }
-        val callBudget = o.optInt("callBudgetMs", 300).coerceIn(300, 2000)
+        val callBudget = o.optInt("callBudgetMs", 300).coerceIn(300, 10000)
         val display = o.optString("display", "").trim()
         require(display.isEmpty() || display == "fullscreen" || display == "floating" || display == "landscape" || display == "landscape-right") {
             "display: expected fullscreen, landscape, landscape-right or floating"

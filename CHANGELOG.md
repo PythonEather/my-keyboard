@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 11.2.44
+- Bigger script limits: a Lua or JS mod now gets 256 MB of memory (was 64 MB) and up to 6,000,000 values per host call or result (was 2,000,000). A big world no longer has to be trimmed to squeeze through
+- `callBudgetMs` in the manifest now goes up to 10000 (was 2000), and the load call gets the same budget when it is larger than 2 s
+- New `kb.supports("bigScript")`: `true` on this version, so a mod can keep its smaller world on older keyboards
+- The app asks Android for a large Java heap (`largeHeap`) so big meshes do not run it out of memory
+
 ## 11.2.43
 - Bigger GL meshes: a mesh in a GL layer may now hold up to 5,000,000 numbers and 5,000,000 indices (it was 1,000,000 of each), about 416,000 vertices at 12 numbers each instead of about 83,000. This lifts the ceiling for big 3D maps
 - New `kb.supports("glBigMesh")`: `true` on this version. A mod that wants the bigger budget checks it and keeps its old, smaller budget on older keyboards, because a mesh over the limit loses the attributes that do not fit
