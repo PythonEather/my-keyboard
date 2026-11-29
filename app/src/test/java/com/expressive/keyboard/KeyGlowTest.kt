@@ -38,4 +38,23 @@ class KeyGlowTest {
         assertEquals(0f, KeyGlow.ringAlpha(0, 0f), 0f)
         assertEquals(1f, KeyGlow.ringAlpha(0, 5f), 0f)   // strength is capped
     }
+
+    @Test fun styleAndEmojiMode() {
+        assertEquals("PHOTO", KeyGlow.style(null))
+        assertEquals("RING", KeyGlow.style("RING"))
+        assertTrue(KeyGlow.applies("EMOJI", KeyType.STICKERS))
+        assertTrue(KeyGlow.applies("EMOJI", KeyType.ENTER))
+        assertFalse(KeyGlow.applies("ACTION", KeyType.STICKERS))
+    }
+
+    @Test fun syncedBoxIsTheKeyAndTweaksMoveIt() {
+        val body = floatArrayOf(2f, 2f, 52f, 42f)
+        val synced = KeyGlow.box(body, true, 5f, 3f, 3f)
+        for (i in 0..3) assertEquals(body[i], synced[i], 0f)
+        val own = KeyGlow.box(body, false, 2f, 3f, -1f)
+        assertEquals(3f, own[0], 0.001f)
+        assertEquals(-1f, own[1], 0.001f)
+        assertEquals(57f, own[2], 0.001f)
+        assertEquals(43f, own[3], 0.001f)
+    }
 }

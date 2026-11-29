@@ -1,0 +1,13 @@
+{
+  "id": "gl.tiles.demo",
+  "name": "Streamed tiles demo",
+  "version": "1.0",
+  "description": "A 480 m terrain is handed to the keyboard one tile per timer tick with kb.glTile, and kb.glTileView hides the tiles that are far away while the camera flies over it. No tile is big, so no call hits the time limit.",
+  "icon": "🏔",
+  "scriptEngine": "quickjs",
+  "main": "main.js",
+  "config": [
+    { "id": "range", "title": "Draw distance (m)", "type": "slider", "min": 60, "max": 400, "step": 20, "default": 160 },
+    { "id": "speed", "title": "Flight speed", "type": "slider", "min": 0, "max": 4, "step": 0.5, "default": 1.5 }
+  ]
+}

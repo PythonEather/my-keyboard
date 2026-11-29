@@ -333,7 +333,14 @@ internal fun KeyView(
     val fr = shapeFractions(key.type)
     val glowOn = settings.keyGlow && KeyGlow.applies(settings.keyGlowKeys, key.type)
     val glowColor = remember(settings.keyGlowColor) { Color(settings.keyGlowColor) }
-    val glowStrength = settings.keyGlowStrength
+    val glowPath = remember { Path() }
+    // "PHOTO" style: glowing keys report where they are, the others take their light
+    val spillOn = settings.keyGlow && settings.keyGlowStyle == "PHOTO" && settings.keyGlowSpill > 0f &&
+        !glowOn && key.type != KeyType.SPACER
+    val glowSource = glowOn && settings.keyGlowStyle == "PHOTO"
+    var glowAt by remember { mutableStateOf<Offset?>(null) }
+    val glowId = remember { Any() }
+    DisposableEffect(glowSource) { onDispose { GlowSources.rects.remove(glowId) } }
     val capPx = with(LocalDensity.current) { settings.cornerRadiusDp.dp.toPx() }
     val border = settings.showKeyBorders
     val borderColor = palette.outline
@@ -936,6 +943,13 @@ internal fun KeyView(
         modifier = Modifier.fillMaxSize()
             .padding(horizontal = gapX / 2, vertical = gapY / 2)
             .onGloballyPositioned { holder.coords = it }
+            .then(if (glowSource || spillOn) Modifier.onGloballyPositioned {
+                val at = it.positionInRoot()
+                if (glowSource) {
+                    val r = Rect(at.x, at.y, at.x + it.size.width, at.y + it.size.height)
+                    if (GlowSources.rects[glowId] != r) GlowSources.rects[glowId] = r
+                } else glowAt = at
+            } else Modifier)
             .graphicsLayer {
                 Anims.apply(this, pressAnim, anim.value.coerceIn(-0.6f, 1.3f), press)
                 applyKeyFx(KeyboardGeometry.nameOf(key, label), key.type == KeyType.CHARACTER)
@@ -973,12 +987,21 @@ internal fun KeyView(
                 val w = wash.value
                 if (w > 0f) drawWash(w, washColor, fr.first * min(size.width, size.height))
             }
-            // key glow: a coloured edge on the special keys (static: it is not redrawn while the key does not change)
-            .then(if (glowOn) Modifier.drawBehind { drawKeyGlow(glowColor, glowStrength, fr.first * min(size.width, size.height)) } else Modifier),
+            // key glow: drawn on the same outline as the key body, so it follows the theme's size and shape
+            .then(if (glowOn || spillOn) Modifier.drawBehind {
+                val m = min(size.width, size.height)
+                var rest = fr.first * m
+                if (isChar) rest = min(rest, capPx)
+                val o = keyOutline(style, drawP, rest, fr.second * m)
+                if (glowOn) drawKeyGlow(o, settings, glowColor, drawP, glowPath)
+                else glowAt?.let { drawGlowSpill(o, settings, glowColor, it, glowPath) }
+            } else Modifier),
         contentAlignment = Alignment.Center
     ) {
         val st = style
-        val fg = pressedLabelColor(st, colors, pressed && PressFx.highlight > 0.5f)
+        val themeFg = pressedLabelColor(st, colors, pressed && PressFx.highlight > 0.5f)
+        // on a solid coloured key the label is white, or black on a light colour
+        val fg = if (glowSource) (if (glowColor.luminance() > 0.55f) Color.Black else Color.White) else themeFg
         val scale = st?.fontScale ?: 1f
         val custom = st?.label
         val dens = LocalDensity.current.density

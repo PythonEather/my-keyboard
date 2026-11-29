@@ -202,7 +202,9 @@ sealed interface OverlayItem {
         /** The built-in 3D engine: models, camera, lights and objects drawn after the shader, in the same depth buffer (see Scene3d*.kt). */
         val scene: SceneSpec? = null,
         /** Back-face culling for the layer's mesh: triangles that face away from the camera are not shaded (counter-clockwise = front). */
-        val cull: Boolean = false
+        val cull: Boolean = false,
+        /** Name of a tile set (kb.glTile): the layer draws every tile of the set, each its own mesh, instead of `mesh`. */
+        val tiles: String? = null
     ) : OverlayItem {
         val liveKey: String? get() = id?.let { GlSupport.liveKey(pluginId, it) }
     }
@@ -284,7 +286,8 @@ sealed interface OverlayItem {
                         minScale = f(o, "minScale", 0.4f).coerceIn(0.1f, 1f),
                         textures = GlTextures.parse(o["textures"]),
                         scene = scene,
-                        cull = o["cull"] == true
+                        cull = o["cull"] == true,
+                        tiles = o["tiles"]?.toString()?.let { TileSets.cleanId(it) }
                     )
                 }
                 "batch" -> GlBatch.parse(o, x, y, f(o, "w", 0f), f(o, "h", 0f), alpha, rot)

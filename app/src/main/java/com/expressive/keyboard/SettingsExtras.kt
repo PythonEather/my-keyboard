@@ -123,16 +123,44 @@ internal fun ExtrasPage(settings: KeyboardSettings) {
     SettingsSection("Key glow") {
         ToggleItem(
             Icons.Rounded.AutoAwesome, "Key glow",
-            "A soft glow along the edge of the special keys, in the colour you pick",
+            "Coloured special keys and their light, in the colour you pick",
             settings.keyGlow
         ) { putB("key_glow", it) }
         if (settings.keyGlow) {
             ChoiceItem(
+                Icons.Rounded.AutoAwesome, "Glow style", null,
+                listOf("PHOTO" to "Solid + spill light", "RING" to "Edge ring", "BOTTOM" to "From the bottom"), settings.keyGlowStyle
+            ) { putS("key_glow_style", it) }
+            ChoiceItem(
                 Icons.Rounded.Straighten, "Glowing keys", null,
-                listOf("ACTION" to "Backspace, Enter, ?123", "ENTER" to "Enter only", "ALL" to "Every key"), settings.keyGlowKeys
+                listOf("ACTION" to "Backspace, Enter, ?123", "EMOJI" to "Those + emoji", "ENTER" to "Enter only", "ALL" to "Every key"), settings.keyGlowKeys
             ) { putS("key_glow_keys", it) }
             ColorRow("Glow colour", settings.keyGlowColor, Color(KeyGlow.DEFAULT_COLOR)) { glowPicker = true }
             SliderItem(Icons.Rounded.Animation, "Glow strength", settings.keyGlowStrength, 0.2f..1f, pct, { putF("key_glow_strength", it) })
+            if (settings.keyGlowStyle == "PHOTO") {
+                SliderItem(Icons.Rounded.Animation, "Light on nearby keys", settings.keyGlowSpill, 0f..1f, pct, { putF("key_glow_spill", it) })
+                SliderItem(
+                    Icons.Rounded.Straighten, "Light reach", settings.keyGlowSpread, 1f..4f,
+                    { String.format("%.1f×", it) }, { putF("key_glow_spread", it) }
+                )
+            } else {
+                SliderItem(
+                    Icons.Rounded.Straighten, "Glow width", settings.keyGlowWidth, 3f..24f,
+                    { "${it.roundToInt()} dp" }, { putF("key_glow_width", it) }
+                )
+            }
+            ToggleItem(
+                Icons.Rounded.Straighten, "Sync with key size",
+                "The glow takes the exact size and shape of the key. Turn off to set them yourself",
+                settings.keyGlowSync
+            ) { putB("key_glow_sync", it) }
+            if (!settings.keyGlowSync) {
+                val dpText: (Float) -> String = { String.format("%+.1f dp", it) }
+                SliderItem(Icons.Rounded.Straighten, "Glow size", settings.keyGlowSize, -10f..8f, dpText, { putF("key_glow_size", it) })
+                SliderItem(Icons.Rounded.Straighten, "Move left / right", settings.keyGlowX, -10f..10f, dpText, { putF("key_glow_x", it) })
+                SliderItem(Icons.Rounded.Straighten, "Move up / down", settings.keyGlowY, -10f..10f, dpText, { putF("key_glow_y", it) })
+                SliderItem(Icons.Rounded.Straighten, "Roundness", settings.keyGlowRound, 0f..1f, pct, { putF("key_glow_round", it) })
+            }
         }
     }
     if (glowPicker) {

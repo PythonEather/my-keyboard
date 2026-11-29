@@ -114,6 +114,9 @@ object GlSupport {
 
     fun cachedMesh(owner: String, key: String): GlMesh? = meshes[owner + "/" + key]
 
+    /** Streamed meshes (kb.glTile): "pluginId/setId" -> tiles. Any change wakes the renderers like a new uniform does. */
+    val tiles = TileSets<GlMesh> { liveVersion++ }
+
     /** Значения uniform, присланные через kb.glUniforms: рендерер читает их каждый кадр, список элементов не пересобирается. */
     private val live = ConcurrentHashMap<String, ConcurrentHashMap<String, FloatArray>>()
 
@@ -296,6 +299,9 @@ class GlMesh(
     }
 }
 
+/** New tile meshes sent to the GPU per frame: a big set arrives over a few frames instead of in one hitch. */
+private const val TILE_UPLOADS_PER_FRAME = 2
+
 /** Built-in uniforms whose value changes without any message from the mod. */
 private val DYNAMIC_UNIFORMS = hashSetOf("iTime", "iFrame", "iTouch", "iTilt", "iAudio")
 
@@ -326,6 +332,10 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
     private var uniforms: List<GlUniform> = emptyList()
 
     private var meshIds = IntArray(0)
+    /** Buffers of the streamed tiles on the GPU, by tile. At most TILE_UPLOADS_PER_FRAME new ones per frame, so a big set arrives over a few frames instead of in one hitch. */
+    private val tileGpu = java.util.IdentityHashMap<TileSets.Tile<GlMesh>, IntArray>()
+    private var tilesVersion = -1
+    private var tilesPending = false
     private var meshOwner: GlMesh? = null
     private var meshKey: String? = null
     private var lastBufW = 0
@@ -471,6 +481,8 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
     }
 
     private fun releaseEgl() {
+        tileGpu.clear()
+        tilesVersion = -1
         scene3d?.release()
         scene3d = null
         sceneSnap = null
@@ -508,7 +520,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
             }
             val live = GlSupport.liveVersion
             val changed = wasPaused || p !== lastPrepared || live != lastLive || viewW != lastW || viewH != lastH
-            if (!changed && !animated && !sceneMoving) {
+            if (!changed && !animated && !sceneMoving && !tilesPending) {
                 // nothing moved and the shader does not animate: the last frame stays on the screen
                 GlSupport.recordSkip()
                 LockSupport.parkNanos(16_000_000L)
@@ -831,8 +843,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         it.position(0)
     }
 
-    private fun uploadMesh(m: GlMesh) {
-        if (meshIds.isNotEmpty()) GLES20.glDeleteBuffers(meshIds.size, meshIds, 0)
+    private fun createBuffers(m: GlMesh): IntArray {
         val n = m.attribs.size + if (m.indices != null) 1 else 0
         val ids = IntArray(n)
         GLES20.glGenBuffers(n, ids, 0)
@@ -852,7 +863,12 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
             }
         }
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
-        meshIds = ids
+        return ids
+    }
+
+    private fun uploadMesh(m: GlMesh) {
+        if (meshIds.isNotEmpty()) GLES20.glDeleteBuffers(meshIds.size, meshIds, 0)
+        meshIds = createBuffers(m)
         meshOwner = m
         meshKey = m.key
     }
@@ -1031,6 +1047,10 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
 
     private fun drawMesh(p: GlPrepared, w: Int, h: Int, t: Float, frame: Int) {
         val item = p.item
+        if (item.tiles != null) {
+            drawTiles(p, w, h, t, frame)
+            return
+        }
         val given = item.mesh ?: GlMesh.QUAD
         val use: GlMesh
         if (given.reuse) {
@@ -1064,13 +1084,18 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         val m = meshOwner ?: return
         GLES20.glUseProgram(program)
         setUniforms(p, w, h, t, frame)
+        issueDraw(item, m, meshIds)
+    }
+
+    /** Binds the buffers [ids] of mesh [m] to the current program and draws it. The program and its uniforms are already set. */
+    private fun issueDraw(item: OverlayItem.Gl, m: GlMesh, ids: IntArray) {
         var i = 0
         val enabled = ArrayList<Int>()
         val divided = ArrayList<Int>()
         for ((name, a) in m.attribs) {
             val loc = GLES20.glGetAttribLocation(program, name)
             if (loc >= 0) {
-                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, meshIds[i])
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ids[i])
                 GLES20.glEnableVertexAttribArray(loc)
                 GLES20.glVertexAttribPointer(loc, a.size, GLES20.GL_FLOAT, false, 0, 0)
                 if (a.divisor > 0 && glVersion >= 3) {
@@ -1091,7 +1116,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
             GlSupport.fail(item.frag, "GL: instances needs OpenGL ES 3.0 (use #version 300 es), only one copy is drawn")
         }
         if (m.indices != null) {
-            GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, meshIds[i])
+            GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ids[i])
             if (m.wide) {
                 // 32-bit indices: core in OpenGL ES 3, otherwise the OES_element_index_uint extension
                 if (glVersion >= 3 || uintOk) {
@@ -1113,6 +1138,54 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         for (loc in divided) GLES30.glVertexAttribDivisor(loc, 0)
         for (loc in enabled) GLES20.glDisableVertexAttribArray(loc)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+    }
+
+    /** The streamed tiles of the layer (kb.glTile): every visible tile is drawn with the layer's shader; new ones go to the GPU a few per frame. */
+    private fun drawTiles(p: GlPrepared, w: Int, h: Int, t: Float, frame: Int) {
+        val item = p.item
+        val snap = GlSupport.tiles.read(GlSupport.liveKey(item.pluginId, item.tiles ?: return))
+        if (snap == null) {
+            freeTiles(emptyList())
+            tilesPending = false
+            return
+        }
+        if (snap.version != tilesVersion) {
+            freeTiles(snap.all)
+            tilesVersion = snap.version
+        }
+        GLES20.glUseProgram(program)
+        setUniforms(p, w, h, t, frame)
+        var uploaded = 0
+        var pending = false
+        for (tile in snap.visible) {
+            var ids = tileGpu[tile]
+            if (ids == null) {
+                if (uploaded >= TILE_UPLOADS_PER_FRAME) {
+                    pending = true
+                    continue
+                }
+                ids = createBuffers(tile.mesh)
+                tileGpu[tile] = ids
+                uploaded++
+            }
+            issueDraw(item, tile.mesh, ids)
+        }
+        tilesPending = pending
+    }
+
+    /** Deletes the GPU buffers of tiles that are not in [keep] any more (removed or replaced). */
+    private fun freeTiles(keep: List<TileSets.Tile<GlMesh>>) {
+        if (tileGpu.isEmpty()) return
+        val alive = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<TileSets.Tile<GlMesh>, Boolean>())
+        alive.addAll(keep)
+        val it = tileGpu.entries.iterator()
+        while (it.hasNext()) {
+            val e = it.next()
+            if (e.key !in alive) {
+                GLES20.glDeleteBuffers(e.value.size, e.value, 0)
+                it.remove()
+            }
+        }
     }
 }
 

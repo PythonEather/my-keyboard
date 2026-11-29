@@ -316,7 +316,8 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
                         Text(tr(plugin.name), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         Text(
                             (if (!editable) tr("read only") else if (dirty) tr("not saved") else tr("saved")) + " · " + (if (lua) "Lua" else "JavaScript") + (if (isPkg) " · " + tr("package") else "") + " · " + tfv.text.count { it == '\n' }.plus(1) + " " + tr("lines"),
-                            style = MaterialTheme.typography.bodySmall, color = if (dirty) cs.tertiary else cs.onSurfaceVariant
+                            style = MaterialTheme.typography.bodySmall, color = if (dirty) cs.tertiary else cs.onSurfaceVariant,
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                     }
                     if (editable) {
@@ -324,12 +325,17 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
                             if (history.isNotEmpty()) { tfv = TextFieldValue(history.removeAt(history.lastIndex)); lastPush = 0L }
                         }, enabled = history.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, tr("Undo")) }
                         IconButton(onClick = { versionsOpen = true }) { Icon(Icons.Rounded.History, tr("Versions")) }
-                        Button(onClick = { saveAndRun() }, enabled = loaded) {
-                            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (isPkg) tr("Update plugin") else tr("Save & Run"))
-                        }
+                    }
+                }
+                // the main button has its own row: next to the icons it squeezed the title into a narrow column
+                if (editable) {
+                    Button(
+                        onClick = { saveAndRun() }, enabled = loaded,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
+                        Text(if (isPkg) tr("Update plugin") else tr("Save & Run"), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
                 }
                 // ---------- result of the last run
@@ -358,9 +364,10 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
                 // tab codes: 0 Code, 1 Scene, 2 Log, 3 Patch, 4 Shell, 5 Files (plugins with files only, after Code)
                 val tabCodes = if (isPkg) listOf(0, 5, 1, 2, 3, 4) else listOf(0, 1, 2, 3, 4)
                 val tabNames = mapOf(0 to tr("Code"), 1 to tr("Scene"), 2 to tr("Log"), 3 to tr("Patch"), 4 to tr("Shell"), 5 to tr("Files"))
-                SecondaryTabRow(selectedTabIndex = tabCodes.indexOf(tab).coerceAtLeast(0)) {
+                // scrollable: six equal tabs broke the words ("Cod/e") on a narrow screen or with a large font
+                ScrollableTabRow(selectedTabIndex = tabCodes.indexOf(tab).coerceAtLeast(0), edgePadding = 0.dp) {
                     tabCodes.forEach { code ->
-                        Tab(selected = tab == code, onClick = { tab = code }, text = { Text(tabNames[code].orEmpty()) })
+                        Tab(selected = tab == code, onClick = { tab = code }, text = { Text(tabNames[code].orEmpty(), maxLines = 1, softWrap = false) })
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {

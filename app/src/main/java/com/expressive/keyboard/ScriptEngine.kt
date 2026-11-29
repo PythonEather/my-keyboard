@@ -559,6 +559,7 @@ object ScriptHost {
         m.players.clear()
         m.reverb.release()
         m.runtime.close()
+        GlSupport.tiles.clearPlugin(m.plugin.id)
     }
 
     private fun publish() {
@@ -1464,6 +1465,35 @@ object ScriptHost {
             GlSupport.putUniforms(GlSupport.liveKey(id, gid), patch.entries.associate { it.key.toString() to it.value })
             true
         }
+        // streamed meshes: kb.glTile(set, tile, { attribs, indices, mode, center?, radius? }) adds or replaces one tile of the set a layer names in `tiles`;
+        // kb.glTile(set, tile, null) removes it; kb.glTileView(set, [x, y, z], radius) hides tiles further away; kb.glTileClear(set); kb.glTiles(set) -> { tiles, numbers }
+        def(kb, "glTile") { a ->
+            val setId = TileSets.cleanId(str(a, 0)) ?: throw IllegalArgumentException("glTile: the set name is 1 to 64 characters from A-Z a-z 0-9 . _ : -")
+            val tileId = TileSets.cleanId(str(a, 1)) ?: throw IllegalArgumentException("glTile: the tile name is 1 to 64 characters from A-Z a-z 0-9 . _ : -")
+            val setKey = GlSupport.liveKey(id, setId)
+            val raw = fromJs(a.getOrNull(2))
+            if (raw == null) return@def GlSupport.tiles.remove(setKey, tileId)
+            val o = raw as? Map<*, *> ?: throw IllegalArgumentException("glTile: the third argument is { attribs, indices, ... } or null")
+            val mesh = GlMesh.parse(o.filterKeys { it != "key" }) ?: throw IllegalArgumentException("glTile: the tile has no mesh data (attribs)")
+            val numbers = mesh.attribs.values.sumOf { it.data.size } + (mesh.indices?.size ?: 0)
+            val center = (o["center"] as? List<*>)?.takeIf { it.size >= 3 }?.let { c -> FloatArray(3) { i -> (c[i] as? Number)?.toFloat() ?: 0f } }
+            val radius = (o["radius"] as? Number)?.toFloat() ?: 0f
+            GlSupport.tiles.put(setKey, tileId, mesh, numbers, center, radius)?.let { throw IllegalArgumentException("glTile: $it") }
+            true
+        }
+        def(kb, "glTileView") { a ->
+            val setId = TileSets.cleanId(str(a, 0)) ?: return@def false
+            val pos = (fromJs(a.getOrNull(1)) as? List<*>)?.takeIf { it.size >= 3 }?.let { c -> FloatArray(3) { i -> (c[i] as? Number)?.toFloat() ?: 0f } }
+            GlSupport.tiles.setView(GlSupport.liveKey(id, setId), pos, num(a, 2, 0.0).toFloat())
+        }
+        def(kb, "glTileClear") { a ->
+            val setId = TileSets.cleanId(str(a, 0)) ?: return@def false
+            GlSupport.tiles.clear(GlSupport.liveKey(id, setId))
+        }
+        def(kb, "glTiles") { a ->
+            val setId = TileSets.cleanId(str(a, 0)) ?: return@def null
+            GlSupport.tiles.info(GlSupport.liveKey(id, setId))?.let { (n, f) -> mapOf("tiles" to n, "numbers" to f.toDouble()) }
+        }
         // changes the 3D scene of the gl layer with this id (scene: { ... } in the element), see PLUGINS.md "3D scenes": the renderer picks the change up on its next frame
         def(kb, "scene") { a ->
             val gid = str(a, 0)
@@ -1492,7 +1522,7 @@ object ScriptHost {
         def(kb, "supports") { a ->
             when (str(a, 0)) {
                 "shader", "postEffect" -> ModShaders.supported
-                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glCull", "glBigMesh", "bigScript", "worldFiles", "imageSettings", "scene3d", "scene3dSkin" -> true
+                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "imageSettings", "scene3d", "scene3dSkin" -> true
                 "labelBlur" -> android.os.Build.VERSION.SDK_INT >= 31
                 "particles", "keyEffects", "pointer" -> true
                 "sensors" -> ModSensors.available(ctx)

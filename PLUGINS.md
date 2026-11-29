@@ -498,6 +498,34 @@ mesh: {
   extension (almost every phone has one of the two).
 - The host keeps up to 32 meshes by `key`. Sending the same mesh again does not upload it to the GPU a second time.
 - Up to 4 GL layers per `kb.overlay` / `kb.background` list. `gl` and `batch` elements are not drawn inside groups or `canvas` panels.
+
+**Streamed tiles (`tiles`, `kb.glTile`).** A layer with `mesh` has one mesh, and a big world has to be built and handed over in one call.
+A layer with `tiles: "<set name>"` instead draws a *set* of meshes, and the mod fills the set a piece at a time. Check `kb.supports("glTiles")`.
+
+```js
+kb.overlay([{ type: "gl", id: "world", vert: V, frag: F, tiles: "terrain", depth: true }]);
+
+// one small call per tick: each tile is a mesh like any other (attribs, indices, mode), plus an optional place
+kb.glTile("terrain", "t3_4", { attribs: { aPos: { size: 3, data: [...] }, aCol: { size: 3, data: [...] } }, indices: [...],
+                               center: [x, y, z], radius: 24 });
+kb.glTile("terrain", "t3_4", null);          // remove a tile (and free its memory)
+kb.glTileView("terrain", [camX, camY, camZ], 160);   // draw only tiles whose center is within 160 m (plus their radius) of this point
+kb.glTileView("terrain", null, 0);           // draw all of them again
+kb.glTileClear("terrain");                   // remove the whole set
+kb.glTiles("terrain");                       // { tiles, numbers }, or null
+```
+
+- Each tile counts against the call limit on its own, so a world of any size can arrive over many timer ticks, and the time limit
+  (`callBudgetMs`) is only about one tile. Sending a tile again with the same name replaces it, so a tile can be swapped for a more or
+  less detailed one (level of detail) without touching the others.
+- The layer draws every tile of the set with its own shader, in one depth buffer. `kb.glTileView` is checked by the keyboard, so the mod does
+  not resend anything while the player walks: a tile with a `center` and `radius` is drawn only while it is near the view point, and a
+  tile without a `center` is always drawn. The mod's camera uniforms still come from `kb.glUniforms`.
+- New tiles go to the GPU two per frame, so a big set appears over a few frames instead of freezing one. A set holds up to 1,024 tiles and
+  16,000,000 numbers (attribs and indices together); `kb.glTile` throws a clear error when a tile does not fit. Up to 8 sets at once.
+  A set belongs to the mod and is removed when the mod stops or reloads. Names: 1 to 64 characters from `A-Z a-z 0-9 . _ : -`.
+- `mesh` and `key` are not used for a layer with `tiles`. A tile has no `key`: the set keeps it by its name.
+- The demo `plugins/tile_demo` flies over a 480 m terrain built from 225 tiles.
 - A shader that does not read `iTime`, `iFrame`, `iTouch`, `iTilt` or `iAudio` is drawn once and then only when something changes. A layer with `feedback: true` is always redrawn at its fps.
 - **Instancing (OpenGL ES 3.0, `#version 300 es`)**: give the mesh `instances: N` and mark per-copy attributes with `divisor: 1`
   (`aOff: { size: 3, divisor: 1, data: [...] }`, N groups of numbers). One draw call then paints N copies and `gl_InstanceID` counts them.
@@ -506,7 +534,7 @@ mesh: {
   longer freeze the first frames. Updating the GPU driver or the system invalidates it by itself.
 - **`kb.glDebug(true)`** shows one line per GL layer over the keyboard: fps, frame time, resolution factor, heat level and the last shader error
   (`kb.glDebug(false)` hides it). The same numbers (plus shader cache hits) are in the mod's diagnostics.
-- `kb.supports("glFeedback")`, `kb.supports("glInstancing")`, `kb.supports("glDebug")`, `kb.supports("glQuality")`, `kb.supports("glTextures")`, `kb.supports("glBigMesh")`, `kb.supports("bigScript")`, `kb.supports("worldFiles")`, `kb.supports("imageSettings")` and `kb.supports("scene3d")` are `true` in versions that have these.
+- `kb.supports("glFeedback")`, `kb.supports("glInstancing")`, `kb.supports("glDebug")`, `kb.supports("glQuality")`, `kb.supports("glTextures")`, `kb.supports("glBigMesh")`, `kb.supports("glTiles")`, `kb.supports("bigScript")`, `kb.supports("worldFiles")`, `kb.supports("imageSettings")` and `kb.supports("scene3d")` are `true` in versions that have these.
 
 If the shader fails to compile or link, the reason goes to the mod's **Script log** and `kb.glError(fragSource)` returns it (or `null`).
 Reading the same uniform name in both stages with different precision is a common link error: declare it `highp` in both, or only in one stage.

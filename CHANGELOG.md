@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 11.2.46
+- Key glow fits the key: it uses the theme's exact outline (size, corners, shape). Turn **Sync with key size** off to set size, position and roundness yourself.
+- New glow styles: **Solid + spill light** (new default: coloured keys whose light falls on the keys around them), **Edge ring** and **From the bottom**. The emoji key can glow too.
+- Plugin Studio: the Update plugin button has its own row and the tabs scroll, so the title and tab names no longer wrap on narrow screens or large fonts.
+- Streamed meshes: a gl layer can draw a *set* of meshes instead of one (`tiles: "set"` in the layer, `kb.glTile(set, name, mesh)` to add, replace or remove a piece, `kb.glTileView(set, pos, radius)` to draw only what is near, `kb.glTileClear`, `kb.glTiles`). A big world no longer has to be built and handed over in one call: each tile is a small call, so the call time limit stops being the world's limit. A set holds 1,024 tiles and 16,000,000 numbers. `kb.supports("glTiles")` is `true` on this version
+- New tiles reach the GPU two per frame, so a big set arrives over a few frames without one long freeze. Far tiles are hidden by the keyboard (`kb.glTileView`), and a changed tile frees its old buffers
+- New demo plugin `plugins/tile_demo`: a flight over a terrain of 225 tiles built one per timer tick
+- Not in this version: tiles are not loaded from the map files by themselves (a mod still decides what to send and when), and a tile does not fade in
+
 ## 11.2.45
 - Key glow: a soft coloured glow along the edge of Backspace, Enter and ?123, in a colour you pick (red by default). Settings → Extra effects → Light → Key glow: on/off, which keys (special keys, Enter only, every key), colour and strength. It is drawn as a few strokes inside the key, with no blur, so it costs almost nothing on a slow phone. Plugins can set it with `key_glow`, `key_glow_keys`, `key_glow_color` and `key_glow_strength`
 - Plugin Studio edits plugins with files: a .zip plugin (Lua or QuickJS) now opens for editing instead of "cannot be edited here yet". The new **Files** tab lists every file, edits the text ones (the manifest, scripts, maps, entities, data), adds and removes files and warns about mistakes in map and entity files. The main script stays in the Code tab
