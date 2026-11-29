@@ -246,8 +246,10 @@ class GlMesh(
     }
 
     companion object {
-        private const val MAX_FLOATS = 1_000_000
-        private const val MAX_INDICES = 1_000_000
+        // 5,000,000 numbers and 5,000,000 indices per mesh (was 1,000,000 each): about 416,000 vertices at 12 numbers each.
+        // Anything over the limit is cut, so these two stay in step with the numbers in PLUGINS.md.
+        private const val MAX_FLOATS = 5_000_000
+        private const val MAX_INDICES = 5_000_000
 
         /** Полноэкранный прямоугольник для обычного фрагментного шейдера. */
         val QUAD = GlMesh(

@@ -491,7 +491,10 @@ mesh: {
 }
 ```
 
-- A mesh may hold up to 1,000,000 numbers and 1,000,000 indices. Indices above 65535 need OpenGL ES 3 or the `OES_element_index_uint`
+- A mesh may hold up to 5,000,000 numbers and 5,000,000 indices (about 416,000 vertices at 12 numbers each; older versions took 1,000,000 of each).
+  Check `kb.supports("glBigMesh")` and keep your old, smaller budget when it is `false`: a mesh over the limit loses the attributes that do not fit.
+  A big mesh costs memory and parse time while the script hands it over (the time counts against `callBudgetMs`), so send it once with a `key`
+  and draw it with `{ key }` afterwards. Indices above 65535 need OpenGL ES 3 or the `OES_element_index_uint`
   extension (almost every phone has one of the two).
 - The host keeps up to 32 meshes by `key`. Sending the same mesh again does not upload it to the GPU a second time.
 - Up to 4 GL layers per `kb.overlay` / `kb.background` list. `gl` and `batch` elements are not drawn inside groups or `canvas` panels.
@@ -503,7 +506,7 @@ mesh: {
   longer freeze the first frames. Updating the GPU driver or the system invalidates it by itself.
 - **`kb.glDebug(true)`** shows one line per GL layer over the keyboard: fps, frame time, resolution factor, heat level and the last shader error
   (`kb.glDebug(false)` hides it). The same numbers (plus shader cache hits) are in the mod's diagnostics.
-- `kb.supports("glFeedback")`, `kb.supports("glInstancing")`, `kb.supports("glDebug")`, `kb.supports("glQuality")`, `kb.supports("glTextures")`, `kb.supports("imageSettings")` and `kb.supports("scene3d")` are `true` in versions that have these.
+- `kb.supports("glFeedback")`, `kb.supports("glInstancing")`, `kb.supports("glDebug")`, `kb.supports("glQuality")`, `kb.supports("glTextures")`, `kb.supports("glBigMesh")`, `kb.supports("imageSettings")` and `kb.supports("scene3d")` are `true` in versions that have these.
 
 If the shader fails to compile or link, the reason goes to the mod's **Script log** and `kb.glError(fragSource)` returns it (or `null`).
 Reading the same uniform name in both stages with different precision is a common link error: declare it `highp` in both, or only in one stage.

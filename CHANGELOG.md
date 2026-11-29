@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 11.2.43
+- Bigger GL meshes: a mesh in a GL layer may now hold up to 5,000,000 numbers and 5,000,000 indices (it was 1,000,000 of each), about 416,000 vertices at 12 numbers each instead of about 83,000. This lifts the ceiling for big 3D maps
+- New `kb.supports("glBigMesh")`: `true` on this version. A mod that wants the bigger budget checks it and keeps its old, smaller budget on older keyboards, because a mesh over the limit loses the attributes that do not fit
+- A big mesh costs memory and parse time while the script hands it over, and that time counts against `callBudgetMs`. Send it once with a `key` and draw it with `{ key }` afterwards. PLUGINS.md says so next to the new limits
+
 ## 11.2.42
 - Skeletal animation for the built-in 3D engine: a `.glb` / `.gltf` model with bones and clips now moves. `anim: "walk"` or `{ clip, speed, loop, time, fade }` plays a clip and blends into the next one, `pose: { Head: { rot: [0, 30, 0] } }` turns single bones on top of the clip (or instead of it with `mode: "set"`). `kb.supports("scene3dSkin")`
 - Skinning runs on the GPU (up to 64 bones per skin, 4 per vertex; a phone with too little shader room draws a model with more bones in its rest pose), so an animated model costs about as much as a static one. A layer draws frames only while something moves
