@@ -321,41 +321,131 @@ internal fun SettingsSection(title: String?, collapsible: Boolean = false, conte
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (title != null && newLook) {
-            val accent = MaterialTheme.colorScheme.primary
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                    .then(if (collapsible) Modifier.clickable { open = !open } else Modifier)
-                    .padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(tr(title), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = accent)
-                if (collapsible) Icon(if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null, tint = accent)
-            }
-        } else if (title != null) {
-            Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (sub) Box(Modifier.size(width = 5.dp, height = 16.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
-                Text(
-                    tr(title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
         if (newLook) {
-            AnimatedVisibility(visible = open, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                // one card; every row draws a hairline on its top edge, and the card is cut one pixel up so the first row's line is outside it
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(glassSurface(MaterialTheme.colorScheme.surfaceBright))) {
-                    Column(Modifier.fillMaxWidth().offset(y = (-1).dp), content = content)
+            SectionCard(title, collapsible, open, { open = !open }, content)
+        } else {
+            if (title != null) {
+                Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (sub) Box(Modifier.size(width = 5.dp, height = 16.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                    Text(
+                        tr(title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
-        } else {
             Column(
                 Modifier.fillMaxWidth().then(if (sub) Modifier else Modifier.clip(RoundedCornerShape(28.dp))),
                 verticalArrangement = Arrangement.spacedBy(if (sub) 6.dp else 2.dp),
                 content = content
             )
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------------------- 12.0.0 beta 3: section cards
+
+/** One section of the page the jump bar can scroll to. */
+internal class SectionRef(val title: String) {
+    var coords: LayoutCoordinates? = null
+}
+
+/** The sections on the open page, in the order they appeared, and the scrolling area they sit in. */
+internal class SectionIndex {
+    val items = mutableStateListOf<SectionRef>()
+    var viewport: LayoutCoordinates? = null
+}
+
+internal val LocalSectionIndex = compositionLocalOf<SectionIndex?> { null }
+
+/** The tint of a section card and the colour of its bullet. Picked from the title, so a section keeps its colour. */
+@Composable
+private fun sectionTone(title: String?): Pair<Color, Color> {
+    val cs = MaterialTheme.colorScheme
+    return when (((title ?: "").hashCode() and 0x7fffffff) % 3) {
+        0 -> cs.primaryContainer to cs.primary
+        1 -> cs.secondaryContainer to cs.secondary
+        else -> cs.tertiaryContainer to cs.tertiary
+    }
+}
+
+/**
+ * A section in the new look: a big tinted card (36 dp corners) with a wavy bullet and the name on top, and the rows
+ * inside it as lighter pieces (see TileGrid). A foldable section turns its arrow with a spring.
+ */
+@Composable
+internal fun SectionCard(title: String?, collapsible: Boolean, open: Boolean, onToggle: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val look = LocalSubpageLook.current
+    val (tint, accent) = sectionTone(title)
+    val spec = remember(look?.wavy) { if (look?.wavy == true) WavySpec.of(ExpressiveShapePreset.COOKIE_12) else WavySpec.Circle }
+    val index = LocalSectionIndex.current
+    val ref = remember(title) { SectionRef(title ?: "") }
+    if (index != null && title != null) {
+        DisposableEffect(index, ref) {
+            index.items.add(ref)
+            onDispose { index.items.remove(ref) }
+        }
+    }
+    Column(
+        Modifier.fillMaxWidth()
+            .onGloballyPositioned { ref.coords = it }
+            .clip(RoundedCornerShape(36.dp))
+            .background(glassSurface(tint.copy(alpha = 0.55f)))
+            .padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (title != null) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
+                    .then(if (collapsible) Modifier.clickable(onClick = onToggle) else Modifier)
+                    .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(Modifier.size(22.dp).wavyBackground(spec, accent))
+                Text(tr(title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
+                if (collapsible) {
+                    val turn by animateFloatAsState(if (open) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "sectionChevron")
+                    Icon(Icons.Rounded.KeyboardArrowDown, null, tint = accent, modifier = Modifier.graphicsLayer { rotationZ = turn })
+                }
+            }
+        }
+        AnimatedVisibility(visible = open, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            TileGrid(content)
+        }
+    }
+}
+
+/** A row of pills under the page header that scrolls the page to a section. Only shown when the open page (or tab) has three sections or more. */
+@Composable
+internal fun SectionChips(index: SectionIndex, scroll: ScrollState) {
+    if (index.items.size < 3) return
+    val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        index.items.forEach { ref ->
+            Box(
+                Modifier.clip(CircleShape).background(glassSurface(cs.surfaceBright))
+                    .clickable {
+                        scope.launch {
+                            val target = ref.coords
+                            val view = index.viewport
+                            if (target != null && view != null && target.isAttached && view.isAttached) {
+                                val delta = target.positionInRoot().y - view.positionInRoot().y
+                                scroll.animateScrollTo((scroll.value + delta - with(density) { 8.dp.toPx() }).toInt().coerceAtLeast(0))
+                            }
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 9.dp)
+            ) {
+                Text(tr(ref.title), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, maxLines = 1)
+            }
         }
     }
 }
@@ -366,22 +456,39 @@ internal fun Modifier.roundedLayer(radius: () -> androidx.compose.ui.unit.Dp): M
     clip = true
 }
 
-/** Пункт группы. New look: a flat row with a hairline on its top edge; before: a card whose corners swell when pressed. */
+/** Пункт группы. New look: a piece of a group (see TileGrid) whose corners swell when pressed; before: a card whose corners swell when pressed. */
 @Composable
 internal fun GroupItem(onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
-    if (LocalNewLook.current) FlatGroupItem(onClick, content) else CardGroupItem(onClick, content)
+    if (LocalNewLook.current) SegmentItem(onClick, content) else CardGroupItem(onClick, content)
 }
 
+/**
+ * How far the corners of one piece of a group have swollen: 0 at rest, 1 pressed. The row writes it, the section (TileGrid)
+ * reads it while it draws, so a press moves the shape without recomposing anything.
+ */
+internal class RowState {
+    var swell by mutableFloatStateOf(0f)
+}
+
+/**
+ * A row of the new look. It has no background of its own: the section draws it (round on the outside of the group, small
+ * inside) and finds this row by its layout id. Pressed, the small corners spring open (Material 3 Expressive).
+ */
 @Composable
-private fun FlatGroupItem(onClick: (() -> Unit)?, content: @Composable () -> Unit) {
-    val line = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+private fun SegmentItem(onClick: (() -> Unit)?, content: @Composable () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val row = remember { RowState() }
+    val swell = remember { Animatable(0f) }
+    LaunchedEffect(pressed) {
+        swell.animateTo(if (pressed) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 700f)) { row.swell = value }
+    }
     Box(
-        Modifier.fillMaxWidth()
-            .drawBehind {
-                val inset = 16.dp.toPx()
-                drawRect(line, topLeft = Offset(inset, 0f), size = Size(size.width - inset, 1.dp.toPx()))
-            }
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+        Modifier.fillMaxWidth().layoutId(row)
+            .then(
+                if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
+                else Modifier
+            )
     ) { content() }
 }
 
@@ -444,6 +551,11 @@ internal fun ItemTitle(icon: ImageVector, title: String, subtitle: String?) {
 
 @Composable
 internal fun ToggleItem(icon: ImageVector, title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    // new look: a switch with a short description is a tile; long descriptions stay full-width rows so nothing is cut
+    if (LocalTileGrid.current && (subtitle == null || tr(subtitle).length <= 70)) {
+        ToggleTile(icon, title, subtitle, checked, onChange)
+        return
+    }
     GroupItem(onClick = { onChange(!checked) }) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -454,7 +566,7 @@ internal fun ToggleItem(icon: ImageVector, title: String, subtitle: String?, che
             Switch(
                 checked = checked,
                 onCheckedChange = onChange,
-                thumbContent = if (checked && !LocalNewLook.current) {
+                thumbContent = if (checked) {
                     { Icon(Icons.Rounded.Check, null, modifier = Modifier.size(SwitchDefaults.IconSize)) }
                 } else null
             )
@@ -478,12 +590,20 @@ internal fun ActionItem(
         ) {
             Box(Modifier.weight(1f)) { ItemTitle(icon, title, subtitle) }
             if (trailing != null) trailing()
+            else if (LocalNewLook.current) Box(
+                Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
             else Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-/** Пока ползунок тянут — значение локальное; в настройки пишется один раз при отпускании. */
+/**
+ * Пока ползунок тянут — значение локальное; в настройки пишется один раз при отпускании.
+ * New look: the name and the big value on one row, and under them the slider between a minus and a plus button
+ * (each press moves it by one step, or by a twentieth of the range when the slider has no steps).
+ */
 @Composable
 internal fun SliderItem(
     icon: ImageVector,
@@ -497,34 +617,74 @@ internal fun SliderItem(
 ) {
     var local by remember(value) { mutableFloatStateOf(value) }
     var lastPreview by remember { mutableLongStateOf(0L) }
+    val newLook = LocalNewLook.current
+    val onChange: (Float) -> Unit = { v ->
+        local = v
+        if (onDrag != null) {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastPreview > 90L) {
+                lastPreview = now
+                onDrag(v)
+            }
+        }
+    }
     GroupItem {
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                IconBadge(icon)
-                Text(tr(title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Box(
-                    Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 12.dp, vertical = 4.dp)
-                ) {
-                    Text(format(local), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            if (newLook) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    IconBadge(icon)
+                    Text(tr(title), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        format(local), style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary
+                    )
                 }
-            }
-            Slider(
-                value = local,
-                onValueChange = { v ->
-                    local = v
-                    if (onDrag != null) {
-                        val now = SystemClock.uptimeMillis()
-                        if (now - lastPreview > 90L) {
-                            lastPreview = now
-                            onDrag(v)
-                        }
+                val stepSize = if (steps > 0) (range.endInclusive - range.start) / (steps + 1) else (range.endInclusive - range.start) / 20f
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilledTonalIconButton(
+                        onClick = {
+                            val v = (local - stepSize).coerceIn(range.start, range.endInclusive)
+                            local = v
+                            onCommit(v)
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) { Icon(Icons.Rounded.Remove, null) }
+                    Slider(
+                        value = local,
+                        onValueChange = onChange,
+                        onValueChangeFinished = { onCommit(local) },
+                        valueRange = range,
+                        steps = steps,
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilledTonalIconButton(
+                        onClick = {
+                            val v = (local + stepSize).coerceIn(range.start, range.endInclusive)
+                            local = v
+                            onCommit(v)
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) { Icon(Icons.Rounded.Add, null) }
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    IconBadge(icon)
+                    Text(tr(title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Box(
+                        Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Text(format(local), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
-                },
-                onValueChangeFinished = { onCommit(local) },
-                valueRange = range,
-                steps = steps,
-                modifier = Modifier.padding(start = if (LocalNewLook.current) 0.dp else 56.dp)
-            )
+                }
+                Slider(
+                    value = local,
+                    onValueChange = onChange,
+                    onValueChangeFinished = { onCommit(local) },
+                    valueRange = range,
+                    steps = steps,
+                    modifier = Modifier.padding(start = 56.dp)
+                )
+            }
         }
     }
 }
@@ -566,7 +726,7 @@ internal fun ChoiceItem(icon: ImageVector, title: String, subtitle: String?, opt
 
 /** Живой мини-предпросмотр клавиатуры: цвета, фон, форма, шрифт и размеры берутся из настроек. */
 @Composable
-internal fun StylePreview(settings: KeyboardSettings, spec: WavySpec) {
+internal fun StylePreview(settings: KeyboardSettings, spec: WavySpec, live: PreviewLive? = null) {
     val palette = rememberKeyPalette(settings)
     val font = LocalKeyFont.current
     val weight = LocalKeyWeight.current
@@ -610,9 +770,11 @@ internal fun StylePreview(settings: KeyboardSettings, spec: WavySpec) {
             }
             Row(Modifier.fillMaxWidth().height(keyH), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 (if (I18n.isEnglish) listOf("h", "e", "l", "l", "o", "!") else listOf("п", "р", "и", "в", "е", "т")).forEachIndexed { i, ch ->
-                    val pressed = i == 2
+                    val pressed = if (live != null) live.keys[i].down else i == 2
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
                     Box(
-                        Modifier.weight(1f).fillMaxHeight()
+                        Modifier.fillMaxSize()
+                            .liveKey(live, i)
                             .clip(if (pressed) CircleShape else RoundedCornerShape(corner))
                             // без подложки в предпросмотре видны только буквы, как и на самой клавиатуре
                             .background(if (pressed) palette.accent else if (settings.keyBackground) palette.letter else Color.Transparent)
@@ -632,24 +794,26 @@ internal fun StylePreview(settings: KeyboardSettings, spec: WavySpec) {
                             }
                         }
                     }
+                    if (live != null) LiveBubble(live, i, ch, palette.accent, palette.onAccent)
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth().height(keyH), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                Box(Modifier.weight(1.3f).fillMaxHeight().clip(RoundedCornerShape(corner)).background(palette.accentSoft), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1.3f).fillMaxHeight().liveKey(live, 6).clip(RoundedCornerShape(corner)).background(palette.accentSoft), contentAlignment = Alignment.Center) {
                     GlyphIcon(Glyph.SHIFT, palette.onAccentSoft, 20.dp)
                 }
                 if (settings.showEmojiKey) {
-                    Box(Modifier.weight(1.1f).fillMaxHeight().clip(RoundedCornerShape(corner)).background(palette.letter), contentAlignment = Alignment.Center) {
+                    Box(Modifier.weight(1.1f).fillMaxHeight().liveKey(live, 7).clip(RoundedCornerShape(corner)).background(palette.letter), contentAlignment = Alignment.Center) {
                         GlyphIcon(Glyph.EMOJI, palette.onLetter, 22.dp)
                     }
                 }
-                Box(Modifier.weight(3f).fillMaxHeight().clip(CircleShape).background(palette.func), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(3f).fillMaxHeight().liveKey(live, 8).clip(CircleShape).background(palette.func), contentAlignment = Alignment.Center) {
                     Text(if (I18n.isEnglish) "English" else "Русский", color = palette.onFunc.copy(alpha = 0.72f), fontFamily = font, fontWeight = weight, fontSize = 13.sp)
                 }
-                Box(Modifier.weight(1.3f).fillMaxHeight().clip(CircleShape).background(palette.func), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1.3f).fillMaxHeight().liveKey(live, 9).clip(CircleShape).background(palette.func), contentAlignment = Alignment.Center) {
                     GlyphIcon(Glyph.BACKSPACE, palette.onFunc, 20.dp)
                 }
-                Box(Modifier.weight(1.6f).fillMaxHeight().clip(RoundedCornerShape(corner)).background(palette.accent), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1.6f).fillMaxHeight().liveKey(live, 10, washKey = true).clip(RoundedCornerShape(corner)).background(palette.accent).liveWash(live, 10, corner), contentAlignment = Alignment.Center) {
                     GlyphIcon(Glyph.ARROW, palette.onAccent, 22.dp)
                 }
             }

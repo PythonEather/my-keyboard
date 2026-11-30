@@ -136,6 +136,44 @@ internal object PageTabs {
             PageTab("Установка", Icons.Rounded.Link, listOf("Установка"), others = true),
             PageTab("Защита", Icons.Rounded.Lock, listOf("Plugin security"))
         )
+        // 12.0.0 beta 3: the pages that were one long scroll are split into tabs too, so every page opens on one short screen
+        SettingsPage.TYPING -> listOf(
+            PageTab("Исправления", Icons.Rounded.Spellcheck, listOf("Исправления", "Калькулятор"), others = true),
+            PageTab("ИИ", Icons.Rounded.AutoAwesome, listOf("Исправление текста ИИ")),
+            PageTab("Приватность", Icons.Rounded.Lock, listOf("Приватность"))
+        )
+        SettingsPage.GESTURES -> listOf(
+            PageTab("Свайпы", Icons.Rounded.Gesture, listOf("Печать без отрыва пальца", "Жесты на клавишах", "Пробел"), others = true),
+            PageTab("Скорость", Icons.Rounded.Speed, listOf("Скорость", "Enter", "Удобства"))
+        )
+        SettingsPage.CLIPBOARD -> listOf(
+            PageTab("Буфер", Icons.Rounded.ContentPaste, listOf("Буфер обмена", "Long copied text", "Категории буфера"), others = true),
+            PageTab("GIF", Icons.Rounded.Gif, listOf("GIF"))
+        )
+        SettingsPage.FEEDBACK -> listOf(
+            PageTab("Вибрация", Icons.Rounded.Vibration, listOf("Вибрация"), others = true),
+            PageTab("Звук", Icons.Rounded.VolumeUp, listOf("Звук"))
+        )
+        SettingsPage.LANGUAGES -> listOf(
+            PageTab("Языки", Icons.Rounded.Language, listOf("Включённые языки", "Добавить язык"), others = true),
+            PageTab("Словари", Icons.Rounded.MenuBook, listOf("Словари"))
+        )
+        SettingsPage.TOOLBAR -> listOf(
+            PageTab("Панель", Icons.Rounded.DragIndicator, listOf("Размер", "Кнопка панели", "Кнопки"), others = true),
+            PageTab("Иконки", Icons.Rounded.Brush, listOf("Стиль эмодзи", "Свои иконки", "Сброс иконок", "Верхняя панель", "Клавиши", "Вкладки эмодзи"))
+        )
+        SettingsPage.DIAGNOSTICS -> listOf(
+            PageTab("Состояние", Icons.Rounded.Speed, listOf("Safe mode and updates", "All numbers", "Language packs", "Slow-frame log"), others = true),
+            PageTab("Проверки", Icons.Rounded.Tune, listOf("Pasting and typing", "Key accuracy", "Theme contrast", "Changed settings"))
+        )
+        SettingsPage.TYPING_STATS -> listOf(
+            PageTab("Сегодня", Icons.Rounded.Today, listOf("Speed", "Streak"), others = true),
+            PageTab("История", Icons.Rounded.History, listOf("Last 7 days", "Most used words", "Totals"))
+        )
+        SettingsPage.BACKUP -> listOf(
+            PageTab("Копия", Icons.Rounded.Backup, listOf("Настройки"), others = true),
+            PageTab("Данные", Icons.Rounded.Dashboard, listOf("Данные", "Словарь Т9"))
+        )
         else -> null
     }
 

@@ -134,7 +134,7 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
         )
         BetaToggle(
             Icons.Rounded.Palette, "New settings look",
-            "Joined cards, accent labels and tiles on every page except the main menu and About. Applies when you open a page. Off: the look of beta 1",
+            "Expressive Material 3 layout (tinted section cards, jump bar, bouncy tiles, sliders with minus and plus) on every page except the main menu and About. Applies when you open a page. Off: the look of beta 1",
             BetaPrefs.NEW_LOOK, true
         )
     }

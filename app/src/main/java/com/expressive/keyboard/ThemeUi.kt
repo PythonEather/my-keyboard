@@ -192,6 +192,8 @@ private object PreviewGate {
 @Composable
 internal fun SkinMiniPreview(
     skin: KeyboardSkin?, settings: KeyboardSettings, modifier: Modifier, interactive: Boolean = false,
+    /** When this value changes, one key presses itself (the live preview of the Animations page). */
+    autoPlay: Any? = null,
     /** Called once the real keyboard (not the flat placeholder) is on screen: BakedPreview then keeps it as one picture. */
     onDrawn: (() -> Unit)? = null
 ) {
@@ -217,6 +219,17 @@ internal fun SkinMiniPreview(
         ready = true
     }
     LaunchedEffect(ready) { if (ready) onDrawn?.invoke() }
+    LaunchedEffect(autoPlay, ready) {
+        if (autoPlay != null && ready) {
+            delay(320L)
+            val k = settings.animSpeed
+            pressedIdx = 2
+            press.snapTo(0.6f)
+            press.animateTo(1f, spring(dampingRatio = 1f, stiffness = 4000f * k * k))
+            delay(200L)
+            press.animateTo(0f, spring(dampingRatio = pressAnim.damping, stiffness = pressAnim.stiffness * k * k))
+        }
+    }
     if (!ready) {
         Box(modifier.clip(RoundedCornerShape(18.dp)).background(palette.background))
         return

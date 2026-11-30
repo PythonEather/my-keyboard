@@ -454,9 +454,8 @@ internal fun AnimationsPage(settings: KeyboardSettings) {
             Toast.makeText(context, if (ok) tr("Animations exported") else tr("Export failed"), Toast.LENGTH_SHORT).show()
         }
     }
-    // 12.0.0 beta 2: a small keyboard stays under the page while you scroll and change settings
-    PinnedBar(SettingsPage.ANIMATIONS) { AnimLivePreview(settings) }
-    InfoCard(Icons.Rounded.Animation, "Нажмите на любую клавишу-образец, чтобы увидеть анимацию. «Как в теме» — у каждой темы своя анимация нажатия.")
+    // the live Preview card sits above the scrolling part (see SettingsPageScaffold)
+    if (!LocalNewLook.current) InfoCard(Icons.Rounded.Animation, "Нажмите на любую клавишу-образец, чтобы увидеть анимацию. «Как в теме» — у каждой темы своя анимация нажатия.")
     SettingsSection("Нажатие клавиши") {
         GroupItem {
             Row(

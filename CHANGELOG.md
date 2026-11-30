@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.0.0beta3
+Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta3.md`.
+- Every settings page except the main menu and About has a new layout: compact header, tinted section cards, bouncy switch tiles two to a row, sliders with minus and plus buttons
+- Tabs on every long page: Typing, Gestures, Clipboard, Vibration and sound, Languages, Panel and icons, Diagnostics, Typing stats and Backup are split into short tabs like Colors and Size already were, so a page opens on one short screen
+- A jump bar under the tabs scrolls to a section when the open page or tab has three sections or more
+- Colors and Themes dock the keyboard preview under the header, so it stays in view while the page scrolls
+- Animations: the docked preview panel is replaced by the real Preview card at the top of the page, playing the current animation settings
+
 ## 12.0.0beta2
 Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta2.md`.
 - New look for every settings page except the main menu and About: one joined card per section with thin lines between rows, accent labels, calmer switches, foldable sections. Turn it off in Diagnostics → New settings look

@@ -46,6 +46,7 @@
 - Dynamic shadow: key shadows lean away from the tilt of the phone (Settings → Colors and background)
 - Static frosted glass: the background picture is blurred once instead of live, on any Android version
 - 12.0.0 beta 2: new look for the settings pages (all but the main menu and About), a dashboard Diagnostics page, and a live preview keyboard on the Animations page
+- 12.0.0 beta 3: every settings page except the main menu and About has a new Material 3 Expressive layout (tinted section cards, bouncy switch tiles, sliders with minus and plus), long pages are split into tabs with a jump bar, Colors and Themes dock the keyboard preview, and the Animations page has the real Preview card
 - Static liquid glass on Android 8–12: with a keyboard background picture, glass keys show a copy of it blurred once
 
 **General**

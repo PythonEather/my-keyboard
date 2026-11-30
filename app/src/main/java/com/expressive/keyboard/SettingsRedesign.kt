@@ -2,7 +2,9 @@ package com.expressive.keyboard
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -197,22 +199,26 @@ internal fun PageHeader(page: SettingsPage, wavy: Boolean) {
                 alpha = enter.value.coerceIn(0f, 1f)
                 translationY = (1f - enter.value) * 24.dp.toPx()
             }
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(if (LocalNewLook.current) 36.dp else 28.dp))
             .background(glassSurface(cs.primaryContainer))
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // new look: a bigger shape that keeps turning slowly
+        val big = LocalNewLook.current
+        val turn = remember { Animatable(0f) }
+        if (big) LaunchedEffect(Unit) { while (true) turn.animateTo(turn.value + 360f, tween(24000, easing = LinearEasing)) }
         Box(
-            Modifier.size(56.dp).wavyBackground(spec, cs.primary) { (1f - enter.value) * -40f },
+            Modifier.size(if (big) 68.dp else 56.dp).wavyBackground(spec, cs.primary) { (1f - enter.value) * -40f + turn.value },
             contentAlignment = Alignment.Center
         ) {
-            Icon(page.icon, null, tint = cs.onPrimary, modifier = Modifier.size(28.dp))
+            Icon(page.icon, null, tint = cs.onPrimary, modifier = Modifier.size(if (big) 32.dp else 28.dp))
         }
         Text(
             tr(page.subtitle),
             Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium,
+            style = if (big) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
             color = cs.onPrimaryContainer
         )
     }

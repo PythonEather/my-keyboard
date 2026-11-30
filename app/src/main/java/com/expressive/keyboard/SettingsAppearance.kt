@@ -258,7 +258,8 @@ internal fun ColorsPage(settings: KeyboardSettings) {
     }
     val monet = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    PreviewSection(settings)
+    // new look: the preview is docked above the page (PreviewDock), so it stays visible while the page scrolls
+    if (!LocalNewLook.current) PreviewSection(settings)
     SettingsSection("Save as a theme") { SaveThemeAction() }
     // акцент — главный цвет клавиатуры: вверху и в одном месте (раньше он терялся среди цветов клавиш)
     val themeColors = PluginRepository.skinPlugin(settings)?.skin?.forMode(keyboardIsDark(settings))?.colors

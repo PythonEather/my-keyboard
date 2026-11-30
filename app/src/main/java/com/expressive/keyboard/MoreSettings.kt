@@ -449,7 +449,7 @@ internal fun IconsPage(settings: KeyboardSettings) {
             }
         }
     }
-    if (showIcons) SettingsSection(null) {
+    if (showIcons) SettingsSection("Сброс иконок") {
         ActionItem(Icons.Rounded.RestartAlt, "Вернуть все иконки", null, onClick = { confirmReset = true })
     }
 

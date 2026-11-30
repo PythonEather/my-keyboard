@@ -364,6 +364,8 @@ internal fun SettingsPageScaffold(
     var tabIndex by androidx.compose.runtime.saveable.rememberSaveable(page) { mutableStateOf(0) }
     val tabInfo = remember(tabDefs, tabIndex) { tabDefs?.let { PageTabsInfo(it, tabIndex.coerceIn(0, it.lastIndex), PageTabs.pinned(page)) } }
     val pageScroll = rememberScrollState()
+    // the sections of the open page (and tab) for the jump bar under the header
+    val sections = remember(page, tabIndex) { SectionIndex() }
     LaunchedEffect(tabIndex) { pageScroll.animateScrollTo(0) }
     // The page body (often hundreds of items in one column) used to be built in the very first frame of the slide, so
     // opening a page waited for all of it. Now the bar and the slide start at once and the body is built two frames later
@@ -380,11 +382,19 @@ internal fun SettingsPageScaffold(
     val bodyAlpha by animateFloatAsState(if (bodyReady) 1f else 0f, tween(160), label = "bodyReveal")
     val showTest = page in setOf(SettingsPage.SIZE, SettingsPage.KEYS, SettingsPage.LAYOUT, SettingsPage.LANGUAGES,
         SettingsPage.GESTURES, SettingsPage.TYPING, SettingsPage.FEEDBACK)
+    // every page except Home and About gets the new look, unless it is turned off in Diagnostics (read when a page opens)
+    val appContext = LocalContext.current
+    val newLook = remember(page) {
+        page != SettingsPage.HOME && page != SettingsPage.ABOUT &&
+            runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.NEW_LOOK, true) }.getOrDefault(true)
+    }
     Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        // the collapsing bar must not see the scrolling when the compact header is used: it would swallow it
+        modifier = if (newLook) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = settingsPageBg(),
         topBar = {
-            LargeTopAppBar(
+            if (newLook) CompactHeader(page.title, showBack) { onNavigate(page.parent) }
+            else LargeTopAppBar(
                 title = { Text(tr(page.title), fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     if (showBack) {
@@ -416,8 +426,15 @@ internal fun SettingsPageScaffold(
                 )
             }
             if (tabInfo != null) PageTabBar(tabInfo.tabs, tabInfo.selected, { tabIndex = it }, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            if (page == SettingsPage.ANIMATIONS && bodyReady) {
+                AnimLivePreview(settings, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            }
+            // 12.0.0 beta 3: the pages that change the look of the keyboard dock its picture here, outside the scrolling part
+            if (newLook && bodyReady && page in DOCK_PAGES) PreviewDock(settings, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            if (newLook && bodyReady) SectionChips(sections, pageScroll)
             Column(
-                modifier = Modifier.fillMaxSize().verticalScroll(pageScroll).padding(horizontal = 16.dp).navigationBarsPadding()
+                modifier = Modifier.fillMaxSize().onGloballyPositioned { sections.viewport = it }
+                    .verticalScroll(pageScroll).padding(horizontal = 16.dp).navigationBarsPadding()
                     .graphicsLayer { alpha = bodyAlpha },
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
@@ -425,14 +442,8 @@ internal fun SettingsPageScaffold(
                 if (bodyReady) {
                 val expressiveLook = settings.designStyle == DesignStyle.EXPRESSIVE.id && settings.shapeAmount == ShapeAmount.FULL
                 val subLook = remember(page, expressiveLook) { if (page == SettingsPage.HOME) null else SubpageLook(expressiveLook) }
-                // 12.0.0 beta 2: every page except Home and About gets the new look, unless it is turned off in Diagnostics (read when a page opens)
-                val appContext = LocalContext.current
-                val newLook = remember(page) {
-                    page != SettingsPage.HOME && page != SettingsPage.ABOUT &&
-                        runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.NEW_LOOK, true) }.getOrDefault(true)
-                }
                 // every page except Home gets the new look (see SettingsRedesign.kt)
-                CompositionLocalProvider(LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook) {
+                CompositionLocalProvider(LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections) {
                     if (page != SettingsPage.HOME && page != SettingsPage.WHATS_NEW) PageHeader(page, expressiveLook)
                     when (page) {
                         SettingsPage.HOME -> HomePage(settings, onNavigate, selected)
