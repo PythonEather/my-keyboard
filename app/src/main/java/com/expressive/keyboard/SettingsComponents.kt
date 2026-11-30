@@ -359,14 +359,34 @@ internal class SectionIndex {
 
 internal val LocalSectionIndex = compositionLocalOf<SectionIndex?> { null }
 
-/** The tint of a section card and the colour of its bullet. Picked from the title, so a section keeps its colour. */
+/** The colour of the section cards (Diagnostics -> Section card colour). [mode] is mix, primary, secondary, tertiary, neutral or custom. */
+@Immutable
+internal data class CardTint(val mode: String, val color: Int)
+
+internal val LocalCardTint = compositionLocalOf { CardTint("mix", 0) }
+
+/** Read once when a page opens, like the new look switch. */
+internal fun readCardTint(context: Context): CardTint = runCatching {
+    val p = BetaPrefs.prefs(context)
+    CardTint(p.getString(BetaPrefs.CARD_TINT, "mix") ?: "mix", p.getInt(BetaPrefs.CARD_COLOR, 0xFFFFE08A.toInt()))
+}.getOrDefault(CardTint("mix", 0))
+
+/** The tint of a section card and the colour of its bullet. In the mixed mode it is picked from the title, so a section keeps its colour. */
 @Composable
 private fun sectionTone(title: String?): Pair<Color, Color> {
     val cs = MaterialTheme.colorScheme
-    return when (((title ?: "").hashCode() and 0x7fffffff) % 3) {
-        0 -> cs.primaryContainer to cs.primary
-        1 -> cs.secondaryContainer to cs.secondary
-        else -> cs.tertiaryContainer to cs.tertiary
+    val tint = LocalCardTint.current
+    return when (tint.mode) {
+        "primary" -> cs.primaryContainer to cs.primary
+        "secondary" -> cs.secondaryContainer to cs.secondary
+        "tertiary" -> cs.tertiaryContainer to cs.tertiary
+        "neutral" -> cs.surfaceContainerHighest to cs.primary
+        "custom" -> Color(tint.color) to lerp(Color(tint.color), cs.onSurface, 0.45f)
+        else -> when (((title ?: "").hashCode() and 0x7fffffff) % 3) {
+            0 -> cs.primaryContainer to cs.primary
+            1 -> cs.secondaryContainer to cs.secondary
+            else -> cs.tertiaryContainer to cs.tertiary
+        }
     }
 }
 
@@ -390,7 +410,7 @@ internal fun SectionCard(title: String?, collapsible: Boolean, open: Boolean, on
     }
     Column(
         Modifier.fillMaxWidth()
-            .onGloballyPositioned { ref.coords = it }
+            .onPlaced { ref.coords = it }
             .clip(RoundedCornerShape(36.dp))
             .background(glassSurface(tint.copy(alpha = 0.55f)))
             .padding(6.dp),
@@ -481,7 +501,8 @@ private fun SegmentItem(onClick: (() -> Unit)?, content: @Composable () -> Unit)
     val row = remember { RowState() }
     val swell = remember { Animatable(0f) }
     LaunchedEffect(pressed) {
-        swell.animateTo(if (pressed) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 700f)) { row.swell = value }
+        // a row at rest has nothing to animate: skip the first run, so opening a page does not start a coroutine per row
+        if (pressed || swell.value != 0f) swell.animateTo(if (pressed) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 700f)) { row.swell = value }
     }
     Box(
         Modifier.fillMaxWidth().layoutId(row)
@@ -599,6 +620,16 @@ internal fun ActionItem(
     }
 }
 
+/** The minus and plus of a slider. A plain round box: a Material icon button costs several times more to build, and a page has dozens of them. */
+@Composable
+private fun StepButton(icon: ImageVector, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).background(cs.secondaryContainer).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { Icon(icon, null, tint = cs.onSecondaryContainer) }
+}
+
 /**
  * Пока ползунок тянут — значение локальное; в настройки пишется один раз при отпускании.
  * New look: the name and the big value on one row, and under them the slider between a minus and a plus button
@@ -641,14 +672,11 @@ internal fun SliderItem(
                 }
                 val stepSize = if (steps > 0) (range.endInclusive - range.start) / (steps + 1) else (range.endInclusive - range.start) / 20f
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FilledTonalIconButton(
-                        onClick = {
-                            val v = (local - stepSize).coerceIn(range.start, range.endInclusive)
-                            local = v
-                            onCommit(v)
-                        },
-                        modifier = Modifier.size(40.dp)
-                    ) { Icon(Icons.Rounded.Remove, null) }
+                    StepButton(Icons.Rounded.Remove) {
+                        val v = (local - stepSize).coerceIn(range.start, range.endInclusive)
+                        local = v
+                        onCommit(v)
+                    }
                     Slider(
                         value = local,
                         onValueChange = onChange,
@@ -657,14 +685,11 @@ internal fun SliderItem(
                         steps = steps,
                         modifier = Modifier.weight(1f)
                     )
-                    FilledTonalIconButton(
-                        onClick = {
-                            val v = (local + stepSize).coerceIn(range.start, range.endInclusive)
-                            local = v
-                            onCommit(v)
-                        },
-                        modifier = Modifier.size(40.dp)
-                    ) { Icon(Icons.Rounded.Add, null) }
+                    StepButton(Icons.Rounded.Add) {
+                        val v = (local + stepSize).coerceIn(range.start, range.endInclusive)
+                        local = v
+                        onCommit(v)
+                    }
                 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {

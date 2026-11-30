@@ -17,11 +17,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +47,13 @@ internal fun PreviewDock(settings: KeyboardSettings, modifier: Modifier = Modifi
     val dark = keyboardIsDark(settings)
     val plugin = PluginRepository.skinPlugin(settings)
     val base = plugin?.skin
+    // the picture is the heaviest part of these pages: it is built two frames after the page, so opening the page does not wait for it
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        withFrameNanos { }
+        ready = true
+    }
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp)).clickable { folded = !folded }.padding(horizontal = 16.dp),
@@ -56,7 +65,8 @@ internal fun PreviewDock(settings: KeyboardSettings, modifier: Modifier = Modifi
         }
         androidx.compose.animation.AnimatedVisibility(visible = !folded) {
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(glassSurface(cs.surfaceBright))) {
-                if (plugin != null && base != null) {
+                if (!ready) Box(Modifier.fillMaxWidth().height(170.dp))
+                else if (plugin != null && base != null) {
                     val skin = remember(plugin, settings.skinOptions, settings.userAccent, settings.colorAccentText, settings.keyOpacity, dark) {
                         runCatching { ThemeOptions.build(plugin, base, ThemeOptions.values(settings, plugin.id), settings, dark) }.getOrNull()
                     }

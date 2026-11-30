@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.0.0beta4
+Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta4.md`.
+- Section card colour: pick the tint of the big card behind each group of settings (Mixed, Accent, Soft, Warm, Neutral or your own colour) in Diagnostics
+- Faster settings pages: opening a page does less work (lighter slider buttons, no spinning header, rows start still, the Colors and Themes preview is built a moment after the page)
+- New app icons: six to choose from (Rose is the default, then Mint, Bubble, E badge, Clover, Smile); change it in Diagnostics → App icon
+
 ## 12.0.0beta3
 Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta3.md`.
 - Every settings page except the main menu and About has a new layout: compact header, tinted section cards, bouncy switch tiles two to a row, sliders with minus and plus buttons

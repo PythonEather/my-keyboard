@@ -388,6 +388,7 @@ internal fun SettingsPageScaffold(
         page != SettingsPage.HOME && page != SettingsPage.ABOUT &&
             runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.NEW_LOOK, true) }.getOrDefault(true)
     }
+    val cardTint = remember(page) { readCardTint(appContext) }
     Scaffold(
         // the collapsing bar must not see the scrolling when the compact header is used: it would swallow it
         modifier = if (newLook) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -433,7 +434,7 @@ internal fun SettingsPageScaffold(
             if (newLook && bodyReady && page in DOCK_PAGES) PreviewDock(settings, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             if (newLook && bodyReady) SectionChips(sections, pageScroll)
             Column(
-                modifier = Modifier.fillMaxSize().onGloballyPositioned { sections.viewport = it }
+                modifier = Modifier.fillMaxSize().onPlaced { sections.viewport = it }
                     .verticalScroll(pageScroll).padding(horizontal = 16.dp).navigationBarsPadding()
                     .graphicsLayer { alpha = bodyAlpha },
                 verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -443,7 +444,7 @@ internal fun SettingsPageScaffold(
                 val expressiveLook = settings.designStyle == DesignStyle.EXPRESSIVE.id && settings.shapeAmount == ShapeAmount.FULL
                 val subLook = remember(page, expressiveLook) { if (page == SettingsPage.HOME) null else SubpageLook(expressiveLook) }
                 // every page except Home gets the new look (see SettingsRedesign.kt)
-                CompositionLocalProvider(LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections) {
+                CompositionLocalProvider(LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint) {
                     if (page != SettingsPage.HOME && page != SettingsPage.WHATS_NEW) PageHeader(page, expressiveLook)
                     when (page) {
                         SettingsPage.HOME -> HomePage(settings, onNavigate, selected)

@@ -207,10 +207,8 @@ internal fun PageHeader(page: SettingsPage, wavy: Boolean) {
     ) {
         // new look: a bigger shape that keeps turning slowly
         val big = LocalNewLook.current
-        val turn = remember { Animatable(0f) }
-        if (big) LaunchedEffect(Unit) { while (true) turn.animateTo(turn.value + 360f, tween(24000, easing = LinearEasing)) }
         Box(
-            Modifier.size(if (big) 68.dp else 56.dp).wavyBackground(spec, cs.primary) { (1f - enter.value) * -40f + turn.value },
+            Modifier.size(if (big) 68.dp else 56.dp).wavyBackground(spec, cs.primary) { (1f - enter.value) * -40f },
             contentAlignment = Alignment.Center
         ) {
             Icon(page.icon, null, tint = cs.onPrimary, modifier = Modifier.size(if (big) 32.dp else 28.dp))

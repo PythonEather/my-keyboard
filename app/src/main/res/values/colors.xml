@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#1C1B1F</color>
+    <color name="ic_launcher_background">#A62347</color>
+    <color name="ic_icon_mint_bg">#06332B</color>
+    <color name="ic_icon_bubble_bg">#352A86</color>
+    <color name="ic_icon_ebadge_bg">#1C1B1F</color>
+    <color name="ic_icon_clover_bg">#1F2352</color>
+    <color name="ic_icon_smile_bg">#1C1B1F</color>
 </resources>

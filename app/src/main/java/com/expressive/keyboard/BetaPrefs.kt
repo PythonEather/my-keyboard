@@ -28,6 +28,8 @@ internal object BetaPrefs {
     const val HEALTH_CHECK = "health_check"
     const val BETA_UPDATES = "beta_updates"
     const val NEW_LOOK = "new_look"
+    const val CARD_TINT = "card_tint"
+    const val CARD_COLOR = "card_color"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -63,4 +65,5 @@ internal object BetaPrefs {
 
     fun setBool(context: Context, key: String, value: Boolean) = prefs(context).edit().putBoolean(key, value).apply()
     fun setInt(context: Context, key: String, value: Int) = prefs(context).edit().putInt(key, value).apply()
+    fun setString(context: Context, key: String, value: String) = prefs(context).edit().putString(key, value).apply()
 }

@@ -59,6 +59,8 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
     BetaPrefs.init(context)
     var tick by remember { mutableIntStateOf(0) }
     val s = remember(tick) { Diag.snapshot() }
+    var cardMode by remember { mutableStateOf(BetaPrefs.prefs(context).getString(BetaPrefs.CARD_TINT, "mix") ?: "mix") }
+    var cardPicker by remember { mutableStateOf(false) }
 
     // 12.0.0 beta 2: the Share button stays at the bottom while the page scrolls
     PinnedBar(SettingsPage.DIAGNOSTICS) {
@@ -137,6 +139,32 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             "Expressive Material 3 layout (tinted section cards, jump bar, bouncy tiles, sliders with minus and plus) on every page except the main menu and About. Applies when you open a page. Off: the look of beta 1",
             BetaPrefs.NEW_LOOK, true
         )
+        ChoiceItem(
+            Icons.Rounded.ColorLens, "Section card colour",
+            "The tint of the big card behind each group of settings. Mixed gives every section its own tone. Applies when you open a page",
+            listOf(
+                "mix" to "Mixed", "primary" to "Accent", "secondary" to "Soft",
+                "tertiary" to "Warm", "neutral" to "Neutral", "custom" to "My colour"
+            ),
+            cardMode
+        ) {
+            cardMode = it
+            BetaPrefs.setString(context, BetaPrefs.CARD_TINT, it)
+            if (it == "custom") cardPicker = true
+        }
+        if (cardMode == "custom") ActionItem(Icons.Rounded.Palette, "Pick the card colour", null, onClick = { cardPicker = true })
+    }
+    if (cardPicker) ColorPickerDialog(
+        "Section card colour", BetaPrefs.prefs(context).getInt(BetaPrefs.CARD_COLOR, 0xFFFFE08A.toInt()),
+        allowAuto = false, onDismiss = { cardPicker = false }
+    ) { c ->
+        BetaPrefs.setInt(context, BetaPrefs.CARD_COLOR, c)
+        cardPicker = false
+    }
+
+    // ---- 12.0.0 beta 4: the app icon
+    SettingsSection("App icon") {
+        AppIconPicker()
     }
 
     // ---- all the numbers
