@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.0.0beta7
+Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta7.md`.
+- The four layouts (A · Pill, B · Tonal tray, C · Soft glass, D · Night) are **removed**. The Material 3 Expressive keyboard is the only built-in look again and the default again
+- If you had picked one of the four layouts, the keyboard switches back to Expressive by itself. Your own colours and settings are kept
+- Everything else from beta6 stays: the Text editing panel, the faster clipboard and the update-check fix
+
 ## 12.0.0beta6
 Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta6.md`.
 - The four layouts now **adapt to your colours** instead of painting over them: your background, key, function-key and text colours win, and Shift, Backspace, Enter and the round buttons follow your accent

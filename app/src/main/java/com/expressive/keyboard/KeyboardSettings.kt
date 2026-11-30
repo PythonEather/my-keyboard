@@ -396,7 +396,7 @@ data class KeyboardSettings(
     val autoPair: Boolean = false,                // ( → () и курсор внутрь
     val incognito: Boolean = false,               // не учить слова и не запоминать буфер
     // --- оформление из плагина ---
-    val skinPlugin: String = "builtin.layout-pill",
+    val skinPlugin: String = "",
     /** Настройки тем: JSON { "id темы": { "id настройки": значение } }. */
     val skinOptions: String = "",
     // --- языки и подсказки ---
@@ -442,7 +442,7 @@ data class KeyboardSettings(
     val emojiReturnToKeyboard: Boolean = false,
     // --- интерфейс ---
     val appLanguage: String = "SYSTEM",           // SYSTEM | ru | en
-    val designStyle: String = "PILL",
+    val designStyle: String = "EXPRESSIVE",
     /** Сколько выразительных форм: FULL, ACCENTS или NONE (см. ShapeAmount). */
     val shapeAmount: String = ShapeAmount.FULL,
     /** Не хранится: клавиатура в альбомной ориентации — ниже клавиши и шапка. */
@@ -913,7 +913,7 @@ object KeyboardPrefs {
                 ?: if (p.getLong("custom_sound_version", 0L) != 0L) "CUSTOM" else "SYSTEM",
             autoPair = p.getBoolean("auto_pair", false),
             incognito = p.getBoolean("incognito", false),
-            skinPlugin = p.getString("skin_plugin", "builtin.layout-pill") ?: "builtin.layout-pill",
+            skinPlugin = (p.getString("skin_plugin", "") ?: "").let { if (it.startsWith("builtin.layout-")) "" else it },
             skinOptions = p.getString("skin_options", "") ?: "",
             languages = p.getString("languages", "ru,en")?.ifBlank { "ru,en" } ?: "ru,en",
             autoCorrectStrength = p.getString("auto_correct_strength", "NORMAL") ?: "NORMAL",
@@ -940,7 +940,7 @@ object KeyboardPrefs {
             emojiStyle = p.getString("emoji_style", null) ?: if (p.getLong("emoji_font_version", 0L) != 0L) "CUSTOM" else "SYSTEM",
             emojiReturnToKeyboard = p.getBoolean("emoji_return_keyboard", false),
             appLanguage = p.getString("app_language", null).let { if (it == "ru" || it == "en") it else "SYSTEM" },
-            designStyle = p.getString("design_style", "PILL") ?: "PILL",
+            designStyle = (p.getString("design_style", "EXPRESSIVE") ?: "EXPRESSIVE").let { if (it in setOf("PILL", "TRAY", "SOFTGLASS", "NIGHT")) "EXPRESSIVE" else it },
             shapeAmount = p.getString("shape_amount", ShapeAmount.FULL) ?: ShapeAmount.FULL
         )
     }

@@ -1135,13 +1135,8 @@ object PluginRepository {
     /** Оформление для клавиатуры: светлое или тёмное, с настройками темы и в акцентном цвете пользователя. */
     fun resolvedSkin(settings: KeyboardSettings, dark: Boolean): KeyboardSkin? {
         val base = baseSkin(settings, dark)
-        // 12.0.0 beta 6: layouts A, B and D are crisp by design: "Liquid glass" must not frost them (C is glass already)
-        if (base != null && settings.skinPlugin in CRISP_LAYOUTS) return base
         return if (settings.liquidGlass && settings.canUseLiquidGlass) ThemeOptions.liquefy(base, settings) else base
     }
-
-    /** The built-in layouts that are drawn flat and sharp. */
-    val CRISP_LAYOUTS = setOf("builtin.layout-pill", "builtin.layout-tray", "builtin.layout-night")
 
     private fun baseSkin(settings: KeyboardSettings, dark: Boolean): KeyboardSkin? {
         ScriptHost.skinOverride?.let { o ->
