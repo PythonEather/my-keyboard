@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.0.0beta11
+Test version (pre-release). Full notes: `release-notes/12.0.0beta11.md`.
+Physics for plugins (Jolt Physics, MIT), loaded only when a mod uses it:
+- `kb.physics`: rigid bodies, a character controller (slopes, stairs, jump), raycasts, contacts, sensors
+- Static scenery as one body (`addBoxes`, `addMesh`); `bind` moves 3D scene objects with bodies, one patch per layer
+- Limits and checks on everything a mod passes in; example `physics_demo.lua`
+
 ## 12.0.0beta10
 Test version (pre-release). Full notes: `release-notes/12.0.0beta10.md`.
 3D rendering for plugins. Everything is optional and **off by default**:

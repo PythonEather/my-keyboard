@@ -23,13 +23,19 @@ android {
         applicationId = "com.pythoneather.expressivekeyboardpro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 81
-        versionName = "12.0.0beta10"
+        versionCode = 82
+        versionName = "12.0.0beta11"
         // QuickJS is compiled with optimizations in every build type: debug builds used -O0 and ran scripts several times slower
         externalNativeBuild {
             ndkBuild {
                 arguments += "APP_OPTIM=release"
+                // Jolt Physics (C++) needs the C++ runtime; Lua and QuickJS are plain C and do not care
+                arguments += "APP_STL=c++_static"
             }
+        }
+        // Only phones: 32-bit and 64-bit ARM. Builds (and compiles Jolt for) two ABIs instead of four, one APK holds both
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
         }
         vectorDrawables {
             useSupportLibrary = true

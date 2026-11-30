@@ -43,3 +43,8 @@
 -dontwarn com.anthropic.**
 -dontwarn java.lang.reflect.AnnotatedParameterizedType
 -dontwarn java.lang.reflect.AnnotatedType
+
+# kb.physics: JNI looks these static native methods up by name (kb_physics_jni.cpp)
+-keep class com.expressive.keyboard.PhysicsNative {
+    native <methods>;
+}

@@ -559,6 +559,7 @@ object ScriptHost {
         m.players.clear()
         m.reverb.release()
         m.runtime.close()
+        PluginPhysics.release(m.plugin.id)
         GlSupport.tiles.clearPlugin(m.plugin.id)
     }
 
@@ -1511,6 +1512,8 @@ object ScriptHost {
             registerSceneTextures(m, named)
             true
         }
+        // physics (Jolt): kb.physics.create / addBody / addCharacter / step ..., see PLUGINS.md "Physics". The library is loaded on the first call.
+        kb["physics"] = PluginPhysics.api(id)
         // maps, entities and models as separate files of the mod: kb.loadMap("maps/valley.json"), kb.loadEntity("villager")
         def(kb, "loadMap") { a ->
             val path = WorldFiles.cleanPath(str(a, 0)) ?: throw IllegalArgumentException("loadMap: \"${str(a, 0)}\" is not a valid file name")
@@ -1538,6 +1541,7 @@ object ScriptHost {
                 "media" -> m.has("media")
                 "mediaInfo" -> m.has("media") && MediaBridge.hasAccess(ctx)
                 "dynamicShadow" -> true
+                "physics" -> PluginPhysics.available
                 else -> false
             }
         }

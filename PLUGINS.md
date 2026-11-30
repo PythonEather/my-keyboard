@@ -659,6 +659,50 @@ In Plugin Studio (a plugin with files) the **Files** tab lists every file, edits
 shows problems; the **Scene** tab has a chip for each map and draws it with the same preview as a running scene. The preview draws the first
 256 objects and at most 16 different models (the built-in scene's own limits); the file itself has no such limit.
 
+### Physics (`kb.physics`, Jolt Physics, 12.0.0beta11)
+
+Real physics for 3D scenes and games, by [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT). It is **off until a mod calls it**: the native library is loaded on the first `kb.physics` call, so a mod that never uses it costs nothing. Check with `kb.supports("physics")`. Complete example: [`physics_demo.lua`](app/src/main/assets/examples/physics_demo.lua). Works in JavaScript and Lua mods. The Studio preview does not run it; physics works on the keyboard.
+
+The world is right-handed with **+Y up**, sizes are in metres (your own units), angles in degrees, like the 3D scene. Every number and id that comes from a mod is checked before it reaches Jolt: a wrong id returns `false` or `nil`, and a table with `NaN` or a missing field raises a script error instead of crashing the keyboard.
+
+```lua
+local world = kb.physics.create({ gravity = { 0, -9.81, 0 } })
+kb.physics.addBoxes(world, {                                   -- scenery: all boxes become ONE static body
+  { pos = { 0, -0.5, 0 }, size = { 20, 0.5, 20 } },            -- size = half sizes, the top is at y = 0
+  { pos = { 4, 0.25, 0 }, size = { 1, 0.25, 1 } },
+})
+local hero = kb.physics.addCharacter(world, { pos = { 0, 0, 0 }, radius = 0.3, height = 1.8,
+  bind = { layer = "game", object = "hero" } })                -- the scene object "hero" follows the character
+local crate = kb.physics.addBody(world, { shape = "box", size = { 0.5, 0.5, 0.5 }, pos = { 2, 3, 0 }, mass = 5,
+  bind = { layer = "game", object = "crate" } })
+
+setInterval(function()                                         -- a fixed 1/60 s step runs inside, at most 5 per call
+  kb.physics.move(world, hero, 3, 0, 0)                        -- wanted speed x, z (m/s), jump speed (m/s up, 0 = none)
+  kb.physics.step(world, 1 / 30)                               -- also moves the bound scene objects, one kb.scene patch per layer
+end, 33)
+```
+
+| Function | What it does |
+|---|---|
+| `create({ gravity, maxBodies })` | A world; returns its id (`nil` if it could not be made). Up to 4 worlds per mod, up to 4096 bodies in one (default 2048) |
+| `destroy(world)`, `gravity(world, [x, y, z])` | Remove a world; change gravity |
+| `addBoxes(world, boxes, { friction, restitution })` | Scenery: 1 to 2048 `{ pos, size, rot }` boxes merged into **one** static body (`size` = half sizes). Returns the id |
+| `addMesh(world, { vertices, indices }, opts)` | A static triangle mesh (terrain, buildings): flat lists `x, y, z, ...` and `a, b, c, ...`. Up to 200,000 vertices and triangles |
+| `addBody(world, opts)` | `shape` `"box"` (`size = {hx, hy, hz}`), `"sphere"` (`{r}`), `"capsule"` or `"cylinder"` (`{halfHeight, r}`); `motion` `"dynamic"` (default), `"static"` or `"kinematic"`; `pos`, `rot`, `mass`, `friction`, `restitution`, `linearDamping`, `angularDamping`, `gravityFactor`, `sensor` (a trigger zone: reports contacts, does not push); `bind` |
+| `addCharacter(world, opts)` | A walking character (slopes, stairs, moving ground): `pos` (its feet), `radius`, `height`, `maxSlope` (degrees, 50), `stepHeight` (0.4), `bind` |
+| `move(world, id, vx, vz, jump)`, `state(world, id)` | Drive a character; `state` returns `{ pos, velocity, onGround, tooSteep }` |
+| `teleport`, `setVelocity`, `velocity`, `impulse` | `(world, id, [x, y, z])`; `velocity` reads it back |
+| `kinematic(world, id, pos, rot, dt)` | Move a door, lift or platform to a pose over `dt` seconds; it pushes what it meets |
+| `step(world, dt)` | Advance the world. Returns the number of fixed steps made. A long frame never spirals: at most 5 steps per call |
+| `pose(world, id)` | `{ pos, rot }` of any body |
+| `raycast(world, origin, direction, maxDistance)` | The first hit: `{ id, distance, normal, point }`, or `nil`. A zero direction is refused |
+| `contacts(world)` | Contacts that began since the last call: `{ { a, b, point }, ... }` (up to 256 kept) |
+| `remove(world, id)`, `stats(world)` | Remove a body; `{ bodies, characters, active }` |
+
+**`bind = { layer, object, offset, rotate }`** ties a body to an object of the 3D scene of a `gl` layer (`layer` is the layer's `id`, `object` the object's `id`). After each `step` the keyboard sends **one** `kb.scene` patch per layer with every bound object's new position and rotation, so a hundred bound crates cost one patch, not a hundred calls. `offset` `[x, y, z]` moves the object relative to the body (a character's body position is its feet), `rotate = false` keeps the object upright. Up to 512 bindings per world.
+
+Keep the body count low: put trees, rocks and walls into one `addBoxes` call (or one `addMesh`), and give `addBody` only to things that move. Bodies that stop moving go to sleep and cost almost nothing until something hits them. All of a mod's worlds are released when the mod stops.
+
 ### Installing and updating from a link
 In the plugin settings, **Install from a link** takes an https address of a plugin file (`.js`, `.json` or a `.zip` with media). A GitHub page
 address (`github.com/user/repo/blob/main/x.js`) is turned into the raw file address for you. The app downloads the file, reads its `id` and
