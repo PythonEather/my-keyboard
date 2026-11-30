@@ -1,0 +1,1 @@
+Jolt Physics (https://github.com/jrouwe/JoltPhysics) v5.3.0, MIT license (jolt/LICENSE). Do not edit: update by replacing the Jolt/ folder.
