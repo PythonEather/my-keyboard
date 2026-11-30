@@ -7,6 +7,8 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
+| 11.2.48 | 2026-11-30 | `4fab162` | 11.2.48: static liquid glass, baseline profile, English trigrams |
+| 11.2.47 | 2026-11-29 | `7fd295a` | 11.2.47: fix startup crash |
 | 11.2.46 | 2026-11-29 | `bd29627` | 11.2.46: streamed tiles, key glow fit, Studio layout |
 | 11.2.45 | 2026-11-29 | `2641b3a` | 11.2.45: Studio zip plugins, map files, key glow |
 | 11.2.44 | 2026-11-29 | `f444474` | 11.2.44: bigger script limits |
