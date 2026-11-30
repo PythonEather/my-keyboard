@@ -1,0 +1,124 @@
+package com.expressive.keyboard
+
+import kotlin.math.abs
+import kotlin.math.max
+
+/** Optional rendering of a scene, all off by default: `shadows`, `gi` (sky and ground light) and `culling`. Pure Kotlin. */
+data class SceneRender(
+    val shadows: Boolean = false, val shadowStrength: Float = 0.65f, val shadowSize: Int = 1024, val shadowArea: Float = 20f,
+    val gi: Boolean = false, val sky: List<Float> = listOf(0.30f, 0.38f, 0.52f), val ground: List<Float> = listOf(0.16f, 0.13f, 0.10f),
+    val culling: Boolean = false,
+    val shadowBaked: Boolean = false, val shadowCenter: List<Float> = listOf(0f, 0f, 0f),
+    val ao: Boolean = false, val aoStrength: Float = 0.6f, val aoGround: Float = 0f, val aoHeight: Float = 1.5f,
+    val autoQuality: Boolean = false
+) {
+    /** Only the keys [m] names are changed. `shadows` and `gi` take true, false or a table of settings. */
+    fun apply(m: Map<*, *>): SceneRender {
+        var r = this
+        if (m.containsKey("shadows")) {
+            val v = m["shadows"]
+            val t = v as? Map<*, *>
+            r = r.copy(shadows = v == true || t != null)
+            if (t != null) r = r.copy(
+                shadowStrength = SceneValues.num(t["strength"], r.shadowStrength).coerceIn(0f, 1f),
+                shadowSize = SceneValues.num(t["size"], r.shadowSize.toFloat()).toInt().coerceIn(256, 2048),
+                shadowArea = SceneValues.num(t["area"], r.shadowArea).coerceIn(1f, 2000f),
+                shadowBaked = t["baked"] == true,
+                shadowCenter = (t["center"] as? List<*>)?.let { SceneValues.vec3(it, floatArrayOf(0f, 0f, 0f)).toList() } ?: r.shadowCenter
+            )
+        }
+        if (m.containsKey("gi")) {
+            val v = m["gi"]
+            val t = v as? Map<*, *>
+            r = r.copy(gi = v == true || t != null)
+            fun colour(x: Any?, d: List<Float>) =
+                if (x == null) d else SceneValues.color(x, floatArrayOf(d[0], d[1], d[2], 1f)).take(3)
+            if (t != null) r = r.copy(sky = colour(t["sky"], r.sky), ground = colour(t["ground"], r.ground))
+        }
+        if (m.containsKey("ao")) {
+            val v = m["ao"]
+            val t = v as? Map<*, *>
+            r = r.copy(ao = v == true || t != null)
+            if (t != null) r = r.copy(
+                aoStrength = SceneValues.num(t["strength"], r.aoStrength).coerceIn(0f, 1f),
+                aoGround = SceneValues.num(t["ground"], r.aoGround),
+                aoHeight = SceneValues.num(t["height"], r.aoHeight).coerceIn(0.01f, 1000f)
+            )
+        }
+        if (m.containsKey("autoQuality")) r = r.copy(autoQuality = m["autoQuality"] == true)
+        if (m.containsKey("culling")) r = r.copy(culling = m["culling"] == true)
+        return r
+    }
+}
+
+/** Lowers the cost of the effects while frames come late: level 0 full, 1 half size shadows, 2 no shadows. */
+class AutoQuality {
+    var level = 0
+        private set
+    private var slow = 0
+    private var fast = 0
+
+    /** [frameMs] since the last frame, [targetMs] what the layer's fps asks for. Long pauses (nothing moved) are ignored. */
+    fun frame(frameMs: Float, targetMs: Float) {
+        if (frameMs <= 0f || frameMs > 250f) return
+        if (frameMs > targetMs * 1.35f) { slow++; fast = 0 } else { fast++; if (slow > 0) slow-- }
+        if (slow >= 45 && level < 2) { level++; slow = 0 }
+        // going back up needs a long smooth stretch, so the picture does not flicker between levels
+        if (fast >= 600 && level > 0) { level--; fast = 0 }
+    }
+}
+
+object SceneEffects {
+    /** [model] mirrored in the flat plane y = [h] (column-major). */
+    fun mirrored(model: FloatArray, h: Float): FloatArray =
+        Mat4.multiply(floatArrayOf(1f, 0f, 0f, 0f, 0f, -1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 2f * h, 0f, 1f), model)
+
+    /**
+     * The matrix of the sun's shadow picture (column-major): a box of half size [area] around [focus], seen from the direction
+     * [toSun] points to. The focus is snapped to whole texels of a [size] picture so that shadow edges do not crawl.
+     */
+    fun sunMatrix(toSun: FloatArray, focus: FloatArray, area: Float, size: Int): FloatArray {
+        val z = Mat4.normalize(toSun.copyOf(3))
+        val up = if (abs(z[1]) > 0.99f) floatArrayOf(0f, 0f, 1f) else floatArrayOf(0f, 1f, 0f)
+        val x = Mat4.normalize(Mat4.cross(up, z))
+        val y = Mat4.cross(z, x)
+        val texel = 2f * area / size
+        val cx = Math.round(Mat4.dot(x, focus) / texel) * texel
+        val cy = Math.round(Mat4.dot(y, focus) / texel) * texel
+        val cz = Mat4.dot(z, focus)
+        val depth = area * 4f
+        val s = 1f / area
+        val d = -1f / depth
+        return floatArrayOf(
+            x[0] * s, y[0] * s, z[0] * d, 0f,
+            x[1] * s, y[1] * s, z[1] * d, 0f,
+            x[2] * s, y[2] * s, z[2] * d, 0f,
+            -cx * s, -cy * s, -cz * d, 1f
+        )
+    }
+
+    /** False when the box [b] (min xyz, max xyz) of a model lies wholly outside one side of the view. [grow] widens it. */
+    fun visible(viewProj: FloatArray, model: FloatArray, b: FloatArray, grow: Float): Boolean {
+        val m = Mat4.multiply(viewProj, model)
+        val pad = grow * max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2]))
+        var outside = 63
+        for (i in 0 until 8) {
+            val px = if (i and 1 == 0) b[0] - pad else b[3] + pad
+            val py = if (i and 2 == 0) b[1] - pad else b[4] + pad
+            val pz = if (i and 4 == 0) b[2] - pad else b[5] + pad
+            val cx = m[0] * px + m[4] * py + m[8] * pz + m[12]
+            val cy = m[1] * px + m[5] * py + m[9] * pz + m[13]
+            val cz = m[2] * px + m[6] * py + m[10] * pz + m[14]
+            val w = m[3] * px + m[7] * py + m[11] * pz + m[15]
+            var o = 0
+            if (cx < -w) o = o or 1
+            if (cx > w) o = o or 2
+            if (cy < -w) o = o or 4
+            if (cy > w) o = o or 8
+            if (cz < -w) o = o or 16
+            if (cz > w) o = o or 32
+            outside = outside and o
+        }
+        return outside == 0
+    }
+}

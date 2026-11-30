@@ -64,9 +64,13 @@ class SceneMaterial(
     var texture: String? = null,
     var unlit: Boolean? = null,
     var doubleSided: Boolean? = null,
-    var alphaCut: Float? = null
+    var alphaCut: Float? = null,
+    /** 0..1: how much the surface mirrors the sky and ground colours of `gi`. */
+    var reflect: Float? = null,
+    /** 0..1: a flat floor or water surface that shows a mirror picture of the objects above it. */
+    var mirror: Float? = null
 ) {
-    fun copy() = SceneMaterial(color?.copyOf(), emissive?.copyOf(), specular, shininess, texture, unlit, doubleSided, alphaCut)
+    fun copy() = SceneMaterial(color?.copyOf(), emissive?.copyOf(), specular, shininess, texture, unlit, doubleSided, alphaCut, reflect, mirror)
 
     fun apply(m: Map<*, *>) {
         if (m.containsKey("color")) color = m["color"]?.let { SceneValues.color(it, floatArrayOf(1f, 1f, 1f, 1f)) }
@@ -76,6 +80,8 @@ class SceneMaterial(
         if (m.containsKey("texture")) texture = m["texture"]?.toString()?.let { if (it.isBlank()) "" else GlTextures.cleanSrc(it) ?: "" }
         if (m.containsKey("unlit")) unlit = m["unlit"] as? Boolean
         if (m.containsKey("doubleSided")) doubleSided = m["doubleSided"] as? Boolean
+        if (m.containsKey("mirror")) mirror = (m["mirror"] as? Number)?.toFloat()?.coerceIn(0f, 1f)
+        if (m.containsKey("reflect")) reflect = (m["reflect"] as? Number)?.toFloat()?.coerceIn(0f, 1f)
         if (m.containsKey("alphaCut")) alphaCut = (m["alphaCut"] as? Number)?.toFloat()?.coerceIn(0f, 1f)
     }
 }
@@ -148,14 +154,17 @@ class SceneState(
     var lights: List<SceneLight> = emptyList(),
     val objects: LinkedHashMap<String, SceneObject> = LinkedHashMap()
 ) {
+    var render = SceneRender()
+
     fun copy(): SceneState {
         val o = LinkedHashMap<String, SceneObject>()
         for ((k, v) in objects) o[k] = v.copy()
-        return SceneState(camera.copy(), ambient.copyOf(), fog, lights, o)
+        return SceneState(camera.copy(), ambient.copyOf(), fog, lights, o).also { it.render = render }
     }
 
     /** Changes only what the patch names. `objects` is a map id → fields (null removes one), or a list that replaces all of them. */
     fun apply(patch: Map<*, *>) {
+        render = render.apply(patch)
         (patch["camera"] as? Map<*, *>)?.let { camera.apply(it) }
         if (patch.containsKey("ambient")) ambient = SceneValues.color(patch["ambient"], ambient).copyOf(3)
         if (patch.containsKey("fog")) fog = SceneParser.fog(patch["fog"])
@@ -223,6 +232,7 @@ object SceneParser {
         (m["camera"] as? Map<*, *>)?.let { state.camera.apply(it) }
         if (m.containsKey("ambient")) state.ambient = SceneValues.color(m["ambient"], state.ambient).copyOf(3)
         state.fog = fog(m["fog"])
+        state.render = state.render.apply(m)
         state.lights = lights(m["lights"])
         objects(m["objects"] as? List<*>).forEach { state.objects[it.id] = it }
         return SceneSpec(models, state)

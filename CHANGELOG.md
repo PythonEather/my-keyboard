@@ -2,6 +2,18 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.0.0beta10
+Test version (pre-release). Full notes: `release-notes/12.0.0beta10.md`.
+3D rendering for plugins. Everything is optional and **off by default**:
+- `shadows = true` or `{ strength, size, area }`: soft real-time shadows from the first sun light
+- `gi = true` or `{ sky, ground }`: sky and ground ambient light (an approximation of global illumination)
+- `material = { reflect = 0..1 }`: reflections of the sky and ground colours
+- `culling = true`: objects outside the view are not drawn, near ones are drawn first
+- `ao = true` or `{ strength, ground, height }`: ambient occlusion by height (darker near the ground)
+- `material = { mirror = 0..1 }` on a flat object: a floor or water mirror of the objects above it
+- `shadows = { baked = true, center }`: shadows drawn once and reused until something is moved (for still scenes)
+- `autoQuality = true`: smaller or no shadows while frames come late
+
 ## 12.0.0beta9
 Test version (pre-release). Full notes: `release-notes/12.0.0beta9.md`.
 - Plugin Studio, Files tab: **model viewer** for `.glb`, `.gltf` and `.obj` files (turn, zoom, play clips)

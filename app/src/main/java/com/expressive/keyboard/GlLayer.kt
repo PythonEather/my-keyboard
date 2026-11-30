@@ -1038,7 +1038,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
             bindTexture = { tex, loc, unit -> prepared?.item?.let { texturePool.bindSpec(it, tex, loc, unit) } }
         ).also { scene3d = it }
         texturePool.sync(item)
-        return r.draw(spec, state, cam, depth, item.blend)
+        return r.draw(spec, state, cam, depth, item.blend, 1000f / item.fps.coerceAtLeast(1))
     }
 
     private fun drawIndexed(m: GlMesh, type: Int, inst: Int) {
