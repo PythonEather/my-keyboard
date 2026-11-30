@@ -72,6 +72,8 @@ internal fun StudioFilesTab(
         out
     }
     var editing by remember { mutableStateOf<String?>(null) }
+    var viewing by remember { mutableStateOf<String?>(null) }
+    viewing?.let { ModelViewDialog(it, pkg) { viewing = null } }
     var adding by remember { mutableStateOf<NewKind?>(null) }
     var removing by remember { mutableStateOf<String?>(null) }
 
@@ -119,6 +121,9 @@ internal fun StudioFilesTab(
                             kindText + (if (e.big) "" else " · " + (e.bytes / 1024 + 1) + " KB") + (if (list.isNotEmpty()) " · ⚠ " + list.size else ""),
                             style = MaterialTheme.typography.labelSmall, color = if (list.isNotEmpty()) cs.error else cs.onSurfaceVariant
                         )
+                    }
+                    if (listOf(".glb", ".gltf", ".obj").any { e.path.endsWith(it, ignoreCase = true) }) {
+                        IconButton(onClick = { viewing = e.path }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.ViewInAr, tr("View model"), Modifier.size(20.dp)) }
                     }
                     if (WorldFiles.isMapPath(e.path)) {
                         IconButton(onClick = { onPreviewMap(e.path) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Visibility, tr("Preview"), Modifier.size(20.dp)) }

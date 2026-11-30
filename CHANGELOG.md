@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.0.0beta9
+Test version (pre-release). Full notes: `release-notes/12.0.0beta9.md`.
+- Plugin Studio, Files tab: **model viewer** for `.glb`, `.gltf` and `.obj` files (turn, zoom, play clips)
+- The Scene tab keeps the **last scene** of a plugin after it closes (until the app is restarted)
+- Sources over 250,000 characters can be edited in the Code tab, 300 lines at a time
+
 ## 12.0.0beta8
 Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta8.md`.
 - Plugin Studio, Scene tab: **move handles**. Select an object and drag the red, green or blue arrow to move it along X, Y or Z, or the white square to slide it over the floor. The code is updated when you let go

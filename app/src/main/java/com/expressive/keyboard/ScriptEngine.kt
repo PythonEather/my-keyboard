@@ -743,7 +743,15 @@ object ScriptHost {
 
     private val glCapWarned = HashSet<String>()
 
+    /** The 3D scene layers each plugin published last, kept after it clears them so that the Studio can still show them. */
+    private val lastScenes = java.util.concurrent.ConcurrentHashMap<String, List<OverlayItem.Gl>>()
+    fun lastScenesOf(pluginId: String): List<OverlayItem.Gl> = lastScenes[pluginId].orEmpty()
+
     private fun publishOverlay() {
+        for ((id, m) in mods) {
+            val scenes = (m.overlay + m.background).filterIsInstance<OverlayItem.Gl>().filter { it.scene != null }
+            if (scenes.isNotEmpty()) lastScenes[id] = scenes
+        }
         val items = mods.values.flatMap { it.overlay }
         if (items.isNotEmpty() || overlayItems.isNotEmpty()) overlayItems = items
         val back = mods.values.flatMap { it.background }

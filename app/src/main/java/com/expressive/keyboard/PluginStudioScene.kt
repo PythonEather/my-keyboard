@@ -106,7 +106,9 @@ internal fun StudioSceneTab(
     val overlayNow = ScriptHost.overlayItems
     val backgroundNow = ScriptHost.backgroundItems
     val all = remember(overlayNow, backgroundNow, plugin.id) { ScriptHost.overlayOf(plugin.id) + ScriptHost.backgroundOf(plugin.id) }
-    val sceneLayers = remember(all) { all.filterIsInstance<OverlayItem.Gl>().filter { it.scene != null } }
+    val running = remember(all) { all.filterIsInstance<OverlayItem.Gl>().filter { it.scene != null } }
+    // a game that closed its screen has cleared its layers: show the scene it published last
+    val sceneLayers = running.ifEmpty { ScriptHost.lastScenesOf(plugin.id) }
     val shaderLayers = remember(all) { all.filterIsInstance<OverlayItem.Gl>().filter { it.scene == null } }
     val flat = remember(all) { all.filter { it !is OverlayItem.Gl } }
     var layerId by remember(plugin.id) { mutableStateOf<String?>(null) }
@@ -119,6 +121,10 @@ internal fun StudioSceneTab(
                 style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant
             )
         } else {
+            if (running.isEmpty()) Text(
+                tr("Not running now: this is the last scene the plugin made, in its first state. Use the eye in the Explorer to show hidden objects."),
+                style = MaterialTheme.typography.bodySmall, color = cs.primary
+            )
             SceneViewport(
                 plugin = plugin, source = source, lua = lua, editable = editable, layer = layer, layers = sceneLayers,
                 onPickLayer = { layerId = it }, selectRequest = selectRequest, onSelectRequestHandled = onSelectRequestHandled,

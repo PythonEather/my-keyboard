@@ -474,15 +474,7 @@ private fun StudioCodeTab(
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     if (tooBig) {
-        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                tr("This source is {0} characters: too long for the phone editor. Use the Patch tab to change it with small find/replace patches, or copy the whole text.", tfv.text.length),
-                color = cs.onSurfaceVariant
-            )
-            OutlinedButton(onClick = { copyText(context, "plugin source", tfv.text); Toast.makeText(context, tr("Copied"), Toast.LENGTH_SHORT).show() }) {
-                Icon(Icons.Rounded.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(tr("Copy source"))
-            }
-        }
+        PartEditor(tfv.text, editable) { onChange(TextFieldValue(it)) }
         return
     }
     val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp, color = cs.onSurface)
