@@ -1066,7 +1066,8 @@ object PluginRepository {
             }.onSuccess { list += it }.onFailure { errs += "$f: ${it.message}" }
         }
         val builtInIds = list.map { it.id }.toSet()
-        File(app.filesDir, DIR).listFiles { f -> f.name.endsWith(".json") }?.sortedBy { it.name }?.forEach { f ->
+        // safe mode (two failed starts in a row): the built-in plugins load, the ones you added stay off for this run
+        (if (SafeMode.pluginsOff) null else File(app.filesDir, DIR).listFiles { f -> f.name.endsWith(".json") })?.sortedBy { it.name }?.forEach { f ->
             runCatching { PluginParser.parse(f.readText(), false) }
                 .onSuccess { if (it.id !in builtInIds && list.none { p -> p.id == it.id }) list += it }
                 .onFailure { errs += "${f.name}: ${it.message}" }

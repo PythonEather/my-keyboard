@@ -754,6 +754,8 @@ object ModSensors : SensorEventListener {
     @Volatile var tiltZ = 0f
         private set
     private var manager: SensorManager? = null
+    /** For the idle audit in Diagnostics: a sensor listener is registered. */
+    val listening: Boolean get() = manager != null
     private var lastTilt = 0L
     private var lastGyro = 0L
 

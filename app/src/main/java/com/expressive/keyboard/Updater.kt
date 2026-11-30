@@ -44,7 +44,7 @@ import java.net.URL
 // системную установку. Обновление встанет поверх, только если APK подписан тем же ключом.
 // ============================================================================
 
-data class UpdateInfo(val version: String, val notes: String, val apkUrl: String, val size: Long, val page: String)
+data class UpdateInfo(val version: String, val notes: String, val apkUrl: String, val size: Long, val page: String, val beta: Boolean = false)
 
 /** One release of the GitHub API, reduced to what the updater needs (plain data, so the choice below is unit-tested). */
 internal data class ReleaseRow(val tag: String, val draft: Boolean, val notes: String, val page: String, val assets: List<AssetRow>)
@@ -68,6 +68,22 @@ internal object UpdateLogic {
 
     private val VERSION = Regex("\\d+(?:\\.\\d+)*")
 
+    private val BETA = Regex("(?i)beta|alpha|(^|[^a-z])rc\\d*($|[^a-z])")
+
+    /** «v12.0.0beta», «11.2.15-beta», «rc1»: a test release. */
+    internal fun isBeta(tag: String): Boolean = BETA.containsMatchIn(tag)
+
+    /** Numbers decide; with the same numbers a final release is newer than its own beta («12.0.0» after «12.0.0beta»). */
+    private fun after(v: String, vBeta: Boolean, w: String, wBeta: Boolean): Boolean {
+        if (newer(v, w)) return true
+        if (newer(w, v)) return false
+        return wBeta && !vBeta
+    }
+
+    /** Is the release [remote] (a version without letters) newer than the installed [local] version name? */
+    internal fun newerRelease(remote: String, remoteBeta: Boolean, local: String): Boolean =
+        after(versionOf(remote), remoteBeta, versionOf(local), isBeta(local))
+
     /** Первое число вида 11.2.15 в метке релиза («v11.2.15», «Expressive 11.2.15»); без чисел — «0». */
     internal fun versionOf(tag: String): String = VERSION.find(tag)?.value ?: "0"
 
@@ -83,14 +99,17 @@ internal object UpdateLogic {
     }
 
     /** Самая новая версия среди релизов с подходящим APK (черновики пропускаем); null — такого релиза нет. */
-    internal fun pick(releases: List<ReleaseRow>): UpdateInfo? {
+    internal fun pick(releases: List<ReleaseRow>, includeBeta: Boolean = true): UpdateInfo? {
         var best: UpdateInfo? = null
         for (r in releases) {
             if (r.draft || r.tag.isEmpty()) continue
+            val beta = isBeta(r.tag)
+            if (beta && !includeBeta) continue
             val apk = apkOf(r.assets) ?: continue
             val v = versionOf(r.tag)
-            if (best == null || newer(v, best.version)) {
-                best = UpdateInfo(v, r.notes.trim(), apk.url, apk.size, r.page)
+            val b = best
+            if (b == null || after(v, beta, b.version, b.beta)) {
+                best = UpdateInfo(v, r.notes.trim(), apk.url, apk.size, r.page, beta)
             }
         }
         return best
@@ -139,9 +158,12 @@ object Updater {
         upToDate = false
         noRelease = false
         try {
-            val info = withContext(Dispatchers.IO) { fetchLatest() }
             val local = currentVersion(context)
-            available = info?.takeIf { local.isNotEmpty() && UpdateLogic.newer(it.version, local) }
+            // a beta is offered only to people on a beta or who turned on "Get beta updates" (Diagnostics and beta)
+            val includeBeta = UpdateLogic.isBeta(local) ||
+                runCatching { BetaPrefs.prefs(context).getBoolean(BetaPrefs.BETA_UPDATES, false) }.getOrDefault(false)
+            val info = withContext(Dispatchers.IO) { fetchLatest(includeBeta) }
+            available = info?.takeIf { local.isNotEmpty() && UpdateLogic.newerRelease(it.version, it.beta, local) }
             noRelease = info == null
             upToDate = info != null && available == null
         } catch (e: Exception) {
@@ -153,7 +175,7 @@ object Updater {
         }
     }
 
-    private fun fetchLatest(): UpdateInfo? {
+    private fun fetchLatest(includeBeta: Boolean): UpdateInfo? {
         // /releases/latest не показывает пре-релизы, а если «latest» отметили не на новом релизе — отдаёт старый: смотрим список сами
         val conn = (URL("https://api.github.com/repos/$REPO/releases?per_page=20").openConnection() as HttpURLConnection).apply {
             connectTimeout = 8000
@@ -181,7 +203,7 @@ object Updater {
             }
             rows.add(ReleaseRow(o.optString("tag_name"), o.optBoolean("draft"), o.optString("body"), o.optString("html_url"), assets))
         }
-        return UpdateLogic.pick(rows)
+        return UpdateLogic.pick(rows, includeBeta)
     }
 
     /** Скачать APK и открыть установку. Без разрешения «Установка неизвестных приложений» — сначала просим его. */

@@ -72,4 +72,40 @@ class UpdaterTest {
         val got = UpdateLogic.pick(listOf(rel("v11.2.15-beta", apk("ExpressiveKeyboard-11.2.15.apk"))))
         assertEquals("11.2.15", got!!.version)
     }
+
+    @Test
+    fun aBetaIsOfferedOnlyToThoseWhoAskForBetas() {
+        val list = listOf(
+            rel("v12.0.0beta", apk("ExpressiveKeyboard-12.0.0beta.apk")),
+            rel("v11.2.48", apk("ExpressiveKeyboard-11.2.48.apk"))
+        )
+        assertEquals("11.2.48", UpdateLogic.pick(list, includeBeta = false)!!.version)
+        val withBeta = UpdateLogic.pick(list, includeBeta = true)!!
+        assertEquals("12.0.0", withBeta.version)
+        assertTrue(withBeta.beta)
+    }
+
+    @Test
+    fun theFinalReleaseIsNewerThanItsOwnBeta() {
+        assertTrue(UpdateLogic.isBeta("v12.0.0beta"))
+        assertTrue(UpdateLogic.isBeta("12.0.0-rc1"))
+        assertFalse(UpdateLogic.isBeta("v12.0.0"))
+        assertTrue(UpdateLogic.newerRelease("12.0.0", false, "12.0.0beta"))
+        assertFalse(UpdateLogic.newerRelease("12.0.0", true, "12.0.0beta"))
+        assertFalse(UpdateLogic.newerRelease("12.0.0", false, "12.0.0"))
+        assertTrue(UpdateLogic.newerRelease("12.0.1", true, "12.0.0beta"))
+        assertTrue(UpdateLogic.newerRelease("12.0.0", true, "11.2.48"))
+        assertFalse(UpdateLogic.newerRelease("11.2.48", false, "12.0.0beta"))
+    }
+
+    @Test
+    fun theFinalReleaseWinsOverItsBetaInTheList() {
+        val list = listOf(
+            rel("v12.0.0beta", apk("ExpressiveKeyboard-12.0.0beta.apk")),
+            rel("v12.0.0", apk("ExpressiveKeyboard-12.0.0.apk"))
+        )
+        val got = UpdateLogic.pick(list)!!
+        assertEquals("12.0.0", got.version)
+        assertFalse(got.beta)
+    }
 }

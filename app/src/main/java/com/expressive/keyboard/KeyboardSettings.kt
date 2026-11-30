@@ -183,8 +183,6 @@ data class KeyboardSettings(
     val enterHoldSend: Boolean = true,
     val enterHoldMs: Float = 550f,
     val flickSensitivity: Float = 0.5f,
-    val spaceCursorSpeed: Float = 1f,             // скорость курсора при свайпе по пробелу влево-вправо (1 = как раньше)
-    val spaceLineSpeed: Float = 1f,               // то же при свайпе вверх-вниз
     val fontStyle: String = "ROUNDED",
     val customFontName: String = "",
     val customFontVersion: Long = 0L,
@@ -284,13 +282,6 @@ data class KeyboardSettings(
     val buttonWash: Boolean = true,
     val buttonWashSpeed: Float = 1f,
     val buttonWashStrength: Float = 0.55f,
-    /** Press shockwave: a soft ring spreads from the pressed key and nudges the keys it passes. */
-    val shockwave: Boolean = false,
-    val shockwaveSpeed: Float = 1f,
-    val shockwaveStrength: Float = 0.5f,
-    val shockwaveReach: Float = 3.5f,
-    val shockwaveRipple: Float = 3f,
-    val shockwaveRing: Boolean = true,
     /** Tilt parallax: the keys shift a little when the phone tilts, so the keyboard looks 3D. */
     val tiltParallax: Boolean = false,
     val tiltParallaxStrength: Float = 1f,
@@ -299,6 +290,10 @@ data class KeyboardSettings(
     val typingGlowCfg: TypingGlowSettings = TypingGlowSettings(),
     /** Glow along the edge of the special keys (Backspace, Enter, ?123): a soft coloured edge in a colour the user picks. */
     val keyGlowCfg: KeyGlowSettings = KeyGlowSettings(),
+    /** Space bar, energy saving and press shockwave: one small object each (see KeyboardSettingGroups.kt). */
+    val spaceCfg: SpaceBarSettings = SpaceBarSettings(),
+    val ecoCfg: EcoSettings = EcoSettings(),
+    val shockwaveCfg: ShockwaveSettings = ShockwaveSettings(),
     /** Edge swipe: swipe in from the screen edge to shrink the keyboard to that side (one-hand mode). */
     val edgeSwipeCfg: EdgeSwipeSettings = EdgeSwipeSettings(),
     /** Themes by app and by time of day (the looks themselves are saved in `look_presets`). */
@@ -313,10 +308,6 @@ data class KeyboardSettings(
     /** Pitch of key sounds: how far the keys differ from each other and how much each press wobbles. */
     val soundKeyPitch: Float = 0f,
     val soundWobble: Float = 0.5f,
-    /** Space bar cursor ticks: a small vibration for every character or line the cursor moves. */
-    val spaceTicks: Boolean = true,
-    val spaceTickStrength: String = "NORMAL",
-    val spaceTickLines: Boolean = true,
     /** Typing stats page: counts speed, streaks and most used words on this phone only. */
     val typingStats: Boolean = false,
     /** Emoji key in the bottom row: width (1 = as before), icon size and place: DEFAULT | START | AFTER_SPACE. */
@@ -326,17 +317,6 @@ data class KeyboardSettings(
     /** Soft fade when the key page changes (letters, numbers and symbols): 0 = instant, 1 = a visible dip. */
     val pageSwitchAnim: Float = 0.5f,
     val panelAnimations: Boolean = true,
-    /** Когда работает энергосбережение: SYSTEM — вместе с системой, ALWAYS — всегда, NEVER — никогда. */
-    val ecoWhen: String = "SYSTEM",
-    /** Что выключает энергосбережение. */
-    val ecoPress: Boolean = true,
-    val ecoPanels: Boolean = true,
-    val ecoBlur: Boolean = true,
-    val ecoTrail: Boolean = true,
-    val ecoPreview: Boolean = false,
-    val ecoHaptics: Boolean = false,
-    val ecoSound: Boolean = false,
-    val ecoSuggestions: Boolean = false,
     /** Анимация нажатия: THEME — из темы, id готовой или своей (Animations.kt). */
     val animPress: String = "THEME",
     /** Скорость всех анимаций клавиатуры. */
@@ -354,8 +334,6 @@ data class KeyboardSettings(
     /** Своя настройка появления клавиатуры (JSON); пусто — готовый вариант из animOpen. */
     val animOpenCfg: String = "",
     // --- ввод ---
-    val spaceSwipe: String = "CURSOR",            // CURSOR | LANGUAGE | OFF
-    val spaceSwipeVertical: String = "OFF",       // свайп по пробелу вверх-вниз: OFF | CURSOR | LANGUAGE
     /** Удержание кнопки языка: LANGUAGES | SYSTEM | EMOJI | CLIPBOARD | VOICE | SETTINGS | ONE_HANDED | OFF */
     val globeLongPress: String = "LANGUAGES",
     /** Панель редактирования над клавиатурой: курсор, выделение, копировать/вставить. */
@@ -411,9 +389,6 @@ data class KeyboardSettings(
     val glideTyping: Boolean = true,              // печать, не отрывая пальца
     val glideTrail: Boolean = true,
     val swipeUpHint: Boolean = true,              // свайп вверх по клавише вводит символ-подсказку
-    val spaceLongPress: Boolean = true,           // удержание пробела включено
-    /** Удержание пробела: PICKER | AI_FIX | VOICE | EMOJI | CLIPBOARD | TOOLBAR | SETTINGS | OFF */
-    val spaceLongAction: String = "PICKER",
     /** Свой звук нажатия: версия файла (0 — системный звук). */
     val customSoundVersion: Long = 0L,
     /** Звук нажатия: SYSTEM | SOFT | BUBBLE | WOOD | MECHANICAL | GLASS | CUSTOM (см. KeySoundStyle). */
@@ -429,8 +404,6 @@ data class KeyboardSettings(
     val autoCorrectStrength: String = "NORMAL",   // SAFE — только уверенные исправления | NORMAL — как Gboard
     val dictAutoDownload: Boolean = true,         // скачивать словарь языка при включении
     val punctuationKeys: Boolean = true,          // «,» и «.» по бокам пробела, как в Gboard
-    val spaceLeftKey: String = "",                // своя клавиша слева от пробела на буквах: "" — нет
-    val spaceRightKey: String = "",               // …и справа
     val systemSpellcheck: Boolean = true,         // спрашивать системную проверку правописания (Gboard, Samsung)
     val smartPunctuation: Boolean = true,         // «слово ,» → «слово,»
     /** Пробел сам ставится после запятой, «!», «?», «;» и «:» за словом. */
@@ -504,6 +477,32 @@ data class KeyboardSettings(
     val keyGlowWidth: Float get() = keyGlowCfg.width
     val keyGlowSpill: Float get() = keyGlowCfg.spill
     val keyGlowSpread: Float get() = keyGlowCfg.spread
+    val spaceCursorSpeed: Float get() = spaceCfg.cursorSpeed
+    val spaceLineSpeed: Float get() = spaceCfg.lineSpeed
+    val spaceTicks: Boolean get() = spaceCfg.ticks
+    val spaceTickStrength: String get() = spaceCfg.tickStrength
+    val spaceTickLines: Boolean get() = spaceCfg.tickLines
+    val spaceSwipe: String get() = spaceCfg.swipe
+    val spaceSwipeVertical: String get() = spaceCfg.swipeVertical
+    val spaceLongPress: Boolean get() = spaceCfg.longPress
+    val spaceLongAction: String get() = spaceCfg.longAction
+    val spaceLeftKey: String get() = spaceCfg.leftKey
+    val spaceRightKey: String get() = spaceCfg.rightKey
+    val ecoWhen: String get() = ecoCfg.mode
+    val ecoPress: Boolean get() = ecoCfg.press
+    val ecoPanels: Boolean get() = ecoCfg.panels
+    val ecoBlur: Boolean get() = ecoCfg.blur
+    val ecoTrail: Boolean get() = ecoCfg.trail
+    val ecoPreview: Boolean get() = ecoCfg.preview
+    val ecoHaptics: Boolean get() = ecoCfg.haptics
+    val ecoSound: Boolean get() = ecoCfg.sound
+    val ecoSuggestions: Boolean get() = ecoCfg.suggestions
+    val shockwave: Boolean get() = shockwaveCfg.on
+    val shockwaveSpeed: Float get() = shockwaveCfg.speed
+    val shockwaveStrength: Float get() = shockwaveCfg.strength
+    val shockwaveReach: Float get() = shockwaveCfg.reach
+    val shockwaveRipple: Float get() = shockwaveCfg.ripple
+    val shockwaveRing: Boolean get() = shockwaveCfg.ring
     val edgeSwipe: Boolean get() = edgeSwipeCfg.on
     val edgeSwipeZoneDp: Float get() = edgeSwipeCfg.zoneDp
     val edgeSwipeDistanceDp: Float get() = edgeSwipeCfg.distanceDp
@@ -655,6 +654,13 @@ object KeyboardPrefs {
     fun settingsWith(context: Context, values: Map<String, Any?>): KeyboardSettings =
         read(OverlayPrefs(prefs(context), values))
 
+    /** The default of every saved setting, key by key (read through RecordingPrefs); what "Changed settings" compares with. */
+    internal fun defaultValues(): Map<String, Any> {
+        val r = RecordingPrefs()
+        runCatching { read(r) }
+        return r.recorded
+    }
+
     fun edit(context: Context, block: SharedPreferences.Editor.() -> Unit) {
         val e = prefs(context).edit()
         e.block()
@@ -694,8 +700,6 @@ object KeyboardPrefs {
             enterHoldSend = p.getBoolean("enter_hold_send", true),
             enterHoldMs = p.getFloat("enter_hold_ms", 550f).coerceIn(300f, 1500f),
             flickSensitivity = p.getFloat("flick_sensitivity", 0.5f).coerceIn(0f, 1f),
-            spaceCursorSpeed = p.getFloat("space_cursor_speed", 1f).coerceIn(0.5f, 3f),
-            spaceLineSpeed = p.getFloat("space_line_speed", 1f).coerceIn(0.5f, 3f),
             fontStyle = if (font == null || font == "DEFAULT") "ROUNDED" else font,
             customFontName = p.getString("custom_font_name", "") ?: "",
             customFontVersion = p.getLong("custom_font_version", 0L),
@@ -775,12 +779,6 @@ object KeyboardPrefs {
             buttonWash = p.getBoolean("button_wash", true),
             buttonWashSpeed = p.getFloat("button_wash_speed", 1f).coerceIn(0.5f, 2.5f),
             buttonWashStrength = p.getFloat("button_wash_strength", 0.55f).coerceIn(0.1f, 1f),
-            shockwave = p.getBoolean("shockwave", false),
-            shockwaveSpeed = p.getFloat("shockwave_speed", 1f).coerceIn(0.5f, 2.5f),
-            shockwaveStrength = p.getFloat("shockwave_strength", 0.5f).coerceIn(0.1f, 1f),
-            shockwaveReach = p.getFloat("shockwave_reach", 3.5f).coerceIn(1.5f, 6f),
-            shockwaveRipple = p.getFloat("shockwave_ripple", 3f).coerceIn(0f, 8f),
-            shockwaveRing = p.getBoolean("shockwave_ring", true),
             tiltParallax = p.getBoolean("tilt_parallax", false),
             tiltParallaxStrength = p.getFloat("tilt_parallax_strength", 1f).coerceIn(0.2f, 2.5f),
             tiltParallaxInvert = p.getBoolean("tilt_parallax_invert", false),
@@ -815,6 +813,38 @@ object KeyboardPrefs {
                 opposite = (p.getString("edge_swipe_opposite", "EXIT") ?: "EXIT").takeIf { it == "SWITCH" } ?: "EXIT",
                 haptic = p.getBoolean("edge_swipe_haptic", true)
             ),
+            spaceCfg = SpaceBarSettings(
+                cursorSpeed = p.getFloat("space_cursor_speed", 1f).coerceIn(0.5f, 3f),
+                lineSpeed = p.getFloat("space_line_speed", 1f).coerceIn(0.5f, 3f),
+                ticks = p.getBoolean("space_ticks", true),
+                tickStrength = (p.getString("space_tick_strength", "NORMAL") ?: "NORMAL").takeIf { it == "SOFT" || it == "STRONG" } ?: "NORMAL",
+                tickLines = p.getBoolean("space_tick_lines", true),
+                swipe = p.getString("space_swipe", "CURSOR") ?: "CURSOR",
+                swipeVertical = p.getString("space_swipe_vertical", "OFF") ?: "OFF",
+                longPress = p.getBoolean("space_long_press", true),
+                longAction = if (!p.getBoolean("space_long_press", true)) "OFF" else p.getString("space_long_action", "PICKER") ?: "PICKER",
+                leftKey = p.getString("space_left_key", "") ?: "",
+                rightKey = p.getString("space_right_key", "") ?: ""
+            ),
+            ecoCfg = EcoSettings(
+                mode = p.getString("eco_when", null) ?: if (p.getBoolean("eco_mode", true)) "SYSTEM" else "NEVER",
+                press = p.getBoolean("eco_press", true),
+                panels = p.getBoolean("eco_panels", true),
+                blur = p.getBoolean("eco_blur", true),
+                trail = p.getBoolean("eco_trail", true),
+                preview = p.getBoolean("eco_preview", false),
+                haptics = p.getBoolean("eco_haptics", false),
+                sound = p.getBoolean("eco_sound", false),
+                suggestions = p.getBoolean("eco_suggestions", false)
+            ),
+            shockwaveCfg = ShockwaveSettings(
+                on = p.getBoolean("shockwave", false),
+                speed = p.getFloat("shockwave_speed", 1f).coerceIn(0.5f, 2.5f),
+                strength = p.getFloat("shockwave_strength", 0.5f).coerceIn(0.1f, 1f),
+                reach = p.getFloat("shockwave_reach", 3.5f).coerceIn(1.5f, 6f),
+                ripple = p.getFloat("shockwave_ripple", 3f).coerceIn(0f, 8f),
+                ring = p.getBoolean("shockwave_ring", true)
+            ),
             perAppThemes = p.getBoolean("per_app_themes", false),
             dayNight = p.getBoolean("day_night", false),
             dayNightMode = (p.getString("day_night_mode", "TIMES") ?: "TIMES").takeIf { it == "SUNSET" || it == "SYSTEM" } ?: "TIMES",
@@ -825,24 +855,12 @@ object KeyboardPrefs {
             sunLatLon = p.getString("sun_lat_lon", "") ?: "",
             soundKeyPitch = p.getFloat("sound_key_pitch", 0f).coerceIn(0f, 1f),
             soundWobble = p.getFloat("sound_wobble", 0.5f).coerceIn(0f, 1f),
-            spaceTicks = p.getBoolean("space_ticks", true),
-            spaceTickStrength = (p.getString("space_tick_strength", "NORMAL") ?: "NORMAL").takeIf { it == "SOFT" || it == "STRONG" } ?: "NORMAL",
-            spaceTickLines = p.getBoolean("space_tick_lines", true),
             typingStats = p.getBoolean("typing_stats", false),
             emojiKeyWidth = p.getFloat("emoji_key_width", 1f).coerceIn(0.7f, 2.2f),
             emojiKeyIconScale = p.getFloat("emoji_key_icon_scale", 1f).coerceIn(0.7f, 1.8f),
             emojiKeyPos = (p.getString("emoji_key_pos", "DEFAULT") ?: "DEFAULT").takeIf { it == "START" || it == "AFTER_SPACE" } ?: "DEFAULT",
             pageSwitchAnim = p.getFloat("page_switch_anim", 0.5f).coerceIn(0f, 1f),
             panelAnimations = p.getBoolean("panel_animations", true),
-            ecoWhen = p.getString("eco_when", null) ?: if (p.getBoolean("eco_mode", true)) "SYSTEM" else "NEVER",
-            ecoPress = p.getBoolean("eco_press", true),
-            ecoPanels = p.getBoolean("eco_panels", true),
-            ecoBlur = p.getBoolean("eco_blur", true),
-            ecoTrail = p.getBoolean("eco_trail", true),
-            ecoPreview = p.getBoolean("eco_preview", false),
-            ecoHaptics = p.getBoolean("eco_haptics", false),
-            ecoSound = p.getBoolean("eco_sound", false),
-            ecoSuggestions = p.getBoolean("eco_suggestions", false),
             animPress = p.getString("anim_press", "THEME") ?: "THEME",
             animSpeed = p.getFloat("anim_speed", 1f).coerceIn(0.5f, 2f),
             animPopup = p.getString("anim_popup", "POP") ?: "POP",
@@ -851,8 +869,6 @@ object KeyboardPrefs {
             animPanelCfg = p.getString("anim_panel_cfg", "") ?: "",
             animOpen = p.getString("anim_open", "NONE") ?: "NONE",
             animOpenCfg = p.getString("anim_open_cfg", "") ?: "",
-            spaceSwipe = p.getString("space_swipe", "CURSOR") ?: "CURSOR",
-            spaceSwipeVertical = p.getString("space_swipe_vertical", "OFF") ?: "OFF",
             globeLongPress = p.getString("globe_long_press", "LANGUAGES") ?: "LANGUAGES",
             editBar = p.getBoolean("edit_bar", false),
             toolsLongPress = p.getString("tools_long_press", "PIN") ?: "PIN",
@@ -891,8 +907,6 @@ object KeyboardPrefs {
             glideTyping = p.getBoolean("glide_typing", true),
             glideTrail = p.getBoolean("glide_trail", true),
             swipeUpHint = p.getBoolean("swipe_up_hint", true),
-            spaceLongPress = p.getBoolean("space_long_press", true),
-            spaceLongAction = if (!p.getBoolean("space_long_press", true)) "OFF" else p.getString("space_long_action", "PICKER") ?: "PICKER",
             customSoundVersion = p.getLong("custom_sound_version", 0L),
             // до выбора стилей свой файл включался сам, как только его загрузили
             soundStyle = p.getString("sound_style", null)
@@ -905,8 +919,6 @@ object KeyboardPrefs {
             autoCorrectStrength = p.getString("auto_correct_strength", "NORMAL") ?: "NORMAL",
             dictAutoDownload = p.getBoolean("dict_auto_download", true),
             punctuationKeys = p.getBoolean("punctuation_keys", true),
-            spaceLeftKey = p.getString("space_left_key", "") ?: "",
-            spaceRightKey = p.getString("space_right_key", "") ?: "",
             systemSpellcheck = p.getBoolean("system_spellcheck", true),
             smartPunctuation = p.getBoolean("smart_punctuation", true),
             autoSpacePunct = p.getBoolean("auto_space_punct", true),

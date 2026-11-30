@@ -1,0 +1,64 @@
+package com.expressive.keyboard
+
+import android.content.Context
+import android.content.SharedPreferences
+
+/**
+ * Settings of the 12.0.0 beta features. They live in their own preference file and not in KeyboardSettings: that class is close to
+ * the 255-argument limit of one call (see KeyboardSettingGroups.kt), and the keyboard service reads these on the typing path, where
+ * a plain preference lookup is all that is needed. Call [init] once (the service and the settings app both do).
+ */
+internal object BetaPrefs {
+    const val FILE = "v12_beta_prefs"
+
+    const val LINK_CLEANER = "link_cleaner"
+    const val PLAIN_PASTE = "plain_paste"
+    const val UNIT_CONVERT = "unit_convert"
+    const val CODE_EXPIRY = "code_expiry"
+    const val CODE_EXPIRY_SEC = "code_expiry_sec"
+    const val KEY_HEATMAP = "key_heatmap"
+    const val DIAG_SAMPLING = "diag_sampling"
+    const val SLOW_FRAME_LOG = "slow_frame_log"
+    const val SLOW_FRAME_MS = "slow_frame_ms"
+    const val AUTO_SCRIPT = "auto_script"
+    const val SMART_QUOTES = "smart_quotes"
+    const val RU_DASH = "ru_dash"
+    const val DEFER_WORK = "defer_work"
+    const val SAFE_MODE = "safe_mode"
+    const val HEALTH_CHECK = "health_check"
+    const val BETA_UPDATES = "beta_updates"
+
+    @Volatile private var sp: SharedPreferences? = null
+
+    fun init(context: Context) {
+        if (sp == null) sp = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    }
+
+    fun prefs(context: Context): SharedPreferences {
+        init(context)
+        return sp!!
+    }
+
+    private fun b(key: String, def: Boolean) = sp?.getBoolean(key, def) ?: def
+    private fun i(key: String, def: Int) = sp?.getInt(key, def) ?: def
+
+    val linkCleaner: Boolean get() = b(LINK_CLEANER, true)
+    val plainPaste: Boolean get() = b(PLAIN_PASTE, false)
+    val unitConvert: Boolean get() = b(UNIT_CONVERT, true)
+    val codeExpiry: Boolean get() = b(CODE_EXPIRY, true)
+    val codeExpirySec: Int get() = i(CODE_EXPIRY_SEC, 120).coerceIn(30, 900)
+    val keyHeatmap: Boolean get() = b(KEY_HEATMAP, false)
+    val diagSampling: Boolean get() = b(DIAG_SAMPLING, false)
+    val slowFrameLog: Boolean get() = b(SLOW_FRAME_LOG, false)
+    val slowFrameMs: Int get() = i(SLOW_FRAME_MS, 32).coerceIn(17, 200)
+    val autoScript: Boolean get() = b(AUTO_SCRIPT, false)
+    val smartQuotes: Boolean get() = b(SMART_QUOTES, false)
+    val ruDash: Boolean get() = b(RU_DASH, false)
+    val deferWork: Boolean get() = b(DEFER_WORK, true)
+    val safeMode: Boolean get() = b(SAFE_MODE, true)
+    val healthCheck: Boolean get() = b(HEALTH_CHECK, true)
+    val betaUpdates: Boolean get() = b(BETA_UPDATES, false)
+
+    fun setBool(context: Context, key: String, value: Boolean) = prefs(context).edit().putBoolean(key, value).apply()
+    fun setInt(context: Context, key: String, value: Int) = prefs(context).edit().putInt(key, value).apply()
+}

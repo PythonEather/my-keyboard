@@ -191,6 +191,7 @@ enum class SettingsPage(val title: String, val subtitle: String, val icon: Image
     AUTO_THEMES("Themes by app and time", "A theme for each app, and day and night themes by time or sunset", Icons.Rounded.DarkMode, ExpressiveShapePreset.FLOWER_6),
     LAYOUT_PROFILES("Layout profiles", "Save size, position, DPI and gaps under a name, switch, and share a profile as a file", Icons.Rounded.Straighten, ExpressiveShapePreset.CLOVER_4),
     TYPING_STATS("Typing stats", "Speed, streaks and most used words, kept on this phone only", Icons.Rounded.BarChart, ExpressiveShapePreset.COOKIE_12),
+    DIAGNOSTICS("Diagnostics and beta", "Timings, safe mode, update check, link cleaner, unit converter, key accuracy and changed settings", Icons.Rounded.Speed, ExpressiveShapePreset.CLOVER_4),
     TOOLBAR("Панель, эмодзи и иконки", "Кнопки панели инструментов, стиль эмодзи, свои иконки", Icons.Rounded.DragIndicator, ExpressiveShapePreset.FLOWER_6),
     LANGUAGES("Языки", "Раскладки, китайский и японский ввод, словари подсказок", Icons.Rounded.Language, ExpressiveShapePreset.COOKIE_12),
     MY_WORDS("Мой словарь", "Добавьте свои слова: с диакритикой, имена, термины", Icons.Rounded.MenuBook, ExpressiveShapePreset.SUNNY_8),
@@ -433,6 +434,7 @@ internal fun SettingsPageScaffold(
                         SettingsPage.AUTO_THEMES -> AutoThemesPage(settings)
                         SettingsPage.LAYOUT_PROFILES -> LayoutProfilesPage()
                         SettingsPage.TYPING_STATS -> TypingStatsPage(settings)
+                        SettingsPage.DIAGNOSTICS -> DiagnosticsPage(settings)
                         SettingsPage.COLORS -> ColorsPage(settings)
                         SettingsPage.SIZE -> KeyboardSizePage(settings)
                         SettingsPage.KEYS -> KeysPage(settings, onNavigate)
@@ -616,7 +618,7 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
             val groups = listOf(
                 "Ввод" to listOf(SettingsPage.LANGUAGES, SettingsPage.GESTURES, SettingsPage.TYPING, SettingsPage.MY_WORDS, SettingsPage.FEEDBACK, SettingsPage.TYPING_STATS),
                 "Инструменты" to listOf(SettingsPage.LAYOUT, SettingsPage.TOOLBAR, SettingsPage.CLIPBOARD, SettingsPage.PLUGINS),
-                "Приложение" to listOf(SettingsPage.POWER, SettingsPage.BACKUP, SettingsPage.ABOUT)
+                "Приложение" to listOf(SettingsPage.POWER, SettingsPage.BACKUP, SettingsPage.DIAGNOSTICS, SettingsPage.ABOUT)
             )
             for ((title, allPages) in groups) {
                 val pages = PluginSettingsLayout.arrange(allPages, layout).filter { it !in pins }

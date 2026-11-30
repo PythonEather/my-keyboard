@@ -213,6 +213,9 @@ object WordPredictorEngine {
     }
     private val dicts = ConcurrentHashMap<String, LangDict>()
     private val loading = ConcurrentHashMap.newKeySet<String>()
+    /** 12.0.0 beta, language packs: dictionaries kept in memory at once. With more, the one used longest ago is dropped (it loads again when needed). */
+    private const val MAX_LOADED = 3
+    private val lastUse = ConcurrentHashMap<String, Long>()
     /** Словарь изменили, пока он грузился: после загрузки прочитать заново, иначе правка «Моего словаря» теряется. */
     private val staleWhileLoading = ConcurrentHashMap.newKeySet<String>()
     /** Перезагрузка только из-за «Моего словаря»: файлы языка те же, их части можно не читать заново. */
@@ -231,7 +234,22 @@ object WordPredictorEngine {
     private val glideMerged = ConcurrentHashMap<String, Triple<List<Pair<String, Float>>, Int, List<Pair<String, Float>>>>()
 
     /** Система просит память, а клавиатура скрыта: сбрасываем то, что пересчитается само. */
-    fun trimMemory() {
+    fun trimMemory(keep: Set<String> = emptySet()) {
+        glideCache.clear()
+        glideMerged.clear()
+        // 12.0.0 beta: the dictionary of a language that is no longer enabled has no reason to stay in memory
+        if (keep.isNotEmpty()) for (c in dicts.keys.toList()) if (c !in keep) dicts.remove(c)
+    }
+
+    /** Codes of the dictionaries that are in memory now (for Diagnostics). */
+    fun loadedCodes(): List<String> = dicts.keys.sorted()
+
+    /** Drops the dictionaries over [MAX_LOADED], the least recently used first; [keep] stays. */
+    private fun evictExtra(keep: String) {
+        if (dicts.size <= MAX_LOADED) return
+        val victims = dicts.keys.filter { it != keep }.sortedBy { lastUse[it] ?: 0L }.take(dicts.size - MAX_LOADED)
+        if (victims.isEmpty()) return
+        for (v in victims) dicts.remove(v)
         glideCache.clear()
         glideMerged.clear()
     }
@@ -554,6 +572,7 @@ object WordPredictorEngine {
         val app = context.applicationContext
         appContext = appContext ?: app
         val code = lang.dict ?: lang.id
+        lastUse[code] = android.os.SystemClock.elapsedRealtime()
         if (!force && dicts.containsKey(code)) return
         if (!loading.add(code)) {
             if (force) staleWhileLoading.add(code)
@@ -611,6 +630,7 @@ object WordPredictorEngine {
                     dict.names = previous.names
                 }
                 dicts[code] = dict
+                evictExtra(code)
                 glideCache.remove(code)
                 withContext(Dispatchers.Main) { onDictionaryLoaded?.invoke() }
                 if (previous == null || previous.typos.isEmpty()) dict.typos = Dictionaries.readTypos(app, code)
@@ -1005,7 +1025,7 @@ object WordPredictorEngine {
             learnCaps(lang, orig, w, p.isNotEmpty())
             noteSession(lang, w)
         }
-        scheduleSave(3000L)
+        scheduleSave(BackgroundBatch.learnDelayMs())
     }
 
     /** Забыть слово (долгое нажатие на подсказку). */

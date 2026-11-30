@@ -2,6 +2,19 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.0.0beta
+Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta.md`.
+- Diagnostics page: start time, key handling, press to next frame, frame time, suggestion time, memory and what runs while the keyboard is hidden. Timings are off until you turn on Collect timings; nothing is sent anywhere
+- Keyboard safe mode: two failed starts in a row start without plugins, four put the settings back to defaults (a copy is kept and can be restored)
+- Update health check: after an update the app checks that settings, plugins and dictionaries load, and can put back the settings from before the update
+- Changed settings list with a reset button on each, optional slow-frame log, and an idle audit
+- Settings split, first step: 26 settings moved into small groups; room before the 255-value limit went from 10 to 33
+- Memory-mapped rare-word dictionary, at most 3 dictionaries in memory, dictionaries of other languages freed on low memory
+- Suggestions run on their own low-priority thread; learning and log writes wait until the keyboard is hidden or the phone is charging; background picture decoded at about screen size
+- Link cleaner (utm, fbclid, gclid), paste as plain text, inline calculator and unit converter, one-time codes leave the clipboard history after a chosen time
+- Key accuracy table (counts only, off by default), theme contrast guard, auto layout switch to the script in the field, language quotation marks and Russian dash (off by default)
+- Not changed: key layer caching (keys already redraw only what changed), the full settings storage rewrite and the APK size
+
 ## 11.2.48
 - Static liquid glass on Android 8–12: pick a keyboard background picture and turn on **Liquid glass**. The glass keys show a copy of the picture blurred once. It does not blur the app behind the keyboard or bend edges, keys do not merge, and live video wallpapers are not supported
 - Baseline profile for the keyboard's own code, so Android can compile the important parts early (faster, smoother start once compiled)

@@ -155,15 +155,19 @@ import kotlin.math.sqrt
  */
 class RareWords private constructor(
     private val codes: HashMap<Char, Int>,
-    private val data: ByteArray,
-    private val starts: IntArray,
-    private val ranks: IntArray,
+    // 12.0.0 beta: buffers instead of arrays, so a saved dictionary can be read straight from the file (memory-mapped) and does
+    // not sit in the Java heap; one built from text wraps its arrays
+    private val data: java.nio.ByteBuffer,
+    private val starts: java.nio.IntBuffer,
+    private val ranks: java.nio.IntBuffer,
     private val firstRank: Int
 ) {
-    val size: Int get() = starts.size - 1
+    val size: Int get() = starts.limit() - 1
 
     constructor(entries: List<Pair<String, Int>>, firstRank: Int) : this(Packed(entries), firstRank)
-    private constructor(p: Packed, firstRank: Int) : this(p.codes, p.data, p.starts, p.ranks, firstRank)
+    private constructor(p: Packed, firstRank: Int) : this(
+        p.codes, java.nio.ByteBuffer.wrap(p.data), java.nio.IntBuffer.wrap(p.starts), java.nio.IntBuffer.wrap(p.ranks), firstRank
+    )
 
     /** Готовые массивы в файл: при следующем запуске не нужно разбирать мегабайты текста. */
     fun save(file: java.io.File) {
@@ -171,11 +175,16 @@ class RareWords private constructor(
             o.writeInt(CACHE_VERSION)
             o.writeInt(codes.size)
             for ((c, i) in codes) { o.writeChar(c.code); o.writeInt(i) }
-            o.writeInt(data.size)
-            o.write(data)
-            o.writeInt(ranks.size)
-            val b = java.nio.ByteBuffer.allocate((starts.size + ranks.size) * 4)
-            b.asIntBuffer().also { it.put(starts); it.put(ranks) }
+            val bytes = ByteArray(data.limit())
+            data.duplicate().also { it.clear(); it.get(bytes) }
+            o.writeInt(bytes.size)
+            o.write(bytes)
+            o.writeInt(ranks.limit())
+            val b = java.nio.ByteBuffer.allocate((starts.limit() + ranks.limit()) * 4)
+            b.asIntBuffer().also { out ->
+                starts.duplicate().also { v -> v.clear(); out.put(v) }
+                ranks.duplicate().also { v -> v.clear(); out.put(v) }
+            }
             o.write(b.array())
         }
     }
@@ -224,18 +233,38 @@ class RareWords private constructor(
     companion object {
         private const val CACHE_VERSION = 1
 
-        /** null — файла нет или он другого формата: тогда разбираем текст. */
+        /**
+         * null — файла нет, он другого формата или обрезан: тогда разбираем текст. The file is mapped into memory, not read into
+         * the heap (12.0.0 beta); the mapping stays valid after the file is closed or deleted. The file is only ever written as
+         * a temporary file and renamed (see Dictionaries.loadRare), never changed in place, and its length is checked first, so
+         * a cut-off file is rebuilt instead of crashing on a read past its end.
+         */
         fun load(file: java.io.File, firstRank: Int): RareWords? = runCatching {
-            java.io.DataInputStream(file.inputStream().buffered(1 shl 16)).use { i ->
-                if (i.readInt() != CACHE_VERSION) return null
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                val channel = raf.channel
+                val length = channel.size()
+                if (length < 16 || length > Int.MAX_VALUE) return null
+                val map = channel.map(java.nio.channels.FileChannel.MapMode.READ_ONLY, 0, length)
+                map.order(java.nio.ByteOrder.BIG_ENDIAN)
+                if (map.getInt() != CACHE_VERSION) return null
                 val codes = HashMap<Char, Int>()
-                repeat(i.readInt()) { val c = i.readChar(); codes[c] = i.readInt() }
-                val data = ByteArray(i.readInt()).also { i.readFully(it) }
-                val n = i.readInt()
-                val bytes = ByteArray((n + 1 + n) * 4).also { i.readFully(it) }
-                val ints = java.nio.ByteBuffer.wrap(bytes).asIntBuffer()
-                val starts = IntArray(n + 1).also { ints.get(it) }
-                val ranks = IntArray(n).also { ints.get(it) }
+                repeat(map.getInt()) { val c = map.getChar(); codes[c] = map.getInt() }
+                val dataLen = map.getInt()
+                val dataStart = map.position()
+                if (dataLen < 0 || dataStart.toLong() + dataLen + 4 > length) return null
+                val data = map.duplicate().let { d -> d.position(dataStart); d.limit(dataStart + dataLen); d.slice() }
+                map.position(dataStart + dataLen)
+                val n = map.getInt()
+                val intStart = map.position()
+                val intBytes = (2L * n + 1) * 4
+                if (n < 0 || intStart + intBytes > length) return null
+                val ints = map.duplicate().let { d ->
+                    d.position(intStart)
+                    d.limit((intStart + intBytes).toInt())
+                    d.slice().order(java.nio.ByteOrder.BIG_ENDIAN).asIntBuffer()
+                }
+                val starts = ints.duplicate().let { v -> v.limit(n + 1); v.slice() }
+                val ranks = ints.duplicate().let { v -> v.position(n + 1); v.slice() }
                 RareWords(codes, data, starts, ranks, firstRank)
             }
         }.getOrNull()
@@ -260,12 +289,12 @@ class RareWords private constructor(
 
     /** Сравнение слова номер n (в порядке сортировки) с w. */
     private fun compareAt(n: Int, w: String): Int {
-        val s = starts[n]
-        val len = starts[n + 1] - s
+        val s = starts.get(n)
+        val len = starts.get(n + 1) - s
         val m = min(len, w.length)
         for (i in 0 until m) {
             val c = codes[w[i]] ?: return -1
-            val d = (data[s + i].toInt() and 0xFF) - c
+            val d = (data.get(s + i).toInt() and 0xFF) - c
             if (d != 0) return d
         }
         return len - w.length
@@ -275,10 +304,10 @@ class RareWords private constructor(
     fun completions(prefix: String, limit: Int): List<Pair<String, Int>> {
         val p = ByteArray(prefix.length) { i -> (codes[prefix[i]] ?: return emptyList()).toByte() }
         fun below(n: Int): Boolean {
-            val s = starts[n]
-            val len = starts[n + 1] - s
+            val s = starts.get(n)
+            val len = starts.get(n + 1) - s
             for (i in 0 until min(len, p.size)) {
-                val d = (data[s + i].toInt() and 0xFF) - (p[i].toInt() and 0xFF)
+                val d = (data.get(s + i).toInt() and 0xFF) - (p[i].toInt() and 0xFF)
                 if (d != 0) return d < 0
             }
             return len < p.size
@@ -290,16 +319,16 @@ class RareWords private constructor(
             if (below(mid)) lo = mid + 1 else hi = mid
         }
         fun hasPrefix(n: Int): Boolean {
-            val s = starts[n]
-            if (starts[n + 1] - s < p.size) return false
-            for (i in p.indices) if (data[s + i] != p[i]) return false
+            val s = starts.get(n)
+            if (starts.get(n + 1) - s < p.size) return false
+            for (i in p.indices) if (data.get(s + i) != p[i]) return false
             return true
         }
-        val top = java.util.PriorityQueue<Int>(compareByDescending { ranks[it] })
+        val top = java.util.PriorityQueue<Int>(compareByDescending { ranks.get(it) })
         val keep = limit * 3 // запас: часть лучших может оказаться мусором
         var n = lo
         while (n < size && hasPrefix(n)) {
-            if (starts[n + 1] - starts[n] > p.size) {
+            if (starts.get(n + 1) - starts.get(n) > p.size) {
                 top += n
                 if (top.size > keep) top.poll()
             }
@@ -307,10 +336,10 @@ class RareWords private constructor(
         }
         val letters = CharArray(codes.size + 1)
         for ((c, i) in codes) letters[i] = c
-        return top.sortedBy { ranks[it] }.map { i ->
+        return top.sortedBy { ranks.get(it) }.map { i ->
             val sb = StringBuilder()
-            for (k in starts[i] until starts[i + 1]) sb.append(letters[data[k].toInt() and 0xFF])
-            sb.toString() to firstRank + ranks[i]
+            for (k in starts.get(i) until starts.get(i + 1)) sb.append(letters[data.get(k).toInt() and 0xFF])
+            sb.toString() to firstRank + ranks.get(i)
         }.filter { !looksLikeNoise(it.first) }.take(limit)
     }
 
@@ -324,7 +353,7 @@ class RareWords private constructor(
             when {
                 c < 0 -> lo = mid + 1
                 c > 0 -> hi = mid - 1
-                else -> return firstRank + ranks[mid]
+                else -> return firstRank + ranks.get(mid)
             }
         }
         return -1

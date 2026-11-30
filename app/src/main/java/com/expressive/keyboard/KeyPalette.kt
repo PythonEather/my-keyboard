@@ -216,12 +216,8 @@ fun rememberBackgroundBitmap(version: Long): ImageBitmap? {
             runCatching {
                 val f = File(context.filesDir, KeyboardPrefs.BG_IMAGE_FILENAME)
                 if (!f.exists()) null else {
-                    // файл уже уменьшен при выборе, но на всякий случай — не больше ~2000 px по стороне
-                    val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    android.graphics.BitmapFactory.decodeFile(f.absolutePath, o)
-                    var sample = 1
-                    while (maxOf(o.outWidth, o.outHeight) / sample > 2048) sample *= 2
-                    android.graphics.BitmapFactory.decodeFile(f.absolutePath, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+                    // 12.0.0 beta: about 1.25 screen widths on the long side (at most 2048 px), and the bytes are shown in Diagnostics
+                    PhotoBudget.decode(context, f)?.asImageBitmap()
                 }
             }.getOrNull()
         }

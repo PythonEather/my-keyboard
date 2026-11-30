@@ -433,6 +433,14 @@ class ComposeKeyboardService : InputMethodService(),
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
+        // 12.0.0 beta: safe mode decides first (it may start without your plugins or put the settings back) and the timers start
+        Diag.serviceCreated()
+        SafeMode.begin(this)
+        BackgroundBatch.attach(this)
+        SlowFrameLog.attach(this)
+        Diag.describeWith { "panel=${kb.panel.name} language=${kb.language.id}" }
+        IdleAudit.watch("motion sensors") { if (ModSensors.listening) 1 else 0 }
+        IdleAudit.watch("timing sampler") { if (Diag.isRunning()) 1 else 0 }
         savedStateController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         KeyboardPrefs.ensureInit(this)
@@ -670,6 +678,7 @@ class ComposeKeyboardService : InputMethodService(),
         // the look for this app and this time of day: worn only while typing, nothing is saved
         runCatching { AutoLook.update(this, KeyboardPrefs.current(this), info?.packageName.orEmpty()) }
         resetForInput(info, restarting)
+        if (BetaPrefs.autoScript) autoSwitchScript()
         reofferParked()
         applyWindowColors()
         // подтип ввода (язык проверки правописания в приложении) — под текущий язык клавиатуры
@@ -757,6 +766,13 @@ class ComposeKeyboardService : InputMethodService(),
     override fun onWindowShown() {
         super.onWindowShown()
         kb.showTick++
+        Diag.firstShown()
+        Diag.windowShown(this)
+        IdleAudit.shown(true)
+        BackgroundBatch.keyboardShown(true)
+        // on screen for four seconds without a crash: the start was good (safe mode forgets its failed starts)
+        inputView?.postDelayed({ SafeMode.markStable(this) }, 4000L)
+        serviceScope.launch(Dispatchers.IO) { UpdateHealth.runIfNeeded(this@ComposeKeyboardService) }
         moveLifecycle(Lifecycle.State.RESUMED)
         voice.refreshPermission()
         syncClipboard()
@@ -787,7 +803,12 @@ class ComposeKeyboardService : InputMethodService(),
     /** Записи старше срока из настройки «Хранить» уходят из истории (закреплённые остаются). */
     private fun expireClips() {
         cleanLongTexts()
-        val old = ClipStore.expired(kb.clipboard, settings).filter { it !in kb.pinnedClips }
+        val now = System.currentTimeMillis()
+        val codes = if (!BetaPrefs.codeExpiry) emptyList() else kb.clipboard.filter {
+            it !in kb.pinnedClips && !ClipImages.isImage(it) && !LongTexts.isLong(it) &&
+                OneTimeCode.expired(it, ClipStore.timeOf(it) ?: now, now, BetaPrefs.codeExpirySec)
+        }
+        val old = (ClipStore.expired(kb.clipboard, settings).filter { it !in kb.pinnedClips } + codes).distinct()
         if (old.isEmpty()) return
         kb.clipboard.removeAll(old.toSet())
         old.forEach {
@@ -802,6 +823,11 @@ class ComposeKeyboardService : InputMethodService(),
 
     override fun onWindowHidden() {
         super.onWindowHidden()
+        Diag.windowHidden()
+        IdleAudit.shown(false)
+        KeyAccuracyStore.save(this)
+        SafeMode.endedOnPurpose(this)
+        BackgroundBatch.keyboardShown(false)
         inputView?.removeCallbacks(blurWatch)
         voice.stop()
         kb.panel = ActivePanel.KEYBOARD
@@ -816,7 +842,7 @@ class ComposeKeyboardService : InputMethodService(),
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND && !isInputViewShown) WordPredictorEngine.trimMemory()
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND && !isInputViewShown) WordPredictorEngine.trimMemory(enabledDictCodes())
     }
 
     override fun onConfigureWindow(win: Window, isFullscreen: Boolean, isCandidatesOnly: Boolean) {
@@ -825,6 +851,9 @@ class ComposeKeyboardService : InputMethodService(),
     }
 
     override fun onDestroy() {
+        SafeMode.endedOnPurpose(this)
+        BackgroundBatch.flush()
+        SlowFrameLog.flush(this)
         if (ScriptHost.bridge === this) ScriptHost.bridge = null
         WordPredictorEngine.onDictionaryLoaded = null
         SystemSpell.onResult = null
@@ -1288,6 +1317,50 @@ class ComposeKeyboardService : InputMethodService(),
         kb.calculation = null
     }
 
+    /** 12.0.0 beta (opt-in): `"` becomes the quotation mark of the language («» in Russian, curly in English). The apostrophe stays. */
+    private fun typographic(text: String): String {
+        if (!BetaPrefs.smartQuotes || text != "\"" || flags.isPassword || kb.language.composer != Composer.NONE) return text
+        val prev = composing.lastOrNull() ?: runCatching { currentInputConnection?.getTextBeforeCursor(1, 0)?.lastOrNull() }.getOrNull()
+        return LocaleTypography.quote(kb.language.locale, prev) ?: text
+    }
+
+    /** 12.0.0 beta: `5 km in miles` while the last word is typed: the answer for the suggestion strip, or null. */
+    private fun editorConversion(): String? {
+        if (!BetaPrefs.unitConvert || !flags.suggestions || flags.isPassword || kb.panel != ActivePanel.KEYBOARD) return null
+        if (expSelStart >= 0 && expSelStart != expSelEnd) return null
+        // cheap test first, so ordinary typing never asks the app for its text: the word being typed must be a unit
+        if (!UnitConvert.isUnitWord(composing)) return null
+        val before = runCatching { currentInputConnection?.getTextBeforeCursor(90, 0) }.getOrNull() ?: return null
+        return UnitConvert.resultAtEnd(before)
+    }
+
+    /** 12.0.0 beta (opt-in): the field already holds text in another writing system: switch to the enabled language that writes it. */
+    private fun autoSwitchScript() {
+        if (flags.isPassword || kb.panel != ActivePanel.KEYBOARD) return
+        val enabled = Languages.enabled(settings)
+        if (enabled.size < 2) return
+        val before = runCatching { currentInputConnection?.getTextBeforeCursor(24, 0) }.getOrNull() ?: return
+        val script = ScriptSwitch.dominant(before) ?: return
+        if (ScriptSwitch.ofLetters(kb.language.rows.flatten()) == script) return
+        val target = enabled.firstOrNull { ScriptSwitch.ofLetters(it.rows.flatten()) == script } ?: return
+        setLanguage(target)
+    }
+
+    /** 12.0.0 beta: what a paste is changed into: invisible characters out (opt-in) and tracking parameters out of links. */
+    private fun shapePaste(text: String): String {
+        var t = text
+        if (BetaPrefs.plainPaste) t = LinkCleaner.plain(t)
+        if (BetaPrefs.linkCleaner && !flags.isPassword) {
+            val r = LinkCleaner.clean(t)
+            if (r.removed > 0) t = r.text
+        }
+        return t
+    }
+
+    /** 12.0.0 beta: dictionary codes of the enabled languages and the one in use; everything else may leave memory when the system asks. */
+    private fun enabledDictCodes(): Set<String> =
+        runCatching { (Languages.enabled(settings) + kb.language).map { it.dict ?: it.id }.toSet() }.getOrDefault(emptySet())
+
     private fun editorCalculation(): String? {
         if (!settings.inlineCalculator || !flags.suggestions || kb.panel != ActivePanel.KEYBOARD) return null
         if (expSelStart >= 0 && expSelStart != expSelEnd) return null
@@ -1296,9 +1369,9 @@ class ComposeKeyboardService : InputMethodService(),
     }
 
     private fun schedulePredictions() {
-        kb.calculation = if (lastTypedChar == '=') editorCalculation()?.let {
+        kb.calculation = (if (lastTypedChar == '=') editorCalculation() else editorConversion())?.let {
             SuggestionChipModel(it, it, isPrimary = true, isKeepExact = true, isCalculation = true)
-        } else null
+        }
         if (kb.panel == ActivePanel.TRANSLATE) {
             schedulePanelPredictions()
             return
@@ -1367,10 +1440,12 @@ class ComposeKeyboardService : InputMethodService(),
             delay(24L)
             val prev2 = if (flags.isPassword) "" else wordBeforePrevious(prev)
             val extra = if (ScriptHost.has("suggest")) ScriptHost.suggestions(word, prev) else emptyList()
-            val snap = withContext(Dispatchers.Default) {
+            val t0 = if (Diag.timing) System.nanoTime() else 0L
+            val snap = withContext(PredictionThread.dispatcher) {
                 val me = coroutineContext[Job]
                 WordPredictorEngine.predict(word, prev, u, lang, capNext, s.autoCorrectStrength, correct, touches, sys, previous2 = prev2, cancelled = { me?.isActive == false })
             } ?: return@launch
+            if (t0 != 0L) Diag.suggestionDone(System.nanoTime() - t0)
             val chips = snap.chips.toMutableList()
             if (extra.isNotEmpty()) {
                 chips[0] = SuggestionChipModel(extra[0], extra[0], isKeepExact = true)
@@ -1429,7 +1504,7 @@ class ComposeKeyboardService : InputMethodService(),
         } else null
         // строку подсказок не очищаем заранее: пустая строка на миг, а потом варианты — мелькание
         predictionJob = serviceScope.launch {
-            val snap = withContext(Dispatchers.Default) {
+            val snap = withContext(PredictionThread.dispatcher) {
                 val me = coroutineContext[Job]
                 WordPredictorEngine.predict(tw.word, "", null, lang, false, s.autoCorrectStrength, true, null, sys, true) { me?.isActive == false }
             } ?: return@launch
@@ -1878,6 +1953,22 @@ class ComposeKeyboardService : InputMethodService(),
             schedulePredictions()
             return
         }
+        if (BetaPrefs.ruDash && composing.isEmpty() && lastTypedChar == '-' && !flags.isPassword) {
+            val fix = runCatching { ic.getTextBeforeCursor(4, 0) }.getOrNull()?.let { LocaleTypography.dashOnSpace(kb.language.locale, it) }
+            if (fix != null) {
+                ic.beginBatchEdit()
+                icDeleteBefore(ic, fix.first)
+                icCommit(ic, fix.second + " ")
+                ic.endBatchEdit()
+                undo = null
+                autoSpace = false
+                charBeforeSpace = '—'
+                lastActionWasSpace = true
+                lastSpaceTime = now
+                schedulePredictions()
+                return
+            }
+        }
         val prevChar = if (autoSpace && composing.isEmpty()) charBeforeAutoSpace else composing.lastOrNull() ?: lastTypedChar
         if (composing.isNotEmpty()) {
             commitWithBoundary(ic, " ")
@@ -2145,6 +2236,7 @@ class ComposeKeyboardService : InputMethodService(),
     // ------------------------------------------------------------------ KeyboardActions
 
     override fun keyDown(key: KeyModel) {
+        if (Diag.timing) Diag.keyPressed()
         val special = key.type == KeyType.SPACE || key.type == KeyType.ENTER ||
             key.type == KeyType.BACKSPACE || key.type == KeyType.SHIFT
         HapticsEngine.keyPress(this, inputView, settings, special, key.label.lowercase())
@@ -2183,11 +2275,14 @@ class ComposeKeyboardService : InputMethodService(),
         deletedText = null
         clearAiUndo()
         // ошибка в обработке одного нажатия (поле ввода, словарь, мод) не должна ронять всю клавиатуру
+        val t0 = if (Diag.timing) System.nanoTime() else 0L
         try {
             commitKeySafe(key, text)
         } catch (e: RuntimeException) {
             android.util.Log.e("ExpressiveKeyboard", "key ${key.type} failed", e)
             recoverInputState()
+        } finally {
+            if (t0 != 0L) Diag.keyHandled(System.nanoTime() - t0)
         }
     }
 
@@ -2245,13 +2340,22 @@ class ComposeKeyboardService : InputMethodService(),
                         pi.dropLast(e.delete) + e.insert
                     } else if (text == "-" && pi.endsWith('-') && settings.dashMerge) pi.dropLast(1) + "—" else pi + text
                 } else {
-                    if (typed.isNotEmpty() && (kb.language.id != "my" || !typeMyanmar(typed))) typeCharacter(typed, pendingTouch, typingShift)
+                    if (typed.isNotEmpty() && (kb.language.id != "my" || !typeMyanmar(typed))) {
+                        // 12.0.0 beta (opt-in): counts and finger offsets per key, never the text; nothing in password fields or incognito
+                        if (BetaPrefs.keyHeatmap && !flags.isPassword && !privateNow && typed.length == 1) {
+                            KeyAccuracyStore.press(this, typed.lowercase(), pendingTouch?.dx, pendingTouch?.dy)
+                        }
+                        typeCharacter(typographic(typed), pendingTouch, typingShift)
+                    }
                 }
                 pendingTouch = null
                 if (kb.symbolsPage != 0 && (text == "'" || text == "’")) kb.symbolsPage = 0
             }
             KeyType.SHIFT -> toggleShift()
-            KeyType.BACKSPACE -> if (text == DELETE_WORD) deleteWord() else deleteBackward()
+            KeyType.BACKSPACE -> {
+                if (BetaPrefs.keyHeatmap && !flags.isPassword && !privateNow) KeyAccuracyStore.backspace()
+                if (text == DELETE_WORD) deleteWord() else deleteBackward()
+            }
             KeyType.MODE_SYMBOLS -> {
                 kb.symbolsPage = if (kb.symbolsPage == 0) 1 else 0
                 if (kb.shift == ShiftState.SINGLE && kb.symbolsPage != 0) kb.shift = ShiftState.OFF
@@ -2499,10 +2603,11 @@ class ComposeKeyboardService : InputMethodService(),
     override fun pickSuggestion(chip: SuggestionChipModel) {
         if (chip.isEmpty) return
         if (chip.isCalculation) {
-            val result = editorCalculation()
+            val result = editorCalculation() ?: editorConversion()
             if (result == chip.commitWord) {
                 HapticsEngine.keyPress(this, inputView, settings, false)
-                commitText(result)
+                // a unit answer ("= 3.1 mi") goes after the text with a space; the calculator's answer goes right after "="
+                commitText(if (result.startsWith("= ")) " $result" else result)
             }
             return
         }
@@ -2936,7 +3041,9 @@ class ComposeKeyboardService : InputMethodService(),
         if (secret) commitText(entry) else commitClip(entry)
     }
 
-    private fun commitPastedText(text: String) {
+    private fun commitPastedText(raw: String) {
+        if (raw.isEmpty()) return
+        val text = shapePaste(raw)
         if (text.isEmpty()) return
         val suffix = if (flags.suggestions && !text.last().isWhitespace()) " " else ""
         commitText(text + suffix)

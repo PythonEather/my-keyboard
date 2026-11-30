@@ -206,7 +206,7 @@ internal fun ExtrasPage(settings: KeyboardSettings) {
                 listOf("SOFT" to "Soft", "NORMAL" to "Normal", "STRONG" to "Strong"), settings.spaceTickStrength
             ) {
                 putS("space_tick_strength", it)
-                HapticsEngine.cursorTick(context, null, settings.copy(spaceTicks = true, spaceTickStrength = it), false)
+                HapticsEngine.cursorTick(context, null, settings.copy(spaceCfg = settings.spaceCfg.copy(ticks = true, tickStrength = it)), false)
             }
             ToggleItem(Icons.Rounded.Vibration, "Tick on lines too", "Up and down moves feel one step stronger", settings.spaceTickLines) { putB("space_tick_lines", it) }
         }

@@ -59,3 +59,41 @@ data class EdgeSwipeSettings(
     val opposite: String = "EXIT",
     val haptic: Boolean = true
 )
+
+/** Space bar: cursor and line speed, ticks, swipe and long-press actions, and the keys beside it. */
+data class SpaceBarSettings(
+    val cursorSpeed: Float = 1f,  // скорость курсора при свайпе по пробелу влево-вправо (1 = как раньше)
+    val lineSpeed: Float = 1f,  // то же при свайпе вверх-вниз
+    val ticks: Boolean = true,
+    val tickStrength: String = "NORMAL",
+    val tickLines: Boolean = true,
+    val swipe: String = "CURSOR",  // CURSOR | LANGUAGE | OFF
+    val swipeVertical: String = "OFF",  // свайп по пробелу вверх-вниз: OFF | CURSOR | LANGUAGE
+    val longPress: Boolean = true,  // удержание пробела включено
+    val longAction: String = "PICKER",
+    val leftKey: String = "",  // своя клавиша слева от пробела на буквах: "" — нет
+    val rightKey: String = ""  // …и справа
+)
+
+/** Energy saving: when it works ([mode]: SYSTEM with the system saver, ALWAYS, NEVER) and what it turns off. */
+data class EcoSettings(
+    val mode: String = "SYSTEM",
+    val press: Boolean = true,
+    val panels: Boolean = true,
+    val blur: Boolean = true,
+    val trail: Boolean = true,
+    val preview: Boolean = false,
+    val haptics: Boolean = false,
+    val sound: Boolean = false,
+    val suggestions: Boolean = false
+)
+
+/** Press shockwave: a soft ring spreads from the pressed key and nudges the keys it passes. */
+data class ShockwaveSettings(
+    val on: Boolean = false,
+    val speed: Float = 1f,
+    val strength: Float = 0.5f,
+    val reach: Float = 3.5f,
+    val ripple: Float = 3f,
+    val ring: Boolean = true
+)
