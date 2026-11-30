@@ -12,6 +12,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionInRoot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -69,6 +70,12 @@ internal object KeyPush {
         if (held > 0) return
         if (amount.value == 0f && !amount.isRunning) return
         scope.launch { amount.animateTo(0f, spec()) }
+    }
+
+    /** Drops every held press and snaps the push back to zero. The settings preview calls it when its page closes. */
+    fun reset() {
+        held = 0
+        CoroutineScope(Dispatchers.Main.immediate).launch { amount.snapTo(0f) }
     }
 
     /** Called from each key's graphicsLayer block; adds the push to the layer's translation. */

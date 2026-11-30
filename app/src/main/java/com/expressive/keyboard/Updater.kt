@@ -44,7 +44,7 @@ import java.net.URL
 // системную установку. Обновление встанет поверх, только если APK подписан тем же ключом.
 // ============================================================================
 
-data class UpdateInfo(val version: String, val notes: String, val apkUrl: String, val size: Long, val page: String, val beta: Boolean = false)
+data class UpdateInfo(val version: String, val notes: String, val apkUrl: String, val size: Long, val page: String, val beta: Boolean = false, val betaNo: Int = 0)
 
 /** One release of the GitHub API, reduced to what the updater needs (plain data, so the choice below is unit-tested). */
 internal data class ReleaseRow(val tag: String, val draft: Boolean, val notes: String, val page: String, val assets: List<AssetRow>)
@@ -73,16 +73,25 @@ internal object UpdateLogic {
     /** «v12.0.0beta», «11.2.15-beta», «rc1»: a test release. */
     internal fun isBeta(tag: String): Boolean = BETA.containsMatchIn(tag)
 
-    /** Numbers decide; with the same numbers a final release is newer than its own beta («12.0.0» after «12.0.0beta»). */
-    private fun after(v: String, vBeta: Boolean, w: String, wBeta: Boolean): Boolean {
+    private val BETA_NO = Regex("(?i)beta(\\d*)")
+
+    /** «12.0.0beta» is beta 1, «12.0.0beta2» is beta 2; anything that is not a «beta» tag counts as 0. */
+    internal fun betaNo(tag: String): Int {
+        val m = BETA_NO.find(tag) ?: return 0
+        return m.groupValues[1].toIntOrNull() ?: 1
+    }
+
+    /** Numbers decide; with the same numbers a final release is newer than its own beta, and beta 2 is newer than beta 1. */
+    private fun after(v: String, vBeta: Boolean, vNo: Int, w: String, wBeta: Boolean, wNo: Int): Boolean {
         if (newer(v, w)) return true
         if (newer(w, v)) return false
+        if (vBeta && wBeta) return vNo > wNo
         return wBeta && !vBeta
     }
 
     /** Is the release [remote] (a version without letters) newer than the installed [local] version name? */
-    internal fun newerRelease(remote: String, remoteBeta: Boolean, local: String): Boolean =
-        after(versionOf(remote), remoteBeta, versionOf(local), isBeta(local))
+    internal fun newerRelease(remote: String, remoteBeta: Boolean, local: String, remoteBetaNo: Int = 0): Boolean =
+        after(versionOf(remote), remoteBeta, remoteBetaNo, versionOf(local), isBeta(local), betaNo(local))
 
     /** Первое число вида 11.2.15 в метке релиза («v11.2.15», «Expressive 11.2.15»); без чисел — «0». */
     internal fun versionOf(tag: String): String = VERSION.find(tag)?.value ?: "0"
@@ -108,8 +117,9 @@ internal object UpdateLogic {
             val apk = apkOf(r.assets) ?: continue
             val v = versionOf(r.tag)
             val b = best
-            if (b == null || after(v, beta, b.version, b.beta)) {
-                best = UpdateInfo(v, r.notes.trim(), apk.url, apk.size, r.page, beta)
+            val no = betaNo(r.tag)
+            if (b == null || after(v, beta, no, b.version, b.beta, b.betaNo)) {
+                best = UpdateInfo(v, r.notes.trim(), apk.url, apk.size, r.page, beta, no)
             }
         }
         return best
@@ -163,7 +173,7 @@ object Updater {
             val includeBeta = UpdateLogic.isBeta(local) ||
                 runCatching { BetaPrefs.prefs(context).getBoolean(BetaPrefs.BETA_UPDATES, false) }.getOrDefault(false)
             val info = withContext(Dispatchers.IO) { fetchLatest(includeBeta) }
-            available = info?.takeIf { local.isNotEmpty() && UpdateLogic.newerRelease(it.version, it.beta, local) }
+            available = info?.takeIf { local.isNotEmpty() && UpdateLogic.newerRelease(it.version, it.beta, local, it.betaNo) }
             noRelease = info == null
             upToDate = info != null && available == null
         } catch (e: Exception) {

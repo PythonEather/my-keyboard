@@ -363,10 +363,23 @@ object Transitions {
 
 /** Клавиша-образец: нажмите — проиграется анимация. */
 @Composable
-internal fun AnimSample(anim: PressAnim, speed: Float, strength: Float, selected: Boolean, label: String, onClick: (() -> Unit)?) {
+internal fun AnimSample(
+    anim: PressAnim, speed: Float, strength: Float, selected: Boolean, label: String,
+    autoPlayKey: Any? = null, onClick: (() -> Unit)? = null
+) {
     val cs = MaterialTheme.colorScheme
     val a = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    // the editor passes the animation itself as the key: every change plays the key once, a moment after the last change
+    LaunchedEffect(autoPlayKey) {
+        if (autoPlayKey != null) {
+            delay(260)
+            a.snapTo(0.6f)
+            a.animateTo(1f, spring(dampingRatio = 1f, stiffness = 3500f * speed * speed))
+            delay(140)
+            a.animateTo(0f, spring(dampingRatio = anim.damping, stiffness = anim.stiffness * speed * speed))
+        }
+    }
     Column(
         Modifier.width(92.dp).clip(RoundedCornerShape(20.dp))
             .background(if (selected) cs.primaryContainer else cs.surfaceContainerHigh)
@@ -441,6 +454,8 @@ internal fun AnimationsPage(settings: KeyboardSettings) {
             Toast.makeText(context, if (ok) tr("Animations exported") else tr("Export failed"), Toast.LENGTH_SHORT).show()
         }
     }
+    // 12.0.0 beta 2: a small keyboard stays under the page while you scroll and change settings
+    PinnedBar(SettingsPage.ANIMATIONS) { AnimLivePreview(settings) }
     InfoCard(Icons.Rounded.Animation, "Нажмите на любую клавишу-образец, чтобы увидеть анимацию. «Как в теме» — у каждой темы своя анимация нажатия.")
     SettingsSection("Нажатие клавиши") {
         GroupItem {
@@ -647,10 +662,12 @@ private fun AnimEditorDialog(initial: PressAnim, settings: KeyboardSettings, onD
         onDismissRequest = onDismiss,
         title = { Text(tr("Своя анимация")) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    AnimSample(a, settings.animSpeed, 1f, true, "Нажмите", null)
-                }
+            Column {
+              // the key stays on top while the sliders scroll, and it plays itself after every change
+              Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
+                  AnimSample(a, settings.animSpeed, 1f, true, "Нажмите", autoPlayKey = a)
+              }
+              Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(
                     value = a.title, onValueChange = { a = a.copy(title = it.take(24)) }, singleLine = true,
                     label = { Text(tr("Название")) }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
@@ -662,6 +679,7 @@ private fun AnimEditorDialog(initial: PressAnim, settings: KeyboardSettings, onD
                 AnimSlider("Видимость", a.alpha, 0.2f..1f, { "${(it * 100).roundToInt()}%" }) { a = a.copy(alpha = it) }
                 AnimSlider("Упругость (меньше — дольше качается)", a.damping, 0.15f..1f, { "%.2f".format(it) }) { a = a.copy(damping = it) }
                 AnimSlider("Скорость возврата", a.stiffness, 150f..2000f, { "${it.roundToInt()}" }) { a = a.copy(stiffness = it) }
+              }
             }
         },
         confirmButton = { Button(onClick = { onSave(a.copy(title = a.title.ifBlank { tr("Моя анимация") })) }) { Text(tr("Сохранить")) } },
@@ -684,8 +702,10 @@ private fun TransitionEditorDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr(title)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                TransitionPreview(a, speed, withExit)
+            Column {
+              // the preview stays on top while the sliders scroll, and it replays itself after every change
+              TransitionPreview(a, speed, withExit)
+              Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("SCALE" to "Увеличение", "SLIDE" to "Сдвиг", "FADE" to "Проявление").forEach { (id, label) ->
                         FilterChip(
@@ -706,6 +726,7 @@ private fun TransitionEditorDialog(
                     AnimSlider("Упругость (меньше — дольше качается)", a.damping, 0.15f..1f, { "%.2f".format(it) }) { a = a.copy(damping = it) }
                     AnimSlider("Скорость пружины", a.stiffness, 150f..2000f, { "${it.roundToInt()}" }) { a = a.copy(stiffness = it) }
                 }
+              }
             }
         },
         confirmButton = { Button(onClick = { onSave(a) }) { Text(tr("Сохранить")) } },
@@ -719,6 +740,16 @@ private fun TransitionPreview(a: TransitionAnim, speed: Float, withExit: Boolean
     val cs = MaterialTheme.colorScheme
     var shown by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
+    // plays on open and again a moment after every change of the values; a change in the middle never leaves the box empty
+    LaunchedEffect(a, speed) {
+        try {
+            delay(350)
+            shown = false
+            delay((if (withExit) a.exitMs / speed else 120f).toLong() + 250L)
+        } finally {
+            shown = true
+        }
+    }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHigh),

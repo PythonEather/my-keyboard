@@ -4,6 +4,9 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -12,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -56,82 +60,42 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
     var tick by remember { mutableIntStateOf(0) }
     val s = remember(tick) { Diag.snapshot() }
 
+    // 12.0.0 beta 2: the Share button stays at the bottom while the page scrolls
+    PinnedBar(SettingsPage.DIAGNOSTICS) {
+        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Button(onClick = { Diag.share(context) }, modifier = Modifier.fillMaxWidth().height(56.dp), shape = CircleShape) {
+                Icon(Icons.Rounded.Share, null)
+                Spacer(Modifier.width(12.dp))
+                Text(tr("Share report"), fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+
     InfoCard(
         Icons.Rounded.Info,
-        "This is the 12.0.0 beta. Timings are off until you turn them on, nothing here sends anything anywhere, and a report never holds anything you typed."
+        "Beta test tools. Timings are off until you turn them on. Nothing leaves your phone, and a report never holds anything you typed."
     )
 
-    // ---- timings
-    SettingsSection("Timings") {
+    // ---- the switch and the four numbers you look at first
+    SettingsSection(null) {
         BetaToggle(
-            Icons.Rounded.Speed, "Collect timings",
-            "Measures key handling, press to next frame and frame time while the keyboard is on screen. Off: nothing is measured",
+            Icons.Rounded.Speed, "Collect timings", "Key, frame and suggestion times",
             BetaPrefs.DIAG_SAMPLING, false
-        ) { if (!it) Diag.windowHidden() }
-        DiagRow("Cold start", if (s.coldStartMs >= 0) "${s.coldStartMs} ms" else "not measured yet")
-        DiagRow("Service start", if (s.serviceStartMs >= 0) "${s.serviceStartMs} ms" else "not measured yet")
-        if (s.keyHandlerUs.count > 0) DiagRow("Key handling (average)", "${f1(s.keyHandlerUs.avg / 1000.0)} ms")
-        if (s.suggestionUs.count > 0) DiagRow("Suggestions (average)", "${f1(s.suggestionUs.avg / 1000.0)} ms")
-        if (s.keyToFrameMs.count > 0) DiagRow("Press to next frame (95%)", "${s.keyToFrameMs.p95} ms")
-        if (s.frameMs.count > 0) DiagRow("Slow frames (over 32 ms)", "${f1(s.slowFramePercent)}%")
-        DiagRow("Memory (heap / PSS)", "${s.heapUsedMb} / ${s.pssMb} MB")
-        DiagRow("Background picture", if (PhotoBudget.lastBytes > 0) "${PhotoBudget.lastBytes shr 10} KB" else "none loaded")
-        if (s.idleLeaks.isNotEmpty()) DiagRow("Running while hidden", s.idleLeaks.entries.joinToString { "${it.key} x${it.value}" })
-        ActionItem(Icons.Rounded.Refresh, "Refresh numbers", null, onClick = { tick++ })
-        ActionItem(Icons.Rounded.RestartAlt, "Reset timings", "Starts the counts again from zero", onClick = { Diag.reset(); tick++ })
-        ActionItem(
-            Icons.Rounded.Share, "Share diagnostic report",
-            "Versions, timings, update check, slow frames and the last crash. No typed text", onClick = { Diag.share(context) }
-        )
+        ) { if (!it) Diag.windowHidden(); tick++ }
     }
-
-    // ---- language packs
-    SettingsSection("Language packs") {
-        val enabled = remember(tick, settings.languages) { runCatching { Languages.enabled(settings) }.getOrDefault(emptyList()) }
-        val loaded = remember(tick) { WordPredictorEngine.loadedCodes() }
-        DiagRow("Dictionaries in memory", if (loaded.isEmpty()) "none" else loaded.joinToString(" ") + "  (at most 3)")
-        for (l in enabled) {
-            val code = l.dict
-            val state = when {
-                code == null -> "no dictionary"
-                Dictionaries.bundled(context, code) -> "built in"
-                Dictionaries.isInstalled(context, code) -> "downloaded"
-                else -> "not downloaded"
-            }
-            DiagRow(l.title, state)
-        }
-        ActionItem(
-            Icons.Rounded.Memory, "Free the dictionaries of other languages",
-            "Dictionaries of languages you did not enable leave memory now; they load again if you ever switch to them",
-            onClick = {
-                WordPredictorEngine.trimMemory((enabled.map { it.dict ?: it.id }).toSet())
-                tick++
-            }
+    val sampling = BetaPrefs.diagSampling
+    StatGrid(
+        listOf(
+            StatSpec(Icons.Rounded.Timer, "Start", if (s.coldStartMs >= 0) f1(s.coldStartMs / 1000.0) else "not yet", if (s.coldStartMs >= 0) "s" else null),
+            StatSpec(
+                Icons.Rounded.Keyboard, "Key handling",
+                if (s.keyHandlerUs.count > 0) f1(s.keyHandlerUs.avg / 1000.0) else if (sampling) "no data" else "off",
+                if (s.keyHandlerUs.count > 0) "ms" else null
+            ),
+            StatSpec(Icons.Rounded.Memory, "Memory", "${s.pssMb}", "MB"),
+            StatSpec(Icons.Rounded.Layers, "Heap", "${s.heapUsedMb}", "/ ${s.heapMaxMb} MB")
         )
-    }
-
-    // ---- slow frames
-    SettingsSection("Slow-frame log") {
-        BetaToggle(
-            Icons.Rounded.Timer, "Keep a local log of slow frames",
-            "Time, length and the open panel. Needs Collect timings. Stays on this phone, capped at 64 KB",
-            BetaPrefs.SLOW_FRAME_LOG, false
-        )
-        var ms by remember { mutableFloatStateOf(BetaPrefs.slowFrameMs.toFloat()) }
-        SliderItem(
-            Icons.Rounded.Tune, "A frame is slow from", ms, 17f..120f, { "${it.roundToInt()} ms" },
-            onCommit = { ms = it; BetaPrefs.setInt(context, BetaPrefs.SLOW_FRAME_MS, it.roundToInt()) }
-        )
-        ActionItem(Icons.Rounded.DeleteOutline, "Delete the slow-frame log", null, onClick = {
-            SlowFrameLog.clear(context)
-            Toast.makeText(context, tr("Deleted"), Toast.LENGTH_SHORT).show()
-        })
-        BetaToggle(
-            Icons.Rounded.BatterySaver, "Write to disk later",
-            "Learned words, the log and the accuracy table wait until the keyboard is hidden or the phone is charging",
-            BetaPrefs.DEFER_WORK, true
-        )
-    }
+    )
 
     // ---- safe mode and update health
     SettingsSection("Safe mode and updates") {
@@ -168,6 +132,74 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             "Off: only final releases are offered. On: test versions like 12.0.0beta too. If you are on a beta you always see the final one",
             BetaPrefs.BETA_UPDATES, false
         )
+        BetaToggle(
+            Icons.Rounded.Palette, "New settings look",
+            "Joined cards, accent labels and tiles on every page except the main menu and About. Applies when you open a page. Off: the look of beta 1",
+            BetaPrefs.NEW_LOOK, true
+        )
+    }
+
+    // ---- all the numbers
+    SettingsSection("All numbers", collapsible = true) {
+        DiagRow("Cold start", if (s.coldStartMs >= 0) "${s.coldStartMs} ms" else "not measured yet")
+        DiagRow("Service start", if (s.serviceStartMs >= 0) "${s.serviceStartMs} ms" else "not measured yet")
+        if (s.keyHandlerUs.count > 0) DiagRow("Key handling (average)", "${f1(s.keyHandlerUs.avg / 1000.0)} ms")
+        if (s.suggestionUs.count > 0) DiagRow("Suggestions (average)", "${f1(s.suggestionUs.avg / 1000.0)} ms")
+        if (s.keyToFrameMs.count > 0) DiagRow("Press to next frame (95%)", "${s.keyToFrameMs.p95} ms")
+        if (s.frameMs.count > 0) DiagRow("Slow frames (over 32 ms)", "${f1(s.slowFramePercent)}%")
+        DiagRow("Memory (heap / PSS)", "${s.heapUsedMb} / ${s.pssMb} MB")
+        DiagRow("Background picture", if (PhotoBudget.lastBytes > 0) "${PhotoBudget.lastBytes shr 10} KB" else "none loaded")
+        if (s.idleLeaks.isNotEmpty()) DiagRow("Running while hidden", s.idleLeaks.entries.joinToString { "${it.key} x${it.value}" })
+        ActionItem(Icons.Rounded.Refresh, "Refresh numbers", null, onClick = { tick++ })
+        ActionItem(Icons.Rounded.RestartAlt, "Reset timings", "Starts the counts again from zero", onClick = { Diag.reset(); tick++ })
+    }
+
+    // ---- language packs
+    SettingsSection("Language packs", collapsible = true) {
+        val enabled = remember(tick, settings.languages) { runCatching { Languages.enabled(settings) }.getOrDefault(emptyList()) }
+        val loaded = remember(tick) { WordPredictorEngine.loadedCodes() }
+        DiagRow("Dictionaries in memory", if (loaded.isEmpty()) "none" else loaded.joinToString(" ") + "  (at most 3)")
+        for (l in enabled) {
+            val code = l.dict
+            val state = when {
+                code == null -> "no dictionary"
+                Dictionaries.bundled(context, code) -> "built in"
+                Dictionaries.isInstalled(context, code) -> "downloaded"
+                else -> "not downloaded"
+            }
+            DiagRow(l.title, state)
+        }
+        ActionItem(
+            Icons.Rounded.Memory, "Free the dictionaries of other languages",
+            "Dictionaries of languages you did not enable leave memory now; they load again if you ever switch to them",
+            onClick = {
+                WordPredictorEngine.trimMemory((enabled.map { it.dict ?: it.id }).toSet())
+                tick++
+            }
+        )
+    }
+
+    // ---- slow frames
+    SettingsSection("Slow-frame log", collapsible = true) {
+        BetaToggle(
+            Icons.Rounded.Timer, "Keep a local log of slow frames",
+            "Time, length and the open panel. Needs Collect timings. Stays on this phone, capped at 64 KB",
+            BetaPrefs.SLOW_FRAME_LOG, false
+        )
+        var ms by remember { mutableFloatStateOf(BetaPrefs.slowFrameMs.toFloat()) }
+        SliderItem(
+            Icons.Rounded.Tune, "A frame is slow from", ms, 17f..120f, { "${it.roundToInt()} ms" },
+            onCommit = { ms = it; BetaPrefs.setInt(context, BetaPrefs.SLOW_FRAME_MS, it.roundToInt()) }
+        )
+        ActionItem(Icons.Rounded.DeleteOutline, "Delete the slow-frame log", null, onClick = {
+            SlowFrameLog.clear(context)
+            Toast.makeText(context, tr("Deleted"), Toast.LENGTH_SHORT).show()
+        })
+        BetaToggle(
+            Icons.Rounded.BatterySaver, "Write to disk later",
+            "Learned words, the log and the accuracy table wait until the keyboard is hidden or the phone is charging",
+            BetaPrefs.DEFER_WORK, true
+        )
     }
 
     // ---- typing tools
@@ -188,7 +220,7 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
 
     // ---- key accuracy
     var heat by remember { mutableIntStateOf(0) }
-    SettingsSection("Key accuracy") {
+    SettingsSection("Key accuracy", collapsible = true) {
         BetaToggle(
             Icons.Rounded.TouchApp, "Count missed keys",
             "Counts how often each key is pressed, erased at once and where the finger lands. Never the text or the order of keys; not in password fields or incognito",
@@ -205,7 +237,7 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
     }
 
     // ---- theme contrast
-    SettingsSection("Theme contrast") {
+    SettingsSection("Theme contrast", collapsible = true) {
         val palette = rememberKeyPalette(settings)
         val keyBg = ContrastGuard.over(palette.letter.toArgb(), palette.letter.alpha, palette.background.toArgb())
         val letters = ContrastGuard.ratio(palette.onLetter.toArgb(), keyBg)
@@ -247,7 +279,7 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
 
     // ---- changed settings
     var changedTick by remember { mutableIntStateOf(0) }
-    SettingsSection("Changed settings") {
+    SettingsSection("Changed settings", collapsible = true) {
         val changed = remember(changedTick) {
             runCatching {
                 SettingsDiff.changed(KeyboardPrefs.prefs(context).all, KeyboardPrefs.defaultValues(), setOf("float_key_height_dp"))

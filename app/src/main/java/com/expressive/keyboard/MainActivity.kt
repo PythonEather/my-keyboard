@@ -399,6 +399,11 @@ internal fun SettingsPageScaffold(
                 ),
                 scrollBehavior = scrollBehavior
             )
+        },
+        // a page can pin a bar under its scrolling part (see PinnedBar in SettingsLive.kt); only the bar of this page is shown
+        bottomBar = {
+            val pinned = SettingsNav.pinned
+            if (pinned != null && pinned.first == page) pinned.second()
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
@@ -420,8 +425,14 @@ internal fun SettingsPageScaffold(
                 if (bodyReady) {
                 val expressiveLook = settings.designStyle == DesignStyle.EXPRESSIVE.id && settings.shapeAmount == ShapeAmount.FULL
                 val subLook = remember(page, expressiveLook) { if (page == SettingsPage.HOME) null else SubpageLook(expressiveLook) }
+                // 12.0.0 beta 2: every page except Home and About gets the new look, unless it is turned off in Diagnostics (read when a page opens)
+                val appContext = LocalContext.current
+                val newLook = remember(page) {
+                    page != SettingsPage.HOME && page != SettingsPage.ABOUT &&
+                        runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.NEW_LOOK, true) }.getOrDefault(true)
+                }
                 // every page except Home gets the new look (see SettingsRedesign.kt)
-                CompositionLocalProvider(LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo) {
+                CompositionLocalProvider(LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook) {
                     if (page != SettingsPage.HOME && page != SettingsPage.WHATS_NEW) PageHeader(page, expressiveLook)
                     when (page) {
                         SettingsPage.HOME -> HomePage(settings, onNavigate, selected)
@@ -465,6 +476,9 @@ internal fun SettingsPageScaffold(
 /** Set once the first settings screen has been shown; later page changes build their body after the slide starts. */
 internal object SettingsNav {
     @Volatile var warm = false
+
+    /** The bar a page pinned under its content (the page it belongs to, and the bar). Set by PinnedBar. */
+    var pinned by mutableStateOf<Pair<SettingsPage, @Composable () -> Unit>?>(null)
 }
 
 @Composable

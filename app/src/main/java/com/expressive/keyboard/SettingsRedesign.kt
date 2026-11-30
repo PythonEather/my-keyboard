@@ -65,6 +65,13 @@ internal data class SubpageLook(val wavy: Boolean)
 internal val LocalSubpageLook = compositionLocalOf<SubpageLook?> { null }
 
 /**
+ * 12.0.0 beta 2: the new look of the settings pages. True on every page except Home and About while Diagnostics -> "New settings look"
+ * is on. A section becomes one rounded card with hairline lines between its rows, its label is plain accent text (and can fold the
+ * section), and switches lose the tick. Everything else (pages, rows, values) is the same code as before.
+ */
+internal val LocalNewLook = compositionLocalOf { false }
+
+/**
  * Search that is a round button until it is tapped, then grows into the search field and opens the keyboard.
  * The width is animated inside the layout phase and the colour inside the draw phase, so while it opens nothing
  * recomposes: the animation stays smooth even while the results list is built.

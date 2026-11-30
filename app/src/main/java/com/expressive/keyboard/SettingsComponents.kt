@@ -294,8 +294,11 @@ internal fun PillField(
 
 /** Группа в стиле Android 16: общие крупные скругления снаружи, мелкие между пунктами. */
 @Composable
-internal fun SettingsSection(title: String?, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsSection(title: String?, collapsible: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val sub = LocalSubpageLook.current != null
+    val newLook = LocalNewLook.current
+    // new look: a collapsible section stays folded until its label is tapped
+    var open by remember(title) { mutableStateOf(!(newLook && collapsible)) }
     // tabbed pages: a section that is not in the open tab is not composed at all
     val tabs = LocalPageTabs.current
     if (tabs != null && !tabs.shows(title)) return
@@ -318,7 +321,18 @@ internal fun SettingsSection(title: String?, content: @Composable ColumnScope.()
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (title != null) {
+        if (title != null && newLook) {
+            val accent = MaterialTheme.colorScheme.primary
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .then(if (collapsible) Modifier.clickable { open = !open } else Modifier)
+                    .padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(tr(title), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = accent)
+                if (collapsible) Icon(if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null, tint = accent)
+            }
+        } else if (title != null) {
             Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (sub) Box(Modifier.size(width = 5.dp, height = 16.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
                 Text(
@@ -329,11 +343,20 @@ internal fun SettingsSection(title: String?, content: @Composable ColumnScope.()
                 )
             }
         }
-        Column(
-            Modifier.fillMaxWidth().then(if (sub) Modifier else Modifier.clip(RoundedCornerShape(28.dp))),
-            verticalArrangement = Arrangement.spacedBy(if (sub) 6.dp else 2.dp),
-            content = content
-        )
+        if (newLook) {
+            AnimatedVisibility(visible = open, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                // one card; every row draws a hairline on its top edge, and the card is cut one pixel up so the first row's line is outside it
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(glassSurface(MaterialTheme.colorScheme.surfaceBright))) {
+                    Column(Modifier.fillMaxWidth().offset(y = (-1).dp), content = content)
+                }
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().then(if (sub) Modifier else Modifier.clip(RoundedCornerShape(28.dp))),
+                verticalArrangement = Arrangement.spacedBy(if (sub) 6.dp else 2.dp),
+                content = content
+            )
+        }
     }
 }
 
@@ -343,9 +366,28 @@ internal fun Modifier.roundedLayer(radius: () -> androidx.compose.ui.unit.Dp): M
     clip = true
 }
 
-/** Пункт группы: при нажатии углы «набухают» — морфинг формы M3 Expressive. */
+/** Пункт группы. New look: a flat row with a hairline on its top edge; before: a card whose corners swell when pressed. */
 @Composable
 internal fun GroupItem(onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+    if (LocalNewLook.current) FlatGroupItem(onClick, content) else CardGroupItem(onClick, content)
+}
+
+@Composable
+private fun FlatGroupItem(onClick: (() -> Unit)?, content: @Composable () -> Unit) {
+    val line = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    Box(
+        Modifier.fillMaxWidth()
+            .drawBehind {
+                val inset = 16.dp.toPx()
+                drawRect(line, topLeft = Offset(inset, 0f), size = Size(size.width - inset, 1.dp.toPx()))
+            }
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    ) { content() }
+}
+
+/** Пункт группы: при нажатии углы «набухают» — морфинг формы M3 Expressive. */
+@Composable
+private fun CardGroupItem(onClick: (() -> Unit)?, content: @Composable () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     // sub pages: every item is its own soft card (22 dp corners, squeezes a little when pressed);
@@ -412,7 +454,7 @@ internal fun ToggleItem(icon: ImageVector, title: String, subtitle: String?, che
             Switch(
                 checked = checked,
                 onCheckedChange = onChange,
-                thumbContent = if (checked) {
+                thumbContent = if (checked && !LocalNewLook.current) {
                     { Icon(Icons.Rounded.Check, null, modifier = Modifier.size(SwitchDefaults.IconSize)) }
                 } else null
             )
@@ -481,7 +523,7 @@ internal fun SliderItem(
                 onValueChangeFinished = { onCommit(local) },
                 valueRange = range,
                 steps = steps,
-                modifier = Modifier.padding(start = 56.dp)
+                modifier = Modifier.padding(start = if (LocalNewLook.current) 0.dp else 56.dp)
             )
         }
     }

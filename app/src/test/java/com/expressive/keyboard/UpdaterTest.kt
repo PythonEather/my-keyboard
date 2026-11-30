@@ -108,4 +108,19 @@ class UpdaterTest {
         assertEquals("12.0.0", got.version)
         assertFalse(got.beta)
     }
+    @Test
+    fun betaTwoIsNewerThanBetaOne() {
+        assertEquals(1, UpdateLogic.betaNo("v12.0.0beta"))
+        assertEquals(2, UpdateLogic.betaNo("v12.0.0beta2"))
+        assertEquals(0, UpdateLogic.betaNo("v12.0.0"))
+        assertTrue(UpdateLogic.newerRelease("12.0.0", true, "12.0.0beta", 2))
+        assertFalse(UpdateLogic.newerRelease("12.0.0", true, "12.0.0beta2", 2))
+        assertFalse(UpdateLogic.newerRelease("12.0.0", true, "12.0.0beta2", 1))
+        assertTrue(UpdateLogic.newerRelease("12.0.0", false, "12.0.0beta2"))
+        val list = listOf(
+            rel("v12.0.0beta", apk("ExpressiveKeyboard-12.0.0beta.apk")),
+            rel("v12.0.0beta2", apk("ExpressiveKeyboard-12.0.0beta2.apk"))
+        )
+        assertEquals(2, UpdateLogic.pick(list)!!.betaNo)
+    }
 }

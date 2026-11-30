@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.0.0beta2
+Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta2.md`.
+- New look for every settings page except the main menu and About: one joined card per section with thin lines between rows, accent labels, calmer switches, foldable sections. Turn it off in Diagnostics → New settings look
+- Diagnostics as a dashboard: Collect timings switch, four tiles (Start, Key handling, Memory, Heap), a pinned Share report button and folded lists
+- Animations page: live preview keyboard pinned at the bottom (press animation, neighbours' push, colour wave, bubble, panel and open transitions), it plays itself when a setting changes
+- Animation and transition editors keep their preview on top and replay it after every change
+- Beta 2 counts as newer than beta 1 in the updater
+
 ## 12.0.0beta
 Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta.md`.
 - Diagnostics page: start time, key handling, press to next frame, frame time, suggestion time, memory and what runs while the keyboard is hidden. Timings are off until you turn on Collect timings; nothing is sent anywhere

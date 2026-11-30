@@ -45,6 +45,7 @@
 - **3D scenes** for mods: `.obj` / `.glb` models, camera, lights, fog and materials, plus GLSL textures, feedback and instancing
 - Dynamic shadow: key shadows lean away from the tilt of the phone (Settings → Colors and background)
 - Static frosted glass: the background picture is blurred once instead of live, on any Android version
+- 12.0.0 beta 2: new look for the settings pages (all but the main menu and About), a dashboard Diagnostics page, and a live preview keyboard on the Animations page
 - Static liquid glass on Android 8–12: with a keyboard background picture, glass keys show a copy of it blurred once
 
 **General**

@@ -27,6 +27,7 @@ internal object BetaPrefs {
     const val SAFE_MODE = "safe_mode"
     const val HEALTH_CHECK = "health_check"
     const val BETA_UPDATES = "beta_updates"
+    const val NEW_LOOK = "new_look"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -58,6 +59,7 @@ internal object BetaPrefs {
     val safeMode: Boolean get() = b(SAFE_MODE, true)
     val healthCheck: Boolean get() = b(HEALTH_CHECK, true)
     val betaUpdates: Boolean get() = b(BETA_UPDATES, false)
+    val newLook: Boolean get() = b(NEW_LOOK, true)
 
     fun setBool(context: Context, key: String, value: Boolean) = prefs(context).edit().putBoolean(key, value).apply()
     fun setInt(context: Context, key: String, value: Int) = prefs(context).edit().putInt(key, value).apply()
