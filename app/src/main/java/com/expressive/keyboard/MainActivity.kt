@@ -441,7 +441,7 @@ internal fun SettingsPageScaffold(
             ) {
                 Spacer(Modifier.height(4.dp))
                 if (bodyReady) {
-                val expressiveLook = settings.designStyle == DesignStyle.EXPRESSIVE.id && settings.shapeAmount == ShapeAmount.FULL
+                val expressiveLook = DesignStyle.keepsExpressiveSettings(settings.designStyle) && settings.shapeAmount == ShapeAmount.FULL
                 val subLook = remember(page, expressiveLook) { if (page == SettingsPage.HOME) null else SubpageLook(expressiveLook) }
                 // every page except Home gets the new look (see SettingsRedesign.kt)
                 CompositionLocalProvider(LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint) {
@@ -572,7 +572,7 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
         val arranger = PluginSettingsLayout.owner(settings.pluginSettingsLayout)
         val layout = arranger?.settingsLayout
         // read once here: every tile used to watch all settings by itself
-        val expressive = settings.designStyle == DesignStyle.EXPRESSIVE.id && settings.shapeAmount == ShapeAmount.FULL
+        val expressive = DesignStyle.keepsExpressiveSettings(settings.designStyle) && settings.shapeAmount == ShapeAmount.FULL
         // the user's own "Important" slots; while a plugin arranges Settings, the plugin decides
         val pins = if (arranger == null) HomePins.parse(settings.homePins) else emptyList()
         val whatsNew = SettingsPage.WHATS_NEW

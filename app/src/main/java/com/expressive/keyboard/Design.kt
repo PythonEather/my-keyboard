@@ -55,8 +55,25 @@ enum class DesignStyle(
     val corner: Float,
     val weight: Int
 ) {
+    // 12.0.0 beta 5: four new layouts. Pill is the default; the original keyboard stays as an option below.
+    PILL(
+        "PILL", "Layout A · Pill", "Fully round keys, crimson Shift, Backspace and Enter, plain-text suggestions",
+        "builtin.layout-pill", ExpressiveShapePreset.CIRCLE, "ROUNDED", 26f, 700
+    ),
+    TRAY(
+        "TRAY", "Layout B · Tonal tray", "Squircle keys on a tonal tray; a pressed key morphs into a circle",
+        "builtin.layout-tray", ExpressiveShapePreset.CIRCLE, "ROUNDED", 14f, 700
+    ),
+    SOFTGLASS(
+        "SOFTGLASS", "Layout C · Soft glass", "Translucent keys over a pink gradient with a light rim and a jelly press",
+        "builtin.layout-glass", ExpressiveShapePreset.CIRCLE, "ROUNDED", 16f, 700
+    ),
+    NIGHT(
+        "NIGHT", "Layout D · Night", "Always dark, pastel pink accent keys and round buttons",
+        "builtin.layout-night", ExpressiveShapePreset.CIRCLE, "ROUNDED", 20f, 700
+    ),
     EXPRESSIVE(
-        "EXPRESSIVE", "Material 3 Expressive", "Волнистые «печеньки» и морфинг формы",
+        "EXPRESSIVE", "Original · Expressive", "The earlier keyboard: wavy cookie shapes and shape morphing",
         "", ExpressiveShapePreset.COOKIE_12, "ROUNDED", 16f, 700
     ),
     MATERIAL(
@@ -91,7 +108,10 @@ enum class DesignStyle(
     }
 
     companion object {
-        fun fromId(id: String) = entries.firstOrNull { it.id == id } ?: EXPRESSIVE
+        fun fromId(id: String) = entries.firstOrNull { it.id == id } ?: PILL
+
+        /** The settings app keeps its wavy Expressive look for the original keyboard and for the four new layouts. */
+        fun keepsExpressiveSettings(id: String) = id == EXPRESSIVE.id || id == PILL.id || id == TRAY.id || id == SOFTGLASS.id || id == NIGHT.id
     }
 }
 

@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.0.0beta5
+Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta5.md`.
+- Four new keyboard layouts, all optional: **A · Pill** (the new default), **B · Tonal tray**, **C · Soft glass** and **D · Night**. Pick one in Themes (or the style cards on the main screen)
+- The original Expressive keyboard stays as **Original · Expressive**; nothing was removed
+- The accent colour still works in every layout: set it in Colors and Shift, Backspace, Enter, the round buttons and the pressed key follow it
+- Only drawing changes: key handling, long press, glide typing, haptics and sound are untouched
+
 ## 12.0.0beta4
 Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta4.md`.
 - Section card colour: pick the tint of the big card behind each group of settings (Mixed, Accent, Soft, Warm, Neutral or your own colour) in Diagnostics

@@ -1,0 +1,171 @@
+{
+  "id": "builtin.layout-tray",
+  "name": "Layout B · Tonal tray",
+  "version": "1.0",
+  "author": "Expressive Keyboard Pro",
+  "description": "Squircle keys on a tonal tray; the pressed key morphs into a circle in the accent colour. The most Material 3 Expressive of the four. Follows light and dark.",
+  "icon": "🍬",
+  "enabledByDefault": true,
+  "skin": {
+    "keyboard": {
+      "corner": 32,
+      "background": {
+        "colors": [
+          "#F7E8ED",
+          "#F7E8ED",
+          "#FFDCE5",
+          "#FFDCE5",
+          "#FFDCE5"
+        ],
+        "angle": 90
+      }
+    },
+    "colors": {
+      "background": "#FFDCE5",
+      "key": "#FFF8FA",
+      "keyText": "#3B2A31",
+      "func": "#F3CFD9",
+      "funcText": "#3B2A31",
+      "accent": "#A62347",
+      "accentText": "#FFFFFF"
+    },
+    "keys": {
+      "*": {
+        "radius": 14,
+        "pressedRadius": 32,
+        "pressedBackground": "#A62347",
+        "pressedText": "#FFFFFF",
+        "press": "bounce",
+        "pressScale": 1.06,
+        "hideHint": true,
+        "fontWeight": 700,
+        "fontScale": 1.1
+      },
+      "func": {
+        "background": "#F3CFD9",
+        "pressedBackground": "#A62347",
+        "pressedText": "#FFFFFF"
+      },
+      "key:,": {
+        "background": "#F3CFD9"
+      },
+      "key:.": {
+        "background": "#F3CFD9"
+      },
+      "shift": {
+        "background": "#A62347",
+        "text": "#FFFFFF",
+        "pressedBackground": "#C2446A"
+      },
+      "backspace": {
+        "background": "#A62347",
+        "text": "#FFFFFF",
+        "pressedBackground": "#C2446A"
+      },
+      "enter": {
+        "background": "#A62347",
+        "text": "#FFFFFF",
+        "pressedBackground": "#C2446A"
+      },
+      "mode": {
+        "fontWeight": 700,
+        "fontScale": 0.85
+      },
+      "space": {
+        "radius": 14,
+        "fontWeight": 700,
+        "fontScale": 0.8
+      }
+    },
+    "popup": {
+      "radius": 16,
+      "background": "#FFF8FA",
+      "text": "#3B2A31",
+      "pressedBackground": "#A62347",
+      "pressedText": "#FFFFFF"
+    },
+    "chips": {
+      "material": "none",
+      "text": "#3B2A31"
+    },
+    "buttons": {
+      "material": "solid",
+      "background": "#A62347",
+      "text": "#FFFFFF",
+      "radius": 14,
+      "pressedBackground": "#C2446A"
+    },
+    "panel": {
+      "radius": 28
+    },
+    "dark": {
+      "keyboard": {
+        "background": {
+          "colors": [
+            "#1E1418",
+            "#1E1418",
+            "#2C1F25",
+            "#2C1F25",
+            "#2C1F25"
+          ],
+          "angle": 90
+        }
+      },
+      "colors": {
+        "background": "#2C1F25",
+        "key": "#3A2830",
+        "keyText": "#FFD9E2",
+        "func": "#4D3640",
+        "funcText": "#FFD9E2",
+        "accent": "#FFB1C5",
+        "accentText": "#5F1130"
+      },
+      "keys": {
+        "*": {
+          "pressedBackground": "#FFB1C5",
+          "pressedText": "#5F1130"
+        },
+        "func": {
+          "background": "#4D3640",
+          "pressedBackground": "#FFB1C5",
+          "pressedText": "#5F1130"
+        },
+        "key:,": {
+          "background": "#4D3640"
+        },
+        "key:.": {
+          "background": "#4D3640"
+        },
+        "shift": {
+          "background": "#FFB1C5",
+          "text": "#5F1130",
+          "pressedBackground": "#FFC9D8"
+        },
+        "backspace": {
+          "background": "#FFB1C5",
+          "text": "#5F1130",
+          "pressedBackground": "#FFC9D8"
+        },
+        "enter": {
+          "background": "#FFB1C5",
+          "text": "#5F1130",
+          "pressedBackground": "#FFC9D8"
+        }
+      },
+      "popup": {
+        "background": "#4D3640",
+        "text": "#FFD9E2",
+        "pressedBackground": "#FFB1C5",
+        "pressedText": "#5F1130"
+      },
+      "chips": {
+        "text": "#FFD9E2"
+      },
+      "buttons": {
+        "background": "#FFB1C5",
+        "text": "#5F1130",
+        "pressedBackground": "#FFC9D8"
+      }
+    }
+  }
+}
