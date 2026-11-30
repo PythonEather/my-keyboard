@@ -197,8 +197,21 @@ internal fun SkinMiniPreview(
     /** Called once the real keyboard (not the flat placeholder) is on screen: BakedPreview then keeps it as one picture. */
     onDrawn: (() -> Unit)? = null
 ) {
-    val shown = remember(skin, settings) { skin?.applyColors(settings) ?: settings }
+    // 12.0.0 beta 6: the preview follows the same rule as the keyboard: the user's own colours win over a layout's
+    val adapted = remember(skin, settings.colorBackground, settings.colorKey, settings.colorKeyText, settings.colorFunc, settings.colorFuncText) {
+        skin?.adaptTo(settings)
+    }
+    SkinMiniPreviewBody(adapted, settings, modifier, interactive, autoPlay, onDrawn)
+}
+
+@Composable
+private fun SkinMiniPreviewBody(
+    skinIn: KeyboardSkin?, settings: KeyboardSettings, modifier: Modifier, interactive: Boolean,
+    autoPlay: Any?, onDrawn: (() -> Unit)?
+) {
+    val shown = remember(skinIn, settings) { skinIn?.applyColors(settings) ?: settings }
     val palette = rememberKeyPalette(shown)
+    val skin = remember(skinIn, palette) { skinIn?.resolveTones(palette) }
     val baseFont = LocalKeyFont.current
     val font = remember(skin, baseFont) { skin?.fontFamily(baseFont) ?: baseFont }
     val measurer = rememberTextMeasurer(cacheSize = 64)

@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.0.0beta6
+Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta6.md`.
+- The four layouts now **adapt to your colours** instead of painting over them: your background, key, function-key and text colours win, and Shift, Backspace, Enter and the round buttons follow your accent
+- Sharper keys: the layouts are drawn flat and crisp. The key glow is one clean colour on a layout, and "Liquid glass" no longer frosts layouts A, B and D
+- Layout C (Soft glass) has a thin rim and see-through keys, as in the design
+- New **Text editing** panel (toolbar button): a drag pad for the cursor, arrows, word and line moves, select word, line or all, delete by word or line, duplicate and move a line, UPPER, lower, Title and Sentence case, trim and one line
+- The clipboard panel opens faster: its files are read off the main thread and the system clipboard is read after the panel is on screen
+- Update check fixed: when the GitHub API refuses (a request limit on shared mobile addresses), the public release feed is read instead; the error now shows the reason
+
 ## 12.0.0beta5
 Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta5.md`.
 - Four new keyboard layouts, all optional: **A · Pill** (the new default), **B · Tonal tray**, **C · Soft glass** and **D · Night**. Pick one in Themes (or the style cards on the main screen)

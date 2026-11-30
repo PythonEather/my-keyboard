@@ -171,8 +171,12 @@ fun KeyboardRoot(
     val activePlugins = PluginRepository.active
     val scriptSkin = ScriptHost.skinOverride
     // тема с её настройками и в акцентном цвете пользователя; пересчёт — только когда что-то из этого меняется
-    val skin = remember(activePlugins, scriptSkin, raw.skinPlugin, raw.skinOptions, raw.userAccent, raw.colorAccentText, raw.keyOpacity, raw.liquidGlass, raw.canUseLiquidGlass, dark) {
-        PluginRepository.resolvedSkin(raw, dark)
+    val skin = remember(
+        activePlugins, scriptSkin, raw.skinPlugin, raw.skinOptions, raw.userAccent, raw.colorAccentText, raw.keyOpacity, raw.liquidGlass,
+        raw.canUseLiquidGlass, raw.colorBackground, raw.colorKey, raw.colorKeyText, raw.colorFunc, raw.colorFuncText, dark
+    ) {
+        // 12.0.0 beta 6: the user's own colours win over a layout's colours (the layout adapts instead of overriding)
+        PluginRepository.resolvedSkin(raw, dark)?.adaptTo(raw)
     }
     val configuration = LocalConfiguration.current
     val landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -196,6 +200,8 @@ fun KeyboardRoot(
     CompositionLocalProvider(LocalDensity provides keyboardDensity) {
     ExpressiveTheme(settings) {
         val palette = rememberKeyPalette(settings)
+        // tones ("key", "func", "accent") are resolved against the user's palette, so a layout never hides their colours
+        val toned = remember(skin, palette) { skin?.resolveTones(palette) }
         val baseFont = LocalKeyFont.current
         val font = remember(baseFont, skin) { skin?.fontFamily(baseFont) ?: baseFont }
         val image = if (settings.hasBackgroundImage) rememberBackgroundBitmap(settings.bgImageVersion) else null
@@ -259,7 +265,7 @@ fun KeyboardRoot(
             else if (floating) settings.bottomOffsetDp.dp
             else systemMinimum + adjustableGap
         }
-        CompositionLocalProvider(LocalSkin provides skin, LocalBackdrop provides backdrop) {
+        CompositionLocalProvider(LocalSkin provides toned, LocalBackdrop provides backdrop) {
           // landscape full screen: on a portrait display the whole window is drawn on a landscape canvas turned by 90 degrees
           ScreenTurn(if (fullscreen && !landscape) ScriptHost.screenTurn else 0) {
           ScreenFrame(screenMode, ScriptHost.screenPanel, ScriptHost.screenSize, palette, font, corner, onScreenRects) {
@@ -756,7 +762,7 @@ internal fun KeyboardScreen(
         TiltParallaxEffect(settings)
         ShockwaveLayer(settings.shockwave && settings.shockwaveRing, palette.accent)
         // the typing glow belongs to the typing keys: it is not drawn over the clipboard, emoji, GIF, voice and plugin panels
-        val glowPanel = panel != ActivePanel.CLIPBOARD && panel != ActivePanel.EMOJI && panel != ActivePanel.GIF &&
+        val glowPanel = panel != ActivePanel.CLIPBOARD && panel != ActivePanel.EMOJI && panel != ActivePanel.GIF && panel != ActivePanel.TEXT_EDIT &&
             panel != ActivePanel.VOICE && panel != ActivePanel.PLUGINS
         if (glowPanel) TypingGlowLayer(settings, palette.accent)
         ScriptOverlayLayer()
@@ -790,6 +796,7 @@ internal fun PanelBody(
         ActivePanel.EMOJI -> EmojiPanel(state.emojiRecents, actions, settings, palette, font)
         ActivePanel.GIF -> GifPanel(state, actions, settings, palette, font)
         ActivePanel.CLIPBOARD -> ClipboardPanel(state, actions, palette, font)
+        ActivePanel.TEXT_EDIT -> TextEditPanel(state, actions, palette, font)
         ActivePanel.VOICE -> VoicePanel(state, actions, voice, palette, font, spec)
         ActivePanel.PLUGINS -> PluginTrustGate(settings, scrollable = true) { PluginsPanel(state, actions, palette, font) }
         else -> KeyArea(state, lang, actions, settings, palette, font, popup, layer, glide)

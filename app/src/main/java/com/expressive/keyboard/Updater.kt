@@ -107,6 +107,28 @@ internal object UpdateLogic {
         return best
     }
 
+    private val FEED_TAG = Regex("<link[^>]*href=\"[^\"]*/releases/tag/([^\"]+)\"")
+
+    /**
+     * Releases read from the public Atom feed of the repository (no request limit, unlike the API): the tag and the page; the
+     * APK name is the one the release workflow gives it, ExpressiveKeyboard-<versionName>.apk. The size is not known there (0).
+     */
+    internal fun rowsFromFeed(xml: String, repo: String): List<ReleaseRow> {
+        val rows = ArrayList<ReleaseRow>()
+        for (entry in xml.split("<entry>").drop(1)) {
+            val raw = FEED_TAG.find(entry)?.groupValues?.get(1) ?: continue
+            val tag = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+            val name = "ExpressiveKeyboard-" + tag.removePrefix("v") + ".apk"
+            rows.add(
+                ReleaseRow(
+                    tag, false, "", "https://github.com/" + repo + "/releases/tag/" + tag,
+                    listOf(AssetRow(name, "https://github.com/" + repo + "/releases/download/" + tag + "/" + name, 0L))
+                )
+            )
+        }
+        return rows
+    }
+
     /** Самая новая версия среди релизов с подходящим APK (черновики пропускаем); null — такого релиза нет. */
     internal fun pick(releases: List<ReleaseRow>, includeBeta: Boolean = true): UpdateInfo? {
         var best: UpdateInfo? = null
@@ -179,13 +201,38 @@ object Updater {
         } catch (e: Exception) {
             // не вышло — в следующий раз попробуем снова, а не «раз за запуск»
             autoChecked = false
-            if (!quiet) error = tr("Не удалось проверить обновления: нет связи с GitHub")
+            if (!quiet) error = tr("Не удалось проверить обновления: нет связи с GitHub") + (e.message?.let { " ($it)" } ?: "")
         } finally {
             checking = false
         }
     }
 
+    /**
+     * 12.0.0 beta 6: the GitHub API allows only 60 requests an hour per address, and phones on a mobile network share addresses,
+     * so it often answers 403 for no visible reason. When it fails, the public release feed (no limit) is read instead.
+     */
     private fun fetchLatest(includeBeta: Boolean): UpdateInfo? {
+        val viaApi = runCatching { fetchFromApi(includeBeta) }
+        if (viaApi.isSuccess) return viaApi.getOrNull()
+        return runCatching { fetchFromFeed(includeBeta) }.getOrElse { throw viaApi.exceptionOrNull() ?: it }
+    }
+
+    private fun fetchFromFeed(includeBeta: Boolean): UpdateInfo? {
+        val conn = (URL("https://github.com/$REPO/releases.atom").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000
+            readTimeout = 10000
+            setRequestProperty("User-Agent", "ExpressiveKeyboard")
+        }
+        val body = try {
+            if (conn.responseCode !in 200..299) throw java.io.IOException("HTTP ${conn.responseCode}")
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+        return UpdateLogic.pick(UpdateLogic.rowsFromFeed(body, REPO), includeBeta)
+    }
+
+    private fun fetchFromApi(includeBeta: Boolean): UpdateInfo? {
         // /releases/latest не показывает пре-релизы, а если «latest» отметили не на новом релизе — отдаёт старый: смотрим список сами
         val conn = (URL("https://api.github.com/repos/$REPO/releases?per_page=20").openConnection() as HttpURLConnection).apply {
             connectTimeout = 8000
@@ -254,9 +301,12 @@ object Updater {
         }
     }
 
+    /** One file name per release: beta 5 and beta 6 of 12.0.0 must not share the cached file. */
+    private fun cacheName(info: UpdateInfo) = "ExpressiveKeyboard-" + info.version + (if (info.beta) "-beta" + info.betaNo else "") + ".apk"
+
     /** Уже скачанный и целый APK этой версии из кэша или null. Файл остаётся до следующего обновления. */
     private fun downloaded(context: Context, info: UpdateInfo): File? {
-        val f = File(File(context.cacheDir, "updates"), "ExpressiveKeyboard-${info.version}.apk")
+        val f = File(File(context.cacheDir, "updates"), cacheName(info))
         if (!f.isFile || f.length() == 0L) return null
         if (info.size > 0 && f.length() != info.size) return null
         return if (checkApk(context, f) == null) f else null
@@ -293,7 +343,7 @@ object Updater {
 
     private fun download(context: Context, info: UpdateInfo): File {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val out = File(dir, "ExpressiveKeyboard-${info.version}.apk")
+        val out = File(dir, cacheName(info))
         dir.listFiles()?.forEach { if (it.name != out.name) it.delete() }
         out.delete()
         var url = URL(info.apkUrl)

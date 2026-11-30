@@ -662,6 +662,7 @@ object Toolbar {
         add(ToolDef("ai_fix", tr("Исправить текст"), "ai_fix", Icons.Rounded.AutoFixHigh, null))
         add(ToolDef("gif", "GIF", "gif", Icons.Rounded.GifBox, null))
         add(ToolDef("clipboard", tr("Буфер обмена"), "clipboard", Icons.Rounded.ContentPaste, null))
+        add(ToolDef("text_edit", tr("Text editing"), null, Icons.Rounded.Edit, null))
         add(ToolDef("emoji", tr("Эмодзи"), "emoji", Icons.Rounded.EmojiEmotions, null))
         add(ToolDef("one_handed", tr("Одна рука"), "one_handed", Icons.Rounded.SwapHoriz, null))
         add(ToolDef("floating", tr("Плавающая клавиатура"), null, Icons.Rounded.PictureInPictureAlt, null))
@@ -700,6 +701,8 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
     val fg = chipStyle?.text ?: palette.onFunc
     val catalog = Toolbar.catalog()
     val byId = remember(catalog) { catalog.associateBy { it.id } }
+    // 12.0.0 beta 6: the clipboard categories are read from the file here, off the main thread, so the clipboard panel opens without that wait
+    LaunchedEffect(Unit) { kotlinx.coroutines.withContext(Dispatchers.IO) { ClipCategories.load(context) } }
     // a plugin with the toolbar_layout permission may put its buttons first and hide others (see PluginToolbarLayout)
     val layoutSpec = PluginToolbarLayout.owner(settings.pluginToolbarLayout)?.toolbarLayout
     val ids = remember(catalog, settings.toolbarOrder, settings.toolbarHidden, layoutSpec) {
@@ -721,6 +724,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
             id == "ai_fix" -> actions.togglePanel(ActivePanel.AI_WRITE)
             id == "gif" -> actions.togglePanel(ActivePanel.GIF)
             id == "clipboard" -> actions.togglePanel(ActivePanel.CLIPBOARD)
+            id == "text_edit" -> actions.togglePanel(ActivePanel.TEXT_EDIT)
             id == "emoji" -> actions.togglePanel(ActivePanel.EMOJI)
             id == "one_handed" -> KeyboardPrefs.edit(context) { putString("one_handed", if (settings.oneHanded == "OFF") "RIGHT" else "OFF") }
             id == "floating" -> KeyboardPrefs.edit(context) { putBoolean("floating_keyboard", !settings.floating) }
@@ -800,6 +804,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
                     "ai_fix" -> state.aiBusy || state.panel == ActivePanel.AI_WRITE || state.panel == ActivePanel.AI_PROMPT
                     "gif" -> state.panel == ActivePanel.GIF || state.panel == ActivePanel.GIF_SEARCH
                     "clipboard" -> state.panel == ActivePanel.CLIPBOARD
+                    "text_edit" -> state.panel == ActivePanel.TEXT_EDIT
                     "emoji" -> state.panel == ActivePanel.EMOJI || state.panel == ActivePanel.EMOJI_SEARCH
                     "one_handed" -> settings.oneHanded != "OFF"
                     "floating" -> settings.floating

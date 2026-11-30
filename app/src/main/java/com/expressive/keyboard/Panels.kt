@@ -740,9 +740,12 @@ internal fun GifPanel(state: KeyboardState, actions: KeyboardActions, settings: 
 @Composable
 internal fun ClipboardPanel(state: KeyboardState, actions: KeyboardActions, palette: KeyPalette, font: FontFamily) {
     val context = LocalContext.current
-    LaunchedEffect(Unit) { ClipCategories.load(context) }
+    // 12.0.0 beta 6: the file is read off the main thread (it was read inside the opening frame)
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { ClipCategories.load(context) } }
     val pinned = state.pinnedClips.toList()
-    val all = pinned + state.clipboard.filter { it !in pinned }
+    val pinnedSet = remember(pinned) { pinned.toHashSet() }
+    val clips = state.clipboard.toList()
+    val all = remember(pinned, clips) { pinned + clips.filter { it !in pinnedSet } }
     val cats = ClipCategories.categories.toList()
     var filter by remember { mutableStateOf("ALL") }
     var assigning by remember { mutableStateOf<String?>(null) }
@@ -778,7 +781,7 @@ internal fun ClipboardPanel(state: KeyboardState, actions: KeyboardActions, pale
         }
         val moving = assigning
         LazyRow(
-            modifier = Modifier.fillMaxWidth().animateContentSize(),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(horizontal = 2.dp)
         ) {
@@ -846,9 +849,9 @@ internal fun ClipboardPanel(state: KeyboardState, actions: KeyboardActions, pale
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 gridItems(items, key = { it }) { t ->
-                    val isPinned = t in pinned
+                    val isPinned = t in pinnedSet
                     val image = ClipImages.isImage(t)
-                    val longText = LongTexts.info(t)
+                    val longText = remember(t) { LongTexts.info(t) }
                     val cat = ClipCategories.byId(ClipCategories.assigned[t])
                     val moveTarget = assigning == t
                     Box(

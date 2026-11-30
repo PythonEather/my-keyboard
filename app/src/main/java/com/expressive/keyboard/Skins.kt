@@ -233,7 +233,13 @@ data class KeyStyle(
     /** Жёсткая тень подписи без размытия (как текст в Minecraft). */
     val textShadow: Color? = null,
     /** Толщина объёмной кромки BEVEL, dp. */
-    val bevel: Float? = null
+    val bevel: Float? = null,
+    /**
+     * 12.0.0 beta 6. "key", "func" or "accent": the key takes its fill and label colour from the keyboard palette
+     * (the user's own colours, the accent or seed colour, otherwise the look's own), so a look adapts to the
+     * user's colours instead of painting over them.
+     */
+    val tone: String? = null
 ) {
     /** Поля этого стиля важнее полей base. */
     infix fun over(base: KeyStyle): KeyStyle = KeyStyle(
@@ -243,8 +249,33 @@ data class KeyStyle(
         shadowY ?: base.shadowY, glow ?: base.glow, textGlow ?: base.textGlow, glass ?: base.glass,
         fontScale ?: base.fontScale, fontWeight ?: base.fontWeight, italic ?: base.italic, label ?: base.label,
         press ?: base.press, pressScale ?: base.pressScale, inset ?: base.inset, hideHint ?: base.hideHint,
-        borderStyle ?: base.borderStyle, labelEffect ?: base.labelEffect, textShadow ?: base.textShadow, bevel ?: base.bevel
+        borderStyle ?: base.borderStyle, labelEffect ?: base.labelEffect, textShadow ?: base.textShadow, bevel ?: base.bevel,
+        tone ?: base.tone
     )
+
+    /** A style with a tone takes its colours from the palette; without a tone it stays as it is. */
+    fun withTone(p: KeyPalette): KeyStyle {
+        val t = tone ?: return this
+        val base: Color
+        val fg: Color
+        val pressedBase: Color
+        when (t) {
+            "accent" -> { base = p.accent; fg = p.onAccent; pressedBase = lerp(p.accent, p.onAccent, 0.2f) }
+            "func" -> { base = p.func; fg = p.onFunc; pressedBase = lerp(p.func, p.accent, 0.22f) }
+            else -> { base = p.letter; fg = p.onLetter; pressedBase = lerp(p.letter, p.accent, 0.16f) }
+        }
+        return if (material == SkinMaterial.GLASS) {
+            // glass keeps its own transparency: only the colour of the tint comes from the palette
+            val g = glass ?: GlassSpec()
+            val k = g.tint?.alpha ?: 0.3f
+            copy(
+                glass = g.copy(tint = base.copy(alpha = k * base.alpha.coerceAtLeast(0.2f))),
+                pressedFill = SkinFill.Solid(pressedBase.copy(alpha = 0.55f)), text = fg, tone = null
+            )
+        } else {
+            copy(fill = SkinFill.Solid(base), pressedFill = SkinFill.Solid(pressedBase), text = fg, tone = null)
+        }
+    }
 
     /** Все цвета стиля через f. */
     fun mapColors(f: (Color) -> Color): KeyStyle = copy(
@@ -285,6 +316,37 @@ data class KeyboardSkin(
 ) {
     /** Подсказки текстом через разделители, без «таблеток». */
     val plainChips: Boolean get() = chips?.material == SkinMaterial.NONE
+
+    /** True when some styles take their colours from the user's palette (see KeyStyle.tone): the four 12.0.0 layouts. */
+    val adaptive: Boolean = styles.values.any { it.tone != null } ||
+        popup?.tone != null || chips?.tone != null || buttons?.tone != null || panel?.tone != null
+
+    /**
+     * The user's own colours win over the look's. For every colour the user set (background, key, function key and
+     * their text colours) the look's colour is dropped, so the settings value is used; a look with its own
+     * background picture or glow also lets go of it when the user chose a background colour.
+     */
+    fun adaptTo(s: KeyboardSettings): KeyboardSkin {
+        if (!adaptive) return this
+        val drop = HashSet<String>()
+        if (s.colorBackground != 0) drop += "background"
+        if (s.colorKey != 0) { drop += "key"; drop += "keyText" }
+        if (s.colorKeyText != 0) drop += "keyText"
+        if (s.colorFunc != 0) { drop += "func"; drop += "funcText" }
+        if (s.colorFuncText != 0) drop += "funcText"
+        if (drop.isEmpty()) return this
+        val ownBackground = "background" in drop
+        return copy(
+            colors = colors.filterKeys { it !in drop },
+            background = if (ownBackground) null else background,
+            orbs = if (ownBackground) emptyList() else orbs,
+            blurTint = if (ownBackground) null else blurTint,
+            dark = dark?.adaptTo(s)
+        )
+    }
+
+    /** Tones become real colours from the palette. A skin without tones is returned as it is. */
+    fun resolveTones(p: KeyPalette): KeyboardSkin = if (!adaptive) this else mapStyles { it.withTone(p) }
 
     /** Оформление под светлую или тёмную тему. */
     fun forMode(isDark: Boolean): KeyboardSkin {
@@ -485,7 +547,8 @@ object SkinParser {
             borderStyle = o.e<BorderStyle>("borderStyle"),
             labelEffect = o.e<LabelEffect>("labelEffect"),
             textShadow = color(o.optString("textShadow"), "$name.textShadow"),
-            bevel = o.f("bevel")?.coerceIn(0f, 8f)
+            bevel = o.f("bevel")?.coerceIn(0f, 8f),
+            tone = o.optString("tone").takeIf { it == "key" || it == "func" || it == "accent" }
         )
     }
 

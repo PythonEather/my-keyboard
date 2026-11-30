@@ -38,7 +38,7 @@ internal fun DrawScope.keyOutline(st: KeyStyle?, p: Float, restR: Float, pressR:
  * Draws the glow of a glowing key, clipped to [o] (or to the user's own size and position when "sync" is off).
  * No blur and no extra layer: gradients and a few strokes, redrawn only when the key changes.
  */
-internal fun DrawScope.drawKeyGlow(o: KeyOutline, s: KeyboardSettings, color: Color, p: Float, path: Path) {
+internal fun DrawScope.drawKeyGlow(o: KeyOutline, s: KeyboardSettings, color: Color, p: Float, path: Path, flat: Boolean = false) {
     val b = KeyGlow.box(
         floatArrayOf(o.rect.left, o.rect.top, o.rect.right, o.rect.bottom), s.keyGlowSync,
         s.keyGlowSize.dp.toPx(), s.keyGlowX.dp.toPx(), s.keyGlowY.dp.toPx()
@@ -51,10 +51,13 @@ internal fun DrawScope.drawKeyGlow(o: KeyOutline, s: KeyboardSettings, color: Co
     val k = s.keyGlowStrength.coerceIn(0f, 1f)
     when (s.keyGlowStyle) {
         "PHOTO" -> {
-            val a = 0.45f + 0.55f * k
+            // on a layout (flat = true) the glow key is one crisp colour: no see-through fill and a barely visible gradient
+            val a = if (flat) 1f else 0.45f + 0.55f * k
+            val up = if (flat) 0.03f else 0.12f
+            val down = if (flat) 0.03f else 0.10f
             drawPath(
                 path, Brush.verticalGradient(
-                    listOf(lerp(color, Color.White, 0.12f).copy(alpha = a), lerp(color, Color.Black, 0.10f).copy(alpha = a)),
+                    listOf(lerp(color, Color.White, up).copy(alpha = a), lerp(color, Color.Black, down).copy(alpha = a)),
                     rect.top, rect.bottom
                 )
             )

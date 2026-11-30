@@ -2756,7 +2756,6 @@ class ComposeKeyboardService : InputMethodService(),
         val old = kb.panel
         val next = if (old == panel) ActivePanel.KEYBOARD else panel
         if (old == ActivePanel.VOICE && next != ActivePanel.VOICE) voice.stop()
-        if (next == ActivePanel.CLIPBOARD) syncClipboard()
         if (next == ActivePanel.EMOJI || next == ActivePanel.EMOJI_SEARCH) EmojiCatalog.warmUp(this, now = true)
         if (next == ActivePanel.EMOJI_SEARCH) {
             kb.emojiQuery = ""
@@ -2771,6 +2770,8 @@ class ComposeKeyboardService : InputMethodService(),
             kb.symbolsPage = 0
         }
         kb.panel = next
+        // 12.0.0 beta 6: the clipboard panel opens first; reading the system clipboard (a slow call on some phones) follows a moment later
+        if (next == ActivePanel.CLIPBOARD) android.os.Handler(android.os.Looper.getMainLooper()).post { syncClipboard() }
         if (next == ActivePanel.KEYBOARD) kb.toolbarOpen = false
         if (next == ActivePanel.VOICE) {
             kb.rambler = false
@@ -3232,9 +3233,240 @@ class ComposeKeyboardService : InputMethodService(),
         }
     }
 
+    // ======================================================================= Advanced text editing (12.0.0 beta 6)
+
+    private val teCtrl = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+    private val teShift = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+
+    private val teIds = setOf(
+        "w_left", "w_right", "doc_start", "doc_end", "sel_home", "sel_end", "sel_doc_start", "sel_doc_end", "sel_word", "sel_line",
+        "sel_all", "sel_none", "del_word_back", "del_word_fwd", "del_line", "del_to_end", "dup_line", "line_up", "line_down",
+        "case_upper", "case_lower", "case_title", "case_sentence", "case_swap", "trim", "one_line", "clear_all"
+    )
+
+    /** A line of the field: absolute start and end, its text, where the cursor is in it, and whether lines follow on either side. */
+    private class TeLine(val start: Int, val end: Int, val text: String, val col: Int, val hasPrev: Boolean, val hasNext: Boolean)
+
+    /** The selection (start, end) as absolute offsets in the field, or null when the app does not tell. */
+    private fun teSelection(ic: InputConnection): Pair<Int, Int>? {
+        val req = android.view.inputmethod.ExtractedTextRequest().apply { hintMaxChars = 20000 }
+        val et = runCatching { ic.getExtractedText(req, 0) }.getOrNull()
+        if (et != null && et.selectionStart >= 0 && et.selectionEnd >= 0) {
+            val a = et.startOffset + minOf(et.selectionStart, et.selectionEnd)
+            val b = et.startOffset + maxOf(et.selectionStart, et.selectionEnd)
+            return a to b
+        }
+        val s = expSelStart
+        val e = expSelEnd
+        return if (s >= 0 && e >= 0) minOf(s, e) to maxOf(s, e) else null
+    }
+
+    /** Selection off: the cursor goes to the end of what was selected. */
+    private fun teCollapse(ic: InputConnection) {
+        val sel = teSelection(ic) ?: return
+        if (sel.first != sel.second) ic.setSelection(sel.second, sel.second)
+    }
+
+    private fun teLine(ic: InputConnection): TeLine? {
+        val sel = teSelection(ic) ?: return null
+        val before = ic.getTextBeforeCursor(4000, 0)?.toString() ?: return null
+        val after = ic.getTextAfterCursor(4000, 0)?.toString() ?: return null
+        val ls = before.lastIndexOf('\n') + 1
+        val le = after.indexOf('\n').let { if (it < 0) after.length else it }
+        val start = sel.first - (before.length - ls)
+        val text = before.substring(ls) + after.substring(0, le)
+        return TeLine(start, start + text.length, text, before.length - ls, ls > 0, le < after.length)
+    }
+
+    private fun teSelectWord(ic: InputConnection): Boolean {
+        val sel = teSelection(ic) ?: return false
+        val before = ic.getTextBeforeCursor(80, 0)?.toString().orEmpty()
+        val after = ic.getTextAfterCursor(80, 0)?.toString().orEmpty()
+        fun inWord(c: Char) = c.isLetterOrDigit() || c == '_' || c == '\'' || c == '\u2019'
+        var b0 = before.length
+        while (b0 > 0 && inWord(before[b0 - 1])) b0--
+        var a0 = 0
+        while (a0 < after.length && inWord(after[a0])) a0++
+        val from = sel.first - (before.length - b0)
+        val to = sel.second + a0
+        if (to <= from) return false
+        ic.setSelection(from, to)
+        return true
+    }
+
+    /** Changes the selected text (the word at the cursor when nothing is selected, or all text when [wholeIfNone]) and keeps it selected. */
+    private fun teTransform(ic: InputConnection, wholeIfNone: Boolean = false, f: (String) -> String) {
+        var text = ic.getSelectedText(0)?.toString()
+        if (text.isNullOrEmpty()) {
+            if (wholeIfNone) ic.performContextMenuAction(android.R.id.selectAll) else if (!teSelectWord(ic)) return
+            text = ic.getSelectedText(0)?.toString()
+        }
+        if (text.isNullOrEmpty()) return
+        val sel = teSelection(ic)
+        val out = f(text)
+        if (out == text) return
+        ic.commitText(out, 1)
+        if (sel != null) ic.setSelection(sel.first, sel.first + out.length)
+    }
+
+    private fun teTitle(s: String): String {
+        val sb = StringBuilder(s.length)
+        var up = true
+        for (c in s) {
+            if (c.isLetter()) {
+                sb.append(if (up) c.uppercaseChar() else c.lowercaseChar())
+                up = false
+            } else {
+                sb.append(c)
+                up = !(c == '\'' || c == '\u2019' || c.isDigit())
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun teSentence(s: String): String {
+        val sb = StringBuilder(s.length)
+        var up = true
+        for (c in s.lowercase()) {
+            if (c.isLetter()) {
+                sb.append(if (up) c.uppercaseChar() else c)
+                up = false
+            } else {
+                sb.append(c)
+                if (c == '.' || c == '!' || c == '?' || c == '\n' || c == '\u2026') up = true
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun teDeleteForward(ic: InputConnection) {
+        if (!ic.getSelectedText(0).isNullOrEmpty()) {
+            ic.commitText("", 1)
+            return
+        }
+        val after = ic.getTextAfterCursor(80, 0)?.toString().orEmpty()
+        if (after.isEmpty()) return
+        var i = 0
+        while (i < after.length && after[i].isWhitespace()) i++
+        while (i < after.length && !after[i].isWhitespace()) i++
+        ic.deleteSurroundingText(0, maxOf(i, 1))
+    }
+
+    private fun teDeleteToEnd(ic: InputConnection) {
+        if (!ic.getSelectedText(0).isNullOrEmpty()) {
+            ic.commitText("", 1)
+            return
+        }
+        val after = ic.getTextAfterCursor(4000, 0)?.toString() ?: return
+        if (after.isEmpty()) return
+        val le = after.indexOf('\n')
+        ic.deleteSurroundingText(0, if (le < 0) after.length else if (le == 0) 1 else le)
+    }
+
+    private fun teDeleteLine(ic: InputConnection) {
+        teCollapse(ic)
+        val ln = teLine(ic) ?: return
+        val from = if (ln.hasNext || !ln.hasPrev) ln.start else ln.start - 1
+        val to = if (ln.hasNext) ln.end + 1 else ln.end
+        ic.setSelection(from, to)
+        ic.commitText("", 1)
+    }
+
+    private fun teDuplicateLine(ic: InputConnection) {
+        teCollapse(ic)
+        val ln = teLine(ic) ?: return
+        ic.setSelection(ln.end, ln.end)
+        ic.commitText("\n" + ln.text, 1)
+        val pos = ln.end + 1 + ln.col
+        ic.setSelection(pos, pos)
+    }
+
+    private fun teMoveLine(ic: InputConnection, up: Boolean) {
+        teCollapse(ic)
+        val ln = teLine(ic) ?: return
+        if (up) {
+            if (!ln.hasPrev) return
+            val before = ic.getTextBeforeCursor(8000, 0)?.toString() ?: return
+            val upto = before.length - ln.col - 1
+            if (upto < 0) return
+            val ps = before.lastIndexOf('\n', upto - 1) + 1
+            val prev = before.substring(ps, upto)
+            val prevStart = ln.start - 1 - prev.length
+            ic.setSelection(prevStart, ln.end)
+            ic.commitText(ln.text + "\n" + prev, 1)
+            val pos = prevStart + ln.col
+            ic.setSelection(pos, pos)
+        } else {
+            if (!ln.hasNext) return
+            val after = ic.getTextAfterCursor(8000, 0)?.toString() ?: return
+            val ne0 = after.indexOf('\n')
+            if (ne0 < 0) return
+            val ns = ne0 + 1
+            val ne = after.indexOf('\n', ns).let { if (it < 0) after.length else it }
+            val next = after.substring(ns, ne)
+            ic.setSelection(ln.start, ln.end + 1 + next.length)
+            ic.commitText(next + "\n" + ln.text, 1)
+            val pos = ln.start + next.length + 1 + ln.col
+            ic.setSelection(pos, pos)
+        }
+    }
+
+    /** Buttons of the Advanced text editing panel. True when [id] is one of them (and was done). */
+    private fun advancedEdit(ic: InputConnection, id: String): Boolean {
+        if (id !in teIds) return false
+        finishComposing(ic)
+        val sh = if (kb.selectMode) teShift else 0
+        when (id) {
+            "w_left" -> sendChord(ic, KeyEvent.KEYCODE_DPAD_LEFT, teCtrl or sh)
+            "w_right" -> sendChord(ic, KeyEvent.KEYCODE_DPAD_RIGHT, teCtrl or sh)
+            "doc_start" -> sendChord(ic, KeyEvent.KEYCODE_MOVE_HOME, teCtrl or sh)
+            "doc_end" -> sendChord(ic, KeyEvent.KEYCODE_MOVE_END, teCtrl or sh)
+            "sel_home" -> sendChord(ic, KeyEvent.KEYCODE_MOVE_HOME, teShift)
+            "sel_end" -> sendChord(ic, KeyEvent.KEYCODE_MOVE_END, teShift)
+            "sel_doc_start" -> sendChord(ic, KeyEvent.KEYCODE_MOVE_HOME, teCtrl or teShift)
+            "sel_doc_end" -> sendChord(ic, KeyEvent.KEYCODE_MOVE_END, teCtrl or teShift)
+            "sel_word" -> teSelectWord(ic)
+            "sel_line" -> {
+                teCollapse(ic)
+                teLine(ic)?.let { ic.setSelection(it.start, it.end) }
+            }
+            "sel_all" -> ic.performContextMenuAction(android.R.id.selectAll)
+            "sel_none" -> {
+                teCollapse(ic)
+                kb.selectMode = false
+            }
+            "del_word_back" -> deleteWord()
+            "del_word_fwd" -> teDeleteForward(ic)
+            "del_to_end" -> teDeleteToEnd(ic)
+            "del_line" -> teDeleteLine(ic)
+            "dup_line" -> teDuplicateLine(ic)
+            "line_up" -> teMoveLine(ic, true)
+            "line_down" -> teMoveLine(ic, false)
+            "case_upper" -> teTransform(ic) { it.uppercase() }
+            "case_lower" -> teTransform(ic) { it.lowercase() }
+            "case_title" -> teTransform(ic) { teTitle(it) }
+            "case_sentence" -> teTransform(ic) { teSentence(it) }
+            "case_swap" -> teTransform(ic) { s -> s.map { c -> if (c.isUpperCase()) c.lowercaseChar() else c.uppercaseChar() }.joinToString("") }
+            "trim" -> teTransform(ic, true) { s -> s.split('\n').joinToString("\n") { line -> line.trim().replace(Regex("[ \\t]+"), " ") }.trim() }
+            "one_line" -> teTransform(ic, true) { s -> s.replace(Regex("\\s*\\n+\\s*"), " ").trim() }
+            "clear_all" -> {
+                ic.performContextMenuAction(android.R.id.selectAll)
+                ic.commitText("", 1)
+            }
+        }
+        expectUnknown()
+        undo = null
+        autoSpace = false
+        lastActionWasSpace = false
+        lastCommittedWord = ""
+        schedulePredictions()
+        return true
+    }
+
     override fun editKey(id: String) {
         val ic = currentInputConnection ?: return
         HapticsEngine.tick(this, inputView, settings)
+        if (advancedEdit(ic, id)) return
         if (id == "select") {
             kb.selectMode = !kb.selectMode
             return
@@ -3826,6 +4058,7 @@ class ComposeKeyboardService : InputMethodService(),
         val panel = when (id.lowercase()) {
             "emoji" -> ActivePanel.EMOJI
             "clipboard" -> ActivePanel.CLIPBOARD
+            "text_edit", "edit", "editing" -> ActivePanel.TEXT_EDIT
             "translate", "translator" -> ActivePanel.TRANSLATE
             "gif" -> ActivePanel.GIF
             "voice" -> ActivePanel.VOICE

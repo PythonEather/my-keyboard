@@ -332,11 +332,15 @@ internal fun KeyView(
     val cGy by rememberUpdatedState(gy)
     val fr = shapeFractions(key.type)
     val glowOn = settings.keyGlow && KeyGlow.applies(settings.keyGlowKeys, key.type)
-    val glowColor = remember(settings.keyGlowColor) { Color(settings.keyGlowColor) }
+    // 12.0.0 beta 6: on a layout the glow is flat and takes the accent colour, unless the user picked a glow colour
+    val layoutLook = skin?.adaptive == true
+    val glowColor = remember(settings.keyGlowColor, layoutLook, palette.accent) {
+        if (layoutLook && settings.keyGlowColor == KeyGlow.DEFAULT_COLOR) palette.accent else Color(settings.keyGlowColor)
+    }
     val glowPath = remember { Path() }
     // "PHOTO" style: glowing keys report where they are, the others take their light
     val spillOn = settings.keyGlow && settings.keyGlowStyle == "PHOTO" && settings.keyGlowSpill > 0f &&
-        !glowOn && key.type != KeyType.SPACER
+        !glowOn && key.type != KeyType.SPACER && !layoutLook
     val glowSource = glowOn && settings.keyGlowStyle == "PHOTO"
     var glowAt by remember { mutableStateOf<Offset?>(null) }
     val glowId = remember { Any() }
@@ -993,7 +997,7 @@ internal fun KeyView(
                 var rest = fr.first * m
                 if (isChar) rest = min(rest, capPx)
                 val o = keyOutline(style, drawP, rest, fr.second * m)
-                if (glowOn) drawKeyGlow(o, settings, glowColor, drawP, glowPath)
+                if (glowOn) drawKeyGlow(o, settings, glowColor, drawP, glowPath, layoutLook)
                 else glowAt?.let { drawGlowSpill(o, settings, glowColor, it, glowPath) }
             } else Modifier),
         contentAlignment = Alignment.Center

@@ -1,9 +1,9 @@
 {
   "id": "builtin.layout-pill",
   "name": "Layout A · Pill",
-  "version": "1.0",
+  "version": "1.1",
   "author": "Expressive Keyboard Pro",
-  "description": "Fully round keys with a crimson accent on Shift, Backspace and Enter, tonal ?123 and punctuation keys, and plain-text suggestions. Follows light and dark.",
+  "description": "Fully round keys with accent Backspace and Enter, tonal ?123 and punctuation keys, round menu buttons and plain-text suggestions. Colours follow yours; light and dark.",
   "icon": "💊",
   "enabledByDefault": true,
   "skin": {
@@ -23,70 +23,51 @@
       "*": {
         "radius": 26,
         "pressedRadius": 26,
-        "shadow": 1,
-        "shadowY": 1,
-        "shadowColor": "#B3D9BCC6",
-        "pressedBackground": "#F3D5DD",
         "press": "scale",
         "pressScale": 0.95,
         "hideHint": true,
         "fontWeight": 700,
         "fontScale": 1.1
       },
-      "func": {
-        "background": "#EBD2DA",
-        "pressedBackground": "#E0BFCA"
-      },
-      "key:,": {
-        "background": "#EBD2DA",
-        "pressedBackground": "#E0BFCA"
-      },
-      "key:.": {
-        "background": "#EBD2DA",
-        "pressedBackground": "#E0BFCA"
-      },
-      "shift": {
-        "background": "#A62347",
-        "text": "#FFFFFF",
-        "pressedBackground": "#C2446A"
-      },
-      "backspace": {
-        "background": "#A62347",
-        "text": "#FFFFFF",
-        "pressedBackground": "#C2446A"
-      },
-      "enter": {
-        "background": "#A62347",
-        "text": "#FFFFFF",
-        "pressedBackground": "#C2446A"
-      },
       "mode": {
+        "tone": "func",
         "fontWeight": 700,
         "fontScale": 0.85
       },
+      "globe": {
+        "tone": "func"
+      },
+      "emoji": {
+        "tone": "func"
+      },
+      "key:,": {
+        "tone": "func"
+      },
+      "key:.": {
+        "tone": "func"
+      },
+      "backspace": {
+        "tone": "accent"
+      },
+      "enter": {
+        "tone": "accent"
+      },
       "space": {
-        "background": "#FFFFFF",
+        "tone": "key",
         "fontWeight": 700,
         "fontScale": 0.8
       }
     },
     "popup": {
-      "radius": 22,
-      "background": "#FFFFFF",
-      "text": "#3B2A31",
-      "pressedBackground": "#A62347",
-      "pressedText": "#FFFFFF"
+      "radius": 22
     },
     "chips": {
-      "material": "none",
-      "text": "#3B2A31"
+      "material": "none"
     },
     "buttons": {
       "material": "solid",
-      "background": "#A62347",
-      "text": "#FFFFFF",
-      "radius": 28,
-      "pressedBackground": "#C2446A"
+      "tone": "accent",
+      "shadow": 0
     },
     "panel": {
       "radius": 28
@@ -100,56 +81,6 @@
         "funcText": "#FFD9E2",
         "accent": "#FFB1C5",
         "accentText": "#5F1130"
-      },
-      "keys": {
-        "*": {
-          "shadowColor": "#66000000",
-          "pressedBackground": "#4D3640"
-        },
-        "func": {
-          "background": "#2C1F25",
-          "pressedBackground": "#3A2830"
-        },
-        "key:,": {
-          "background": "#2C1F25",
-          "pressedBackground": "#3A2830"
-        },
-        "key:.": {
-          "background": "#2C1F25",
-          "pressedBackground": "#3A2830"
-        },
-        "shift": {
-          "background": "#FFB1C5",
-          "text": "#5F1130",
-          "pressedBackground": "#FFC9D8"
-        },
-        "backspace": {
-          "background": "#FFB1C5",
-          "text": "#5F1130",
-          "pressedBackground": "#FFC9D8"
-        },
-        "enter": {
-          "background": "#FFB1C5",
-          "text": "#5F1130",
-          "pressedBackground": "#FFC9D8"
-        },
-        "space": {
-          "background": "#3A2830"
-        }
-      },
-      "popup": {
-        "background": "#4D3640",
-        "text": "#FFD9E2",
-        "pressedBackground": "#FFB1C5",
-        "pressedText": "#5F1130"
-      },
-      "chips": {
-        "text": "#FFD9E2"
-      },
-      "buttons": {
-        "background": "#FFB1C5",
-        "text": "#5F1130",
-        "pressedBackground": "#FFC9D8"
       }
     }
   }

@@ -1,9 +1,9 @@
 {
   "id": "builtin.layout-night",
   "name": "Layout D · Night",
-  "version": "1.0",
+  "version": "1.1",
   "author": "Expressive Keyboard Pro",
-  "description": "Always-dark scheme with pastel pink accent keys, circles for the menu and extra buttons, and rounder keys.",
+  "description": "Dark scheme with pastel pink accent keys and rounder keys. Colours follow yours.",
   "icon": "🌙",
   "enabledByDefault": true,
   "skin": {
@@ -23,67 +23,52 @@
       "*": {
         "radius": 20,
         "pressedRadius": 28,
-        "pressedBackground": "#FFB1C5",
-        "pressedText": "#5F1130",
         "press": "scale",
         "pressScale": 0.95,
         "hideHint": true,
         "fontWeight": 700,
         "fontScale": 1.1
       },
-      "func": {
-        "background": "#2C1F25",
-        "pressedBackground": "#4D3640",
-        "pressedText": "#FFD9E2"
-      },
-      "key:,": {
-        "background": "#2C1F25"
-      },
-      "key:.": {
-        "background": "#2C1F25"
-      },
-      "shift": {
-        "background": "#FFB1C5",
-        "text": "#5F1130",
-        "pressedBackground": "#FFC9D8"
-      },
-      "backspace": {
-        "background": "#FFB1C5",
-        "text": "#5F1130",
-        "pressedBackground": "#FFC9D8"
-      },
-      "enter": {
-        "background": "#FFB1C5",
-        "text": "#5F1130",
-        "pressedBackground": "#FFC9D8"
-      },
       "mode": {
+        "tone": "func",
         "fontWeight": 700,
         "fontScale": 0.85
       },
+      "globe": {
+        "tone": "func"
+      },
+      "emoji": {
+        "tone": "func"
+      },
+      "key:,": {
+        "tone": "func"
+      },
+      "key:.": {
+        "tone": "func"
+      },
+      "backspace": {
+        "tone": "accent"
+      },
+      "enter": {
+        "tone": "accent"
+      },
       "space": {
-        "radius": 28,
+        "tone": "key",
         "fontWeight": 700,
-        "fontScale": 0.8
+        "fontScale": 0.8,
+        "radius": 28
       }
     },
     "popup": {
-      "radius": 20,
-      "background": "#4D3640",
-      "text": "#FFD9E2",
-      "pressedBackground": "#FFB1C5",
-      "pressedText": "#5F1130"
+      "radius": 20
     },
     "chips": {
-      "material": "none",
-      "text": "#FFD9E2"
+      "material": "none"
     },
     "buttons": {
       "material": "solid",
-      "background": "#FFB1C5",
-      "text": "#5F1130",
-      "radius": 28,
-      "pressedBackground": "#FFC9D8"
+      "tone": "accent",
+      "shadow": 0
     },
     "panel": {
       "radius": 28
