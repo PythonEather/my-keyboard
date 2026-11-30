@@ -132,9 +132,13 @@ class SceneObject(
 
 class SceneFog(val color: FloatArray, val density: Float)
 
-class SceneModelSpec(val src: String, val rotate: FloatArray?, val center: String, val fit: Float, val scale: Float) {
+class SceneModelSpec(
+    val src: String, val rotate: FloatArray?, val center: String, val fit: Float, val scale: Float,
+    /** Animation files whose clips are added to the model by bone name (`anims: ["walk.glb"]`), see AnimRetarget. */
+    val anims: List<String> = emptyList()
+) {
     /** Cache key: the same file with other options is another model. */
-    val key: String get() = src + "|" + (rotate?.joinToString(",") ?: "") + "|" + center + "|" + fit + "|" + scale
+    val key: String get() = src + "|" + (rotate?.joinToString(",") ?: "") + "|" + center + "|" + fit + "|" + scale + (if (anims.isEmpty()) "" else "|" + anims.joinToString(","))
 }
 
 class SceneState(
@@ -184,7 +188,7 @@ class SceneState(
 
 class SceneSpec(val models: Map<String, SceneModelSpec>, val initial: SceneState) {
     /** Files the models need: the model files themselves (the host also makes their folder's pictures and .mtl known). */
-    fun modelFiles(): List<String> = models.values.map { it.src }.filter { ModelLoader.isFile(it) }.distinct()
+    fun modelFiles(): List<String> = models.values.flatMap { listOf(it.src) + it.anims }.filter { ModelLoader.isFile(it) }.distinct()
 }
 
 object SceneParser {
@@ -207,7 +211,8 @@ object SceneParser {
                         (v["rotate"] as? List<*>)?.let { SceneValues.vec3(it, floatArrayOf(0f, 0f, 0f)) },
                         when (v["center"]?.toString()) { "base", "center" -> v["center"].toString(); else -> "none" },
                         SceneValues.num(v["fit"], 0f).coerceIn(0f, 100_000f),
-                        SceneValues.num(v["scale"], 1f).coerceIn(0.00001f, 100_000f)
+                        SceneValues.num(v["scale"], 1f).coerceIn(0.00001f, 100_000f),
+                        anims(v["anims"] ?: v["animations"])
                     )
                 }
                 else -> null
@@ -221,6 +226,21 @@ object SceneParser {
         state.lights = lights(m["lights"])
         objects(m["objects"] as? List<*>).forEach { state.objects[it.id] = it }
         return SceneSpec(models, state)
+    }
+
+    const val MAX_ANIM_FILES = 16
+
+    /** `anims: "walk.glb"` or `anims: ["walk.glb", "run.glb"]`: paths of animation files in the plugin. */
+    private fun anims(v: Any?): List<String> {
+        val raw: List<*> = when (v) { is String -> listOf(v); is List<*> -> v; else -> return emptyList() }
+        val out = ArrayList<String>()
+        for (x in raw) {
+            if (out.size >= MAX_ANIM_FILES) break
+            val p = GlTextures.cleanSrc(x as? String ?: continue) ?: continue
+            if (p.startsWith("data:") || p in out) continue
+            out.add(p)
+        }
+        return out
     }
 
     /** A primitive name (`cube`), or a path of a .obj / .glb / .gltf file in the plugin. */

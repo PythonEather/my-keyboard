@@ -7,6 +7,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
@@ -23,10 +25,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.pointerInput
@@ -51,6 +55,11 @@ import kotlin.math.max
 
 private const val VIEW_W = 360
 private const val VIEW_H = 270
+
+/** The move handles: X red, Y green, Z blue (the colours of every 3D editor). */
+private val AXIS_COLORS = arrayOf(Color(0xFFE74C3C), Color(0xFF2ECC71), Color(0xFF3498DB))
+
+private fun isGltfName(n: String) = n.endsWith(".glb", ignoreCase = true) || n.endsWith(".gltf", ignoreCase = true)
 
 /** Ids of the 3D objects the plugin has on screen now, for "Show in scene" in the code tab. */
 internal fun studioSceneIds(pluginId: String): List<String> {
@@ -150,8 +159,38 @@ private fun SceneViewport(
     var viewSize by remember { mutableStateOf(IntSize(1, 1)) }
     var updateCode by remember { mutableStateOf(true) }
     var note by remember(layerKey) { mutableStateOf<String?>(null) }
+    var snapOn by remember { mutableStateOf(false) }
+    // which move handle a finger holds now (StudioGizmo.NONE when none): the handle is drawn bigger
+    var dragging by remember(layerKey) { mutableIntStateOf(StudioGizmo.NONE) }
+    // the finger handler below lives as long as the layer, so it reads the current values through these
+    val shownNow by rememberUpdatedState(shown)
+    val selectedNow by rememberUpdatedState(selected)
+    val sourceNow by rememberUpdatedState(source)
+    val onSourceEditNow by rememberUpdatedState(onSourceEdit)
+    val updateCodeNow by rememberUpdatedState(updateCode)
+    val editableNow by rememberUpdatedState(editable)
+    val snapNow by rememberUpdatedState(snapOn)
+    val viewSizeNow by rememberUpdatedState(viewSize)
 
     fun isLive(): Boolean { val k = currentLayer.liveKey; return k != null && SceneStore.has(k) }
+
+    /** The camera the picture is drawn with: the orbit camera, or the plugin's own. */
+    fun cameraNow(): SceneCamera =
+        if (useSceneCamera) shownNow.camera
+        else (holder.orbit ?: ScenePreview.frameAll(shownNow, cache).also { holder.orbit = it }).toCamera()
+
+    /** Tells what happened to the code after an edit: where it was written, or why it was not. */
+    fun reportWrite(edit: SceneSource.Edit?, id: String) {
+        if (edit != null) { onSourceEditNow(edit.source); note = tr("Written to line {0} of the code. Save & Run keeps it.", edit.line) }
+        else note = if (SceneSource.lineOf(sourceNow, id, lua) == null)
+            tr("«{0}» is not written as a plain {1} in the code (made by a loop or a formula?), so the change is live only", id, "{ id: \"…\" }")
+        else tr("That value in the code is a formula, not plain numbers, so the change is live only")
+    }
+
+    /** A finger let go of a move handle: the new position goes into the code, like a slider's does. */
+    fun finishDrag(id: String, pos: FloatArray) {
+        if (updateCodeNow && editableNow) reportWrite(SceneSource.setVec3(sourceNow, id, "pos", pos, lua), id) else note = null
+    }
 
     fun refresh() {
         val k = currentLayer.liveKey
@@ -246,14 +285,85 @@ private fun SceneViewport(
                     note = null
                 }
             }
+            // the move handles: a finger that goes down on an arrow of the selected object drags the object. This is the inner
+            // modifier, so it sees the touch first; when it takes it, turning and tapping above do not start.
+            .pointerInput(layerKey) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val id = selectedNow ?: return@awaitEachGesture
+                    val obj = shownNow.objects[id] ?: return@awaitEachGesture
+                    if (!obj.visible) return@awaitEachGesture
+                    val vs = viewSizeNow
+                    if (vs.width <= 1 || vs.height <= 1) return@awaitEachGesture
+                    val kx = VIEW_W.toFloat() / vs.width
+                    val ky = VIEW_H.toFloat() / vs.height
+                    val fr = SceneFrame.of(cameraNow(), VIEW_W.toFloat() / VIEW_H)
+                    val fromX = down.position.x * kx
+                    val fromY = down.position.y * ky
+                    val handle = StudioGizmo.hit(StudioGizmo.layout(fr, VIEW_W, VIEW_H, obj.pos), fromX, fromY)
+                    if (handle == StudioGizmo.NONE) return@awaitEachGesture
+                    down.consume()
+                    val start = obj.pos.copyOf()
+                    var last = start
+                    val extent = ScenePreview.bounds(shownNow, cache)?.let { b -> max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])) } ?: 10f
+                    val step = if (snapNow) StudioGizmo.niceStep(extent) else 0f
+                    dragging = handle
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            ch.consume()
+                            if (!ch.pressed) break
+                            val np = StudioGizmo.moved(fr, VIEW_W, VIEW_H, start, handle, fromX, fromY, ch.position.x * kx, ch.position.y * ky, step)
+                            if (np != null && !np.contentEquals(last)) {
+                                last = np
+                                patch(mapOf("objects" to mapOf(id to mapOf("pos" to np.toList()))))
+                            }
+                        }
+                    } finally {
+                        dragging = StudioGizmo.NONE
+                    }
+                    if (!last.contentEquals(start)) finishDrag(id, last)
+                }
+            }
     ) {
         bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Low) }
+        val handlesOf = selected?.let { shown.objects[it] }?.takeIf { it.visible }
+        if (handlesOf != null) {
+            Canvas(Modifier.fillMaxSize()) {
+                @Suppress("UNUSED_VARIABLE") val redraw = camTick + tick + dragging   // read here so that the handles are drawn again when the picture changes
+                val lay = StudioGizmo.layout(SceneFrame.of(cameraNow(), VIEW_W.toFloat() / VIEW_H), VIEW_W, VIEW_H, handlesOf.pos)
+                val c = lay.centre ?: return@Canvas
+                val k = size.width / VIEW_W
+                val cc = Offset(c[0] * k, c[1] * k)
+                val shade = Color(0xAA000000)
+                for (a in 0 until 3) {
+                    val t = lay.tips[a] ?: continue
+                    val tp = Offset(t[0] * k, t[1] * k)
+                    val on = dragging == a
+                    drawLine(shade, cc, tp, strokeWidth = (if (on) 7.dp else 5.dp).toPx(), cap = StrokeCap.Round)
+                    drawLine(AXIS_COLORS[a], cc, tp, strokeWidth = (if (on) 4.dp else 3.dp).toPx(), cap = StrokeCap.Round)
+                    drawCircle(shade, (if (on) 11.dp else 9.dp).toPx(), tp)
+                    drawCircle(AXIS_COLORS[a], (if (on) 9.dp else 7.dp).toPx(), tp)
+                }
+                val sq = (if (dragging == StudioGizmo.FLOOR) 11.dp else 9.dp).toPx()
+                drawRect(shade, Offset(cc.x - sq - 1.5f, cc.y - sq - 1.5f), Size(2f * sq + 3f, 2f * sq + 3f))
+                drawRect(Color.White, Offset(cc.x - sq, cc.y - sq), Size(2f * sq, 2f * sq))
+            }
+        }
         val f = frame
         Text(
             (if (isLive()) tr("live") else tr("not running: first state")) + " · " + shown.objects.size + " " + tr("objects") +
                 (if (f != null && f.drawn >= 0 && f.triangles > 45_000) " · " + tr("thinned out for speed") else ""),
             Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color(0x66000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
             color = Color.White, style = MaterialTheme.typography.labelSmall
+        )
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = snapOn, onClick = { snapOn = !snapOn }, label = { Text(tr("Snap to grid")) })
+        Text(
+            tr("Select an object, then drag an arrow to move it along one axis or the white square to slide it over the floor. The code is updated when you let go."),
+            Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
         )
     }
     Text(
@@ -265,6 +375,11 @@ private fun SceneViewport(
 
     // ---- properties of the selected object
     val sel = selected?.let { shown.objects[it] }
+    // animation files this model could take clips from: the plugin's other .glb / .gltf files
+    val selModel = sel?.let { spec.models[it.model] }
+    val animFiles = if (sel != null && selModel != null && editable && isGltfName(selModel.src))
+        plugin.files.keys.filter { f -> isGltfName(f) && f != selModel.src && f !in selModel.anims }.sorted().take(40)
+    else emptyList()
     if (sel != null) {
         PropertiesPanel(
             obj = sel, source = source, lua = lua, editable = editable, updateCode = updateCode,
@@ -272,11 +387,12 @@ private fun SceneViewport(
             clips = remember(tick, frame) { cache.clipsOf(sel.model).keys.toList() },
             extent = ScenePreview.bounds(shown, cache)?.let { b -> max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])) } ?: 10f,
             onPatch = { p -> patch(p) },
-            onWrite = { edit ->
-                if (edit != null) { onSourceEdit(edit.source); note = tr("Written to line {0} of the code. Save & Run keeps it.", edit.line) }
-                else note = if (SceneSource.lineOf(source, sel.id, lua) == null)
-                    tr("«{0}» is not written as a plain {1} in the code (made by a loop or a formula?), so the change is live only", sel.id, "{ id: \"…\" }")
-                else tr("That value in the code is a formula, not plain numbers, so the change is live only")
+            onWrite = { edit -> reportWrite(edit, sel.id) },
+            animFiles = animFiles,
+            onAddAnim = { f ->
+                val e = SceneSource.addAnim(sourceNow, sel.model, f, lua)
+                if (e != null) { onSourceEdit(e.source); note = tr("Added to models in the code (line {0}). Save & Run loads it, and its clips appear above.", e.line) }
+                else note = tr("The model «{0}» is not written as a plain entry of models: { … } in the code, so add anims: [\"{1}\"] to it yourself", sel.model, f)
             },
             onGoToLine = {
                 val ln = SceneSource.lineOf(source, sel.id, lua)
@@ -337,7 +453,8 @@ private fun ExplorerHeader(text: String) {
 private fun PropertiesPanel(
     obj: SceneObject, source: String, lua: Boolean, editable: Boolean, updateCode: Boolean, onUpdateCode: (Boolean) -> Unit,
     note: String?, clips: List<String>, extent: Float,
-    onPatch: (Map<String, Any?>) -> Unit, onWrite: (SceneSource.Edit?) -> Unit, onGoToLine: () -> Unit
+    onPatch: (Map<String, Any?>) -> Unit, onWrite: (SceneSource.Edit?) -> Unit, onGoToLine: () -> Unit,
+    animFiles: List<String> = emptyList(), onAddAnim: (String) -> Unit = {}
 ) {
     val cs = MaterialTheme.colorScheme
     val id = obj.id
@@ -378,6 +495,17 @@ private fun PropertiesPanel(
                         label = { Text(name, maxLines = 1) }
                     )
                 }
+            }
+        }
+        if (animFiles.isNotEmpty()) {
+            // clips from other files: written into the code as `anims: [...]` of the model, matched to the bones by name
+            Text(tr("Add an animation from a file"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Text(
+                tr("The file needs the same bone names as this model (Mixamo: download the animation without skin). Import files in the Files tab first."),
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+            )
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (f in animFiles) AssistChip(onClick = { onAddAnim(f) }, label = { Text(f.substringAfterLast('/'), maxLines = 1) })
             }
         }
         // colour

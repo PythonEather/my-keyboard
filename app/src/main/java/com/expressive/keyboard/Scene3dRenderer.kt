@@ -272,7 +272,7 @@ internal class Scene3dRenderer(
         val key: String
         val src: String
         if (ms != null) {
-            key = ms.key + "#" + (if (ModelLoader.isFile(ms.src)) stampOf(ms.src) else 0)
+            key = ms.key + "#" + (if (ModelLoader.isFile(ms.src)) stampOf(ms.src) else 0) + ms.anims.joinToString("") { "#" + stampOf(it) }
             src = ms.src
         } else if (name in Primitives.NAMES) {
             key = "prim:$name"
@@ -284,8 +284,7 @@ internal class Scene3dRenderer(
         models[name]?.let { if (it.key == key) return it else { free(it); models.remove(name) } }
         if (key in failed) return null
         return try {
-            var data = ModelLoader.load(src, readFile)
-            if (ms != null) data = data.baked(ms.rotate, ms.center, ms.fit, ms.scale)
+            val data = if (ms != null) ModelLoader.loadSpec(ms, readFile) else ModelLoader.load(src, readFile)
             val gpu = upload(key, data)
             models[name] = gpu
             gpu

@@ -47,7 +47,7 @@ object ScenePreview {
             val ms = spec.models[name]
             val data: ModelData? = try {
                 when {
-                    ms != null -> ModelLoader.load(ms.src, readBytes).baked(ms.rotate, ms.center, ms.fit, ms.scale)
+                    ms != null -> ModelLoader.loadSpec(ms, readBytes)
                     name in Primitives.NAMES -> Primitives.byName(name)
                     else -> { problems += "model \"$name\" is not declared in models: { … }"; null }
                 }

@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.0.0beta8
+Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta8.md`.
+- Plugin Studio, Scene tab: **move handles**. Select an object and drag the red, green or blue arrow to move it along X, Y or Z, or the white square to slide it over the floor. The code is updated when you let go
+- **Snap to grid** for the move handles
+- **Animation import**: `anims` on a model adds clips from other `.glb` / `.gltf` files, matched by bone name; the Scene tab can write it into your code with one tap
+
 ## 12.0.0beta7
 Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta7.md`.
 - The four layouts (A · Pill, B · Tonal tray, C · Soft glass, D · Night) are **removed**. The Material 3 Expressive keyboard is the only built-in look again and the default again

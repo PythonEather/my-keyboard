@@ -81,6 +81,54 @@ object SceneSource {
         return Edit(src.substring(0, f.idEnd) + ins + src.substring(f.idEnd), line(src, f.idStart))
     }
 
+    /**
+     * Adds an animation file to a model of `models: { … }`: `hero: "hero.glb"` becomes `hero: { src: "hero.glb", anims: ["walk.glb"] }`,
+     * an object gets an `anims` list, a list gets one more entry. Null when the model is not written as a plain entry (made by a
+     * formula or a loop), already lists the file, or the entry ends in a comment that an insertion would swallow.
+     */
+    fun addAnim(src: String, model: String, file: String, lua: Boolean): Edit? {
+        val lit = "\"" + file.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        val pairs = bracePairs(src, lua)
+        for (m in Regex("\\bmodels\\s*[:=]\\s*\\{").findAll(src)) {
+            val pair = pairs.firstOrNull { it[0] == m.range.last } ?: continue
+            val fld = fieldIn(src, pair[0], pair[1], model, lua) ?: continue
+            val old = src.substring(fld.valueStart, fld.valueEnd)
+            val at = line(src, fld.keyStart)
+            when {
+                old.startsWith("\"") || old.startsWith("'") -> {
+                    val text = "{ src" + assign(false, lua) + old + ", anims" + assign(false, lua) + textList(lit, lua) + " }"
+                    return Edit(src.substring(0, fld.valueStart) + text + src.substring(fld.valueEnd), at)
+                }
+                old.startsWith("{") -> {
+                    val close = fld.valueEnd - 1
+                    val an = fieldIn(src, fld.valueStart, close, "anims", lua)
+                    if (an != null) {
+                        val v = src.substring(an.valueStart, an.valueEnd)
+                        val text: String = when {
+                            v.length >= 2 && (v[0] == '[' || (lua && v[0] == '{')) -> {
+                                if (v.contains(lit)) return null
+                                val body = v.substring(1, v.length - 1).trim().trimEnd(',').trim()
+                                v[0] + (if (body.isEmpty()) lit else "$body, $lit") + v[v.length - 1]
+                            }
+                            v.startsWith("\"") || v.startsWith("'") -> { if (v == lit) return null; textList("$v, $lit", lua) }
+                            else -> return null
+                        }
+                        return Edit(src.substring(0, an.valueStart) + text + src.substring(an.valueEnd), line(src, an.keyStart))
+                    }
+                    val before = src.substring(0, close).trimEnd()
+                    val last = before.substringAfterLast('\n')
+                    if (last.contains("//") || last.contains("--") || last.contains("/*") || last.contains("*/")) return null
+                    val sep = if (before.endsWith("{") || before.endsWith(",")) " " else ", "
+                    return Edit(before + sep + "anims" + assign(false, lua) + textList(lit, lua) + " " + src.substring(close), at)
+                }
+                else -> return null
+            }
+        }
+        return null
+    }
+
+    private fun textList(body: String, lua: Boolean) = if (lua) "{ $body }" else "[$body]"
+
     // ------------------------------------------------------------------ finding things
 
     private fun find(src: String, id: String, lua: Boolean): Found? {

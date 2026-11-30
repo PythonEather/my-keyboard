@@ -502,7 +502,15 @@ object GltfParser {
     private const val MAX_PALETTE_ENTRIES = 256
 
     /** [bytes]: a .glb file, or the text of a .gltf. [resolve] reads a file next to the model (an external .bin or picture) by its uri. */
-    fun parse(bytes: ByteArray, resolve: (String) -> ByteArray?): ModelData {
+    fun parse(bytes: ByteArray, resolve: (String) -> ByteArray?): ModelData = open(bytes, resolve).read()
+
+    /**
+     * The bones and clips of an animation file, with no mesh needed (Mixamo's "without skin", an armature exported on its own).
+     * Its bones are all its nodes, so the clips can be matched to a model by bone name (see AnimRetarget).
+     */
+    fun parseAnimations(bytes: ByteArray, resolve: (String) -> ByteArray?): ModelData = open(bytes, resolve).readAnimations()
+
+    private fun open(bytes: ByteArray, resolve: (String) -> ByteArray?): Reader {
         val json: Map<*, *>
         var glbBin: ByteArray? = null
         if (bytes.size >= 12 && bytes[0] == 'g'.code.toByte() && bytes[1] == 'l'.code.toByte() && bytes[2] == 'T'.code.toByte() && bytes[3] == 'F'.code.toByte()) {
@@ -526,7 +534,7 @@ object GltfParser {
         for (r in required) {
             require(r != "KHR_draco_mesh_compression" && r != "EXT_meshopt_compression") { "the model is compressed with $r: export it without compression" }
         }
-        return Reader(json, glbBin, resolve).read()
+        return Reader(json, glbBin, resolve)
     }
 
     private class Accessor(val data: FloatArray, val comps: Int, val count: Int)
@@ -689,11 +697,11 @@ object GltfParser {
         }
 
         /** Builds the skeleton (all nodes, parents first, and the palette of every skin) when the file has skins; otherwise skinned meshes load as plain meshes. */
-        fun prepareSkeleton() {
+        fun prepareSkeleton(forAnimations: Boolean = false) {
             val nodes = list("nodes")
             val skins = list("skins")
             val n = nodes.size
-            if (skins.isEmpty() || n == 0 || n > Skeleton.MAX_NODES) return
+            if ((skins.isEmpty() && !forAnimations) || n == 0 || n > Skeleton.MAX_NODES) return
             val parentOf = IntArray(n) { -1 }
             for (i in 0 until n) (map(nodes[i])["children"] as? List<*>)?.forEach { c ->
                 val ci = int(c, -1)
@@ -889,6 +897,15 @@ object GltfParser {
             }
         }
 
+        /** An animation file: the node tree as the skeleton (no skins needed) and the clips, no mesh. */
+        fun readAnimations(): ModelData {
+            prepareSkeleton(forAnimations = true)
+            val sk = skeletonBase ?: throw IllegalArgumentException("the file has no bones")
+            val clips = readClips()
+            require(clips.isNotEmpty()) { "the file has no animations" }
+            return ModelData(emptyList(), sk, clips)
+        }
+
         fun read(): ModelData {
             prepareSkeleton()
             val scenes = list("scenes")
@@ -919,6 +936,10 @@ object GltfParser {
 /** Reads any supported model file by its name: .obj, .glb, .gltf. */
 object ModelLoader {
     fun isFile(src: String): Boolean = !Primitives.NAMES.contains(src)
+
+    /** A model as a scene declares it: loaded, the clips of its `anims` files added, then rotate / center / fit / scale applied. */
+    fun loadSpec(ms: SceneModelSpec, readBytes: (String) -> ByteArray?): ModelData =
+        AnimRetarget.attach(load(ms.src, readBytes), ms.anims, readBytes).baked(ms.rotate, ms.center, ms.fit, ms.scale)
 
     fun load(src: String, readBytes: (String) -> ByteArray?): ModelData {
         if (src in Primitives.NAMES) return Primitives.byName(src)!!
