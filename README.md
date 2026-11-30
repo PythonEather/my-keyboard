@@ -45,6 +45,7 @@
 - **3D scenes** for mods: `.obj` / `.glb` models, camera, lights, fog and materials, plus GLSL textures, feedback and instancing
 - Dynamic shadow: key shadows lean away from the tilt of the phone (Settings → Colors and background)
 - Static frosted glass: the background picture is blurred once instead of live, on any Android version
+- Static liquid glass on Android 8–12: with a keyboard background picture, glass keys show a copy of it blurred once
 
 **General**
 - Renamed to **Expressive Keyboard Pro**

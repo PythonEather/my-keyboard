@@ -388,6 +388,8 @@ internal val ES_STRINGS: Map<String, String> = hashMapOf(
     "Индия" to "India",
     "Без ограничения записей" to "Entradas ilimitadas",
     "Старые записи не удаляются, пока их не сотрёте сами" to "Las entradas antiguas no se eliminan hasta que las borres",
+    "Статичное стекло: картинка под клавишами размывается один раз" to "Cristal estático: la imagen bajo las teclas se difumina una sola vez",
+    "Нужна картинка на фоне клавиатуры (без живых обоев)" to "Necesita una imagen de fondo del teclado (sin fondo animado)",
     "Жидкое стекло на любой теме" to "Liquid Glass en cualquier tema",
     "Слияние клавиш" to "Fusión de teclas",
     "Нажатая стеклянная клавиша сливается с соседними, как капли" to "Una tecla de cristal pulsada se fusiona con las vecinas como gotas",

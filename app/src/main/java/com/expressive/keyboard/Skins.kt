@@ -564,10 +564,12 @@ internal fun renderBackdrop(
     bg: Color,
     image: ImageBitmap?,
     photoFrame: PhotoFrame,
-    dim: Float
+    dim: Float,
+    minBlurDp: Float = 0f
 ): Pair<ImageBitmap, Float> {
-    val blurPx = with(density) { skin.glassBlur.dp.toPx() }
-    val s = if (skin.glassBlur < 4f) 0.5f else 0.25f
+    val blurDp = max(skin.glassBlur, minBlurDp)
+    val blurPx = with(density) { blurDp.dp.toPx() }
+    val s = if (blurDp < 4f) 0.5f else 0.25f
     val bw = max(1, (width * s).roundToInt())
     val bh = max(1, (height * s).roundToInt())
     val bmp = ImageBitmap(bw, bh, ImageBitmapConfig.Argb8888)

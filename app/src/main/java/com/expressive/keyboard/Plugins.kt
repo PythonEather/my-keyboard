@@ -1134,7 +1134,7 @@ object PluginRepository {
     /** Оформление для клавиатуры: светлое или тёмное, с настройками темы и в акцентном цвете пользователя. */
     fun resolvedSkin(settings: KeyboardSettings, dark: Boolean): KeyboardSkin? {
         val base = baseSkin(settings, dark)
-        return if (settings.liquidGlass && android.os.Build.VERSION.SDK_INT >= 33) ThemeOptions.liquefy(base, settings) else base
+        return if (settings.liquidGlass && settings.canUseLiquidGlass) ThemeOptions.liquefy(base, settings) else base
     }
 
     private fun baseSkin(settings: KeyboardSettings, dark: Boolean): KeyboardSkin? {

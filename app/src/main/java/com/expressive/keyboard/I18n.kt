@@ -444,6 +444,8 @@ internal val EN_STRINGS: Map<String, String> = hashMapOf(
     "Индия" to "India",
     "Без ограничения записей" to "Unlimited entries",
     "Старые записи не удаляются, пока их не сотрёте сами" to "Old entries are never removed until you clear them",
+    "Статичное стекло: картинка под клавишами размывается один раз" to "Static glass: the picture under the keys is blurred once",
+    "Нужна картинка на фоне клавиатуры (без живых обоев)" to "Needs a keyboard background picture (no live wallpaper)",
     "Жидкое стекло на любой теме" to "Liquid Glass on any theme",
     "Слияние клавиш" to "Merging keys",
     "Нажатая стеклянная клавиша сливается с соседними, как капли" to "A pressed glass key merges with its neighbours like droplets",

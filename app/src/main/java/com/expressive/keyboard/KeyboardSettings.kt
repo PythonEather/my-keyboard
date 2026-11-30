@@ -516,6 +516,10 @@ data class KeyboardSettings(
 
     val hasBackgroundImage: Boolean get() = bgImageVersion != 0L
 
+    /** Below Android 13 liquid glass is static: the picture behind the keys is blurred once. Needs a still picture. */
+    val staticGlassOnly: Boolean get() = android.os.Build.VERSION.SDK_INT < 33
+    val canUseLiquidGlass: Boolean get() = !staticGlassOnly || (hasBackgroundImage && liveBgVersion == 0L)
+
     /**
      * Акцент, который выбрал сам пользователь: «Акцент» в цветах или «Свой цвет» палитры.
      * В него перекрашивается любая тема; 0 — пользователь ничего не выбирал, у темы свои цвета.

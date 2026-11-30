@@ -418,13 +418,17 @@ internal fun ThemesPage(settings: KeyboardSettings, onNavigate: (SettingsPage) -
         })
     }
 
-    if (Build.VERSION.SDK_INT >= 33) SettingsSection("Жидкое стекло") {
+    SettingsSection("Жидкое стекло") {
         ToggleItem(
             Icons.Rounded.BlurOn, "Жидкое стекло на любой теме",
-            "Клавиши — стеклянные линзы: гнут и размазывают фон, с объёмными бликами. Размытие приложения под клавиатурой включается само",
+            when {
+                !settings.staticGlassOnly -> "Клавиши — стеклянные линзы: гнут и размазывают фон, с объёмными бликами. Размытие приложения под клавиатурой включается само"
+                settings.canUseLiquidGlass -> "Статичное стекло: картинка под клавишами размывается один раз"
+                else -> "Нужна картинка на фоне клавиатуры (без живых обоев)"
+            },
             settings.liquidGlass
         ) { KeyboardPrefs.edit(context) { putBoolean("liquid_glass", it) } }
-        ToggleItem(
+        if (!settings.staticGlassOnly) ToggleItem(
             Icons.Rounded.BlurOn, "Слияние клавиш",
             "Нажатая стеклянная клавиша сливается с соседними, как капли",
             settings.glassMerge

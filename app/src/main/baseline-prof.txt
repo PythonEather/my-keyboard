@@ -1,0 +1,14 @@
+Lcom/expressive/keyboard/ComposeKeyboardService*;
+HSPLcom/expressive/keyboard/ComposeKeyboardService*;->**(**)**
+Lcom/expressive/keyboard/Key*;
+HSPLcom/expressive/keyboard/Key*;->**(**)**
+Lcom/expressive/keyboard/Skin*;
+HSPLcom/expressive/keyboard/Skin*;->**(**)**
+Lcom/expressive/keyboard/WordPredictor*;
+HSPLcom/expressive/keyboard/WordPredictor*;->**(**)**
+Lcom/expressive/keyboard/BigramModel*;
+HSPLcom/expressive/keyboard/BigramModel*;->**(**)**
+Lcom/expressive/keyboard/GlideDecoder*;
+HSPLcom/expressive/keyboard/GlideDecoder*;->**(**)**
+Lcom/expressive/keyboard/PluginRepository*;
+HSPLcom/expressive/keyboard/PluginRepository*;->**(**)**

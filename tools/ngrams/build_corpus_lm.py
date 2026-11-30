@@ -32,14 +32,27 @@ PREV = 40000         # первое слово пары
 CTX = 25000          # оба слова контекста тройки
 TOP_NEXT = 12
 TOP_TRI = 8
-WORD = re.compile(r"[а-яё]+(?:-[а-яё]+)*|[^\sа-яё]+")
+WORDS = {
+    "ru": r"[а-яё]+(?:-[а-яё]+)*|[^\sа-яё]+",
+    "en": r"[a-z]+(?:'[a-z]+)*|[^\sa-z]+",     # don't, o'clock stay one word
+}
+LANG = "ru"          # --lang
+WORD = re.compile(WORDS[LANG])
 SHIFT = 16
 MASK = (1 << SHIFT) - 1
 
 
 def vocab():
-    with open(os.path.join(ASSETS, "ru.txt"), encoding="utf-8") as f:
-        words = [w.strip() for w in f if w.strip()][:VOCAB]
+    with open(os.path.join(ASSETS, LANG + ".txt"), encoding="utf-8") as f:
+        words = [w.strip() for w in f if w.strip()]
+    if LANG == "en":
+        # the keyboard adds contractions to en.txt at run time (WordPredictor.EN_CONTRACTIONS): same list here
+        src = os.path.join(ASSETS, "..", "..", "java", "com", "expressive", "keyboard", "WordPredictor.kt")
+        with open(src, encoding="utf-8") as f:
+            block = re.search(r"EN_CONTRACTIONS = listOf\((.*?)\)", f.read(), re.S).group(1)
+        have = set(words)
+        words[180:180] = [w for w in re.findall(r'"([^"]+)"', block) if w not in have]
+    words = words[:VOCAB]
     return words, {w: i for i, w in enumerate(words)}
 
 
@@ -104,7 +117,7 @@ def count(a):
         if n % a.part[1] != a.part[0]:
             continue
         p2 = p1 = -1
-        for tok in WORD.findall(line.lower()):
+        for tok in WORD.findall(line.lower().replace("\u2019", "'")):
             i = idx.get(tok)
             if i is None and "ё" in tok:
                 i = idx.get(tok.replace("ё", "е"))
@@ -316,6 +329,7 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
+    ap.add_argument("--lang", choices=sorted(WORDS), default="ru")
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("count")
     c.add_argument("name")
@@ -344,6 +358,9 @@ def main():
     h.add_argument("out")
     h.add_argument("--count", type=int, default=1500)
     a = ap.parse_args()
+    global LANG, WORD
+    LANG = a.lang
+    WORD = re.compile(WORDS[LANG])
     if a.cmd == "count":
         a.part = tuple(int(x) for x in a.part.split("/"))
         if a.part[1] > 1:

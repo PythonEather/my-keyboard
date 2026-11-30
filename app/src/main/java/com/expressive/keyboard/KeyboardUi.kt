@@ -171,7 +171,7 @@ fun KeyboardRoot(
     val activePlugins = PluginRepository.active
     val scriptSkin = ScriptHost.skinOverride
     // тема с её настройками и в акцентном цвете пользователя; пересчёт — только когда что-то из этого меняется
-    val skin = remember(activePlugins, scriptSkin, raw.skinPlugin, raw.skinOptions, raw.userAccent, raw.colorAccentText, raw.keyOpacity, raw.liquidGlass, dark) {
+    val skin = remember(activePlugins, scriptSkin, raw.skinPlugin, raw.skinOptions, raw.userAccent, raw.colorAccentText, raw.keyOpacity, raw.liquidGlass, raw.canUseLiquidGlass, dark) {
         PluginRepository.resolvedSkin(raw, dark)
     }
     val configuration = LocalConfiguration.current
@@ -228,7 +228,7 @@ fun KeyboardRoot(
             onWindowBlur(if (blurDp == null) 0 else with(density) { blurDp.dp.roundToPx() }, blurTint, corner)
         }
         // подложку для стекла считаем в фоне и только когда оформление стеклянное (при размытии окна она не нужна)
-        LaunchedEffect(skin, image, palette.background, settings.bgDim, settings.photoFrame, rootSize, blurDp) {
+        LaunchedEffect(skin, image, palette.background, settings.bgDim, settings.photoFrame, rootSize, blurDp, settings.liquidGlass, settings.canUseLiquidGlass) {
             val needsBackdrop = skin != null && skin.usesGlass && (blurDp == null || (skin.usesLiquid && Build.VERSION.SDK_INT >= 33))
             backdrop.overWindowBlur = blurDp != null
             if (skin == null || !needsBackdrop || rootSize.width == 0 || rootSize.height == 0) {
@@ -238,7 +238,9 @@ fun KeyboardRoot(
             // окно раскладывается за несколько кадров: пауза не даёт перерисовывать подложку на каждый промежуточный размер
             delay(50L)
             val (bmp, s) = withContext(Dispatchers.Default) {
-                renderBackdrop(rootSize.width, rootSize.height, density, skin, palette.background, image, settings.photoFrame, settings.bgDim)
+                // static liquid glass always gets some frost, even if the theme asks for clear glass
+                val minBlur = if (settings.liquidGlass && settings.staticGlassOnly && settings.canUseLiquidGlass) 10f else 0f
+                renderBackdrop(rootSize.width, rootSize.height, density, skin, palette.background, image, settings.photoFrame, settings.bgDim, minBlur)
             }
             backdrop.scale = s
             backdrop.bitmap = bmp

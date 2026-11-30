@@ -1,0 +1,57 @@
+name: Build English trigrams
+
+# Run by hand (Actions tab -> this workflow -> Run workflow). It counts three-word patterns in English
+# subtitles (OpenSubtitles v2018 from OPUS, http://www.opensubtitles.org/) and commits dict/en_tri.txt.
+
+on:
+  workflow_dispatch:
+    inputs:
+      lines:
+        description: "Subtitle lines to read"
+        default: "20000000"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install numpy
+
+      - name: Download subtitles
+        env:
+          LINES: ${{ inputs.lines }}
+        run: |
+          mkdir -p /tmp/lm
+          curl -fSL --retry 3 https://object.pouta.csc.fi/OPUS-OpenSubtitles/v2018/mono/en.txt.gz \
+            | gzip -dc | head -n "$LINES" | gzip -1 > /tmp/lm/en.txt.gz
+          GOT=$(gzip -dc /tmp/lm/en.txt.gz | wc -l)
+          echo "lines: $GOT"
+          test "$GOT" -ge "$((LINES / 2))"
+
+      - name: Count and build
+        run: |
+          python tools/ngrams/build_corpus_lm.py --lang en count subs /tmp/lm/en.txt.gz /tmp/lm
+          python tools/ngrams/build_corpus_lm.py --lang en build /tmp/lm --mix subs=1 \
+            --bi /tmp/lm/bi.txt --tri app/src/main/assets/dict/en_tri.txt
+          test -s app/src/main/assets/dict/en_tri.txt
+          ls -lh app/src/main/assets/dict/en_tri.txt
+          head -n 5 app/src/main/assets/dict/en_tri.txt
+
+      - name: Commit en_tri.txt
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/src/main/assets/dict/en_tri.txt
+          git diff --cached --quiet && exit 0
+          git commit -m "English trigrams for next-word suggestions"
+          git pull --rebase
+          git push
