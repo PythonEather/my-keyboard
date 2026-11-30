@@ -7,6 +7,8 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
+| 12.0.0beta2 | 2026-11-30 | `383c0f7` | 12.0.0beta2: new settings look, Diagnostics dashboard, live animation preview |
+| 12.0.0beta | 2026-11-30 | `6df515e` | 12.0.0beta: diagnostics, safe mode, health check, speed and memory work, 11 new features |
 | 11.2.48 | 2026-11-30 | `4fab162` | 11.2.48: static liquid glass, baseline profile, English trigrams |
 | 11.2.47 | 2026-11-29 | `7fd295a` | 11.2.47: fix startup crash |
 | 11.2.46 | 2026-11-29 | `bd29627` | 11.2.46: streamed tiles, key glow fit, Studio layout |
