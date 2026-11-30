@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 11.2.48
+- Static liquid glass on Android 8–12: pick a keyboard background picture and turn on **Liquid glass**. The glass keys show a copy of the picture blurred once. It does not blur the app behind the keyboard or bend edges, keys do not merge, and live video wallpapers are not supported
+- Baseline profile for the keyboard's own code, so Android can compile the important parts early (faster, smoother start once compiled)
+- English three-word patterns for next-word suggestions
+
 ## 11.2.47
 - Fix: the app did not open after 11.2.46 (and the keyboard could not start). The settings object had grown past the 255 values one call can pass once the app is built, so the call was cut and the app crashed at launch. The settings of key glow, typing glow, key push and edge swipe now live in four small objects; nothing changes for you, your settings are kept.
 - A check (`tools/check-settings-size.mjs`) now runs before every build and release and stops them if the settings object gets near that limit again
