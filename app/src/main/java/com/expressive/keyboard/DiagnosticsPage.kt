@@ -149,6 +149,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             "Mesh data goes to the GPU through one reusable buffer, and a mesh that only changed numbers is updated in place. Turn off if a GL plugin draws wrong",
             BetaPrefs.GL_FEED, true
         )
+        BetaToggle(
+            Icons.Rounded.Speed, "Faster 3D scene drawing",
+            "With culling on, objects outside the view cost almost nothing, and the scene reuses its lists and surfaces instead of making new ones every frame. Turn off if an object disappears or flickers",
+            BetaPrefs.SCENE_FAST, true
+        )
     }
 
     // ---- slow frames

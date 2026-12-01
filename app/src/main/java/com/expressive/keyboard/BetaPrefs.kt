@@ -34,6 +34,7 @@ internal object BetaPrefs {
     const val CARD_COLOR = "card_color"
     const val FRAME_BUDGET = "frame_budget"
     const val GL_FEED = "gl_feed"
+    const val SCENE_FAST = "scene_fast"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -71,6 +72,8 @@ internal object BetaPrefs {
     val frameBudget: Boolean get() = b(FRAME_BUDGET, true)
     /** 12.1.0 alpha 2: mesh data goes to the GPU through one reusable buffer and changed parts only. Off = the old upload. */
     val glFeed: Boolean get() = b(GL_FEED, true)
+    /** 12.1.0 alpha 3: the 3D scene tests the view first, reuses its surfaces and lists, and keeps uniform locations as numbers. Off = the old way of collecting the surfaces. */
+    val sceneFast: Boolean get() = b(SCENE_FAST, true)
 
     /**
      * The beta program, like the one in Google Play: on = test versions are offered, off = only final releases. Phones that never

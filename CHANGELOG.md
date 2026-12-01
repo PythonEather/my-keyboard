@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha3
+Third alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha3.md`.
+- 3D scene with `culling: true`: the view is tested first, so an object outside it costs no matrices, no joint palette and no surfaces (it is still kept while its shadow or its reflection can reach the view); switch in Diagnostics → Performance (alpha)
+- 3D scene: surfaces, lists and light arrays are reused from frame to frame, and uniform locations are looked up once per program
+
 ## 12.1.0alpha2
 Second alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha2.md`.
 - GL layers: mesh data goes to the GPU through one reusable buffer instead of a new one per attribute per upload; a mesh that only changed numbers is updated in place (same layout) instead of being created again

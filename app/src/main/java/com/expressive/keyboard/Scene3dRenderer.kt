@@ -161,6 +161,48 @@ void main() {
 """
 }
 
+/** The uniform locations of one program, looked up once (before 12.1.0 each uniform call found its location by name in a map). */
+internal class Locs(p: Int, depthOnly: Boolean) {
+    private val prog = p
+    private fun u(name: String): Int = if (prog != 0) GLES20.glGetUniformLocation(prog, name) else -1
+    val uViewProj = u("uViewProj")
+    val uModel = u("uModel")
+    val uSkin = u("uSkin")
+    val uPal = u("uPal")
+    // the shadow pass uses a vertex shader with the same inputs, but only these four are set there
+    val uNormalMat = if (depthOnly) -1 else u("uNormalMat")
+    val uCamPos = if (depthOnly) -1 else u("uCamPos")
+    val uAmbient = if (depthOnly) -1 else u("uAmbient")
+    val uFog = if (depthOnly) -1 else u("uFog")
+    val uLightPos = if (depthOnly) -1 else u("uLightPos")
+    val uLightCol = if (depthOnly) -1 else u("uLightCol")
+    val uLightCount = if (depthOnly) -1 else u("uLightCount")
+    val uColor = if (depthOnly) -1 else u("uColor")
+    val uEmissive = if (depthOnly) -1 else u("uEmissive")
+    val uSpec = if (depthOnly) -1 else u("uSpec")
+    val uHasTex = if (depthOnly) -1 else u("uHasTex")
+    val uUnlit = if (depthOnly) -1 else u("uUnlit")
+    val uAlphaCut = if (depthOnly) -1 else u("uAlphaCut")
+    val uTex = if (depthOnly) -1 else u("uTex")
+    val uGi = if (depthOnly) -1 else u("uGi")
+    val uSky = if (depthOnly) -1 else u("uSky")
+    val uGround = if (depthOnly) -1 else u("uGround")
+    val uReflect = if (depthOnly) -1 else u("uReflect")
+    val uShadowMat = if (depthOnly) -1 else u("uShadowMat")
+    val uShadowMap = if (depthOnly) -1 else u("uShadowMap")
+    val uShadow = if (depthOnly) -1 else u("uShadow")
+    val uAo = if (depthOnly) -1 else u("uAo")
+
+    companion object {
+        /** No program: every location is -1, and a call with -1 does nothing. */
+        val NONE = Locs(0, true)
+    }
+}
+
+/** Shared by every surface that has no colour or emissive of its own; never changed in place. */
+private val WHITE = floatArrayOf(1f, 1f, 1f, 1f)
+private val NO_EMISSIVE = floatArrayOf(0f, 0f, 0f)
+
 internal class Scene3dRenderer(
     /** Bytes of a file of the plugin (a model, its .mtl, its pictures), or null. */
     private val readFile: (String) -> ByteArray?,
@@ -180,15 +222,15 @@ internal class Scene3dRenderer(
 
     /** One surface after the model's own material and the mod's overrides are combined. */
     private class Surface(
-        val part: GpuPart, var model: FloatArray, var normal: FloatArray, var color: FloatArray, val emissive: FloatArray,
-        val specular: Float, val shininess: Float, val texture: GlTexSpec?, val unlit: Boolean, val doubleSided: Boolean, val alphaCut: Float,
-        val translucent: Boolean, val distance: Float,
+        var part: GpuPart, var model: FloatArray, var normal: FloatArray, var color: FloatArray, var emissive: FloatArray,
+        var specular: Float, var shininess: Float, var texture: GlTexSpec?, var unlit: Boolean, var doubleSided: Boolean, var alphaCut: Float,
+        var translucent: Boolean, var distance: Float,
         /** The joint matrices of the object this frame, as the rows the vertex shader reads (skinned parts only). */
-        val rows: FloatArray?,
-        val reflect: Float,
+        var rows: FloatArray?,
+        var reflect: Float,
         /** False: outside the view. It is not drawn, but it can still cast a shadow into it. */
-        val seen: Boolean,
-        val mirror: Float
+        var seen: Boolean,
+        var mirror: Float
     )
 
     private val quality = AutoQuality()
@@ -199,11 +241,22 @@ internal class Scene3dRenderer(
     private val shadow = ShadowTarget()
     private var depthProgram = 0
     private var depthFailed = false
-    private var depthLocs = HashMap<String, Int>()
+    private var depthLocs = Locs.NONE
 
     private var program = 0
     private var programFailed = false
-    private var locs = HashMap<String, Int>()
+    private var mainLocs = Locs.NONE
+    /** The uniform locations of the program in use (the shadow pass swaps them for its own). */
+    private var cur = Locs.NONE
+
+    // reused every frame (12.1.0): the lists, the surfaces and the light arrays are not made again
+    private val opaque = ArrayList<Surface>()
+    private val translucent = ArrayList<Surface>()
+    private val resolvedMap = HashMap<String, GpuModel?>()
+    private val surfacePool = ArrayList<Surface>()
+    private val frustum = Frustum()
+    private val lightPos = FloatArray(Scene3dShaders.MAX_LIGHTS * 4)
+    private val lightCol = FloatArray(Scene3dShaders.MAX_LIGHTS * 4)
     private val models = HashMap<String, GpuModel>()
     private val failed = HashSet<String>()
     private val reported = HashSet<String>()
@@ -250,7 +303,12 @@ internal class Scene3dRenderer(
         program = 0
         programFailed = false
         palCap = -1
-        locs.clear()
+        mainLocs = Locs.NONE
+        cur = Locs.NONE
+        opaque.clear()
+        translucent.clear()
+        resolvedMap.clear()
+        surfacePool.clear()
     }
 
     private fun free(m: GpuModel) {
@@ -297,12 +355,8 @@ internal class Scene3dRenderer(
             return false
         }
         program = p
-        locs = HashMap()
-        for (n in arrayOf(
-            "uViewProj", "uModel", "uNormalMat", "uCamPos", "uAmbient", "uFog", "uLightPos", "uLightCol", "uLightCount",
-            "uColor", "uEmissive", "uSpec", "uHasTex", "uUnlit", "uAlphaCut", "uTex", "uSkin", "uPal",
-            "uGi", "uSky", "uGround", "uReflect", "uShadowMat", "uShadowMap", "uShadow", "uAo"
-        )) locs[n] = GLES20.glGetUniformLocation(p, n)
+        mainLocs = Locs(p, false)
+        cur = mainLocs
         return true
     }
 
@@ -329,8 +383,7 @@ internal class Scene3dRenderer(
             return false
         }
         depthProgram = p
-        depthLocs = HashMap()
-        for (n in arrayOf("uViewProj", "uModel", "uSkin", "uPal")) depthLocs[n] = GLES20.glGetUniformLocation(p, n)
+        depthLocs = Locs(p, true)
         return true
     }
 
@@ -347,8 +400,6 @@ internal class Scene3dRenderer(
         }
         return s
     }
-
-    private fun loc(name: String): Int = locs[name] ?: -1
 
     // ------------------------------------------------------------------ models
 
@@ -456,12 +507,157 @@ internal class Scene3dRenderer(
     fun draw(spec: SceneSpec, state: SceneState, frame: SceneFrame, depthBuffer: Boolean, blendOn: Boolean, targetMs: Float = 33f): Boolean {
         sync(spec)
         if (!ensureProgram()) return false
-        var moving = false
+        cur = mainLocs
         val now = SceneClock.nowNs()
-        val opaque = ArrayList<Surface>()
-        val translucent = ArrayList<Surface>()
+        val fx = state.render
+        var sun = -1
+        val lightsInUse = minOf(state.lights.size, Scene3dShaders.MAX_LIGHTS)
+        for (k in 0 until lightsInUse) if (state.lights[k].directional) { sun = k; break }
+        // 12.1.0: a switch (Diagnostics → Performance) keeps the old way of collecting the surfaces
+        val moving = if (BetaPrefs.sceneFast) collectFast(spec, state, frame, depthBuffer, now, sun) else collectLegacy(spec, state, frame, now)
+        if (opaque.isEmpty() && translucent.isEmpty()) return moving
+        translucent.sortByDescending { it.distance }
+        var sunMat: FloatArray? = null
+        if (fx.autoQuality && lastFrameNs != 0L) quality.frame((now - lastFrameNs) / 1_000_000f, targetMs)
+        lastFrameNs = now
+        val level = if (fx.autoQuality) quality.level else 0
+        val shadowSize = if (level == 1) maxOf(256, fx.shadowSize / 2) else fx.shadowSize
+        if (fx.shadows && level < 2 && sun >= 0 && depthBuffer && ensureDepthProgram()) {
+            // baked shadows stay around a fixed place and are drawn again only when something is moved
+            val focus = FloatArray(3) { if (fx.shadowBaked) fx.shadowCenter[it] else frame.pos[it] + frame.forward[it] * fx.shadowArea * 0.6f }
+            val mat = SceneEffects.sunMatrix(state.lights[sun].vector, focus, fx.shadowArea, shadowSize)
+            var key = 31 * mat.contentHashCode() + shadowSize
+            if (fx.shadowBaked) for (s in opaque) key = 31 * (31 * key + s.model.contentHashCode()) + System.identityHashCode(s.part)
+            if (fx.shadowBaked && key == bakedKey) {
+                shadow.bind()
+                sunMat = mat
+            } else if (shadow.begin(shadowSize)) {
+                bakedKey = key
+                val savedLocs = cur
+                cur = depthLocs
+                GLES20.glUseProgram(depthProgram)
+                GLES20.glUniformMatrix4fv(cur.uViewProj, 1, false, mat, 0)
+                GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+                GLES20.glDepthFunc(GLES20.GL_LEQUAL)
+                GLES20.glDisable(GLES20.GL_BLEND)
+                var c = false
+                for (s in opaque) c = drawSurface(s, c)
+                if (c) GLES20.glDisable(GLES20.GL_CULL_FACE)
+                cur = savedLocs
+                shadow.end()
+                sunMat = mat
+            }
+        }
+
+        GLES20.glUseProgram(program)
+        GLES20.glUniform1i(cur.uTex, 1)
+        GLES20.glUniformMatrix4fv(cur.uViewProj, 1, false, frame.viewProj, 0)
+        GLES20.glUniform3fv(cur.uCamPos, 1, frame.pos, 0)
+        GLES20.glUniform3fv(cur.uAmbient, 1, state.ambient, 0)
+        val fog = state.fog
+        GLES20.glUniform4f(cur.uFog, fog?.color?.get(0) ?: 0f, fog?.color?.get(1) ?: 0f, fog?.color?.get(2) ?: 0f, fog?.density ?: 0f)
+        val n = minOf(state.lights.size, Scene3dShaders.MAX_LIGHTS)
+        val lp = lightPos
+        val lc = lightCol
+        lp.fill(0f)
+        lc.fill(0f)
+        for (i in 0 until n) {
+            val l = state.lights[i]
+            lp[i * 4] = l.vector[0]; lp[i * 4 + 1] = l.vector[1]; lp[i * 4 + 2] = l.vector[2]; lp[i * 4 + 3] = if (l.directional) 0f else 1f
+            lc[i * 4] = l.color[0]; lc[i * 4 + 1] = l.color[1]; lc[i * 4 + 2] = l.color[2]; lc[i * 4 + 3] = l.range
+        }
+        GLES20.glUniform4fv(cur.uLightPos, Scene3dShaders.MAX_LIGHTS, lp, 0)
+        GLES20.glUniform4fv(cur.uLightCol, Scene3dShaders.MAX_LIGHTS, lc, 0)
+        GLES20.glUniform1f(cur.uLightCount, n.toFloat())
+        GLES20.glUniform1f(cur.uGi, if (fx.gi) 1f else 0f)
+        GLES20.glUniform3f(cur.uSky, fx.sky[0], fx.sky[1], fx.sky[2])
+        GLES20.glUniform3f(cur.uGround, fx.ground[0], fx.ground[1], fx.ground[2])
+        // always its own unit: two kinds of sampler must never share one
+        GLES20.glUniform1i(cur.uShadowMap, ShadowTarget.UNIT)
+        if (sunMat != null) {
+            GLES20.glUniformMatrix4fv(cur.uShadowMat, 1, false, sunMat, 0)
+            // the last number pushes the point off its surface by about two texels, against striped self-shadows
+            GLES20.glUniform4f(cur.uShadow, fx.shadowStrength, 1f / shadowSize, sun.toFloat(), 4f * fx.shadowArea / shadowSize)
+        } else {
+            GLES20.glUniform4f(cur.uShadow, 0f, 0f, -1f, 0f)
+        }
+
+        if (depthBuffer) {
+            GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+            GLES20.glDepthFunc(GLES20.GL_LEQUAL)
+        } else {
+            GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        }
+        GLES20.glDepthMask(true)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        var culling = false
+        // near things first: the pixels behind them are then skipped
+        if (fx.culling) opaque.sortBy { it.distance }
+        val floor = if (depthBuffer) opaque.firstOrNull { it.mirror > 0f } else null
+        GLES20.glUniform3f(cur.uAo, 0f, 0f, 1f)
+        if (floor != null) {
+            // the mirror picture: everything above the floor drawn upside down, pushed to the far half of the depth range
+            val h = floor.model[13]
+            GLES20.glUniform4f(cur.uShadow, 0f, 0f, -1f, 0f)
+            GLES20.glDepthRangef(0.5f, 1f)
+            GLES20.glFrontFace(GLES20.GL_CW)
+            for (s in opaque) {
+                if (s.mirror > 0f || s.model[13] < h) continue
+                val model = s.model
+                val normal = s.normal
+                s.model = SceneEffects.mirrored(model, h)
+                s.normal = Mat4.normalMatrix(s.model)
+                culling = drawSurface(s, culling)
+                s.model = model
+                s.normal = normal
+            }
+            GLES20.glFrontFace(GLES20.GL_CCW)
+            GLES20.glDepthRangef(0f, 1f)
+            if (sunMat != null) GLES20.glUniform4f(cur.uShadow, fx.shadowStrength, 1f / shadowSize, sun.toFloat(), 4f * fx.shadowArea / shadowSize)
+        }
+        if (fx.ao) GLES20.glUniform3f(cur.uAo, fx.aoStrength, fx.aoGround, fx.aoHeight)
+        if (floor != null) {
+            // the floor itself, partly see-through so that the picture under it shows
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            for (s in opaque) if (s.mirror > 0f && s.seen) {
+                val solid = s.color
+                s.color = floatArrayOf(solid[0], solid[1], solid[2], solid[3] * (1f - 0.85f * s.mirror))
+                culling = drawSurface(s, culling)
+                s.color = solid
+            }
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+        for (s in opaque) if (s.seen && (floor == null || s.mirror <= 0f)) culling = drawSurface(s, culling)
+        if (translucent.isNotEmpty()) {
+            // after the solid objects, far to near, blended over them; they do not write depth, so they cannot hide each other wrongly
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDepthMask(false)
+            for (s in translucent) if (s.seen) culling = drawSurface(s, culling)
+            GLES20.glDepthMask(true)
+        }
+        if (culling) GLES20.glDisable(GLES20.GL_CULL_FACE)
+        GLES20.glDepthFunc(GLES20.GL_LESS)
+        if (blendOn) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        } else {
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+        for (a in 0..4) GLES20.glDisableVertexAttribArray(a)
+        return moving
+    }
+
+    /** The collection of the surfaces as it was before 12.1.0 (everything is built first, the view test comes last). Kept behind the switch. */
+    private fun collectLegacy(spec: SceneSpec, state: SceneState, frame: SceneFrame, now: Long): Boolean {
+        opaque.clear()
+        translucent.clear()
         val resolved = HashMap<String, GpuModel?>()
         val cam = frame.pos
+        var moving = false
         for (o in state.objects.values) {
             if (!o.visible) continue
             val gpu = resolved.getOrPut(o.model) { gpuModel(o.model, spec) } ?: continue
@@ -500,139 +696,96 @@ internal class Scene3dRenderer(
                 if (s.translucent) translucent.add(s) else opaque.add(s)
             }
         }
-        if (opaque.isEmpty() && translucent.isEmpty()) return moving
-        translucent.sortByDescending { it.distance }
+        return moving
+    }
+
+    private fun surfaceFor(
+        i: Int, part: GpuPart, model: FloatArray, normal: FloatArray, color: FloatArray, emissive: FloatArray,
+        specular: Float, shininess: Float, texture: GlTexSpec?, unlit: Boolean, doubleSided: Boolean, alphaCut: Float,
+        translucent: Boolean, distance: Float, rows: FloatArray?, reflect: Float, seen: Boolean, mirror: Float
+    ): Surface {
+        if (i < surfacePool.size) {
+            val s = surfacePool[i]
+            s.part = part; s.model = model; s.normal = normal; s.color = color; s.emissive = emissive
+            s.specular = specular; s.shininess = shininess; s.texture = texture; s.unlit = unlit; s.doubleSided = doubleSided
+            s.alphaCut = alphaCut; s.translucent = translucent; s.distance = distance; s.rows = rows; s.reflect = reflect
+            s.seen = seen; s.mirror = mirror
+            return s
+        }
+        val s = Surface(part, model, normal, color, emissive, specular, shininess, texture, unlit, doubleSided, alphaCut, translucent, distance, rows, reflect, seen, mirror)
+        surfacePool.add(s)
+        return s
+    }
+
+    /**
+     * The collection of the surfaces from 12.1.0. With culling on, the view test comes first: an object outside the view costs no
+     * normal matrix, no joint palette and no surfaces. Its animation is still followed, so the layer keeps drawing while it plays.
+     * An object outside the view is kept (as a surface that is not drawn) only while something can still use it: its shadow can fall
+     * into the view, or its reflection can show in a mirror floor. Surfaces and lists are reused from frame to frame.
+     */
+    private fun collectFast(spec: SceneSpec, state: SceneState, frame: SceneFrame, depthBuffer: Boolean, now: Long, sun: Int): Boolean {
+        opaque.clear()
+        translucent.clear()
+        resolvedMap.clear()
         val fx = state.render
-        val sun = state.lights.take(Scene3dShaders.MAX_LIGHTS).indexOfFirst { it.directional }
-        var sunMat: FloatArray? = null
-        if (fx.autoQuality && lastFrameNs != 0L) quality.frame((now - lastFrameNs) / 1_000_000f, targetMs)
-        lastFrameNs = now
-        val level = if (fx.autoQuality) quality.level else 0
-        val shadowSize = if (level == 1) maxOf(256, fx.shadowSize / 2) else fx.shadowSize
-        if (fx.shadows && level < 2 && sun >= 0 && depthBuffer && ensureDepthProgram()) {
-            // baked shadows stay around a fixed place and are drawn again only when something is moved
-            val focus = FloatArray(3) { if (fx.shadowBaked) fx.shadowCenter[it] else frame.pos[it] + frame.forward[it] * fx.shadowArea * 0.6f }
-            val mat = SceneEffects.sunMatrix(state.lights[sun].vector, focus, fx.shadowArea, shadowSize)
-            var key = 31 * mat.contentHashCode() + shadowSize
-            if (fx.shadowBaked) for (s in opaque) key = 31 * (31 * key + s.model.contentHashCode()) + System.identityHashCode(s.part)
-            if (fx.shadowBaked && key == bakedKey) {
-                shadow.bind()
-                sunMat = mat
-            } else if (shadow.begin(shadowSize)) {
-                bakedKey = key
-                val mainLocs = locs
-                locs = depthLocs
-                GLES20.glUseProgram(depthProgram)
-                GLES20.glUniformMatrix4fv(loc("uViewProj"), 1, false, mat, 0)
-                GLES20.glEnable(GLES20.GL_DEPTH_TEST)
-                GLES20.glDepthFunc(GLES20.GL_LEQUAL)
-                GLES20.glDisable(GLES20.GL_BLEND)
-                var c = false
-                for (s in opaque) c = drawSurface(s, c)
-                if (c) GLES20.glDisable(GLES20.GL_CULL_FACE)
-                locs = mainLocs
-                shadow.end()
-                sunMat = mat
+        val cull = fx.culling
+        var keepUnseen = false
+        if (cull) {
+            frustum.set(frame.viewProj)
+            if (depthBuffer) {
+                if (fx.shadows && sun >= 0) keepUnseen = true
+                else for (o in state.objects.values) if (o.visible && (o.material.mirror ?: 0f) > 0f) { keepUnseen = true; break }
             }
         }
-
-        GLES20.glUseProgram(program)
-        GLES20.glUniform1i(loc("uTex"), 1)
-        GLES20.glUniformMatrix4fv(loc("uViewProj"), 1, false, frame.viewProj, 0)
-        GLES20.glUniform3fv(loc("uCamPos"), 1, frame.pos, 0)
-        GLES20.glUniform3fv(loc("uAmbient"), 1, state.ambient, 0)
-        val fog = state.fog
-        GLES20.glUniform4f(loc("uFog"), fog?.color?.get(0) ?: 0f, fog?.color?.get(1) ?: 0f, fog?.color?.get(2) ?: 0f, fog?.density ?: 0f)
-        val n = minOf(state.lights.size, Scene3dShaders.MAX_LIGHTS)
-        val lp = FloatArray(Scene3dShaders.MAX_LIGHTS * 4)
-        val lc = FloatArray(Scene3dShaders.MAX_LIGHTS * 4)
-        for (i in 0 until n) {
-            val l = state.lights[i]
-            lp[i * 4] = l.vector[0]; lp[i * 4 + 1] = l.vector[1]; lp[i * 4 + 2] = l.vector[2]; lp[i * 4 + 3] = if (l.directional) 0f else 1f
-            lc[i * 4] = l.color[0]; lc[i * 4 + 1] = l.color[1]; lc[i * 4 + 2] = l.color[2]; lc[i * 4 + 3] = l.range
-        }
-        GLES20.glUniform4fv(loc("uLightPos"), Scene3dShaders.MAX_LIGHTS, lp, 0)
-        GLES20.glUniform4fv(loc("uLightCol"), Scene3dShaders.MAX_LIGHTS, lc, 0)
-        GLES20.glUniform1f(loc("uLightCount"), n.toFloat())
-        GLES20.glUniform1f(loc("uGi"), if (fx.gi) 1f else 0f)
-        GLES20.glUniform3f(loc("uSky"), fx.sky[0], fx.sky[1], fx.sky[2])
-        GLES20.glUniform3f(loc("uGround"), fx.ground[0], fx.ground[1], fx.ground[2])
-        // always its own unit: two kinds of sampler must never share one
-        GLES20.glUniform1i(loc("uShadowMap"), ShadowTarget.UNIT)
-        if (sunMat != null) {
-            GLES20.glUniformMatrix4fv(loc("uShadowMat"), 1, false, sunMat, 0)
-            // the last number pushes the point off its surface by about two texels, against striped self-shadows
-            GLES20.glUniform4f(loc("uShadow"), fx.shadowStrength, 1f / shadowSize, sun.toFloat(), 4f * fx.shadowArea / shadowSize)
-        } else {
-            GLES20.glUniform4f(loc("uShadow"), 0f, 0f, -1f, 0f)
-        }
-
-        if (depthBuffer) {
-            GLES20.glEnable(GLES20.GL_DEPTH_TEST)
-            GLES20.glDepthFunc(GLES20.GL_LEQUAL)
-        } else {
-            GLES20.glDisable(GLES20.GL_DEPTH_TEST)
-        }
-        GLES20.glDepthMask(true)
-        GLES20.glDisable(GLES20.GL_BLEND)
-        var culling = false
-        // near things first: the pixels behind them are then skipped
-        if (fx.culling) opaque.sortBy { it.distance }
-        val floor = if (depthBuffer) opaque.firstOrNull { it.mirror > 0f } else null
-        GLES20.glUniform3f(loc("uAo"), 0f, 0f, 1f)
-        if (floor != null) {
-            // the mirror picture: everything above the floor drawn upside down, pushed to the far half of the depth range
-            val h = floor.model[13]
-            GLES20.glUniform4f(loc("uShadow"), 0f, 0f, -1f, 0f)
-            GLES20.glDepthRangef(0.5f, 1f)
-            GLES20.glFrontFace(GLES20.GL_CW)
-            for (s in opaque) {
-                if (s.mirror > 0f || s.model[13] < h) continue
-                val model = s.model
-                val normal = s.normal
-                s.model = SceneEffects.mirrored(model, h)
-                s.normal = Mat4.normalMatrix(s.model)
-                culling = drawSurface(s, culling)
-                s.model = model
-                s.normal = normal
+        var moving = false
+        var used = 0
+        val cam = frame.pos
+        for (o in state.objects.values) {
+            if (!o.visible) continue
+            val gpu = resolvedMap.getOrPut(o.model) { gpuModel(o.model, spec) } ?: continue
+            val model = Mat4.trs(o.pos, o.rot, o.scale)
+            val sk = gpu.skeleton
+            var seen = true
+            if (cull) {
+                // animations move limbs outside the resting box, so skinned models get a wider one
+                seen = frustum.visible(frame.viewProj, model, gpu.bounds, if (sk != null) 0.6f else 0.02f)
+                if (!seen && !keepUnseen) {
+                    if (sk != null && o.anim.isMoving(now, gpu.clips)) moving = true
+                    continue
+                }
             }
-            GLES20.glFrontFace(GLES20.GL_CCW)
-            GLES20.glDepthRangef(0f, 1f)
-            if (sunMat != null) GLES20.glUniform4f(loc("uShadow"), fx.shadowStrength, 1f / shadowSize, sun.toFloat(), 4f * fx.shadowArea / shadowSize)
-        }
-        if (fx.ao) GLES20.glUniform3f(loc("uAo"), fx.aoStrength, fx.aoGround, fx.aoHeight)
-        if (floor != null) {
-            // the floor itself, partly see-through so that the picture under it shows
-            GLES20.glEnable(GLES20.GL_BLEND)
-            GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-            for (s in opaque) if (s.mirror > 0f && s.seen) {
-                val solid = s.color
-                s.color = floatArrayOf(solid[0], solid[1], solid[2], solid[3] * (1f - 0.85f * s.mirror))
-                culling = drawSurface(s, culling)
-                s.color = solid
+            val normal = Mat4.normalMatrix(model)
+            val dx = o.pos[0] - cam[0]
+            val dy = o.pos[1] - cam[1]
+            val dz = o.pos[2] - cam[2]
+            val dist = dx * dx + dy * dy + dz * dz
+            var rows: FloatArray? = null
+            if (sk != null) {
+                rows = Skinning.packRows(Skinning.palette(sk, gpu.clips, o.anim, o.pose, now))
+                if (o.anim.isMoving(now, gpu.clips)) moving = true
             }
-            GLES20.glDisable(GLES20.GL_BLEND)
+            val ov = o.material
+            for (p in gpu.parts) {
+                val m = p.material
+                val color = ov.color ?: m?.color ?: WHITE
+                val emissive = ov.emissive ?: m?.emissive ?: NO_EMISSIVE
+                val tex = when {
+                    ov.texture == null -> p.texture
+                    ov.texture!!.isEmpty() -> null
+                    else -> texSpec(ov.texture!!)
+                }
+                val isTranslucent = color[3] < 0.999f || m?.translucent == true
+                // outside the view a see-through surface is neither drawn nor used for a shadow or a mirror
+                if (!seen && isTranslucent) continue
+                val s = surfaceFor(
+                    used++, p, model, normal, color, emissive,
+                    ov.specular ?: m?.specular ?: 0.2f, ov.shininess ?: m?.shininess ?: 32f, tex,
+                    ov.unlit ?: false, ov.doubleSided ?: m?.doubleSided ?: false, ov.alphaCut ?: m?.alphaCut ?: 0f,
+                    isTranslucent, dist, if (p.skinned) rows else null, ov.reflect ?: 0f, seen, ov.mirror ?: 0f
+                )
+                if (isTranslucent) translucent.add(s) else opaque.add(s)
+            }
         }
-        for (s in opaque) if (s.seen && (floor == null || s.mirror <= 0f)) culling = drawSurface(s, culling)
-        if (translucent.isNotEmpty()) {
-            // after the solid objects, far to near, blended over them; they do not write depth, so they cannot hide each other wrongly
-            GLES20.glEnable(GLES20.GL_BLEND)
-            GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-            GLES20.glDepthMask(false)
-            for (s in translucent) if (s.seen) culling = drawSurface(s, culling)
-            GLES20.glDepthMask(true)
-        }
-        if (culling) GLES20.glDisable(GLES20.GL_CULL_FACE)
-        GLES20.glDepthFunc(GLES20.GL_LESS)
-        if (blendOn) {
-            GLES20.glEnable(GLES20.GL_BLEND)
-            GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-        } else {
-            GLES20.glDisable(GLES20.GL_BLEND)
-        }
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
-        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
-        for (a in 0..4) GLES20.glDisableVertexAttribArray(a)
         return moving
     }
 
@@ -646,25 +799,26 @@ internal class Scene3dRenderer(
             GLES20.glCullFace(GLES20.GL_BACK)
             cull = true
         }
-        GLES20.glUniformMatrix4fv(loc("uModel"), 1, false, s.model, 0)
-        GLES20.glUniformMatrix3fv(loc("uNormalMat"), 1, false, s.normal, 0)
-        GLES20.glUniform4fv(loc("uColor"), 1, s.color, 0)
-        GLES20.glUniform3fv(loc("uEmissive"), 1, s.emissive, 0)
-        GLES20.glUniform2f(loc("uSpec"), s.specular, s.shininess)
-        GLES20.glUniform1f(loc("uUnlit"), if (s.unlit) 1f else 0f)
-        GLES20.glUniform1f(loc("uAlphaCut"), s.alphaCut)
-        GLES20.glUniform1f(loc("uReflect"), s.reflect)
-        if (s.texture != null) {
-            GLES20.glUniform1f(loc("uHasTex"), 1f)
-            bindTexture(s.texture, loc("uTex"), 1)
+        GLES20.glUniformMatrix4fv(cur.uModel, 1, false, s.model, 0)
+        GLES20.glUniformMatrix3fv(cur.uNormalMat, 1, false, s.normal, 0)
+        GLES20.glUniform4fv(cur.uColor, 1, s.color, 0)
+        GLES20.glUniform3fv(cur.uEmissive, 1, s.emissive, 0)
+        GLES20.glUniform2f(cur.uSpec, s.specular, s.shininess)
+        GLES20.glUniform1f(cur.uUnlit, if (s.unlit) 1f else 0f)
+        GLES20.glUniform1f(cur.uAlphaCut, s.alphaCut)
+        GLES20.glUniform1f(cur.uReflect, s.reflect)
+        val tex = s.texture
+        if (tex != null) {
+            GLES20.glUniform1f(cur.uHasTex, 1f)
+            bindTexture(tex, cur.uTex, 1)
         } else {
-            GLES20.glUniform1f(loc("uHasTex"), 0f)
+            GLES20.glUniform1f(cur.uHasTex, 0f)
         }
         val p = s.part
         val rows = s.rows
         val skin = p.skinned && rows != null
-        GLES20.glUniform1f(loc("uSkin"), if (skin) 1f else 0f)
-        if (skin) GLES20.glUniform4fv(loc("uPal"), rows!!.size / 4, rows, 0)
+        GLES20.glUniform1f(cur.uSkin, if (skin) 1f else 0f)
+        if (skin) GLES20.glUniform4fv(cur.uPal, rows!!.size / 4, rows, 0)
         val stride = if (p.skinned) 64 else 32
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, p.vbo)
         GLES20.glEnableVertexAttribArray(0)
