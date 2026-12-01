@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha5
+Fifth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha5.md`.
+- The slow-frame log now says what the frame was made of: plugin calls (count, total, the longest one and its plugin), the longest GL pass (with the 3D scene and the mesh upload inside it), the size of all Lua heaps, and how many Java collections ran. Nothing changes while the log is off
+
 ## 12.1.0alpha4
 Fourth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha4.md`.
 - **Lua 5.5.1** for Lua mods (was 5.4.7). Garbage collection of a big Lua world now runs in small steps, so the long pauses are shorter. Three small differences for mod authors are in PLUGINS.md (*Mods in Lua*): decimal numbers print with all their digits, a `for` loop variable is read only, `global` is a keyword that still works as a name

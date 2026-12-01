@@ -414,6 +414,7 @@ object ScriptHost {
 
     private fun record(m: Mod, t0: Long, what: String, failed: Boolean) {
         val ms = SystemClock.uptimeMillis() - t0
+        if (FrameCost.on) FrameCost.plugin(m.plugin.id, ms, what)
         val s = m.stats
         s.calls++
         s.totalMs += ms
@@ -805,6 +806,13 @@ object ScriptHost {
             m.parked.clear()
             for (r in waiting) if (m.timers.containsValue(r)) main.post(r)
         }
+    }
+
+    /** The memory of all Lua mods' heaps together, in KB (for the slow-frame log). Called on the keyboard thread, between plugin calls. */
+    fun luaMemoryKb(): Long {
+        var total = 0L
+        for (m in mods.values) total += (m.runtime as? LuaPluginRuntime)?.memoryKb() ?: 0
+        return total
     }
 
     /** Кадр анимации для подписчиков "frame": dt — миллисекунды с прошлого кадра. */

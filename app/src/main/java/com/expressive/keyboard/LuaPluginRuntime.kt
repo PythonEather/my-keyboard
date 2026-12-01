@@ -81,6 +81,9 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
         return decode(response[0])
     }
 
+    /** The size of this runtime's Lua heap in KB; 0 once closed. */
+    fun memoryKb(): Int = if (handle != 0L && !closePending) nativeMemoryKb(handle) else 0
+
     override fun <T> execute(budgetMs: Long, block: () -> T): T {
         check(handle != 0L && !closePending) { "Lua runtime is closed" }
         val previous = deadline
@@ -198,6 +201,7 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
         handle: Long, id: Int, args: Array<Any?>, expired: IntArray?, readResult: Boolean, budgetMs: Long,
     ): Array<Any?>?
     private external fun nativeSetPacked(handle: Long, on: Boolean)
+    private external fun nativeMemoryKb(handle: Long): Int
     private external fun nativeClose(handle: Long)
 
     private companion object {

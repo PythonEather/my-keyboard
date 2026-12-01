@@ -1031,6 +1031,15 @@ Java_com_expressive_keyboard_LuaPluginRuntime_nativeCall(
     return response;
 }
 
+/* The size of the Lua heap of one runtime in KB (for the slow-frame log). */
+JNIEXPORT jint JNICALL
+Java_com_expressive_keyboard_LuaPluginRuntime_nativeMemoryKb(JNIEnv *env, jobject owner, jlong handle) {
+    (void)env;
+    (void)owner;
+    PluginRuntime *plugin = (PluginRuntime *)(intptr_t)handle;
+    return plugin ? (jint)lua_gc(plugin->L, LUA_GCCOUNT) : 0;
+}
+
 /* Switches the packed number lists on or off for one runtime (Diagnostics -> Performance). */
 JNIEXPORT void JNICALL
 Java_com_expressive_keyboard_LuaPluginRuntime_nativeSetPacked(JNIEnv *env, jobject owner, jlong handle, jboolean on) {

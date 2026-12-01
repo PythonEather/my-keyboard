@@ -75,6 +75,9 @@ internal object Diag {
             if (!sampling) return
             val last = lastFrameNanos
             lastFrameNanos = frameTimeNanos
+            // 12.1.0 alpha 5: what was counted since the last frame, taken every frame so a slow frame only holds its own work
+            FrameCost.on = BetaPrefs.slowFrameLog
+            val spent = FrameCost.take()
             if (last != 0L) {
                 val ms = (frameTimeNanos - last) / 1_000_000L
                 // a gap of a second or more is the keyboard sitting idle, not a slow frame
@@ -82,7 +85,7 @@ internal object Diag {
                     frames.add(ms)
                     totalFrames++
                     if (ms > 32) slowFrames++
-                    if (ms >= BetaPrefs.slowFrameMs) SlowFrameLog.add(ms, describe?.invoke().orEmpty())
+                    if (ms >= BetaPrefs.slowFrameMs) SlowFrameLog.add(ms, describe?.invoke().orEmpty() + spent.describe())
                 }
             }
             Choreographer.getInstance().postFrameCallback(this)
@@ -170,6 +173,72 @@ internal object Diag {
 }
 
 /** A local list of slow frames: time, length, and which panel was open. Never sent anywhere, never holds typed text. Capped at 64 KB. */
+/**
+ * 12.1.0 alpha 5: what the work between two frames was made of, so a slow frame in the log says more than the open panel.
+ * Counting is on only while the slow-frame log is on. The plugin calls run on the keyboard thread, the GL draws on the GL thread,
+ * so the numbers are kept under one lock (a few updates a frame, never contended for long).
+ */
+internal object FrameCost {
+    @Volatile @JvmField var on = false
+    private val lock = Any()
+    private var pluginMs = 0L
+    private var pluginCalls = 0
+    private var topMs = 0L
+    private var topWhat = ""
+    private var glDraws = 0
+    private var glMaxNs = 0L
+    private var sceneNs = 0L
+    private var uploadNs = 0L
+    private var lastGc = -1L
+
+    class Snap(
+        val pluginMs: Long, val pluginCalls: Int, val topMs: Long, val topWhat: String,
+        val glDraws: Int, val glMaxMs: Long, val sceneMs: Long, val uploadMs: Long, val gcRuns: Long,
+    ) {
+        /** The text added to a slow-frame line: plugins, GL, the Lua heap and Java collections. */
+        fun describe(): String {
+            if (!on) return ""
+            val b = StringBuilder("  |")
+            b.append(" plugins ").append(pluginMs).append(" ms in ").append(pluginCalls).append(" calls")
+            if (topMs > 0) b.append(" (longest ").append(topMs).append(" ms ").append(topWhat).append(')')
+            b.append(" | gl ").append(glDraws).append(" draws, longest ").append(glMaxMs).append(" ms")
+            if (sceneMs > 0 || uploadMs > 0) b.append(" (scene ").append(sceneMs).append(", mesh upload ").append(uploadMs).append(')')
+            val luaKb = runCatching { ScriptHost.luaMemoryKb() }.getOrDefault(0L)
+            if (luaKb > 0) b.append(" | lua ").append(luaKb / 1024).append(" MB")
+            if (gcRuns > 0) b.append(" | java gc +").append(gcRuns)
+            return b.toString()
+        }
+    }
+
+    fun plugin(id: String, ms: Long, what: String) {
+        synchronized(lock) {
+            pluginMs += ms
+            pluginCalls++
+            if (ms > topMs) { topMs = ms; topWhat = if (what.isEmpty()) id else "$id $what" }
+        }
+    }
+
+    /** One pass of the GL thread, in nanoseconds. */
+    fun gl(ns: Long) { synchronized(lock) { glDraws++; if (ns > glMaxNs) glMaxNs = ns } }
+    fun scene(ns: Long) { synchronized(lock) { sceneNs += ns } }
+    fun upload(ns: Long) { synchronized(lock) { uploadNs += ns } }
+
+    fun take(): Snap {
+        if (!on) { lastGc = -1L; return EMPTY }
+        val gc = runCatching { android.os.Debug.getRuntimeStat("art.gc.gc-count").toLong() }.getOrDefault(-1L)
+        val runs = if (gc >= 0 && lastGc >= 0) gc - lastGc else 0L
+        lastGc = gc
+        synchronized(lock) {
+            val s = Snap(pluginMs, pluginCalls, topMs, topWhat, glDraws, glMaxNs / 1_000_000L, sceneNs / 1_000_000L, uploadNs / 1_000_000L, runs)
+            pluginMs = 0L; pluginCalls = 0; topMs = 0L; topWhat = ""
+            glDraws = 0; glMaxNs = 0L; sceneNs = 0L; uploadNs = 0L
+            return s
+        }
+    }
+
+    private val EMPTY = Snap(0, 0, 0, "", 0, 0, 0, 0, 0)
+}
+
 internal object SlowFrameLog {
     private const val FILE = "slow_frames.log"
     private const val MAX_BYTES = 64 * 1024

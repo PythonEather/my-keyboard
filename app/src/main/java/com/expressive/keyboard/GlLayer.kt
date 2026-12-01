@@ -576,6 +576,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
             if (!draw(p, t, n++)) break
             val cost = System.nanoTime() - startNs
             GlSupport.recordDraw(cost)
+            if (FrameCost.on) FrameCost.gl(cost)
             govern(p.item, cost)
             pace(effectiveFps(p.item))
         }
@@ -1172,7 +1173,10 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
             bindTexture = { tex, loc, unit -> prepared?.item?.let { texturePool.bindSpec(it, tex, loc, unit) } }
         ).also { scene3d = it }
         texturePool.sync(item)
-        return r.draw(spec, state, cam, depth, item.blend, 1000f / item.fps.coerceAtLeast(1))
+        val t0 = if (FrameCost.on) System.nanoTime() else 0L
+        val moving = r.draw(spec, state, cam, depth, item.blend, 1000f / item.fps.coerceAtLeast(1))
+        if (FrameCost.on) FrameCost.scene(System.nanoTime() - t0)
+        return moving
     }
 
     private fun drawIndexed(m: GlMesh, type: Int, inst: Int) {
@@ -1212,7 +1216,11 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
                 // та же сетка прислана заново (мод шлёт её при каждом обновлении): буферы на месте, загрузку пропускаем
                 meshOwner = use
             } else {
-                uploadMesh(use)
+                if (FrameCost.on) {
+                    val u0 = System.nanoTime()
+                    uploadMesh(use)
+                    FrameCost.upload(System.nanoTime() - u0)
+                } else uploadMesh(use)
             }
         }
         val m = meshOwner ?: return
