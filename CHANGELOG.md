@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha2
+Second alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha2.md`.
+- GL layers: mesh data goes to the GPU through one reusable buffer instead of a new one per attribute per upload; a mesh that only changed numbers is updated in place (same layout) instead of being created again
+- GL layers: the per-frame built-in uniforms (`iTime`, `iFrame`, `iTouch`, `iTilt`, `iAudio`) reuse their arrays, each uniform's kind is decided once when the shader links, and attribute locations are looked up once per program; switch in Diagnostics → Performance (alpha)
+
 ## 12.1.0alpha1
 First alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha1.md`.
 - Plugin `frame` events get a 50 ms limit of their own (was 300 ms) and the keyboard rests after a slow frame; switch in Diagnostics → Performance (alpha)

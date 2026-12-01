@@ -310,7 +310,35 @@ private const val VERT3 = "#version 300 es\nin vec2 aPos;\nout vec2 vUv;\nvoid m
 
 private class GlPrepared(val item: OverlayItem.Gl, val floats: Map<String, FloatArray>)
 
-private class GlUniform(val name: String, val loc: Int, val type: Int, val size: Int)
+/** What a uniform is, decided once when the program is linked (before 12.1.0 its name was compared as a string on every frame). */
+private const val K_OTHER = 0
+private const val K_TIME = 1
+private const val K_FRAME = 2
+private const val K_RESOLUTION = 3
+private const val K_DENSITY = 4
+private const val K_TOUCH = 5
+private const val K_TILT = 6
+private const val K_AUDIO = 7
+private const val K_SCENE = 8
+private const val K_PREV = 9
+
+private class GlUniform(val name: String, val loc: Int, val type: Int, val size: Int) {
+    val kind: Int = when (name) {
+        "iTime" -> K_TIME
+        "iFrame" -> K_FRAME
+        "iResolution" -> K_RESOLUTION
+        "iDensity" -> K_DENSITY
+        "iTouch" -> K_TOUCH
+        "iTilt" -> K_TILT
+        "iAudio" -> K_AUDIO
+        in SceneFrame.UNIFORMS -> K_SCENE
+        "iPrev" -> K_PREV
+        else -> K_OTHER
+    }
+
+    /** The values this program already has; a new program has new GlUniform objects, so nothing stale is kept. */
+    var sent: FloatArray? = null
+}
 
 /** Один GL-контекст и поток отрисовки на один TextureView. Всё GL — только в этом потоке. */
 private class GlRenderer(private val st: SurfaceTexture, private val app: Context) : Thread("mod-gl") {
@@ -344,7 +372,17 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
     private var depthWarned = false
 
     /** Uniform values already on the GPU for the current program: unchanged arrays are not uploaded again. */
-    private val sent = HashMap<String, FloatArray>()
+    /** Attribute locations of the current program by name (looked up once, not on every draw). Cleared when the program changes. */
+    private val attribLocs = HashMap<String, Int>()
+    private val enabledLocs = ArrayList<Int>()
+    private val dividedLocs = ArrayList<Int>()
+    /** One reusable buffer for mesh uploads and reusable arrays for the built-in uniforms that change every frame. */
+    private val staging = GlStaging()
+    private val timeArr = FloatArray(1)
+    private val frameArr = FloatArray(1)
+    private val touchArr = FloatArray(3)
+    private val tiltArr = FloatArray(3)
+    private val audioArr = FloatArray(1)
 
     /** The shader reads time, touch, tilt or audio, so every frame differs. A static shader is redrawn only when something changed. */
     private var animated = true
@@ -614,7 +652,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         val key = item.frag + "\u0000" + item.vert
         if (key == programKey) return program != 0
         programKey = key
-        sent.clear()
+        attribLocs.clear()
         if (program != 0) {
             GLES20.glDeleteProgram(program)
             program = 0
@@ -843,7 +881,71 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         it.position(0)
     }
 
+    /** 12.1.0: data goes through one reusable buffer (GlStaging). Switch off (Diagnostics → Performance) = the old per-upload buffers. */
     private fun createBuffers(m: GlMesh): IntArray {
+        if (!BetaPrefs.glFeed) return createBuffersLegacy(m)
+        val n = m.attribs.size + if (m.indices != null) 1 else 0
+        val ids = IntArray(n)
+        GLES20.glGenBuffers(n, ids, 0)
+        var i = 0
+        for (a in m.attribs.values) {
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ids[i])
+            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, a.data.size * 4, staging.floats(a.data), GLES20.GL_DYNAMIC_DRAW)
+            i++
+        }
+        val idx = m.indices
+        if (idx != null) {
+            GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ids[i])
+            if (m.wide) {
+                GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, idx.size * 4, staging.ints(idx), GLES20.GL_DYNAMIC_DRAW)
+            } else {
+                GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, idx.size * 2, staging.shorts(idx), GLES20.GL_DYNAMIC_DRAW)
+            }
+        }
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        return ids
+    }
+
+    /**
+     * A mesh that has the same layout as the one on the GPU (same attribute names, order and lengths, same kind of indices) is sent
+     * with glBufferSubData, and only the parts whose numbers changed. Returns false when the layout differs: the caller then
+     * makes new buffers.
+     */
+    private fun patchMesh(old: GlMesh, m: GlMesh): Boolean {
+        if (old.attribs.size != m.attribs.size || (old.indices == null) != (m.indices == null) || old.wide != m.wide) return false
+        val oldIdx = old.indices
+        val newIdx = m.indices
+        if (oldIdx != null && newIdx != null && oldIdx.size != newIdx.size) return false
+        if (meshIds.size != m.attribs.size + (if (newIdx != null) 1 else 0)) return false
+        val a = old.attribs.entries.iterator()
+        val b = m.attribs.entries.iterator()
+        while (a.hasNext() && b.hasNext()) {
+            val x = a.next()
+            val y = b.next()
+            if (x.key != y.key || x.value.data.size != y.value.data.size) return false
+        }
+        var i = 0
+        val a2 = old.attribs.values.iterator()
+        val b2 = m.attribs.values.iterator()
+        while (a2.hasNext() && b2.hasNext()) {
+            val x = a2.next()
+            val y = b2.next()
+            if (!x.data.contentEquals(y.data)) {
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, meshIds[i])
+                GLES20.glBufferSubData(GLES20.GL_ARRAY_BUFFER, 0, y.data.size * 4, staging.floats(y.data))
+            }
+            i++
+        }
+        if (oldIdx != null && newIdx != null && !oldIdx.contentEquals(newIdx)) {
+            GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, meshIds[i])
+            if (m.wide) GLES20.glBufferSubData(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0, newIdx.size * 4, staging.ints(newIdx))
+            else GLES20.glBufferSubData(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0, newIdx.size * 2, staging.shorts(newIdx))
+        }
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        return true
+    }
+
+    private fun createBuffersLegacy(m: GlMesh): IntArray {
         val n = m.attribs.size + if (m.indices != null) 1 else 0
         val ids = IntArray(n)
         GLES20.glGenBuffers(n, ids, 0)
@@ -867,6 +969,12 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
     }
 
     private fun uploadMesh(m: GlMesh) {
+        val old = meshOwner
+        if (BetaPrefs.glFeed && old != null && meshIds.isNotEmpty() && patchMesh(old, m)) {
+            meshOwner = m
+            meshKey = m.key
+            return
+        }
         if (meshIds.isNotEmpty()) GLES20.glDeleteBuffers(meshIds.size, meshIds, 0)
         meshIds = createBuffers(m)
         meshOwner = m
@@ -892,10 +1000,26 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
 
     /** Uploads only when the values differ from what this program already has (the arrays are never changed in place). */
     private fun setCached(un: GlUniform, f: FloatArray) {
-        val prev = sent[un.name]
+        val prev = un.sent
         if (prev != null && (prev === f || prev.contentEquals(f))) return
         setFloats(un, f)
-        sent[un.name] = f
+        un.sent = f
+    }
+
+    private fun setCached1(un: GlUniform, a: Float) {
+        val prev = un.sent
+        if (prev != null && prev.size == 1 && prev[0] == a) return
+        val f = floatArrayOf(a)
+        setFloats(un, f)
+        un.sent = f
+    }
+
+    private fun setCached3(un: GlUniform, a: Float, b: Float, c: Float) {
+        val prev = un.sent
+        if (prev != null && prev.size == 3 && prev[0] == a && prev[1] == b && prev[2] == c) return
+        val f = floatArrayOf(a, b, c)
+        setFloats(un, f)
+        un.sent = f
     }
 
     private fun setUniforms(p: GlPrepared, w: Int, h: Int, t: Float, frame: Int) {
@@ -904,23 +1028,31 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         val ratio = if (viewW > 0) w.toFloat() / viewW else 1f
         texturePool.sync(item)
         for (un in uniforms) {
-            when (un.name) {
-                "iTime" -> setFloats(un, floatArrayOf(t))
-                "iFrame" -> setFloats(un, floatArrayOf(frame.toFloat()))
-                "iResolution" -> setCached(un, floatArrayOf(w.toFloat(), h.toFloat(), 1f))
-                "iDensity" -> setCached(un, floatArrayOf(dens))
-                "iTouch" -> {
+            when (un.kind) {
+                K_TIME -> { timeArr[0] = t; setFloats(un, timeArr) }
+                K_FRAME -> { frameArr[0] = frame.toFloat(); setFloats(un, frameArr) }
+                K_RESOLUTION -> setCached3(un, w.toFloat(), h.toFloat(), 1f)
+                K_DENSITY -> setCached1(un, dens)
+                K_TOUCH -> {
                     // пиксели буфера, начало — левый верхний угол слоя; следит за пальцем сама клавиатура, подписка мода на pointer не нужна
                     val down = ModFx.pointerCount > 0
                     val tx = (ModFx.lastX * dens - item.x * dens) * ratio
                     val ty = (ModFx.lastY * dens - item.y * dens) * ratio
-                    setFloats(un, floatArrayOf(tx, ty, if (down) 1f else 0f))
+                    touchArr[0] = tx
+                    touchArr[1] = ty
+                    touchArr[2] = if (down) 1f else 0f
+                    setFloats(un, touchArr)
                 }
-                "iTilt" -> setFloats(un, floatArrayOf(ModSensors.tiltX, ModSensors.tiltY, ModSensors.tiltZ))
-                "iAudio" -> setFloats(un, floatArrayOf(ModAudio.level))
+                K_TILT -> {
+                    tiltArr[0] = ModSensors.tiltX
+                    tiltArr[1] = ModSensors.tiltY
+                    tiltArr[2] = ModSensors.tiltZ
+                    setFloats(un, tiltArr)
+                }
+                K_AUDIO -> { audioArr[0] = ModAudio.level; setFloats(un, audioArr) }
                 // the camera of the 3D scene, so a background shader can draw what the engine's objects must hide behind
-                in SceneFrame.UNIFORMS -> sceneFrame?.uniform(un.name)?.let { setCached(un, it) }
-                "iPrev" -> {
+                K_SCENE -> sceneFrame?.uniform(un.name)?.let { setCached(un, it) }
+                K_PREV -> {
                     if (fbReady) {
                         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
                         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fboTex[1 - fbCur])
@@ -1090,10 +1222,12 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
     /** Binds the buffers [ids] of mesh [m] to the current program and draws it. The program and its uniforms are already set. */
     private fun issueDraw(item: OverlayItem.Gl, m: GlMesh, ids: IntArray) {
         var i = 0
-        val enabled = ArrayList<Int>()
-        val divided = ArrayList<Int>()
+        val enabled = enabledLocs
+        val divided = dividedLocs
+        enabled.clear()
+        divided.clear()
         for ((name, a) in m.attribs) {
-            val loc = GLES20.glGetAttribLocation(program, name)
+            val loc = attribLocs.getOrPut(name) { GLES20.glGetAttribLocation(program, name) }
             if (loc >= 0) {
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ids[i])
                 GLES20.glEnableVertexAttribArray(loc)

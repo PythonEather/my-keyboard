@@ -33,6 +33,7 @@ internal object BetaPrefs {
     const val CARD_TINT = "card_tint"
     const val CARD_COLOR = "card_color"
     const val FRAME_BUDGET = "frame_budget"
+    const val GL_FEED = "gl_feed"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -68,6 +69,8 @@ internal object BetaPrefs {
     val newLook: Boolean get() = b(NEW_LOOK, true)
     /** 12.1.0 alpha: short time limit for plugin frames plus a rest after a slow frame. Off = the old 300 ms limit for frames. */
     val frameBudget: Boolean get() = b(FRAME_BUDGET, true)
+    /** 12.1.0 alpha 2: mesh data goes to the GPU through one reusable buffer and changed parts only. Off = the old upload. */
+    val glFeed: Boolean get() = b(GL_FEED, true)
 
     /**
      * The beta program, like the one in Google Play: on = test versions are offered, off = only final releases. Phones that never

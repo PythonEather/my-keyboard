@@ -144,6 +144,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             "Plugin frames get 50 ms instead of 300 ms, and the keyboard rests after a slow frame. Turn off if a plugin that worked before stops",
             BetaPrefs.FRAME_BUDGET, true
         )
+        BetaToggle(
+            Icons.Rounded.Memory, "Lighter mesh upload for GL layers",
+            "Mesh data goes to the GPU through one reusable buffer, and a mesh that only changed numbers is updated in place. Turn off if a GL plugin draws wrong",
+            BetaPrefs.GL_FEED, true
+        )
     }
 
     // ---- slow frames
