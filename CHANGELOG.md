@@ -2,93 +2,58 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
-## 12.0.0beta11
-Test version (pre-release). Full notes: `release-notes/12.0.0beta11.md`.
-Physics for plugins (Jolt Physics, MIT), loaded only when a mod uses it:
-- `kb.physics`: rigid bodies, a character controller (slopes, stairs, jump), raycasts, contacts, sensors
-- Static scenery as one body (`addBoxes`, `addMesh`); `bind` moves 3D scene objects with bodies, one patch per layer
-- Limits and checks on everything a mod passes in; example `physics_demo.lua`
+## 12.0.0
+First stable version of the 12 series. It includes everything from 12.0.0beta to 12.0.0beta11. Full notes: `release-notes/12.0.0.md`.
 
-## 12.0.0beta10
-Test version (pre-release). Full notes: `release-notes/12.0.0beta10.md`.
-3D rendering for plugins. Everything is optional and **off by default**:
-- `shadows = true` or `{ strength, size, area }`: soft real-time shadows from the first sun light
-- `gi = true` or `{ sky, ground }`: sky and ground ambient light (an approximation of global illumination)
-- `material = { reflect = 0..1 }`: reflections of the sky and ground colours
-- `culling = true`: objects outside the view are not drawn, near ones are drawn first
-- `ao = true` or `{ strength, ground, height }`: ambient occlusion by height (darker near the ground)
-- `material = { mirror = 0..1 }` on a flat object: a floor or water mirror of the objects above it
-- `shadows = { baked = true, center }`: shadows drawn once and reused until something is moved (for still scenes)
-- `autoQuality = true`: smaller or no shadows while frames come late
+**New in the final version**
+- Beta program page (join and leave the test versions like in Google Play); phones that never chose follow their build
+- Smart tools page: the former beta features (link cleaner, plain paste, unit converter, one-time codes, quotes and dash, key accuracy, safe mode, update check, settings look, card colour, app icon, theme contrast, changed settings) moved out of Diagnostics
+- Faster updates: the APK is downloaded over several connections with size, speed, Stop and Resume (switch in About → Fast download)
+- New About page: channel, progress ring with size and speed, link to the notes of the installed version
 
-## 12.0.0beta9
-Test version (pre-release). Full notes: `release-notes/12.0.0beta9.md`.
-- Plugin Studio, Files tab: **model viewer** for `.glb`, `.gltf` and `.obj` files (turn, zoom, play clips)
-- The Scene tab keeps the **last scene** of a plugin after it closes (until the app is restarted)
-- Sources over 250,000 characters can be edited in the Code tab, 300 lines at a time
+**Settings** (12.0.0beta2 to beta7)
+- New look for every settings page except the main menu and About: joined section cards, compact headers, bouncy switch tiles two to a row, sliders with minus and plus, foldable sections; turn it off in Smart tools → Settings look
+- Tabs on every long page (Typing, Gestures, Clipboard, Vibration and sound, Languages, Panel and icons, Diagnostics, Typing stats, Backup), a jump bar under the tabs, the keyboard preview docked under the header of Colors and Themes, a live Preview card on the Animations page
+- Faster settings pages (lighter slider buttons, no spinning header, rows start still, the Colors and Themes preview is built a moment after the page); the clipboard panel opens faster (files read off the main thread)
+- Section card colour (Mixed, Accent, Soft, Warm, Neutral or your own) and six app icons (Rose is the default, then Mint, Bubble, E badge, Clover, Smile)
+- The Material 3 Expressive keyboard is the only built-in look and the default (the four layouts tried in beta5 and beta6 were removed in beta7; anyone who had picked one is switched back, own colours and settings are kept)
 
-## 12.0.0beta8
-Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta8.md`.
-- Plugin Studio, Scene tab: **move handles**. Select an object and drag the red, green or blue arrow to move it along X, Y or Z, or the white square to slide it over the floor. The code is updated when you let go
-- **Snap to grid** for the move handles
-- **Animation import**: `anims` on a model adds clips from other `.glb` / `.gltf` files, matched by bone name; the Scene tab can write it into your code with one tap
+**Typing** (12.0.0beta and beta6)
+- Text editing panel (toolbar button): cursor drag pad, arrows, word and line moves, select word, line or all, delete by word or line, duplicate and move a line, UPPER, lower, Title and Sentence case, trim and one line
+- Link cleaner (utm, fbclid, gclid), paste as plain text, inline calculator and unit converter, one-time codes leave the clipboard history after a chosen time
+- Key accuracy table (counts only, off by default), theme contrast guard, auto layout switch to the script in the field, language quotation marks and Russian dash (off by default)
 
-## 12.0.0beta7
-Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta7.md`.
-- The four layouts (A · Pill, B · Tonal tray, C · Soft glass, D · Night) are **removed**. The Material 3 Expressive keyboard is the only built-in look again and the default again
-- If you had picked one of the four layouts, the keyboard switches back to Expressive by itself. Your own colours and settings are kept
-- Everything else from beta6 stays: the Text editing panel, the faster clipboard and the update-check fix
-
-## 12.0.0beta6
-Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta6.md`.
-- The four layouts now **adapt to your colours** instead of painting over them: your background, key, function-key and text colours win, and Shift, Backspace, Enter and the round buttons follow your accent
-- Sharper keys: the layouts are drawn flat and crisp. The key glow is one clean colour on a layout, and "Liquid glass" no longer frosts layouts A, B and D
-- Layout C (Soft glass) has a thin rim and see-through keys, as in the design
-- New **Text editing** panel (toolbar button): a drag pad for the cursor, arrows, word and line moves, select word, line or all, delete by word or line, duplicate and move a line, UPPER, lower, Title and Sentence case, trim and one line
-- The clipboard panel opens faster: its files are read off the main thread and the system clipboard is read after the panel is on screen
-- Update check fixed: when the GitHub API refuses (a request limit on shared mobile addresses), the public release feed is read instead; the error now shows the reason
-
-## 12.0.0beta5
-Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta5.md`.
-- Four new keyboard layouts, all optional: **A · Pill** (the new default), **B · Tonal tray**, **C · Soft glass** and **D · Night**. Pick one in Themes (or the style cards on the main screen)
-- The original Expressive keyboard stays as **Original · Expressive**; nothing was removed
-- The accent colour still works in every layout: set it in Colors and Shift, Backspace, Enter, the round buttons and the pressed key follow it
-- Only drawing changes: key handling, long press, glide typing, haptics and sound are untouched
-
-## 12.0.0beta4
-Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta4.md`.
-- Section card colour: pick the tint of the big card behind each group of settings (Mixed, Accent, Soft, Warm, Neutral or your own colour) in Diagnostics
-- Faster settings pages: opening a page does less work (lighter slider buttons, no spinning header, rows start still, the Colors and Themes preview is built a moment after the page)
-- New app icons: six to choose from (Rose is the default, then Mint, Bubble, E badge, Clover, Smile); change it in Diagnostics → App icon
-
-## 12.0.0beta3
-Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta3.md`.
-- Every settings page except the main menu and About has a new layout: compact header, tinted section cards, bouncy switch tiles two to a row, sliders with minus and plus buttons
-- Tabs on every long page: Typing, Gestures, Clipboard, Vibration and sound, Languages, Panel and icons, Diagnostics, Typing stats and Backup are split into short tabs like Colors and Size already were, so a page opens on one short screen
-- A jump bar under the tabs scrolls to a section when the open page or tab has three sections or more
-- Colors and Themes dock the keyboard preview under the header, so it stays in view while the page scrolls
-- Animations: the docked preview panel is replaced by the real Preview card at the top of the page, playing the current animation settings
-
-## 12.0.0beta2
-Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta2.md`.
-- New look for every settings page except the main menu and About: one joined card per section with thin lines between rows, accent labels, calmer switches, foldable sections. Turn it off in Diagnostics → New settings look
-- Diagnostics as a dashboard: Collect timings switch, four tiles (Start, Key handling, Memory, Heap), a pinned Share report button and folded lists
-- Animations page: live preview keyboard pinned at the bottom (press animation, neighbours' push, colour wave, bubble, panel and open transitions), it plays itself when a setting changes
-- Animation and transition editors keep their preview on top and replay it after every change
-- Beta 2 counts as newer than beta 1 in the updater
-
-## 12.0.0beta
-Test version (pre-release, offered only with **Get beta updates** turned on). Full notes: `release-notes/12.0.0beta.md`.
-- Diagnostics page: start time, key handling, press to next frame, frame time, suggestion time, memory and what runs while the keyboard is hidden. Timings are off until you turn on Collect timings; nothing is sent anywhere
+**Safety, speed and updates** (12.0.0beta and beta6)
+- Diagnostics page (dashboard with a Collect timings switch, four tiles, a pinned Share report button): start time, key handling, press to next frame, frame time, suggestion time, memory and what runs while the keyboard is hidden. Nothing is sent anywhere
 - Keyboard safe mode: two failed starts in a row start without plugins, four put the settings back to defaults (a copy is kept and can be restored)
 - Update health check: after an update the app checks that settings, plugins and dictionaries load, and can put back the settings from before the update
 - Changed settings list with a reset button on each, optional slow-frame log, and an idle audit
 - Settings split, first step: 26 settings moved into small groups; room before the 255-value limit went from 10 to 33
-- Memory-mapped rare-word dictionary, at most 3 dictionaries in memory, dictionaries of other languages freed on low memory
-- Suggestions run on their own low-priority thread; learning and log writes wait until the keyboard is hidden or the phone is charging; background picture decoded at about screen size
-- Link cleaner (utm, fbclid, gclid), paste as plain text, inline calculator and unit converter, one-time codes leave the clipboard history after a chosen time
-- Key accuracy table (counts only, off by default), theme contrast guard, auto layout switch to the script in the field, language quotation marks and Russian dash (off by default)
+- Memory-mapped rare-word dictionary, at most 3 dictionaries in memory, dictionaries of other languages freed on low memory; suggestions on their own low-priority thread; learning and log writes wait until the keyboard is hidden or the phone is charging; background picture decoded at about screen size
+- Update check fixed: when the GitHub API refuses (a request limit on shared mobile addresses), the public release feed is read instead; the error shows the reason
 - Not changed: key layer caching (keys already redraw only what changed), the full settings storage rewrite and the APK size
+
+**Plugins and mods** (12.0.0beta8 to beta11)
+- Physics for plugins (Jolt Physics, MIT), loaded only when a mod uses it:
+  - `kb.physics`: rigid bodies, a character controller (slopes, stairs, jump), raycasts, contacts, sensors
+  - Static scenery as one body (`addBoxes`, `addMesh`); `bind` moves 3D scene objects with bodies, one patch per layer
+  - Limits and checks on everything a mod passes in; example `physics_demo.lua`
+- 3D rendering, all optional and **off by default**:
+  - `shadows = true` or `{ strength, size, area }`: soft real-time shadows from the first sun light
+  - `gi = true` or `{ sky, ground }`: sky and ground ambient light (an approximation of global illumination)
+  - `material = { reflect = 0..1 }`: reflections of the sky and ground colours
+  - `culling = true`: objects outside the view are not drawn, near ones are drawn first
+  - `ao = true` or `{ strength, ground, height }`: ambient occlusion by height (darker near the ground)
+  - `material = { mirror = 0..1 }` on a flat object: a floor or water mirror of the objects above it
+  - `shadows = { baked = true, center }`: shadows drawn once and reused until something is moved (for still scenes)
+  - `autoQuality = true`: smaller or no shadows while frames come late
+- Plugin Studio, Scene tab: move handles (drag the red, green or blue arrow along X, Y or Z, or the white square over the floor), snap to grid, and the last scene is kept after a plugin closes (until the app is restarted)
+- Plugin Studio, Files tab: model viewer for `.glb`, `.gltf` and `.obj` files (turn, zoom, play clips)
+- Animation import: `anims` on a model adds clips from other `.glb` / `.gltf` files, matched by bone name; the Scene tab can write it into your code with one tap
+- Sources over 250,000 characters can be edited in the Code tab, 300 lines at a time
+
+**Build**
+- Built for 64-bit and 32-bit ARM phones only (no x86 phones or emulators)
 
 ## 11.2.48
 - Static liquid glass on Android 8–12: pick a keyboard background picture and turn on **Liquid glass**. The glass keys show a copy of the picture blurred once. It does not blur the app behind the keyboard or bend edges, keys do not merge, and live video wallpapers are not supported

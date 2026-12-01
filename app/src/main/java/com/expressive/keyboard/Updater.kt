@@ -32,7 +32,14 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
+import java.io.RandomAccessFile
 import java.net.URL
+import java.util.Locale
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 // ============================================================================
 // ОБНОВЛЕНИЯ ПО ВОЗДУХУ (OTA)
@@ -168,7 +175,34 @@ object Updater {
     /** Проверяли, но на GitHub нет ни одного релиза с APK: «последняя версия» тут было бы неправдой. */
     var noRelease by mutableStateOf(false)
         private set
+    /** Bytes stored so far, the size of the file (0 = not known yet) and the speed, for the text under the progress ring. */
+    var bytesDone by mutableLongStateOf(0L)
+        private set
+    var bytesTotal by mutableLongStateOf(0L)
+        private set
+    var speedBps by mutableLongStateOf(0L)
+        private set
+    /** The person pressed Stop: what was downloaded is kept and the next press continues from there. */
+    var stopped by mutableStateOf(false)
+        private set
+    @Volatile private var stopRequested = false
     private var autoChecked = false
+
+    /** Stop a running download; it can be continued later. */
+    fun stop() {
+        if (progress != null) stopRequested = true
+    }
+
+    /** Several connections for one file (12.0.0). On by default; Settings > About turns it off. */
+    fun segmentedEnabled(context: Context): Boolean =
+        runCatching { BetaPrefs.prefs(context).getBoolean(BetaPrefs.SEGMENTED_DOWNLOAD, true) }.getOrDefault(true)
+
+    fun setSegmented(context: Context, on: Boolean) = BetaPrefs.setBool(context, BetaPrefs.SEGMENTED_DOWNLOAD, on)
+
+    /** «12.3 MB». */
+    fun mb(bytes: Long): String = String.format(Locale.US, "%.1f MB", bytes / 1048576.0)
+
+    private class StopException : java.io.IOException("stopped")
 
     fun autoEnabled(context: Context): Boolean = KeyboardPrefs.prefs(context).getBoolean(PREF_AUTO, true)
     fun setAuto(context: Context, on: Boolean) = KeyboardPrefs.edit(context) { putBoolean(PREF_AUTO, on) }
@@ -191,9 +225,9 @@ object Updater {
         noRelease = false
         try {
             val local = currentVersion(context)
-            // a beta is offered only to people on a beta or who turned on "Get beta updates" (Diagnostics and beta)
-            val includeBeta = UpdateLogic.isBeta(local) ||
-                runCatching { BetaPrefs.prefs(context).getBoolean(BetaPrefs.BETA_UPDATES, false) }.getOrDefault(false)
+            // a test version is offered only to people who joined the beta program (Beta program page); a phone that never
+            // chose follows its own build: a test build counts as joined, a final build does not
+            val includeBeta = runCatching { BetaPrefs.enrolled(context, UpdateLogic.isBeta(local)) }.getOrDefault(UpdateLogic.isBeta(local))
             val info = withContext(Dispatchers.IO) { fetchLatest(includeBeta) }
             available = info?.takeIf { local.isNotEmpty() && UpdateLogic.newerRelease(it.version, it.beta, local, it.betaNo) }
             noRelease = info == null
@@ -277,6 +311,7 @@ object Updater {
             return
         }
         error = null
+        stopped = false
         progress = 0f
         try {
             // файл уже скачан (например, окно установки закрыли касанием снаружи): ставим его, не качая заново
@@ -294,10 +329,13 @@ object Updater {
                 Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             )
+        } catch (e: StopException) {
+            stopped = true
         } catch (e: Exception) {
             error = tr("Не удалось скачать обновление")
         } finally {
             progress = null
+            speedBps = 0L
         }
     }
 
@@ -341,43 +379,244 @@ object Updater {
         return null
     }
 
+    /**
+     * 12.0.0: the file comes over several connections at once (each takes its own part with a Range request) and goes into a
+     * .part file, with a .state file that remembers how much of every part is stored. After a Stop, a dropped connection or a
+     * closed app the next try continues from there. A server that does not answer Range requests is read over one connection.
+     */
     private fun download(context: Context, info: UpdateInfo): File {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val out = File(dir, cacheName(info))
-        dir.listFiles()?.forEach { if (it.name != out.name) it.delete() }
+        val name = cacheName(info)
+        val out = File(dir, name)
+        val part = File(dir, "$name.part")
+        val state = File(dir, "$name.state")
+        dir.listFiles()?.forEach { if (it.name != name && it.name != part.name && it.name != state.name) it.delete() }
         out.delete()
-        var url = URL(info.apkUrl)
-        // GitHub отдаёт файл через переадресацию на другой адрес — идём по ней сами
-        var conn: HttpURLConnection
+        stopRequested = false
+        bytesDone = 0L
+        bytesTotal = 0L
+        speedBps = 0L
+        val target = resolve(URL(info.apkUrl))
+        if (segmentedEnabled(context)) {
+            val total = probe(target)
+            if (total > 0L) {
+                downloadSegments(target, total, part, state)
+                if (!part.renameTo(out)) {
+                    part.copyTo(out, overwrite = true)
+                    part.delete()
+                }
+                state.delete()
+                if (info.size > 0 && out.length() != info.size) {
+                    out.delete()
+                    throw java.io.IOException("incomplete download")
+                }
+                return out
+            }
+        }
+        part.delete()
+        state.delete()
+        return downloadSingle(target, out, info)
+    }
+
+    /** GitHub sends the file from another address (a signed link): follow the redirects ourselves and return the last address. */
+    private fun resolve(start: URL): URL {
+        var url = start
         var hops = 0
-        while (true) {
-            conn = (url.openConnection() as HttpURLConnection).apply {
+        while (hops++ < 6) {
+            val c = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10000
                 readTimeout = 20000
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", "ExpressiveKeyboard")
+                setRequestProperty("Range", "bytes=0-0")
             }
-            val code = conn.responseCode
-            if (code in 300..399 && hops++ < 5) {
-                val next = conn.getHeaderField("Location") ?: break
-                conn.disconnect()
+            try {
+                val code = c.responseCode
+                val next = if (code in 300..399) c.getHeaderField("Location") else null
+                if (next == null) return url
                 url = URL(url, next)
-                continue
+            } finally {
+                c.disconnect()
             }
-            break
+        }
+        return url
+    }
+
+    /** The size of the file if the server answers Range requests (206 and Content-Range), otherwise -1. */
+    private fun probe(url: URL): Long = runCatching {
+        val c = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10000
+            readTimeout = 20000
+            setRequestProperty("User-Agent", "ExpressiveKeyboard")
+            setRequestProperty("Range", "bytes=0-0")
+        }
+        try {
+            if (c.responseCode != 206) -1L
+            else c.getHeaderField("Content-Range")?.substringAfterLast('/')?.trim()?.toLongOrNull() ?: -1L
+        } finally {
+            c.disconnect()
+        }
+    }.getOrDefault(-1L)
+
+    private fun saveState(f: File, total: Long, parts: Int, done: LongArray) {
+        runCatching {
+            f.writeText(buildString {
+                append(total).append(',').append(parts).append('\n')
+                for (d in done) append(d).append('\n')
+            })
+        }
+    }
+
+    private fun downloadSegments(url: URL, total: Long, part: File, stateFile: File) {
+        val n = (total / (3L shl 20)).toInt().coerceIn(2, 8)       // at least 3 MB for each connection, 2 to 8 connections
+        val starts = LongArray(n) { total * it / n }
+        val ends = LongArray(n) { total * (it + 1) / n - 1 }       // the last byte of each part, included
+        val done = LongArray(n)
+        // continue an earlier try: same file size, same number of parts
+        var resumed = false
+        if (part.isFile && part.length() == total && stateFile.isFile) {
+            val saved = runCatching {
+                val lines = stateFile.readLines()
+                if (lines.size == n + 1 && lines[0] == "$total,$n") LongArray(n) { lines[it + 1].toLong().coerceIn(0L, ends[it] - starts[it] + 1) } else null
+            }.getOrNull()
+            if (saved != null) {
+                saved.copyInto(done)
+                resumed = true
+            }
+        }
+        if (!resumed) RandomAccessFile(part, "rw").use { it.setLength(total) }
+
+        val got = AtomicLong(done.sum())
+        val startBytes = got.get()
+        val t0 = System.nanoTime()
+        bytesTotal = total
+        bytesDone = startBytes
+        progress = (startBytes.toFloat() / total).coerceIn(0f, 1f)
+        val lastUi = AtomicLong(0L)
+        val lastSave = AtomicLong(System.nanoTime())
+        val abort = AtomicBoolean(false)
+
+        // called by every connection after each block: it refreshes the screen about 8 times a second and the state file every 2 s
+        fun report() {
+            val now = System.nanoTime()
+            val prev = lastUi.get()
+            if (now - prev < 120_000_000L || !lastUi.compareAndSet(prev, now)) return
+            val b = got.get()
+            bytesDone = b
+            progress = (b.toFloat() / total).coerceIn(0f, 1f)
+            val secs = (now - t0) / 1e9
+            if (secs > 0.5) speedBps = ((b - startBytes) / secs).toLong()
+            val ls = lastSave.get()
+            if (now - ls > 2_000_000_000L && lastSave.compareAndSet(ls, now)) saveState(stateFile, total, n, done)
+        }
+
+        val pool = Executors.newFixedThreadPool(n)
+        try {
+            val jobs = (0 until n).map { i ->
+                pool.submit(Callable {
+                    try {
+                        fetchRange(url, part, starts[i] + done[i], ends[i], done, i, abort) { r ->
+                            got.addAndGet(r.toLong())
+                            report()
+                        }
+                    } catch (e: Exception) {
+                        abort.set(true)
+                        throw e
+                    }
+                })
+            }
+            try {
+                for (j in jobs) j.get()
+            } catch (e: ExecutionException) {
+                throw (e.cause as? Exception) ?: e
+            }
+            for (i in 0 until n) if (done[i] != ends[i] - starts[i] + 1) throw java.io.IOException("part $i is incomplete")
+            bytesDone = total
+            progress = 1f
+        } finally {
+            abort.set(true)
+            pool.shutdownNow()
+            saveState(stateFile, total, n, done)
+        }
+    }
+
+    /** One part: bytes [from]..[to] into the .part file, with a new connection (up to 4 tries in a row) when one drops. */
+    private fun fetchRange(
+        url: URL, part: File, from: Long, to: Long, done: LongArray, idx: Int, abort: AtomicBoolean, onBytes: (Int) -> Unit
+    ) {
+        var pos = from
+        var failures = 0
+        while (pos <= to) {
+            if (stopRequested) throw StopException()
+            if (abort.get()) throw java.io.IOException("stopped by another part")
+            try {
+                val c = (url.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 10000
+                    readTimeout = 20000
+                    setRequestProperty("User-Agent", "ExpressiveKeyboard")
+                    setRequestProperty("Range", "bytes=$pos-$to")
+                }
+                try {
+                    if (c.responseCode != 206) throw java.io.IOException("HTTP ${c.responseCode}")
+                    RandomAccessFile(part, "rw").use { raf ->
+                        raf.seek(pos)
+                        c.inputStream.use { input ->
+                            val buf = ByteArray(64 * 1024)
+                            while (pos <= to) {
+                                if (stopRequested) throw StopException()
+                                if (abort.get()) throw java.io.IOException("stopped by another part")
+                                val want = minOf(buf.size.toLong(), to - pos + 1).toInt()
+                                val r = input.read(buf, 0, want)
+                                if (r < 0) throw java.io.IOException("connection closed early")
+                                raf.write(buf, 0, r)
+                                pos += r
+                                done[idx] = done[idx] + r      // after the write: the state file never claims more than is stored
+                                failures = 0
+                                onBytes(r)
+                            }
+                        }
+                    }
+                } finally {
+                    c.disconnect()
+                }
+            } catch (e: StopException) {
+                throw e
+            } catch (e: java.io.IOException) {
+                if (++failures > 4) throw e
+                Thread.sleep(500L * failures)
+            }
+        }
+    }
+
+    /** The old way: one connection, no resume. Used when the server does not answer Range requests or fast download is off. */
+    private fun downloadSingle(url: URL, out: File, info: UpdateInfo): File {
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10000
+            readTimeout = 20000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "ExpressiveKeyboard")
         }
         try {
             if (conn.responseCode !in 200..299) throw java.io.IOException("HTTP ${conn.responseCode}")
             val total = conn.contentLengthLong.takeIf { it > 0 } ?: info.size
+            bytesTotal = total
+            val t0 = System.nanoTime()
             conn.inputStream.use { input ->
                 out.outputStream().use { output ->
                     val buf = ByteArray(64 * 1024)
                     var done = 0L
                     while (true) {
+                        if (stopRequested) {
+                            out.delete()
+                            throw StopException()
+                        }
                         val n = input.read(buf)
                         if (n < 0) break
                         output.write(buf, 0, n)
                         done += n
+                        bytesDone = done
+                        val secs = (System.nanoTime() - t0) / 1e9
+                        if (secs > 0.5) speedBps = (done / secs).toLong()
                         if (total > 0) progress = (done.toFloat() / total).coerceIn(0f, 1f)
                     }
                 }
@@ -448,12 +687,26 @@ internal fun UpdateCard() {
             if (p != null) {
                 // кольцо прогресса бежит вокруг иконки приложения вверху страницы, здесь только проценты
                 Text(tr("Скачиваю… {0}%", (p * 100).toInt()), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                DownloadDetails()
+                TextButton(onClick = { Updater.stop() }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(tr("Stop")) }
             } else {
                 Button(onClick = { scope.launch { Updater.downloadAndInstall(context, u) } }) {
-                    Text(tr("Обновить"))
+                    Text(tr(if (Updater.stopped) "Resume" else "Обновить"))
                 }
             }
             Updater.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.error) }
         }
     }
+}
+
+/** «12.3 / 45.1 MB · 3.2 MB/s»: how much is stored, the size and the speed. Empty until the size is known. */
+@Composable
+internal fun DownloadDetails() {
+    val total = Updater.bytesTotal
+    if (total <= 0L) return
+    val speed = Updater.speedBps
+    Text(
+        Updater.mb(Updater.bytesDone) + " / " + Updater.mb(total) + (if (speed > 0L) " · " + Updater.mb(speed) + "/s" else ""),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }

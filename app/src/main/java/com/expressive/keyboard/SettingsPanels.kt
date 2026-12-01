@@ -162,9 +162,9 @@ internal object PageTabs {
             PageTab("Панель", Icons.Rounded.DragIndicator, listOf("Размер", "Кнопка панели", "Кнопки"), others = true),
             PageTab("Иконки", Icons.Rounded.Brush, listOf("Стиль эмодзи", "Свои иконки", "Сброс иконок", "Верхняя панель", "Клавиши", "Вкладки эмодзи"))
         )
-        SettingsPage.DIAGNOSTICS -> listOf(
-            PageTab("Состояние", Icons.Rounded.Speed, listOf("Safe mode and updates", "All numbers", "Language packs", "Slow-frame log"), others = true),
-            PageTab("Проверки", Icons.Rounded.Tune, listOf("Pasting and typing", "Key accuracy", "Theme contrast", "Changed settings"))
+        SettingsPage.SMART_TOOLS -> listOf(
+            PageTab("Typing", Icons.Rounded.Keyboard, listOf("Pasting and typing", "Key accuracy"), others = true),
+            PageTab("Safety and look", Icons.Rounded.Security, listOf("Safe mode and updates", "Settings look", "App icon", "Theme contrast", "Changed settings"))
         )
         SettingsPage.TYPING_STATS -> listOf(
             PageTab("Сегодня", Icons.Rounded.Today, listOf("Speed", "Streak"), others = true),

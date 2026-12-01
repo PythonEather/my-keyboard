@@ -191,7 +191,9 @@ enum class SettingsPage(val title: String, val subtitle: String, val icon: Image
     AUTO_THEMES("Themes by app and time", "A theme for each app, and day and night themes by time or sunset", Icons.Rounded.DarkMode, ExpressiveShapePreset.FLOWER_6),
     LAYOUT_PROFILES("Layout profiles", "Save size, position, DPI and gaps under a name, switch, and share a profile as a file", Icons.Rounded.Straighten, ExpressiveShapePreset.CLOVER_4),
     TYPING_STATS("Typing stats", "Speed, streaks and most used words, kept on this phone only", Icons.Rounded.BarChart, ExpressiveShapePreset.COOKIE_12),
-    DIAGNOSTICS("Diagnostics and beta", "Timings, safe mode, update check, link cleaner, unit converter, key accuracy and changed settings", Icons.Rounded.Speed, ExpressiveShapePreset.CLOVER_4),
+    SMART_TOOLS("Smart tools", "Link cleaner, unit converter, safe mode, key accuracy, settings look, app icon and changed settings", Icons.Rounded.Tune, ExpressiveShapePreset.SUNNY_8),
+    DIAGNOSTICS("Diagnostics", "Timings, memory, language packs and the slow-frame log", Icons.Rounded.Speed, ExpressiveShapePreset.CLOVER_4),
+    BETA_PROGRAM("Beta program", "Try test versions before everyone else, and leave any time", Icons.Rounded.Bolt, ExpressiveShapePreset.FLOWER_6),
     TOOLBAR("Панель, эмодзи и иконки", "Кнопки панели инструментов, стиль эмодзи, свои иконки", Icons.Rounded.DragIndicator, ExpressiveShapePreset.FLOWER_6),
     LANGUAGES("Языки", "Раскладки, китайский и японский ввод, словари подсказок", Icons.Rounded.Language, ExpressiveShapePreset.COOKIE_12),
     MY_WORDS("Мой словарь", "Добавьте свои слова: с диакритикой, имена, термины", Icons.Rounded.MenuBook, ExpressiveShapePreset.SUNNY_8),
@@ -382,7 +384,7 @@ internal fun SettingsPageScaffold(
     val bodyAlpha by animateFloatAsState(if (bodyReady) 1f else 0f, tween(160), label = "bodyReveal")
     val showTest = page in setOf(SettingsPage.SIZE, SettingsPage.KEYS, SettingsPage.LAYOUT, SettingsPage.LANGUAGES,
         SettingsPage.GESTURES, SettingsPage.TYPING, SettingsPage.FEEDBACK)
-    // every page except Home and About gets the new look, unless it is turned off in Diagnostics (read when a page opens)
+    // every page except Home and About gets the new look, unless it is turned off in Smart tools (read when a page opens)
     val appContext = LocalContext.current
     val newLook = remember(page) {
         page != SettingsPage.HOME && page != SettingsPage.ABOUT &&
@@ -457,7 +459,9 @@ internal fun SettingsPageScaffold(
                         SettingsPage.AUTO_THEMES -> AutoThemesPage(settings)
                         SettingsPage.LAYOUT_PROFILES -> LayoutProfilesPage()
                         SettingsPage.TYPING_STATS -> TypingStatsPage(settings)
+                        SettingsPage.SMART_TOOLS -> SmartToolsPage(settings)
                         SettingsPage.DIAGNOSTICS -> DiagnosticsPage(settings)
+                        SettingsPage.BETA_PROGRAM -> BetaProgramPage()
                         SettingsPage.COLORS -> ColorsPage(settings)
                         SettingsPage.SIZE -> KeyboardSizePage(settings)
                         SettingsPage.KEYS -> KeysPage(settings, onNavigate)
@@ -643,8 +647,8 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
             }
             val groups = listOf(
                 "Ввод" to listOf(SettingsPage.LANGUAGES, SettingsPage.GESTURES, SettingsPage.TYPING, SettingsPage.MY_WORDS, SettingsPage.FEEDBACK, SettingsPage.TYPING_STATS),
-                "Инструменты" to listOf(SettingsPage.LAYOUT, SettingsPage.TOOLBAR, SettingsPage.CLIPBOARD, SettingsPage.PLUGINS),
-                "Приложение" to listOf(SettingsPage.POWER, SettingsPage.BACKUP, SettingsPage.DIAGNOSTICS, SettingsPage.ABOUT)
+                "Инструменты" to listOf(SettingsPage.LAYOUT, SettingsPage.TOOLBAR, SettingsPage.CLIPBOARD, SettingsPage.SMART_TOOLS, SettingsPage.PLUGINS),
+                "Приложение" to listOf(SettingsPage.POWER, SettingsPage.BACKUP, SettingsPage.DIAGNOSTICS, SettingsPage.BETA_PROGRAM, SettingsPage.ABOUT)
             )
             for ((title, allPages) in groups) {
                 val pages = PluginSettingsLayout.arrange(allPages, layout).filter { it !in pins }
@@ -728,6 +732,9 @@ internal fun AuthorLine() {
     }
 }
 
+/** Text of the About page in the language of the app (English or Russian). */
+private fun aboutL(en: String, ru: String) = if (I18n.lang == "ru") ru else en
+
 @Composable
 private fun AboutStat(value: String, label: String, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
@@ -748,6 +755,8 @@ internal fun AboutPage() {
     val scope = rememberCoroutineScope()
     val progress = Updater.progress
     val update = Updater.available
+    // the update channel of this phone: Stable, or Beta when it is in the beta program (see Settings > Beta program)
+    val channel = remember(version) { if (BetaPrefs.enrolled(context, UpdateLogic.isBeta(version))) "Beta" else "Stable" }
     // шапка как на странице приложения в Google Play: большая иконка, имя, автор, ряд цифр и широкая кнопка
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -772,7 +781,7 @@ internal fun AboutPage() {
             Box(Modifier.width(1.dp).height(32.dp).background(cs.outlineVariant))
             AboutStat(Languages.all.size.toString(), tr("Языков"), Modifier.weight(1f))
             Box(Modifier.width(1.dp).height(32.dp).background(cs.outlineVariant))
-            AboutStat("M3", "Expressive", Modifier.weight(1f))
+            AboutStat(channel, aboutL("Channel", "Канал"), Modifier.weight(1f))
         }
         Button(
             onClick = {
@@ -785,12 +794,20 @@ internal fun AboutPage() {
             Text(
                 when {
                     progress != null -> tr("Скачиваю… {0}%", (progress * 100).toInt())
+                    update != null && Updater.stopped -> aboutL("Resume ${update.version}", "Продолжить ${update.version}")
                     update != null -> tr("Обновить до {0}", update.version)
                     Updater.checking -> tr("Проверяю…")
                     else -> tr("Проверить обновления")
                 },
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold
             )
+        }
+        // while a file comes in: how much is stored, the speed, and Stop (what is stored is kept; the button above continues it)
+        AnimatedVisibility(progress != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) { DownloadDetails() }
+                TextButton(onClick = { Updater.stop() }) { Text(aboutL("Stop", "Стоп")) }
+            }
         }
     }
     AuthorLine()
@@ -828,6 +845,25 @@ internal fun AboutPage() {
             auto = v
             Updater.setAuto(context, v)
         }
+        var fast by remember { mutableStateOf(Updater.segmentedEnabled(context)) }
+        ToggleItem(
+            Icons.Rounded.Bolt, aboutL("Fast download", "Быстрая загрузка"),
+            aboutL("Several connections for one file; a stopped or broken download continues where it was", "Несколько соединений для одного файла; прерванная загрузка продолжается с того же места"),
+            fast
+        ) { v ->
+            fast = v
+            Updater.setSegmented(context, v)
+        }
+        ActionItem(
+            Icons.Rounded.NewReleases, aboutL("What’s new in this version", "Что нового в этой версии"), version,
+            onClick = {
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/PythonEather/my-keyboard/releases/tag/v$version")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            }
+        )
     }
     UpdateCard()
     var featuresOpen by remember { mutableStateOf(false) }

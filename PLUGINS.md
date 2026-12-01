@@ -41,6 +41,7 @@ Plugins here are not limited to a few buttons, to Android 13+ shaders or to a 30
 | **AGSL shaders** (`type: "shader"`, `kb.postEffect`) | Shaders that run on the keyboard's own picture: distortion, refraction, hologram | 13+ only |
 | **GL textures** | Pictures from your `.zip` (or `data:` URIs) as `sampler2D` uniforms: textured 3D, sprites, noise and lookup-table colour effects. Up to 4 per layer, repeat / mirror / nearest / mipmaps | 8+ |
 | **3D scenes** (`scene` in a `gl` layer) | The built-in 3D engine: `.obj` and `.glb`/`.gltf` models, camera, sun and point lights, fog, materials and textures, shared depth with your shader. No shader code needed. `kb.scene(id, patch)` moves the camera and objects cheaply | 8+ |
+| **Physics** (`kb.physics`) | Jolt Physics: rigid bodies, a character controller (slopes, stairs, jump), raycasts, sensors, static scenery as one body, `bind` to 3D scene objects. Loaded only when a mod uses it | 8+ (ARM phones) |
 | **GL batches** | Hundreds of rects, circles and lines in one draw call | 8+ |
 | **Retained groups, pan and zoom** | Send a big scene once, move the camera inside the keyboard with no script round trip | 8+ |
 | **Particles and liquid** | Up to 20,000 particles, up to 3,000 liquid ones, driven by the keyboard, not the script | 8+ |
@@ -58,7 +59,7 @@ Three things people often get wrong:
   keyboard, so a mod only sets parameters and the budget is almost never the limit.
 - **"It is the same as the official keyboard."** This is an independent fork with its own releases. It started from the original and adds
   landscape full screen for mods, retained groups, host-side pan/zoom, GL batches, a faster GL layer, dynamic shadow, static frosted glass,
-  Lua 5.4 mods, the built-in 3D scene engine, GL textures and feedback, the `media`, `settings_layout` and `toolbar_layout` permissions, installing plugins from a link, music of up to 256 MB in a `.zip` and the security notice (the README has the full list).
+  Lua 5.4 mods, the built-in 3D scene engine, Jolt physics (`kb.physics`), GL textures and feedback, the `media`, `settings_layout` and `toolbar_layout` permissions, installing plugins from a link, music of up to 256 MB in a `.zip` and the security notice (the README has the full list).
 
 ## Common fields
 
@@ -659,7 +660,7 @@ In Plugin Studio (a plugin with files) the **Files** tab lists every file, edits
 shows problems; the **Scene** tab has a chip for each map and draws it with the same preview as a running scene. The preview draws the first
 256 objects and at most 16 different models (the built-in scene's own limits); the file itself has no such limit.
 
-### Physics (`kb.physics`, Jolt Physics, 12.0.0beta11)
+### Physics (`kb.physics`, Jolt Physics, 12.0.0)
 
 Real physics for 3D scenes and games, by [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT). It is **off until a mod calls it**: the native library is loaded on the first `kb.physics` call, so a mod that never uses it costs nothing. Check with `kb.supports("physics")`. Complete example: [`physics_demo.lua`](app/src/main/assets/examples/physics_demo.lua). Works in JavaScript and Lua mods. The Studio preview does not run it; physics works on the keyboard.
 
@@ -1404,7 +1405,8 @@ A plugin with `"settings_layout"` in `permissions` may add a `settingsLayout` bl
 - `pinned` — pages shown first in their own section named after the plugin. `order` — the order of the remaining pages inside
   their groups. `hidden` — pages removed from the home screen (the Settings search still finds them).
 - Page names: `whats_new`, `themes`, `theme_editor`, `colors`, `size`, `keys`, `layout`, `long_press`, `animations`,
-  `toolbar`, `languages`, `my_words`, `typing`, `gestures`, `clipboard`, `feedback`, `power`, `plugins`, `backup`, `about`.
+  `toolbar`, `languages`, `my_words`, `typing`, `gestures`, `clipboard`, `feedback`, `typing_stats`, `smart_tools`, `diagnostics`, `beta_program`,
+  `power`, `plugins`, `backup`, `about`.
 - `plugins`, `backup` and `about` can never be hidden. The home screen shows a row to restore the normal order, and the user can
   turn the whole feature off in Settings → Plugins → Plugin security. If several plugins have a block, the first enabled one wins.
 - This changes only the order and visibility of pages, not what is inside them.
@@ -1455,13 +1457,13 @@ A plugin installed from a `.zip` (Lua or QuickJS) opens for editing too, with a 
 | **Code** | An editor with line numbers, colours for JavaScript and Lua, and a row of keys a phone keyboard hides (`{ } ( ) ; = " '`). **Save & Run** installs the text as the plugin and reloads it at once, with no file to import. A failed run shows its error above the tabs; if the message names a line, tap it to jump there. |
 | **Log** | The mod's log and its call statistics (calls, average and slowest call, slow calls, errors). **Copy report** puts one text on the clipboard: plugin and app versions, Android and device, permissions, statistics, the last 20 log lines, and the code around the last error. Paste it when you ask for help. |
 | **Scene** | A live look at the plugin's 3D scene (see below). |
-| **Files** | Only for a plugin with files (a `.zip`, or one made in Studio): every file of the plugin, with editing of the text ones, adding and removing files, **Update plugin** (keeps the old version in Saved versions) and **Build .zip**. |
+| **Files** | Only for a plugin with files (a `.zip`, or one made in Studio): every file of the plugin, with editing of the text ones, adding and removing files, **Update plugin** (keeps the old version in Saved versions) and **Build .zip**. Tap a `.glb`, `.gltf` or `.obj` file to open the **model viewer**: turn it, zoom, and play the clips of an animated model. |
 | **Patch** | Apply a few changes without re-importing the whole file (format below). **Apply** puts the result in the editor, **Apply & Run** also saves and reloads it. |
 | **Shell** | A basic shell (`/system/bin/sh`, 10 second limit) for the keyboard's private files (`~` is the app's files folder, plugins are in `~/plugins`). It is started only by what you type here: plugins cannot use it. Built-in commands: `help`, `reload`, `log [n]`, `errors`, `report`, `undo`, `versions`, `plugins`, `version`, `clear`, `cd`. |
 
 Every Save & Run keeps the version it replaces (the newest 20). **Versions** in the top bar restores one, and `undo` in
-the shell restores the newest. Sources longer than 250,000 characters are not shown in the editor (it would be slow); use
-the Patch tab for those.
+the shell restores the newest. A source longer than 250,000 characters opens in the Code tab 300 lines at a time (it would be
+too slow as one piece); the Patch tab works on the whole file as before.
 
 ### Patch format
 
@@ -1498,6 +1500,11 @@ scene exists.
 - **Properties.** For the selected object: position, rotation and scale sliders, visible, and colour swatches. The change
   happens at once on the real keyboard. With **Update the code as I edit** on (the default), the new numbers are written
   into the editor when you let go of a slider, in the line where the object is declared. Press **Save & Run** to keep them.
+- **Move handles.** Select an object and drag the red, green or blue arrow to move it along X, Y or Z, or the white square to slide
+  it over the floor. The code is updated when you let go. **Snap to grid** rounds the move to the step you choose.
+- **Last scene.** The Scene tab keeps the last scene of a plugin after the plugin closes, until the app is restarted.
+- **Animations.** `anims` on a model adds clips from other `.glb` / `.gltf` files (matched by bone name); the Scene tab can write
+  the `anims` line into your code with one tap.
 - **Go to code** jumps to the line of the selected object; in the Code tab, put the cursor on a line with an object's
   `id` and tap **Show «id» in the scene**.
 

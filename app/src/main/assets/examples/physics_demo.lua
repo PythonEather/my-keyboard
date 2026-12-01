@@ -9,7 +9,7 @@
 }
 ]=]
 
--- Needs 12.0.0beta11 or newer. Everything is in one world; scene objects follow the bodies (bind).
+-- Needs 12.0.0 or newer. Everything is in one world; scene objects follow the bodies (bind).
 
 local LAYER = "phys"
 local world, hero, timer
@@ -62,7 +62,7 @@ end
 local function start()
   stop()
   if not kb.supports("physics") then
-    kb.toast("This keyboard version has no physics (12.0.0beta11 or newer)")
+    kb.toast("This keyboard version has no physics (12.0.0 or newer)")
     return
   end
   kb.overlay({ { type = "gl", id = LAYER, fps = 30, scale = 0.75, scene = describe() } })

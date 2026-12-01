@@ -55,10 +55,18 @@ runs:
         # "yes | sdkmanager" fails under bash's default pipefail, so no pipe and no exit on error here.
         set +e
         "$SDKM" --sdk_root="$SDK" --licenses < <(yes) > /dev/null 2>&1
-        "$SDKM" --sdk_root="$SDK" "ndk;$NDK_VER" > "$RUNNER_TEMP/sdkmanager.log" 2>&1
+        # A folder is not an installed NDK: a download that stopped halfway leaves a folder without source.properties,
+        # and Gradle then fails with CXX1101. Check the file, wipe a partial install and try again (up to 3 times).
+        for try in 1 2 3; do
+          [ -f "$SDK/ndk/$NDK_VER/source.properties" ] && break
+          echo "Installing NDK $NDK_VER (try $try)"
+          rm -rf "$SDK/ndk/$NDK_VER"
+          "$SDKM" --sdk_root="$SDK" "ndk;$NDK_VER" > "$RUNNER_TEMP/sdkmanager.log" 2>&1
+          sleep 3
+        done
         set -e
 
-        if [ ! -d "$SDK/ndk/$NDK_VER" ]; then
+        if [ ! -f "$SDK/ndk/$NDK_VER/source.properties" ]; then
           echo "::error::NDK $NDK_VER is not installed"
           tail -n 40 "$RUNNER_TEMP/sdkmanager.log"
           exit 1

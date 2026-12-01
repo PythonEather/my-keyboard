@@ -20,11 +20,13 @@
 - **Image textures in GLSL layers** (`textures: { iTex0: "brick.png" }`): pictures from the `.zip` (or `data:` URIs) as `sampler2D` uniforms, for textured 3D, sprites, noise and lookup-table colour effects; repeat, mirror, nearest and mipmaps (see `gl_textures.js`)
 - Mod API additions: retained groups, host-side pan/zoom, GL shape batches
 - **Built-in 3D engine** (`scene: { ... }` in a `gl` layer, `kb.scene` to change it): load `.obj` and `.glb` / `.gltf` models (with **skeletal animation**: clips, blending and per-bone poses) or use built-in shapes, a camera, point and sun lights, materials, fog, and objects that **share the depth buffer** with the layer's own shader; example `gl_scene.js`
+- **Physics** (`kb.physics`, Jolt Physics, 12.0.0): rigid bodies, a character controller (slopes, stairs, jump), raycasts, contacts and sensors for JavaScript and Lua mods; loaded only when a mod uses it. Optional 3D shadows, ambient light, reflections, ambient occlusion and mirror floors
 - **Lua 5.4 as a third script engine**: write a mod as a `.lua` file (manifest in a `--[=[ @plugin { … } ]=]` comment) with the same `kb.*` API, a sandbox and the same time limits; example `hello.lua`
 - Faster GL layer and QuickJS (idle frames skipped, uniform caching, 32-bit mesh indices)
 - Music and other big files in a `.zip` mod: up to 256 MB, kept on disk and played straight from there
 - Install a plugin from a link, and check all linked plugins for newer versions
-- In-app updates (OTA): a new GitHub release with an APK shows up in Settings; the `Release APK` workflow publishes it for you when `versionName` goes up
+- In-app updates (OTA): a new GitHub release with an APK shows up in Settings; the `Release APK` workflow publishes it for you when `versionName` goes up. The APK comes over several connections with Stop and Resume (12.0.0)
+- **Beta program** (Settings → Beta program, 12.0.0): join or leave the test versions like in Google Play; **Smart tools** (Settings → Smart tools) holds the former beta features: link cleaner, plain paste, unit converter, safe mode, key accuracy and more
 - Plugin permission `media`: now playing, cover and player controls (needs Notification access for the details)
 - Plugin permission `settings_layout`: a plugin can pin, reorder and hide pages on the Settings home screen
 - Plugin permission `toolbar_layout`: a plugin can reorder and hide the buttons of the keyboard toolbar
@@ -45,14 +47,14 @@
 - **3D scenes** for mods: `.obj` / `.glb` models, camera, lights, fog and materials, plus GLSL textures, feedback and instancing
 - Dynamic shadow: key shadows lean away from the tilt of the phone (Settings → Colors and background)
 - Static frosted glass: the background picture is blurred once instead of live, on any Android version
-- 12.0.0 beta 2: new look for the settings pages (all but the main menu and About), a dashboard Diagnostics page, and a live preview keyboard on the Animations page
-- 12.0.0 beta 3: every settings page except the main menu and About has a new Material 3 Expressive layout (tinted section cards, bouncy switch tiles, sliders with minus and plus), long pages are split into tabs with a jump bar, Colors and Themes dock the keyboard preview, and the Animations page has the real Preview card
-- 12.0.0 beta 4: a colour option for the section cards (Diagnostics), faster opening of settings pages, and six new app icons to choose from (Diagnostics → App icon)
+- **New settings look** (12.0.0): every page except the main menu and About has Material 3 Expressive section cards, compact headers, bouncy switch tiles, sliders with minus and plus, tabs on long pages and a jump bar; a colour option for the cards and six app icons
+- **Text editing panel** (toolbar button): cursor drag pad, word and line moves, select, delete by word or line, duplicate and move a line, case changes
 - Static liquid glass on Android 8–12: with a keyboard background picture, glass keys show a copy of it blurred once
 
 **General**
 - Renamed to **Expressive Keyboard Pro**
 - `PLUGINS.md` and script log messages in English
+- Built for 64-bit and 32-bit ARM phones (arm64-v8a and armeabi-v7a); x86 phones and emulators are not supported since 12.0.0
 - GitHub builds use one fixed signing key, so a newer build installs over an older one made by the same workflow
 
 An Android keyboard built with Kotlin, Jetpack Compose and the Material 3 Expressive components
@@ -73,7 +75,7 @@ Get the latest APK from [Releases](https://github.com/PythonEather/my-keyboard/r
 successful **Build APK** run in the [Actions](https://github.com/PythonEather/my-keyboard/actions) tab (artifacts
 `ExpressiveKeyboard-release-apk` and `ExpressiveKeyboard-debug-apk`).
 
-Requires Android 8.0 or newer.
+Requires Android 8.0 or newer on an ARM phone. Test versions (pre-releases) are on the same page; in the app, join the **Beta program** to be offered them.
 
 Also available on [Appteka](https://appteka.store/app/146r343798).
 
@@ -85,8 +87,10 @@ an app signed with a different key has to be uninstalled first.
 ### Updates inside the app (OTA)
 
 Settings → About → **Check for updates** (and once per launch of Settings, if switched on) asks GitHub for the newest release of
-`PythonEather/my-keyboard` that has an APK attached. If its version is higher than the installed one, an update card appears; the app
-downloads the APK, checks that it is this app and newer, and opens the system installer. It installs over the old version only when
+`PythonEather/my-keyboard` that has an APK attached. Pre-releases (versions with `beta` in the name) are offered only when the phone
+is in the **Beta program** (Settings → Beta program; a phone that never chose follows its build). If the version is higher than the
+installed one, an update card appears; the app downloads the APK (over several connections at once, with Stop and Resume; switch
+**Fast download** off in About to use one), checks that it is this app and newer, and opens the system installer. It installs over the old version only when
 both are signed with the same key (every build of the **Build APK** and **Release APK** workflows uses `signing/ci-debug.keystore`).
 
 To publish a new version:
@@ -95,6 +99,7 @@ To publish a new version:
    `release-notes/11.2.16.md` (shown in the update card).
 2. Push to `main`. The **Release APK** workflow builds the release APK and creates the GitHub release `v11.2.16` with
    `ExpressiveKeyboard-11.2.16.apk` attached. Nothing is created twice: if the release already exists, the workflow does nothing.
+   A `versionName` with `beta` in it (for example `12.1.0beta`) becomes a pre-release; any other one becomes the latest release.
 
 Doing it by hand also works: **Releases → Draft a new release**, tag `v11.2.16`, attach an APK whose name ends in `.apk` and does not
 contain `debug` or `unsigned`, and **Publish** (a pre-release is found too; a draft is not).
@@ -108,7 +113,8 @@ contain `debug` or `unsigned`, and **Publish** (a pre-release is found too; a dr
 - **Designs:** Material 3 Expressive, Material 3 (Google guidelines), Liquid Glass, Classic, Neon, Neumorphism, Samsung-like, Nothing-like — one tap
 - **Shapes:** lots of shapes, accents only, or no shapes at all (Settings → Colors & background)
 - **App language:** Russian or English
-- **Panels:** emoji, GIFs, clipboard, translator, voice input
+- **Panels:** emoji, GIFs, clipboard, translator, voice input, text editing
+- **Smart tools:** link cleaner, paste as plain text, unit converter next to the calculator, one-time codes that leave the clipboard, quotation marks of the language, safe mode and an update health check (Settings → Smart tools)
 - **Look:** Material You colors, themes and skins, custom fonts (.ttf/.otf), a photo from your gallery behind the keys, or a live video wallpaper; jelly push of the keys around a pressed key, a colour wave on tapped buttons
 - **Layout:** key height and corner radius, spacing, keyboard width, one-handed mode, own keyboard DPI, grouped size settings
 - **Feedback:** adjustable vibration and sound
@@ -158,7 +164,7 @@ cd my-keyboard
 ./gradlew assembleDebug
 ```
 
-Install Android NDK (Side by side) version `28.2.13676358` from the Android Studio SDK Manager to build QuickJS and Lua.
+Install Android NDK (Side by side) version `28.2.13676358` from the Android Studio SDK Manager to build QuickJS, Lua and Jolt Physics (ARM only: armeabi-v7a and arm64-v8a).
 The APK will be in `app/build/outputs/apk/debug/`.
 
 No computer? Push to GitHub and the **Build APK** workflow (`.github/workflows/build.yml`) builds the release and
@@ -169,4 +175,4 @@ To enable GIF search, put your own Giphy key into `GIPHY_API_KEY` in
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The native physics engine [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT) is included in `app/src/main/jni/jolt`.

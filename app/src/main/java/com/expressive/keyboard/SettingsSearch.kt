@@ -35,8 +35,11 @@ object SettingsSearch {
             "Long copied text", "Save as a file above", "Where to save", "Delete files after", "Keep the newest", "Delete all long texts")
         add(SettingsPage.FEEDBACK, "Вибрация при нажатии", "Характер отклика", "Длительность", "Сила", "Звук нажатия", "Громкость", "Свой звук нажатия")
         add(SettingsPage.PLUGINS, "Импорт из файла", "Импорт из буфера обмена", "Сохранить пример мода (.js)", "Сохранить пример плагина")
-        add(SettingsPage.DIAGNOSTICS, "Diagnostics", "Safe mode", "Collect timings", "Slow-frame log", "Clean links when pasting", "Paste as plain text", "Unit converter",
-            "One-time codes", "Key accuracy", "Changed settings", "Beta updates", "Check after an update", "Quotation marks of the language", "Russian dash", "Theme contrast")
+        add(SettingsPage.SMART_TOOLS, "Smart tools", "Safe mode", "Clean links when pasting", "Paste as plain text", "Unit converter",
+            "One-time codes", "Key accuracy", "Changed settings", "Check after an update", "Quotation marks of the language", "Russian dash",
+            "Theme contrast", "New settings look", "Section card colour", "App icon")
+        add(SettingsPage.DIAGNOSTICS, "Diagnostics", "Collect timings", "Slow-frame log", "Language packs", "All numbers", "Write to disk later")
+        add(SettingsPage.BETA_PROGRAM, "Beta program", "Join the beta program", "Leave the beta program", "Beta updates", "Test versions")
         add(SettingsPage.BACKUP, "Экспорт настроек", "Импорт настроек", "Сбросить настройки", "Очистить выученные слова", "Очистить недавние эмодзи")
     }
 

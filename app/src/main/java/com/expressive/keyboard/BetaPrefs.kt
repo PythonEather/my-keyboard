@@ -27,6 +27,8 @@ internal object BetaPrefs {
     const val SAFE_MODE = "safe_mode"
     const val HEALTH_CHECK = "health_check"
     const val BETA_UPDATES = "beta_updates"
+    const val BETA_JOINED_AT = "beta_joined_at"
+    const val SEGMENTED_DOWNLOAD = "segmented_download"
     const val NEW_LOOK = "new_look"
     const val CARD_TINT = "card_tint"
     const val CARD_COLOR = "card_color"
@@ -61,7 +63,23 @@ internal object BetaPrefs {
     val safeMode: Boolean get() = b(SAFE_MODE, true)
     val healthCheck: Boolean get() = b(HEALTH_CHECK, true)
     val betaUpdates: Boolean get() = b(BETA_UPDATES, false)
+    val segmentedDownload: Boolean get() = b(SEGMENTED_DOWNLOAD, true)
     val newLook: Boolean get() = b(NEW_LOOK, true)
+
+    /**
+     * The beta program, like the one in Google Play: on = test versions are offered, off = only final releases. Phones that never
+     * chose follow the build they run: a test build counts as joined, a final build as not joined.
+     */
+    fun enrolled(context: Context, defaultIfNeverChosen: Boolean): Boolean {
+        val p = prefs(context)
+        return if (p.contains(BETA_UPDATES)) p.getBoolean(BETA_UPDATES, false) else defaultIfNeverChosen
+    }
+
+    fun joinedAt(context: Context): Long = prefs(context).getLong(BETA_JOINED_AT, 0L)
+
+    fun setBetaProgram(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean(BETA_UPDATES, on).putLong(BETA_JOINED_AT, if (on) System.currentTimeMillis() else 0L).apply()
+    }
 
     fun setBool(context: Context, key: String, value: Boolean) = prefs(context).edit().putBoolean(key, value).apply()
     fun setInt(context: Context, key: String, value: Int) = prefs(context).edit().putInt(key, value).apply()
