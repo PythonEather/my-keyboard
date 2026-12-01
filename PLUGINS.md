@@ -57,6 +57,9 @@ Three things people often get wrong:
 - **"Scripts are limited to 300 ms."** That is the default budget of *one script call*, and `callBudgetMs` raises it to 10000. Heavy
   drawing never runs inside the script: GL layers render on their own thread, particles, batches and retained groups are drawn by the
   keyboard, so a mod only sets parameters and the budget is almost never the limit.
+  **From 12.1.0alpha1 the `frame` event has a shorter limit of its own: 50 ms** (a mod that sets `callBudgetMs` above 300 keeps the
+  value it asked for), and the keyboard rests after a frame that took more than 8 ms. Diagnostics → Performance (alpha) → *Short frame
+  limit* turns this off. Load, buttons, timers and all other events keep the 300 ms limit.
 - **"It is the same as the official keyboard."** This is an independent fork with its own releases. It started from the original and adds
   landscape full screen for mods, retained groups, host-side pan/zoom, GL batches, a faster GL layer, dynamic shadow, static frosted glass,
   Lua 5.4 mods, the built-in 3D scene engine, Jolt physics (`kb.physics`), GL textures and feedback, the `media`, `settings_layout` and `toolbar_layout` permissions, installing plugins from a link, music of up to 256 MB in a `.zip` and the security notice (the README has the full list).

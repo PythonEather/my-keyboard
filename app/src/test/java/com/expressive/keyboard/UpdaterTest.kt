@@ -123,4 +123,31 @@ class UpdaterTest {
         )
         assertEquals(2, UpdateLogic.pick(list)!!.betaNo)
     }
+
+    @Test
+    fun alphaTwoIsNewerThanAlphaOneAndOlderThanBeta() {
+        assertTrue(UpdateLogic.isBeta("v12.1.0alpha1"))
+        assertEquals(-999, UpdateLogic.betaNo("v12.1.0alpha"))
+        assertEquals(-999, UpdateLogic.betaNo("v12.1.0alpha1"))
+        assertEquals(-998, UpdateLogic.betaNo("v12.1.0alpha2"))
+        assertEquals("alpha2", UpdateLogic.testLabel(UpdateLogic.betaNo("v12.1.0alpha2")))
+        assertEquals("beta3", UpdateLogic.testLabel(UpdateLogic.betaNo("v12.1.0beta3")))
+        assertEquals("", UpdateLogic.testLabel(UpdateLogic.betaNo("v12.1.0")))
+        assertTrue(UpdateLogic.newerRelease("12.1.0", true, "12.1.0alpha1", UpdateLogic.betaNo("v12.1.0alpha2")))
+        assertFalse(UpdateLogic.newerRelease("12.1.0", true, "12.1.0alpha2", UpdateLogic.betaNo("v12.1.0alpha1")))
+        assertFalse(UpdateLogic.newerRelease("12.1.0", true, "12.1.0alpha2", UpdateLogic.betaNo("v12.1.0alpha2")))
+        assertTrue(UpdateLogic.newerRelease("12.1.0", true, "12.1.0alpha7", UpdateLogic.betaNo("v12.1.0beta")))
+        assertFalse(UpdateLogic.newerRelease("12.1.0", true, "12.1.0beta", UpdateLogic.betaNo("v12.1.0alpha7")))
+        assertTrue(UpdateLogic.newerRelease("12.1.0", false, "12.1.0alpha7"))
+        // a phone on the stable 12.0.0 is offered the 12.1.0 alpha (the numbers are higher) but only when it takes test versions
+        assertTrue(UpdateLogic.newerRelease("12.1.0", true, "12.0.0", UpdateLogic.betaNo("v12.1.0alpha1")))
+        val list = listOf(
+            rel("v12.1.0alpha1", apk("ExpressiveKeyboard-12.1.0alpha1.apk")),
+            rel("v12.1.0alpha2", apk("ExpressiveKeyboard-12.1.0alpha2.apk")),
+            rel("v12.0.0", apk("ExpressiveKeyboard-12.0.0.apk"))
+        )
+        assertEquals("12.1.0", UpdateLogic.pick(list)!!.version)
+        assertEquals(-998, UpdateLogic.pick(list)!!.betaNo)
+        assertEquals("12.0.0", UpdateLogic.pick(list, includeBeta = false)!!.version)
+    }
 }

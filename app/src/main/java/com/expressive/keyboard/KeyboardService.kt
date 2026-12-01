@@ -168,6 +168,14 @@ private const val RESTORE_DELETED = "\u0000restore"
 /** Два последних слова перед курсором, между ними — только пробелы. */
 private val PREV2_RE = Regex("([\\p{L}\\p{M}'’-]+)\\s+([\\p{L}\\p{M}'’-]+)\\s*$")
 
+// Regexes used on the typing path live here and are built once (before 12.1.0 each call built its own).
+private val TOKEN_AT_END_RE = Regex("\\S+$")
+private val WORD_AT_END_RE = Regex("[\\p{L}\\p{M}]+(?:['’-][\\p{L}\\p{M}]+)*$")
+private val LAST_TOKEN_RE = Regex("(\\S+)(\\s*)$")
+private val SPACES_RE = Regex("\\s+")
+private val BLANKS_RE = Regex("[ \\t]+")
+private val LINE_BREAKS_RE = Regex("\\s*\\n+\\s*")
+
 class ComposeKeyboardService : InputMethodService(),
     LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner, KeyboardActions, ScriptBridge {
 
@@ -355,8 +363,7 @@ class ComposeKeyboardService : InputMethodService(),
         var end = probe + 1
         while (end < text.length && isPanelWordChar(text[end])) end++
         val word = text.substring(start, end)
-        val prev = Regex("([\\p{L}\\p{M}'’-]+)\\s+$").find(text.substring(0, start))
-            ?.groupValues?.get(1).orEmpty()
+        val prev = TypingScan.wordBeforeSpaces(text, start)
         return PanelWord(word, start, end, prev)
     }
 
@@ -392,8 +399,7 @@ class ComposeKeyboardService : InputMethodService(),
         val cursor = translatorCursor()
         val at = panelWordAt(text, cursor)
         val word = at?.text.orEmpty()
-        val prev = at?.prev ?: Regex("([\\p{L}\\p{M}'’-]+)\\s+$")
-            .find(text.substring(0, cursor))?.groupValues?.get(1).orEmpty()
+        val prev = at?.prev ?: TypingScan.wordBeforeSpaces(text, cursor.coerceIn(0, text.length))
         val lang = Languages.withUser(kb.language)
         val s = settings
         predictionJob = serviceScope.launch {
@@ -1384,7 +1390,7 @@ class ComposeKeyboardService : InputMethodService(),
         }
         predictionJob?.cancel()
         deletedText?.let { d ->
-            val shown = d.trim().replace(Regex("\\s+"), " ").let { if (it.length > 18) "…" + it.takeLast(17) else it }
+            val shown = d.trim().replace(SPACES_RE, " ").let { if (it.length > 18) "…" + it.takeLast(17) else it }
             kb.suggestions = listOf(
                 SuggestionChipModel.EMPTY,
                 SuggestionChipModel("↶ $shown", RESTORE_DELETED, isPrimary = true),
@@ -1901,7 +1907,7 @@ class ComposeKeyboardService : InputMethodService(),
         var token: String? = composing.takeIf { it.isNotEmpty() && map.containsKey(it.lowercase()) }
         if (token == null && PluginRepository.hasSymbolShortcuts && tokenHasSymbol) {
             val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
-            token = Regex("\\S+$").find(before)?.value?.takeIf { map.containsKey(it.lowercase()) }
+            token = TOKEN_AT_END_RE.find(before)?.value?.takeIf { map.containsKey(it.lowercase()) }
         }
         val t = token ?: return false
         val template = map[t.lowercase()] ?: return false
@@ -2074,7 +2080,7 @@ class ComposeKeyboardService : InputMethodService(),
         val last = before.lastOrNull() ?: return false
         if (last.isSurrogate() || isWordLetter(last) || last.isDigit()) return false
         val rest = before.dropLast(1)
-        val word = Regex("[\\p{L}\\p{M}]+(?:['’-][\\p{L}\\p{M}]+)*$").find(rest)?.value ?: return false
+        val word = WORD_AT_END_RE.find(rest)?.value ?: return false
         // слово целиком: перед ним начало текста или не-буква
         if (rest.length > word.length && isWordLetter(rest[rest.length - word.length - 1])) return false
         val end = pos - 1
@@ -2087,7 +2093,7 @@ class ComposeKeyboardService : InputMethodService(),
         rawComposing = ""
         expect(end)
         lastTypedChar = word.last()
-        lastCommittedWord = Regex("([\\p{L}\\p{M}'’-]+)\\s+$").find(rest.dropLast(word.length))?.groupValues?.get(1).orEmpty()
+        lastCommittedWord = TypingScan.wordBeforeSpaces(rest, rest.length - word.length)
         undo = null
         autoSpace = false
         tokenHasSymbol = false
@@ -2474,7 +2480,7 @@ class ComposeKeyboardService : InputMethodService(),
             val t = kb.translatorInput
             val c = translatorCursor()
             if (c > 0) {
-                val n = Regex("(\\S+\\s*|\\s+)$").find(t.substring(0, c))?.value?.length ?: 1
+                val n = TypingScan.tailTokenLength(t, c.coerceAtMost(t.length)).takeIf { it > 0 } ?: 1
                 kb.translatorCursor = (c - n).coerceAtLeast(0)
                 panelInput = t.removeRange(c - n, c)
             }
@@ -2502,7 +2508,7 @@ class ComposeKeyboardService : InputMethodService(),
         }
         val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
         if (before.isEmpty()) return
-        val n = Regex("(\\S+\\s*|\\s+)$").find(before)?.value?.length ?: 1
+        val n = TypingScan.tailTokenLength(before).takeIf { it > 0 } ?: 1
         icDeleteBefore(ic, n)
         if (expSelStart == 0 || before.length == n) requestAutoCap()
         schedulePredictions()
@@ -2547,9 +2553,9 @@ class ComposeKeyboardService : InputMethodService(),
         // границы слов — как у стирания слова: слово вместе с пробелами после него
         var len = 0
         repeat(words) {
-            val rest = swipeBefore.substring(0, swipeBefore.length - len)
-            if (rest.isEmpty()) return@repeat
-            len += Regex("(\\S+\\s*|\\s+)$").find(rest)?.value?.length ?: 1
+            val restEnd = swipeBefore.length - len
+            if (restEnd <= 0) return@repeat
+            len += TypingScan.tailTokenLength(swipeBefore, restEnd).takeIf { it > 0 } ?: 1
         }
         if (len == swipeLength) return
         swipeLength = len
@@ -3447,8 +3453,8 @@ class ComposeKeyboardService : InputMethodService(),
             "case_title" -> teTransform(ic) { teTitle(it) }
             "case_sentence" -> teTransform(ic) { teSentence(it) }
             "case_swap" -> teTransform(ic) { s -> s.map { c -> if (c.isUpperCase()) c.lowercaseChar() else c.uppercaseChar() }.joinToString("") }
-            "trim" -> teTransform(ic, true) { s -> s.split('\n').joinToString("\n") { line -> line.trim().replace(Regex("[ \\t]+"), " ") }.trim() }
-            "one_line" -> teTransform(ic, true) { s -> s.replace(Regex("\\s*\\n+\\s*"), " ").trim() }
+            "trim" -> teTransform(ic, true) { s -> s.split('\n').joinToString("\n") { line -> line.trim().replace(BLANKS_RE, " ") }.trim() }
+            "one_line" -> teTransform(ic, true) { s -> s.replace(LINE_BREAKS_RE, " ").trim() }
             "clear_all" -> {
                 ic.performContextMenuAction(android.R.id.selectAll)
                 ic.commitText("", 1)
@@ -3859,7 +3865,7 @@ class ComposeKeyboardService : InputMethodService(),
             return if (b.isEmpty() && a.isEmpty()) null else TextTarget(b + a, false, b, a, "")
         }
         val before = ic.getTextBeforeCursor(128, 0)?.toString().orEmpty()
-        val m = Regex("(\\S+)(\\s*)$").find(before) ?: return null
+        val m = LAST_TOKEN_RE.find(before) ?: return null
         return TextTarget(m.groupValues[1], false, m.value, "", m.groupValues[2])
     }
 

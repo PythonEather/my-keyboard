@@ -326,6 +326,14 @@ object ScriptHost {
 
     private const val CALL_BUDGET_MS = 300L
     private const val LOAD_BUDGET_MS = 2000L
+    /**
+     * 12.1.0: a "frame" call has its own, much shorter limit (before, it got the same 300 ms as a button press, so one slow frame
+     * froze typing and touch for that long). A mod that sets callBudgetMs above 300 keeps what it asked for. Off switch:
+     * Diagnostics → Performance → Short frame limit.
+     */
+    private const val FRAME_LIMIT_MS = 50L
+    /** A frame that takes longer than this makes the ticker rest for twice as long as the frame took (see ScriptFrameTicker). */
+    const val FRAME_SOFT_MS = 8L
     private const val MAX_TIMERS = 64
     /** События, которые показывают набираемый текст или буфер, приходят только плагинам с разрешением. */
     private val EVENT_PERMS = mapOf(
@@ -395,7 +403,7 @@ object ScriptHost {
         val s = m.stats
         val avg = if (s.calls > 0L) s.totalMs.toDouble() / s.calls else 0.0
         val limit = maxOf(CALL_BUDGET_MS, m.plugin.callBudgetMs.toLong())
-        return "engine: " + m.plugin.scriptEngine.name.lowercase() + "  ·  limit: " + limit + " ms\n" +
+        return "engine: " + m.plugin.scriptEngine.name.lowercase() + "  ·  limit: " + limit + " ms  ·  frame limit: " + frameLimitOf(m) + " ms\n" +
             "calls: " + s.calls + "  ·  avg: " + String.format(java.util.Locale.US, "%.1f", avg) + " ms  ·  max: " + s.maxMs + " ms" +
             (if (s.slowest.isNotEmpty()) " (" + s.slowest + ")" else "") + "\n" +
             "slow (>=" + SLOW_CALL_MS + " ms): " + s.slow + "  ·  timeouts: " + s.timeouts + "  ·  errors: " + s.errors + "\n" +
@@ -801,7 +809,7 @@ object ScriptHost {
 
     /** Кадр анимации для подписчиков "frame": dt — миллисекунды с прошлого кадра. */
     fun frame(dt: Long) {
-        emit("frame", dt.toDouble())
+        emitWithBudget("frame", { m -> frameLimitOf(m) }, arrayOf<Any?>(dt.toDouble()))
     }
 
     // ------------------------------------------------------------------ события
@@ -812,7 +820,16 @@ object ScriptHost {
     /** События, обработчики которых сейчас выполняются: kb.enter() внутри "enter" не вызовет "enter" снова. */
     private val running = HashSet<String>()
 
-    fun emit(event: String, vararg args: Any?): List<Any?> {
+    fun emit(event: String, vararg args: Any?): List<Any?> = emitWithBudget(event, null, args)
+
+    /** The time limit of one "frame" call of [m]: [FRAME_LIMIT_MS], unless the mod asked for more or the switch is off. */
+    private fun frameLimitOf(m: Mod): Long = when {
+        !BetaPrefs.frameBudget -> CALL_BUDGET_MS
+        m.plugin.callBudgetMs > CALL_BUDGET_MS -> m.plugin.callBudgetMs.toLong()
+        else -> FRAME_LIMIT_MS
+    }
+
+    private fun emitWithBudget(event: String, budgetOf: ((Mod) -> Long)?, args: Array<out Any?>): List<Any?> {
         if (!has(event) || !running.add(event)) return emptyList()
         val out = ArrayList<Any?>()
         try {
@@ -821,7 +838,7 @@ object ScriptHost {
                 val perm = EVENT_PERMS[event]
                 if (perm != null && (privateMode || !m.has(perm))) continue
                 for (h in hs.toList()) {
-                    exec(m, CALL_BUDGET_MS, event) {
+                    exec(m, budgetOf?.invoke(m) ?: CALL_BUDGET_MS, event) {
                         fromJs(m.runtime.call(h, args, readResult = true))
                     }.onSuccess { out += it }
                 }

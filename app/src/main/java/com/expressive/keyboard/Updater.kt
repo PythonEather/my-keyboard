@@ -80,12 +80,26 @@ internal object UpdateLogic {
     /** «v12.0.0beta», «11.2.15-beta», «rc1»: a test release. */
     internal fun isBeta(tag: String): Boolean = BETA.containsMatchIn(tag)
 
-    private val BETA_NO = Regex("(?i)beta(\\d*)")
+    private val TEST_NO = Regex("(?i)(alpha|beta)(\\d*)")
 
-    /** «12.0.0beta» is beta 1, «12.0.0beta2» is beta 2; anything that is not a «beta» tag counts as 0. */
+    /** Alpha numbers are kept below zero so that an alpha is always older than any beta with the same version numbers. */
+    private const val ALPHA_BASE = 1000
+
+    /**
+     * «12.0.0beta» is beta 1, «12.0.0beta2» is beta 2; «12.1.0alpha» is alpha 1 (stored as 1 − 1000), «12.1.0alpha2» is alpha 2;
+     * anything that is neither counts as 0. Before 12.1.0 an alpha tag counted as 0, so alpha 1 and alpha 2 looked equal.
+     */
     internal fun betaNo(tag: String): Int {
-        val m = BETA_NO.find(tag) ?: return 0
-        return m.groupValues[1].toIntOrNull() ?: 1
+        val m = TEST_NO.find(tag) ?: return 0
+        val n = m.groupValues[2].toIntOrNull() ?: 1
+        return if (m.groupValues[1].equals("alpha", ignoreCase = true)) n - ALPHA_BASE else n
+    }
+
+    /** «alpha2» or «beta5» for a number from [betaNo]; "" for 0. Used in file names. */
+    internal fun testLabel(no: Int): String = when {
+        no < 0 -> "alpha" + (no + ALPHA_BASE)
+        no > 0 -> "beta$no"
+        else -> ""
     }
 
     /** Numbers decide; with the same numbers a final release is newer than its own beta, and beta 2 is newer than beta 1. */
@@ -340,7 +354,7 @@ object Updater {
     }
 
     /** One file name per release: beta 5 and beta 6 of 12.0.0 must not share the cached file. */
-    private fun cacheName(info: UpdateInfo) = "ExpressiveKeyboard-" + info.version + (if (info.beta) "-beta" + info.betaNo else "") + ".apk"
+    private fun cacheName(info: UpdateInfo) = "ExpressiveKeyboard-" + info.version + (if (info.beta) "-" + UpdateLogic.testLabel(info.betaNo).ifEmpty { "beta0" } else "") + ".apk"
 
     /** Уже скачанный и целый APK этой версии из кэша или null. Файл остаётся до следующего обновления. */
     private fun downloaded(context: Context, info: UpdateInfo): File? {

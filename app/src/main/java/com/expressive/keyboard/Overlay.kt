@@ -500,16 +500,20 @@ internal fun ScriptFrameTicker() {
     LaunchedEffect(Unit) {
         var last = withFrameMillis { it }
         var costMs = 0f
+        var restUntil = 0L
         while (true) {
             val now = withFrameMillis { it }
             val dt = now - last
             // кадр скрипта дорогой: 30 кадров/с, а если очень дорогой — 15, чтобы набор и настройки не стояли
             val step = if (costMs > 14f) 66L else if (costMs > 6f) 32L else 15L
-            if (dt >= step) {
+            if (dt >= step && now >= restUntil) {
                 last = now
                 val t0 = android.os.SystemClock.uptimeMillis()
                 ScriptHost.frame(dt.coerceAtMost(250L))
-                costMs = costMs * 0.9f + (android.os.SystemClock.uptimeMillis() - t0) * 0.1f
+                val cost = android.os.SystemClock.uptimeMillis() - t0
+                costMs = costMs * 0.9f + cost * 0.1f
+                // 12.1.0: one frame over the soft budget is followed by a rest as long as twice the frame, so touch and typing get the main thread
+                if (cost > ScriptHost.FRAME_SOFT_MS && BetaPrefs.frameBudget) restUntil = now + cost * 2
             }
         }
     }

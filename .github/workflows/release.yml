@@ -30,8 +30,8 @@ jobs:
         id: ver
         run: |
           VER=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
-          if ! echo "$VER" | grep -Eq '^[0-9]+(\.[0-9]+)+(beta[0-9]*)?$'; then
-            echo "versionName '$VER' is not like 11.2.15 or 12.0.0beta"; exit 1
+          if ! echo "$VER" | grep -Eq '^[0-9]+(\.[0-9]+)+((alpha|beta)[0-9]*)?$'; then
+            echo "versionName '$VER' is not like 11.2.15, 12.0.0beta or 12.1.0alpha1"; exit 1
           fi
           echo "version=$VER" >> "$GITHUB_OUTPUT"
 
@@ -122,9 +122,9 @@ jobs:
             echo "Expressive Keyboard Pro $VER" > /tmp/notes.md
             NOTES=/tmp/notes.md
           fi
-          # a beta is a pre-release and never "latest": the in-app updater offers it only to people who turned on beta updates
+          # an alpha or a beta is a pre-release and never "latest": the in-app updater offers it only to people who turned on beta updates
           FLAG="--latest"
-          case "$VER" in *beta*) FLAG="--prerelease" ;; esac
+          case "$VER" in *alpha*|*beta*) FLAG="--prerelease" ;; esac
           gh release create "v$VER" "ExpressiveKeyboard-$VER.apk" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \

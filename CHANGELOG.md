@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha1
+First alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha1.md`.
+- Plugin `frame` events get a 50 ms limit of their own (was 300 ms) and the keyboard rests after a slow frame; switch in Diagnostics → Performance (alpha)
+- Word delete, swipe-delete and the translator's previous-word lookup read backwards from the cursor instead of scanning all the text; same results, much faster on long texts
+- Typing-path regexes are built once; the updater understands alpha numbers; the baseline profile covers more of the app
+
 ## 12.0.0
 First stable version of the 12 series. It includes everything from 12.0.0beta to 12.0.0beta11. Full notes: `release-notes/12.0.0.md`.
 

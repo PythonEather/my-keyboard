@@ -32,6 +32,7 @@ internal object BetaPrefs {
     const val NEW_LOOK = "new_look"
     const val CARD_TINT = "card_tint"
     const val CARD_COLOR = "card_color"
+    const val FRAME_BUDGET = "frame_budget"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -65,6 +66,8 @@ internal object BetaPrefs {
     val betaUpdates: Boolean get() = b(BETA_UPDATES, false)
     val segmentedDownload: Boolean get() = b(SEGMENTED_DOWNLOAD, true)
     val newLook: Boolean get() = b(NEW_LOOK, true)
+    /** 12.1.0 alpha: short time limit for plugin frames plus a rest after a slow frame. Off = the old 300 ms limit for frames. */
+    val frameBudget: Boolean get() = b(FRAME_BUDGET, true)
 
     /**
      * The beta program, like the one in Google Play: on = test versions are offered, off = only final releases. Phones that never

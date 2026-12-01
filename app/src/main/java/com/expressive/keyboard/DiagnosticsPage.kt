@@ -137,6 +137,15 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
         )
     }
 
+    // ---- 12.1.0 alpha: switches for the performance changes (each one can go back to the old way)
+    SettingsSection("Performance (alpha)", collapsible = true) {
+        BetaToggle(
+            Icons.Rounded.Speed, "Short frame limit for plugins",
+            "Plugin frames get 50 ms instead of 300 ms, and the keyboard rests after a slow frame. Turn off if a plugin that worked before stops",
+            BetaPrefs.FRAME_BUDGET, true
+        )
+    }
+
     // ---- slow frames
     SettingsSection("Slow-frame log", collapsible = true) {
         BetaToggle(
