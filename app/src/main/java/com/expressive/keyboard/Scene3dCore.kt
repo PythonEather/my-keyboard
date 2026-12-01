@@ -84,6 +84,52 @@ object Mat4 {
     fun trs(pos: FloatArray, rotDeg: FloatArray, scale: FloatArray): FloatArray =
         multiply(translation(pos[0], pos[1], pos[2]), multiply(rotation(rotDeg[0], rotDeg[1], rotDeg[2]), scale(scale[0], scale[1], scale[2])))
 
+    /** Scratch matrices of one thread, so [trsInto] makes no garbage. */
+    private class TrsScratch {
+        val rx = FloatArray(16); val ry = FloatArray(16); val rz = FloatArray(16)
+        val a = FloatArray(16); val b = FloatArray(16); val c = FloatArray(16); val d = FloatArray(16)
+    }
+    private val trsScratch = ThreadLocal.withInitial { TrsScratch() }
+
+    private fun identityInto(o: FloatArray) {
+        java.util.Arrays.fill(o, 0f)
+        o[0] = 1f; o[5] = 1f; o[10] = 1f; o[15] = 1f
+    }
+
+    /** [multiply] into [o], which must not be [a] or [b]. The same arithmetic, so the same numbers. */
+    private fun multiplyInto(a: FloatArray, b: FloatArray, o: FloatArray) {
+        for (c in 0 until 4) for (r in 0 until 4) {
+            var s = 0f
+            for (k in 0 until 4) s += a[k * 4 + r] * b[c * 4 + k]
+            o[c * 4 + r] = s
+        }
+    }
+
+    /**
+     * [trs] written into [out] (16 numbers) with no allocation, for the 3D scene that builds one matrix per object per frame.
+     * It does the same arithmetic as [trs], so the result is the same to the last bit.
+     */
+    fun trsInto(pos: FloatArray, rotDeg: FloatArray, scale: FloatArray, out: FloatArray) {
+        val t = trsScratch.get()
+        identityInto(t.rx)
+        val cx = cos(Math.toRadians(rotDeg[0].toDouble())).toFloat(); val sx = sin(Math.toRadians(rotDeg[0].toDouble())).toFloat()
+        t.rx[5] = cx; t.rx[6] = sx; t.rx[9] = -sx; t.rx[10] = cx
+        identityInto(t.ry)
+        val cy = cos(Math.toRadians(rotDeg[1].toDouble())).toFloat(); val sy = sin(Math.toRadians(rotDeg[1].toDouble())).toFloat()
+        t.ry[0] = cy; t.ry[2] = -sy; t.ry[8] = sy; t.ry[10] = cy
+        identityInto(t.rz)
+        val cz = cos(Math.toRadians(rotDeg[2].toDouble())).toFloat(); val sz = sin(Math.toRadians(rotDeg[2].toDouble())).toFloat()
+        t.rz[0] = cz; t.rz[1] = sz; t.rz[4] = -sz; t.rz[5] = cz
+        multiplyInto(t.rx, t.rz, t.a)          // Rx * Rz
+        multiplyInto(t.ry, t.a, t.b)           // R = Ry * (Rx * Rz)
+        identityInto(t.c)
+        t.c[0] = scale[0]; t.c[5] = scale[1]; t.c[10] = scale[2]
+        multiplyInto(t.b, t.c, t.d)            // R * S
+        identityInto(t.a)
+        t.a[12] = pos[0]; t.a[13] = pos[1]; t.a[14] = pos[2]
+        multiplyInto(t.a, t.d, out)            // T * (R * S)
+    }
+
     /** glTF rotation quaternion (x, y, z, w) as a matrix. */
     fun fromQuaternion(x: Float, y: Float, z: Float, w: Float): FloatArray {
         val n = sqrt(x * x + y * y + z * z + w * w).takeIf { it > 1e-8f } ?: return identity()
@@ -146,6 +192,31 @@ object Mat4 {
         n[3] = k01 * inv; n[4] = k11 * inv; n[5] = k21 * inv
         n[6] = k02 * inv; n[7] = k12 * inv; n[8] = k22 * inv
         return n
+    }
+
+    /** [normalMatrix] written into [out] (9 numbers), no allocation. */
+    fun normalMatrixInto(m: FloatArray, n: FloatArray) {
+        val a = m[0]; val b = m[4]; val c = m[8]
+        val d = m[1]; val e = m[5]; val f = m[9]
+        val g = m[2]; val h = m[6]; val i = m[10]
+        val c00 = e * i - f * h
+        val c01 = f * g - d * i
+        val c02 = d * h - e * g
+        val det = a * c00 + b * c01 + c * c02
+        if (abs(det) < 1e-12f) {
+            n[0] = 1f; n[1] = 0f; n[2] = 0f; n[3] = 0f; n[4] = 1f; n[5] = 0f; n[6] = 0f; n[7] = 0f; n[8] = 1f
+            return
+        }
+        val inv = 1f / det
+        val k10 = -(b * i - c * h)
+        val k11 = a * i - c * g
+        val k12 = -(a * h - b * g)
+        val k20 = b * f - c * e
+        val k21 = -(a * f - c * d)
+        val k22 = a * e - b * d
+        n[0] = c00 * inv; n[1] = k10 * inv; n[2] = k20 * inv
+        n[3] = c01 * inv; n[4] = k11 * inv; n[5] = k21 * inv
+        n[6] = c02 * inv; n[7] = k12 * inv; n[8] = k22 * inv
     }
 
     /** Determinant of the upper-left 3x3: negative means the matrix mirrors, so triangles must be wound the other way. */

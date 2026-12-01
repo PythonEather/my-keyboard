@@ -120,6 +120,7 @@ object ModShaders {
                     "iAudio" -> rs.setFloatUniform(name, ModAudio.level)
                     else -> when (val v = user[name]) {
                         is Number -> if (type == "int") rs.setIntUniform(name, v.toInt()) else rs.setFloatUniform(name, v.toFloat())
+                        is PackedNumbers -> rs.setFloatUniform(name, v.toFloatArray())
                         is List<*> -> rs.setFloatUniform(name, v.map { (it as? Number)?.toFloat() ?: 0f }.toFloatArray())
                         is String -> PluginParser.parseColor(v)?.let { c ->
                             rs.setFloatUniform(name, ((c shr 16) and 255) / 255f, ((c shr 8) and 255) / 255f, (c and 255) / 255f, ((c ushr 24) and 255) / 255f)

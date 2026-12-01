@@ -11,7 +11,7 @@
 #include "lua/lualib.h"
 
 /*
- * Lua 5.4 for plugins. Same contract as plugin_quickjs.c for source text (the Kotlin side hands over source and gets
+ * Lua 5.5 for plugins. Same contract as plugin_quickjs.c for source text (the Kotlin side hands over source and gets
  * [status byte][text] back), but VALUES no longer travel as JSON text: Lua tables, strings and numbers are converted
  * straight to Java objects and back through JNI.
  *
@@ -55,6 +55,7 @@ typedef struct {
     int callbacks;            /* registry reference of the table id -> Lua function handed to Kotlin */
     lua_Integer next_callback;
     size_t used;
+    int packed;               /* 1: a list of 8 or more numbers crosses to Kotlin as one double[] (see numbers_to_java) */
 } PluginRuntime;
 
 /* ------------------------------------------------------------------ JNI lookups (once per process) */
@@ -67,7 +68,7 @@ typedef struct {
     jmethodID double_value_of, number_double_value, boolean_value;
     jmethodID map_init, fn_ref_init, illegal_state_init;
     jfieldID map_flat, host_id, host_name, fn_id, json_text_field, error_message;
-    jclass double_;
+    jclass double_, double_array;
 } Jni;
 
 static Jni J;
@@ -95,6 +96,7 @@ static int jni_init(JNIEnv *env) {
     j.string = global_class(env, "java/lang/String");
     j.number = global_class(env, "java/lang/Number");
     j.double_ = global_class(env, "java/lang/Double");
+    j.double_array = global_class(env, "[D");
     j.boolean_ = global_class(env, "java/lang/Boolean");
     j.illegal_state = global_class(env, "java/lang/IllegalStateException");
     j.map = global_class(env, "com/expressive/keyboard/LuaMap");
@@ -102,7 +104,7 @@ static int jni_init(JNIEnv *env) {
     j.fn_ref = global_class(env, "com/expressive/keyboard/LuaFnRef");
     j.json_text = global_class(env, "com/expressive/keyboard/LuaJsonText");
     j.host_error = global_class(env, "com/expressive/keyboard/LuaHostError");
-    if (!j.object || !j.object_array || !j.string || !j.number || !j.double_ || !j.boolean_ || !j.illegal_state ||
+    if (!j.object || !j.object_array || !j.double_array || !j.string || !j.number || !j.double_ || !j.boolean_ || !j.illegal_state ||
         !j.map || !j.host_ref || !j.fn_ref || !j.json_text || !j.host_error) goto done;
 
     j.double_value_of = (*env)->GetStaticMethodID(env, j.double_, "valueOf", "(D)Ljava/lang/Double;");
@@ -351,6 +353,48 @@ static jobject function_to_java(lua_State *L, JNIEnv *env, int idx, Convert *ctx
     return ref;
 }
 
+#define PACK_MIN 8        /* shorter lists stay plain objects: the saving is too small to matter */
+#define PACK_CHUNK 256
+
+/*
+ * A list of numbers as one double[] instead of one boxed Double per element (one JNI call and one allocation each).
+ * Returns NULL, with ctx->failed clear, when some element is not a number: the caller then builds the plain list.
+ * The value, node and deadline limits count the elements exactly as the plain path does.
+ */
+static jobject numbers_to_java(lua_State *L, JNIEnv *env, int idx, lua_Integer count, Convert *ctx) {
+    for (lua_Integer i = 1; i <= count; i++) {
+        lua_rawgeti(L, idx, i);
+        int is_number = lua_type(L, -1) == LUA_TNUMBER;
+        lua_pop(L, 1);
+        if (!is_number) return NULL;
+    }
+    if ((lua_Unsigned)ctx->nodes + (lua_Unsigned)count > DATA_NODES) {
+        ctx->failed = ctx->too_big = 1;
+        return NULL;
+    }
+    ctx->nodes += (unsigned)count;
+    if (monotonic_ms() >= ctx->plugin->deadline) {
+        ctx->failed = ctx->timeout = 1;
+        return NULL;
+    }
+    jdoubleArray array = (*env)->NewDoubleArray(env, (jsize)count);
+    if (!array) {
+        ctx->failed = 1;
+        return NULL;
+    }
+    double chunk[PACK_CHUNK];
+    for (lua_Integer base = 0; base < count; base += PACK_CHUNK) {
+        jsize n = (jsize)((count - base) < PACK_CHUNK ? (count - base) : PACK_CHUNK);
+        for (jsize k = 0; k < n; k++) {
+            lua_rawgeti(L, idx, base + k + 1);
+            chunk[k] = lua_isinteger(L, -1) ? (double)lua_tointeger(L, -1) : (double)lua_tonumber(L, -1);
+            lua_pop(L, 1);
+        }
+        (*env)->SetDoubleArrayRegion(env, array, (jsize)base, n, chunk);
+    }
+    return array;
+}
+
 static jobject table_to_java(lua_State *L, JNIEnv *env, int idx, int depth, Convert *ctx) {
     if (!lua_checkstack(L, 8)) return NULL;
     int top = lua_gettop(L);
@@ -370,6 +414,10 @@ static jobject table_to_java(lua_State *L, JNIEnv *env, int idx, int depth, Conv
     }
 
     if (integer_keys && (lua_Unsigned)count == lua_rawlen(L, idx)) {
+        if (ctx->plugin->packed && count >= PACK_MIN) {
+            jobject numbers = numbers_to_java(L, env, idx, count, ctx);
+            if (numbers || ctx->failed) return numbers;
+        }
         jobjectArray list = (*env)->NewObjectArray(env, (jsize)count, J.object, NULL);
         if (!list) {
             ctx->failed = 1;
@@ -516,6 +564,19 @@ static void push_java(lua_State *L, JNIEnv *env, jobject obj, int depth) {
             push_java(L, env, item, depth + 1);
             if (item) (*env)->DeleteLocalRef(env, item);
             lua_rawseti(L, -2, (lua_Integer)i + 1);   /* a nil leaves a hole, as before */
+        }
+    } else if ((*env)->IsInstanceOf(env, obj, J.double_array)) {
+        jdoubleArray numbers = (jdoubleArray)obj;
+        jsize n = (*env)->GetArrayLength(env, numbers);
+        lua_createtable(L, n, 0);
+        double chunk[PACK_CHUNK];
+        for (jsize base = 0; base < n; base += PACK_CHUNK) {
+            jsize k = (n - base) < PACK_CHUNK ? (n - base) : PACK_CHUNK;
+            (*env)->GetDoubleArrayRegion(env, numbers, base, k, chunk);
+            for (jsize j = 0; j < k; j++) {
+                push_number(L, chunk[j]);
+                lua_rawseti(L, -2, (lua_Integer)(base + j) + 1);
+            }
         }
     } else if ((*env)->IsInstanceOf(env, obj, J.map)) {
         jobjectArray flat = (jobjectArray)(*env)->GetObjectField(env, obj, J.map_flat);
@@ -767,7 +828,7 @@ Java_com_expressive_keyboard_LuaPluginRuntime_nativeCreate(JNIEnv *env, jobject 
     if (!dispatch) return 0;
     PluginRuntime *plugin = calloc(1, sizeof(*plugin));
     if (!plugin) return 0;
-    plugin->L = lua_newstate(limited_alloc, plugin);
+    plugin->L = lua_newstate(limited_alloc, plugin, luaL_makeseed(NULL));   /* Lua 5.5 takes a seed for string hashes */
     if (!plugin->L) {
         free(plugin);
         return 0;
@@ -968,6 +1029,15 @@ Java_com_expressive_keyboard_LuaPluginRuntime_nativeCall(
     if (frame.result) (*env)->DeleteLocalRef(env, frame.result);
     leave_run(plugin, &entry);
     return response;
+}
+
+/* Switches the packed number lists on or off for one runtime (Diagnostics -> Performance). */
+JNIEXPORT void JNICALL
+Java_com_expressive_keyboard_LuaPluginRuntime_nativeSetPacked(JNIEnv *env, jobject owner, jlong handle, jboolean on) {
+    (void)env;
+    (void)owner;
+    PluginRuntime *plugin = (PluginRuntime *)(intptr_t)handle;
+    if (plugin) plugin->packed = on ? 1 : 0;
 }
 
 JNIEXPORT void JNICALL

@@ -35,6 +35,7 @@ internal object BetaPrefs {
     const val FRAME_BUDGET = "frame_budget"
     const val GL_FEED = "gl_feed"
     const val SCENE_FAST = "scene_fast"
+    const val LUA_PACKED = "lua_packed"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -74,6 +75,8 @@ internal object BetaPrefs {
     val glFeed: Boolean get() = b(GL_FEED, true)
     /** 12.1.0 alpha 3: the 3D scene tests the view first, reuses its surfaces and lists, and keeps uniform locations as numbers. Off = the old way of collecting the surfaces. */
     val sceneFast: Boolean get() = b(SCENE_FAST, true)
+    /** 12.1.0 alpha 4: a list of numbers crosses between a Lua plugin and the keyboard as one array, not one boxed number each. Off = the old way. Read when a plugin loads. */
+    val luaPacked: Boolean get() = b(LUA_PACKED, true)
 
     /**
      * The beta program, like the one in Google Play: on = test versions are offered, off = only final releases. Phones that never

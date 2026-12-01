@@ -254,6 +254,10 @@ internal class Scene3dRenderer(
     private val translucent = ArrayList<Surface>()
     private val resolvedMap = HashMap<String, GpuModel?>()
     private val surfacePool = ArrayList<Surface>()
+    // 12.1.0 alpha 4: one model matrix and one normal matrix per drawn object, kept from frame to frame (slot i = the i-th object drawn)
+    private val modelPool = ArrayList<FloatArray>()
+    private val normalPool = ArrayList<FloatArray>()
+    private val shadowFocus = FloatArray(3)
     private val frustum = Frustum()
     private val lightPos = FloatArray(Scene3dShaders.MAX_LIGHTS * 4)
     private val lightCol = FloatArray(Scene3dShaders.MAX_LIGHTS * 4)
@@ -516,7 +520,7 @@ internal class Scene3dRenderer(
         // 12.1.0: a switch (Diagnostics → Performance) keeps the old way of collecting the surfaces
         val moving = if (BetaPrefs.sceneFast) collectFast(spec, state, frame, depthBuffer, now, sun) else collectLegacy(spec, state, frame, now)
         if (opaque.isEmpty() && translucent.isEmpty()) return moving
-        translucent.sortByDescending { it.distance }
+        sortFarToNear(translucent)
         var sunMat: FloatArray? = null
         if (fx.autoQuality && lastFrameNs != 0L) quality.frame((now - lastFrameNs) / 1_000_000f, targetMs)
         lastFrameNs = now
@@ -524,7 +528,8 @@ internal class Scene3dRenderer(
         val shadowSize = if (level == 1) maxOf(256, fx.shadowSize / 2) else fx.shadowSize
         if (fx.shadows && level < 2 && sun >= 0 && depthBuffer && ensureDepthProgram()) {
             // baked shadows stay around a fixed place and are drawn again only when something is moved
-            val focus = FloatArray(3) { if (fx.shadowBaked) fx.shadowCenter[it] else frame.pos[it] + frame.forward[it] * fx.shadowArea * 0.6f }
+            val focus = shadowFocus
+            for (k in 0 until 3) focus[k] = if (fx.shadowBaked) fx.shadowCenter[k] else frame.pos[k] + frame.forward[k] * fx.shadowArea * 0.6f
             val mat = SceneEffects.sunMatrix(state.lights[sun].vector, focus, fx.shadowArea, shadowSize)
             var key = 31 * mat.contentHashCode() + shadowSize
             if (fx.shadowBaked) for (s in opaque) key = 31 * (31 * key + s.model.contentHashCode()) + System.identityHashCode(s.part)
@@ -652,6 +657,22 @@ internal class Scene3dRenderer(
     }
 
     /** The collection of the surfaces as it was before 12.1.0 (everything is built first, the view test comes last). Kept behind the switch. */
+    /**
+     * The see-through surfaces, far ones first. A stable insertion sort in place: the list is short, and the library sort makes a
+     * comparator and a copy of the list every frame. A long list goes to the library sort.
+     */
+    private fun sortFarToNear(list: ArrayList<Surface>) {
+        val n = list.size
+        if (n < 2) return
+        if (n > 48) { list.sortByDescending { it.distance }; return }
+        for (i in 1 until n) {
+            val s = list[i]
+            var j = i - 1
+            while (j >= 0 && list[j].distance < s.distance) { list[j + 1] = list[j]; j-- }
+            list[j + 1] = s
+        }
+    }
+
     private fun collectLegacy(spec: SceneSpec, state: SceneState, frame: SceneFrame, now: Long): Boolean {
         opaque.clear()
         translucent.clear()
@@ -739,11 +760,14 @@ internal class Scene3dRenderer(
         }
         var moving = false
         var used = 0
+        var drawn = 0
         val cam = frame.pos
         for (o in state.objects.values) {
             if (!o.visible) continue
             val gpu = resolvedMap.getOrPut(o.model) { gpuModel(o.model, spec) } ?: continue
-            val model = Mat4.trs(o.pos, o.rot, o.scale)
+            if (drawn == modelPool.size) { modelPool.add(FloatArray(16)); normalPool.add(FloatArray(9)) }
+            val model = modelPool[drawn]
+            Mat4.trsInto(o.pos, o.rot, o.scale, model)
             val sk = gpu.skeleton
             var seen = true
             if (cull) {
@@ -754,7 +778,9 @@ internal class Scene3dRenderer(
                     continue
                 }
             }
-            val normal = Mat4.normalMatrix(model)
+            val normal = normalPool[drawn]
+            Mat4.normalMatrixInto(model, normal)
+            drawn++
             val dx = o.pos[0] - cam[0]
             val dy = o.pos[1] - cam[1]
             val dz = o.pos[2] - cam[2]

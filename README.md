@@ -21,7 +21,7 @@
 - Mod API additions: retained groups, host-side pan/zoom, GL shape batches
 - **Built-in 3D engine** (`scene: { ... }` in a `gl` layer, `kb.scene` to change it): load `.obj` and `.glb` / `.gltf` models (with **skeletal animation**: clips, blending and per-bone poses) or use built-in shapes, a camera, point and sun lights, materials, fog, and objects that **share the depth buffer** with the layer's own shader; example `gl_scene.js`
 - **Physics** (`kb.physics`, Jolt Physics, 12.0.0): rigid bodies, a character controller (slopes, stairs, jump), raycasts, contacts and sensors for JavaScript and Lua mods; loaded only when a mod uses it. Optional 3D shadows, ambient light, reflections, ambient occlusion and mirror floors
-- **Lua 5.4 as a third script engine**: write a mod as a `.lua` file (manifest in a `--[=[ @plugin { … } ]=]` comment) with the same `kb.*` API, a sandbox and the same time limits; example `hello.lua`
+- **Lua 5.5 as a third script engine** (5.4 before 12.1.0 alpha 4): write a mod as a `.lua` file (manifest in a `--[=[ @plugin { … } ]=]` comment) with the same `kb.*` API, a sandbox and the same time limits; example `hello.lua`
 - Faster GL layer and QuickJS (idle frames skipped, uniform caching, 32-bit mesh indices)
 - Music and other big files in a `.zip` mod: up to 256 MB, kept on disk and played straight from there
 - Install a plugin from a link, and check all linked plugins for newer versions
@@ -43,7 +43,7 @@
 - Typewriter and Clicky sounds, pitch per key, cursor ticks on the space bar, and a typing stats page that stays on the phone
 
 **Look**
-- Mods in **Lua 5.4** (`.lua`, `"scriptEngine": "lua"`) beside JavaScript (Rhino, QuickJS)
+- Mods in **Lua 5.5** (`.lua`, `"scriptEngine": "lua"`) beside JavaScript (Rhino, QuickJS)
 - **3D scenes** for mods: `.obj` / `.glb` models, camera, lights, fog and materials, plus GLSL textures, feedback and instancing
 - Dynamic shadow: key shadows lean away from the tilt of the phone (Settings → Colors and background)
 - Static frosted glass: the background picture is blurred once instead of live, on any Android version

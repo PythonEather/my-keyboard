@@ -125,6 +125,7 @@ object GlSupport {
     fun toFloats(v: Any?): FloatArray? = when (v) {
         is Number -> floatArrayOf(v.toFloat())
         is Boolean -> floatArrayOf(if (v) 1f else 0f)
+        is PackedNumbers -> v.toFloatArray()
         is List<*> -> FloatArray(v.size) { j -> (v[j] as? Number)?.toFloat() ?: 0f }
         // packed arrays (a bridge that does not box every number): no per-item conversion
         is FloatArray -> v.copyOf()
@@ -279,7 +280,7 @@ class GlMesh(
                 val size = (m["size"] as? Number)?.toInt()?.coerceIn(1, 4) ?: 3
                 val list = m["data"] as? List<*> ?: return@forEach
                 if (attrs.size >= 8 || total + list.size > MAX_FLOATS) return@forEach
-                val arr = FloatArray(list.size) { i -> (list[i] as? Number)?.toFloat() ?: 0f }
+                val arr = if (list is PackedNumbers) list.toFloatArray() else FloatArray(list.size) { i -> (list[i] as? Number)?.toFloat() ?: 0f }
                 total += arr.size
                 val div = (m["divisor"] as? Number)?.toInt()?.coerceIn(0, 1) ?: 0
                 attrs[k.toString()] = GlAttrib(size, arr, div)
@@ -288,7 +289,8 @@ class GlMesh(
                 return if (key != null) GlMesh(mode, 0, emptyMap(), null, key, true) else null
             }
             val idx = (o["indices"] as? List<*>)?.let { l ->
-                IntArray(minOf(l.size, MAX_INDICES)) { i -> ((l[i] as? Number)?.toInt() ?: 0).coerceAtLeast(0) }
+                if (l is PackedNumbers) IntArray(minOf(l.size, MAX_INDICES)) { i -> l.data[i].toInt().coerceAtLeast(0) }
+                else IntArray(minOf(l.size, MAX_INDICES)) { i -> ((l[i] as? Number)?.toInt() ?: 0).coerceAtLeast(0) }
             }
             val first = attrs.values.firstOrNull { it.divisor == 0 } ?: attrs.values.first()
             val count = idx?.size ?: (first.data.size / first.size)

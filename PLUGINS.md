@@ -18,7 +18,7 @@ so a stuck mod cannot freeze the keyboard. The limit is per call, not per frame:
 
 Scripts run on Rhino by default. To pick QuickJS for a particular mod, add
 `"scriptEngine": "quickjs"` to its manifest. The field works for `.json`, for the `@plugin` comment in `.js`
-and for the manifest inside a `.zip`. A mod can also be written in Lua 5.4 (`"scriptEngine": "lua"`, or a `.lua` file, see *Mods in Lua*).
+and for the manifest inside a `.zip`. A mod can also be written in Lua 5.5 (`"scriptEngine": "lua"`, or a `.lua` file, see *Mods in Lua*).
 All engines share the same `kb.*` API and can run at the same time.
 
 Built-in examples: the mods Notes, Calculator, Smart quotes «», Studio (piano, drawing on the keyboard, an input field, text-to-speech, its own settings; `.js`) and Effects (particles, liquid, a shader, tilt, settings tabs and presets; `.js`), and the skins Liquid Glass, Neon and
@@ -46,7 +46,7 @@ Plugins here are not limited to a few buttons, to Android 13+ shaders or to a 30
 | **Retained groups, pan and zoom** | Send a big scene once, move the camera inside the keyboard with no script round trip | 8+ |
 | **Particles and liquid** | Up to 20,000 particles, up to 3,000 liquid ones, driven by the keyboard, not the script | 8+ |
 | **Own screen** | Fullscreen, landscape (`landscape`, `landscape-right`) or a floating panel for a mod: games, maps, tools | 8+ |
-| **Three script engines** | Rhino (default), QuickJS (`"scriptEngine": "quickjs"`) or Lua 5.4 (`"scriptEngine": "lua"`, a `.lua` file), same `kb.*` API, may run side by side | 8+ |
+| **Three script engines** | Rhino (default), QuickJS (`"scriptEngine": "quickjs"`) or Lua 5.5 (`"scriptEngine": "lua"`, a `.lua` file), same `kb.*` API, may run side by side | 8+ |
 | **Sensors, microphone, app, media** | Tilt, gyro, microphone level and bands, the app being typed in, now playing and player controls (each needs a permission) | 8+ |
 | **Settings, themes, skins** | Plugins can add skins, themes, layouts, icons, languages, dictionaries, arrange the Settings home screen (`settings_layout`) and the keyboard toolbar (`toolbar_layout`) | 8+ |
 | **Dynamic shadow, static frosted glass** | Shadows that lean with the phone tilt, a background blurred once | 8+ |
@@ -62,7 +62,7 @@ Three things people often get wrong:
   limit* turns this off. Load, buttons, timers and all other events keep the 300 ms limit.
 - **"It is the same as the official keyboard."** This is an independent fork with its own releases. It started from the original and adds
   landscape full screen for mods, retained groups, host-side pan/zoom, GL batches, a faster GL layer, dynamic shadow, static frosted glass,
-  Lua 5.4 mods, the built-in 3D scene engine, Jolt physics (`kb.physics`), GL textures and feedback, the `media`, `settings_layout` and `toolbar_layout` permissions, installing plugins from a link, music of up to 256 MB in a `.zip` and the security notice (the README has the full list).
+  Lua mods, the built-in 3D scene engine, Jolt physics (`kb.physics`), GL textures and feedback, the `media`, `settings_layout` and `toolbar_layout` permissions, installing plugins from a link, music of up to 256 MB in a `.zip` and the security notice (the README has the full list).
 
 ## Common fields
 
@@ -778,7 +778,7 @@ kb.fetch("https://api.github.com/zen").then(function (r) { kb.commit(r.text); },
 
 ## Mods in Lua
 
-A mod can be written in Lua 5.4 instead of JavaScript. Save it as a `.lua` file and start it with the manifest in a Lua long comment:
+A mod can be written in Lua 5.5 instead of JavaScript (Lua 5.4 before 12.1.0 alpha 4). Save it as a `.lua` file and start it with the manifest in a Lua long comment:
 
 ```lua
 --[=[ @plugin
@@ -797,6 +797,7 @@ The `kb.*` functions, events, permissions and time limits are the same as for Ja
 - **No promises.** `kb.fetch`, `kb.ask`, `kb.translateAsync`, `kb.input`, `kb.sleep` and `kb.saves` exist only for JavaScript. Use the callback forms: `kb.http(opts, function(err, res) ... end)`, `kb.ai`, `kb.translate`, `kb.prompt`, `setTimeout`.
 - **`kb.json.encode(value)` and `kb.json.decode(text)`** for JSON. `kb.storage.get(key, fallback)` and `kb.storage.set(key, value)` keep Lua values.
 - **`print(...)`** and `console.log(...)` write to the Script log.
+- **Lua 5.5 differences from 5.4:** decimal numbers print with all the digits needed to read them back (`0.1 + 0.2` prints `0.30000000000000004`; use `string.format("%.1f", x)` or `math.floor` for text on screen, whole numbers print as before). A `for` loop variable is read only (copy it to a local before changing it). `global` is a keyword for declarations and still works as a variable name.
 - **`require("lib.maze")`** (or `require("lib/maze.lua")`) loads another `.lua` file from the mod's `.zip`; the result is cached.
 - **Sandbox.** The standard libraries `base`, `coroutine`, `table`, `string`, `utf8` and `math` are there. `io`, `os`, `debug`, `package`, `dofile`, `loadfile`, `collectgarbage` and `string.dump` are removed, and `load` reads text only. A script gets 256 MB of memory (64 MB before 11.2.44; check `kb.supports("bigScript")`), and a script that runs past its time limit is stopped even if it wraps the loop in `pcall`.
 - Lua mods are not covered by the `tools/plugin-test` check (it runs JavaScript in Node).

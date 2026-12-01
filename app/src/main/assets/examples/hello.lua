@@ -3,7 +3,7 @@
   "id": "example.hello_lua",
   "name": "Hello Lua",
   "version": "1.0",
-  "description": "Example mod written in Lua 5.4: a toolbar button, a counter kept between runs, a word event",
+  "description": "Example mod written in Lua 5.5: a toolbar button, a counter kept between runs, a word event",
   "icon": "🌙",
   "permissions": ["read_text"]
 }

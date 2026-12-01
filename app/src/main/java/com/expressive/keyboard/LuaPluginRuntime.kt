@@ -21,6 +21,16 @@ internal class LuaFnRef(@JvmField val id: Int)
 internal class LuaJsonText(@JvmField val text: String)
 internal class LuaHostError(@JvmField val message: String)
 
+/**
+ * A Lua list of numbers that crossed the boundary as one double[] (12.1.0 alpha 4, see numbers_to_java in plugin_lua.c): the list
+ * view of it. Nothing is boxed until a script value is read, and code that knows the type reads [data] directly.
+ */
+internal class PackedNumbers(@JvmField val data: DoubleArray) : AbstractList<Double>(), RandomAccess {
+    override val size: Int get() = data.size
+    override fun get(index: Int): Double = data[index]
+    fun toFloatArray(): FloatArray = FloatArray(data.size) { data[it].toFloat() }
+}
+
 internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScriptRuntime {
     private var handle = nativeCreate().also { check(it != 0L) { "Could not create Lua runtime" } }
     private var deadline = Long.MAX_VALUE
@@ -28,6 +38,12 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
     private val bindings = ArrayList<ScriptBinding>()
     private val collectedFunctions = ReferenceQueue<Callback>()
     private val callbacks = HashMap<Int, CallbackRef>()
+    // 12.1.0 alpha 4: numbers cross as one double[] per list (Diagnostics -> Performance). Off = one boxed Double per number, as before.
+    private val packed = BetaPrefs.luaPacked
+
+    init {
+        nativeSetPacked(handle, packed)
+    }
 
     private inner class Callback(val id: Int) : PluginScriptFunction {
         fun belongsTo(runtime: LuaPluginRuntime) = this@LuaPluginRuntime === runtime
@@ -126,7 +142,11 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
         value is ScriptJson -> LuaJsonText(value.source)
         value is Callback && value.belongsTo(this) -> LuaFnRef(value.id)
         value is PluginScriptFunction -> null
-        value is List<*> -> Array(value.size) { encode(value[it], depth + 1) }
+        value is PackedNumbers -> value.data
+        value is DoubleArray -> value
+        value is FloatArray -> DoubleArray(value.size) { value[it].toDouble() }
+        value is IntArray -> DoubleArray(value.size) { value[it].toDouble() }
+        value is List<*> -> numbersOf(value) ?: Array(value.size) { encode(value[it], depth + 1) }
         value is Map<*, *> -> {
             val flat = arrayOfNulls<Any?>(value.size * 2)
             var i = 0
@@ -139,6 +159,16 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
         else -> value.toString()
     }
 
+    /** The list as one double[] when the packed path is on and every item is a number; null otherwise. */
+    private fun numbersOf(list: List<*>): DoubleArray? {
+        if (!packed || list.size < PACK_MIN) return null
+        for (item in list) if (item !is Number) return null
+        val out = DoubleArray(list.size)
+        var i = 0
+        for (item in list) out[i++] = (item as Number).toDouble()
+        return out
+    }
+
     private fun decode(value: Any?): Any? = when (value) {
         null -> null
         is Double, is String, is Boolean -> value
@@ -146,6 +176,7 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
             val id = value.id
             callbacks[id]?.get() ?: Callback(id).also { callbacks[id] = CallbackRef(id, it, collectedFunctions) }
         }
+        is DoubleArray -> PackedNumbers(value)
         is Array<*> -> List(value.size) { decode(value[it]) }
         is LuaMap -> {
             val flat = value.flat
@@ -166,11 +197,13 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
     private external fun nativeCall(
         handle: Long, id: Int, args: Array<Any?>, expired: IntArray?, readResult: Boolean, budgetMs: Long,
     ): Array<Any?>?
+    private external fun nativeSetPacked(handle: Long, on: Boolean)
     private external fun nativeClose(handle: Long)
 
     private companion object {
         const val BOOTSTRAP = 0
         const val EVAL = 1
+        const val PACK_MIN = 8   // the same number as PACK_MIN in plugin_lua.c
 
         init {
             System.loadLibrary("materialboard_lua")

@@ -343,6 +343,11 @@ internal object PluginPhysics {
 
     private fun numbers(v: Any?): FloatArray? {
         val list = ScriptHost.fromJs(v) as? List<*> ?: return null
+        if (list is PackedNumbers) {
+            val packed = list.toFloatArray()
+            for (x in packed) if (!x.isFinite()) return null
+            return packed
+        }
         val out = FloatArray(list.size)
         for (i in list.indices) {
             val x = (list[i] as? Number)?.toFloat() ?: return null

@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha4
+Fourth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha4.md`.
+- **Lua 5.5.1** for Lua mods (was 5.4.7). Garbage collection of a big Lua world now runs in small steps, so the long pauses are shorter. Three small differences for mod authors are in PLUGINS.md (*Mods in Lua*): decimal numbers print with all their digits, a `for` loop variable is read only, `global` is a keyword that still works as a name
+- Long lists of numbers (8 or more) go between a Lua mod and the keyboard as one array instead of one object per number; switch in Diagnostics → Performance (alpha)
+- 3D scene: the model and normal matrices are kept from frame to frame (no new arrays per object per frame), the see-through surfaces are sorted in place, and the shadow focus array is reused
+
 ## 12.1.0alpha3
 Third alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha3.md`.
 - 3D scene with `culling: true`: the view is tested first, so an object outside it costs no matrices, no joint palette and no surfaces (it is still kept while its shadow or its reflection can reach the view); switch in Diagnostics → Performance (alpha)

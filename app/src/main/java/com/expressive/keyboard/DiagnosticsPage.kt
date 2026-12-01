@@ -154,6 +154,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             "With culling on, objects outside the view cost almost nothing, and the scene reuses its lists and surfaces instead of making new ones every frame. Turn off if an object disappears or flickers",
             BetaPrefs.SCENE_FAST, true
         )
+        BetaToggle(
+            Icons.Rounded.Memory, "Packed numbers for Lua plugins",
+            "Long lists of numbers go between a Lua plugin and the keyboard as one array instead of one object per number, so there is less garbage to clean up. Takes effect when a plugin loads. Turn off if a Lua plugin gets wrong numbers",
+            BetaPrefs.LUA_PACKED, true
+        )
     }
 
     // ---- slow frames
