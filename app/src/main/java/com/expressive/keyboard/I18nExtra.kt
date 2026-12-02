@@ -4,6 +4,17 @@ package com.expressive.keyboard
 
 internal val EN_EXTRA: Map<String, String> = hashMapOf(
     // 12.1.0 alpha 10: top bar
+    "Как у панели инструментов" to "Same as the toolbar",
+    "Высота и форма полосы такие же, как у панели инструментов. Свои размеры: Размер и положение → Верхняя полоса" to "The bar has the height and the shape of the toolbar. Own sizes: Size and position → Top bar",
+    "Прозрачность вставки" to "Paste offer transparency",
+    "Верхняя полоса (вставка)" to "Top bar (paste offer)",
+    "Высота и форма полосы такие же, как у панели инструментов. Выключите, чтобы задать свои. Видно, когда включена картинка или тема" to "The bar has the height and the shape of the toolbar. Turn off to set your own. It shows when Picture or Theme is on",
+    "Высота полосы" to "Bar height",
+    "Отступы полосы по бокам" to "Bar side margins",
+    "Скругление полосы" to "Bar corner radius",
+    "Отступ полосы снизу" to "Space below the bar",
+    "Сбросить размеры полосы" to "Reset the bar sizes",
+    "Высота, отступы и скругление — как по умолчанию" to "Height, margins and corner radius back to default",
     "Верхняя полоса" to "Top bar",
     "Строка постоянной высоты над панелью инструментов. Предложение вставки показывается внутри неё, поэтому клавиатура не меняет высоту. «Обычная» — как раньше" to "A row of fixed height above the toolbar. The paste offer shows inside it, so the keyboard never changes height. Plain keeps the old behaviour",
     "Обычная" to "Plain",

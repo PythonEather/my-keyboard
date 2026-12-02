@@ -605,6 +605,7 @@ internal fun KeyboardSizePage(settings: KeyboardSettings) {
             onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("header_height_dp", v) } }
         )
     }
+    TopBarSizeSettings(settings)
     SettingsSection("Масштаб клавиатуры (DPI)") {
         val systemDpi = context.resources.displayMetrics.densityDpi
         ChoiceItem(

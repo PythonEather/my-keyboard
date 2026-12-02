@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha11
+Eleventh alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha11.md`.
+- **Top bar:** new switch "Same as the toolbar" (on by default): the bar gets the toolbar's height and pill shape. Off: its own height, side margins, corner radius and space below, in Size and position → Top bar
+- **Paste offer:** new slider "Paste offer transparency" (Clipboard → Top bar), so the picture or theme shows through the offer
+
 ## 12.1.0alpha10
 Tenth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha10.md`.
 - **Top bar:** a row of fixed height above the toolbar with three looks: Plain (as before), Picture (your own picture) or Theme (five slow animated themes). The paste offer shows inside it, so the keyboard never changes height. Settings → Clipboard → Top bar. Default: Plain

@@ -359,6 +359,14 @@ data class KeyboardSettings(
     val topBarDim: Float = 0.25f,
     /** Changes with every new picture, so the old one is decoded again. */
     val topBarStamp: Long = 0L,
+    /** true = the bar has the height and the shape of the toolbar; false = the four sizes below. */
+    val topBarSync: Boolean = true,
+    val topBarHeightDp: Float = 40f,
+    val topBarMarginDp: Float = 0f,
+    val topBarRadiusDp: Float = 14f,
+    val topBarGapDp: Float = 0f,
+    /** How solid the paste offer's own background is: 1 = solid, 0 = only the text and the icon on the picture or theme. */
+    val topBarOfferAlpha: Float = 0.75f,
     val clipboardSize: Int = 50,
     /** Сколько хранить записи буфера: 1H | 1D | 7D | 30D | FOREVER. */
     val clipboardKeep: String = "FOREVER",
@@ -893,6 +901,12 @@ object KeyboardPrefs {
             topBarFit = if (p.getString("top_bar_fit", "FILL") == "FIT") "FIT" else "FILL",
             topBarDim = p.getFloat("top_bar_dim", 0.25f).coerceIn(0f, 0.7f),
             topBarStamp = p.getLong("top_bar_stamp", 0L),
+            topBarSync = p.getBoolean("top_bar_sync", true),
+            topBarHeightDp = p.getFloat("top_bar_height_dp", 40f).coerceIn(28f, 64f),
+            topBarMarginDp = p.getFloat("top_bar_margin_dp", 0f).coerceIn(0f, 24f),
+            topBarRadiusDp = p.getFloat("top_bar_radius_dp", 14f).coerceIn(0f, 32f),
+            topBarGapDp = p.getFloat("top_bar_gap_dp", 0f).coerceIn(0f, 16f),
+            topBarOfferAlpha = p.getFloat("top_bar_offer_alpha", 0.75f).coerceIn(0f, 1f),
             // 0 — без ограничения числа записей
             clipboardSize = p.getInt("clipboard_size", 50).let { if (it <= 0) Int.MAX_VALUE else it.coerceIn(5, 5000) },
             clipboardKeep = p.getString("clipboard_keep", "FOREVER") ?: "FOREVER",

@@ -13,10 +13,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Height
+import androidx.compose.material.icons.rounded.Opacity
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.RoundedCorner
+import androidx.compose.material.icons.rounded.Straighten
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.VerticalAlignBottom
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.runtime.Composable
@@ -269,8 +277,15 @@ internal fun TopBarRow(
     settings: KeyboardSettings, offer: String?, secret: Boolean, actions: KeyboardActions, palette: KeyPalette, font: FontFamily
 ) {
     val context = LocalContext.current
+    // alpha 11: synced = the height of the toolbar and its pill shape; otherwise the four sizes of Size and position
+    val sync = settings.topBarSync
+    val h = if (sync) (if (settings.landscape) settings.headerHeightDp - 8f else settings.headerHeightDp) else settings.topBarHeightDp
+    val radius = if (sync) h / 2f else settings.topBarRadiusDp.coerceAtMost(h / 2f)
+    val margin = if (sync) 0f else settings.topBarMarginDp
+    val gap = if (sync) 0f else settings.topBarGapDp
     Box(
-        Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(14.dp)).background(palette.accentSoft.copy(alpha = 0.55f))
+        Modifier.fillMaxWidth().padding(start = margin.dp, end = margin.dp, bottom = gap.dp).height(h.dp)
+            .clip(RoundedCornerShape(radius.dp)).background(palette.accentSoft.copy(alpha = 0.55f))
     ) {
         when (settings.topBarMode) {
             TopBarMode.IMAGE -> {
@@ -288,10 +303,11 @@ internal fun TopBarRow(
                 // in battery saver the theme stands still: the soft background colour above stays, no GL layer runs
                 if (!PowerState.saver) {
                     val accent = palette.accent
-                    val item = remember(settings.topBarTheme, accent) {
+                    val round = (radius / h).coerceIn(0f, 0.5f)
+                    val item = remember(settings.topBarTheme, accent, round) {
                         OverlayItem.Gl(
                             0f, 0f, 0f, 0f, TopBarThemes.frag(settings.topBarTheme), "",
-                            mapOf("uAccent" to listOf(accent.red, accent.green, accent.blue, 1f), "uR" to 0.35f),
+                            mapOf("uAccent" to listOf(accent.red, accent.green, accent.blue, 1f), "uR" to round),
                             null, 0.5f, 15, false, Color.Transparent, 1f, 0f,
                             pluginId = "builtin.topbar", auto = true, minScale = 0.5f
                         )
@@ -304,7 +320,7 @@ internal fun TopBarRow(
             Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = settings.topBarDim)))
         }
         // the paste offer sits on top of the picture or theme, fading in and out; the row itself never changes size
-        ClipOfferTop(offer, secret, actions, palette, font, reserve = true, slide = true)
+        ClipOfferTop(offer, secret, actions, palette, font, reserve = true, slide = true, barHeight = h.dp, chipAlpha = settings.topBarOfferAlpha)
     }
 }
 
@@ -355,12 +371,70 @@ internal fun TopBarSettings(settings: KeyboardSettings) {
             }
         }
         if (settings.topBarMode != TopBarMode.PLAIN) {
+            ToggleItem(
+                Icons.Rounded.Sync, "Как у панели инструментов",
+                "Высота и форма полосы такие же, как у панели инструментов. Свои размеры: Размер и положение → Верхняя полоса",
+                settings.topBarSync
+            ) { KeyboardPrefs.edit(context) { putBoolean("top_bar_sync", it) } }
+            SliderItem(
+                icon = Icons.Rounded.Opacity, title = "Прозрачность вставки",
+                value = 1f - settings.topBarOfferAlpha, range = 0f..1f,
+                format = { "${(it * 100).roundToInt()}%" },
+                onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_offer_alpha", 1f - v) } }
+            )
             SliderItem(
                 icon = Icons.Rounded.Image, title = "Затемнение под предложением",
                 value = settings.topBarDim, range = 0f..0.7f,
                 format = { "${(it * 100).roundToInt()}%" },
                 onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_dim", v) } }
             )
+        }
+    }
+}
+
+/** Settings: Size and position page, section "Top bar" (sizes used when the bar is not synced with the toolbar). */
+@Composable
+internal fun TopBarSizeSettings(settings: KeyboardSettings) {
+    val context = LocalContext.current
+    SettingsSection("Верхняя полоса (вставка)") {
+        ToggleItem(
+            Icons.Rounded.Sync, "Как у панели инструментов",
+            "Высота и форма полосы такие же, как у панели инструментов. Выключите, чтобы задать свои. Видно, когда включена картинка или тема",
+            settings.topBarSync
+        ) { KeyboardPrefs.edit(context) { putBoolean("top_bar_sync", it) } }
+        if (!settings.topBarSync) {
+            SliderItem(
+                icon = Icons.Rounded.Height, title = "Высота полосы",
+                value = settings.topBarHeightDp, range = 28f..64f,
+                format = { "${it.roundToInt()} dp" },
+                onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_height_dp", v) } }
+            )
+            SliderItem(
+                icon = Icons.Rounded.Straighten, title = "Отступы полосы по бокам",
+                value = settings.topBarMarginDp, range = 0f..24f,
+                format = { "${it.roundToInt()} dp" },
+                onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_margin_dp", v) } }
+            )
+            SliderItem(
+                icon = Icons.Rounded.RoundedCorner, title = "Скругление полосы",
+                value = settings.topBarRadiusDp, range = 0f..32f,
+                format = { "${it.roundToInt()} dp" },
+                onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_radius_dp", v) } }
+            )
+            SliderItem(
+                icon = Icons.Rounded.VerticalAlignBottom, title = "Отступ полосы снизу",
+                value = settings.topBarGapDp, range = 0f..16f,
+                format = { "${it.roundToInt()} dp" },
+                onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_gap_dp", v) } }
+            )
+            ActionItem(Icons.Rounded.RestartAlt, "Сбросить размеры полосы", "Высота, отступы и скругление — как по умолчанию", onClick = {
+                KeyboardPrefs.edit(context) {
+                    putFloat("top_bar_height_dp", 40f)
+                    putFloat("top_bar_margin_dp", 0f)
+                    putFloat("top_bar_radius_dp", 14f)
+                    putFloat("top_bar_gap_dp", 0f)
+                }
+            })
         }
     }
 }

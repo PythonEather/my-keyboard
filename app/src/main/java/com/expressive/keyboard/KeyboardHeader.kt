@@ -550,10 +550,12 @@ private fun RowScope.EditButton(
 @Composable
 internal fun ClipOfferTop(
     offer: String?, secret: Boolean, actions: KeyboardActions, palette: KeyPalette, font: FontFamily,
-    reserve: Boolean, slide: Boolean
+    reserve: Boolean, slide: Boolean,
+    /** alpha 10: the top bar sets the row's height and how solid the offer's background is. */
+    barHeight: androidx.compose.ui.unit.Dp = 40.dp, chipAlpha: Float = 1f
 ) {
     if (!reserve && !slide) {
-        if (offer != null) ClipOfferStrip(offer, actions, palette, font, secret = secret)
+        if (offer != null) ClipOfferStrip(offer, actions, palette, font, secret = secret, barHeight = barHeight, chipAlpha = chipAlpha)
         return
     }
     val last = remember { arrayOfNulls<String>(1) }
@@ -570,33 +572,39 @@ internal fun ClipOfferTop(
         }
     }
     if (!reserve && offer == null && !hold) return
-    Box(Modifier.fillMaxWidth().height(40.dp)) {
+    Box(Modifier.fillMaxWidth().height(barHeight)) {
         AnimatedVisibility(
             visible = offer != null,
             enter = fadeIn(tween(120)) + slideInVertically(tween(160)) { it / 2 },
             exit = fadeOut(tween(90)) + slideOutVertically(tween(120)) { it / 2 }
         ) {
             val shown = last[0]
-            if (shown != null) ClipOfferStrip(shown, actions, palette, font, secret = lastSecret[0])
+            if (shown != null) ClipOfferStrip(shown, actions, palette, font, secret = lastSecret[0], barHeight = barHeight, chipAlpha = chipAlpha)
         }
     }
 }
 
 /** Только что скопированное: нажатие вставляет, ✕ убирает. Как в Gboard. */
 @Composable
-internal fun ClipOfferStrip(entry: String, actions: KeyboardActions, palette: KeyPalette, font: FontFamily, secret: Boolean = false) {
+internal fun ClipOfferStrip(
+    entry: String, actions: KeyboardActions, palette: KeyPalette, font: FontFamily, secret: Boolean = false,
+    barHeight: androidx.compose.ui.unit.Dp = 40.dp, chipAlpha: Float = 1f
+) {
     val image = !secret && ClipImages.isImage(entry)
-    Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+    val chipH = barHeight - 2.dp
+    val icon = (chipH - 10.dp).coerceAtMost(28.dp)
+    Row(Modifier.fillMaxWidth().height(barHeight), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.weight(1f, fill = false).height(38.dp).clip(RoundedCornerShape(19.dp)).background(palette.accentSoft)
+            Modifier.weight(1f, fill = false).height(chipH).clip(RoundedCornerShape(chipH / 2))
+                .background(palette.accentSoft.copy(alpha = palette.accentSoft.alpha * chipAlpha))
                 .clickable { actions.pasteClipOffer() }.padding(start = 6.dp, end = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (image) {
-                ClipThumb(entry, Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)), palette.func, maxPx = 96)
+                ClipThumb(entry, Modifier.size(icon).clip(RoundedCornerShape(8.dp)), palette.func, maxPx = 96)
             } else {
-                Box(Modifier.size(28.dp).clip(CircleShape).background(palette.accent), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(icon).clip(CircleShape).background(palette.accent), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.ContentPaste, null, tint = palette.onAccent, modifier = Modifier.size(16.dp))
                 }
             }
@@ -608,7 +616,7 @@ internal fun ClipOfferStrip(entry: String, actions: KeyboardActions, palette: Ke
         }
         Spacer(Modifier.width(6.dp))
         Box(
-            Modifier.size(34.dp).clip(CircleShape).clickable { actions.dismissClipOffer() },
+            Modifier.size((barHeight - 6.dp).coerceIn(24.dp, 34.dp)).clip(CircleShape).clickable { actions.dismissClipOffer() },
             contentAlignment = Alignment.Center
         ) { Icon(Icons.Rounded.Close, tr("Скрыть"), tint = palette.onFunc.copy(alpha = 0.7f), modifier = Modifier.size(18.dp)) }
     }
