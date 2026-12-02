@@ -108,7 +108,7 @@ contain `debug` or `unsigned`, and **Publish** (a pre-release is found too; a dr
 
 - **Typing:** word suggestions, autocorrect that learns from your undos (undo the same correction twice and the word is left alone), glide (swipe) typing
 - **Languages:** 90+ layouts; Chinese (Pinyin, simplified and traditional) and Japanese (Romaji → Kana) input; Indic scripts (InScript)
-- **Emoji:** all Unicode 16 emoji, search in English and Russian, skin tones, built-in styles (Twemoji, Noto, Blob, OpenMoji)
+- **Emoji:** all Unicode 16 emoji, search in English and Russian, skin tones, picture styles (Twemoji is built in; Noto, Blob and OpenMoji download when you pick them)
 - **First-run setup:** new users pick a theme, how many expressive shapes they want and which features to keep
 - **Designs:** Material 3 Expressive, Material 3 (Google guidelines), Liquid Glass, Classic, Neon, Neumorphism, Samsung-like, Nothing-like — one tap
 - **Shapes:** lots of shapes, accents only, or no shapes at all (Settings → Colors & background)

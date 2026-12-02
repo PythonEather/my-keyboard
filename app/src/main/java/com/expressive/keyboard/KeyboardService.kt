@@ -465,6 +465,7 @@ class ComposeKeyboardService : InputMethodService(),
         CrashLog.install(this)
         // 12.0.0 beta: safe mode decides first (it may start without your plugins or put the settings back) and the timers start
         Diag.serviceCreated()
+        StartProbe.begin(this)
         SafeMode.begin(this)
         BackgroundBatch.attach(this)
         SlowFrameLog.attach(this)
@@ -540,6 +541,7 @@ class ComposeKeyboardService : InputMethodService(),
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        StartProbe.mark("onConfigurationChanged")
         invalidatePredictions()
         pendingTouch = null
         DynamicZones.disable()
@@ -682,7 +684,19 @@ class ComposeKeyboardService : InputMethodService(),
         lifecycleRegistry.currentState = target
     }
 
+    // 12.1.0 alpha 16: when Android calls these first, in the start wait probe's report (they do nothing else)
+    override fun onEvaluateInputViewShown(): Boolean {
+        StartProbe.mark("onEvaluateInputViewShown")
+        return super.onEvaluateInputViewShown()
+    }
+
+    override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean {
+        StartProbe.mark("onShowInputRequested")
+        return super.onShowInputRequested(flags, configChange)
+    }
+
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        StartProbe.mark("onStartInput")
         super.onStartInput(attribute, restarting)
         // приложение снова в фокусе после окна распознавания — вставить сказанное (чуть позже: поле должно ожить)
         if (VoiceBridge.hasPending) serviceScope.launch {

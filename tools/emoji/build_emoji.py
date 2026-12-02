@@ -2,6 +2,7 @@
 Собирает каталог эмодзи и встроенные стили эмодзи для клавиатуры.
 
   python -I tools/emoji/build_emoji.py <папка с исходниками> app/src/main/assets/emoji
+  python -I tools/emoji/make_packs.py        (12.1.0 alpha 16: moves Noto, Blob and OpenMoji to emoji-packs/ and writes manifest.txt)
 
 Исходники (скачиваются заранее, см. tools/emoji/README.md):
   emoji-test.txt                       — Unicode 16.0, полный список и порядок

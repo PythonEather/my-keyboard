@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha16
+Sixteenth alpha of the performance update. Full notes: `release-notes/12.1.0alpha16.md`.
+- **Emoji styles:** Twemoji stays in the app. Noto, Blob and OpenMoji (11 MB) are no longer in the APK: tap the style in Settings and it downloads (3 to 4 MB, one pack at a time, with a percent shown). "Remove download" frees the space. If you had one of them selected, it is fetched once on the next start, on a network that is not metered. New permission: network state, only to see whether the network is metered
+- **Start wait probe:** with "Collect timings" on, the report says what the main thread, the other threads and the garbage collector do in the wait between onCreate and the first request for the keyboard view (the 12 to 33 s wait seen in alpha 15), and when Android called the keyboard during it
+- **Benchmarks:** the memory figure at the end of a run is read on a helper thread, so it no longer stalls the main thread for 200 ms
+
 ## 12.1.0alpha15
 Fifteenth alpha of the performance update. Full notes: `release-notes/12.1.0alpha15.md`.
 - **Benchmarks:** Diagnostics → Benchmarks (alpha) has a typing burst test, and the new example plugin "Benchmark: 3D scene" plays 100, 500 or 2000 objects for a chosen time. Each run saves one line (frames, key handling, Java collections, memory, battery and heat at the start and the end) that "Share report" sends. New line in the report: battery level, battery temperature and heat level now

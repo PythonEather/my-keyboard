@@ -94,6 +94,7 @@ internal object Bench {
             val running = mark
             if (running != null) return "A benchmark is already running (${running.name})"
             Diag.reset()
+            Diag.refreshMemory()
             mark = Mark(clean, requested.coerceIn(0, 100_000), SystemClock.elapsedRealtime(), gcCount(), r)
         }
         return ""

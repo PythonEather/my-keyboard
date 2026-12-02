@@ -51,8 +51,14 @@ internal object Diag {
     }
 
     /** 12.1.0 alpha 6: the end of onCreate, and the first time Android asks for the keyboard view: they split the service start into work and waiting. */
-    fun createDone() { if (createDoneAt == 0L) createDoneAt = SystemClock.elapsedRealtime() }
-    fun inputViewRequested() { if (viewAskedAt == 0L) viewAskedAt = SystemClock.elapsedRealtime() }
+    fun createDone() {
+        if (createDoneAt == 0L) createDoneAt = SystemClock.elapsedRealtime()
+        StartProbe.createDone()
+    }
+    fun inputViewRequested() {
+        if (viewAskedAt == 0L) viewAskedAt = SystemClock.elapsedRealtime()
+        StartProbe.end()
+    }
 
     /** Where the service start went: our onCreate, Android waiting before it asked for the view, and building and showing the view. */
     fun startupSplit(): String? {
@@ -93,6 +99,7 @@ internal object Diag {
         override fun doFrame(frameTimeNanos: Long) {
             if (!sampling) return
             beatMs = SystemClock.uptimeMillis()
+            if (SystemClock.elapsedRealtime() - pssAtMs > 5000L) refreshMemory()
             val last = lastFrameNanos
             lastFrameNanos = frameTimeNanos
             // 12.1.0 alpha 5: what was counted since the last frame, taken every frame so a slow frame only holds its own work
@@ -233,15 +240,40 @@ internal object Diag {
         val idleLeaks: Map<String, Int>
     )
 
-    fun snapshot(): Snapshot {
-        val rt = Runtime.getRuntime()
+    // 12.1.0 alpha 16: the PSS read walks /proc and took 219 ms on the main thread of the Redmi 9C when a benchmark ended. It is read
+    // on a helper thread now (every 5 s while timings run, and at the start of a benchmark), and a snapshot uses the last value.
+    @Volatile private var pssKb = -1L
+    @Volatile private var pssAtMs = 0L
+    private val memoryBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun readPss() {
         val mi = Debug.MemoryInfo()
         Debug.getMemoryInfo(mi)
+        pssKb = mi.totalPss.toLong()
+        pssAtMs = SystemClock.elapsedRealtime()
+    }
+
+    fun refreshMemory() {
+        if (!memoryBusy.compareAndSet(false, true)) return
+        Thread {
+            try { readPss() } catch (_: Throwable) {} finally { memoryBusy.set(false) }
+        }.also { it.isDaemon = true; it.priority = Thread.MIN_PRIORITY }.start()
+    }
+
+    private fun pssMb(): Long {
+        // never read yet (the page was opened before any timing ran): read once here, this is a tap and not a benchmark end
+        if (pssKb < 0L) readPss()
+        else if (SystemClock.elapsedRealtime() - pssAtMs > 5000L) refreshMemory()
+        return pssKb / 1024
+    }
+
+    fun snapshot(): Snapshot {
+        val rt = Runtime.getRuntime()
         return Snapshot(
             coldStartMs, serviceStartMs,
             TimingSummary.of(keyHandler.snapshot()), TimingSummary.of(keyToFrame.snapshot()), TimingSummary.of(frames.snapshot()), TimingSummary.of(suggestions.snapshot()),
             if (totalFrames == 0) 0.0 else slowFrames * 100.0 / totalFrames,
-            (rt.totalMemory() - rt.freeMemory()) shr 20, rt.maxMemory() shr 20, (mi.totalPss / 1024).toLong(), Debug.getNativeHeapAllocatedSize() shr 20,
+            (rt.totalMemory() - rt.freeMemory()) shr 20, rt.maxMemory() shr 20, pssMb(), Debug.getNativeHeapAllocatedSize() shr 20,
             IdleAudit.leaks()
         )
     }
@@ -260,6 +292,7 @@ internal object Diag {
             append('\n').append("Cold start (process to first keyboard): ").append(if (s.coldStartMs >= 0) "${s.coldStartMs} ms" else "not measured yet").append('\n')
             append("Service start to first keyboard: ").append(if (s.serviceStartMs >= 0) "${s.serviceStartMs} ms" else "not measured yet").append('\n')
             startupSplit()?.let { append(it).append('\n') }
+            append(StartProbe.report(context)).append('\n')
             if (s.keyHandlerUs.count > 0) append("Key handling (main thread): avg ${f1(s.keyHandlerUs.avg / 1000)} ms, p95 ${f1(s.keyHandlerUs.p95 / 1000.0)} ms, max ${f1(s.keyHandlerUs.max / 1000.0)} ms (${s.keyHandlerUs.count} presses)\n")
             if (s.suggestionUs.count > 0) append("Suggestions (own thread): avg ${f1(s.suggestionUs.avg / 1000)} ms, p95 ${f1(s.suggestionUs.p95 / 1000.0)} ms, max ${f1(s.suggestionUs.max / 1000.0)} ms\n")
             if (s.keyToFrameMs.count > 0) append("Press to next frame: avg ${f1(s.keyToFrameMs.avg)} ms, p95 ${s.keyToFrameMs.p95} ms, max ${s.keyToFrameMs.max} ms\n")

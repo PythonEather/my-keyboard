@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -110,6 +111,7 @@ object EmojiCatalog {
             }
             val list = runCatching { load(app) }.getOrDefault(emptyList())
             runCatching { EmojiStyles.prepare(app) }
+            runCatching { EmojiPacks.ensureSelected(app) }
             withContext(Dispatchers.Main) { categories = list }
         }
     }
@@ -246,17 +248,25 @@ object EmojiStyles {
     private fun index(context: Context, style: String): BitSet = have.getOrPut(style) {
         val bits = BitSet()
         runCatching {
-            val s = context.assets.open("emoji/$style/index.txt").bufferedReader().use { it.readText() }
+            val s = if (EmojiPacks.isBundled(style)) context.assets.open("emoji/$style/index.txt").bufferedReader().use { it.readText() }
+            else if (EmojiPacks.installed(context, style)) File(EmojiPacks.dir(context, style), "index.txt").readText()
+            else ""
             for (i in s.indices) if (s[i] == '1') bits.set(i)
         }
         bits
+    }
+
+    /** 12.1.0 alpha 16: a pack was added or removed, so what was read about it is dropped. */
+    fun forget(style: String) {
+        have.remove(style)
+        for (key in sheets.snapshot().keys) if (key.startsWith("$style/")) sheets.remove(key)
     }
 
     fun has(context: Context, style: String, index: Int): Boolean = index >= 0 && index(context, style).get(index)
 
     /** 12.1.0 alpha 10: the small index files of all built-in styles are read in the background, so the first emoji grid does not read them on the main thread. */
     fun prepare(context: Context) {
-        for (t in builtIn) index(context, t.first)
+        for (t in builtIn) if (EmojiPacks.installed(context, t.first)) index(context, t.first)
     }
 
     fun cached(style: String, sheet: Int): ImageBitmap? = sheets.get("$style/$sheet")
@@ -268,7 +278,9 @@ object EmojiStyles {
             // one decode at a time: the panel and the background loading no longer decode the same sheet twice
             decodeLock.withLock {
                 sheets.get(key) ?: runCatching {
-                    context.assets.open("emoji/$key.webp").use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+                    val bmp = if (EmojiPacks.isBundled(style)) context.assets.open("emoji/$key.webp").use { BitmapFactory.decodeStream(it) }
+                    else BitmapFactory.decodeFile(File(EmojiPacks.dir(context, style), "$sheet.webp").path)
+                    bmp?.asImageBitmap()
                 }.getOrNull()?.also { sheets.put(key, it) }
             }
         }
@@ -287,7 +299,8 @@ object EmojiStyles {
 fun EmojiGlyph(emoji: String, size: Dp, style: String, font: FontFamily?, modifier: Modifier = Modifier, waitForImage: Boolean = false) {
     val context = LocalContext.current
     val index = remember(emoji, EmojiCatalog.categories) { EmojiCatalog.indexOf(emoji) }
-    val image = EmojiStyles.isImageStyle(style) && EmojiStyles.has(context, style, index)
+    // reading EmojiPacks.version draws the glyph again when a pack finishes downloading
+    val image = EmojiPacks.version >= 0 && EmojiStyles.isImageStyle(style) && EmojiStyles.has(context, style, index)
     if (image) {
         val sheetNo = index / 256
         val sheet by produceState(EmojiStyles.cached(style, sheetNo), style, sheetNo) {

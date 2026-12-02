@@ -17,6 +17,16 @@ Every later step is compared with these lines. They can only come from the phone
 The 500 and 2000 object runs draw only the first 256 objects (the scene limit) but send every change, so the line says "256 drawn,
 the limit". After alpha 17 raises the limit, the same runs draw all of them, and the lines of the two versions can be compared.
 
+## Start wait (alpha 16)
+
+The cold start has a long wait between the end of onCreate and Android's first request for the keyboard view (12 s, 2.3 s, 24 s and
+33 s in four reports). To see what happens in it:
+
+1. Diagnostics: turn on **Collect timings**.
+2. Restart the keyboard process (Settings, Apps, Expressive Keyboard Pro, Force stop), then open the keyboard in any app.
+3. Wait for the first keyboard. Diagnostics, **Share report**. Send the block "Start wait probe". Do it three times, because the
+   wait changes from start to start.
+
 ## Table
 
 | Run | Phone | Version | Frame avg / p95 (ms) | Slow frames | Key handling avg (ms) | Java gc runs | PSS (MB) | Battery / heat (start to end) |

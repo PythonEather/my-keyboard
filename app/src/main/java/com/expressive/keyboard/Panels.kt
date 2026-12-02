@@ -407,14 +407,16 @@ internal fun EmojiPanel(recents: List<String>, actions: KeyboardActions, setting
     val ahead = remember { BetaPrefs.emojiAhead }
     // 12.1.0 alpha 9: decode the picture sheets of this category and of its neighbours in the background
     LaunchedEffect(tab, style, cats) {
-        if (!ahead || !imageStyle) return@LaunchedEffect
+        if (!ahead || !imageStyle || !EmojiPacks.installed(context, style)) return@LaunchedEffect
         delay(150)
         for (t in intArrayOf(tab, tab + 1, tab - 1)) {
             val c = cats.getOrNull(t - 1) ?: continue
             for (n in c.items.map { it.index / 256 }.distinct()) EmojiStyles.sheet(context, style, n)
         }
     }
-    val list: List<String> = remember(tab, cats, recents, style) {
+    // 12.1.0 alpha 16: the list is built again when an emoji pack finishes downloading
+    val packsVersion = EmojiPacks.version
+    val list: List<String> = remember(tab, cats, recents, style, packsVersion) {
         if (tab == 0) recents
         else cats.getOrNull(tab - 1)?.items.orEmpty()
             .filter { it.system || (imageStyle && EmojiStyles.has(context, style, it.index)) || style == EmojiStyles.CUSTOM }

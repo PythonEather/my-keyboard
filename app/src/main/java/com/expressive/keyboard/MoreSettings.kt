@@ -586,7 +586,10 @@ internal fun ToolbarPage(settings: KeyboardSettings) {
     }
 }
 
-/** Стили эмодзи: системный, встроенные наборы картинок и свой шрифт. В каждой карточке — пример. */
+/**
+ * Стили эмодзи: системный, наборы картинок и свой шрифт. В каждой карточке — пример.
+ * 12.1.0 alpha 16: Twemoji is inside the app; the other picture styles are downloaded when you tap them (see EmojiPacks).
+ */
 @Composable
 internal fun EmojiStylePicker(settings: KeyboardSettings, onCustom: () -> Unit) {
     val context = LocalContext.current
@@ -594,18 +597,31 @@ internal fun EmojiStylePicker(settings: KeyboardSettings, onCustom: () -> Unit) 
     val font = remember(settings.emojiFontVersion) { FontRepository.emoji(context, settings.emojiFontVersion) }
     val options = listOf(EmojiStyles.SYSTEM to tr("Как в системе")) + EmojiStyles.builtIn.map { it.first to it.second } +
         (EmojiStyles.CUSTOM to tr("Свой шрифт…"))
+    // read here so the cards draw again when a pack arrives or goes
+    val packsVersion = EmojiPacks.version
+    val progress = EmojiPacks.progress
+    val errors = EmojiPacks.errors
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         options.forEach { (id, title) ->
             val sel = settings.emojiStyle == id
+            val pack = EmojiPacks.isPack(id)
+            val there = !pack || (packsVersion >= 0 && EmojiPacks.installed(context, id))
+            val percent = progress[id]
+            val error = errors[id]
             Column(
                 Modifier.width(132.dp).clip(RoundedCornerShape(if (sel) 26.dp else 16.dp))
                     .background(if (sel) cs.primaryContainer else cs.surfaceContainerHigh)
                     .clickable {
-                        if (id == EmojiStyles.CUSTOM && settings.emojiFontVersion == 0L) onCustom()
-                        else KeyboardPrefs.edit(context) { putString("emoji_style", id) }
+                        when {
+                            id == EmojiStyles.CUSTOM && settings.emojiFontVersion == 0L -> onCustom()
+                            pack && !there -> {
+                                if (percent == null) EmojiPacks.downloadAndSelect(context, id)
+                            }
+                            else -> KeyboardPrefs.edit(context) { putString("emoji_style", id) }
+                        }
                     }
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -617,6 +633,19 @@ internal fun EmojiStylePicker(settings: KeyboardSettings, onCustom: () -> Unit) 
                     title, style = MaterialTheme.typography.labelLarge, color = if (sel) cs.onPrimaryContainer else cs.onSurface,
                     maxLines = 2, minLines = 2
                 )
+                if (pack) {
+                    val note = when {
+                        percent != null -> tr("Downloading") + " $percent%"
+                        !there && error != null -> tr("Failed, tap to try again")
+                        !there -> tr("Tap to download") + " · " + EmojiPacks.sizeLabel(id)
+                        else -> tr("Remove download")
+                    }
+                    Text(
+                        note, style = MaterialTheme.typography.labelSmall,
+                        color = if (sel) cs.onPrimaryContainer else cs.onSurfaceVariant, maxLines = 1,
+                        modifier = if (there) Modifier.clickable { EmojiPacks.delete(context, id) } else Modifier
+                    )
+                }
             }
         }
     }
