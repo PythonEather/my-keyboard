@@ -46,6 +46,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
+import kotlinx.coroutines.flow.first
 import androidx.compose.animation.core.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.*
@@ -323,7 +324,10 @@ private fun SettingsScreenBody(settings: KeyboardSettings) {
                     transitionSpec = { (fadeIn(tween(220)) + scaleIn(spring(dampingRatio = 0.85f, stiffness = 380f), 0.96f)) togetherWith fadeOut(tween(120)) },
                     label = "detailPane"
                 ) { p ->
-                    SettingsPageScaffold(p, settings, onNavigate = { page = it }, showBack = p.parent != SettingsPage.HOME)
+                    SettingsPageScaffold(
+                        p, settings, onNavigate = { page = it }, showBack = p.parent != SettingsPage.HOME,
+                        settled = { transition.currentState == EnterExitState.Visible }
+                    )
                 }
             }
         }
@@ -348,7 +352,9 @@ private fun SettingsScreenBody(settings: KeyboardSettings) {
         label = "settingsPage"
     ) { p ->
         Box(Modifier.fillMaxSize().background(settingsPageBg()), contentAlignment = Alignment.TopCenter) {
-            Box(Modifier.widthIn(max = 720.dp)) { SettingsPageScaffold(p, settings, onNavigate = { page = it }) }
+            Box(Modifier.widthIn(max = 720.dp)) {
+                SettingsPageScaffold(p, settings, onNavigate = { page = it }, settled = { transition.currentState == EnterExitState.Visible })
+            }
         }
     }
 }
@@ -356,7 +362,9 @@ private fun SettingsScreenBody(settings: KeyboardSettings) {
 @Composable
 internal fun SettingsPageScaffold(
     page: SettingsPage, settings: KeyboardSettings, onNavigate: (SettingsPage) -> Unit,
-    selected: SettingsPage? = null, showBack: Boolean = page != SettingsPage.HOME
+    selected: SettingsPage? = null, showBack: Boolean = page != SettingsPage.HOME,
+    /** 12.1.0 alpha 14: true once the slide of this page has stopped; the body is built after that, so building it cannot stall the slide. */
+    settled: (() -> Boolean)? = null
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val cs = MaterialTheme.colorScheme
@@ -377,6 +385,11 @@ internal fun SettingsPageScaffold(
         if (!bodyReady) {
             withFrameNanos { }
             withFrameNanos { }
+            // alpha 14: build the body when the slide has stopped (at most 700 ms), not in the middle of it
+            val slideDone = settled
+            if (slideDone != null) kotlinx.coroutines.withTimeoutOrNull(700L) {
+                androidx.compose.runtime.snapshotFlow { slideDone() }.first { it }
+            }
             bodyReady = true
         }
         SettingsNav.warm = true

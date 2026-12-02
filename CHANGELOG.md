@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha14
+Fourteenth alpha of the performance update. Full notes: `release-notes/12.1.0alpha14.md`.
+- **Settings pages:** the body of a page is built after its slide has stopped (at most 700 ms later), so building it no longer stalls the slide
+- **Baseline profile:** now also covers the settings screens, the shared setting rows, the translation tables, and the emoji, clipboard and toolbar code, so the first opening of each page runs compiled code
+
 ## 12.1.0alpha13
 Thirteenth alpha of the performance update. Full notes: `release-notes/12.1.0alpha13.md`.
 - **Top bar:** the bar now runs from side to side and from the top edge down behind the toolbar row, with rounded bottom corners like Pixel Settings. The paste offer sits in its first row. The "Same as the toolbar" switch and the bar width option are gone
