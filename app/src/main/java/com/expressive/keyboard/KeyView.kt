@@ -249,9 +249,11 @@ internal fun KeyView(
     liveUpper: () -> Boolean = { upper },
     /** Промежутки между клавишами (по горизонтали и между рядами): касание в половине промежутка — тоже эта клавиша. */
     gapX: Dp = 0.dp,
-    gapY: Dp = 0.dp
+    gapY: Dp = 0.dp,
+    /** 12.1.0 alpha 10: the list of active plugins is read once by the key grid and handed down, so no key subscribes to it on its own. */
+    activePlugins: List<KeyboardPlugin>
 ) {
-    val pluginState = PluginRepository.active
+    val pluginState = activePlugins
     // с рядом цифр цифра под буквой верхнего ряда лишняя — она и так на виду
     // свои символы при удержании (настройка) важнее и режима «как в Gboard», и правила про цифры
     val userSet = remember(key.label, settings.keyVariants) { UserVariants.has(key.label) }

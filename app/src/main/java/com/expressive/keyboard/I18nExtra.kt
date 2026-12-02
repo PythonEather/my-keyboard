@@ -3,6 +3,22 @@ package com.expressive.keyboard
 // Дополнительные английские и испанские строки. tr() смотрит сюда раньше основных таблиц.
 
 internal val EN_EXTRA: Map<String, String> = hashMapOf(
+    // 12.1.0 alpha 10: top bar
+    "Верхняя полоса" to "Top bar",
+    "Строка постоянной высоты над панелью инструментов. Предложение вставки показывается внутри неё, поэтому клавиатура не меняет высоту. «Обычная» — как раньше" to "A row of fixed height above the toolbar. The paste offer shows inside it, so the keyboard never changes height. Plain keeps the old behaviour",
+    "Обычная" to "Plain",
+    "Картинка" to "Picture",
+    "Медленная анимация с низкой частотой кадров. В режиме экономии заряда стоит на месте" to "Slow animation at a low frame rate. It stands still in battery saver",
+    "Северное сияние" to "Aurora",
+    "Угли" to "Embers",
+    "Звёздное небо" to "Night sky",
+    "Волны" to "Waves",
+    "Огонь дракона" to "Dragon fire",
+    "Нажмите, чтобы выбрать другую картинку" to "Tap to pick another picture",
+    "Выберите картинку из галереи. Она копируется и уменьшается, поэтому оригинал можно удалить" to "Pick a picture from the gallery. It is copied and scaled, so deleting the original is fine",
+    "Вписывание" to "Fit",
+    "«Заполнить» обрезает картинку по полосе, «Вписать» показывает её целиком" to "Fill crops the picture to the bar, Fit shows all of it",
+    "Затемнение под предложением" to "Darken behind the offer",
     "Что нового" to "What's new",
     "Подробнее" to "Read more",
     "Свернуть" to "Show less",

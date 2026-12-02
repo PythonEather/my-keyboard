@@ -1116,13 +1116,36 @@ class ComposeKeyboardService : InputMethodService(),
         selectionHandler.postDelayed({
             if (generation != inputGeneration || composing.isNotEmpty() || lastTypedChar != null) return@postDelayed
             if (!autoCapAllowed() || kb.shift != shiftThen || kb.shift == ShiftState.CAPS_LOCK) return@postDelayed
-            val before = runCatching { currentInputConnection?.getTextBeforeCursor(64, 0) }.getOrNull() ?: return@postDelayed
+            val ic = currentInputConnection ?: return@postDelayed
+            if (BetaPrefs.askOffThread) {
+                // 12.1.0 alpha 10: the question to the typing app is a blocking call (174 ms in one report). It is asked on a helper
+                // thread; the answer is applied on the main thread only if nothing happened meanwhile. Switch: BetaPrefs.askOffThread
+                textReader.execute {
+                    val before = runCatching { ic.getTextBeforeCursor(64, 0) }.getOrNull() ?: return@execute
+                    val cap = capsAfter(before)
+                    selectionHandler.post {
+                        if (generation != inputGeneration || composing.isNotEmpty() || lastTypedChar != null) return@post
+                        if (!autoCapAllowed() || kb.shift != shiftThen || kb.shift == ShiftState.CAPS_LOCK) return@post
+                        if (cap != (kb.shift == ShiftState.SINGLE)) {
+                            kb.shift = if (cap) ShiftState.SINGLE else ShiftState.OFF
+                            autoShift = cap
+                        }
+                    }
+                }
+                return@postDelayed
+            }
+            val before = runCatching { ic.getTextBeforeCursor(64, 0) }.getOrNull() ?: return@postDelayed
             val cap = capsAfter(before)
             if (cap != (kb.shift == ShiftState.SINGLE)) {
                 kb.shift = if (cap) ShiftState.SINGLE else ShiftState.OFF
                 autoShift = cap
             }
         }, 80L)
+    }
+
+    /** One helper thread for questions to the typing app that must not block the keyboard (see [checkSentenceStartSoon]). */
+    private val textReader: java.util.concurrent.ExecutorService by lazy {
+        java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "kb-text-reader").apply { isDaemon = true } }
     }
 
     private var inspectPos = -1

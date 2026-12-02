@@ -713,7 +713,10 @@ internal fun KeyboardScreen(
         ) {
             if (settings.editBar && !settings.landscape) EditBar(state, actions, palette)
             // just-copied offer in its own row above the toolbar, so the toolbar and the suggestions stay where they are
-            if (settings.clipOfferTop && panel == ActivePanel.KEYBOARD && !state.toolbarOpen) {
+            // alpha 10: with the top bar on (picture or theme) the row is always there and the offer shows inside it
+            if (settings.topBarMode != TopBarMode.PLAIN && panel == ActivePanel.KEYBOARD && !state.toolbarOpen) {
+                TopBarRow(settings, state.clipOffer, state.clipOfferSecret, actions, palette, font)
+            } else if (settings.clipOfferTop && panel == ActivePanel.KEYBOARD && !state.toolbarOpen) {
                 ClipOfferTop(state.clipOffer, state.clipOfferSecret, actions, palette, font, BetaPrefs.clipOfferReserve, BetaPrefs.clipOfferSlide)
             }
             // закреплённая панель функций — одна: если строку инструментов открыли в заголовке, вторая не нужна
@@ -871,6 +874,8 @@ internal fun KeyGrid(
     val shift = state.shift
     val enter = state.enterAction
     val pluginLayouts = PluginRepository.layouts
+    // alpha 10: read here once, not in every key (each key used to subscribe to the same state on its own)
+    val activePlugins = PluginRepository.active
     val scriptLayouts = ScriptHost.layoutOverrides
     val langLabels = remember(settings.languages, Languages.extra) { Languages.enabled(settings).map { it.label } }
     val split = !settings.floating && settings.landscape && settings.landscapeSplit
@@ -949,7 +954,8 @@ internal fun KeyGrid(
                         editorEnter = state.panel == ActivePanel.KEYBOARD,
                         liveUpper = { state.shift != ShiftState.OFF && state.symbolsPage == 0 },
                         gapX = hSpace,
-                        gapY = settings.rowSpacingDp.dp
+                        gapY = settings.rowSpacingDp.dp,
+                        activePlugins = activePlugins
                     )
                 }
             }

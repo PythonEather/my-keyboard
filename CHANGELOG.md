@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha10
+Tenth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha10.md`.
+- **Top bar:** a row of fixed height above the toolbar with three looks: Plain (as before), Picture (your own picture) or Theme (five slow animated themes). The paste offer shows inside it, so the keyboard never changes height. Settings → Clipboard → Top bar. Default: Plain
+- **Keys:** the list of active plugins is read once by the key grid, not by every key (the stack of the 650 ms frame pointed there)
+- **Waiting on the typing app:** the late check of the first capital letter asks the app on a helper thread. Switch: Diagnostics → Performance (alpha)
+- **Emoji:** the small index files of all emoji styles are read in the background with the catalog
+
 ## 12.1.0alpha9
 Ninth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha9.md`.
 - **Waiting on the typing app:** the text around the cursor is no longer read before the keyboard appears when a field opens, and a burst of cursor moves is read once. Switch: Diagnostics → Performance (alpha)

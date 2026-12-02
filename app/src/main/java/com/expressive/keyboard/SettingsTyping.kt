@@ -458,6 +458,7 @@ internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
             KeyboardPrefs.edit(context) { putBoolean("incognito", it) }
         }
     }
+    if (part == SettingsPage.CLIPBOARD) TopBarSettings(settings)
     if (part == SettingsPage.CLIPBOARD) SettingsSection("Буфер обмена") {
         ToggleItem(
             Icons.Rounded.ContentPaste, "История буфера",

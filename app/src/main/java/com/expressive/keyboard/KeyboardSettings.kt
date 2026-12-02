@@ -351,6 +351,14 @@ data class KeyboardSettings(
     val clipboardHistory: Boolean = true,
     /** Just-copied offer (paste chip) sits in its own row above the toolbar instead of replacing it. */
     val clipOfferTop: Boolean = false,
+    /** 12.1.0 alpha 10: the top bar above the toolbar: PLAIN (the old way) | IMAGE | THEME. See TopBar.kt. */
+    val topBarMode: String = "PLAIN",
+    val topBarTheme: String = "aurora",
+    /** FILL (crop to the bar) | FIT. */
+    val topBarFit: String = "FILL",
+    val topBarDim: Float = 0.25f,
+    /** Changes with every new picture, so the old one is decoded again. */
+    val topBarStamp: Long = 0L,
     val clipboardSize: Int = 50,
     /** Сколько хранить записи буфера: 1H | 1D | 7D | 30D | FOREVER. */
     val clipboardKeep: String = "FOREVER",
@@ -880,6 +888,11 @@ object KeyboardPrefs {
             numberRowScale = p.getFloat("number_row_scale", 0.78f).coerceIn(0.6f, 1.1f),
             clipboardHistory = p.getBoolean("clipboard_history", true),
             clipOfferTop = p.getBoolean("clip_offer_top", false),
+            topBarMode = (p.getString("top_bar_mode", "PLAIN") ?: "PLAIN").takeIf { it == "IMAGE" || it == "THEME" } ?: "PLAIN",
+            topBarTheme = p.getString("top_bar_theme", "aurora") ?: "aurora",
+            topBarFit = if (p.getString("top_bar_fit", "FILL") == "FIT") "FIT" else "FILL",
+            topBarDim = p.getFloat("top_bar_dim", 0.25f).coerceIn(0f, 0.7f),
+            topBarStamp = p.getLong("top_bar_stamp", 0L),
             // 0 — без ограничения числа записей
             clipboardSize = p.getInt("clipboard_size", 50).let { if (it <= 0) Int.MAX_VALUE else it.coerceIn(5, 5000) },
             clipboardKeep = p.getString("clipboard_keep", "FOREVER") ?: "FOREVER",

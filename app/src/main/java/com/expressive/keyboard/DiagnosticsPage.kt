@@ -199,6 +199,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             "Picture sheets of the open emoji category and of its neighbours are decoded in the background, and no text emoji is drawn while a sheet loads (it used to draw them and swap them for pictures). Uses up to 24 MB while the emoji panel is open. Turn off if emoji appear blank",
             BetaPrefs.EMOJI_AHEAD, true
         )
+        BetaToggle(
+            Icons.Rounded.Speed, "Ask the app for text on a helper thread",
+            "The check of the first capital letter, a moment after a field opens, asks the app you type in. That question blocks whoever asks, so it is now asked on a helper thread and the keyboard never waits for it. Turn off if the first letter's capital is wrong",
+            BetaPrefs.ASK_OFF_THREAD, true
+        )
     }
 
     // ---- slow frames

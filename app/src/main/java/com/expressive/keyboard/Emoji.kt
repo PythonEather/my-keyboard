@@ -109,6 +109,7 @@ object EmojiCatalog {
                 waited += 100
             }
             val list = runCatching { load(app) }.getOrDefault(emptyList())
+            runCatching { EmojiStyles.prepare(app) }
             withContext(Dispatchers.Main) { categories = list }
         }
     }
@@ -252,6 +253,11 @@ object EmojiStyles {
     }
 
     fun has(context: Context, style: String, index: Int): Boolean = index >= 0 && index(context, style).get(index)
+
+    /** 12.1.0 alpha 10: the small index files of all built-in styles are read in the background, so the first emoji grid does not read them on the main thread. */
+    fun prepare(context: Context) {
+        for (t in builtIn) index(context, t.first)
+    }
 
     fun cached(style: String, sheet: Int): ImageBitmap? = sheets.get("$style/$sheet")
 

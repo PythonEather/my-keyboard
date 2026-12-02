@@ -44,6 +44,7 @@ internal object BetaPrefs {
     const val CLIP_OFFER_SLIDE = "clip_offer_slide"
     const val CLIP_OFFER_RESERVE = "clip_offer_reserve"
     const val EMOJI_AHEAD = "emoji_ahead"
+    const val ASK_OFF_THREAD = "ask_off_thread"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -101,6 +102,8 @@ internal object BetaPrefs {
     val clipOfferReserve: Boolean get() = b(CLIP_OFFER_RESERVE, false)
     /** 12.1.0 alpha 9: emoji picture sheets of the open and the neighbouring categories are decoded in the background, and no text emoji is drawn while a sheet loads. Off = as before. */
     val emojiAhead: Boolean get() = b(EMOJI_AHEAD, true)
+    /** 12.1.0 alpha 10: the late check of the first capital letter asks the typing app on a helper thread, so the main thread never waits for the answer. Off = on the main thread, as in alpha 9. */
+    val askOffThread: Boolean get() = b(ASK_OFF_THREAD, true)
 
     /**
      * The beta program, like the one in Google Play: on = test versions are offered, off = only final releases. Phones that never
