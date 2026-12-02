@@ -512,6 +512,7 @@ class ComposeKeyboardService : InputMethodService(),
                 if (ScriptHost.has("shift")) ScriptHost.emit("shift", scriptShift())
             }
         }
+        Diag.createDone()
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -586,6 +587,7 @@ class ComposeKeyboardService : InputMethodService(),
     private var blurGuard: View? = null
 
     override fun onCreateInputView(): View {
+        Diag.inputViewRequested()
         // Android пересоздаёт окно клавиатуры (поворот, смена темы): старая разметка живёт до уничтожения сервиса,
         // и её клавиши путаются с новыми — освобождаем её явно
         composeView?.disposeComposition()

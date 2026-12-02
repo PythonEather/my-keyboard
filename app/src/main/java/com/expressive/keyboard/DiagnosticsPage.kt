@@ -159,6 +159,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             "Long lists of numbers go between a Lua plugin and the keyboard as one array instead of one object per number, so there is less garbage to clean up. Takes effect when a plugin loads. Turn off if a Lua plugin gets wrong numbers",
             BetaPrefs.LUA_PACKED, true
         )
+        BetaToggle(
+            Icons.Rounded.Memory, "Lower memory peaks for Lua plugins",
+            "Lua 5.5 lets a plugin's memory grow to about 2.8 times what it really uses before it cleans up. This cleans up at 1.3 times. A big plugin such as Jade Peaks then stays under its memory limit, which avoids a long full cleanup pause, for a little more cleanup work. Takes effect when a plugin loads",
+            BetaPrefs.LUA_GC_TIGHT, true
+        )
     }
 
     // ---- slow frames

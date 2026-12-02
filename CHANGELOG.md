@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha6
+Sixth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha6.md`.
+- **Lua memory:** Lua 5.5 waits until a plugin's heap is 2.5 times its live size before it collects (5.4: 2 times). A big plugin then reaches the 256 MB limit, and Lua stops everything for one full collection (172 ms on a PC test with a 145 MB world). Now Lua collects at 1.3 times. Switch: Diagnostics → Performance (alpha)
+- **Slow-frame log:** each line now also shows the keyboard window's frame split into its phases (measure, draw, sync, swap) and the longest main-thread message with its handler. The report ends the list with the 10 longest and 10 newest lines and adds a line with the share of slow frames by cause
+- **Start-up:** the report splits the service start into our onCreate, the wait until Android asks for the keyboard view, and showing it
+
 ## 12.1.0alpha5
 Fifth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha5.md`.
 - The slow-frame log now says what the frame was made of: plugin calls (count, total, the longest one and its plugin), the longest GL pass (with the 3D scene and the mesh upload inside it), the size of all Lua heaps, and how many Java collections ran. Nothing changes while the log is off

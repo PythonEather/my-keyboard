@@ -815,6 +815,17 @@ object ScriptHost {
         return total
     }
 
+    /** The Lua mod with the biggest heap, as "id KB" (for the slow-frame log), or an empty text. */
+    fun luaMemoryTop(): String {
+        var best = 0L
+        var id = ""
+        for (m in mods.values) {
+            val kb = ((m.runtime as? LuaPluginRuntime)?.memoryKb() ?: 0).toLong()
+            if (kb > best) { best = kb; id = m.plugin.id }
+        }
+        return if (best > 0) "$id ${best / 1024} MB" else ""
+    }
+
     /** Кадр анимации для подписчиков "frame": dt — миллисекунды с прошлого кадра. */
     fun frame(dt: Long) {
         emitWithBudget("frame", { m -> frameLimitOf(m) }, arrayOf<Any?>(dt.toDouble()))

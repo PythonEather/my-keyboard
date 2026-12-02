@@ -6,7 +6,13 @@ import android.os.Build
 import android.os.Debug
 import android.os.Process
 import android.os.SystemClock
+import android.inputmethodservice.InputMethodService
+import android.os.HandlerThread
+import android.os.Looper
+import android.util.Printer
 import android.view.Choreographer
+import android.view.FrameMetrics
+import android.view.Window
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -23,6 +29,9 @@ internal object Diag {
     @Volatile var serviceStartMs = -1L
         private set
     private var serviceCreatedAt = 0L
+    private var createDoneAt = 0L
+    private var viewAskedAt = 0L
+    private var shownAt = 0L
     private var shown = false
 
     private val keyHandler = TimingRing()
@@ -42,11 +51,22 @@ internal object Diag {
         serviceCreatedAt = SystemClock.elapsedRealtime()
     }
 
+    /** 12.1.0 alpha 6: the end of onCreate, and the first time Android asks for the keyboard view: they split the service start into work and waiting. */
+    fun createDone() { if (createDoneAt == 0L) createDoneAt = SystemClock.elapsedRealtime() }
+    fun inputViewRequested() { if (viewAskedAt == 0L) viewAskedAt = SystemClock.elapsedRealtime() }
+
+    /** Where the service start went: our onCreate, Android waiting before it asked for the view, and building and showing the view. */
+    fun startupSplit(): String? {
+        if (serviceCreatedAt == 0L || createDoneAt == 0L || viewAskedAt == 0L || shownAt == 0L) return null
+        return "  of which onCreate ${createDoneAt - serviceCreatedAt} ms, then ${viewAskedAt - createDoneAt} ms until Android asked for the keyboard view, then ${shownAt - viewAskedAt} ms to show it"
+    }
+
     /** The first time the keyboard window is on screen after the process started. */
     fun firstShown() {
         if (shown) return
         shown = true
         val now = SystemClock.elapsedRealtime()
+        shownAt = now
         if (serviceCreatedAt > 0) serviceStartMs = now - serviceCreatedAt
         coldStartMs = if (Build.VERSION.SDK_INT >= 24) now - Process.getStartElapsedRealtime() else serviceStartMs
     }
@@ -85,7 +105,10 @@ internal object Diag {
                     frames.add(ms)
                     totalFrames++
                     if (ms > 32) slowFrames++
-                    if (ms >= BetaPrefs.slowFrameMs) SlowFrameLog.add(ms, describe?.invoke().orEmpty() + spent.describe())
+                    if (ms >= BetaPrefs.slowFrameMs) {
+                        SlowFrameLog.add(ms, describe?.invoke().orEmpty() + spent.describe())
+                        FrameCost.noteSlow(spent)
+                    }
                 }
             }
             Choreographer.getInstance().postFrameCallback(this)
@@ -98,10 +121,61 @@ internal object Diag {
         sampling = true
         lastFrameNanos = 0L
         Choreographer.getInstance().postFrameCallback(frameCallback)
+        if (BetaPrefs.slowFrameLog) startUiTrace((context as? InputMethodService)?.window?.window)
+    }
+
+    // ---- 12.1.0 alpha 6: what the UI thread did (only while the slow-frame log is on and the keyboard is on screen)
+
+    private var metricsWindow: Window? = null
+    private var metricsThread: HandlerThread? = null
+    private var msgStartNs = 0L
+    private var msgLine = ""
+
+    private val metricsListener = Window.OnFrameMetricsAvailableListener { _, fm, _ ->
+        val total = fm.getMetric(FrameMetrics.TOTAL_DURATION)
+        if (FrameCost.on && total >= 8_000_000L) {
+            FrameCost.ui(
+                total, fm.getMetric(FrameMetrics.INPUT_HANDLING_DURATION), fm.getMetric(FrameMetrics.ANIMATION_DURATION),
+                fm.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION), fm.getMetric(FrameMetrics.DRAW_DURATION),
+                fm.getMetric(FrameMetrics.SYNC_DURATION), fm.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION),
+                fm.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION), fm.getMetric(FrameMetrics.UNKNOWN_DELAY_DURATION)
+            )
+        }
+    }
+
+    /** Every message the main thread runs, with its length. Only a message of 8 ms or more is kept, and only the longest one per frame. */
+    private val messagePrinter = Printer { line ->
+        if (line.startsWith(">>>>>")) {
+            msgStartNs = System.nanoTime()
+            msgLine = line
+        } else if (line.startsWith("<<<<<")) {
+            val ms = (System.nanoTime() - msgStartNs) / 1_000_000L
+            if (ms >= 8L && FrameCost.on) FrameCost.mainMessage(ms, msgLine)
+        }
+    }
+
+    private fun startUiTrace(window: Window?) {
+        runCatching {
+            if (window != null && metricsWindow == null) {
+                val thread = metricsThread ?: HandlerThread("diag-metrics").also { it.start(); metricsThread = it }
+                window.addOnFrameMetricsAvailableListener(metricsListener, android.os.Handler(thread.looper))
+                metricsWindow = window
+            }
+            Looper.getMainLooper().setMessageLogging(messagePrinter)
+        }
+    }
+
+    private fun stopUiTrace() {
+        runCatching {
+            metricsWindow?.removeOnFrameMetricsAvailableListener(metricsListener)
+            Looper.getMainLooper().setMessageLogging(null)
+        }
+        metricsWindow = null
     }
 
     fun windowHidden() {
         sampling = false
+        stopUiTrace()
         Choreographer.getInstance().removeFrameCallback(frameCallback)
         lastFrameNanos = 0L
     }
@@ -109,7 +183,7 @@ internal object Diag {
     fun isRunning(): Boolean = sampling
 
     fun reset() {
-        keyHandler.clear(); keyToFrame.clear(); suggestions.clear(); frames.clear(); slowFrames = 0; totalFrames = 0
+        keyHandler.clear(); keyToFrame.clear(); suggestions.clear(); frames.clear(); slowFrames = 0; totalFrames = 0; FrameCost.resetSummary()
     }
 
     // ---- snapshot
@@ -148,15 +222,17 @@ internal object Diag {
             append("Safe mode: ").append(SafeMode.describe(context)).append('\n')
             append('\n').append("Cold start (process to first keyboard): ").append(if (s.coldStartMs >= 0) "${s.coldStartMs} ms" else "not measured yet").append('\n')
             append("Service start to first keyboard: ").append(if (s.serviceStartMs >= 0) "${s.serviceStartMs} ms" else "not measured yet").append('\n')
+            startupSplit()?.let { append(it).append('\n') }
             if (s.keyHandlerUs.count > 0) append("Key handling (main thread): avg ${f1(s.keyHandlerUs.avg / 1000)} ms, p95 ${f1(s.keyHandlerUs.p95 / 1000.0)} ms, max ${f1(s.keyHandlerUs.max / 1000.0)} ms (${s.keyHandlerUs.count} presses)\n")
             if (s.suggestionUs.count > 0) append("Suggestions (own thread): avg ${f1(s.suggestionUs.avg / 1000)} ms, p95 ${f1(s.suggestionUs.p95 / 1000.0)} ms, max ${f1(s.suggestionUs.max / 1000.0)} ms\n")
             if (s.keyToFrameMs.count > 0) append("Press to next frame: avg ${f1(s.keyToFrameMs.avg)} ms, p95 ${s.keyToFrameMs.p95} ms, max ${s.keyToFrameMs.max} ms\n")
             if (s.frameMs.count > 0) append("Frames: avg ${f1(s.frameMs.avg)} ms, p95 ${s.frameMs.p95} ms, slow (over 32 ms) ${f1(s.slowFramePercent)}%\n")
+            FrameCost.summary()?.let { append(it).append('\n') }
             append("Memory: heap ${s.heapUsedMb}/${s.heapMaxMb} MB, PSS ${s.pssMb} MB, native ${s.nativeMb} MB\n")
             if (s.idleLeaks.isNotEmpty()) append("Idle leaks (still running while hidden): ").append(s.idleLeaks.entries.joinToString { "${it.key} x${it.value}" }).append('\n')
             UpdateHealth.lastReport(context)?.let { append('\n').append("Update health check:\n").append(it).append('\n') }
-            val slow = SlowFrameLog.read(context, 20)
-            if (slow.isNotBlank()) append('\n').append("Slow frames (newest last):\n").append(slow).append('\n')
+            val slow = SlowFrameLog.readReport(context)
+            if (slow.isNotBlank()) append('\n').append("Slow frames (10 longest and 10 newest, oldest first):\n").append(slow).append('\n')
             CrashLog.read(context)?.let { append('\n').append("Last crash:\n").append(it.take(4000)).append('\n') }
         }
     }
@@ -190,10 +266,20 @@ internal object FrameCost {
     private var sceneNs = 0L
     private var uploadNs = 0L
     private var lastGc = -1L
+    private var uiTotalNs = 0L
+    private var uiParts = ""
+    private var mainMs = 0L
+    private var mainWhat = ""
+    private var slowCount = 0
+    private var slowPlugin = 0
+    private var slowGl = 0
+    private var slowUi = 0
+    private var slowNone = 0
 
     class Snap(
         val pluginMs: Long, val pluginCalls: Int, val topMs: Long, val topWhat: String,
         val glDraws: Int, val glMaxMs: Long, val sceneMs: Long, val uploadMs: Long, val gcRuns: Long,
+        val uiMs: Long = 0L, val uiParts: String = "", val mainMs: Long = 0L, val mainWhat: String = "",
     ) {
         /** The text added to a slow-frame line: plugins, GL, the Lua heap and Java collections. */
         fun describe(): String {
@@ -203,8 +289,14 @@ internal object FrameCost {
             if (topMs > 0) b.append(" (longest ").append(topMs).append(" ms ").append(topWhat).append(')')
             b.append(" | gl ").append(glDraws).append(" draws, longest ").append(glMaxMs).append(" ms")
             if (sceneMs > 0 || uploadMs > 0) b.append(" (scene ").append(sceneMs).append(", mesh upload ").append(uploadMs).append(')')
+            if (uiMs > 0) b.append(" | ui frame ").append(uiMs).append(" ms (").append(uiParts).append(')')
+            if (mainMs > 0) b.append(" | main thread message ").append(mainMs).append(" ms ").append(mainWhat)
             val luaKb = runCatching { ScriptHost.luaMemoryKb() }.getOrDefault(0L)
-            if (luaKb > 0) b.append(" | lua ").append(luaKb / 1024).append(" MB")
+            if (luaKb > 0) {
+                b.append(" | lua ").append(luaKb / 1024).append(" MB")
+                val top = runCatching { ScriptHost.luaMemoryTop() }.getOrDefault("")
+                if (top.isNotEmpty()) b.append(" (biggest: ").append(top).append(')')
+            }
             if (gcRuns > 0) b.append(" | java gc +").append(gcRuns)
             return b.toString()
         }
@@ -218,6 +310,50 @@ internal object FrameCost {
         }
     }
 
+    /** The longest frame of the keyboard window since the last frame, split into its phases (FrameMetrics, nanoseconds). */
+    fun ui(total: Long, input: Long, anim: Long, measure: Long, draw: Long, sync: Long, issue: Long, swap: Long, delay: Long) {
+        synchronized(lock) {
+            if (total > uiTotalNs) {
+                uiTotalNs = total
+                uiParts = "input ${input / 1_000_000L}, anim ${anim / 1_000_000L}, measure ${measure / 1_000_000L}, draw ${draw / 1_000_000L}, sync ${sync / 1_000_000L}, issue ${issue / 1_000_000L}, swap ${swap / 1_000_000L}, delay ${delay / 1_000_000L}"
+            }
+        }
+    }
+
+    /** The longest main-thread message since the last frame: its handler and callback. */
+    fun mainMessage(ms: Long, line: String) {
+        synchronized(lock) {
+            if (ms > mainMs) {
+                mainMs = ms
+                mainWhat = line.removePrefix(">>>>> Dispatching to ").take(110)
+            }
+        }
+    }
+
+    /** Counts the cause of a slow frame; a frame can have more than one. */
+    fun noteSlow(s: Snap) {
+        if (!on) return
+        synchronized(lock) {
+            slowCount++
+            val plugin = s.pluginMs >= 10L
+            val gl = s.glMaxMs >= 20L
+            val ui = s.uiMs >= 20L || s.mainMs >= 20L
+            if (plugin) slowPlugin++
+            if (gl) slowGl++
+            if (ui) slowUi++
+            if (!plugin && !gl && !ui) slowNone++
+        }
+    }
+
+    fun resetSummary() { synchronized(lock) { slowCount = 0; slowPlugin = 0; slowGl = 0; slowUi = 0; slowNone = 0 } }
+
+    /** One line for the report: what the slow frames of this session had in them. */
+    fun summary(): String? = synchronized(lock) {
+        if (slowCount == 0) return null
+        fun pct(n: Int) = (100 * n + slowCount / 2) / slowCount
+        "Slow frames by cause ($slowCount, a frame can have more than one): plugin call 10 ms or more ${pct(slowPlugin)}%, GL pass 20 ms or more ${pct(slowGl)}%, UI thread 20 ms or more ${pct(slowUi)}%, none of these ${pct(slowNone)}%"
+    }
+
     /** One pass of the GL thread, in nanoseconds. */
     fun gl(ns: Long) { synchronized(lock) { glDraws++; if (ns > glMaxNs) glMaxNs = ns } }
     fun scene(ns: Long) { synchronized(lock) { sceneNs += ns } }
@@ -229,9 +365,13 @@ internal object FrameCost {
         val runs = if (gc >= 0 && lastGc >= 0) gc - lastGc else 0L
         lastGc = gc
         synchronized(lock) {
-            val s = Snap(pluginMs, pluginCalls, topMs, topWhat, glDraws, glMaxNs / 1_000_000L, sceneNs / 1_000_000L, uploadNs / 1_000_000L, runs)
+            val s = Snap(
+                pluginMs, pluginCalls, topMs, topWhat, glDraws, glMaxNs / 1_000_000L, sceneNs / 1_000_000L, uploadNs / 1_000_000L, runs,
+                uiTotalNs / 1_000_000L, uiParts, mainMs, mainWhat
+            )
             pluginMs = 0L; pluginCalls = 0; topMs = 0L; topWhat = ""
             glDraws = 0; glMaxNs = 0L; sceneNs = 0L; uploadNs = 0L
+            uiTotalNs = 0L; uiParts = ""; mainMs = 0L; mainWhat = ""
             return s
         }
     }
@@ -276,6 +416,17 @@ internal object SlowFrameLog {
             }
         }
     }
+
+    /** The report's list: the 10 longest and the 10 newest of the last 300 lines, in the order they were written. */
+    fun readReport(ctx: Context): String = runCatching {
+        val lines = file(ctx).takeIf { it.exists() }?.readLines()?.takeLast(300).orEmpty()
+        if (lines.size <= 20) return@runCatching lines.joinToString("\n")
+        fun msOf(l: String) = Regex("""^\S+ \S+\s+(\d+) ms""").find(l)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val keep = HashSet<Int>()
+        lines.indices.sortedByDescending { msOf(lines[it]) }.take(10).forEach { keep += it }
+        for (i in lines.size - 10 until lines.size) keep += i
+        lines.indices.filter { it in keep }.joinToString("\n") { lines[it] }
+    }.getOrDefault("")
 
     fun read(ctx: Context, last: Int): String = runCatching {
         file(ctx).takeIf { it.exists() }?.readLines()?.takeLast(last)?.joinToString("\n").orEmpty()

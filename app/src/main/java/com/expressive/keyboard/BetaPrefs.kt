@@ -36,6 +36,7 @@ internal object BetaPrefs {
     const val GL_FEED = "gl_feed"
     const val SCENE_FAST = "scene_fast"
     const val LUA_PACKED = "lua_packed"
+    const val LUA_GC_TIGHT = "lua_gc_tight"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -77,6 +78,8 @@ internal object BetaPrefs {
     val sceneFast: Boolean get() = b(SCENE_FAST, true)
     /** 12.1.0 alpha 4: a list of numbers crosses between a Lua plugin and the keyboard as one array, not one boxed number each. Off = the old way. Read when a plugin loads. */
     val luaPacked: Boolean get() = b(LUA_PACKED, true)
+    /** 12.1.0 alpha 6: Lua collects when its heap has grown 30% (not 150%) over the live size. Less memory at the peak, a little more collection work. Read when a plugin loads. */
+    val luaGcTight: Boolean get() = b(LUA_GC_TIGHT, true)
 
     /**
      * The beta program, like the one in Google Play: on = test versions are offered, off = only final releases. Phones that never

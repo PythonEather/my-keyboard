@@ -1040,6 +1040,20 @@ Java_com_expressive_keyboard_LuaPluginRuntime_nativeMemoryKb(JNIEnv *env, jobjec
     return plugin ? (jint)lua_gc(plugin->L, LUA_GCCOUNT) : 0;
 }
 
+/*
+ * How much the Lua heap may grow before the next collection starts, in percent of the live size. Lua 5.5 starts at 250
+ * (5.4 was 200): a mod with 140 MB of live data wants to climb to about 350 MB, and at the 256 MB limit Lua stops everything
+ * for one full collection. A lower number keeps the peak near the live size and costs a little more collection work
+ * (Diagnostics -> Performance (alpha)).
+ */
+JNIEXPORT void JNICALL
+Java_com_expressive_keyboard_LuaPluginRuntime_nativeSetGcPause(JNIEnv *env, jobject owner, jlong handle, jint pause) {
+    (void)env;
+    (void)owner;
+    PluginRuntime *plugin = (PluginRuntime *)(intptr_t)handle;
+    if (plugin && plugin->L && pause >= 100 && pause <= 1000) lua_gc(plugin->L, LUA_GCPARAM, LUA_GCPPAUSE, (int)pause);
+}
+
 /* Switches the packed number lists on or off for one runtime (Diagnostics -> Performance). */
 JNIEXPORT void JNICALL
 Java_com_expressive_keyboard_LuaPluginRuntime_nativeSetPacked(JNIEnv *env, jobject owner, jlong handle, jboolean on) {
