@@ -60,7 +60,7 @@ object GlTextures {
     }
 
     /** Uniforms the keyboard fills in itself: a texture may not take these names. */
-    private val RESERVED = hashSetOf("iPrev", "iTime", "iFrame", "iResolution", "iDensity", "iTouch", "iTilt", "iAudio")
+    private val RESERVED = hashSetOf("iPrev", "iTime", "iFrame", "iResolution", "iDensity", "iTouch", "iTilt", "iAudio", GlFeed.DATA_NAME, GlFeed.DATA_SIZE_NAME)
 
     fun sizeUniform(name: String): String = name + "Size"
 

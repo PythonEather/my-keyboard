@@ -86,7 +86,7 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
     val sampling = BetaPrefs.diagSampling
     StatGrid(
         listOf(
-            StatSpec(Icons.Rounded.Timer, "Start", if (s.coldStartMs >= 0) f1(s.coldStartMs / 1000.0) else "not yet", if (s.coldStartMs >= 0) "s" else null),
+            StatSpec(Icons.Rounded.Timer, "Keyboard ready", if (Diag.readyMs >= 0) "${Diag.readyMs}" else "not yet", if (Diag.readyMs >= 0) "ms" else null),
             StatSpec(
                 Icons.Rounded.Keyboard, "Key handling",
                 if (s.keyHandlerUs.count > 0) f1(s.keyHandlerUs.avg / 1000.0) else if (sampling) "no data" else "off",
@@ -99,7 +99,8 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
 
     // ---- all the numbers
     SettingsSection("All numbers", collapsible = true) {
-        DiagRow("Cold start", if (s.coldStartMs >= 0) "${s.coldStartMs} ms" else "not measured yet")
+        DiagRow("Keyboard ready (after Android asked)", if (Diag.readyMs >= 0) "${Diag.readyMs} ms" else "not measured yet")
+        DiagRow("Cold start (includes time before anyone asked)", if (s.coldStartMs >= 0) "${s.coldStartMs} ms" else "not measured yet")
         DiagRow("Service start", if (s.serviceStartMs >= 0) "${s.serviceStartMs} ms" else "not measured yet")
         if (s.keyHandlerUs.count > 0) DiagRow("Key handling (average)", "${f1(s.keyHandlerUs.avg / 1000.0)} ms")
         if (s.suggestionUs.count > 0) DiagRow("Suggestions (average)", "${f1(s.suggestionUs.avg / 1000.0)} ms")
@@ -156,6 +157,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             Icons.Rounded.Speed, "Faster 3D scene drawing",
             "With culling on, objects outside the view cost almost nothing, and the scene reuses its lists and surfaces instead of making new ones every frame. Turn off if an object disappears or flickers",
             BetaPrefs.SCENE_FAST, true
+        )
+        BetaToggle(
+            Icons.Rounded.Memory, "GL data feed (uniform block and data texture)",
+            "A GL shader (OpenGL ES 3.0) may read the built-ins (iTime, iResolution, iTouch ...) from one uniform block with one upload per frame, and a long list of numbers from the float texture iData, where only the changed rows are uploaded. Plugins that use neither are not affected. Takes effect when a GL layer loads. Turn off if a GL plugin that reads iData or KbBuiltins draws wrong",
+            BetaPrefs.GL_DATA_FEED, true
         )
         BetaToggle(
             Icons.Rounded.Speed, "Instanced 3D drawing",

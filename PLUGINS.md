@@ -418,7 +418,7 @@ kb.overlay([{ type: "gl", vert: V, frag: F, mesh: cube, depth: true,
 
 | Part | What it does |
 |---|---|
-| name (`iTex0`, `uNoise`, ...) | Letters, digits and `_`, up to 32 characters, not starting with a digit, and not a name the keyboard fills in itself (`iPrev`, `iTime`, `iFrame`, `iResolution`, `iDensity`, `iTouch`, `iTilt`, `iAudio`). A bad entry is skipped |
+| name (`iTex0`, `uNoise`, ...) | Letters, digits and `_`, up to 32 characters, not starting with a digit, and not a name the keyboard fills in itself (`iPrev`, `iTime`, `iFrame`, `iResolution`, `iDensity`, `iTouch`, `iTilt`, `iAudio`, `iData`, `iDataSize`). A bad entry is skipped |
 | source | A file of the plugin's `.zip` (`"brick.png"`, `"img/brick.png"`; a leading `./` is fine, `..` is refused) or a `data:image/...;base64,...` URI. `kb.asset("brick.png")` also works, but a plain file name is cheaper: the file is read once on the render thread instead of being turned into text and sent again with every `kb.overlay`. An **empty string** is an empty slot (see below) |
 | `wrap` | `"clamp"` (default), `"repeat"` or `"mirror"`: what happens for uv outside 0..1 |
 | `filter` | `"linear"` (default, smooth) or `"nearest"` (hard pixels, for pixel art) |
@@ -439,6 +439,48 @@ kb.overlay([{ type: "gl", vert: V, frag: F, mesh: cube, depth: true,
   or a `sampler2D` in the shader without a `textures` entry. A picture that cannot be loaded is drawn as one magenta pixel, so the mistake is visible.
 - `tools/plugin-test/run.mjs` checks the same things before you install: the files exist in the plugin and every `sampler2D` has an entry.
 - A complete example (a textured cube) is [`gl_textures.js`](app/src/main/assets/examples/gl_textures.js).
+
+**Faster data for shaders (OpenGL ES 3.0, 12.1.0 alpha 18).** Check with `kb.supports("glData")`. Two optional ways to get data into a shader
+with fewer calls. A shader that uses neither works as before. Both need `#version 300 es` and Settings → Diagnostics → Performance (alpha) →
+"GL data feed" (on by default).
+
+*The built-ins in one block.* Instead of seven `uniform` lines, declare only the ones you read inside a block called `KbBuiltins`:
+
+```glsl
+#version 300 es
+layout(std140) uniform KbBuiltins {
+  float iTime;
+  vec3 iResolution;
+  vec3 iTouch;
+};
+```
+
+The members have the same names and types as the plain uniforms (`float iTime`, `float iFrame`, `vec3 iResolution`, `float iDensity`,
+`vec3 iTouch`, `vec3 iTilt`, `float iAudio`). Declare any of them, in any order: the keyboard asks the driver where each one sits and sends
+all of them in one upload per frame. Do not declare the same name again as a plain uniform. A member with another type is left at 0 and
+`kb.glError` says so. A shader that reads `iTime`, `iFrame`, `iTouch`, `iTilt` or `iAudio` from the block is redrawn every frame, like one
+that reads them as plain uniforms.
+
+*A long list of numbers as a float texture.* Send the list as the uniform `iData` and read it with `texelFetch`:
+
+```js
+kb.overlay([{ type: "gl", id: "bars", frag: F, fps: 30, uniforms: { iData: numbers, uBars: 2048 } }]);
+kb.glUniforms("bars", { iData: numbers });   // later, as often as you like
+// in F:  uniform sampler2D iData;  uniform vec2 iDataSize;
+//        vec4 d = texelFetch(iData, ivec2(i % int(iDataSize.x), i / int(iDataSize.x)), 0);   // texel i holds numbers 4i to 4i+3
+```
+
+| Part | What it does |
+|---|---|
+| layout | 256 texels per row, 4 numbers per texel (RGBA, 32-bit float): number `k` of your list is component `k % 4` of texel `k / 4` |
+| size | Up to 262144 numbers (65536 texels, 256 rows, 1 MiB on the GPU). A longer list is cut. The rows grow 4, 8, 16 ... 256 as the list grows and do not shrink. Numbers past the end of the list read as 0 |
+| sampling | Nearest, clamped. Use `texelFetch` (a filtered read of a float texture is not available on every phone) |
+| `uniform vec2 iDataSize;` | Optional. `(256, rows)`: the size of the texture in texels |
+| cost | Only the rows that differ from the previous upload go to the GPU. Changing numbers at the start of a long list costs a few rows, and sending the same list again costs nothing on the GPU |
+| names | `iData` and `iDataSize` are the keyboard's, so a `textures` entry may not use them and the shader needs no `textures` entry for `iData` |
+
+Without OpenGL ES 3.0, or with the switch off, `iData` is not fed and `kb.glError` says so. A complete test is
+[`bench_gl_data.js`](app/src/main/assets/examples/bench_gl_data.js).
 
 **Pictures chosen by the user.** A setting of type `image` lets the person using your mod pick a picture from the gallery (a photo on the cube,
 their own sprite, a custom noise). Check with `kb.supports("imageSettings")`.
@@ -531,7 +573,7 @@ kb.glTiles("terrain");                       // { tiles, numbers }, or null
   A set belongs to the mod and is removed when the mod stops or reloads. Names: 1 to 64 characters from `A-Z a-z 0-9 . _ : -`.
 - `mesh` and `key` are not used for a layer with `tiles`. A tile has no `key`: the set keeps it by its name.
 - The demo `plugins/tile_demo` flies over a 480 m terrain built from 225 tiles.
-- A shader that does not read `iTime`, `iFrame`, `iTouch`, `iTilt` or `iAudio` is drawn once and then only when something changes. A layer with `feedback: true` is always redrawn at its fps.
+- A shader that does not read `iTime`, `iFrame`, `iTouch`, `iTilt` or `iAudio` (as plain uniforms or from the `KbBuiltins` block) is drawn once and then only when something changes. A layer with `feedback: true` is always redrawn at its fps.
 - **Instancing (OpenGL ES 3.0, `#version 300 es`)**: give the mesh `instances: N` and mark per-copy attributes with `divisor: 1`
   (`aOff: { size: 3, divisor: 1, data: [...] }`, N groups of numbers). One draw call then paints N copies and `gl_InstanceID` counts them.
   The plain vertex attributes describe one copy. On a phone without ES 3 only one copy is drawn and the log says so.
@@ -539,7 +581,7 @@ kb.glTiles("terrain");                       // { tiles, numbers }, or null
   longer freeze the first frames. Updating the GPU driver or the system invalidates it by itself.
 - **`kb.glDebug(true)`** shows one line per GL layer over the keyboard: fps, frame time, resolution factor, heat level and the last shader error
   (`kb.glDebug(false)` hides it). The same numbers (plus shader cache hits) are in the mod's diagnostics.
-- `kb.supports("glFeedback")`, `kb.supports("glInstancing")`, `kb.supports("glDebug")`, `kb.supports("glQuality")`, `kb.supports("glTextures")`, `kb.supports("glBigMesh")`, `kb.supports("glTiles")`, `kb.supports("bigScript")`, `kb.supports("worldFiles")`, `kb.supports("imageSettings")` and `kb.supports("scene3d")` are `true` in versions that have these.
+- `kb.supports("glFeedback")`, `kb.supports("glInstancing")`, `kb.supports("glDebug")`, `kb.supports("glQuality")`, `kb.supports("glTextures")`, `kb.supports("glData")`, `kb.supports("glBigMesh")`, `kb.supports("glTiles")`, `kb.supports("bigScript")`, `kb.supports("worldFiles")`, `kb.supports("imageSettings")` and `kb.supports("scene3d")` are `true` in versions that have these.
 
 If the shader fails to compile or link, the reason goes to the mod's **Script log** and `kb.glError(fragSource)` returns it (or `null`).
 Reading the same uniform name in both stages with different precision is a common link error: declare it `highp` in both, or only in one stage.

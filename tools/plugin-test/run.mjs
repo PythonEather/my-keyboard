@@ -265,13 +265,18 @@ function validateGl(file, label, item, glslang) {
 }
 
 const TEX_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
-const TEX_RESERVED = new Set(["iPrev", "iTime", "iFrame", "iResolution", "iDensity", "iTouch", "iTilt", "iAudio"]);
+const TEX_RESERVED = new Set(["iPrev", "iTime", "iFrame", "iResolution", "iDensity", "iTouch", "iTilt", "iAudio", "iData", "iDataSize"]);
 const TEX_FORMATS = /\.(png|jpe?g|webp)$/i;
 
 /** The same rules as GlTextures.parse in the app, plus: the files exist and the shader's sampler2D uniforms have an entry. */
 function validateTextures(file, label, item, files) {
   const tex = item.textures;
-  const declared = [...String(item.frag || "").matchAll(/uniform\s+(?:(?:lowp|mediump|highp)\s+)?sampler2D\s+(\w+)\s*;/g)].map((m) => m[1]).filter((n) => n !== "iPrev");
+  // alpha 18: iData (a float texture) and the KbBuiltins block are OpenGL ES 3.0 only
+  const fragSrc = String(item.frag || "");
+  const es3 = /^\s*#version\s+300\s+es/.test(fragSrc);
+  if (!es3 && /uniform\s+(?:(?:lowp|mediump|highp)\s+)?sampler2D\s+iData\s*;/.test(fragSrc)) fail(file, `${label}: iData needs a shader that starts with #version 300 es`);
+  if (!es3 && /uniform\s+KbBuiltins\b/.test(fragSrc)) fail(file, `${label}: the KbBuiltins block needs a shader that starts with #version 300 es`);
+  const declared = [...String(item.frag || "").matchAll(/uniform\s+(?:(?:lowp|mediump|highp)\s+)?sampler2D\s+(\w+)\s*;/g)].map((m) => m[1]).filter((n) => n !== "iPrev" && n !== "iData");
   if (tex === undefined || tex === null) {
     for (const n of declared) fail(file, `${label}: the shader reads sampler2D ${n} but the layer has no textures: { ${n}: "file.png" }`);
     return;

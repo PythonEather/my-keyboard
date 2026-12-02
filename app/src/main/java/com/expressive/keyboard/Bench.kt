@@ -129,7 +129,7 @@ internal object Bench {
     ): String = buildString {
         append(stamp).append("  ").append(version).append("  ").append(name)
         if (requested > 0) {
-            append(": ").append(requested).append(" objects")
+            append(": ").append(requested).append(if (name.startsWith("gl")) " numbers a frame" else " objects")
             if (drawn in 0 until requested) append(" (").append(drawn).append(" drawn, the limit)")
             if (instanced > 0) append(" (").append(instanced).append(" drawn in ").append(instDraws).append(" instanced calls)")
         }

@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha18
+Eighteenth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha18.md`.
+- **Built-ins in one block:** a GL shader (OpenGL ES 3.0) that declares `layout(std140) uniform KbBuiltins { ... }` gets `iTime`, `iFrame`, `iResolution`, `iDensity`, `iTouch`, `iTilt` and `iAudio` from one buffer, written with one call per frame instead of one call each. Where each member sits is asked from the driver, so any order and any subset works
+- **Data texture:** a list of numbers sent as the uniform `iData` (`kb.glUniforms(id, { iData: [...] })`) is a float texture the shader reads with `texelFetch`, 4 numbers per texel, up to 262144 numbers. Only the rows that changed since the last frame go to the GPU. Optional `uniform vec2 iDataSize;`
+- **Switch:** Diagnostics → Performance → "GL data feed". `kb.supports("glData")`
+- **Start time in the report:** a new first line, "Keyboard ready after Android asked for it", and the Diagnostics tile now shows it in ms. The older cold start lines stay, with a note on what they include
+- **Plugin test:** `iData` needs no `textures` entry, and the test checks that `iData` and `KbBuiltins` are used in a `#version 300 es` shader
+- **Example:** `bench_gl_data.js`, a repeatable test for the data feed, saved with the other benchmark lines
+
 ## 12.1.0alpha17
 Seventeenth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha17.md`.
 - **Instanced 3D drawing:** objects that share a model part, picture and flags are drawn in one call instead of one call each, in the main pass and in the shadow pass. Needs OpenGL ES 3.0; a phone without it, a failed shader or a GL error in the first frames goes back to the old drawing by itself. Switch: Diagnostics → Performance → "Instanced 3D drawing"

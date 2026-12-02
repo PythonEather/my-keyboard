@@ -36,6 +36,7 @@ internal object BetaPrefs {
     const val GL_FEED = "gl_feed"
     const val SCENE_FAST = "scene_fast"
     const val SCENE_INSTANCED = "scene_instanced"
+    const val GL_DATA_FEED = "gl_data_feed"
     const val LUA_PACKED = "lua_packed"
     const val LUA_GC_TIGHT = "lua_gc_tight"
     const val LUA_FLAT = "lua_flat"
@@ -89,6 +90,8 @@ internal object BetaPrefs {
     val sceneInstanced: Boolean get() = b(SCENE_INSTANCED, true)
     /** For the object limit only: false until the preferences are read (a test on a computer has none), so tests keep the old limit. */
     val sceneInstancedOn: Boolean get() = sp?.getBoolean(SCENE_INSTANCED, true) ?: false
+    /** 12.1.0 alpha 18: a GL shader may read the built-ins from the KbBuiltins uniform block and a list of numbers from the iData float texture (OpenGL ES 3.0). Off = neither is fed, as before alpha 18. Read when the shader is linked. */
+    val glDataFeed: Boolean get() = b(GL_DATA_FEED, true)
     /** 12.1.0 alpha 4: a list of numbers crosses between a Lua plugin and the keyboard as one array, not one boxed number each. Off = the old way. Read when a plugin loads. */
     val luaPacked: Boolean get() = b(LUA_PACKED, true)
     /** 12.1.0 alpha 6: Lua collects when its heap has grown 30% (not 150%) over the live size. Less memory at the peak, a little more collection work. Read when a plugin loads. */

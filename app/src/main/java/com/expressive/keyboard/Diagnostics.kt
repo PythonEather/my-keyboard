@@ -27,6 +27,9 @@ internal object Diag {
         private set
     @Volatile var serviceStartMs = -1L
         private set
+    /** 12.1.0 alpha 18: from the moment Android asked for the keyboard view to the first time the keyboard was on screen: the wait the keyboard itself causes. -1 = not measured yet. */
+    @Volatile var readyMs = -1L
+        private set
     private var serviceCreatedAt = 0L
     private var createDoneAt = 0L
     private var viewAskedAt = 0L
@@ -73,6 +76,7 @@ internal object Diag {
         val now = SystemClock.elapsedRealtime()
         shownAt = now
         if (serviceCreatedAt > 0) serviceStartMs = now - serviceCreatedAt
+        if (viewAskedAt > 0) readyMs = now - viewAskedAt
         coldStartMs = if (Build.VERSION.SDK_INT >= 24) now - Process.getStartElapsedRealtime() else serviceStartMs
     }
 
@@ -289,8 +293,10 @@ internal object Diag {
             append("Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append("), ")
                 .append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
             append("Safe mode: ").append(SafeMode.describe(context)).append('\n')
-            append('\n').append("Cold start (process to first keyboard): ").append(if (s.coldStartMs >= 0) "${s.coldStartMs} ms" else "not measured yet").append('\n')
+            append('\n').append("Keyboard ready after Android asked for it: ").append(if (readyMs >= 0) "$readyMs ms" else "not measured yet").append('\n')
+            append("Cold start (process to first keyboard): ").append(if (s.coldStartMs >= 0) "${s.coldStartMs} ms" else "not measured yet").append('\n')
             append("Service start to first keyboard: ").append(if (s.serviceStartMs >= 0) "${s.serviceStartMs} ms" else "not measured yet").append('\n')
+            append("(The two lines above include the time before Android asked for the keyboard, for example while Settings or another app was in front. Only \"Keyboard ready\" is time the keyboard needs.)\n")
             startupSplit()?.let { append(it).append('\n') }
             append(StartProbe.report(context)).append('\n')
             if (s.keyHandlerUs.count > 0) append("Key handling (main thread): avg ${f1(s.keyHandlerUs.avg / 1000)} ms, p95 ${f1(s.keyHandlerUs.p95 / 1000.0)} ms, max ${f1(s.keyHandlerUs.max / 1000.0)} ms (${s.keyHandlerUs.count} presses)\n")

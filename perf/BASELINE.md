@@ -28,6 +28,14 @@ The cold start has a long wait between the end of onCreate and Android's first r
 3. Wait for the first keyboard. Diagnostics, **Share report**. Send the block "Start wait probe". Do it three times, because the
    wait changes from start to start.
 
+## Start numbers (alpha 18)
+
+From alpha 18 the report has the line "Keyboard ready after Android asked for it". The cold start lines count the time before anybody asked for
+the keyboard, so they grow with how long the person waited: 5.7 s (alpha 9), 37 s (alpha 10), 15 s (alpha 12), 26 s (alpha 15), 34 s (alpha 16), 56 s (alpha 17). In the alpha 16 and
+17 reports Android called `onStartInput` after 0.2 and 1.2 s and asked to show the keyboard after 31 and 56 s, and the keyboard took 145 and
+74 ms to show once asked. Compare "Keyboard ready" between versions, and read the cold start lines only together with the
+"Android called us at" line.
+
 ## Table
 
 | Run | Phone | Version | Frame avg / p95 (ms) | Slow frames | Key handling avg (ms) | Java gc runs | PSS (MB) | Battery / heat (start to end) |
@@ -39,11 +47,14 @@ The cold start has a long wait between the end of onCreate and Android's first r
 | scene 100 | Redmi 9C | alpha16 | 16.0 / 16 | 0.1% | n/a | 6 | 90 | 2% charging, 34.6 to 34.6 °C, heat 0 |
 | scene 500 (256 drawn) | Redmi 9C | alpha16 | 17.1 / 33 | 6.1% | n/a | 16 | 90 | 2% charging, 34.6 to 34.3 °C, heat 0 |
 | scene 2000 (256 drawn) | Redmi 9C | alpha16 | 22.9 / 50 | 26.5% | n/a | 43 | 87 | 2% charging, 34.5 to 34.5 °C, heat 0 |
+| scene 2000 (2000 drawn, 1 instanced call) | Redmi 9C | alpha17 | 22.3 / 50 | 26.3% | n/a | 46 | 117 | 60%, 34.1 to 34.1 °C, heat 0 |
 | typing burst | Redmi 9C | alpha15 | 22.4 / 50 | 20.8% | 1.6 | 65 | 92 | 2% charging, 36.5 to 36.2 °C, heat 0 |
 
 These Redmi 9C lines were taken at 2% battery while charging, not at the 50% and not-charging the method asks for, so the heat and battery
 columns say little; the frame, collection and memory numbers are usable. The 2000 run is limited by the script sending its changes (92% of
-its slow frames were the plugin call, the GL pass 1%), so it will not move much with drawing changes.
+its slow frames were the plugin call, the GL pass 1%), so it will not move much with drawing changes. The alpha 17 line draws all 2000
+objects in one instanced call at the same frame time as the 256 of alpha 16 (88% of its slow frames were again the plugin call, the GL pass
+4%); it was taken at 60% battery, not charging.
 
 Rules for reading a new line against the baseline: a step is not done if the average frame time, the 95th percentile or the
 Java collection count gets worse than the baseline by more than about 10% on either phone.

@@ -323,6 +323,8 @@ private const val K_TILT = 6
 private const val K_AUDIO = 7
 private const val K_SCENE = 8
 private const val K_PREV = 9
+private const val K_DATA = 10
+private const val K_DATASIZE = 11
 
 private class GlUniform(val name: String, val loc: Int, val type: Int, val size: Int) {
     val kind: Int = when (name) {
@@ -335,6 +337,8 @@ private class GlUniform(val name: String, val loc: Int, val type: Int, val size:
         "iAudio" -> K_AUDIO
         in SceneFrame.UNIFORMS -> K_SCENE
         "iPrev" -> K_PREV
+        GlFeed.DATA_NAME -> K_DATA
+        GlFeed.DATA_SIZE_NAME -> K_DATASIZE
         else -> K_OTHER
     }
 
@@ -385,6 +389,16 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
     private val touchArr = FloatArray(3)
     private val tiltArr = FloatArray(3)
     private val audioArr = FloatArray(1)
+
+    /** 12.1.0 alpha 18 (OpenGL ES 3.0 only): the built-ins in one uniform block, and the float texture iData. See GlFeed.kt. */
+    private var builtins: GlBuiltinsBlock? = null
+    private val dataTex = GlDataTexture(staging)
+    private var dataUniform: GlUniform? = null
+    private var dataSizeUniform: GlUniform? = null
+    private var dataUnitSet = false
+    private var dataWarned = false
+    /** The switch "GL data feed", read when the program is linked. */
+    private var feedOn = false
 
     /** The shader reads time, touch, tilt or audio, so every frame differs. A static shader is redrawn only when something changed. */
     private var animated = true
@@ -527,6 +541,8 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         scene3d = null
         sceneSnap = null
         texturePool.release()
+        builtins = null
+        dataTex.release()
         try {
             if (display != EGL14.EGL_NO_DISPLAY) {
                 EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
@@ -656,6 +672,11 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         if (key == programKey) return program != 0
         programKey = key
         attribLocs.clear()
+        builtins?.release()
+        builtins = null
+        dataUniform = null
+        dataSizeUniform = null
+        dataUnitSet = false
         if (program != 0) {
             GLES20.glDeleteProgram(program)
             program = 0
@@ -709,7 +730,17 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
             if (loc >= 0) list.add(GlUniform(name, loc, type[0], size[0]))
         }
         uniforms = list
-        animated = item.feedback || list.any { it.name in DYNAMIC_UNIFORMS }
+        feedOn = glVersion >= 3 && BetaPrefs.glDataFeed
+        dataUniform = list.firstOrNull { it.kind == K_DATA }
+        dataSizeUniform = list.firstOrNull { it.kind == K_DATASIZE }
+        if (feedOn) {
+            val found = GlBuiltinsBlock.find(p)
+            if (found != null) {
+                builtins = found
+                for (w in found.warnings) GlSupport.fail(item.frag, "GL: $w")
+            }
+        }
+        animated = item.feedback || list.any { it.name in DYNAMIC_UNIFORMS } || (builtins?.block?.hasDynamic() == true)
         return true
     }
 
@@ -1025,11 +1056,66 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         un.sent = f
     }
 
+    /** The finger in buffer pixels, origin at the layer's top-left corner, and 1 while it is down: into [touchArr]. */
+    private fun fillTouch(item: OverlayItem.Gl, dens: Float, ratio: Float) {
+        val down = ModFx.pointerCount > 0
+        touchArr[0] = (ModFx.lastX * dens - item.x * dens) * ratio
+        touchArr[1] = (ModFx.lastY * dens - item.y * dens) * ratio
+        touchArr[2] = if (down) 1f else 0f
+    }
+
+    /** The built-ins that the shader took into the KbBuiltins block go to the GPU in one call. The ones it declared as plain uniforms are set below, as before. */
+    private fun feedBuiltins(item: OverlayItem.Gl, b: GlBuiltinsBlock, w: Int, h: Int, t: Float, frame: Int, dens: Float, ratio: Float) {
+        val d = b.block
+        d.put(GlFeed.M_TIME, t)
+        d.put(GlFeed.M_FRAME, frame.toFloat())
+        d.put(GlFeed.M_RESOLUTION, w.toFloat(), h.toFloat(), 1f)
+        d.put(GlFeed.M_DENSITY, dens)
+        if (d.has(GlFeed.M_TOUCH)) {
+            fillTouch(item, dens, ratio)
+            d.put(GlFeed.M_TOUCH, touchArr[0], touchArr[1], touchArr[2])
+        }
+        d.put(GlFeed.M_TILT, ModSensors.tiltX, ModSensors.tiltY, ModSensors.tiltZ)
+        d.put(GlFeed.M_AUDIO, ModAudio.level)
+        b.upload(staging)
+    }
+
+    /** iData: the plugin's list of numbers (kb.glUniforms(id, { iData: [...] })) as a float texture on its own unit; iDataSize says how big it is. */
+    private fun feedData(p: GlPrepared, du: GlUniform) {
+        val item = p.item
+        if (!feedOn) {
+            if (!dataWarned) {
+                dataWarned = true
+                GlSupport.fail(item.frag, "GL: the shader reads iData, which needs OpenGL ES 3.0 and Settings → Diagnostics → Performance → \"GL data feed\" on")
+            }
+            return
+        }
+        val src = GlSupport.liveFor(item.liveKey)?.get(GlFeed.DATA_NAME) ?: p.floats[GlFeed.DATA_NAME]
+        val unit = 1 + GlTextures.MAX_PER_LAYER
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + unit)
+        dataTex.update(src)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        if (dataTex.failed) {
+            if (!dataWarned) {
+                dataWarned = true
+                GlSupport.fail(item.frag, "GL: this device did not accept a float texture for iData")
+            }
+            return
+        }
+        if (!dataUnitSet) {
+            GLES20.glUniform1i(du.loc, unit)
+            dataUnitSet = true
+        }
+        dataSizeUniform?.let { setCached(it, dataTex.size) }
+    }
+
     private fun setUniforms(p: GlPrepared, w: Int, h: Int, t: Float, frame: Int) {
         val dens = density
         val item = p.item
         val ratio = if (viewW > 0) w.toFloat() / viewW else 1f
         texturePool.sync(item)
+        builtins?.let { feedBuiltins(item, it, w, h, t, frame, dens, ratio) }
+        dataUniform?.let { feedData(p, it) }
         for (un in uniforms) {
             when (un.kind) {
                 K_TIME -> { timeArr[0] = t; setFloats(un, timeArr) }
@@ -1038,12 +1124,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
                 K_DENSITY -> setCached1(un, dens)
                 K_TOUCH -> {
                     // пиксели буфера, начало — левый верхний угол слоя; следит за пальцем сама клавиатура, подписка мода на pointer не нужна
-                    val down = ModFx.pointerCount > 0
-                    val tx = (ModFx.lastX * dens - item.x * dens) * ratio
-                    val ty = (ModFx.lastY * dens - item.y * dens) * ratio
-                    touchArr[0] = tx
-                    touchArr[1] = ty
-                    touchArr[2] = if (down) 1f else 0f
+                    fillTouch(item, dens, ratio)
                     setFloats(un, touchArr)
                 }
                 K_TILT -> {
@@ -1053,6 +1134,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
                     setFloats(un, tiltArr)
                 }
                 K_AUDIO -> { audioArr[0] = ModAudio.level; setFloats(un, audioArr) }
+                K_DATA, K_DATASIZE -> {} // set by feedData above
                 // the camera of the 3D scene, so a background shader can draw what the engine's objects must hide behind
                 K_SCENE -> sceneFrame?.uniform(un.name)?.let { setCached(un, it) }
                 K_PREV -> {

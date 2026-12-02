@@ -48,6 +48,26 @@ internal class GlStaging(private val keepBytes: Int = 1 shl 20) {
         return v
     }
 
+    /**
+     * [count] numbers of [src] from index [from], then zeros up to [total] numbers: the rows of the data texture to upload, where the last row of the list
+     * is only partly filled. [count] is cut to what [src] holds, and to [total].
+     */
+    fun floatsPadded(src: FloatArray, from: Int, count: Int, total: Int): FloatBuffer {
+        val b = room(total * 4)
+        val v = if (b === bytes) floatView else b.asFloatBuffer()
+        v.clear()
+        val start = from.coerceIn(0, src.size)
+        val n = count.coerceIn(0, minOf(total, src.size - start))
+        v.put(src, start, n)
+        var k = n
+        while (k < total) {
+            v.put(0f)
+            k++
+        }
+        v.flip()
+        return v
+    }
+
     fun ints(src: IntArray): IntBuffer {
         val b = room(src.size * 4)
         val v = if (b === bytes) intView else b.asIntBuffer()
