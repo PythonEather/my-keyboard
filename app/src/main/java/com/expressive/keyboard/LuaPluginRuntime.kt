@@ -43,6 +43,7 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
 
     init {
         nativeSetPacked(handle, packed)
+        nativeSetFlat(handle, BetaPrefs.luaFlat)
         // 12.1.0 alpha 6: Lua 5.5 lets the heap grow to 2.5 times its live size before it collects. A 145 MB world then reaches the 256 MB limit, and Lua runs a full stop-the-world collection (172 ms on a PC). 130 keeps the peak near 1.45 times
         nativeSetGcPause(handle, if (BetaPrefs.luaGcTight) GC_PAUSE_TIGHT else GC_PAUSE_LUA55)
     }
@@ -138,6 +139,119 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
         }
     }
 
+    // 12.1.0 alpha 7: a host call arrives as three flat arrays and one count of arguments (see "Lua -> Java, flat" in plugin_lua.c):
+    // bytes = a tag per value plus counts and text lengths, nums = every number, chars = every text as UTF-16, each in reading order.
+    // The values come out as the same objects decode() gives for the old path. The arrays belong to the native side and are reused
+    // by the next call, so nothing here may keep them: the whole argument list is read before the keyboard function runs.
+    private var flatBytes = NO_BYTES
+    private var flatNums = NO_NUMBERS
+    private var flatChars = NO_CHARS
+    private var flatByte = 0
+    private var flatNum = 0
+    private var flatChar = 0
+    private val textCache = arrayOfNulls<String>(TEXT_CACHE)
+
+    @Suppress("unused") // Called synchronously by the native runtime on the keyboard thread.
+    private fun dispatchHostFlat(id: Int, bytes: ByteArray, nums: DoubleArray, chars: CharArray, argc: Int): Any? {
+        return try {
+            val values = arrayOfNulls<Any>(argc)
+            try {
+                flatBytes = bytes
+                flatNums = nums
+                flatChars = chars
+                flatByte = 0
+                flatNum = 0
+                flatChar = 0
+                for (i in 0 until argc) values[i] = readFlat()
+            } finally {
+                flatBytes = NO_BYTES
+                flatNums = NO_NUMBERS
+                flatChars = NO_CHARS
+            }
+            encode(bindings[id].invoke(values))
+        } catch (timeout: ScriptTimeout) {
+            throw timeout
+        } catch (error: Exception) {
+            LuaHostError(error.message ?: error.javaClass.simpleName)
+        }
+    }
+
+    private fun readFlat(): Any? {
+        val tag = flatBytes[flatByte++].toInt()
+        return when (tag) {
+            W_NIL -> null
+            W_FALSE -> false
+            W_TRUE -> true
+            W_NUM -> flatNums[flatNum++]
+            W_STR -> readText()
+            W_LIST -> {
+                val n = readVarint()
+                val list = ArrayList<Any?>(n)
+                for (i in 0 until n) list.add(readFlat())
+                list
+            }
+            W_MAP -> {
+                val n = readVarint()
+                val map = LinkedHashMap<String, Any?>(n * 4 / 3 + 1)
+                for (i in 0 until n) {
+                    val key = readText()
+                    val value = readFlat()
+                    map[key] = value
+                }
+                map
+            }
+            W_NUMS -> {
+                val n = readVarint()
+                val from = flatNum
+                flatNum += n
+                PackedNumbers(flatNums.copyOfRange(from, from + n))
+            }
+            W_FN -> functionOf(readVarint())
+            else -> error("Unknown Lua value")
+        }
+    }
+
+    private fun readVarint(): Int {
+        var result = 0
+        var shift = 0
+        while (true) {
+            val b = flatBytes[flatByte++].toInt() and 0xFF
+            result = result or ((b and 0x7F) shl shift)
+            if (b < 0x80) return result
+            shift += 7
+        }
+    }
+
+    /** The next text. Short ones (keys, names, kinds) come from a small cache: the same ones return every frame, so no new String is made for them. */
+    private fun readText(): String {
+        val n = readVarint()
+        val start = flatChar
+        flatChar += n
+        if (n == 0) return ""
+        val chars = flatChars
+        if (n > TEXT_CACHE_MAX) return String(chars, start, n)
+        var h = n
+        for (i in start until start + n) h = h * 31 + chars[i].code
+        val slot = (h xor (h ushr 15)) and (TEXT_CACHE - 1)
+        val hit = textCache[slot]
+        if (hit != null && hit.length == n) {
+            var same = true
+            for (i in 0 until n) {
+                if (hit[i] != chars[start + i]) {
+                    same = false
+                    break
+                }
+            }
+            if (same) return hit
+        }
+        val text = String(chars, start, n)
+        textCache[slot] = text
+        return text
+    }
+
+    private fun functionOf(id: Int): Callback =
+        callbacks[id]?.get() ?: Callback(id).also { callbacks[id] = CallbackRef(id, it, collectedFunctions) }
+
     private fun encode(value: Any?, depth: Int = 0): Any? = when {
         value == null || depth > 32 -> null
         value is Unit || value is Undefined -> null
@@ -177,10 +291,7 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
     private fun decode(value: Any?): Any? = when (value) {
         null -> null
         is Double, is String, is Boolean -> value
-        is LuaFnRef -> {
-            val id = value.id
-            callbacks[id]?.get() ?: Callback(id).also { callbacks[id] = CallbackRef(id, it, collectedFunctions) }
-        }
+        is LuaFnRef -> functionOf(value.id)
         is DoubleArray -> PackedNumbers(value)
         is Array<*> -> List(value.size) { decode(value[it]) }
         is LuaMap -> {
@@ -203,6 +314,7 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
         handle: Long, id: Int, args: Array<Any?>, expired: IntArray?, readResult: Boolean, budgetMs: Long,
     ): Array<Any?>?
     private external fun nativeSetPacked(handle: Long, on: Boolean)
+    private external fun nativeSetFlat(handle: Long, on: Boolean)
     private external fun nativeMemoryKb(handle: Long): Int
     private external fun nativeSetGcPause(handle: Long, pause: Int)
     private external fun nativeClose(handle: Long)
@@ -213,6 +325,21 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
         const val GC_PAUSE_TIGHT = 130
         const val GC_PAUSE_LUA55 = 250
         const val PACK_MIN = 8   // the same number as PACK_MIN in plugin_lua.c
+        // the tags of the flat host-call arguments: the same numbers as the W_ enum in plugin_lua.c
+        const val W_NIL = 0
+        const val W_FALSE = 1
+        const val W_TRUE = 2
+        const val W_NUM = 3
+        const val W_STR = 4
+        const val W_LIST = 5
+        const val W_MAP = 6
+        const val W_NUMS = 7
+        const val W_FN = 8
+        const val TEXT_CACHE = 512       // a power of two
+        const val TEXT_CACHE_MAX = 32    // longer texts are not cached
+        val NO_BYTES = ByteArray(0)
+        val NO_NUMBERS = DoubleArray(0)
+        val NO_CHARS = CharArray(0)
 
         init {
             System.loadLibrary("materialboard_lua")

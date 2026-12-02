@@ -9,6 +9,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// an alpha or beta build is a test build (the word is split on purpose: the release workflow reads the first line that holds it)
+val testBuild = file("build.gradle.kts").readText().contains(Regex("version" + "Name\\s*=\\s*\"[^\"]*(alpha|beta)"))
+
 android {
     namespace = "com.expressive.keyboard"
     compileSdk = 35
@@ -23,8 +26,8 @@ android {
         applicationId = "com.pythoneather.expressivekeyboardpro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 89
-        versionName = "12.1.0alpha6"
+        versionCode = 90
+        versionName = "12.1.0alpha7"
         // QuickJS is compiled with optimizations in every build type: debug builds used -O0 and ran scripts several times slower
         externalNativeBuild {
             ndkBuild {
@@ -96,6 +99,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // test versions keep real class names, so a stack in the slow-frame log can be read
+            if (testBuild) proguardFile("proguard-beta.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         debug {

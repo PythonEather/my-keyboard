@@ -347,6 +347,7 @@ internal fun KeyView(
     DisposableEffect(glowSource) { onDispose { GlowSources.rects.remove(glowId) } }
     val capPx = with(LocalDensity.current) { settings.cornerRadiusDp.dp.toPx() }
     val border = settings.showKeyBorders
+    val flatKeys = BetaPrefs.flatKeys
     val borderColor = palette.outline
     // в энергосбережении pressAnimation = 0: только смена цвета
     val press = settings.pressAnimation
@@ -970,7 +971,7 @@ internal fun KeyView(
                 drawSkinKey(st, colors, drawP, rest, fr.second * m, skinCache, backdrop, SKIN_SHADOW) { keyPosIn(holder, backdrop) }
             }
             // сама клавиша оформления — в отдельном слое-текстуре: неизменившиеся клавиши не перерисовываются каждый кадр
-            .then(if (style != null) Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen } else Modifier)
+            .then(if (style != null && !flatKeys) Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen } else Modifier)
             .drawBehind {
                 val p = drawP
                 val m = min(size.width, size.height)

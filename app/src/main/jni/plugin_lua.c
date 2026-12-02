@@ -56,6 +56,19 @@ typedef struct {
     lua_Integer next_callback;
     size_t used;
     int packed;               /* 1: a list of 8 or more numbers crosses to Kotlin as one double[] (see numbers_to_java) */
+    /* 12.1.0 alpha 7: the arguments of a host call travel as three flat arrays instead of one JNI call per value (see wire_encode) */
+    int wire;                 /* 1: use the flat arrays */
+    jmethodID dispatch_wire;
+    unsigned char *wbuf;      /* structure: tags, counts, lengths */
+    size_t wlen, wcap;
+    double *wnum;             /* every number, in reading order */
+    size_t nlen, ncap;
+    jchar *wchr;              /* every string, as UTF-16, in reading order */
+    size_t clen, ccap;
+    jbyteArray jbytes;        /* the same arrays on the Java side, reused from call to call (global references) */
+    jdoubleArray jnums;
+    jcharArray jchars;
+    jsize jbytes_cap, jnums_cap, jchars_cap;
 } PluginRuntime;
 
 /* ------------------------------------------------------------------ JNI lookups (once per process) */
@@ -525,6 +538,278 @@ static jobject java_from_lua(lua_State *L, JNIEnv *env, int idx, int depth, Conv
     }
 }
 
+/* ------------------------------------------------------------------ Lua -> Java, flat (12.1.0 alpha 7)
+ *
+ * The object path above makes one JNI call per value: a boxed Double per number, a String per key, an Object[] and a LuaMap
+ * per table. A scene update with a few hundred objects is thousands of JNI calls, each one slow on a phone. This path
+ * writes the whole argument list into three arrays in C and hands them over in ONE call:
+ *   bytes   a tag per value, plus counts and string lengths as varints
+ *   nums    every number, as a double, in reading order
+ *   chars   every string, as UTF-16 (the same conversion as the object path), in reading order
+ * Tags: NIL, FALSE, TRUE, NUM (next double), STR len, LIST n items, MAP n (key len, value) pairs, NUMS n (the next n
+ * doubles, a packed list), FN id. LuaPluginRuntime.kt reads them back into the same objects the object path produces.
+ * The limits (16 MiB of text, 6 million values, depth, deadline) are counted exactly as on the object path.
+ */
+enum { W_NIL, W_FALSE, W_TRUE, W_NUM, W_STR, W_LIST, W_MAP, W_NUMS, W_FN };
+
+#define WIRE_KEEP_BYTES (1u << 20)      /* buffers that grew past this are freed after the call */
+#define WIRE_KEEP_NUMS (1u << 17)
+#define WIRE_KEEP_CHARS (1u << 19)
+
+static int grow_buffer(void **buffer, size_t *cap, size_t used, size_t extra, size_t unit) {
+    size_t need = used + extra;
+    if (need <= *cap) return 1;
+    size_t next = *cap ? *cap : 1024;
+    while (next < need) next *= 2;
+    void *block = realloc(*buffer, next * unit);
+    if (!block) return 0;
+    *buffer = block;
+    *cap = next;
+    return 1;
+}
+
+static void wput_byte(Convert *ctx, unsigned char b) {
+    PluginRuntime *p = ctx->plugin;
+    if (p->wlen == p->wcap && !grow_buffer((void **)&p->wbuf, &p->wcap, p->wlen, 1, 1)) {
+        ctx->failed = 1;
+        return;
+    }
+    p->wbuf[p->wlen++] = b;
+}
+
+static void wput_varint(Convert *ctx, size_t v) {
+    while (v >= 0x80) {
+        wput_byte(ctx, (unsigned char)((v & 0x7F) | 0x80));
+        v >>= 7;
+    }
+    wput_byte(ctx, (unsigned char)v);
+}
+
+static void wput_number(Convert *ctx, double d) {
+    PluginRuntime *p = ctx->plugin;
+    if (p->nlen == p->ncap && !grow_buffer((void **)&p->wnum, &p->ncap, p->nlen, 1, sizeof(double))) {
+        ctx->failed = 1;
+        return;
+    }
+    p->wnum[p->nlen++] = d;
+}
+
+/* the text as UTF-16 in chars and its length in units in bytes (the caller writes the tag first) */
+static void wput_text(Convert *ctx, const char *text, size_t len) {
+    PluginRuntime *p = ctx->plugin;
+    if (len > ctx->budget) {
+        ctx->failed = ctx->too_big = 1;
+        return;
+    }
+    ctx->budget -= len;
+    if (!grow_buffer((void **)&p->wchr, &p->ccap, p->clen, len, sizeof(jchar))) {
+        ctx->failed = 1;
+        return;
+    }
+    jsize units = len ? utf8_to_utf16((const unsigned char *)text, len, p->wchr + p->clen) : 0;
+    p->clen += (size_t)units;
+    wput_varint(ctx, (size_t)units);
+}
+
+static void wire_encode(lua_State *L, int idx, int depth, Convert *ctx);
+
+static void wire_numbers(lua_State *L, int idx, lua_Integer count, Convert *ctx) {
+    PluginRuntime *p = ctx->plugin;
+    if (!grow_buffer((void **)&p->wnum, &p->ncap, p->nlen, (size_t)count, sizeof(double))) {
+        ctx->failed = 1;
+        return;
+    }
+    for (lua_Integer i = 1; i <= count; i++) {
+        lua_rawgeti(L, idx, i);
+        p->wnum[p->nlen++] = lua_isinteger(L, -1) ? (double)lua_tointeger(L, -1) : (double)lua_tonumber(L, -1);
+        lua_pop(L, 1);
+    }
+}
+
+static void table_to_wire(lua_State *L, int idx, int depth, Convert *ctx) {
+    if (!lua_checkstack(L, 8)) {
+        wput_byte(ctx, W_NIL);
+        return;
+    }
+    int top = lua_gettop(L);
+    lua_Integer count = 0;
+    int integer_keys = 1;
+    lua_pushnil(L);
+    while (lua_next(L, idx)) {
+        count++;
+        if (integer_keys && !(lua_type(L, -2) == LUA_TNUMBER && lua_isinteger(L, -2) && lua_tointeger(L, -2) >= 1)) {
+            integer_keys = 0;
+        }
+        lua_pop(L, 1);
+    }
+    if (count > 100000000) {
+        ctx->failed = ctx->too_big = 1;
+        return;
+    }
+
+    if (integer_keys && (lua_Unsigned)count == lua_rawlen(L, idx)) {
+        if (ctx->plugin->packed && count >= PACK_MIN) {
+            int all_numbers = 1;
+            for (lua_Integer i = 1; i <= count && all_numbers; i++) {
+                lua_rawgeti(L, idx, i);
+                all_numbers = lua_type(L, -1) == LUA_TNUMBER;
+                lua_pop(L, 1);
+            }
+            if (all_numbers) {
+                if ((lua_Unsigned)ctx->nodes + (lua_Unsigned)count > DATA_NODES) {
+                    ctx->failed = ctx->too_big = 1;
+                    return;
+                }
+                ctx->nodes += (unsigned)count;
+                if (monotonic_ms() >= ctx->plugin->deadline) {
+                    ctx->failed = ctx->timeout = 1;
+                    return;
+                }
+                wput_byte(ctx, W_NUMS);
+                wput_varint(ctx, (size_t)count);
+                wire_numbers(L, idx, count, ctx);
+                return;
+            }
+        }
+        wput_byte(ctx, W_LIST);
+        wput_varint(ctx, (size_t)count);
+        for (lua_Integer i = 1; i <= count; i++) {
+            lua_rawgeti(L, idx, i);
+            wire_encode(L, -1, depth + 1, ctx);
+            lua_pop(L, 1);
+            if (ctx->failed) return;
+        }
+        return;
+    }
+
+    wput_byte(ctx, W_MAP);
+    wput_varint(ctx, (size_t)count);
+    lua_pushnil(L);
+    while (lua_next(L, idx)) {
+        size_t len;
+        const char *text;
+        int copy = 0;
+        if (lua_type(L, -2) == LUA_TSTRING) {
+            text = lua_tolstring(L, -2, &len);
+        } else {
+            push_plain_text(L, -2);   /* never convert the key lua_next is walking */
+            text = lua_tolstring(L, -1, &len);
+            copy = 1;
+        }
+        wput_text(ctx, text, len);
+        if (copy) lua_pop(L, 1);
+        if (!ctx->failed) wire_encode(L, -1, depth + 1, ctx);
+        if (ctx->failed) {
+            lua_settop(L, top);
+            return;
+        }
+        lua_pop(L, 1);   /* the value; the key stays for lua_next */
+    }
+}
+
+static void wire_encode(lua_State *L, int idx, int depth, Convert *ctx) {
+    idx = lua_absindex(L, idx);
+    if (ctx->failed) return;
+    if (depth > MAX_DEPTH) {
+        wput_byte(ctx, W_NIL);
+        return;
+    }
+    if (++ctx->nodes > DATA_NODES) {
+        ctx->failed = ctx->too_big = 1;
+        return;
+    }
+    if ((ctx->nodes & 255u) == 0 && monotonic_ms() >= ctx->plugin->deadline) {
+        ctx->failed = ctx->timeout = 1;
+        return;
+    }
+    switch (lua_type(L, idx)) {
+        case LUA_TNIL:
+            wput_byte(ctx, W_NIL);
+            break;
+        case LUA_TBOOLEAN:
+            wput_byte(ctx, lua_toboolean(L, idx) ? W_TRUE : W_FALSE);
+            break;
+        case LUA_TNUMBER:
+            wput_byte(ctx, W_NUM);
+            wput_number(ctx, lua_isinteger(L, idx) ? (double)lua_tointeger(L, idx) : (double)lua_tonumber(L, idx));
+            break;
+        case LUA_TSTRING: {
+            size_t len;
+            const char *text = lua_tolstring(L, idx, &len);
+            wput_byte(ctx, W_STR);
+            wput_text(ctx, text, len);
+            break;
+        }
+        case LUA_TFUNCTION: {
+            PluginRuntime *plugin = ctx->plugin;
+            if (plugin->next_callback >= 2147483647) {
+                lua_pushliteral(L, "Too many Lua callbacks");
+                lua_error(L);
+            }
+            lua_Integer id = ++plugin->next_callback;
+            lua_rawgeti(L, LUA_REGISTRYINDEX, plugin->callbacks);
+            lua_pushvalue(L, idx);
+            lua_rawseti(L, -2, id);
+            lua_pop(L, 1);
+            wput_byte(ctx, W_FN);
+            wput_varint(ctx, (size_t)id);
+            break;
+        }
+        case LUA_TTABLE:
+            table_to_wire(L, idx, depth, ctx);
+            break;
+        default: {   /* userdata, threads: the text tostring would give */
+            size_t len;
+            push_plain_text(L, idx);
+            const char *text = lua_tolstring(L, -1, &len);
+            wput_byte(ctx, W_STR);
+            wput_text(ctx, text, len);
+            lua_pop(L, 1);
+        }
+    }
+}
+
+/* Makes sure the Java array in *array holds at least `need` elements (kind 'B', 'D' or 'C'). */
+static int ensure_java_array(JNIEnv *env, jarray *array, jsize *cap, jsize need, char kind) {
+    if (*array && *cap >= need) return 1;
+    if (*array) {
+        (*env)->DeleteGlobalRef(env, *array);
+        *array = NULL;
+        *cap = 0;
+    }
+    jsize size = need < 2048 ? 2048 : need;
+    jarray local = kind == 'B' ? (jarray)(*env)->NewByteArray(env, size)
+                 : kind == 'D' ? (jarray)(*env)->NewDoubleArray(env, size)
+                 : (jarray)(*env)->NewCharArray(env, size);
+    if (!local) return 0;
+    *array = (jarray)(*env)->NewGlobalRef(env, local);
+    (*env)->DeleteLocalRef(env, local);
+    if (!*array) return 0;
+    *cap = size;
+    return 1;
+}
+
+/* Copies the three arrays to their Java twins. Returns 0 on failure (an exception is pending). */
+static int wire_upload(PluginRuntime *p, JNIEnv *env) {
+    if (!ensure_java_array(env, (jarray *)&p->jbytes, &p->jbytes_cap, (jsize)(p->wlen ? p->wlen : 1), 'B')) return 0;
+    if (!ensure_java_array(env, (jarray *)&p->jnums, &p->jnums_cap, (jsize)(p->nlen ? p->nlen : 1), 'D')) return 0;
+    if (!ensure_java_array(env, (jarray *)&p->jchars, &p->jchars_cap, (jsize)(p->clen ? p->clen : 1), 'C')) return 0;
+    if (p->wlen) (*env)->SetByteArrayRegion(env, p->jbytes, 0, (jsize)p->wlen, (const jbyte *)p->wbuf);
+    if (p->nlen) (*env)->SetDoubleArrayRegion(env, p->jnums, 0, (jsize)p->nlen, p->wnum);
+    if (p->clen) (*env)->SetCharArrayRegion(env, p->jchars, 0, (jsize)p->clen, p->wchr);
+    return !(*env)->ExceptionCheck(env);
+}
+
+/* After a call: a payload that was unusually big does not stay in memory. */
+static void wire_trim(PluginRuntime *p, JNIEnv *env) {
+    if (p->wcap > WIRE_KEEP_BYTES) { free(p->wbuf); p->wbuf = NULL; p->wcap = 0; }
+    if (p->ncap > WIRE_KEEP_NUMS) { free(p->wnum); p->wnum = NULL; p->ncap = 0; }
+    if (p->ccap > WIRE_KEEP_CHARS) { free(p->wchr); p->wchr = NULL; p->ccap = 0; }
+    if (p->jbytes && p->jbytes_cap > (jsize)WIRE_KEEP_BYTES) { (*env)->DeleteGlobalRef(env, p->jbytes); p->jbytes = NULL; p->jbytes_cap = 0; }
+    if (p->jnums && p->jnums_cap > (jsize)WIRE_KEEP_NUMS) { (*env)->DeleteGlobalRef(env, p->jnums); p->jnums = NULL; p->jnums_cap = 0; }
+    if (p->jchars && p->jchars_cap > (jsize)WIRE_KEEP_CHARS) { (*env)->DeleteGlobalRef(env, p->jchars); p->jchars = NULL; p->jchars_cap = 0; }
+}
+
 /* ------------------------------------------------------------------ Java -> Lua */
 
 static void push_java(lua_State *L, JNIEnv *env, jobject obj, int depth);
@@ -634,18 +919,27 @@ static int host_function(lua_State *L) {
     }
 
     Convert ctx = {plugin, DATA_LIMIT, 0, 0, 0, 0};
-    jobjectArray args = (*env)->NewObjectArray(env, count, J.object, NULL);
-    if (!args) ctx.failed = 1;
-    for (int i = 1; i <= count && !ctx.failed; i++) {
-        jobject item = java_from_lua(L, env, i, 0, &ctx);
-        if (item) {
-            (*env)->SetObjectArrayElement(env, args, i - 1, item);
-            (*env)->DeleteLocalRef(env, item);
+    int flat = plugin->wire && plugin->dispatch_wire;   /* 12.1.0 alpha 7: see wire_encode */
+    jobjectArray args = NULL;
+    if (flat) {
+        plugin->wlen = plugin->nlen = plugin->clen = 0;
+        for (int i = 1; i <= count && !ctx.failed; i++) wire_encode(L, i, 0, &ctx);
+        if (!ctx.failed && !wire_upload(plugin, env)) ctx.failed = 1;
+    } else {
+        args = (*env)->NewObjectArray(env, count, J.object, NULL);
+        if (!args) ctx.failed = 1;
+        for (int i = 1; i <= count && !ctx.failed; i++) {
+            jobject item = java_from_lua(L, env, i, 0, &ctx);
+            if (item) {
+                (*env)->SetObjectArrayElement(env, args, i - 1, item);
+                (*env)->DeleteLocalRef(env, item);
+            }
+            if ((*env)->ExceptionCheck(env)) ctx.failed = 1;
         }
-        if ((*env)->ExceptionCheck(env)) ctx.failed = 1;
     }
     if (ctx.failed) {
         if (args) (*env)->DeleteLocalRef(env, args);
+        if (flat) wire_trim(plugin, env);
         if ((*env)->ExceptionCheck(env)) {
             stop_everything(plugin);
             return luaL_error(L, "Host call failed");
@@ -659,8 +953,11 @@ static int host_function(lua_State *L) {
     }
 
     int64_t started = monotonic_ms();
-    jobject result = (*env)->CallObjectMethod(env, plugin->owner, plugin->dispatch_host, (jint)id, args);
-    (*env)->DeleteLocalRef(env, args);
+    jobject result = flat
+        ? (*env)->CallObjectMethod(env, plugin->owner, plugin->dispatch_wire, (jint)id, plugin->jbytes, plugin->jnums, plugin->jchars, (jint)count)
+        : (*env)->CallObjectMethod(env, plugin->owner, plugin->dispatch_host, (jint)id, args);
+    if (args) (*env)->DeleteLocalRef(env, args);
+    if (flat) wire_trim(plugin, env);
     /* time spent inside the keyboard is not script time */
     plugin->deadline += monotonic_ms() - started;
 
@@ -826,6 +1123,8 @@ Java_com_expressive_keyboard_LuaPluginRuntime_nativeCreate(JNIEnv *env, jobject 
     jclass cls = (*env)->GetObjectClass(env, owner);
     jmethodID dispatch = (*env)->GetMethodID(env, cls, "dispatchHost", "(I[Ljava/lang/Object;)Ljava/lang/Object;");
     if (!dispatch) return 0;
+    jmethodID dispatch_wire = (*env)->GetMethodID(env, cls, "dispatchHostFlat", "(I[B[D[CI)Ljava/lang/Object;");
+    if (!dispatch_wire) (*env)->ExceptionClear(env);   /* an older Kotlin side: the object path only */
     PluginRuntime *plugin = calloc(1, sizeof(*plugin));
     if (!plugin) return 0;
     plugin->L = lua_newstate(limited_alloc, plugin, luaL_makeseed(NULL));   /* Lua 5.5 takes a seed for string hashes */
@@ -834,6 +1133,7 @@ Java_com_expressive_keyboard_LuaPluginRuntime_nativeCreate(JNIEnv *env, jobject 
         return 0;
     }
     plugin->dispatch_host = dispatch;
+    plugin->dispatch_wire = dispatch_wire;
     plugin->bridge_install = plugin->bridge_json = plugin->callbacks = LUA_NOREF;
     plugin->deadline = INT64_MAX;
     open_safe_libs(plugin->L);
@@ -1063,11 +1363,25 @@ Java_com_expressive_keyboard_LuaPluginRuntime_nativeSetPacked(JNIEnv *env, jobje
     if (plugin) plugin->packed = on ? 1 : 0;
 }
 
+/* Switches the flat host-call arguments on or off for one runtime (Diagnostics -> Performance). */
 JNIEXPORT void JNICALL
-Java_com_expressive_keyboard_LuaPluginRuntime_nativeClose(JNIEnv *env, jobject owner, jlong handle) {
+Java_com_expressive_keyboard_LuaPluginRuntime_nativeSetFlat(JNIEnv *env, jobject owner, jlong handle, jboolean on) {
     (void)env;
     (void)owner;
     PluginRuntime *plugin = (PluginRuntime *)(intptr_t)handle;
+    if (plugin) plugin->wire = on ? 1 : 0;
+}
+
+JNIEXPORT void JNICALL
+Java_com_expressive_keyboard_LuaPluginRuntime_nativeClose(JNIEnv *env, jobject owner, jlong handle) {
+    (void)owner;
+    PluginRuntime *plugin = (PluginRuntime *)(intptr_t)handle;
     lua_close(plugin->L);
+    if (plugin->jbytes) (*env)->DeleteGlobalRef(env, plugin->jbytes);
+    if (plugin->jnums) (*env)->DeleteGlobalRef(env, plugin->jnums);
+    if (plugin->jchars) (*env)->DeleteGlobalRef(env, plugin->jchars);
+    free(plugin->wbuf);
+    free(plugin->wnum);
+    free(plugin->wchr);
     free(plugin);
 }

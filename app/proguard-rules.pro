@@ -19,6 +19,7 @@
 -keep class com.expressive.keyboard.LuaPluginRuntime {
     native <methods>;
     java.lang.Object dispatchHost(int, java.lang.Object[]);
+    java.lang.Object dispatchHostFlat(int, byte[], double[], char[], int);
 }
 # plugin_lua.c builds and reads these classes by name (constructors and fields): keep them exactly as they are
 -keep class com.expressive.keyboard.LuaMap { *; }

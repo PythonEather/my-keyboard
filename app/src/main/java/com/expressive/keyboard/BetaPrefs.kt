@@ -37,6 +37,8 @@ internal object BetaPrefs {
     const val SCENE_FAST = "scene_fast"
     const val LUA_PACKED = "lua_packed"
     const val LUA_GC_TIGHT = "lua_gc_tight"
+    const val LUA_FLAT = "lua_flat"
+    const val FLAT_KEYS = "flat_keys"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -80,6 +82,10 @@ internal object BetaPrefs {
     val luaPacked: Boolean get() = b(LUA_PACKED, true)
     /** 12.1.0 alpha 6: Lua collects when its heap has grown 30% (not 150%) over the live size. Less memory at the peak, a little more collection work. Read when a plugin loads. */
     val luaGcTight: Boolean get() = b(LUA_GC_TIGHT, true)
+    /** 12.1.0 alpha 7: what a Lua plugin sends to the keyboard (scene patches, overlays) crosses as three flat arrays in one call, not one JNI call per value. Off = the old way. Read when a plugin loads. */
+    val luaFlat: Boolean get() = b(LUA_FLAT, true)
+    /** 12.1.0 alpha 7: a key with a skin is no longer drawn into its own offscreen layer. Off (default) = the old way. Read when a key is drawn. */
+    val flatKeys: Boolean get() = b(FLAT_KEYS, false)
 
     /**
      * The beta program, like the one in Google Play: on = test versions are offered, off = only final releases. Phones that never

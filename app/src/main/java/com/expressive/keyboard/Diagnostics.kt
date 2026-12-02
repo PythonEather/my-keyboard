@@ -9,7 +9,6 @@ import android.os.SystemClock
 import android.inputmethodservice.InputMethodService
 import android.os.HandlerThread
 import android.os.Looper
-import android.util.Printer
 import android.view.Choreographer
 import android.view.FrameMetrics
 import android.view.Window
@@ -93,13 +92,16 @@ internal object Diag {
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!sampling) return
+            beatMs = SystemClock.uptimeMillis()
             val last = lastFrameNanos
             lastFrameNanos = frameTimeNanos
             // 12.1.0 alpha 5: what was counted since the last frame, taken every frame so a slow frame only holds its own work
             FrameCost.on = BetaPrefs.slowFrameLog
-            val spent = FrameCost.take()
+            val gapMs = if (last != 0L) (frameTimeNanos - last) / 1_000_000L else 0L
+            // alpha 7: the Java collection count is read only for a frame that will be logged, not 60 times a second
+            val spent = FrameCost.take(gapMs in 1..999 && gapMs >= BetaPrefs.slowFrameMs)
             if (last != 0L) {
-                val ms = (frameTimeNanos - last) / 1_000_000L
+                val ms = gapMs
                 // a gap of a second or more is the keyboard sitting idle, not a slow frame
                 if (ms in 1..999) {
                     frames.add(ms)
@@ -120,6 +122,7 @@ internal object Diag {
         if (!timing || sampling) return
         sampling = true
         lastFrameNanos = 0L
+        beatMs = SystemClock.uptimeMillis()
         Choreographer.getInstance().postFrameCallback(frameCallback)
         if (BetaPrefs.slowFrameLog) startUiTrace((context as? InputMethodService)?.window?.window)
     }
@@ -128,8 +131,10 @@ internal object Diag {
 
     private var metricsWindow: Window? = null
     private var metricsThread: HandlerThread? = null
-    private var msgStartNs = 0L
-    private var msgLine = ""
+    /** Time of the last frame the main thread started; the stall sampler reads it. 0 = not watching. */
+    @Volatile private var beatMs = 0L
+    @Volatile private var stallOn = false
+    private var stallThread: Thread? = null
 
     private val metricsListener = Window.OnFrameMetricsAvailableListener { _, fm, _ ->
         val total = fm.getMetric(FrameMetrics.TOTAL_DURATION)
@@ -143,15 +148,46 @@ internal object Diag {
         }
     }
 
-    /** Every message the main thread runs, with its length. Only a message of 8 ms or more is kept, and only the longest one per frame. */
-    private val messagePrinter = Printer { line ->
-        if (line.startsWith(">>>>>")) {
-            msgStartNs = System.nanoTime()
-            msgLine = line
-        } else if (line.startsWith("<<<<<")) {
-            val ms = (System.nanoTime() - msgStartNs) / 1_000_000L
-            if (ms >= 8L && FrameCost.on) FrameCost.mainMessage(ms, msgLine)
+    /**
+     * 12.1.0 alpha 7: replaces the message log of alpha 6, which built two strings for every message the main thread ran.
+     * This thread sleeps; only when the main thread has not started a frame for 50 ms does it look at the main thread's stack
+     * (at most 4 looks per stall) and keep the top lines, so a long frame in the log says which function was running.
+     */
+    private fun startStallSampler() {
+        if (stallThread != null) return
+        stallOn = true
+        val main = Looper.getMainLooper().thread
+        stallThread = Thread({
+            var looks = 0
+            while (stallOn) {
+                try { Thread.sleep(40L) } catch (_: InterruptedException) { break }
+                val beat = beatMs
+                if (beat == 0L || !FrameCost.on) { looks = 0; continue }
+                val stuck = SystemClock.uptimeMillis() - beat
+                if (stuck in 50L..3000L) {
+                    if (looks < 4) { looks++; FrameCost.stall(stuck, summarize(main.stackTrace)) }
+                } else looks = 0
+            }
+        }, "diag-stall").also { it.isDaemon = true; it.priority = Thread.MIN_PRIORITY; it.start() }
+    }
+
+    private fun stopStallSampler() {
+        stallOn = false
+        stallThread?.interrupt()
+        stallThread = null
+    }
+
+    /** The top frame and up to three frames of the keyboard's own code, short names with line numbers. */
+    private fun summarize(st: Array<StackTraceElement>): String {
+        if (st.isEmpty()) return "?"
+        fun f(e: StackTraceElement) = e.className.substringAfterLast('.') + "." + e.methodName + (if (e.lineNumber > 0) ":" + e.lineNumber else "")
+        val b = StringBuilder(f(st[0]))
+        var n = 0
+        for (e in st) {
+            if (n >= 3) break
+            if (e !== st[0] && e.className.startsWith("com.expressive.keyboard")) { b.append(" <- ").append(f(e)); n++ }
         }
+        return b.toString()
     }
 
     private fun startUiTrace(window: Window?) {
@@ -161,20 +197,21 @@ internal object Diag {
                 window.addOnFrameMetricsAvailableListener(metricsListener, android.os.Handler(thread.looper))
                 metricsWindow = window
             }
-            Looper.getMainLooper().setMessageLogging(messagePrinter)
+            startStallSampler()
         }
     }
 
     private fun stopUiTrace() {
         runCatching {
             metricsWindow?.removeOnFrameMetricsAvailableListener(metricsListener)
-            Looper.getMainLooper().setMessageLogging(null)
+            stopStallSampler()
         }
         metricsWindow = null
     }
 
     fun windowHidden() {
         sampling = false
+        beatMs = 0L
         stopUiTrace()
         Choreographer.getInstance().removeFrameCallback(frameCallback)
         lastFrameNanos = 0L
@@ -290,7 +327,7 @@ internal object FrameCost {
             b.append(" | gl ").append(glDraws).append(" draws, longest ").append(glMaxMs).append(" ms")
             if (sceneMs > 0 || uploadMs > 0) b.append(" (scene ").append(sceneMs).append(", mesh upload ").append(uploadMs).append(')')
             if (uiMs > 0) b.append(" | ui frame ").append(uiMs).append(" ms (").append(uiParts).append(')')
-            if (mainMs > 0) b.append(" | main thread message ").append(mainMs).append(" ms ").append(mainWhat)
+            if (mainMs > 0) b.append(" | main thread stuck ").append(mainMs).append(" ms at: ").append(mainWhat)
             val luaKb = runCatching { ScriptHost.luaMemoryKb() }.getOrDefault(0L)
             if (luaKb > 0) {
                 b.append(" | lua ").append(luaKb / 1024).append(" MB")
@@ -320,13 +357,11 @@ internal object FrameCost {
         }
     }
 
-    /** The longest main-thread message since the last frame: its handler and callback. */
-    fun mainMessage(ms: Long, line: String) {
+    /** The main thread has not started a frame for ms; what it was running at that moment (a few looks per stall, no repeats). */
+    fun stall(ms: Long, where: String) {
         synchronized(lock) {
-            if (ms > mainMs) {
-                mainMs = ms
-                mainWhat = line.removePrefix(">>>>> Dispatching to ").take(110)
-            }
+            if (ms > mainMs) mainMs = ms
+            if (mainWhat.length < 600 && !mainWhat.contains(where)) mainWhat = if (mainWhat.isEmpty()) where else "$mainWhat ; $where"
         }
     }
 
@@ -359,11 +394,15 @@ internal object FrameCost {
     fun scene(ns: Long) { synchronized(lock) { sceneNs += ns } }
     fun upload(ns: Long) { synchronized(lock) { uploadNs += ns } }
 
-    fun take(): Snap {
+    /** readGc: count the Java collections since the last logged frame (a string lookup, so only for a frame that is logged). */
+    fun take(readGc: Boolean = false): Snap {
         if (!on) { lastGc = -1L; return EMPTY }
-        val gc = runCatching { android.os.Debug.getRuntimeStat("art.gc.gc-count").toLong() }.getOrDefault(-1L)
-        val runs = if (gc >= 0 && lastGc >= 0) gc - lastGc else 0L
-        lastGc = gc
+        var runs = 0L
+        if (readGc) {
+            val gc = runCatching { android.os.Debug.getRuntimeStat("art.gc.gc-count").toLong() }.getOrDefault(-1L)
+            if (gc >= 0 && lastGc >= 0) runs = gc - lastGc
+            lastGc = gc
+        }
         synchronized(lock) {
             val s = Snap(
                 pluginMs, pluginCalls, topMs, topWhat, glDraws, glMaxNs / 1_000_000L, sceneNs / 1_000_000L, uploadNs / 1_000_000L, runs,

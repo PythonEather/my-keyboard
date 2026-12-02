@@ -87,9 +87,9 @@ class PluginPackageTest {
     }
 
     @Test fun idsAreMadeFromNames() {
-        assertEquals("my.jade_peaks", PluginPackage.idFromName("Jade Peaks!", emptySet()))
-        assertEquals("my.jade_peaks2", PluginPackage.idFromName("Jade Peaks", setOf("my.jade_peaks")))
-        assertEquals("my.jade_peaks3", PluginPackage.idFromName("Jade Peaks", setOf("my.jade_peaks", "my.jade_peaks2")))
+        assertEquals("my.sample_plugin", PluginPackage.idFromName("Sample Plugin!", emptySet()))
+        assertEquals("my.sample_plugin2", PluginPackage.idFromName("Sample Plugin", setOf("my.sample_plugin")))
+        assertEquals("my.sample_plugin3", PluginPackage.idFromName("Sample Plugin", setOf("my.sample_plugin", "my.sample_plugin2")))
         assertEquals("my.plugin", PluginPackage.idFromName("!!!", emptySet()))
     }
 

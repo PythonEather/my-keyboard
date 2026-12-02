@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha7
+Seventh alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha7.md`.
+- **Slow-frame log:** the per-message log of alpha 6 is replaced by a watcher that looks at the main thread's stack only during a stall, so a long frame in the log names the function that was running. Less work on every frame while the log is on
+- **Flat keys:** a switch (off by default) to draw skinned keys without a separate layer each. Diagnostics → Performance (alpha)
+- Test versions keep real class names, so the log lines can be read
+- **Fast data path for Lua plugins:** what a Lua plugin sends to the keyboard crosses as three flat arrays in one call instead of one call per value (2 to 3 times less time on a PC test with 100 to 300 scene objects); switch in Diagnostics → Performance (alpha)
+
 ## 12.1.0alpha6
 Sixth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha6.md`.
 - **Lua memory:** Lua 5.5 waits until a plugin's heap is 2.5 times its live size before it collects (5.4: 2 times). A big plugin then reaches the 256 MB limit, and Lua stops everything for one full collection (172 ms on a PC test with a 145 MB world). Now Lua collects at 1.3 times. Switch: Diagnostics → Performance (alpha)

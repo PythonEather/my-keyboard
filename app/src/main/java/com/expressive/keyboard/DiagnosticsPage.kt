@@ -160,9 +160,19 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.LUA_PACKED, true
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Fast data path for Lua plugins",
+            "What a Lua plugin sends to the keyboard (scene changes, overlays, settings) crosses in one step instead of one step per number and word, which is much cheaper with hundreds of objects. Takes effect when a plugin loads. Turn off if a Lua plugin gets wrong or missing data",
+            BetaPrefs.LUA_FLAT, true
+        )
+        BetaToggle(
             Icons.Rounded.Memory, "Lower memory peaks for Lua plugins",
-            "Lua 5.5 lets a plugin's memory grow to about 2.8 times what it really uses before it cleans up. This cleans up at 1.3 times. A big plugin such as Jade Peaks then stays under its memory limit, which avoids a long full cleanup pause, for a little more cleanup work. Takes effect when a plugin loads",
+            "Lua 5.5 lets a plugin's memory grow to about 2.8 times what it really uses before it cleans up. This cleans up at 1.3 times. A big plugin then stays under its memory limit, which avoids a long full cleanup pause, for a little more cleanup work. Takes effect when a plugin loads",
             BetaPrefs.LUA_GC_TIGHT, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Flat keys (no separate layer per key)",
+            "Keys with a skin are no longer drawn into their own cached layer: fewer layers for the phone to keep and blend, but a key that did not change is drawn again with the rest. Try it if typing stutters and compare the numbers. Close and open the keyboard after changing it. Off by default",
+            BetaPrefs.FLAT_KEYS, false
         )
     }
 
