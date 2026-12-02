@@ -174,6 +174,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             "Keys with a skin are no longer drawn into their own cached layer: fewer layers for the phone to keep and blend, but a key that did not change is drawn again with the rest. Try it if typing stutters and compare the numbers. Close and open the keyboard after changing it. Off by default",
             BetaPrefs.FLAT_KEYS, false
         )
+        BetaToggle(
+            Icons.Rounded.Speed, "Ask the app for text once per word",
+            "To suggest the next word the keyboard reads the text before the cursor from the app you are typing in, and the keyboard waits for the answer. It used to ask at every pause between letters; now it asks once per word. Turn off if next-word suggestions look wrong",
+            BetaPrefs.PREV_WORD_CACHE, true
+        )
     }
 
     // ---- slow frames

@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha8
+Eighth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha8.md`.
+- **Fewer freezes while typing:** the slow-frame log of alpha 7 showed the main thread stopped for 70 to 150 ms, waiting for the typing app to hand over the text before the cursor (used for next-word suggestions). The keyboard asked at every pause between letters; now it asks once per word. Switch: Diagnostics → Performance (alpha)
+
 ## 12.1.0alpha7
 Seventh alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha7.md`.
 - **Slow-frame log:** the per-message log of alpha 6 is replaced by a watcher that looks at the main thread's stack only during a stall, so a long frame in the log names the function that was running. Less work on every frame while the log is on

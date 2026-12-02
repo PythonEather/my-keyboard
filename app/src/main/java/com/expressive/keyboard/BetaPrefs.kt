@@ -39,6 +39,7 @@ internal object BetaPrefs {
     const val LUA_GC_TIGHT = "lua_gc_tight"
     const val LUA_FLAT = "lua_flat"
     const val FLAT_KEYS = "flat_keys"
+    const val PREV_WORD_CACHE = "prev_word_cache"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -86,6 +87,8 @@ internal object BetaPrefs {
     val luaFlat: Boolean get() = b(LUA_FLAT, true)
     /** 12.1.0 alpha 7: a key with a skin is no longer drawn into its own offscreen layer. Off (default) = the old way. Read when a key is drawn. */
     val flatKeys: Boolean get() = b(FLAT_KEYS, false)
+    /** 12.1.0 alpha 8: the word before the previous one (for word triples) is read from the typing app once per word, not at every pause between letters. Off = the old way. */
+    val prevWordCache: Boolean get() = b(PREV_WORD_CACHE, true)
 
     /**
      * The beta program, like the one in Google Play: on = test versions are offered, off = only final releases. Phones that never

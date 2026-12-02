@@ -253,6 +253,13 @@ class ComposeKeyboardService : InputMethodService(),
     private var expSelStart = -1
     private var expSelEnd = -1
     private var lastCommittedWord = ""
+        // 12.1.0 alpha 8: every assignment (even of the same word) starts a new "epoch" for the word-before-previous cache
+        set(value) { field = value; prev2Epoch++ }
+    private var prev2Epoch = 0
+    private var prev2CacheEpoch = -1
+    private var prev2CacheCursor = -1
+    private var prev2CachePrev = ""
+    private var prev2CacheValue = ""
     private var lastTypedChar: Char? = null
     private var undo: UndoAutoCorrectState? = null
     private var autoSpace = false
@@ -1548,11 +1555,24 @@ class ComposeKeyboardService : InputMethodService(),
      */
     private fun wordBeforePrevious(prev: String): String {
         if (prev.isEmpty()) return ""
+        // 12.1.0 alpha 8: asking the typing app for the text is a blocking call; while letters are added to the current word the answer
+        // cannot change, so it is asked once per word. Key: nothing assigned to lastCommittedWord, the same word, and the cursor
+        // is at the same place relative to the start of the word being typed. Any doubt is a miss, which is the old behaviour.
+        val sel = selectionStart()
+        val cursor = if (sel >= 0 && BetaPrefs.prevWordCache) sel - composing.length else -1
+        if (cursor >= 0 && prev2CacheEpoch == prev2Epoch && prev2CacheCursor == cursor && prev2CachePrev == prev) return prev2CacheValue
         val ic = currentInputConnection ?: return ""
         val before = runCatching { ic.getTextBeforeCursor(96, 0)?.toString() }.getOrNull() ?: return ""
         val text = if (composing.isNotEmpty() && before.endsWith(composing)) before.dropLast(composing.length) else before
-        val m = PREV2_RE.find(text) ?: return ""
-        return if (m.groupValues[2].equals(prev, ignoreCase = true)) m.groupValues[1] else ""
+        val m = PREV2_RE.find(text)
+        val result = if (m != null && m.groupValues[2].equals(prev, ignoreCase = true)) m.groupValues[1] else ""
+        if (cursor >= 0) {
+            prev2CacheEpoch = prev2Epoch
+            prev2CacheCursor = cursor
+            prev2CachePrev = prev
+            prev2CacheValue = result
+        }
+        return result
     }
 
     private fun learn(previous: String, word: String, boost: Int = 1, starter: Boolean = previous.isEmpty() && boost == 1) {
