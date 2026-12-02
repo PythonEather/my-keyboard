@@ -110,7 +110,8 @@ internal object Bench {
         val line = format(
             stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date()),
             version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?",
-            name = m.name, requested = m.requested, drawn = if (m.name.startsWith("scene")) minOf(m.requested, SceneParser.MAX_OBJECTS) else -1,
+            name = m.name, requested = m.requested, drawn = if (m.name.startsWith("scene")) minOf(m.requested, SceneParser.limit()) else -1,
+            instanced = if (m.name.startsWith("scene")) Scene3dRenderer.lastInstanced else -1, instDraws = Scene3dRenderer.lastInstDraws,
             seconds = ms / 1000.0, s = s, gcRuns = gc, start = m.battery, end = r, extra = extra
         )
         save(context, line)
@@ -124,11 +125,13 @@ internal object Bench {
     internal fun format(
         stamp: String, version: String, name: String, requested: Int, drawn: Int, seconds: Double,
         s: Diag.Snapshot, gcRuns: Long, start: Reading, end: Reading, extra: String,
+        instanced: Int = -1, instDraws: Int = 0,
     ): String = buildString {
         append(stamp).append("  ").append(version).append("  ").append(name)
         if (requested > 0) {
             append(": ").append(requested).append(" objects")
             if (drawn in 0 until requested) append(" (").append(drawn).append(" drawn, the limit)")
+            if (instanced > 0) append(" (").append(instanced).append(" drawn in ").append(instDraws).append(" instanced calls)")
         }
         append("  ").append(String.format(Locale.US, "%.1f", seconds)).append(" s")
         if (extra.isNotEmpty()) append("  ").append(extra)

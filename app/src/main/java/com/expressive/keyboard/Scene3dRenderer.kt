@@ -1,8 +1,10 @@
 package com.expressive.keyboard
 
 import android.opengl.GLES20
+import android.opengl.GLES30
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.FloatBuffer
 
 /*
  * Draws the scene of the built-in 3D engine inside a GL layer, on the layer's GL thread (see GlRenderer in GlLayer.kt).
@@ -10,157 +12,6 @@ import java.nio.ByteOrder
  * and a raycaster/raymarcher share depth: the background shader can write gl_FragDepth, and the objects are hidden behind it.
  * The code that decides what a scene means (models, lights, patches, camera) is in Scene3dCore/Models/State.kt and is unit-tested.
  */
-internal object Scene3dShaders {
-    const val MAX_LIGHTS = 8
-
-    /**
-     * The vertex shader. A skinned part is moved by up to 4 joint matrices before the object's own matrix: [palette] is how many joints
-     * the phone's vertex shader can hold (3 rows of a vec4 each), 0 for none. [uSkin] is 0 for plain parts, which do not use the joints.
-     */
-    fun vert(palette: Int): String {
-        val skin = palette > 0
-        val sb = StringBuilder()
-        sb.append("attribute vec3 aPos;\nattribute vec3 aNormal;\nattribute vec2 aUv;\n")
-        if (skin) sb.append("attribute vec4 aJoints;\nattribute vec4 aWeights;\nuniform float uSkin;\nuniform vec4 uPal[").append(palette * 3).append("];\n")
-        sb.append("uniform mat4 uViewProj;\nuniform mat4 uModel;\nuniform mat3 uNormalMat;\nvarying vec3 vWorld;\nvarying vec3 vNormal;\nvarying vec2 vUv;\nvoid main() {\n")
-        sb.append("  vec4 lp = vec4(aPos, 1.0);\n  vec3 ln = aNormal;\n")
-        if (skin) sb.append(
-            "  if (uSkin > 0.5) {\n" +
-                "    vec3 sp = vec3(0.0);\n    vec3 sn = vec3(0.0);\n" +
-                "    for (int k = 0; k < 4; k++) {\n" +
-                "      float wt = aWeights[k];\n" +
-                "      if (wt > 0.0) {\n" +
-                "        int j = int(aJoints[k] + 0.5) * 3;\n" +
-                "        vec4 r0 = uPal[j];\n        vec4 r1 = uPal[j + 1];\n        vec4 r2 = uPal[j + 2];\n" +
-                "        sp += wt * vec3(dot(r0, lp), dot(r1, lp), dot(r2, lp));\n" +
-                "        sn += wt * vec3(dot(r0.xyz, ln), dot(r1.xyz, ln), dot(r2.xyz, ln));\n" +
-                "      }\n    }\n" +
-                "    lp = vec4(sp, 1.0);\n    ln = sn;\n  }\n"
-        )
-        sb.append("  vec4 w = uModel * lp;\n  vWorld = w.xyz;\n  vNormal = uNormalMat * ln;\n  vUv = aUv;\n  gl_Position = uViewProj * w;\n}\n")
-        return sb.toString()
-    }
-
-    /** The shadow pass: the depth of the surface, packed into the four colour channels. */
-    const val DEPTH_FRAG = """
-#ifdef GL_FRAGMENT_PRECISION_HIGH
-precision highp float;
-#else
-precision mediump float;
-#endif
-void main() {
-  vec4 e = fract(gl_FragCoord.z * vec4(1.0, 255.0, 65025.0, 16581375.0));
-  e -= e.yzww * vec4(1.0 / 255.0, 1.0 / 255.0, 1.0 / 255.0, 0.0);
-  gl_FragColor = e;
-}
-"""
-
-    const val FRAG = """
-#ifdef GL_FRAGMENT_PRECISION_HIGH
-precision highp float;
-#else
-precision mediump float;
-#endif
-#define MAXL 8
-varying vec3 vWorld;
-varying vec3 vNormal;
-varying vec2 vUv;
-uniform vec3 uCamPos;
-uniform vec3 uAmbient;
-uniform vec4 uFog;
-uniform vec4 uLightPos[MAXL];
-uniform vec4 uLightCol[MAXL];
-uniform float uLightCount;
-uniform vec4 uColor;
-uniform vec3 uEmissive;
-uniform vec2 uSpec;
-uniform float uHasTex;
-uniform float uUnlit;
-uniform float uAlphaCut;
-uniform sampler2D uTex;
-uniform float uGi;
-uniform vec3 uSky;
-uniform vec3 uGround;
-uniform float uReflect;
-uniform mat4 uShadowMat;
-uniform sampler2D uShadowMap;
-uniform vec4 uShadow; // strength, texel, light index (-1: off), offset
-uniform vec3 uAo; // strength, ground height, fade height
-float sunShadow(vec3 N) {
-  vec3 p = (uShadowMat * vec4(vWorld + N * uShadow.w, 1.0)).xyz * 0.5 + 0.5;
-  if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0 || p.z >= 1.0) return 1.0;
-  float dark = 0.0;
-  for (int x = -1; x <= 1; x++) {
-    for (int y = -1; y <= 1; y++) {
-      vec4 t = texture2D(uShadowMap, p.xy + vec2(float(x), float(y)) * uShadow.y);
-      float d = dot(t, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0));
-      if (p.z - 0.0015 > d) dark += 1.0;
-    }
-  }
-  return 1.0 - uShadow.x * dark / 9.0;
-}
-void main() {
-  vec4 base = uColor;
-  if (uHasTex > 0.5) {
-    vec4 t = texture2D(uTex, vUv);
-    if (t.a > 0.001) t.rgb = t.rgb / t.a;
-    base *= t;
-  }
-  if (base.a < uAlphaCut) discard;
-  vec3 N = normalize(vNormal);
-  if (!gl_FrontFacing) N = -N;
-  vec3 V = normalize(uCamPos - vWorld);
-  vec3 col;
-  if (uUnlit > 0.5) {
-    col = base.rgb;
-  } else {
-    vec3 lit = uAmbient;
-    if (uGi > 0.5) lit += mix(uGround, uSky, N.y * 0.5 + 0.5);
-    // ambient occlusion by height: less ambient light close to the ground
-    lit *= 1.0 - uAo.x * (1.0 - clamp((vWorld.y - uAo.y) / uAo.z, 0.0, 1.0));
-    vec3 spec = vec3(0.0);
-    for (int i = 0; i < MAXL; i++) {
-      if (float(i) >= uLightCount) break;
-      vec3 L;
-      float att = 1.0;
-      if (uLightPos[i].w < 0.5) {
-        L = normalize(uLightPos[i].xyz);
-      } else {
-        vec3 d = uLightPos[i].xyz - vWorld;
-        float dist = length(d);
-        L = d / max(dist, 0.0001);
-        float r = uLightCol[i].w;
-        if (r > 0.0) {
-          float x = clamp(1.0 - (dist * dist) / (r * r), 0.0, 1.0);
-          att = x * x;
-        } else {
-          att = 1.0 / (1.0 + dist * dist);
-        }
-      }
-      if (abs(float(i) - uShadow.z) < 0.5) att *= sunShadow(N);
-      float nl = max(dot(N, L), 0.0);
-      lit += uLightCol[i].rgb * (nl * att);
-      if (nl > 0.0) {
-        vec3 H = normalize(L + V);
-        spec += uLightCol[i].rgb * (pow(max(dot(N, H), 0.0), uSpec.y) * uSpec.x * att);
-      }
-    }
-    col = base.rgb * lit + spec;
-  }
-  if (uReflect > 0.0 && uUnlit < 0.5) {
-    vec3 env = mix(uGround, uSky, smoothstep(-0.2, 0.4, reflect(-V, N).y)) * 1.6;
-    float edge = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-    col = mix(col, env, uReflect * (0.35 + 0.65 * edge));
-  }
-  col += uEmissive;
-  float camDist = length(uCamPos - vWorld);
-  float fogK = exp(-uFog.a * uFog.a * camDist * camDist);
-  col = mix(uFog.rgb, col, fogK);
-  gl_FragColor = vec4(col * base.a, base.a);
-}
-"""
-}
-
 /** The uniform locations of one program, looked up once (before 12.1.0 each uniform call found its location by name in a map). */
 internal class Locs(p: Int, depthOnly: Boolean) {
     private val prog = p
@@ -230,7 +81,9 @@ internal class Scene3dRenderer(
         var reflect: Float,
         /** False: outside the view. It is not drawn, but it can still cast a shadow into it. */
         var seen: Boolean,
-        var mirror: Float
+        var mirror: Float,
+        /** 12.1.0 alpha 17: drawn as one of the instances of a group this frame, so the plain loops skip it. */
+        var inGroup: Boolean = false
     )
 
     private val quality = AutoQuality()
@@ -258,6 +111,29 @@ internal class Scene3dRenderer(
     private val modelPool = ArrayList<FloatArray>()
     private val normalPool = ArrayList<FloatArray>()
     private val shadowFocus = FloatArray(3)
+    // ---- 12.1.0 alpha 17: instanced drawing (OpenGL ES 3.0). One draw call for every surface that shares a model part and its settings.
+    private class InstGroup(var part: GpuPart, var texture: GlTexSpec?, var unlit: Boolean, var doubleSided: Boolean, var alphaCut: Float, var reflect: Float) {
+        val items = ArrayList<Surface>()
+        /** Where the group starts in the instance buffer (in instances), how many of its surfaces are in view, and how many there are. */
+        var first = 0
+        var seenCount = 0
+        var total = 0
+        fun matches(s: Surface) = s.part === part && s.texture == texture && s.unlit == unlit && s.doubleSided == doubleSided && s.alphaCut == alphaCut && s.reflect == reflect
+        fun reset(s: Surface) { part = s.part; texture = s.texture; unlit = s.unlit; doubleSided = s.doubleSided; alphaCut = s.alphaCut; reflect = s.reflect; items.clear() }
+    }
+    private val groups = ArrayList<InstGroup>()
+    private var groupCount = 0
+    private var instProgram = 0
+    private var instDepthProgram = 0
+    private var instLocs = Locs.NONE
+    private var instDepthLocs = Locs.NONE
+    private var instFailed = false
+    private var instVbo = 0
+    private var instBytes: ByteBuffer? = null
+    private var instFloats: FloatBuffer? = null
+    private var instData = FloatArray(InstanceLayout.FLOATS * 256)
+    /** The first frames of instanced drawing are checked for GL errors; one error turns it off for good (the old way draws from then on). */
+    private var instCheck = 20
     private val frustum = Frustum()
     private val lightPos = FloatArray(Scene3dShaders.MAX_LIGHTS * 4)
     private val lightCol = FloatArray(Scene3dShaders.MAX_LIGHTS * 4)
@@ -313,6 +189,16 @@ internal class Scene3dRenderer(
         translucent.clear()
         resolvedMap.clear()
         surfacePool.clear()
+        // the context goes with its thread: its programs and buffer go too, and a new context may do better than the last one
+        instProgram = 0
+        instDepthProgram = 0
+        instLocs = Locs.NONE
+        instDepthLocs = Locs.NONE
+        instVbo = 0
+        instFailed = false
+        instCheck = 20
+        groups.clear()
+        groupCount = 0
     }
 
     private fun free(m: GpuModel) {
@@ -518,9 +404,17 @@ internal class Scene3dRenderer(
         val lightsInUse = minOf(state.lights.size, Scene3dShaders.MAX_LIGHTS)
         for (k in 0 until lightsInUse) if (state.lights[k].directional) { sun = k; break }
         // 12.1.0: a switch (Diagnostics → Performance) keeps the old way of collecting the surfaces
-        val moving = if (BetaPrefs.sceneFast) collectFast(spec, state, frame, depthBuffer, now, sun) else collectLegacy(spec, state, frame, now)
+        // 12.1.0 alpha 17: with instanced drawing a scene may hold up to 2048 objects; without it (switch off, no OpenGL ES 3.0, no depth buffer) only the first 256 are drawn, as before
+        val inst = depthBuffer && wantInstancing()
+        val cap = if (inst) Int.MAX_VALUE else SceneParser.MAX_OBJECTS
+        val moving = if (BetaPrefs.sceneFast) collectFast(spec, state, frame, depthBuffer, now, sun, cap) else collectLegacy(spec, state, frame, now, cap)
+        lastInstanced = 0
+        lastInstDraws = 0
         if (opaque.isEmpty() && translucent.isEmpty()) return moving
         sortFarToNear(translucent)
+        // near things first: the pixels behind them are then skipped (moved up from the main pass in alpha 17: the instances are packed in this order)
+        if (fx.culling) opaque.sortBy { it.distance }
+        val useInst = inst && buildGroups()
         var sunMat: FloatArray? = null
         if (fx.autoQuality && lastFrameNs != 0L) quality.frame((now - lastFrameNs) / 1_000_000f, targetMs)
         lastFrameNs = now
@@ -532,7 +426,12 @@ internal class Scene3dRenderer(
             for (k in 0 until 3) focus[k] = if (fx.shadowBaked) fx.shadowCenter[k] else frame.pos[k] + frame.forward[k] * fx.shadowArea * 0.6f
             val mat = SceneEffects.sunMatrix(state.lights[sun].vector, focus, fx.shadowArea, shadowSize)
             var key = 31 * mat.contentHashCode() + shadowSize
-            if (fx.shadowBaked) for (s in opaque) key = 31 * (31 * key + s.model.contentHashCode()) + System.identityHashCode(s.part)
+            if (fx.shadowBaked) {
+                // the sum does not depend on the order of the surfaces (they are sorted by distance now)
+                var acc = 0
+                for (s in opaque) acc += 31 * s.model.contentHashCode() + System.identityHashCode(s.part)
+                key = 31 * key + acc
+            }
             if (fx.shadowBaked && key == bakedKey) {
                 shadow.bind()
                 sunMat = mat
@@ -546,7 +445,8 @@ internal class Scene3dRenderer(
                 GLES20.glDepthFunc(GLES20.GL_LEQUAL)
                 GLES20.glDisable(GLES20.GL_BLEND)
                 var c = false
-                for (s in opaque) c = drawSurface(s, c)
+                if (useInst) c = drawInstancedDepth(mat, c)
+                for (s in opaque) if (!s.inGroup) c = drawSurface(s, c)
                 if (c) GLES20.glDisable(GLES20.GL_CULL_FACE)
                 cur = savedLocs
                 shadow.end()
@@ -596,8 +496,6 @@ internal class Scene3dRenderer(
         GLES20.glDepthMask(true)
         GLES20.glDisable(GLES20.GL_BLEND)
         var culling = false
-        // near things first: the pixels behind them are then skipped
-        if (fx.culling) opaque.sortBy { it.distance }
         val floor = if (depthBuffer) opaque.firstOrNull { it.mirror > 0f } else null
         GLES20.glUniform3f(cur.uAo, 0f, 0f, 1f)
         if (floor != null) {
@@ -633,7 +531,8 @@ internal class Scene3dRenderer(
             }
             GLES20.glDisable(GLES20.GL_BLEND)
         }
-        for (s in opaque) if (s.seen && (floor == null || s.mirror <= 0f)) culling = drawSurface(s, culling)
+        if (useInst) culling = drawInstancedMain(culling, state, frame, fx, n, sunMat, sun, shadowSize)
+        for (s in opaque) if (s.seen && !s.inGroup && (floor == null || s.mirror <= 0f)) culling = drawSurface(s, culling)
         if (translucent.isNotEmpty()) {
             // after the solid objects, far to near, blended over them; they do not write depth, so they cannot hide each other wrongly
             GLES20.glEnable(GLES20.GL_BLEND)
@@ -653,6 +552,7 @@ internal class Scene3dRenderer(
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         for (a in 0..4) GLES20.glDisableVertexAttribArray(a)
+        if (useInst && instCheck > 0) instCheck--
         return moving
     }
 
@@ -673,13 +573,15 @@ internal class Scene3dRenderer(
         }
     }
 
-    private fun collectLegacy(spec: SceneSpec, state: SceneState, frame: SceneFrame, now: Long): Boolean {
+    private fun collectLegacy(spec: SceneSpec, state: SceneState, frame: SceneFrame, now: Long, cap: Int): Boolean {
         opaque.clear()
         translucent.clear()
         val resolved = HashMap<String, GpuModel?>()
         val cam = frame.pos
         var moving = false
+        var visited = 0
         for (o in state.objects.values) {
+            if (visited++ >= cap) break
             if (!o.visible) continue
             val gpu = resolved.getOrPut(o.model) { gpuModel(o.model, spec) } ?: continue
             val model = Mat4.trs(o.pos, o.rot, o.scale)
@@ -730,7 +632,7 @@ internal class Scene3dRenderer(
             s.part = part; s.model = model; s.normal = normal; s.color = color; s.emissive = emissive
             s.specular = specular; s.shininess = shininess; s.texture = texture; s.unlit = unlit; s.doubleSided = doubleSided
             s.alphaCut = alphaCut; s.translucent = translucent; s.distance = distance; s.rows = rows; s.reflect = reflect
-            s.seen = seen; s.mirror = mirror
+            s.seen = seen; s.mirror = mirror; s.inGroup = false
             return s
         }
         val s = Surface(part, model, normal, color, emissive, specular, shininess, texture, unlit, doubleSided, alphaCut, translucent, distance, rows, reflect, seen, mirror)
@@ -744,7 +646,7 @@ internal class Scene3dRenderer(
      * An object outside the view is kept (as a surface that is not drawn) only while something can still use it: its shadow can fall
      * into the view, or its reflection can show in a mirror floor. Surfaces and lists are reused from frame to frame.
      */
-    private fun collectFast(spec: SceneSpec, state: SceneState, frame: SceneFrame, depthBuffer: Boolean, now: Long, sun: Int): Boolean {
+    private fun collectFast(spec: SceneSpec, state: SceneState, frame: SceneFrame, depthBuffer: Boolean, now: Long, sun: Int, cap: Int): Boolean {
         opaque.clear()
         translucent.clear()
         resolvedMap.clear()
@@ -762,7 +664,9 @@ internal class Scene3dRenderer(
         var used = 0
         var drawn = 0
         val cam = frame.pos
+        var visited = 0
         for (o in state.objects.values) {
+            if (visited++ >= cap) break
             if (!o.visible) continue
             val gpu = resolvedMap.getOrPut(o.model) { gpuModel(o.model, spec) } ?: continue
             if (drawn == modelPool.size) { modelPool.add(FloatArray(16)); normalPool.add(FloatArray(9)) }
@@ -815,16 +719,277 @@ internal class Scene3dRenderer(
         return moving
     }
 
-    /** Draws one surface; returns whether back-face culling is on afterwards. */
-    private fun drawSurface(s: Surface, culling: Boolean): Boolean {
+    // ------------------------------------------------------------------ 12.1.0 alpha 17: instanced drawing
+
+    companion object {
+        /** What the last frame drew through instanced calls (surfaces, and calls); the benchmark line reads them. */
+        @Volatile var lastInstanced = 0
+        @Volatile var lastInstDraws = 0
+    }
+
+    /** Switches back-face culling to what a surface wants; returns whether it is on afterwards. */
+    private fun applyCull(doubleSided: Boolean, culling: Boolean): Boolean {
         var cull = culling
-        if (s.doubleSided) {
+        if (doubleSided) {
             if (cull) { GLES20.glDisable(GLES20.GL_CULL_FACE); cull = false }
         } else if (!cull) {
             GLES20.glEnable(GLES20.GL_CULL_FACE)
             GLES20.glCullFace(GLES20.GL_BACK)
             cull = true
         }
+        return cull
+    }
+
+    /** True when this frame may draw through instanced calls: switch on, OpenGL ES 3.0, and the programs built (they are made on first use). */
+    private fun wantInstancing(): Boolean {
+        if (instFailed || !BetaPrefs.sceneInstanced || glVersion() < 3) return false
+        return ensureInstPrograms()
+    }
+
+    private fun linkProgram(vs: Int, fs: Int, what: String): Int {
+        val p = GLES20.glCreateProgram()
+        GLES20.glAttachShader(p, vs)
+        GLES20.glAttachShader(p, fs)
+        GLES20.glLinkProgram(p)
+        val ok = IntArray(1)
+        GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
+        if (ok[0] == 0) {
+            say("scene: the instanced $what shader did not link: " + GLES20.glGetProgramInfoLog(p).trim())
+            GLES20.glDeleteProgram(p)
+            return 0
+        }
+        return p
+    }
+
+    private fun ensureInstPrograms(): Boolean {
+        if (instProgram != 0 && instDepthProgram != 0) return true
+        val vs = compile(GLES20.GL_VERTEX_SHADER, Scene3dShaders.instVert())
+        val fs = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, Scene3dShaders.instFrag()) else 0
+        val ds = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, Scene3dShaders.instDepthFrag()) else 0
+        val a = if (vs != 0 && fs != 0) linkProgram(vs, fs, "3D") else 0
+        val b = if (vs != 0 && ds != 0) linkProgram(vs, ds, "shadow") else 0
+        if (vs != 0) GLES20.glDeleteShader(vs)
+        if (fs != 0) GLES20.glDeleteShader(fs)
+        if (ds != 0) GLES20.glDeleteShader(ds)
+        if (a == 0 || b == 0) {
+            if (a != 0) GLES20.glDeleteProgram(a)
+            if (b != 0) GLES20.glDeleteProgram(b)
+            instFailed = true
+            say("scene: the instanced programs did not build, the old drawing is used")
+            return false
+        }
+        instProgram = a
+        instDepthProgram = b
+        instLocs = Locs(a, false)
+        instDepthLocs = Locs(b, true)
+        val ids = IntArray(1)
+        GLES20.glGenBuffers(1, ids, 0)
+        instVbo = ids[0]
+        return true
+    }
+
+    /**
+     * Sorts the opaque surfaces that can share one call into groups (same model part, picture and flags; colour, matrices and
+     * shininess differ per instance), writes their numbers into one buffer and sends it to the GPU. Within a group the surfaces in view come
+     * first, in the order of [opaque] (near ones first), so the main pass draws the first [InstGroup.seenCount] and the shadow pass all of them.
+     * Skinned parts and mirror floors are not grouped, and a group of fewer than [InstanceLayout.MIN_GROUP] is not worth it.
+     * Returns whether any group exists.
+     */
+    private fun buildGroups(): Boolean {
+        for (g in groups) g.items.clear()
+        groupCount = 0
+        for (s in opaque) {
+            s.inGroup = false
+            if (s.part.skinned || s.mirror > 0f) continue
+            var g: InstGroup? = null
+            for (i in 0 until groupCount) if (groups[i].matches(s)) { g = groups[i]; break }
+            if (g == null) {
+                if (groupCount >= InstanceLayout.MAX_GROUPS) continue
+                if (groupCount < groups.size) g = groups[groupCount].also { it.reset(s) }
+                else { g = InstGroup(s.part, s.texture, s.unlit, s.doubleSided, s.alphaCut, s.reflect); groups.add(g) }
+                groupCount++
+            }
+            g.items.add(s)
+        }
+        var w = 0
+        for (i in 0 until groupCount) {
+            val g = groups[i]
+            if (g.items.size < InstanceLayout.MIN_GROUP) { g.items.clear(); continue }
+            if (i != w) { groups[i] = groups[w]; groups[w] = g }
+            w++
+        }
+        groupCount = w
+        if (groupCount == 0) return false
+        var need = 0
+        for (i in 0 until groupCount) need += groups[i].items.size
+        if (instData.size < need * InstanceLayout.FLOATS) instData = FloatArray(maxOf(need * InstanceLayout.FLOATS, instData.size * 2))
+        var cursor = 0
+        var seenTotal = 0
+        for (i in 0 until groupCount) {
+            val g = groups[i]
+            g.first = cursor
+            var n = 0
+            val items = g.items
+            for (j in 0 until items.size) {
+                val s = items[j]
+                s.inGroup = true
+                if (!s.seen) continue
+                InstanceLayout.write(instData, (cursor + n) * InstanceLayout.FLOATS, s.model, s.normal, s.color, s.emissive, s.specular, s.shininess)
+                n++
+            }
+            g.seenCount = n
+            for (j in 0 until items.size) {
+                val s = items[j]
+                if (s.seen) continue
+                InstanceLayout.write(instData, (cursor + n) * InstanceLayout.FLOATS, s.model, s.normal, s.color, s.emissive, s.specular, s.shininess)
+                n++
+            }
+            g.total = n
+            cursor += n
+            seenTotal += g.seenCount
+        }
+        uploadInstances(cursor * InstanceLayout.FLOATS)
+        lastInstanced = seenTotal
+        lastInstDraws = groupCount
+        return true
+    }
+
+    /** One buffer for the instances of every group, made new each frame (the old contents are dropped, so the GPU never waits for the last frame's draw). */
+    private fun uploadInstances(floats: Int) {
+        val bytes = floats * 4
+        var buf = instBytes
+        if (buf == null || buf.capacity() < bytes) {
+            var cap = 4096
+            while (cap < bytes) cap = cap shl 1
+            buf = ByteBuffer.allocateDirect(cap).order(ByteOrder.nativeOrder())
+            instBytes = buf
+            instFloats = buf.asFloatBuffer()
+        }
+        val fb = instFloats!!
+        fb.clear()
+        fb.put(instData, 0, floats)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, instVbo)
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, bytes, buf, GLES30.GL_STREAM_DRAW)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+    }
+
+    private fun instBegin() {
+        if (instCheck > 0) GLES20.glGetError()
+        for (k in InstanceLayout.LOCS.indices) {
+            GLES20.glEnableVertexAttribArray(InstanceLayout.LOCS[k])
+            GLES30.glVertexAttribDivisor(InstanceLayout.LOCS[k], 1)
+        }
+        GLES20.glDisableVertexAttribArray(3)
+        GLES20.glDisableVertexAttribArray(4)
+    }
+
+    /** The attributes go back to one value per vertex: the layer's own drawing, and the plain path, use the same numbers. */
+    private fun instEnd() {
+        for (k in InstanceLayout.LOCS.indices) {
+            GLES30.glVertexAttribDivisor(InstanceLayout.LOCS[k], 0)
+            GLES20.glDisableVertexAttribArray(InstanceLayout.LOCS[k])
+        }
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+        if (instCheck > 0) {
+            val e = GLES20.glGetError()
+            if (e != 0) {
+                instFailed = true
+                say("scene: instanced drawing gave GL error 0x" + Integer.toHexString(e) + ", the old drawing is used from now on")
+            }
+        }
+    }
+
+    private fun drawGroup(g: InstGroup, count: Int) {
+        val p = g.part
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, p.vbo)
+        GLES20.glEnableVertexAttribArray(0)
+        GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, 32, 0)
+        GLES20.glEnableVertexAttribArray(1)
+        GLES20.glVertexAttribPointer(1, 3, GLES20.GL_FLOAT, false, 32, 12)
+        GLES20.glEnableVertexAttribArray(2)
+        GLES20.glVertexAttribPointer(2, 2, GLES20.GL_FLOAT, false, 32, 24)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, instVbo)
+        val base = g.first * InstanceLayout.BYTES
+        for (k in InstanceLayout.LOCS.indices) {
+            GLES20.glVertexAttribPointer(InstanceLayout.LOCS[k], InstanceLayout.SIZES[k], GLES20.GL_FLOAT, false, InstanceLayout.BYTES, base + InstanceLayout.OFFSETS[k] * 4)
+        }
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, p.ibo)
+        GLES30.glDrawElementsInstanced(GLES20.GL_TRIANGLES, p.count, if (p.wide) GLES20.GL_UNSIGNED_INT else GLES20.GL_UNSIGNED_SHORT, 0, count)
+    }
+
+    /** The shadow pass for the grouped surfaces (every one of them, in view or not). Leaves the plain shadow program in use. */
+    private fun drawInstancedDepth(viewProj: FloatArray, culling: Boolean): Boolean {
+        var c = culling
+        GLES20.glUseProgram(instDepthProgram)
+        GLES20.glUniformMatrix4fv(instDepthLocs.uViewProj, 1, false, viewProj, 0)
+        instBegin()
+        for (i in 0 until groupCount) {
+            val g = groups[i]
+            c = applyCull(g.doubleSided, c)
+            drawGroup(g, g.total)
+        }
+        instEnd()
+        GLES20.glUseProgram(depthProgram)
+        return c
+    }
+
+    /** The scene-wide numbers of a program of the main pass (the same ones the plain program gets, with the shadow and ambient occlusion state as the solid objects are drawn). */
+    private fun setSceneUniforms(l: Locs, state: SceneState, frame: SceneFrame, fx: SceneRender, n: Int, sunMat: FloatArray?, sun: Int, shadowSize: Int) {
+        GLES20.glUniform1i(l.uTex, 1)
+        GLES20.glUniformMatrix4fv(l.uViewProj, 1, false, frame.viewProj, 0)
+        GLES20.glUniform3fv(l.uCamPos, 1, frame.pos, 0)
+        GLES20.glUniform3fv(l.uAmbient, 1, state.ambient, 0)
+        val fog = state.fog
+        GLES20.glUniform4f(l.uFog, fog?.color?.get(0) ?: 0f, fog?.color?.get(1) ?: 0f, fog?.color?.get(2) ?: 0f, fog?.density ?: 0f)
+        GLES20.glUniform4fv(l.uLightPos, Scene3dShaders.MAX_LIGHTS, lightPos, 0)
+        GLES20.glUniform4fv(l.uLightCol, Scene3dShaders.MAX_LIGHTS, lightCol, 0)
+        GLES20.glUniform1f(l.uLightCount, n.toFloat())
+        GLES20.glUniform1f(l.uGi, if (fx.gi) 1f else 0f)
+        GLES20.glUniform3f(l.uSky, fx.sky[0], fx.sky[1], fx.sky[2])
+        GLES20.glUniform3f(l.uGround, fx.ground[0], fx.ground[1], fx.ground[2])
+        GLES20.glUniform1i(l.uShadowMap, ShadowTarget.UNIT)
+        if (sunMat != null) {
+            GLES20.glUniformMatrix4fv(l.uShadowMat, 1, false, sunMat, 0)
+            GLES20.glUniform4f(l.uShadow, fx.shadowStrength, 1f / shadowSize, sun.toFloat(), 4f * fx.shadowArea / shadowSize)
+        } else {
+            GLES20.glUniform4f(l.uShadow, 0f, 0f, -1f, 0f)
+        }
+        if (fx.ao) GLES20.glUniform3f(l.uAo, fx.aoStrength, fx.aoGround, fx.aoHeight) else GLES20.glUniform3f(l.uAo, 0f, 0f, 1f)
+    }
+
+    /** The main pass for the grouped surfaces that are in view. Leaves the plain program in use; returns whether culling is on. */
+    private fun drawInstancedMain(culling: Boolean, state: SceneState, frame: SceneFrame, fx: SceneRender, n: Int, sunMat: FloatArray?, sun: Int, shadowSize: Int): Boolean {
+        var c = culling
+        GLES20.glUseProgram(instProgram)
+        cur = instLocs
+        setSceneUniforms(instLocs, state, frame, fx, n, sunMat, sun, shadowSize)
+        instBegin()
+        for (i in 0 until groupCount) {
+            val g = groups[i]
+            if (g.seenCount == 0) continue
+            c = applyCull(g.doubleSided, c)
+            GLES20.glUniform1f(cur.uUnlit, if (g.unlit) 1f else 0f)
+            GLES20.glUniform1f(cur.uAlphaCut, g.alphaCut)
+            GLES20.glUniform1f(cur.uReflect, g.reflect)
+            val tex = g.texture
+            if (tex != null) {
+                GLES20.glUniform1f(cur.uHasTex, 1f)
+                bindTexture(tex, cur.uTex, 1)
+            } else {
+                GLES20.glUniform1f(cur.uHasTex, 0f)
+            }
+            drawGroup(g, g.seenCount)
+        }
+        instEnd()
+        GLES20.glUseProgram(program)
+        cur = mainLocs
+        return c
+    }
+
+    /** Draws one surface; returns whether back-face culling is on afterwards. */
+    private fun drawSurface(s: Surface, culling: Boolean): Boolean {
+        val cull = applyCull(s.doubleSided, culling)
         GLES20.glUniformMatrix4fv(cur.uModel, 1, false, s.model, 0)
         GLES20.glUniformMatrix3fv(cur.uNormalMat, 1, false, s.normal, 0)
         GLES20.glUniform4fv(cur.uColor, 1, s.color, 0)

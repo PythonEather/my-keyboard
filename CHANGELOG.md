@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha17
+Seventeenth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha17.md`.
+- **Instanced 3D drawing:** objects that share a model part, picture and flags are drawn in one call instead of one call each, in the main pass and in the shadow pass. Needs OpenGL ES 3.0; a phone without it, a failed shader or a GL error in the first frames goes back to the old drawing by itself. Switch: Diagnostics → Performance → "Instanced 3D drawing"
+- **Object limit:** a scene may hold 2048 objects (256 before). With the switch off, or without OpenGL ES 3.0, only the first 256 are drawn, as before
+- **Shadows:** the solid objects are sorted near to far before the shadow pass, and the baked shadow key no longer depends on their order
+- **Benchmarks:** a scene run line says how many objects were drawn in how many instanced calls
+
 ## 12.1.0alpha16
 Sixteenth alpha of the performance update. Full notes: `release-notes/12.1.0alpha16.md`.
 - **Emoji styles:** Twemoji stays in the app. Noto, Blob and OpenMoji (11 MB) are no longer in the APK: tap the style in Settings and it downloads (3 to 4 MB, one pack at a time, with a percent shown). "Remove download" frees the space. If you had one of them selected, it is fetched once on the next start, on a network that is not metered. New permission: network state, only to see whether the network is metered

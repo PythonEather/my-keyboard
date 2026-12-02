@@ -176,7 +176,7 @@ class SceneState(
                 val fields = v as? Map<*, *> ?: continue
                 val existing = objects[id]
                 if (existing != null) existing.apply(fields)
-                else if (objects.size < SceneParser.MAX_OBJECTS && fields["model"] is String) {
+                else if (objects.size < SceneParser.limit() && fields["model"] is String) {
                     objects[id] = SceneObject(id, fields["model"] as String).also { it.apply(fields) }
                 }
             }
@@ -202,6 +202,11 @@ class SceneSpec(val models: Map<String, SceneModelSpec>, val initial: SceneState
 
 object SceneParser {
     const val MAX_OBJECTS = 256
+    /** 12.1.0 alpha 17: what a scene may hold while instanced drawing is on. */
+    const val MAX_OBJECTS_INSTANCED = 2048
+
+    /** The most objects a scene holds now: 2048 with instanced drawing on, else 256. A phone without OpenGL ES 3.0 still draws only the first 256. */
+    fun limit(): Int = if (BetaPrefs.sceneInstancedOn) MAX_OBJECTS_INSTANCED else MAX_OBJECTS
     const val MAX_LIGHTS = 8
     const val MAX_MODELS = 16
     private val NAME = Regex("[A-Za-z0-9_.-]{1,40}")
@@ -275,8 +280,9 @@ object SceneParser {
         if (list == null) return emptyList()
         val out = ArrayList<SceneObject>()
         val seen = HashSet<String>()
+        val max = limit()
         for ((i, v) in list.withIndex()) {
-            if (out.size >= MAX_OBJECTS) break
+            if (out.size >= max) break
             val m = v as? Map<*, *> ?: continue
             val model = m["model"] as? String ?: continue
             var id = m["id"]?.toString()?.take(40)?.takeIf { it.isNotBlank() } ?: "o$i"

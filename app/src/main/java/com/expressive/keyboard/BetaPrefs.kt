@@ -35,6 +35,7 @@ internal object BetaPrefs {
     const val FRAME_BUDGET = "frame_budget"
     const val GL_FEED = "gl_feed"
     const val SCENE_FAST = "scene_fast"
+    const val SCENE_INSTANCED = "scene_instanced"
     const val LUA_PACKED = "lua_packed"
     const val LUA_GC_TIGHT = "lua_gc_tight"
     const val LUA_FLAT = "lua_flat"
@@ -84,6 +85,10 @@ internal object BetaPrefs {
     val glFeed: Boolean get() = b(GL_FEED, true)
     /** 12.1.0 alpha 3: the 3D scene tests the view first, reuses its surfaces and lists, and keeps uniform locations as numbers. Off = the old way of collecting the surfaces. */
     val sceneFast: Boolean get() = b(SCENE_FAST, true)
+    /** 12.1.0 alpha 17: objects that share a model are drawn in one call (OpenGL ES 3.0), and a scene may hold 2048 objects, not 256. Off = the old drawing and the old limit. */
+    val sceneInstanced: Boolean get() = b(SCENE_INSTANCED, true)
+    /** For the object limit only: false until the preferences are read (a test on a computer has none), so tests keep the old limit. */
+    val sceneInstancedOn: Boolean get() = sp?.getBoolean(SCENE_INSTANCED, true) ?: false
     /** 12.1.0 alpha 4: a list of numbers crosses between a Lua plugin and the keyboard as one array, not one boxed number each. Off = the old way. Read when a plugin loads. */
     val luaPacked: Boolean get() = b(LUA_PACKED, true)
     /** 12.1.0 alpha 6: Lua collects when its heap has grown 30% (not 150%) over the live size. Less memory at the peak, a little more collection work. Read when a plugin loads. */

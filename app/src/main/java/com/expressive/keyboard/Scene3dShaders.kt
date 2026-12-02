@@ -1,0 +1,221 @@
+package com.expressive.keyboard
+
+/*
+ * The GLSL of the built-in 3D engine (moved out of Scene3dRenderer.kt in 12.1.0 alpha 17, so a computer test and a shader checker can load it
+ * without Android). The plain programs are OpenGL ES 2.0 (GLSL 100); the instanced ones (alpha 17) are OpenGL ES 3.0 (GLSL 300 es) and
+ * are made from the same fragment shader text, so a change to the lighting is made in one place.
+ */
+internal object Scene3dShaders {
+    const val MAX_LIGHTS = 8
+
+    /**
+     * The vertex shader. A skinned part is moved by up to 4 joint matrices before the object's own matrix: [palette] is how many joints
+     * the phone's vertex shader can hold (3 rows of a vec4 each), 0 for none. [uSkin] is 0 for plain parts, which do not use the joints.
+     */
+    fun vert(palette: Int): String {
+        val skin = palette > 0
+        val sb = StringBuilder()
+        sb.append("attribute vec3 aPos;\nattribute vec3 aNormal;\nattribute vec2 aUv;\n")
+        if (skin) sb.append("attribute vec4 aJoints;\nattribute vec4 aWeights;\nuniform float uSkin;\nuniform vec4 uPal[").append(palette * 3).append("];\n")
+        sb.append("uniform mat4 uViewProj;\nuniform mat4 uModel;\nuniform mat3 uNormalMat;\nvarying vec3 vWorld;\nvarying vec3 vNormal;\nvarying vec2 vUv;\nvoid main() {\n")
+        sb.append("  vec4 lp = vec4(aPos, 1.0);\n  vec3 ln = aNormal;\n")
+        if (skin) sb.append(
+            "  if (uSkin > 0.5) {\n" +
+                "    vec3 sp = vec3(0.0);\n    vec3 sn = vec3(0.0);\n" +
+                "    for (int k = 0; k < 4; k++) {\n" +
+                "      float wt = aWeights[k];\n" +
+                "      if (wt > 0.0) {\n" +
+                "        int j = int(aJoints[k] + 0.5) * 3;\n" +
+                "        vec4 r0 = uPal[j];\n        vec4 r1 = uPal[j + 1];\n        vec4 r2 = uPal[j + 2];\n" +
+                "        sp += wt * vec3(dot(r0, lp), dot(r1, lp), dot(r2, lp));\n" +
+                "        sn += wt * vec3(dot(r0.xyz, ln), dot(r1.xyz, ln), dot(r2.xyz, ln));\n" +
+                "      }\n    }\n" +
+                "    lp = vec4(sp, 1.0);\n    ln = sn;\n  }\n"
+        )
+        sb.append("  vec4 w = uModel * lp;\n  vWorld = w.xyz;\n  vNormal = uNormalMat * ln;\n  vUv = aUv;\n  gl_Position = uViewProj * w;\n}\n")
+        return sb.toString()
+    }
+
+    /** The shadow pass: the depth of the surface, packed into the four colour channels. */
+    const val DEPTH_FRAG = """
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+void main() {
+  vec4 e = fract(gl_FragCoord.z * vec4(1.0, 255.0, 65025.0, 16581375.0));
+  e -= e.yzww * vec4(1.0 / 255.0, 1.0 / 255.0, 1.0 / 255.0, 0.0);
+  gl_FragColor = e;
+}
+"""
+
+    const val FRAG = """
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#define MAXL 8
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying vec2 vUv;
+uniform vec3 uCamPos;
+uniform vec3 uAmbient;
+uniform vec4 uFog;
+uniform vec4 uLightPos[MAXL];
+uniform vec4 uLightCol[MAXL];
+uniform float uLightCount;
+uniform vec4 uColor;
+uniform vec3 uEmissive;
+uniform vec2 uSpec;
+uniform float uHasTex;
+uniform float uUnlit;
+uniform float uAlphaCut;
+uniform sampler2D uTex;
+uniform float uGi;
+uniform vec3 uSky;
+uniform vec3 uGround;
+uniform float uReflect;
+uniform mat4 uShadowMat;
+uniform sampler2D uShadowMap;
+uniform vec4 uShadow; // strength, texel, light index (-1: off), offset
+uniform vec3 uAo; // strength, ground height, fade height
+float sunShadow(vec3 N) {
+  vec3 p = (uShadowMat * vec4(vWorld + N * uShadow.w, 1.0)).xyz * 0.5 + 0.5;
+  if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0 || p.z >= 1.0) return 1.0;
+  float dark = 0.0;
+  for (int x = -1; x <= 1; x++) {
+    for (int y = -1; y <= 1; y++) {
+      vec4 t = texture2D(uShadowMap, p.xy + vec2(float(x), float(y)) * uShadow.y);
+      float d = dot(t, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0));
+      if (p.z - 0.0015 > d) dark += 1.0;
+    }
+  }
+  return 1.0 - uShadow.x * dark / 9.0;
+}
+void main() {
+  vec4 base = uColor;
+  if (uHasTex > 0.5) {
+    vec4 t = texture2D(uTex, vUv);
+    if (t.a > 0.001) t.rgb = t.rgb / t.a;
+    base *= t;
+  }
+  if (base.a < uAlphaCut) discard;
+  vec3 N = normalize(vNormal);
+  if (!gl_FrontFacing) N = -N;
+  vec3 V = normalize(uCamPos - vWorld);
+  vec3 col;
+  if (uUnlit > 0.5) {
+    col = base.rgb;
+  } else {
+    vec3 lit = uAmbient;
+    if (uGi > 0.5) lit += mix(uGround, uSky, N.y * 0.5 + 0.5);
+    // ambient occlusion by height: less ambient light close to the ground
+    lit *= 1.0 - uAo.x * (1.0 - clamp((vWorld.y - uAo.y) / uAo.z, 0.0, 1.0));
+    vec3 spec = vec3(0.0);
+    for (int i = 0; i < MAXL; i++) {
+      if (float(i) >= uLightCount) break;
+      vec3 L;
+      float att = 1.0;
+      if (uLightPos[i].w < 0.5) {
+        L = normalize(uLightPos[i].xyz);
+      } else {
+        vec3 d = uLightPos[i].xyz - vWorld;
+        float dist = length(d);
+        L = d / max(dist, 0.0001);
+        float r = uLightCol[i].w;
+        if (r > 0.0) {
+          float x = clamp(1.0 - (dist * dist) / (r * r), 0.0, 1.0);
+          att = x * x;
+        } else {
+          att = 1.0 / (1.0 + dist * dist);
+        }
+      }
+      if (abs(float(i) - uShadow.z) < 0.5) att *= sunShadow(N);
+      float nl = max(dot(N, L), 0.0);
+      lit += uLightCol[i].rgb * (nl * att);
+      if (nl > 0.0) {
+        vec3 H = normalize(L + V);
+        spec += uLightCol[i].rgb * (pow(max(dot(N, H), 0.0), uSpec.y) * uSpec.x * att);
+      }
+    }
+    col = base.rgb * lit + spec;
+  }
+  if (uReflect > 0.0 && uUnlit < 0.5) {
+    vec3 env = mix(uGround, uSky, smoothstep(-0.2, 0.4, reflect(-V, N).y)) * 1.6;
+    float edge = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+    col = mix(col, env, uReflect * (0.35 + 0.65 * edge));
+  }
+  col += uEmissive;
+  float camDist = length(uCamPos - vWorld);
+  float fogK = exp(-uFog.a * uFog.a * camDist * camDist);
+  col = mix(uFog.rgb, col, fogK);
+  gl_FragColor = vec4(col * base.a, base.a);
+}
+"""
+
+    // ------------------------------------------------------------------ 12.1.0 alpha 17: the instanced programs (OpenGL ES 3.0)
+
+    /**
+     * The vertex shader of an instanced draw: the model matrix, the normal matrix, the colour, the emissive colour and the specular
+     * numbers come per instance (attributes with divisor 1, see [InstanceLayout]) instead of as uniforms. Only plain parts: no joints.
+     * The colour and the numbers leave as `flat` values, they are the same over a whole triangle.
+     */
+    fun instVert(): String = """#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+layout(location = ${InstanceLayout.LOC_MODEL}) in vec4 iM0;
+layout(location = ${InstanceLayout.LOC_MODEL + 1}) in vec4 iM1;
+layout(location = ${InstanceLayout.LOC_MODEL + 2}) in vec4 iM2;
+layout(location = ${InstanceLayout.LOC_MODEL + 3}) in vec4 iM3;
+layout(location = ${InstanceLayout.LOC_NORMAL}) in vec3 iN0;
+layout(location = ${InstanceLayout.LOC_NORMAL + 1}) in vec3 iN1;
+layout(location = ${InstanceLayout.LOC_NORMAL + 2}) in vec3 iN2;
+layout(location = ${InstanceLayout.LOC_COLOR}) in vec4 iColor;
+layout(location = ${InstanceLayout.LOC_EM_SPEC}) in vec4 iEmSpec;
+layout(location = ${InstanceLayout.LOC_SHININESS}) in float iShin;
+uniform mat4 uViewProj;
+out vec3 vWorld;
+out vec3 vNormal;
+out vec2 vUv;
+flat out vec4 vColor;
+flat out vec3 vEmissive;
+flat out vec2 vSpec;
+void main() {
+  vec4 w = mat4(iM0, iM1, iM2, iM3) * vec4(aPos, 1.0);
+  vWorld = w.xyz;
+  vNormal = mat3(iN0, iN1, iN2) * aNormal;
+  vUv = aUv;
+  vColor = iColor;
+  vEmissive = iEmSpec.rgb;
+  vSpec = vec2(iEmSpec.a, iShin);
+  gl_Position = uViewProj * w;
+}
+"""
+
+    /**
+     * The fragment shader of an instanced draw, made from [FRAG] so the lighting exists once: the same text in GLSL ES 3.00 words
+     * (`in`, `texture`, an output variable), with the colour, the emissive colour and the specular numbers read from the vertex shader
+     * instead of from uniforms. The names are the same as in the plain shader, except those three, which start with `v`.
+     */
+    fun instFrag(): String = "#version 300 es\n" + FRAG
+        .replace("varying vec3 vWorld;", "in vec3 vWorld;")
+        .replace("varying vec3 vNormal;", "in vec3 vNormal;")
+        .replace("varying vec2 vUv;", "in vec2 vUv;")
+        .replace("uniform vec4 uColor;", "flat in vec4 vColor;")
+        .replace("uniform vec3 uEmissive;", "flat in vec3 vEmissive;")
+        .replace("uniform vec2 uSpec;", "flat in vec2 vSpec;")
+        .replace("uColor", "vColor")
+        .replace("uEmissive", "vEmissive")
+        .replace("uSpec", "vSpec")
+        .replace("texture2D(", "texture(")
+        .replace("#define MAXL 8", "#define MAXL 8\nout vec4 fragColor;")
+        .replace("gl_FragColor", "fragColor")
+
+    /** The shadow pass of the instanced draw: [DEPTH_FRAG] in GLSL ES 3.00 words. */
+    fun instDepthFrag(): String = "#version 300 es\n" + DEPTH_FRAG
+        .replace("void main()", "out vec4 fragColor;\nvoid main()")
+        .replace("gl_FragColor", "fragColor")
+}

@@ -158,6 +158,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.SCENE_FAST, true
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Instanced 3D drawing",
+            "Objects that share a model are drawn in one call instead of one call each (needs OpenGL ES 3.0), and a scene may hold 2048 objects instead of 256. Turn off if 3D objects look wrong, flicker or vanish",
+            BetaPrefs.SCENE_INSTANCED, true
+        )
+        BetaToggle(
             Icons.Rounded.Memory, "Packed numbers for Lua plugins",
             "Long lists of numbers go between a Lua plugin and the keyboard as one array instead of one object per number, so there is less garbage to clean up. Takes effect when a plugin loads. Turn off if a Lua plugin gets wrong numbers",
             BetaPrefs.LUA_PACKED, true

@@ -14,8 +14,9 @@ Every later step is compared with these lines. They can only come from the phone
 5. Diagnostics, **Share report**. Send the whole report: the saved lines are at its end under "Benchmarks".
 6. Do it on both phones (the Redmi 9C and the other one; the plan asks for one 32-bit and one 64-bit phone).
 
-The 500 and 2000 object runs draw only the first 256 objects (the scene limit) but send every change, so the line says "256 drawn,
-the limit". After alpha 17 raises the limit, the same runs draw all of them, and the lines of the two versions can be compared.
+Up to alpha 16 the 500 and 2000 object runs drew only the first 256 objects (the scene limit) but sent every change, so the line says
+"256 drawn, the limit". From alpha 17 (instanced drawing, limit 2048) the same runs draw all of them and the line says how many
+instanced calls that took. To compare with the old drawing, switch "Instanced 3D drawing" off and run again.
 
 ## Start wait (alpha 16)
 
@@ -35,10 +36,14 @@ The cold start has a long wait between the end of onCreate and Android's first r
 | scene 500 | second phone | | | | | | | |
 | scene 2000 | second phone | | | | | | | |
 | typing burst | second phone | | | | | | | |
-| scene 100 | Redmi 9C | | | | | | | |
-| scene 500 | Redmi 9C | | | | | | | |
-| scene 2000 | Redmi 9C | | | | | | | |
-| typing burst | Redmi 9C | | | | | | | |
+| scene 100 | Redmi 9C | alpha16 | 16.0 / 16 | 0.1% | n/a | 6 | 90 | 2% charging, 34.6 to 34.6 °C, heat 0 |
+| scene 500 (256 drawn) | Redmi 9C | alpha16 | 17.1 / 33 | 6.1% | n/a | 16 | 90 | 2% charging, 34.6 to 34.3 °C, heat 0 |
+| scene 2000 (256 drawn) | Redmi 9C | alpha16 | 22.9 / 50 | 26.5% | n/a | 43 | 87 | 2% charging, 34.5 to 34.5 °C, heat 0 |
+| typing burst | Redmi 9C | alpha15 | 22.4 / 50 | 20.8% | 1.6 | 65 | 92 | 2% charging, 36.5 to 36.2 °C, heat 0 |
+
+These Redmi 9C lines were taken at 2% battery while charging, not at the 50% and not-charging the method asks for, so the heat and battery
+columns say little; the frame, collection and memory numbers are usable. The 2000 run is limited by the script sending its changes (92% of
+its slow frames were the plugin call, the GL pass 1%), so it will not move much with drawing changes.
 
 Rules for reading a new line against the baseline: a step is not done if the average frame time, the 95th percentile or the
 Java collection count gets worse than the baseline by more than about 10% on either phone.

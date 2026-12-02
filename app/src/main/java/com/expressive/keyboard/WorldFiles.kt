@@ -21,7 +21,7 @@ object WorldFiles {
     /** A map or entity file is text: at most this many characters. */
     const val MAX_FILE_CHARS = 4_000_000
 
-    /** The most objects one map file may hold. The Studio preview draws the first SceneParser.MAX_OBJECTS of them. */
+    /** The most objects one map file may hold. The Studio preview draws the first SceneParser.limit() of them. */
     const val MAX_OBJECTS = 100_000
 
     private val PATH = Regex("[A-Za-z0-9_./-]{1,120}")
@@ -261,7 +261,7 @@ object WorldFiles {
         val names = HashMap<String, String>()
         val objects = ArrayList<Any?>()
         val map = r.map
-        val maxObjects = SceneParser.MAX_OBJECTS
+        val maxObjects = SceneParser.limit()
         val half = if (map.size != null) maxOf(map.size[0], map.size[1]) / 2f else 20f
         if (map.size != null || map.ground != null) {
             val s = map.size ?: floatArrayOf(40f, 40f)

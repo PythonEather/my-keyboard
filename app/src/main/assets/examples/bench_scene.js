@@ -19,8 +19,8 @@
 //   2. Here: pick the number of objects (100, 500 or 2000) and turn "Run the test" on.
 //   3. Close the keyboard and open it again. The scene plays for the chosen time, then a message says the line was saved.
 //   4. Turn "Run the test" off, repeat for the other counts, then Diagnostics → Share report.
-// The built-in scene holds at most SceneParser.MAX_OBJECTS objects (256 today), so a 500 or 2000 run draws the first 256 but still
-// sends all of their changes every frame, like a plugin that wants more objects would. The saved line says how many were drawn.
+// The built-in scene holds up to 2048 objects since alpha 17 (256 before, and still 256 with "Instanced 3D drawing" off or on a phone
+// without OpenGL ES 3.0). A run draws what fits and sends all of the changes every frame. The saved line says how many were drawn.
 // The same numbers of objects and the same movements are used on every run, so lines can be compared.
 
 var LAYER = "bench";
