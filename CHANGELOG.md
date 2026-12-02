@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha15
+Fifteenth alpha of the performance update. Full notes: `release-notes/12.1.0alpha15.md`.
+- **Benchmarks:** Diagnostics → Benchmarks (alpha) has a typing burst test, and the new example plugin "Benchmark: 3D scene" plays 100, 500 or 2000 objects for a chosen time. Each run saves one line (frames, key handling, Java collections, memory, battery and heat at the start and the end) that "Share report" sends. New line in the report: battery level, battery temperature and heat level now
+- **Physics:** the scratch memory of a physics step comes from one block taken once, not from malloc and free every step. If a step needs more than the block, the rest comes from malloc as before
+- **Audit:** `perf/AUDIT.md` lists what the word predictor, the emoji and panel lists, and battery and heat do today, and what to measure before changing them. `perf/BASELINE.md` is the table for the baseline numbers
+
 ## 12.1.0alpha14
 Fourteenth alpha of the performance update. Full notes: `release-notes/12.1.0alpha14.md`.
 - **Settings pages:** the body of a page is built after its slide has stopped (at most 700 ms later), so building it no longer stalls the slide

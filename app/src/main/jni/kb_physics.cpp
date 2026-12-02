@@ -72,6 +72,9 @@ public:
     }
 };
 
+// Scratch block of one world, in bytes. A step of a few hundred bodies stays inside it; a larger step spills to malloc.
+constexpr uint kTempBlockBytes = 2u * 1024u * 1024u;
+
 std::once_flag gInit;
 void initJolt() {
     std::call_once(gInit, [] {
@@ -114,7 +117,10 @@ class World final : public ContactListener {
 public:
     World(int maxBodies, Vec3 g) : cap_(maxBodies), slots_(maxBodies) {
         initJolt();
-        temp_ = std::make_unique<TempAllocatorMalloc>();
+        // 12.1.0 alpha 15: one block taken once, instead of a malloc and a free for every step's scratch memory. The plain
+        // TempAllocatorImpl aborts the whole process when the block is full; this one asks malloc for what does not fit, so a big
+        // pile of bodies is slower for that step but never a crash. The block is only touched as far as a step really uses it.
+        temp_ = std::make_unique<TempAllocatorImplWithMallocFallback>(kTempBlockBytes);
         jobs_ = std::make_unique<JobSystemSingleThreaded>(cMaxPhysicsJobs);
         sys_.Init(maxBodies, 0, 16384, 8192, bpMap_, objVsBp_, objPair_);
         sys_.SetGravity(g);
@@ -511,7 +517,7 @@ private:
     BPLayerMap bpMap_;
     ObjVsBP objVsBp_;
     ObjPair objPair_;
-    std::unique_ptr<TempAllocatorMalloc> temp_;
+    std::unique_ptr<TempAllocatorImplWithMallocFallback> temp_;
     std::unique_ptr<JobSystemSingleThreaded> jobs_;
     PhysicsSystem sys_;
 };

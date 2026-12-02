@@ -165,6 +165,7 @@ only while the keyboard is on screen; while voice input is open, the microphone 
 | `kb.openPanel(id)` / `kb.closePanel()` | `keyboard`, `emoji`, `clipboard`, `translate`, `gif`, `voice`, `plugins`, `plugin:<mod id>/<panel id>` |
 | `kb.status(text)` / `kb.toast(text)` | A status line on the plugins panel / a popup message |
 | `kb.vibrate(ms)` / `kb.hide()` | Vibrate / hide the keyboard |
+| `kb.bench("begin", name, objectCount)` / `kb.bench("end", note)` / `kb.bench("cancel")` | Measured run (12.1.0 alpha 15): `begin` clears the timings and returns `""`, or the reason it did not start ("Collect timings" is off); `end` saves one line of numbers (frames, memory, Java collections, battery, heat) and returns it. See `examples/bench_scene.js` |
 | `kb.clipboard()` / `kb.copy(text)` | The clipboard history (*clipboard*) / copy |
 | `kb.setIcon(slot, spec)` / `kb.resetIcon(slot)` | Replace an icon (the slots are listed in the `icons` section) |
 | `kb.settings.get(key)` / `kb.settings.set(key, value)` | Any setting from the `settings` section |

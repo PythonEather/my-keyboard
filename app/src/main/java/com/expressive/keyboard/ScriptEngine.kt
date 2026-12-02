@@ -1412,6 +1412,16 @@ object ScriptHost {
         def(kb, "status") { a -> b()?.scriptStatus(str(a, 0)); Unit }
         def(kb, "toast") { a -> Toast.makeText(ctx, str(a, 0), Toast.LENGTH_SHORT).show(); Unit }
         def(kb, "vibrate") { a -> b()?.scriptVibrate(num(a, 0, 20.0).toInt().coerceIn(1, 400)); Unit }
+        // 12.1.0 alpha 15: kb.bench("begin", name, objectCount) starts a measured run and returns "" or the reason it did not start;
+        // kb.bench("end", note) saves the run (frames, memory, collections, battery, heat) and returns its line. Numbers only.
+        def(kb, "bench") { a ->
+            when (str(a, 0)) {
+                "begin" -> Bench.begin(ctx, str(a, 1, "run"), num(a, 2, 0.0).toInt())
+                "end" -> Bench.end(ctx, str(a, 1).take(60)).orEmpty()
+                "cancel" -> { Bench.cancel(); "" }
+                else -> throw IllegalArgumentException("kb.bench(\"begin\" | \"end\" | \"cancel\", ...)")
+            }
+        }
 
         // --- слой поверх клавиатуры, клавиши и анимация
         def(kb, "overlay") { a ->
@@ -1577,6 +1587,7 @@ object ScriptHost {
                 "media" -> m.has("media")
                 "mediaInfo" -> m.has("media") && MediaBridge.hasAccess(ctx)
                 "dynamicShadow" -> true
+                "bench" -> true
                 "physics" -> PluginPhysics.available
                 else -> false
             }

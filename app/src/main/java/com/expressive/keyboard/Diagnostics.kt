@@ -267,7 +267,9 @@ internal object Diag {
             FrameCost.summary()?.let { append(it).append('\n') }
             append(TextReads.summary()).append('\n')
             append("Memory: heap ${s.heapUsedMb}/${s.heapMaxMb} MB, PSS ${s.pssMb} MB, native ${s.nativeMb} MB\n")
+            append(Bench.nowLine(context)).append('\n')
             if (s.idleLeaks.isNotEmpty()) append("Idle leaks (still running while hidden): ").append(s.idleLeaks.entries.joinToString { "${it.key} x${it.value}" }).append('\n')
+            Bench.reportBlock(context).takeIf { it.isNotEmpty() }?.let { append('\n').append(it).append('\n') }
             UpdateHealth.lastReport(context)?.let { append('\n').append("Update health check:\n").append(it).append('\n') }
             val slow = SlowFrameLog.readReport(context)
             if (slow.isNotBlank()) append('\n').append("Slow frames (10 longest and 10 newest, oldest first):\n").append(slow).append('\n')

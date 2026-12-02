@@ -137,6 +137,9 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
         )
     }
 
+    // ---- 12.1.0 alpha 15: repeatable tests whose numbers are saved and sent with the report
+    BenchSection(onChanged = { tick++ })
+
     // ---- 12.1.0 alpha: switches for the performance changes (each one can go back to the old way)
     SettingsSection("Performance (alpha)", collapsible = true) {
         BetaToggle(
@@ -229,4 +232,71 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
         )
     }
 
+}
+
+/**
+ * 12.1.0 alpha 15: the baseline tests. The typing burst is done here (type one sentence in a box); the scene tests are done by the
+ * example plugin "Benchmark: 3D scene". Both save a line of numbers (see Bench) that "Share report" sends.
+ */
+@Composable
+internal fun BenchSection(onChanged: () -> Unit) {
+    val context = LocalContext.current
+    BetaPrefs.init(context)
+    var typing by remember { mutableStateOf(false) }
+    var typed by remember { mutableStateOf("") }
+    var saved by remember { mutableStateOf(Bench.saved(context)) }
+
+    SettingsSection("Benchmarks (alpha)", collapsible = true) {
+        InfoCard(
+            Icons.Rounded.Info,
+            "Tests you can repeat after every update, to see if a change made things better or worse. Turn on \"Collect timings\" first. Each test saves one line of numbers on this phone; \"Share report\" sends them. For the 3D scene tests, add the example plugin \"Benchmark: 3D scene\" in Plugin Studio and open the keyboard."
+        )
+        if (!typing) {
+            ActionItem(
+                Icons.Rounded.Keyboard, "Typing burst test",
+                "Type one sentence of about 100 characters in a box, then tap Finish",
+                onClick = {
+                    val err = Bench.begin(context, "typing burst", 0)
+                    if (err.isEmpty()) { typing = true; typed = "" }
+                    else Toast.makeText(context, tr(err), Toast.LENGTH_LONG).show()
+                }
+            )
+        } else {
+            GroupItem {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(tr("Type this sentence in the box, at your usual speed"), style = MaterialTheme.typography.titleMedium)
+                    Text(Bench.TYPING_SENTENCE, color = MaterialTheme.colorScheme.primary)
+                    androidx.compose.material3.OutlinedTextField(
+                        typed, { typed = it }, modifier = Modifier.fillMaxWidth(),
+                        label = { Text(tr("Type here")) }
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            // only the length of what was typed is kept; the text itself is dropped here
+                            Bench.end(context, "typed ${typed.length} characters")
+                            typing = false; typed = ""
+                            saved = Bench.saved(context)
+                            onChanged()
+                        }) { Text(tr("Finish")) }
+                        androidx.compose.material3.OutlinedButton(onClick = { Bench.cancel(); typing = false; typed = "" }) { Text(tr("Cancel")) }
+                    }
+                }
+            }
+        }
+        DiagRow("Saved runs", "${saved.size}")
+        saved.lastOrNull()?.let { last ->
+            GroupItem {
+                Text(last, Modifier.fillMaxWidth().padding(16.dp), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        ActionItem(Icons.Rounded.Refresh, "Stop a benchmark in progress", "Use it if a run never finished", onClick = {
+            Bench.cancel(); typing = false; typed = ""
+        })
+        ActionItem(Icons.Rounded.DeleteOutline, "Delete the saved runs", null, onClick = {
+            Bench.clear(context)
+            saved = emptyList()
+            Toast.makeText(context, tr("Deleted"), Toast.LENGTH_SHORT).show()
+            onChanged()
+        })
+    }
 }
