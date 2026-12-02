@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha12
+Twelfth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha12.md`.
+- **Typing app waits:** the three places where the main thread waited for the app you type in (cursor moves, unit and calculator answers, the first capital letter) now ask on a helper thread. Same switch as alpha 10 in Diagnostics → Performance (alpha)
+- **Top bar fit:** new width "Like the pill" (same edges as the toolbar pill), Fit now fills the free space with a blurred copy of the picture, new Stretch, sliders for which part of the picture shows and its zoom, a thin outline so the bar shows on light themes
+- **Diagnostic report:** a new line says how long the questions to the typing app take and which functions still ask on the main thread
+
 ## 12.1.0alpha11
 Eleventh alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha11.md`.
 - **Top bar:** new switch "Same as the toolbar" (on by default): the bar gets the toolbar's height and pill shape. Off: its own height, side margins, corner radius and space below, in Size and position → Top bar

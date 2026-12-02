@@ -201,7 +201,7 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
         )
         BetaToggle(
             Icons.Rounded.Speed, "Ask the app for text on a helper thread",
-            "The check of the first capital letter, a moment after a field opens, asks the app you type in. That question blocks whoever asks, so it is now asked on a helper thread and the keyboard never waits for it. Turn off if the first letter's capital is wrong",
+            "The keyboard asks the app you type in for the text around the cursor: for the first capital letter, after the cursor moves, and for unit and calculator answers. That question blocks whoever asks, so it is asked on a helper thread and the keyboard never waits for it. Turn off if a capital letter or an answer chip is wrong",
             BetaPrefs.ASK_OFF_THREAD, true
         )
     }

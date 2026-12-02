@@ -97,3 +97,16 @@ data class ShockwaveSettings(
     val ripple: Float = 3f,
     val ring: Boolean = true
 )
+
+/**
+ * 12.1.0 alpha 12: how the top bar (TopBar.kt) is fitted. One class so KeyboardSettings pays one argument for all of it.
+ * [width]: ROW = the whole toolbar row, as in alpha 11 | PILL = the same edges as the toolbar pill (without the two round buttons).
+ * [picY] and [picX] move the picture inside the bar (-1 = to the top / left edge, 0 = centre, 1 = to the bottom / right edge);
+ * [picZoom] enlarges it (1 = as the fit mode draws it).
+ */
+data class TopBarLook(
+    val width: String = "ROW",
+    val picX: Float = 0f,
+    val picY: Float = 0f,
+    val picZoom: Float = 1f
+)

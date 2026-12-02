@@ -354,7 +354,7 @@ data class KeyboardSettings(
     /** 12.1.0 alpha 10: the top bar above the toolbar: PLAIN (the old way) | IMAGE | THEME. See TopBar.kt. */
     val topBarMode: String = "PLAIN",
     val topBarTheme: String = "aurora",
-    /** FILL (crop to the bar) | FIT. */
+    /** FILL (crop to the bar) | FIT (whole picture, the free space gets a blurred copy of it) | STRETCH (alpha 12). */
     val topBarFit: String = "FILL",
     val topBarDim: Float = 0.25f,
     /** Changes with every new picture, so the old one is decoded again. */
@@ -367,6 +367,8 @@ data class KeyboardSettings(
     val topBarGapDp: Float = 0f,
     /** How solid the paste offer's own background is: 1 = solid, 0 = only the text and the icon on the picture or theme. */
     val topBarOfferAlpha: Float = 0.75f,
+    /** 12.1.0 alpha 12: width of the bar and the position and zoom of its picture. */
+    val topBarLookCfg: TopBarLook = TopBarLook(),
     val clipboardSize: Int = 50,
     /** Сколько хранить записи буфера: 1H | 1D | 7D | 30D | FOREVER. */
     val clipboardKeep: String = "FOREVER",
@@ -481,6 +483,10 @@ data class KeyboardSettings(
     val typingGlowCalm: Float get() = typingGlowCfg.calm
     val typingGlowThickness: Float get() = typingGlowCfg.thickness
     val keyGlow: Boolean get() = keyGlowCfg.on
+    val topBarWidth: String get() = topBarLookCfg.width
+    val topBarPicX: Float get() = topBarLookCfg.picX
+    val topBarPicY: Float get() = topBarLookCfg.picY
+    val topBarPicZoom: Float get() = topBarLookCfg.picZoom
     val keyGlowKeys: String get() = keyGlowCfg.keys
     val keyGlowColor: Int get() = keyGlowCfg.color
     val keyGlowStrength: Float get() = keyGlowCfg.strength
@@ -898,15 +904,21 @@ object KeyboardPrefs {
             clipOfferTop = p.getBoolean("clip_offer_top", false),
             topBarMode = (p.getString("top_bar_mode", "PLAIN") ?: "PLAIN").takeIf { it == "IMAGE" || it == "THEME" } ?: "PLAIN",
             topBarTheme = p.getString("top_bar_theme", "aurora") ?: "aurora",
-            topBarFit = if (p.getString("top_bar_fit", "FILL") == "FIT") "FIT" else "FILL",
+            topBarFit = (p.getString("top_bar_fit", "FILL") ?: "FILL").takeIf { it == "FIT" || it == "STRETCH" } ?: "FILL",
             topBarDim = p.getFloat("top_bar_dim", 0.25f).coerceIn(0f, 0.7f),
             topBarStamp = p.getLong("top_bar_stamp", 0L),
             topBarSync = p.getBoolean("top_bar_sync", true),
             topBarHeightDp = p.getFloat("top_bar_height_dp", 40f).coerceIn(28f, 64f),
-            topBarMarginDp = p.getFloat("top_bar_margin_dp", 0f).coerceIn(0f, 24f),
+            topBarMarginDp = p.getFloat("top_bar_margin_dp", 0f).coerceIn(0f, 96f),
             topBarRadiusDp = p.getFloat("top_bar_radius_dp", 14f).coerceIn(0f, 32f),
             topBarGapDp = p.getFloat("top_bar_gap_dp", 0f).coerceIn(0f, 16f),
             topBarOfferAlpha = p.getFloat("top_bar_offer_alpha", 0.75f).coerceIn(0f, 1f),
+            topBarLookCfg = TopBarLook(
+                width = if (p.getString("top_bar_width", "ROW") == "PILL") "PILL" else "ROW",
+                picX = p.getFloat("top_bar_pic_x", 0f).coerceIn(-1f, 1f),
+                picY = p.getFloat("top_bar_pic_y", 0f).coerceIn(-1f, 1f),
+                picZoom = p.getFloat("top_bar_pic_zoom", 1f).coerceIn(1f, 3f)
+            ),
             // 0 — без ограничения числа записей
             clipboardSize = p.getInt("clipboard_size", 50).let { if (it <= 0) Int.MAX_VALUE else it.coerceIn(5, 5000) },
             clipboardKeep = p.getString("clipboard_keep", "FOREVER") ?: "FOREVER",

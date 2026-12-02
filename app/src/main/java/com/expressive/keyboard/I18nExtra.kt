@@ -4,6 +4,17 @@ package com.expressive.keyboard
 
 internal val EN_EXTRA: Map<String, String> = hashMapOf(
     // 12.1.0 alpha 10: top bar
+    // 12.1.0 alpha 12: top bar fit
+    "«Заполнить» обрезает картинку по полосе, «Вписать» показывает её целиком (свободное место занимает её размытая копия), «Растянуть» подгоняет без обрезки, но искажает" to "Fill crops the picture to the bar, Fit shows all of it (the free space gets a blurred copy of it), Stretch fits it without cropping but distorts it",
+    "Растянуть" to "Stretch",
+    "Часть картинки: вверх — вниз" to "Part of the picture: up - down",
+    "Часть картинки: влево — вправо" to "Part of the picture: left - right",
+    "Масштаб картинки" to "Picture zoom",
+    "Сбросить положение картинки" to "Reset the picture position",
+    "Ширина полосы" to "Bar width",
+    "«Вся строка» — от края до края, как строка панели инструментов с её круглыми кнопками. «Как плашка» — те же левый и правый края, что у плашки панели инструментов" to "Whole row runs edge to edge, like the toolbar row with its round buttons. Like the pill has the same left and right edges as the toolbar pill",
+    "Вся строка" to "Whole row",
+    "Как плашка" to "Like the pill",
     "Как у панели инструментов" to "Same as the toolbar",
     "Высота и форма полосы такие же, как у панели инструментов. Свои размеры: Размер и положение → Верхняя полоса" to "The bar has the height and the shape of the toolbar. Own sizes: Size and position → Top bar",
     "Прозрачность вставки" to "Paste offer transparency",

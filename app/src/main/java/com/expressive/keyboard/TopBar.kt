@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,6 +20,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Height
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.RoundedCorner
@@ -35,15 +40,22 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 // ============================================================================
@@ -271,6 +283,50 @@ void main() {
     }
 }
 
+/** The picture of the bar and a blurred small copy of it (drawn behind the picture when Fit leaves free space). */
+private class BarPicture(val image: ImageBitmap, val backdrop: ImageBitmap?)
+
+/**
+ * Draws the bar's picture. FILL crops it to the bar, FIT shows all of it (the free space gets the blurred copy, not a flat colour),
+ * STRETCH distorts it to the bar. [px] and [py] choose which part shows (-1 = top / left edge, 0 = centre, 1 = bottom / right edge),
+ * [zoom] enlarges it.
+ */
+private fun DrawScope.drawBarPicture(image: ImageBitmap, backdrop: ImageBitmap?, fit: String, px: Float, py: Float, zoom: Float) {
+    val aw = size.width
+    val ah = size.height
+    if (aw <= 0f || ah <= 0f) return
+    val sx = aw / image.width
+    val sy = ah / image.height
+    val w: Float
+    val h: Float
+    when (fit) {
+        "STRETCH" -> { w = aw * zoom; h = ah * zoom }
+        "FIT" -> { val s = min(sx, sy) * zoom; w = image.width * s; h = image.height * s }
+        else -> { val s = max(sx, sy) * zoom; w = image.width * s; h = image.height * s }
+    }
+    val left = (aw - w) * (0.5f + px / 2f)
+    val top = (ah - h) * (0.5f + py / 2f)
+    clipRect(right = aw, bottom = ah) {
+        if (backdrop != null && fit == "FIT" && (left > 0.5f || top > 0.5f || left + w < aw - 0.5f || top + h < ah - 0.5f)) {
+            val bs = max(aw / backdrop.width, ah / backdrop.height)
+            val bw = backdrop.width * bs
+            val bh = backdrop.height * bs
+            drawImage(
+                backdrop,
+                dstOffset = IntOffset(((aw - bw) / 2f).roundToInt(), ((ah - bh) / 2f).roundToInt()),
+                dstSize = IntSize(bw.roundToInt().coerceAtLeast(1), bh.roundToInt().coerceAtLeast(1)),
+                filterQuality = FilterQuality.Low
+            )
+        }
+        drawImage(
+            image,
+            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+            dstSize = IntSize(w.roundToInt().coerceAtLeast(1), h.roundToInt().coerceAtLeast(1)),
+            filterQuality = FilterQuality.Medium
+        )
+    }
+}
+
 /** The bar: fixed height, rounded, with the picture or the theme behind the paste offer. */
 @Composable
 internal fun TopBarRow(
@@ -283,20 +339,33 @@ internal fun TopBarRow(
     val radius = if (sync) h / 2f else settings.topBarRadiusDp.coerceAtMost(h / 2f)
     val margin = if (sync) 0f else settings.topBarMarginDp
     val gap = if (sync) 0f else settings.topBarGapDp
+    // alpha 12: "like the toolbar pill" = the same left and right edges as the pill, so the two round buttons stay outside the bar
+    val button = (if (settings.landscape) settings.headerHeightDp - 8f else settings.headerHeightDp) - 2f
+    val pill = sync && settings.topBarWidth == "PILL"
+    val startInset = if (pill && settings.toolsButton) button + 6f else 0f
+    val endInset = if (pill && settings.showMicButton) button + 6f else 0f
+    val shape = RoundedCornerShape(radius.dp)
     Box(
-        Modifier.fillMaxWidth().padding(start = margin.dp, end = margin.dp, bottom = gap.dp).height(h.dp)
-            .clip(RoundedCornerShape(radius.dp)).background(palette.accentSoft.copy(alpha = 0.55f))
+        Modifier.fillMaxWidth().padding(start = (margin + startInset).dp, end = (margin + endInset).dp, bottom = gap.dp).height(h.dp)
+            .clip(shape).background(palette.accentSoft.copy(alpha = 0.55f))
+            // a thin outline, so the bar does not vanish into a light theme
+            .border(1.dp, palette.accent.copy(alpha = 0.30f), shape)
     ) {
         when (settings.topBarMode) {
             TopBarMode.IMAGE -> {
-                // decoded off the main thread; a new picture has a new stamp
-                val image by produceState<ImageBitmap?>(null, settings.topBarStamp) {
-                    value = withContext(Dispatchers.IO) { TopBarImage.load(context) }
+                // decoded off the main thread; a new picture has a new stamp. The blurred copy for Fit is made there too (about 160 px)
+                val pic by produceState<BarPicture?>(null, settings.topBarStamp) {
+                    value = withContext(Dispatchers.IO) {
+                        TopBarImage.load(context)?.let { BarPicture(it, runCatching { frostImage(it, 24f) }.getOrNull()) }
+                    }
                 }
-                val img = image
-                if (img != null) {
-                    val frame = PhotoFrame(if (settings.topBarFit == "FIT") PhotoFit.FIT else PhotoFit.COVER)
-                    Canvas(Modifier.matchParentSize()) { drawKeyboardPhoto(img, size, frame) }
+                val shown = pic
+                if (shown != null) {
+                    val fit = settings.topBarFit
+                    val px = settings.topBarPicX
+                    val py = settings.topBarPicY
+                    val zoom = settings.topBarPicZoom
+                    Canvas(Modifier.matchParentSize()) { drawBarPicture(shown.image, shown.backdrop, fit, px, py, zoom) }
                 }
             }
             TopBarMode.THEME -> {
@@ -358,9 +427,35 @@ internal fun TopBarSettings(settings: KeyboardSettings) {
             )
             if (TopBarImage.exists(context)) {
                 ChoiceItem(
-                    Icons.Rounded.Image, "Вписывание", "«Заполнить» обрезает картинку по полосе, «Вписать» показывает её целиком",
-                    listOf("FILL" to "Заполнить", "FIT" to "Вписать"), settings.topBarFit
+                    Icons.Rounded.Image, "Вписывание",
+                    "«Заполнить» обрезает картинку по полосе, «Вписать» показывает её целиком (свободное место занимает её размытая копия), «Растянуть» подгоняет без обрезки, но искажает",
+                    listOf("FILL" to "Заполнить", "FIT" to "Вписать", "STRETCH" to "Растянуть"), settings.topBarFit
                 ) { v -> KeyboardPrefs.edit(context) { putString("top_bar_fit", v) } }
+                SliderItem(
+                    icon = Icons.Rounded.SwapVert, title = "Часть картинки: вверх — вниз",
+                    value = settings.topBarPicY, range = -1f..1f,
+                    format = { "${((it + 1f) * 50f).roundToInt()}%" },
+                    onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_pic_y", v) } }
+                )
+                SliderItem(
+                    icon = Icons.Rounded.SwapHoriz, title = "Часть картинки: влево — вправо",
+                    value = settings.topBarPicX, range = -1f..1f,
+                    format = { "${((it + 1f) * 50f).roundToInt()}%" },
+                    onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_pic_x", v) } }
+                )
+                SliderItem(
+                    icon = Icons.Rounded.OpenInFull, title = "Масштаб картинки",
+                    value = settings.topBarPicZoom, range = 1f..3f,
+                    format = { "×" + String.format(java.util.Locale.US, "%.1f", it) },
+                    onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_pic_zoom", v) } }
+                )
+                ActionItem(Icons.Rounded.RestartAlt, "Сбросить положение картинки", null, onClick = {
+                    KeyboardPrefs.edit(context) {
+                        putFloat("top_bar_pic_x", 0f)
+                        putFloat("top_bar_pic_y", 0f)
+                        putFloat("top_bar_pic_zoom", 1f)
+                    }
+                })
                 ActionItem(
                     Icons.Rounded.Close, "Убрать картинку", null,
                     onClick = {
@@ -376,6 +471,13 @@ internal fun TopBarSettings(settings: KeyboardSettings) {
                 "Высота и форма полосы такие же, как у панели инструментов. Свои размеры: Размер и положение → Верхняя полоса",
                 settings.topBarSync
             ) { KeyboardPrefs.edit(context) { putBoolean("top_bar_sync", it) } }
+            if (settings.topBarSync) {
+                ChoiceItem(
+                    Icons.Rounded.AspectRatio, "Ширина полосы",
+                    "«Вся строка» — от края до края, как строка панели инструментов с её круглыми кнопками. «Как плашка» — те же левый и правый края, что у плашки панели инструментов",
+                    listOf("ROW" to "Вся строка", "PILL" to "Как плашка"), settings.topBarWidth
+                ) { v -> KeyboardPrefs.edit(context) { putString("top_bar_width", v) } }
+            }
             SliderItem(
                 icon = Icons.Rounded.Opacity, title = "Прозрачность вставки",
                 value = 1f - settings.topBarOfferAlpha, range = 0f..1f,
@@ -402,6 +504,13 @@ internal fun TopBarSizeSettings(settings: KeyboardSettings) {
             "Высота и форма полосы такие же, как у панели инструментов. Выключите, чтобы задать свои. Видно, когда включена картинка или тема",
             settings.topBarSync
         ) { KeyboardPrefs.edit(context) { putBoolean("top_bar_sync", it) } }
+        if (settings.topBarSync) {
+            ChoiceItem(
+                Icons.Rounded.AspectRatio, "Ширина полосы",
+                "«Вся строка» — от края до края, как строка панели инструментов с её круглыми кнопками. «Как плашка» — те же левый и правый края, что у плашки панели инструментов",
+                listOf("ROW" to "Вся строка", "PILL" to "Как плашка"), settings.topBarWidth
+            ) { v -> KeyboardPrefs.edit(context) { putString("top_bar_width", v) } }
+        }
         if (!settings.topBarSync) {
             SliderItem(
                 icon = Icons.Rounded.Height, title = "Высота полосы",
@@ -411,7 +520,7 @@ internal fun TopBarSizeSettings(settings: KeyboardSettings) {
             )
             SliderItem(
                 icon = Icons.Rounded.Straighten, title = "Отступы полосы по бокам",
-                value = settings.topBarMarginDp, range = 0f..24f,
+                value = settings.topBarMarginDp, range = 0f..96f,
                 format = { "${it.roundToInt()} dp" },
                 onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_margin_dp", v) } }
             )

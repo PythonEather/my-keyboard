@@ -265,6 +265,7 @@ internal object Diag {
             if (s.keyToFrameMs.count > 0) append("Press to next frame: avg ${f1(s.keyToFrameMs.avg)} ms, p95 ${s.keyToFrameMs.p95} ms, max ${s.keyToFrameMs.max} ms\n")
             if (s.frameMs.count > 0) append("Frames: avg ${f1(s.frameMs.avg)} ms, p95 ${s.frameMs.p95} ms, slow (over 32 ms) ${f1(s.slowFramePercent)}%\n")
             FrameCost.summary()?.let { append(it).append('\n') }
+            append(TextReads.summary()).append('\n')
             append("Memory: heap ${s.heapUsedMb}/${s.heapMaxMb} MB, PSS ${s.pssMb} MB, native ${s.nativeMb} MB\n")
             if (s.idleLeaks.isNotEmpty()) append("Idle leaks (still running while hidden): ").append(s.idleLeaks.entries.joinToString { "${it.key} x${it.value}" }).append('\n')
             UpdateHealth.lastReport(context)?.let { append('\n').append("Update health check:\n").append(it).append('\n') }
@@ -282,6 +283,48 @@ internal object Diag {
         }
         val chooser = Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { context.startActivity(chooser) }
+    }
+}
+
+/**
+ * 12.1.0 alpha 12: how long the keyboard's questions to the typing app take on the helper thread (they used to block the main
+ * thread). Counted only while "Collect timings" is on; a few numbers, no text.
+ */
+internal object TextReads {
+    private val count = java.util.concurrent.atomic.AtomicInteger()
+    private val totalMs = java.util.concurrent.atomic.AtomicLong()
+    private val maxMs = java.util.concurrent.atomic.AtomicLong()
+
+    /** Questions that still run on the main thread: per asking function, how many, the sum and the longest. */
+    private class Site { var n = 0; var sum = 0L; var max = 0L }
+    private val sites = HashMap<String, Site>()
+
+    fun helper(ms: Long) {
+        if (!Diag.timing) return
+        count.incrementAndGet()
+        totalMs.addAndGet(ms)
+        var m = maxMs.get()
+        while (ms > m && !maxMs.compareAndSet(m, ms)) m = maxMs.get()
+    }
+
+    /** A question asked on the main thread by [site] (a function name) that took [ms]. */
+    fun main(site: String, ms: Long) {
+        if (!Diag.timing) return
+        synchronized(sites) {
+            val e = sites.getOrPut(site) { Site() }
+            e.n++
+            e.sum += ms
+            if (ms > e.max) e.max = ms
+        }
+    }
+
+    fun summary(): String {
+        val n = count.get()
+        val state = if (BetaPrefs.askOffThread) "helper thread on" else "helper thread OFF (those questions block the main thread)"
+        val helperLine = if (n == 0) "Text from the typing app: $state, no helper questions counted"
+        else "Text from the typing app: $state, $n helper questions, avg ${totalMs.get() / n} ms, max ${maxMs.get()} ms"
+        val top = synchronized(sites) { sites.entries.sortedByDescending { it.value.sum }.take(6).map { "${it.key} x${it.value.n} avg ${it.value.sum / it.value.n} ms max ${it.value.max} ms" } }
+        return if (top.isEmpty()) helperLine else helperLine + "\nStill asked on the main thread (by function): " + top.joinToString("; ")
     }
 }
 

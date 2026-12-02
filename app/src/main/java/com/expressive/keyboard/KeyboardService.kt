@@ -153,6 +153,23 @@ private val PAIRS = mapOf('(' to ')', '[' to ']', '{' to '}', '«' to '»')
 /** Поле ввода не удалось определить — сохраняем страницу символов при ближайшем перезапуске окна. */
 private const val KEEP_PAGE_ANY_FIELD = "*"
 
+/** 12.1.0 alpha 12: kinds of question to the typing app that go to the helper thread (see askAsync). */
+private const val READ_KINDS = 3
+private const val KIND_CURSOR = 0
+private const val KIND_CALC = 1
+private const val KIND_SENTENCE = 2
+
+/** 12.1.0 alpha 12: a question to the typing app on the calling thread, timed by the function that asked (see TextReads in Diagnostics.kt). */
+private fun InputConnection.timedBefore(n: Int, site: String): CharSequence? {
+    val t0 = System.nanoTime()
+    return try { getTextBeforeCursor(n, 0) } finally { TextReads.main(site, (System.nanoTime() - t0) / 1_000_000L) }
+}
+
+private fun InputConnection.timedAfter(n: Int, site: String): CharSequence? {
+    val t0 = System.nanoTime()
+    return try { getTextAfterCursor(n, 0) } finally { TextReads.main(site, (System.nanoTime() - t0) / 1_000_000L) }
+}
+
 internal data class FieldFlags(
     val isPassword: Boolean = false,
     val suggestions: Boolean = true,
@@ -1104,7 +1121,7 @@ class ComposeKeyboardService : InputMethodService(),
      * и initialSelStart как попало, и после скрытия клавиатуры посреди фразы она открывалась с заглавной.
      */
     private fun startsSentence(info: EditorInfo?): Boolean {
-        val before = runCatching { currentInputConnection?.getTextBeforeCursor(64, 0) }.getOrNull()
+        val before = runCatching { currentInputConnection?.timedBefore(64, "startsSentence") }.getOrNull()
             ?: return (info?.initialCapsMode ?: 0) != 0 || (info?.initialSelStart ?: -1) == 0
         return capsAfter(before)
     }
@@ -1119,22 +1136,19 @@ class ComposeKeyboardService : InputMethodService(),
             val ic = currentInputConnection ?: return@postDelayed
             if (BetaPrefs.askOffThread) {
                 // 12.1.0 alpha 10: the question to the typing app is a blocking call (174 ms in one report). It is asked on a helper
-                // thread; the answer is applied on the main thread only if nothing happened meanwhile. Switch: BetaPrefs.askOffThread
-                textReader.execute {
-                    val before = runCatching { ic.getTextBeforeCursor(64, 0) }.getOrNull() ?: return@execute
+                // thread; the answer is applied on the main thread only if nothing happened meanwhile (alpha 12: through askAsync).
+                askAsync(KIND_SENTENCE, 64, 0) { before, _ ->
+                    if (before == null || composing.isNotEmpty() || lastTypedChar != null) return@askAsync
+                    if (!autoCapAllowed() || kb.shift != shiftThen || kb.shift == ShiftState.CAPS_LOCK) return@askAsync
                     val cap = capsAfter(before)
-                    selectionHandler.post {
-                        if (generation != inputGeneration || composing.isNotEmpty() || lastTypedChar != null) return@post
-                        if (!autoCapAllowed() || kb.shift != shiftThen || kb.shift == ShiftState.CAPS_LOCK) return@post
-                        if (cap != (kb.shift == ShiftState.SINGLE)) {
-                            kb.shift = if (cap) ShiftState.SINGLE else ShiftState.OFF
-                            autoShift = cap
-                        }
+                    if (cap != (kb.shift == ShiftState.SINGLE)) {
+                        kb.shift = if (cap) ShiftState.SINGLE else ShiftState.OFF
+                        autoShift = cap
                     }
                 }
                 return@postDelayed
             }
-            val before = runCatching { ic.getTextBeforeCursor(64, 0) }.getOrNull() ?: return@postDelayed
+            val before = runCatching { ic.timedBefore(64, "checkSentenceStartSoon") }.getOrNull() ?: return@postDelayed
             val cap = capsAfter(before)
             if (cap != (kb.shift == ShiftState.SINGLE)) {
                 kb.shift = if (cap) ShiftState.SINGLE else ShiftState.OFF
@@ -1148,6 +1162,34 @@ class ComposeKeyboardService : InputMethodService(),
         java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "kb-text-reader").apply { isDaemon = true } }
     }
 
+    /**
+     * 12.1.0 alpha 12: asks the typing app for the text around the cursor on the helper thread and hands the answer to [apply] on the
+     * main thread. The question blocks until the app answers (199 ms and 282 ms in alpha 10 reports), so the main thread never asks it
+     * while typing. [kind] numbers a kind of question: when a newer question of the same kind is asked before the helper starts on an
+     * older one, the older one is dropped, and an answer that arrives after a newer question or a new field is dropped too, so a slow
+     * app never builds a queue. Returns false when there is no connection to ask. Switch: BetaPrefs.askOffThread (the callers keep
+     * their old on-main-thread path for it).
+     */
+    private val readSeq = java.util.concurrent.atomic.AtomicIntegerArray(READ_KINDS)
+
+    private fun askAsync(kind: Int, before: Int, after: Int, apply: (String?, String?) -> Unit): Boolean {
+        val ic = currentInputConnection ?: return false
+        val mine = readSeq.incrementAndGet(kind)
+        val generation = inputGeneration
+        textReader.execute {
+            if (readSeq.get(kind) != mine) return@execute
+            val t0 = System.nanoTime()
+            val b = if (before > 0) runCatching { ic.getTextBeforeCursor(before, 0)?.toString() }.getOrNull() else null
+            val a = if (after > 0) runCatching { ic.getTextAfterCursor(after, 0)?.toString() }.getOrNull() else null
+            TextReads.helper((System.nanoTime() - t0) / 1_000_000L)
+            selectionHandler.post {
+                if (generation != inputGeneration || readSeq.get(kind) != mine) return@post
+                apply(b, a)
+            }
+        }
+        return true
+    }
+
     private var inspectPos = -1
     private var inspectGeneration = 0
     private val inspectLater = Runnable {
@@ -1155,15 +1197,13 @@ class ComposeKeyboardService : InputMethodService(),
         inspectPos = -1
         // typing, another move or another field in the meantime: that path did its own inspection
         if (pos < 0 || inspectGeneration != inputGeneration || composing.isNotEmpty() || expSelStart != pos || expSelEnd != pos) return@Runnable
-        inspectCursor(pos)
-        schedulePredictions()
+        inspectCursorThenPredict(pos)
     }
 
     /** [inspectCursor] and then the predictions: right away, or (alpha 9) once, 60 ms after the last cursor move of a burst. */
     private fun inspectCursorAndPredict(pos: Int) {
         if (!BetaPrefs.askLater) {
-            inspectCursor(pos)
-            schedulePredictions()
+            inspectCursorThenPredict(pos)
             return
         }
         inspectPos = pos
@@ -1262,9 +1302,37 @@ class ComposeKeyboardService : InputMethodService(),
     }
 
     /** Курсор переставили: Shift по месту в предложении и слово под курсором для исправления. */
+    /**
+     * 12.1.0 alpha 12: [inspectCursor] and then the predictions. With the helper thread on, both texts around the cursor are read
+     * there in one go and the rest runs on the main thread when they are in, if the cursor and the field are still as they were.
+     */
+    private fun inspectCursorThenPredict(pos: Int) {
+        if (BetaPrefs.askOffThread) {
+            val needAfter = flags.suggestions && !flags.isPassword && kb.language.composer == Composer.NONE
+            val asked = askAsync(KIND_CURSOR, 48, if (needAfter) 48 else 0) { before, after ->
+                // typing or another move in the meantime: that path did its own inspection and its own predictions
+                if (composing.isNotEmpty() || expSelStart != pos || expSelEnd != pos) return@askAsync
+                if (before != null) applyInspection(pos, before, after)
+                schedulePredictions()
+            }
+            if (!asked) schedulePredictions()
+            return
+        }
+        inspectCursor(pos)
+        schedulePredictions()
+    }
+
     private fun inspectCursor(pos: Int) {
         val ic = currentInputConnection ?: return
-        val before = runCatching { ic.getTextBeforeCursor(48, 0) }.getOrNull() ?: return
+        val before = runCatching { ic.timedBefore(48, "inspectCursor") }.getOrNull() ?: return
+        val after = if (flags.suggestions && !flags.isPassword && kb.language.composer == Composer.NONE) {
+            runCatching { ic.timedAfter(48, "inspectCursor") }.getOrNull()
+        } else null
+        applyInspection(pos, before, after)
+    }
+
+    /** The part of [inspectCursor] that decides: the capital letter after a sentence end and the word under the cursor. */
+    private fun applyInspection(pos: Int, before: CharSequence, after: CharSequence?) {
         if (autoCapAllowed() && kb.shift != ShiftState.CAPS_LOCK) {
             val cap = capsAfter(before)
             if (cap != (kb.shift == ShiftState.SINGLE)) {
@@ -1273,7 +1341,7 @@ class ComposeKeyboardService : InputMethodService(),
             }
         }
         if (!flags.suggestions || flags.isPassword || kb.language.composer != Composer.NONE) return
-        val after = runCatching { ic.getTextAfterCursor(48, 0) }.getOrNull() ?: return
+        if (after == null) return
         var l = before.length
         while (l > 0 && (isWordLetter(before[l - 1]) || before[l - 1] in "'’")) l--
         var r = 0
@@ -1399,18 +1467,25 @@ class ComposeKeyboardService : InputMethodService(),
     /** 12.0.0 beta (opt-in): `"` becomes the quotation mark of the language («» in Russian, curly in English). The apostrophe stays. */
     private fun typographic(text: String): String {
         if (!BetaPrefs.smartQuotes || text != "\"" || flags.isPassword || kb.language.composer != Composer.NONE) return text
-        val prev = composing.lastOrNull() ?: runCatching { currentInputConnection?.getTextBeforeCursor(1, 0)?.lastOrNull() }.getOrNull()
+        val prev = composing.lastOrNull() ?: runCatching { currentInputConnection?.timedBefore(1, "typographic")?.lastOrNull() }.getOrNull()
         return LocaleTypography.quote(kb.language.locale, prev) ?: text
     }
 
     /** 12.0.0 beta: `5 km in miles` while the last word is typed: the answer for the suggestion strip, or null. */
     private fun editorConversion(): String? {
-        if (!BetaPrefs.unitConvert || !flags.suggestions || flags.isPassword || kb.panel != ActivePanel.KEYBOARD) return null
-        if (expSelStart >= 0 && expSelStart != expSelEnd) return null
-        // cheap test first, so ordinary typing never asks the app for its text: the word being typed must be a unit
-        if (!UnitConvert.isUnitWord(composing)) return null
-        val before = runCatching { currentInputConnection?.getTextBeforeCursor(90, 0) }.getOrNull() ?: return null
+        val n = conversionLookback()
+        if (n == 0) return null
+        val before = runCatching { currentInputConnection?.timedBefore(n, "editorConversion") }.getOrNull() ?: return null
         return UnitConvert.resultAtEnd(before)
+    }
+
+    /** How many characters the unit converter needs from the app, or 0 when it has nothing to do (no question to the app then). */
+    private fun conversionLookback(): Int {
+        if (!BetaPrefs.unitConvert || !flags.suggestions || flags.isPassword || kb.panel != ActivePanel.KEYBOARD) return 0
+        if (expSelStart >= 0 && expSelStart != expSelEnd) return 0
+        // cheap test first, so ordinary typing never asks the app for its text: the word being typed must be a unit
+        if (!UnitConvert.isUnitWord(composing)) return 0
+        return 90
     }
 
     /** 12.0.0 beta (opt-in): the field already holds text in another writing system: switch to the enabled language that writes it. */
@@ -1418,7 +1493,7 @@ class ComposeKeyboardService : InputMethodService(),
         if (flags.isPassword || kb.panel != ActivePanel.KEYBOARD) return
         val enabled = Languages.enabled(settings)
         if (enabled.size < 2) return
-        val before = runCatching { currentInputConnection?.getTextBeforeCursor(24, 0) }.getOrNull() ?: return
+        val before = runCatching { currentInputConnection?.timedBefore(24, "autoSwitchScript") }.getOrNull() ?: return
         val script = ScriptSwitch.dominant(before) ?: return
         if (ScriptSwitch.ofLetters(kb.language.rows.flatten()) == script) return
         val target = enabled.firstOrNull { ScriptSwitch.ofLetters(it.rows.flatten()) == script } ?: return
@@ -1441,16 +1516,46 @@ class ComposeKeyboardService : InputMethodService(),
         runCatching { (Languages.enabled(settings) + kb.language).map { it.dict ?: it.id }.toSet() }.getOrDefault(emptySet())
 
     private fun editorCalculation(): String? {
-        if (!settings.inlineCalculator || !flags.suggestions || kb.panel != ActivePanel.KEYBOARD) return null
-        if (expSelStart >= 0 && expSelStart != expSelEnd) return null
-        val before = runCatching { currentInputConnection?.getTextBeforeCursor(Calc.EDITOR_LOOKBACK, 0) }.getOrNull() ?: return null
+        if (calculationLookback() == 0) return null
+        val before = runCatching { currentInputConnection?.timedBefore(Calc.EDITOR_LOOKBACK, "editorCalculation") }.getOrNull() ?: return null
         return Calc.resultAfterEquals(before)
     }
 
-    private fun schedulePredictions() {
-        kb.calculation = (if (lastTypedChar == '=') editorCalculation() else editorConversion())?.let {
-            SuggestionChipModel(it, it, isPrimary = true, isKeepExact = true, isCalculation = true)
+    private fun calculationLookback(): Int {
+        if (!settings.inlineCalculator || !flags.suggestions || kb.panel != ActivePanel.KEYBOARD) return 0
+        if (expSelStart >= 0 && expSelStart != expSelEnd) return 0
+        return Calc.EDITOR_LOOKBACK
+    }
+
+    /**
+     * The answer chip of the calculator (after "=") or of the unit converter. 12.1.0 alpha 12: the question to the typing app goes
+     * to the helper thread (editorConversion blocked the main thread for 282 ms in an alpha 10 report); the chip appears when the
+     * answer is in, and only if the typing has not moved on. Without a question to ask the chip is cleared right away, as before.
+     */
+    private fun refreshCalculation() {
+        if (!BetaPrefs.askOffThread) {
+            kb.calculation = (if (lastTypedChar == '=') editorCalculation() else editorConversion())?.let {
+                SuggestionChipModel(it, it, isPrimary = true, isKeepExact = true, isCalculation = true)
+            }
+            return
         }
+        val equals = lastTypedChar == '='
+        val n = if (equals) calculationLookback() else conversionLookback()
+        if (n == 0) {
+            kb.calculation = null
+            return
+        }
+        val wordThen = composing
+        val asked = askAsync(KIND_CALC, n, 0) { before, _ ->
+            if (composing != wordThen || (lastTypedChar == '=') != equals) return@askAsync
+            val answer = before?.let { if (equals) Calc.resultAfterEquals(it) else UnitConvert.resultAtEnd(it) }
+            kb.calculation = answer?.let { SuggestionChipModel(it, it, isPrimary = true, isKeepExact = true, isCalculation = true) }
+        }
+        if (!asked) kb.calculation = null
+    }
+
+    private fun schedulePredictions() {
+        refreshCalculation()
         if (kb.panel == ActivePanel.TRANSLATE) {
             schedulePanelPredictions()
             return
@@ -1565,7 +1670,7 @@ class ComposeKeyboardService : InputMethodService(),
             if (pos < 0) return@run kb.fieldEmpty
             val ic = currentInputConnection ?: return@run false
             runCatching {
-                ic.getTextBeforeCursor(1, 0).isNullOrEmpty() && ic.getTextAfterCursor(1, 0).isNullOrEmpty()
+                ic.timedBefore(1, "updateFieldEmpty").isNullOrEmpty() && ic.timedAfter(1, "updateFieldEmpty").isNullOrEmpty()
             }.getOrDefault(false)
         }
         if (kb.fieldEmpty != empty) kb.fieldEmpty = empty
@@ -1626,7 +1731,7 @@ class ComposeKeyboardService : InputMethodService(),
         val cursor = if (sel >= 0 && BetaPrefs.prevWordCache) sel - composing.length else -1
         if (cursor >= 0 && prev2CacheEpoch == prev2Epoch && prev2CacheCursor == cursor && prev2CachePrev == prev) return prev2CacheValue
         val ic = currentInputConnection ?: return ""
-        val before = runCatching { ic.getTextBeforeCursor(96, 0)?.toString() }.getOrNull() ?: return ""
+        val before = runCatching { ic.timedBefore(96, "wordBeforePrevious")?.toString() }.getOrNull() ?: return ""
         val text = if (composing.isNotEmpty() && before.endsWith(composing)) before.dropLast(composing.length) else before
         val m = PREV2_RE.find(text)
         val result = if (m != null && m.groupValues[2].equals(prev, ignoreCase = true)) m.groupValues[1] else ""
@@ -1741,7 +1846,7 @@ class ComposeKeyboardService : InputMethodService(),
                 (autoSpace && charBeforeAutoSpace?.let { isWordLetter(it) } == true) || lastTypedChar?.let { isWordLetter(it) } == true
             // курсор поставили после слова, набранного раньше: что перед ним — спрашиваем у поля (один символ)
             if (!afterWord && !afterSpace && !autoSpace && settings.autoSpacePunct && ch in ",!?;:" && composing.isEmpty()) {
-                afterWord = runCatching { ic.getTextBeforeCursor(1, 0)?.lastOrNull() }.getOrNull()?.let { isWordLetter(it) } == true
+                afterWord = runCatching { ic.timedBefore(1, "typeCharacterIn")?.lastOrNull() }.getOrNull()?.let { isWordLetter(it) } == true
             }
             val spaceAfter = settings.autoSpacePunct && ch in ",!?;:" && afterWord
             // «слово ,» → «слово, »: пробел после слова переезжает за знак, как в Gboard
@@ -1786,7 +1891,7 @@ class ComposeKeyboardService : InputMethodService(),
             ic.endBatchEdit()
         } else {
             if (lastTypedChar != '-') return false
-            if (runCatching { ic.getTextBeforeCursor(1, 0) }.getOrNull()?.toString() != "-") return false
+            if (runCatching { ic.timedBefore(1, "mergeDash") }.getOrNull()?.toString() != "-") return false
             ic.beginBatchEdit()
             icDeleteBefore(ic, 1)
             icCommit(ic, "—")
@@ -1889,7 +1994,7 @@ class ComposeKeyboardService : InputMethodService(),
             schedulePredictions()
             return true
         }
-        if (ch in PAIRS.values && composing.isEmpty() && ic.getTextAfterCursor(1, 0)?.toString() == ch.toString()) {
+        if (ch in PAIRS.values && composing.isEmpty() && ic.timedAfter(1, "tryAutoPair")?.toString() == ch.toString()) {
             val pos = expSelStart
             if (pos >= 0) {
                 ic.setSelection(pos + 1, pos + 1)
@@ -1925,13 +2030,13 @@ class ComposeKeyboardService : InputMethodService(),
         if (first != ' ' && first !in ".,!?;:") return false
         if (autoSpace || lastActionWasSpace) return false
         if (lastTypedChar?.let { !isWordLetter(it) } == true) return false
-        val before = runCatching { ic.getTextBeforeCursor(48, 0) }.getOrNull()?.toString() ?: return false
+        val before = runCatching { ic.timedBefore(48, "lateCorrect") }.getOrNull()?.toString() ?: return false
         var l = before.length
         while (l > 0 && (isWordLetter(before[l - 1]) || before[l - 1] in "'’")) l--
         val tail = before.substring(l)
         if (tail.length < 2) return false
         // слово не должно быть частью другого: после курсора буквы нет, перед словом — не цифра/символ слитного токена
-        val after = runCatching { ic.getTextAfterCursor(1, 0) }.getOrNull()?.toString().orEmpty()
+        val after = runCatching { ic.timedAfter(1, "lateCorrect") }.getOrNull()?.toString().orEmpty()
         if (after.isNotEmpty() && isWordLetter(after[0])) return false
         if (l > 0 && before[l - 1] in "@#/_\\.:") return false
         val correction = resolveCorrection(tail) ?: return false
@@ -1992,7 +2097,7 @@ class ComposeKeyboardService : InputMethodService(),
         if (map.isEmpty() || flags.isPassword) return false
         var token: String? = composing.takeIf { it.isNotEmpty() && map.containsKey(it.lowercase()) }
         if (token == null && PluginRepository.hasSymbolShortcuts && tokenHasSymbol) {
-            val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
+            val before = ic.timedBefore(64, "tryExpandShortcut")?.toString().orEmpty()
             token = TOKEN_AT_END_RE.find(before)?.value?.takeIf { map.containsKey(it.lowercase()) }
         }
         val t = token ?: return false
@@ -2046,7 +2151,7 @@ class ComposeKeyboardService : InputMethodService(),
             return
         }
         if (BetaPrefs.ruDash && composing.isEmpty() && lastTypedChar == '-' && !flags.isPassword) {
-            val fix = runCatching { ic.getTextBeforeCursor(4, 0) }.getOrNull()?.let { LocaleTypography.dashOnSpace(kb.language.locale, it) }
+            val fix = runCatching { ic.timedBefore(4, "typeSpace") }.getOrNull()?.let { LocaleTypography.dashOnSpace(kb.language.locale, it) }
             if (fix != null) {
                 ic.beginBatchEdit()
                 icDeleteBefore(ic, fix.first)
@@ -2162,7 +2267,7 @@ class ComposeKeyboardService : InputMethodService(),
         if (!flags.suggestions || kb.language.composer != Composer.NONE) return false
         val pos = expSelStart
         if (pos < 2 || expSelEnd != pos) return false
-        val before = ic.getTextBeforeCursor(48, 0)?.toString() ?: return false
+        val before = ic.timedBefore(48, "resumeWordAfterDelete")?.toString() ?: return false
         val last = before.lastOrNull() ?: return false
         if (last.isSurrogate() || isWordLetter(last) || last.isDigit()) return false
         val rest = before.dropLast(1)
@@ -2479,7 +2584,7 @@ class ComposeKeyboardService : InputMethodService(),
     /** true — буква уже вставлена с перестановкой; false — вставлять как обычно. */
     private fun typeMyanmar(text: String): Boolean {
         val ic = currentInputConnection ?: return false
-        val before = ic.getTextBeforeCursor(16, 0)?.toString().orEmpty()
+        val before = ic.timedBefore(16, "typeMyanmar")?.toString().orEmpty()
         val e = MyanmarInput.edit(before, text, settings.myanmarVisual, myanmarPending)
         myanmarPending = e.pending
         if (e.delete == 0) return false
@@ -2592,7 +2697,7 @@ class ComposeKeyboardService : InputMethodService(),
             schedulePredictions()
             return
         }
-        val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
+        val before = ic.timedBefore(64, "deleteWord")?.toString().orEmpty()
         if (before.isEmpty()) return
         val n = TypingScan.tailTokenLength(before).takeIf { it > 0 } ?: 1
         icDeleteBefore(ic, n)
@@ -2632,7 +2737,7 @@ class ComposeKeyboardService : InputMethodService(),
                 ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)?.let { it.startOffset + it.selectionEnd }
             }.getOrNull() ?: -1
             if (swipeAnchor < 0) return
-            swipeBefore = runCatching { ic.getTextBeforeCursor(2000, 0)?.toString() }.getOrNull().orEmpty()
+            swipeBefore = runCatching { ic.timedBefore(2000, "backspaceSelect")?.toString() }.getOrNull().orEmpty()
             swipeLength = 0
         }
         if (swipeHadSelection) return
@@ -2777,7 +2882,7 @@ class ComposeKeyboardService : InputMethodService(),
             if (chip.isKeepExact && composing.isNotEmpty() && word == composing) WordPredictorEngine.rejectCorrection(kb.language, word)
             if (composing.isEmpty() && kb.shift != ShiftState.OFF) word = word.replaceFirstChar { it.uppercase() }
             // курсор стоит вплотную к слову (его переставили) — следующее слово не должно к нему приклеиться
-            val glue = composing.isEmpty() && ic.getTextBeforeCursor(1, 0)?.lastOrNull()?.let { isWordLetter(it) || it.isDigit() } == true
+            val glue = composing.isEmpty() && ic.timedBefore(1, "pickSuggestion")?.lastOrNull()?.let { isWordLetter(it) || it.isDigit() } == true
             icCommit(ic, (if (glue) " " else "") + "$word ")
             charBeforeAutoSpace = word.lastOrNull()
             // выбранная подсказка — сигнал сильнее, чем просто набранное слово
@@ -2932,7 +3037,7 @@ class ComposeKeyboardService : InputMethodService(),
         }
         if (t.isEmpty()) return
         if (kb.shift != ShiftState.OFF && kb.language.hasCase) t = t.replaceFirstChar { it.uppercase() }
-        val before = runCatching { ic.getTextBeforeCursor(1, 0) }.getOrNull()?.lastOrNull()
+        val before = runCatching { ic.timedBefore(1, "commitVoice") }.getOrNull()?.lastOrNull()
         if (before != null && !before.isWhitespace() && before !in "([{«\"'„“") t = " $t"
         commitText("$t ")
         if (kb.shift == ShiftState.SINGLE) kb.shift = ShiftState.OFF
@@ -2960,7 +3065,7 @@ class ComposeKeyboardService : InputMethodService(),
             val lead = committed.takeWhile { it == ' ' }
             val out = lead + clean + " "
             if (out == committed) return@launch
-            val b = runCatching { ic.getTextBeforeCursor(committed.length, 0)?.toString() }.getOrNull()
+            val b = runCatching { ic.timedBefore(committed.length, "cleanVoice")?.toString() }.getOrNull()
             if (b != committed || composing.isNotEmpty()) return@launch
             ic.beginBatchEdit()
             ic.deleteSurroundingText(committed.length, 0)
@@ -3196,7 +3301,7 @@ class ComposeKeyboardService : InputMethodService(),
                 val (inserted, original) = aiBackup ?: return
                 val ic = currentInputConnection ?: return
                 HapticsEngine.keyPress(this, inputView, settings, false)
-                val b = runCatching { ic.getTextBeforeCursor(inserted.length, 0)?.toString() }.getOrNull()
+                val b = runCatching { ic.timedBefore(inserted.length, "aiTool")?.toString() }.getOrNull()
                 if (b != inserted) {
                     Toast.makeText(this, tr("Текст изменился — нажмите ещё раз"), Toast.LENGTH_SHORT).show()
                 } else {
@@ -3230,7 +3335,7 @@ class ComposeKeyboardService : InputMethodService(),
         val t = runCatching {
             if (task == AiTask.CONTINUE) {
                 finishComposing(ic)
-                val b = ic.getTextBeforeCursor(4000, 0)?.toString().orEmpty()
+                val b = ic.timedBefore(4000, "aiRun")?.toString().orEmpty()
                 if (b.isBlank()) null else TextTarget(b, false, "", "", "")
             } else takeTarget(ic, "selection_or_text")
         }.getOrNull()
@@ -3258,7 +3363,7 @@ class ComposeKeyboardService : InputMethodService(),
                     // дописать и написать с нуля — вставка у курсора
                     task == AiTask.CONTINUE || t == null -> {
                         finishComposing(c)
-                        val before = runCatching { c.getTextBeforeCursor(1, 0)?.toString() }.getOrNull().orEmpty()
+                        val before = runCatching { c.timedBefore(1, "aiRun")?.toString() }.getOrNull().orEmpty()
                         var out = out0
                         if (before.isNotEmpty() && !before.last().isWhitespace() && out.firstOrNull()?.let { it.isLetterOrDigit() } == true) out = " $out"
                         if (out.isBlank()) return@onSuccess
@@ -3361,8 +3466,8 @@ class ComposeKeyboardService : InputMethodService(),
 
     private fun teLine(ic: InputConnection): TeLine? {
         val sel = teSelection(ic) ?: return null
-        val before = ic.getTextBeforeCursor(4000, 0)?.toString() ?: return null
-        val after = ic.getTextAfterCursor(4000, 0)?.toString() ?: return null
+        val before = ic.timedBefore(4000, "teLine")?.toString() ?: return null
+        val after = ic.timedAfter(4000, "teLine")?.toString() ?: return null
         val ls = before.lastIndexOf('\n') + 1
         val le = after.indexOf('\n').let { if (it < 0) after.length else it }
         val start = sel.first - (before.length - ls)
@@ -3372,8 +3477,8 @@ class ComposeKeyboardService : InputMethodService(),
 
     private fun teSelectWord(ic: InputConnection): Boolean {
         val sel = teSelection(ic) ?: return false
-        val before = ic.getTextBeforeCursor(80, 0)?.toString().orEmpty()
-        val after = ic.getTextAfterCursor(80, 0)?.toString().orEmpty()
+        val before = ic.timedBefore(80, "teSelectWord")?.toString().orEmpty()
+        val after = ic.timedAfter(80, "teSelectWord")?.toString().orEmpty()
         fun inWord(c: Char) = c.isLetterOrDigit() || c == '_' || c == '\'' || c == '\u2019'
         var b0 = before.length
         while (b0 > 0 && inWord(before[b0 - 1])) b0--
@@ -3436,7 +3541,7 @@ class ComposeKeyboardService : InputMethodService(),
             ic.commitText("", 1)
             return
         }
-        val after = ic.getTextAfterCursor(80, 0)?.toString().orEmpty()
+        val after = ic.timedAfter(80, "teDeleteForward")?.toString().orEmpty()
         if (after.isEmpty()) return
         var i = 0
         while (i < after.length && after[i].isWhitespace()) i++
@@ -3449,7 +3554,7 @@ class ComposeKeyboardService : InputMethodService(),
             ic.commitText("", 1)
             return
         }
-        val after = ic.getTextAfterCursor(4000, 0)?.toString() ?: return
+        val after = ic.timedAfter(4000, "teDeleteToEnd")?.toString() ?: return
         if (after.isEmpty()) return
         val le = after.indexOf('\n')
         ic.deleteSurroundingText(0, if (le < 0) after.length else if (le == 0) 1 else le)
@@ -3478,7 +3583,7 @@ class ComposeKeyboardService : InputMethodService(),
         val ln = teLine(ic) ?: return
         if (up) {
             if (!ln.hasPrev) return
-            val before = ic.getTextBeforeCursor(8000, 0)?.toString() ?: return
+            val before = ic.timedBefore(8000, "teMoveLine")?.toString() ?: return
             val upto = before.length - ln.col - 1
             if (upto < 0) return
             val ps = before.lastIndexOf('\n', upto - 1) + 1
@@ -3490,7 +3595,7 @@ class ComposeKeyboardService : InputMethodService(),
             ic.setSelection(pos, pos)
         } else {
             if (!ln.hasNext) return
-            val after = ic.getTextAfterCursor(8000, 0)?.toString() ?: return
+            val after = ic.timedAfter(8000, "teMoveLine")?.toString() ?: return
             val ne0 = after.indexOf('\n')
             if (ne0 < 0) return
             val ns = ne0 + 1
@@ -3815,7 +3920,7 @@ class ComposeKeyboardService : InputMethodService(),
         }
         val ic = currentInputConnection ?: return
         // бирманская буква могла уйти внутрь слога: конец текста уже не она, и стирать там нечего
-        if (kb.language.id == "my" && ic.getTextBeforeCursor(old.length, 0)?.toString() != old) return
+        if (kb.language.id == "my" && ic.timedBefore(old.length, "replaceLast")?.toString() != old) return
         ic.beginBatchEdit()
         if (composing.isNotEmpty() && composing.endsWith(old)) {
             val rest = composing.dropLast(old.length)
@@ -3892,7 +3997,7 @@ class ComposeKeyboardService : InputMethodService(),
         val keepComposing = if (removeTap && composing.isNotEmpty()) composing.dropLast(tapLetter!!.length) else composing
         val beforeWord: Char? = if (keepComposing.isNotEmpty()) ' ' else {
             val drop = if (removeTap) tapLetter!!.length else composing.length
-            val t = runCatching { ic.getTextBeforeCursor(drop + 1, 0)?.toString() }.getOrNull().orEmpty()
+            val t = runCatching { ic.timedBefore(drop + 1, "insertGlideWords")?.toString() }.getOrNull().orEmpty()
             t.dropLast(min(drop, t.length)).lastOrNull()
         }
         ic.beginBatchEdit()
@@ -3946,19 +4051,19 @@ class ComposeKeyboardService : InputMethodService(),
         if (scope != "text" && scope != "word" && sel.isNotEmpty()) return TextTarget(sel, true, "", "", "")
         if (scope == "selection") return null
         if (scope == "text" || scope == "selection_or_text") {
-            val b = ic.getTextBeforeCursor(20000, 0)?.toString().orEmpty()
-            val a = ic.getTextAfterCursor(20000, 0)?.toString().orEmpty()
+            val b = ic.timedBefore(20000, "takeTarget")?.toString().orEmpty()
+            val a = ic.timedAfter(20000, "takeTarget")?.toString().orEmpty()
             return if (b.isEmpty() && a.isEmpty()) null else TextTarget(b + a, false, b, a, "")
         }
-        val before = ic.getTextBeforeCursor(128, 0)?.toString().orEmpty()
+        val before = ic.timedBefore(128, "takeTarget")?.toString().orEmpty()
         val m = LAST_TOKEN_RE.find(before) ?: return null
         return TextTarget(m.groupValues[1], false, m.value, "", m.groupValues[2])
     }
 
     private fun targetStillValid(ic: InputConnection, t: TextTarget): Boolean = runCatching {
         if (t.selection) return ic.getSelectedText(0)?.toString() == t.text
-        val b = ic.getTextBeforeCursor(t.beforeText.length, 0)?.toString().orEmpty()
-        val a = if (t.afterText.isEmpty()) "" else ic.getTextAfterCursor(t.afterText.length, 0)?.toString().orEmpty()
+        val b = ic.timedBefore(t.beforeText.length, "targetStillValid")?.toString().orEmpty()
+        val a = if (t.afterText.isEmpty()) "" else ic.timedAfter(t.afterText.length, "targetStillValid")?.toString().orEmpty()
         b == t.beforeText && a == t.afterText
     }.getOrDefault(false)
 
@@ -4072,9 +4177,9 @@ class ComposeKeyboardService : InputMethodService(),
         schedulePredictions()
     }
 
-    override fun scriptTextBefore(n: Int): String = currentInputConnection?.getTextBeforeCursor(n, 0)?.toString().orEmpty()
+    override fun scriptTextBefore(n: Int): String = currentInputConnection?.timedBefore(n, "scriptTextBefore")?.toString().orEmpty()
 
-    override fun scriptTextAfter(n: Int): String = currentInputConnection?.getTextAfterCursor(n, 0)?.toString().orEmpty()
+    override fun scriptTextAfter(n: Int): String = currentInputConnection?.timedAfter(n, "scriptTextAfter")?.toString().orEmpty()
 
     override fun scriptSelected(): String = currentInputConnection?.getSelectedText(0)?.toString().orEmpty()
 
