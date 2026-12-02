@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha9
+Ninth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha9.md`.
+- **Waiting on the typing app:** the text around the cursor is no longer read before the keyboard appears when a field opens, and a burst of cursor moves is read once. Switch: Diagnostics → Performance (alpha)
+- **Paste offer above the toolbar:** it fades and slides in its own row instead of popping in and resizing the keyboard. A second switch keeps the row's room so the keyboard never changes height
+- **Emoji:** picture sheets of the open category and its neighbours are decoded in the background, and no text emoji is drawn while a sheet loads
+
 ## 12.1.0alpha8
 Eighth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha8.md`.
 - **Fewer freezes while typing:** the slow-frame log of alpha 7 showed the main thread stopped for 70 to 150 ms, waiting for the typing app to hand over the text before the cursor (used for next-word suggestions). The keyboard asked at every pause between letters; now it asks once per word. Switch: Diagnostics → Performance (alpha)

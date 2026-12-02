@@ -1086,8 +1086,13 @@ class ComposeKeyboardService : InputMethodService(),
         kb.phoneField = cls == InputType.TYPE_CLASS_PHONE
         tapWord = null
         kb.selectMode = false
-        kb.shift = if (autoCapAllowed() && startsSentence(info)) ShiftState.SINGLE else ShiftState.OFF
+        // 12.1.0 alpha 9: reading the text before the cursor is a blocking call to the typing app (373 ms in one report) and the
+        // keyboard could not appear until it came back. Now: a first guess from the field's own start position, the real text
+        // is read a moment later (checkSentenceStartSoon). Switch: BetaPrefs.askLater
+        val askLater = BetaPrefs.askLater
+        kb.shift = if (autoCapAllowed() && (if (askLater) (info?.initialSelStart ?: -1) == 0 else startsSentence(info))) ShiftState.SINGLE else ShiftState.OFF
         autoShift = kb.shift == ShiftState.SINGLE
+        if (askLater && autoCapAllowed()) checkSentenceStartSoon()
         noCorrectWord = false
         schedulePredictions()
         if (ScriptHost.has("start")) ScriptHost.emit("start", scriptField())
@@ -1102,6 +1107,46 @@ class ComposeKeyboardService : InputMethodService(),
         val before = runCatching { currentInputConnection?.getTextBeforeCursor(64, 0) }.getOrNull()
             ?: return (info?.initialCapsMode ?: 0) != 0 || (info?.initialSelStart ?: -1) == 0
         return capsAfter(before)
+    }
+
+    /** The real check of [startsSentence], a moment after the field opened. Skipped if anything happened meanwhile. */
+    private fun checkSentenceStartSoon() {
+        val generation = inputGeneration
+        val shiftThen = kb.shift
+        selectionHandler.postDelayed({
+            if (generation != inputGeneration || composing.isNotEmpty() || lastTypedChar != null) return@postDelayed
+            if (!autoCapAllowed() || kb.shift != shiftThen || kb.shift == ShiftState.CAPS_LOCK) return@postDelayed
+            val before = runCatching { currentInputConnection?.getTextBeforeCursor(64, 0) }.getOrNull() ?: return@postDelayed
+            val cap = capsAfter(before)
+            if (cap != (kb.shift == ShiftState.SINGLE)) {
+                kb.shift = if (cap) ShiftState.SINGLE else ShiftState.OFF
+                autoShift = cap
+            }
+        }, 80L)
+    }
+
+    private var inspectPos = -1
+    private var inspectGeneration = 0
+    private val inspectLater = Runnable {
+        val pos = inspectPos
+        inspectPos = -1
+        // typing, another move or another field in the meantime: that path did its own inspection
+        if (pos < 0 || inspectGeneration != inputGeneration || composing.isNotEmpty() || expSelStart != pos || expSelEnd != pos) return@Runnable
+        inspectCursor(pos)
+        schedulePredictions()
+    }
+
+    /** [inspectCursor] and then the predictions: right away, or (alpha 9) once, 60 ms after the last cursor move of a burst. */
+    private fun inspectCursorAndPredict(pos: Int) {
+        if (!BetaPrefs.askLater) {
+            inspectCursor(pos)
+            schedulePredictions()
+            return
+        }
+        inspectPos = pos
+        inspectGeneration = inputGeneration
+        selectionHandler.removeCallbacks(inspectLater)
+        selectionHandler.postDelayed(inspectLater, 60L)
     }
 
     private fun capsAfter(before: CharSequence): Boolean {
@@ -1158,10 +1203,7 @@ class ComposeKeyboardService : InputMethodService(),
             } else {
                 expSelStart = newSelStart
                 expSelEnd = newSelEnd
-                if (newSelStart == newSelEnd && newSelStart >= 0) {
-                    inspectCursor(newSelStart)
-                    schedulePredictions()
-                }
+                if (newSelStart == newSelEnd && newSelStart >= 0) inspectCursorAndPredict(newSelStart)
             }
             return
         }
@@ -1193,8 +1235,7 @@ class ComposeKeyboardService : InputMethodService(),
         lastActionWasSpace = false
         glideWord = false
         tapWord = null
-        if (newSelStart == newSelEnd && newSelStart >= 0) inspectCursor(newSelStart)
-        schedulePredictions()
+        if (newSelStart == newSelEnd && newSelStart >= 0) inspectCursorAndPredict(newSelStart) else schedulePredictions()
     }
 
     /** Курсор переставили: Shift по месту в предложении и слово под курсором для исправления. */

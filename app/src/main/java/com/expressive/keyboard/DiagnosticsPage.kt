@@ -179,6 +179,26 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             "To suggest the next word the keyboard reads the text before the cursor from the app you are typing in, and the keyboard waits for the answer. It used to ask at every pause between letters; now it asks once per word. Turn off if next-word suggestions look wrong",
             BetaPrefs.PREV_WORD_CACHE, true
         )
+        BetaToggle(
+            Icons.Rounded.Speed, "Read the app's text later",
+            "When a text field opens, and when the cursor moves, the keyboard reads the text around the cursor from the app and waits for the answer. This reads it after the keyboard is already on screen, and once after a burst of cursor moves. Capital letters and suggestions can update a moment later. Turn off if the first letter's capital is wrong",
+            BetaPrefs.ASK_LATER, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Paste offer above the toolbar: fade in",
+            "The paste offer above the toolbar fades and slides in its own row instead of popping in. The keyboard changes height once when it appears and once after it goes. Takes effect on the next offer",
+            BetaPrefs.CLIP_OFFER_SLIDE, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Paste offer above the toolbar: keep its room",
+            "Keeps the row of the paste offer always there, so the keyboard never changes height (no resizing, no flicker), but the keyboard stays one row taller while \"Paste offer above the toolbar\" is on. Use it to find out if the resizing causes the flicker. Off by default",
+            BetaPrefs.CLIP_OFFER_RESERVE, false
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Load emoji pictures ahead",
+            "Picture sheets of the open emoji category and of its neighbours are decoded in the background, and no text emoji is drawn while a sheet loads (it used to draw them and swap them for pictures). Uses up to 24 MB while the emoji panel is open. Turn off if emoji appear blank",
+            BetaPrefs.EMOJI_AHEAD, true
+        )
     }
 
     // ---- slow frames

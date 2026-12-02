@@ -541,6 +541,47 @@ private fun RowScope.EditButton(
     }
 }
 
+/**
+ * 12.1.0 alpha 9: the paste offer in its own row above the toolbar. Before, the row was inserted into the layout with no
+ * animation: the keyboard window grew at once and every key was measured and drawn again (flicker). Now the row has a fixed
+ * height and its content fades and slides inside it, so the window changes height only once when the offer comes and once
+ * after it is gone ([reserve]: never, the row stays). Both off = the old way.
+ */
+@Composable
+internal fun ClipOfferTop(
+    offer: String?, secret: Boolean, actions: KeyboardActions, palette: KeyPalette, font: FontFamily,
+    reserve: Boolean, slide: Boolean
+) {
+    if (!reserve && !slide) {
+        if (offer != null) ClipOfferStrip(offer, actions, palette, font, secret = secret)
+        return
+    }
+    val last = remember { arrayOfNulls<String>(1) }
+    val lastSecret = remember { BooleanArray(1) }
+    if (offer != null) {
+        last[0] = offer
+        lastSecret[0] = secret
+    }
+    var hold by remember { mutableStateOf(false) }
+    LaunchedEffect(offer != null) {
+        if (offer != null) hold = true else {
+            delay(180)
+            hold = false
+        }
+    }
+    if (!reserve && offer == null && !hold) return
+    Box(Modifier.fillMaxWidth().height(40.dp)) {
+        AnimatedVisibility(
+            visible = offer != null,
+            enter = fadeIn(tween(120)) + slideInVertically(tween(160)) { it / 2 },
+            exit = fadeOut(tween(90)) + slideOutVertically(tween(120)) { it / 2 }
+        ) {
+            val shown = last[0]
+            if (shown != null) ClipOfferStrip(shown, actions, palette, font, secret = lastSecret[0])
+        }
+    }
+}
+
 /** Только что скопированное: нажатие вставляет, ✕ убирает. Как в Gboard. */
 @Composable
 internal fun ClipOfferStrip(entry: String, actions: KeyboardActions, palette: KeyPalette, font: FontFamily, secret: Boolean = false) {

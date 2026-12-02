@@ -404,6 +404,16 @@ internal fun EmojiPanel(recents: List<String>, actions: KeyboardActions, setting
     val style = settings.emojiStyle
     val emojiFont = remember(settings.emojiFontVersion) { FontRepository.emoji(context, settings.emojiFontVersion) }
     val imageStyle = EmojiStyles.isImageStyle(style)
+    val ahead = remember { BetaPrefs.emojiAhead }
+    // 12.1.0 alpha 9: decode the picture sheets of this category and of its neighbours in the background
+    LaunchedEffect(tab, style, cats) {
+        if (!ahead || !imageStyle) return@LaunchedEffect
+        delay(150)
+        for (t in intArrayOf(tab, tab + 1, tab - 1)) {
+            val c = cats.getOrNull(t - 1) ?: continue
+            for (n in c.items.map { it.index / 256 }.distinct()) EmojiStyles.sheet(context, style, n)
+        }
+    }
     val list: List<String> = remember(tab, cats, recents, style) {
         if (tab == 0) recents
         else cats.getOrNull(tab - 1)?.items.orEmpty()
@@ -474,7 +484,7 @@ internal fun EmojiPanel(recents: List<String>, actions: KeyboardActions, setting
                             ) { actions.commitEmoji(e) },
                             contentAlignment = Alignment.Center
                         ) {
-                            EmojiGlyph(e, 32.dp, style, emojiFont)
+                            EmojiGlyph(e, 32.dp, style, emojiFont, waitForImage = ahead)
                             if (item != null && item.variants.isNotEmpty() && item.emoji == e) {
                                 // точка в углу: у эмодзи есть тона кожи
                                 Box(

@@ -714,7 +714,7 @@ internal fun KeyboardScreen(
             if (settings.editBar && !settings.landscape) EditBar(state, actions, palette)
             // just-copied offer in its own row above the toolbar, so the toolbar and the suggestions stay where they are
             if (settings.clipOfferTop && panel == ActivePanel.KEYBOARD && !state.toolbarOpen) {
-                state.clipOffer?.let { ClipOfferStrip(it, actions, palette, font, secret = state.clipOfferSecret) }
+                ClipOfferTop(state.clipOffer, state.clipOfferSecret, actions, palette, font, BetaPrefs.clipOfferReserve, BetaPrefs.clipOfferSlide)
             }
             // закреплённая панель функций — одна: если строку инструментов открыли в заголовке, вторая не нужна
             if (settings.pinnedTools && panel == ActivePanel.KEYBOARD && !state.toolbarOpen) {

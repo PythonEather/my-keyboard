@@ -40,6 +40,10 @@ internal object BetaPrefs {
     const val LUA_FLAT = "lua_flat"
     const val FLAT_KEYS = "flat_keys"
     const val PREV_WORD_CACHE = "prev_word_cache"
+    const val ASK_LATER = "ask_later"
+    const val CLIP_OFFER_SLIDE = "clip_offer_slide"
+    const val CLIP_OFFER_RESERVE = "clip_offer_reserve"
+    const val EMOJI_AHEAD = "emoji_ahead"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -89,6 +93,14 @@ internal object BetaPrefs {
     val flatKeys: Boolean get() = b(FLAT_KEYS, false)
     /** 12.1.0 alpha 8: the word before the previous one (for word triples) is read from the typing app once per word, not at every pause between letters. Off = the old way. */
     val prevWordCache: Boolean get() = b(PREV_WORD_CACHE, true)
+    /** 12.1.0 alpha 9: reading the text from the typing app when a field opens and when the cursor moves is done after the first frame / once after a burst of moves. Off = right away, as before. */
+    val askLater: Boolean get() = b(ASK_LATER, true)
+    /** 12.1.0 alpha 9: the paste offer above the toolbar fades and slides inside its own row instead of popping in. Off = pops in, as before. */
+    val clipOfferSlide: Boolean get() = b(CLIP_OFFER_SLIDE, true)
+    /** 12.1.0 alpha 9: the row of the paste offer above the toolbar is always there, so the keyboard window never changes height. Off (default) = the row exists only while there is an offer. */
+    val clipOfferReserve: Boolean get() = b(CLIP_OFFER_RESERVE, false)
+    /** 12.1.0 alpha 9: emoji picture sheets of the open and the neighbouring categories are decoded in the background, and no text emoji is drawn while a sheet loads. Off = as before. */
+    val emojiAhead: Boolean get() = b(EMOJI_AHEAD, true)
 
     /**
      * The beta program, like the one in Google Play: on = test versions are offered, off = only final releases. Phones that never

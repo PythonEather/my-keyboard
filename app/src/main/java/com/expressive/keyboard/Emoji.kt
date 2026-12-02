@@ -32,6 +32,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.BitSet
 import java.util.concurrent.ConcurrentHashMap
@@ -236,7 +238,9 @@ object EmojiStyles {
     fun isImageStyle(style: String) = builtIn.any { it.first == style }
 
     private val have = ConcurrentHashMap<String, BitSet>()
-    private val sheets = LruCache<String, ImageBitmap>(4)
+    // 12.1.0 alpha 9: 6 sheets (about 4 MB each): the open category and its two neighbours can be there at once
+    private val sheets = LruCache<String, ImageBitmap>(6)
+    private val decodeLock = Mutex()
 
     private fun index(context: Context, style: String): BitSet = have.getOrPut(style) {
         val bits = BitSet()
@@ -255,9 +259,12 @@ object EmojiStyles {
         val key = "$style/$sheet"
         sheets.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
-            sheets.get(key) ?: runCatching {
-                context.assets.open("emoji/$key.webp").use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
-            }.getOrNull()?.also { sheets.put(key, it) }
+            // one decode at a time: the panel and the background loading no longer decode the same sheet twice
+            decodeLock.withLock {
+                sheets.get(key) ?: runCatching {
+                    context.assets.open("emoji/$key.webp").use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+                }.getOrNull()?.also { sheets.put(key, it) }
+            }
         }
     }
 
@@ -271,7 +278,7 @@ object EmojiStyles {
 
 /** Стиль эмодзи из настроек: встроенный набор картинок, свой шрифт или системный шрифт. */
 @Composable
-fun EmojiGlyph(emoji: String, size: Dp, style: String, font: FontFamily?, modifier: Modifier = Modifier) {
+fun EmojiGlyph(emoji: String, size: Dp, style: String, font: FontFamily?, modifier: Modifier = Modifier, waitForImage: Boolean = false) {
     val context = LocalContext.current
     val index = remember(emoji, EmojiCatalog.categories) { EmojiCatalog.indexOf(emoji) }
     val image = EmojiStyles.isImageStyle(style) && EmojiStyles.has(context, style, index)
@@ -289,6 +296,11 @@ fun EmojiGlyph(emoji: String, size: Dp, style: String, font: FontFamily?, modifi
                     dstSize = IntSize(this.size.width.toInt(), this.size.height.toInt()), filterQuality = FilterQuality.Medium
                 )
             }
+            return
+        }
+        // the sheet is still loading: draw nothing, not the text emoji that the picture would replace in a moment
+        if (waitForImage) {
+            Box(modifier.size(size))
             return
         }
     }
