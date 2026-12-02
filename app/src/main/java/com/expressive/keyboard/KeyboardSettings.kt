@@ -359,12 +359,13 @@ data class KeyboardSettings(
     val topBarDim: Float = 0.25f,
     /** Changes with every new picture, so the old one is decoded again. */
     val topBarStamp: Long = 0L,
-    /** true = the bar has the height and the shape of the toolbar; false = the four sizes below. */
-    val topBarSync: Boolean = true,
+    /** 12.1.0 alpha 13: the bar is a backdrop from the top edge down behind the toolbar row; these are its sizes. */
     val topBarHeightDp: Float = 40f,
-    val topBarMarginDp: Float = 0f,
-    val topBarRadiusDp: Float = 14f,
-    val topBarGapDp: Float = 0f,
+    val topBarScale: Float = 1f,
+    val topBarSideDp: Float = 0f,
+    val topBarTopDp: Float = 0f,
+    val topBarRoundBottomDp: Float = 28f,
+    val topBarRoundTopDp: Float = 0f,
     /** How solid the paste offer's own background is: 1 = solid, 0 = only the text and the icon on the picture or theme. */
     val topBarOfferAlpha: Float = 0.75f,
     /** 12.1.0 alpha 12: width of the bar and the position and zoom of its picture. */
@@ -483,7 +484,6 @@ data class KeyboardSettings(
     val typingGlowCalm: Float get() = typingGlowCfg.calm
     val typingGlowThickness: Float get() = typingGlowCfg.thickness
     val keyGlow: Boolean get() = keyGlowCfg.on
-    val topBarWidth: String get() = topBarLookCfg.width
     val topBarPicX: Float get() = topBarLookCfg.picX
     val topBarPicY: Float get() = topBarLookCfg.picY
     val topBarPicZoom: Float get() = topBarLookCfg.picZoom
@@ -907,14 +907,14 @@ object KeyboardPrefs {
             topBarFit = (p.getString("top_bar_fit", "FILL") ?: "FILL").takeIf { it == "FIT" || it == "STRETCH" } ?: "FILL",
             topBarDim = p.getFloat("top_bar_dim", 0.25f).coerceIn(0f, 0.7f),
             topBarStamp = p.getLong("top_bar_stamp", 0L),
-            topBarSync = p.getBoolean("top_bar_sync", true),
-            topBarHeightDp = p.getFloat("top_bar_height_dp", 40f).coerceIn(28f, 64f),
-            topBarMarginDp = p.getFloat("top_bar_margin_dp", 0f).coerceIn(0f, 96f),
-            topBarRadiusDp = p.getFloat("top_bar_radius_dp", 14f).coerceIn(0f, 32f),
-            topBarGapDp = p.getFloat("top_bar_gap_dp", 0f).coerceIn(0f, 16f),
+            topBarHeightDp = p.getFloat("top_bar_height_dp", 40f).coerceIn(28f, 80f),
+            topBarScale = p.getFloat("top_bar_scale", 1f).coerceIn(0.7f, 1.5f),
+            topBarSideDp = p.getFloat("top_bar_side_dp", 0f).coerceIn(0f, 96f),
+            topBarTopDp = p.getFloat("top_bar_top_dp", 0f).coerceIn(0f, 16f),
+            topBarRoundBottomDp = p.getFloat("top_bar_round_bottom_dp", 28f).coerceIn(0f, 48f),
+            topBarRoundTopDp = p.getFloat("top_bar_round_top_dp", 0f).coerceIn(0f, 48f),
             topBarOfferAlpha = p.getFloat("top_bar_offer_alpha", 0.75f).coerceIn(0f, 1f),
             topBarLookCfg = TopBarLook(
-                width = if (p.getString("top_bar_width", "ROW") == "PILL") "PILL" else "ROW",
                 picX = p.getFloat("top_bar_pic_x", 0f).coerceIn(-1f, 1f),
                 picY = p.getFloat("top_bar_pic_y", 0f).coerceIn(-1f, 1f),
                 picZoom = p.getFloat("top_bar_pic_zoom", 1f).coerceIn(1f, 3f)

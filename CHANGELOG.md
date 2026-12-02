@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha13
+Thirteenth alpha of the performance update. Full notes: `release-notes/12.1.0alpha13.md`.
+- **Top bar:** the bar now runs from side to side and from the top edge down behind the toolbar row, with rounded bottom corners like Pixel Settings. The paste offer sits in its first row. The "Same as the toolbar" switch and the bar width option are gone
+- **Top bar sizes:** Size and position → Top bar has sliders for the offer row height, the scale (DPI), the side margins, the space above, and the bottom and top corner radius, plus a reset button
+- **Themes:** the five animated themes follow the new corners
+
 ## 12.1.0alpha12
 Twelfth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha12.md`.
 - **Typing app waits:** the three places where the main thread waited for the app you type in (cursor moves, unit and calculator answers, the first capital letter) now ask on a helper thread. Same switch as alpha 10 in Diagnostics → Performance (alpha)

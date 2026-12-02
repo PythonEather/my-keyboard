@@ -712,23 +712,33 @@ internal fun KeyboardScreen(
             verticalArrangement = Arrangement.spacedBy(gap)
         ) {
             if (settings.editBar && !settings.landscape) EditBar(state, actions, palette)
-            // just-copied offer in its own row above the toolbar, so the toolbar and the suggestions stay where they are
-            // alpha 10: with the top bar on (picture or theme) the row is always there and the offer shows inside it
-            if (settings.topBarMode != TopBarMode.PLAIN && panel == ActivePanel.KEYBOARD && !state.toolbarOpen) {
-                TopBarRow(settings, state.clipOffer, state.clipOfferSecret, actions, palette, font)
-            } else if (settings.clipOfferTop && panel == ActivePanel.KEYBOARD && !state.toolbarOpen) {
-                ClipOfferTop(state.clipOffer, state.clipOfferSecret, actions, palette, font, BetaPrefs.clipOfferReserve, BetaPrefs.clipOfferSlide)
-            }
-            // закреплённая панель функций — одна: если строку инструментов открыли в заголовке, вторая не нужна
-            if (settings.pinnedTools && panel == ActivePanel.KEYBOARD && !state.toolbarOpen) {
-                Box(Modifier.fillMaxWidth().height((if (settings.landscape) settings.headerHeightDp - 8f else settings.headerHeightDp).dp), contentAlignment = Alignment.Center) {
-                    ToolbarPill(state, actions, settings, palette)
+            // the rows of the toolbar: the pinned tool pill, or the header with the toolbar; with the top bar on they lie on its backdrop
+            val toolbarRows: @Composable () -> Unit = {
+                // закреплённая панель функций — одна: если строку инструментов открыли в заголовке, вторая не нужна
+                if (settings.pinnedTools && panel == ActivePanel.KEYBOARD && !state.toolbarOpen) {
+                    Box(Modifier.fillMaxWidth().height((if (settings.landscape) settings.headerHeightDp - 8f else settings.headerHeightDp).dp), contentAlignment = Alignment.Center) {
+                        ToolbarPill(state, actions, settings, palette)
+                    }
+                }
+                // верхнюю панель можно убрать совсем; в панелях она остаётся ради кнопки «назад»,
+                // а панель инструментов показывается, если её открыли вручную
+                if (settings.showHeader || panel != ActivePanel.KEYBOARD || state.toolbarOpen) {
+                    HeaderBar(state, actions, settings, palette, font, spec)
                 }
             }
-            // верхнюю панель можно убрать совсем; в панелях она остаётся ради кнопки «назад»,
-            // а панель инструментов показывается, если её открыли вручную
-            if (settings.showHeader || panel != ActivePanel.KEYBOARD || state.toolbarOpen) {
-                HeaderBar(state, actions, settings, palette, font, spec)
+            // just-copied offer in its own row above the toolbar, so the toolbar and the suggestions stay where they are
+            // alpha 13: with the top bar on (picture or theme) its backdrop runs from the top edge behind the toolbar rows, the offer shows in its first row
+            if (settings.topBarMode != TopBarMode.PLAIN && panel == ActivePanel.KEYBOARD && !state.toolbarOpen) {
+                TopBarBlock(
+                    settings, state.clipOffer, state.clipOfferSecret, actions, palette, font,
+                    sidePad = settings.sidePaddingDp.dp, gap = gap, extendUp = !(settings.editBar && !settings.landscape),
+                    content = toolbarRows
+                )
+            } else {
+                if (settings.clipOfferTop && panel == ActivePanel.KEYBOARD && !state.toolbarOpen) {
+                    ClipOfferTop(state.clipOffer, state.clipOfferSecret, actions, palette, font, BetaPrefs.clipOfferReserve, BetaPrefs.clipOfferSlide)
+                }
+                toolbarRows()
             }
             if (panel == ActivePanel.TRANSLATE) TranslatorBar(state, actions, settings, palette, font)
             if (panel == ActivePanel.EMOJI_SEARCH) EmojiSearchBar(state, actions, settings, palette, font)
