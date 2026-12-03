@@ -174,6 +174,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.QJS_PACKED, true
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Raw bytes for QuickJS number lists",
+            "The packed lists above go to the keyboard as raw bytes that C code copies, instead of a text made by the script. A plugin sending thousands of numbers a frame (shader data, meshes) spends much less time in the call. Needs the switch above. Takes effect when a plugin loads. Turn off if a plugin gets wrong numbers",
+            BetaPrefs.QJS_RAW, true
+        )
+        BetaToggle(
             Icons.Rounded.Memory, "Binary word lists",
             "The word pairs and triples of a language are read from a file that was built once and is mapped into memory, instead of parsing megabytes of text at every start. The first start after an update still reads the text and saves the file. Takes effect when a dictionary loads (restart the keyboard). Turn off if suggestions look different or the keyboard fails to load a language",
             BetaPrefs.DICT_BINARY, true

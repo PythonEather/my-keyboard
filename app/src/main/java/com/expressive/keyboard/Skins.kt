@@ -698,9 +698,14 @@ private fun pass(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizonta
 
 /** Кэш одной клавиши: путь, шейдеры, Paint — без аллокаций на кадр. */
 internal class SkinKeyCache {
-    val path = Path()
-    val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG)
-    val matrix = AndroidMatrix()
+    // 12.1.0 alpha 26: made when a key first draws with them, not when the key is built (a key without a theme style never does,
+    // and every key of the grid used to make a path, a paint and a matrix, two of them with native memory, while the grid was built)
+    private var madePath: Path? = null
+    private var madePaint: AndroidPaint? = null
+    private var madeMatrix: AndroidMatrix? = null
+    val path: Path get() = madePath ?: Path().also { madePath = it }
+    val paint: AndroidPaint get() = madePaint ?: AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).also { madePaint = it }
+    val matrix: AndroidMatrix get() = madeMatrix ?: AndroidMatrix().also { madeMatrix = it }
     var runtime: Any? = null
     var liquid: Any? = null
     var bitmapShader: BitmapShader? = null
@@ -711,9 +716,10 @@ internal class SkinKeyCache {
     /** Куда нажал палец (в пикселях клавиши): блик жидкого стекла светится под пальцем. */
     var touch: Offset? = null
     /** Градиенты по размеру клавиши: создаются один раз, а не на каждый кадр. */
-    private val brushes = HashMap<Any, Brush>()
+    private var madeBrushes: HashMap<Any, Brush>? = null
 
     fun brush(key: Any, make: () -> Brush): Brush {
+        val brushes = madeBrushes ?: HashMap<Any, Brush>().also { madeBrushes = it }
         brushes[key]?.let { return it }
         if (brushes.size > 24) brushes.clear()
         return make().also { brushes[key] = it }

@@ -25,7 +25,7 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
 
     override fun load(bindings: Map<String, Any?>, prelude: String, source: String, filename: String) {
         // the switch is read here, when a plugin loads; the bridge reads it once and removes it (see plugin-bridge.js)
-        val bootstrap = "globalThis.__kbPack = ${BetaPrefs.qjsPacked};\n" +
+        val bootstrap = "globalThis.__kbPack = ${BetaPrefs.qjsPacked};\nglobalThis.__kbRaw = ${BetaPrefs.qjsRaw};\n" +
             bridgeSource(assets)
         run(BOOTSTRAP, bootstrap, "quickjs-bridge.js")
         dispatch("install", encode(bindings))
@@ -101,11 +101,23 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
         var t1 = t0
         var t2 = t0
         val reply = try {
-            val text = payload.decodeToString()
-            // 12.1.0 alpha 20: packed lists follow the JSON text, after a U+0001 (see plugin-bridge.js)
-            val cut = text.indexOf('\u0001')
-            val packed = if (cut < 0) emptyList() else PackedLists.parseAll(text, cut)
-            val args = JSONArray(if (cut < 0) text else text.substring(0, cut))
+            // packed lists follow the JSON text: as raw bytes after a byte 0x02 (12.1.0 alpha 26), or as text after a U+0001 (alpha 20); see plugin-bridge.js
+            val mark = PackedLists.firstMark(payload)
+            val json: String
+            val packed: List<Any>
+            if (mark < 0) {
+                json = payload.decodeToString()
+                packed = emptyList()
+            } else if (payload[mark] == PackedLists.RAW_MARK) {
+                json = payload.decodeToString(0, mark)
+                packed = PackedLists.parseRaw(payload, mark)
+            } else {
+                val text = payload.decodeToString()
+                val cut = text.indexOf('\u0001')
+                json = text.substring(0, cut)
+                packed = PackedLists.parseAll(text, cut)
+            }
+            val args = JSONArray(json)
             val values = Array(args.length()) { decode(args.get(it), topLevel = true, packed = packed) }
             if (timed) t1 = System.nanoTime()
             val answer = bindings[id].invoke(values)

@@ -2,6 +2,9 @@
     "use strict";
     const global = globalThis;
     delete global.__materialBoardHost;
+    // 12.1.0 alpha 26: native helper that turns a plain list of numbers into an ArrayBuffer of doubles (see plugin_quickjs.c)
+    const hostPack = global.__materialBoardPack;
+    delete global.__materialBoardPack;
 
     const parse = JSON.parse;
     const stringify = JSON.stringify;
@@ -36,6 +39,12 @@
     const littleEndian = new U8(new F64([1]).buffer)[7] === 0x3f;
     const pack = global.__kbPack === true && littleEndian;
     delete global.__kbPack;
+    // 12.1.0 alpha 26: the lists go to the keyboard as raw bytes. The native side copies the bytes of a Float32Array, Float64Array
+    // or Int32Array, and a plain list of numbers is read by C code, so no script loop and no byte-to-text step is run. The call is
+    // host(id, json, lists) with lists = [kind, buffer, kind, buffer ...]. The keyboard sets __kbRaw (the switch "Raw bytes for
+    // QuickJS number lists"); with it off the older text form above is sent.
+    const raw = pack && global.__kbRaw === true && typeof hostPack === "function";
+    delete global.__kbRaw;
     // true only while the arguments of a call to the keyboard are encoded; the answer of a callback is encoded without packing
     let packing = false;
     // kind letter and byte text of every list packed in the call being encoded, one after the other
@@ -51,7 +60,7 @@
 
     function packed(kind, view) {
         if (side === null) side = [];
-        side.push(kind, bytesText(view));
+        side.push(kind, raw ? view : bytesText(view));
         return tuple("p", side.length / 2 - 1);
     }
 
@@ -61,6 +70,11 @@
         if (value instanceof F64) return packed("D", value);
         if (value instanceof I32) return packed("I", value);
         if (!isArray(value) || value.length < PACK_MIN) return undefined;
+        if (raw) {
+            // undefined when an item is not a number: the ordinary encoding follows
+            const buffer = hostPack(value);
+            return buffer === undefined ? undefined : packed("d", buffer);
+        }
         const n = value.length < PACK_MAX ? value.length : PACK_MAX;
         const numbers = new F64(n);
         for (let i = 0; i < n; i++) {
@@ -156,11 +170,16 @@
                         packing = false;
                     }
                     let text = stringify(wire);
+                    let lists;
                     if (side !== null) {
-                        for (let i = 0; i < side.length; i += 2) text += "\u0001" + side[i] + side[i + 1].length + ":" + side[i + 1];
+                        lists = side;
                         side = null;
+                        if (!raw) {
+                            for (let i = 0; i < lists.length; i += 2) text += "\u0001" + lists[i] + lists[i + 1].length + ":" + lists[i + 1];
+                            lists = undefined;
+                        }
                     }
-                    const reply = parse(host(id, text));
+                    const reply = parse(lists === undefined ? host(id, text) : host(id, text, lists));
                     if (!reply[0]) throw new ErrorType(reply[1]);
                     return decode(reply[1]);
                 };

@@ -52,6 +52,7 @@ internal object BetaPrefs {
     const val SUBTYPE_OFF_THREAD = "subtype_off_thread"
     const val DICT_BINARY = "dict_binary"
     const val QJS_PACKED = "qjs_packed"
+    const val QJS_RAW = "qjs_raw"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -127,6 +128,7 @@ internal object BetaPrefs {
     val dictBinary: Boolean get() = b(DICT_BINARY, true)
     /** 12.1.0 alpha 19: a long list of numbers (or a Float32Array, Float64Array, Int32Array) crosses between a QuickJS plugin and the keyboard as bytes, not as text. Off = as text, as before. Read when a plugin loads. */
     val qjsPacked: Boolean get() = b(QJS_PACKED, true)
+    val qjsRaw: Boolean get() = b(QJS_RAW, true)
 
     /**
      * The beta program, like the one in Google Play: on = test versions are offered, off = only final releases. Phones that never

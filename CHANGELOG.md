@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha26
+Twenty-sixth alpha of the performance update. Full notes: `release-notes/12.1.0alpha26.md`.
+- **Raw bytes for QuickJS number lists:** a long list of numbers, a Float32Array, a Float64Array or an Int32Array goes from a plugin to the keyboard as raw bytes copied by C code. Before, the script turned the bytes into a text of 262144 characters for a list of 32768 numbers, and the keyboard turned the text back. A plain list of numbers is read by C code too, so the script runs no loop over it. A new switch, "Raw bytes for QuickJS number lists" (Diagnostics, on by default), brings back the text form
+- **Fewer objects per key:** the 16 remembered values of a key's gesture code are one plain object, only Shift, Enter, ?123, the symbols page, emoji and language keys hold the colour wave animation, a key makes its glow shape only when it draws a glow, and the drawing path, paint, matrix and gradient cache of a key are made when the key first draws with them
+- **New unit tests** in `PackedListsTest` cover the raw form: lists in order, the marks of both forms, empty lists and broken input
+
 ## 12.1.0alpha25
 Twenty-fifth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha25.md`.
 - **Measurement only, nothing runs differently:** each QuickJS plugin call is split into script time and bridge time (the keyboard reading the call, doing the work, writing the answer). The numbers are in the benchmark lines (the GL data feed one too), in the report, and in each slow-frame line, and they only run while "Collect timings" is on

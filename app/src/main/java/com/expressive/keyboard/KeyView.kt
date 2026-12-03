@@ -225,6 +225,34 @@ internal fun keyPosIn(holder: CoordsHolder, backdrop: Backdrop?): Offset? {
     return r.safePositionOf(k)
 }
 
+/**
+ * 12.1.0 alpha 26: the latest values the gesture code of one key reads (the key, its label, the settings, the actions ...).
+ * They used to be sixteen rememberUpdatedState calls: sixteen snapshot states per key, over a thousand for a whole key grid, made
+ * while the grid is built. Nothing reads them while drawing or composing (only the pointer input and the release code do, when a
+ * finger is on the key), so a plain object that is written on every composition holds the same values for far less work.
+ */
+private class KeyLive {
+    lateinit var key: KeyModel
+    var label: String = ""
+    var output: String = ""
+    var variants: List<String> = emptyList()
+    lateinit var settings: KeyboardSettings
+    lateinit var actions: KeyboardActions
+    var glide = false
+    var liveUpper: () -> Boolean = { false }
+    var variantsFor: (Boolean) -> List<String> = { emptyList() }
+    var upper = false
+    var upHint: String? = null
+    var translatorSpace = false
+    var editorEnter = false
+    var gx = 0
+    var gy = 0
+    lateinit var pressAnim: PressAnim
+    var speed2 = 1f
+    // null for a key that does not play the wash; read when a finger lands, so a key that changes type in its place is right
+    var wash: Animatable<Float, AnimationVector1D>? = null
+}
+
 @Composable
 internal fun KeyView(
     key: KeyModel,
@@ -284,7 +312,9 @@ internal fun KeyView(
     var pressed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     // wash: colour wave across ?123, emoji, language, Shift and Enter when tapped
-    val wash = remember { Animatable(0f) }
+    // 12.1.0 alpha 26: only the keys that play the sweep hold its animation (letters used to make one each)
+    val washKey = key.type in ButtonWash.keyTypes
+    val wash = if (washKey) remember { Animatable(0f) } else null
     val washColor = if (key.type == KeyType.ENTER || key.type == KeyType.SHIFT && shift != ShiftState.OFF) palette.onAccent else palette.accent
     val skin = LocalSkin.current
     val backdrop = LocalBackdrop.current
@@ -317,21 +347,6 @@ internal fun KeyView(
     val upHint = if (isChar) remember(label, variants, hold, userSet) {
         hold ?: (if (userSet) UserVariants.primary(key.label) else null) ?: hintFor(label, variants)
     } else null
-    val cKey by rememberUpdatedState(key)
-    val cLabel by rememberUpdatedState(label)
-    val cOutput by rememberUpdatedState(output)
-    val cVariants by rememberUpdatedState(variants)
-    val cSettings by rememberUpdatedState(settings)
-    val cActions by rememberUpdatedState(actions)
-    val cGlide by rememberUpdatedState(glideEnabled)
-    val cLiveUpper by rememberUpdatedState(liveUpper)
-    val cVariantsFor by rememberUpdatedState<(Boolean) -> List<String>>(::variantsFor)
-    val cUpper by rememberUpdatedState(upper)
-    val cUpHint by rememberUpdatedState(upHint)
-    val cTranslatorSpace by rememberUpdatedState(translatorSpace)
-    val cEditorEnter by rememberUpdatedState(editorEnter)
-    val cGx by rememberUpdatedState(gx)
-    val cGy by rememberUpdatedState(gy)
     val fr = shapeFractions(key.type)
     val glowOn = settings.keyGlow && KeyGlow.applies(settings.keyGlowKeys, key.type)
     // 12.0.0 beta 6: on a layout the glow is flat and takes the accent colour, unless the user picked a glow colour
@@ -339,14 +354,16 @@ internal fun KeyView(
     val glowColor = remember(settings.keyGlowColor, layoutLook, palette.accent) {
         if (layoutLook && settings.keyGlowColor == KeyGlow.DEFAULT_COLOR) palette.accent else Color(settings.keyGlowColor)
     }
-    val glowPath = remember { Path() }
     // "PHOTO" style: glowing keys report where they are, the others take their light
     val spillOn = settings.keyGlow && settings.keyGlowStyle == "PHOTO" && settings.keyGlowSpill > 0f &&
         !glowOn && key.type != KeyType.SPACER && !layoutLook
     val glowSource = glowOn && settings.keyGlowStyle == "PHOTO"
+    // 12.1.0 alpha 26: the path is made only for a key that draws a glow
+    val glowPath = if (glowOn || spillOn) remember { Path() } else null
     var glowAt by remember { mutableStateOf<Offset?>(null) }
-    val glowId = remember { Any() }
-    DisposableEffect(glowSource) { onDispose { GlowSources.rects.remove(glowId) } }
+    // 12.1.0 alpha 26: the key's coordinates holder is its id, and the clean-up exists only for a key that is a glow source
+    val glowId: Any = holder
+    if (glowSource) DisposableEffect(Unit) { onDispose { GlowSources.rects.remove(glowId) } }
     val capPx = with(LocalDensity.current) { settings.cornerRadiusDp.dp.toPx() }
     val border = settings.showKeyBorders
     val flatKeys = BetaPrefs.flatKeys
@@ -355,9 +372,27 @@ internal fun KeyView(
     val press = settings.pressAnimation
     // анимация нажатия: выбранная в настройках «Анимации» или из темы
     val pressAnim = remember(settings.animPress, settings.customAnims, style?.press, style?.pressScale) { Anims.forKey(settings, style) }
-    val cPressAnim by rememberUpdatedState(pressAnim)
     val speed2 = settings.animSpeed * settings.animSpeed
-    val cSpeed2 by rememberUpdatedState(speed2)
+    // 12.1.0 alpha 26: the latest values the gesture code reads, in one plain object (see KeyLive) instead of sixteen snapshot states
+    val live = remember { KeyLive() }
+    live.key = key
+    live.label = label
+    live.output = output
+    live.variants = variants
+    live.settings = settings
+    live.actions = actions
+    live.glide = glideEnabled
+    live.liveUpper = liveUpper
+    live.variantsFor = ::variantsFor
+    live.upper = upper
+    live.upHint = upHint
+    live.translatorSpace = translatorSpace
+    live.editorEnter = editorEnter
+    live.gx = gx
+    live.gy = gy
+    live.pressAnim = pressAnim
+    live.speed2 = speed2
+    live.wash = wash
     val weight = LocalKeyWeight.current
     val hint = if (isChar && settings.showHints && !numberRow && style?.hideHint != true) upHint else null
 
@@ -420,8 +455,8 @@ internal fun KeyView(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val id = down.id
-                    val k = cKey
-                    val act = cActions
+                    val k = live.key
+                    val act = live.actions
                     Rollover.press(holder, null)
                     // сначала отклик (вибрация, звук), потом всё остальное
                     act.keyDown(k)
@@ -432,40 +467,40 @@ internal fun KeyView(
                     if (k.type != KeyType.MODE_SYMBOLS && k.type != KeyType.SYMBOLS_PAGE && k.type != KeyType.STICKERS && k.type != KeyType.GLOBE) {
                         Shockwave.press(cell.coords, scope)
                     }
-                    if (k.type in ButtonWash.keyTypes) ButtonWash.play(wash, scope)
+                    live.wash?.let { if (k.type in ButtonWash.keyTypes) ButtonWash.play(it, scope) }
                     // размер самой клавиши — без половин промежутков вокруг
-                    val inset = Offset(cGx / 2f, cGy / 2f)
-                    val iw = max(1f, size.width - cGx.toFloat())
-                    val ih = max(1f, size.height - cGy.toFloat())
+                    val inset = Offset(live.gx / 2f, live.gy / 2f)
+                    val iw = max(1f, size.width - live.gx.toFloat())
+                    val ih = max(1f, size.height - live.gy.toFloat())
                     skinCache.touch = down.position - inset
                     // клавиша гаснет досрочно: палец уже жмёт следующую
                     val releaseEarly = {
                         pressed = false
                         popup.clear(holder)
-                        scope.launch { anim.animateTo(0f, spring(dampingRatio = 1f, stiffness = 1500f * cSpeed2)) }
+                        scope.launch { anim.animateTo(0f, spring(dampingRatio = 1f, stiffness = 1500f * live.speed2)) }
                     }
                     // нажатие видно в ближайшем же кадре: без запуска корутины «на потом» и без разгона пружины с нуля
-                    if (cSettings.pressAnimation <= 0f) scope.launch(start = CoroutineStart.UNDISPATCHED) { anim.snapTo(1f) }
+                    if (live.settings.pressAnimation <= 0f) scope.launch(start = CoroutineStart.UNDISPATCHED) { anim.snapTo(1f) }
                     else scope.launch(start = CoroutineStart.UNDISPATCHED) {
                         anim.snapTo(max(anim.value, 0.6f))
-                        anim.animateTo(1f, spring(dampingRatio = 1f, stiffness = 4000f * cSpeed2))
+                        anim.animateTo(1f, spring(dampingRatio = 1f, stiffness = 4000f * live.speed2))
                     }
                     try {
                         when (k.type) {
                             KeyType.ENTER -> {
-                                if (cEditorEnter && cSettings.enterHoldSend) {
-                                    val released = withTimeoutOrNull(cSettings.enterHoldMs.toLong()) { awaitPressEnd(id) }
-                                    if (released == true) act.commitKey(k, cOutput)
+                                if (live.editorEnter && live.settings.enterHoldSend) {
+                                    val released = withTimeoutOrNull(live.settings.enterHoldMs.toLong()) { awaitPressEnd(id) }
+                                    if (released == true) act.commitKey(k, live.output)
                                     else if (released == null) {
                                         act.holdEnter()
                                         awaitPressEnd(id)
                                     }
-                                } else if (awaitPressEnd(id)) act.commitKey(k, cOutput)
+                                } else if (awaitPressEnd(id)) act.commitKey(k, live.output)
                             }
                             KeyType.BACKSPACE -> {
                                 // со свайпом по ⌫ первый символ стирается по отпусканию (или когда удержание
                                 // переходит в автоповтор): иначе свайп сначала откусывал последнюю букву слова
-                                val deferFirst = cSettings.backspaceSwipe
+                                val deferFirst = live.settings.backspaceSwipe
                                 var deleted = !deferFirst
                                 if (!deferFirst) act.commitKey(k, "")
                                 var deadline = SystemClock.uptimeMillis() + 420L
@@ -506,7 +541,7 @@ internal fun KeyView(
                                             break
                                         }
                                         if (rolled) continue
-                                        if (!wordMode && cSettings.backspaceSwipe && down.position.x - ch.position.x > slop * 2) {
+                                        if (!wordMode && live.settings.backspaceSwipe && down.position.x - ch.position.x > slop * 2) {
                                             wordMode = true
                                             Rollover.done(holder)
                                             lastX = ch.position.x
@@ -531,15 +566,15 @@ internal fun KeyView(
                             KeyType.SHIFT -> {
                                 // Shift — в момент касания, как в Gboard: при быстром наборе палец уже жмёт букву,
                                 // пока Shift ещё не отпущен, и раньше заглавная терялась
-                                act.commitKey(k, cOutput)
+                                act.commitKey(k, live.output)
                                 while (true) {
                                     val ch = awaitPointerEvent().changes.firstOrNull { it.id == id } ?: break
                                     if (!ch.pressed) break
                                 }
                             }
                             KeyType.SPACE -> {
-                                val inTranslator = cTranslatorSpace
-                                val mode = if (inTranslator) "CURSOR" else cSettings.spaceSwipe
+                                val inTranslator = live.translatorSpace
+                                val mode = if (inTranslator) "CURSOR" else live.settings.spaceSwipe
                                 var swiped = false
                                 var picker = false
                                 var rolled = false
@@ -551,8 +586,8 @@ internal fun KeyView(
                                 var vLast = down.position.y
                                 var vLangDone = false
                                 // скорость курсора из настроек: чем она больше, тем короче путь пальца до одного шага
-                                val cStep = cursorStep / cSettings.spaceCursorSpeed
-                                val lStep = lineStep / cSettings.spaceLineSpeed
+                                val cStep = cursorStep / live.settings.spaceCursorSpeed
+                                val lStep = lineStep / live.settings.spaceLineSpeed
                                 Rollover.press(holder) {
                                     if (!swiped && !picker && !rolled) {
                                         rolled = true
@@ -563,7 +598,7 @@ internal fun KeyView(
                                 // удержание пробела без движения — выбор клавиатуры
                                 val lpAt = when {
                                     inTranslator -> down.uptimeMillis + BOTH_HOLD_MS
-                                    cSettings.spaceLongAction != "OFF" -> down.uptimeMillis + 550L
+                                    live.settings.spaceLongAction != "OFF" -> down.uptimeMillis + 550L
                                     else -> Long.MAX_VALUE
                                 }
                                 while (true) {
@@ -591,7 +626,7 @@ internal fun KeyView(
                                     if (picker || rolled) continue
                                     val dx = ch.position.x - down.position.x
                                     val dy = ch.position.y - down.position.y
-                                    val vMode = cSettings.spaceSwipeVertical
+                                    val vMode = live.settings.spaceSwipeVertical
                                     if (vMode != "OFF" && !inTranslator) {
                                         if (axis == 0 && !swiped && max(abs(dx), abs(dy)) > slop) {
                                             axis = if (abs(dy) > abs(dx) * 1.3f) 2 else 1
@@ -672,16 +707,16 @@ internal fun KeyView(
                             }
                             else -> {
                                 val letterKey = k.type == KeyType.CHARACTER
-                                val keyUpper = letterKey && cLiveUpper()
-                                val caseChanged = keyUpper != cUpper
-                                val vars = if (caseChanged) cVariantsFor(keyUpper) else cVariants
-                                val lbl = if (caseChanged) k.shownLabel(keyUpper) else cLabel
-                                val out = if (caseChanged) k.text(keyUpper) else cOutput
-                                val glideOn = letterKey && cGlide && lbl.length == 1 && lbl[0].isLetter()
+                                val keyUpper = letterKey && live.liveUpper()
+                                val caseChanged = keyUpper != live.upper
+                                val vars = if (caseChanged) live.variantsFor(keyUpper) else live.variants
+                                val lbl = if (caseChanged) k.shownLabel(keyUpper) else live.label
+                                val out = if (caseChanged) k.text(keyUpper) else live.output
+                                val glideOn = letterKey && live.glide && lbl.length == 1 && lbl[0].isLetter()
                                 // мгновенный ввод: буква/цифра уходит в поле в момент касания
-                                val instant = letterKey && cSettings.instantInput && out.length in 1..2 && out.all { it.isLetterOrDigit() }
-                                val upSymbol = if (letterKey && cSettings.swipeUpHint) {
-                                    if (caseChanged) hintFor(lbl, vars) else cUpHint
+                                val instant = letterKey && live.settings.instantInput && out.length in 1..2 && out.all { it.isLetterOrDigit() }
+                                val upSymbol = if (letterKey && live.settings.swipeUpHint) {
+                                    if (caseChanged) hintFor(lbl, vars) else live.upHint
                                 } else null
                                 val a0 = anchor()
                                 // точка касания внутри клавиши (-0.5…0.5) — автоисправление учитывает, куда попал палец
@@ -691,7 +726,7 @@ internal fun KeyView(
                                 var tapOut = out
                                 var shownLabel = lbl
                                 var shownAnchor = a0
-                                if (letterKey && cSettings.dynamicZones && out == lbl && lbl.length == 1 && lbl[0].isLetter()) {
+                                if (letterKey && live.settings.dynamicZones && out == lbl && lbl.length == 1 && lbl[0].isLetter()) {
                                     val o0 = origin()
                                     val lc = layer.coords
                                     val hit = if (o0 != null && lc != null) DynamicZones.resolve(lbl[0].lowercaseChar(), o0 + down.position, glide, lc) else null
@@ -703,7 +738,7 @@ internal fun KeyView(
                                         touchY = hit.touch.dy
                                     }
                                 }
-                                if (letterKey && cSettings.keyPreview && shownAnchor != null) {
+                                if (letterKey && live.settings.keyPreview && shownAnchor != null) {
                                     popup.show(PopupState(holder, shownAnchor.x, shownAnchor.y, shownLabel, if (shownLabel == lbl) vars else listOf(shownLabel), 0, false))
                                 }
                                 var rolled = false
@@ -722,7 +757,7 @@ internal fun KeyView(
                                     act.commitKey(k, tapOut)
                                 }
                                 val glideStart = max(slop * 1.5f, iw * 0.75f)
-                                val sensitivity = cSettings.flickSensitivity
+                                val sensitivity = live.settings.flickSensitivity
                                 // быстрый набор: палец не успевает «прицелиться» и чиркает вверх или вбок —
                                 // тогда вместо буквы вылезали символы-подсказки (* # …). Просим жест подлиннее
                                 val fastTyping = down.uptimeMillis - lastKeyDownMs < 260L
@@ -731,10 +766,10 @@ internal fun KeyView(
                                 val upDist = max(15.dp.toPx(), ih * (0.95f - 0.50f * sensitivity)) * fastMul
                                 val slideDist = max((28f - 12f * sensitivity).dp.toPx(), iw * 0.5f) * fastMul
                                 // удержание кнопки языка может делать своё действие (настройка), а не открывать список языков
-                                val globeAction = k.type == KeyType.GLOBE && cSettings.globeLongPress != "LANGUAGES"
+                                val globeAction = k.type == KeyType.GLOBE && live.settings.globeLongPress != "LANGUAGES"
                                 val holdable = vars.size > 1 || (vars.size == 1 && vars[0] != out)
-                                var holdAt = if ((holdable && !globeAction) || (globeAction && cSettings.globeLongPress != "OFF")) {
-                                    down.uptimeMillis + cSettings.longPressMs.toLong()
+                                var holdAt = if ((holdable && !globeAction) || (globeAction && live.settings.globeLongPress != "OFF")) {
+                                    down.uptimeMillis + live.settings.longPressMs.toLong()
                                 } else Long.MAX_VALUE
                                 var gesture = KeyGesture.CANCELED
                                 var last = down.position
@@ -819,7 +854,7 @@ internal fun KeyView(
                                             if (next != null) {
                                                 act.keyDown(next.key)
                                                 act.keyTouch(0f, 0f)
-                                                act.commitKey(next.key, next.key.text(cLiveUpper()))
+                                                act.commitKey(next.key, next.key.text(live.liveUpper()))
                                                 next.pulse()
                                             }
                                             // второй палец ещё на экране — его движения и отпускание ничего не вводят
@@ -938,9 +973,9 @@ internal fun KeyView(
                         popup.clear(holder)
                         if (k.type == KeyType.CHARACTER) glide.trail.clear()
                         act.keyUp()
-                        val pa = cPressAnim
-                        if (cSettings.pressAnimation <= 0f) scope.launch { anim.snapTo(0f) }
-                        else scope.launch { anim.animateTo(0f, spring(dampingRatio = pa.damping, stiffness = pa.stiffness * cSpeed2)) }
+                        val pa = live.pressAnim
+                        if (live.settings.pressAnimation <= 0f) scope.launch { anim.snapTo(0f) }
+                        else scope.launch { anim.animateTo(0f, spring(dampingRatio = pa.damping, stiffness = pa.stiffness * live.speed2)) }
                     }
                 }
             },
@@ -990,18 +1025,19 @@ internal fun KeyView(
                 }
             }
             // wash: the sweep lies over the key body and under the label
-            .drawBehind {
+            .then(if (wash != null) Modifier.drawBehind {
                 val w = wash.value
                 if (w > 0f) drawWash(w, washColor, fr.first * min(size.width, size.height))
-            }
+            } else Modifier)
             // key glow: drawn on the same outline as the key body, so it follows the theme's size and shape
             .then(if (glowOn || spillOn) Modifier.drawBehind {
                 val m = min(size.width, size.height)
                 var rest = fr.first * m
                 if (isChar) rest = min(rest, capPx)
                 val o = keyOutline(style, drawP, rest, fr.second * m)
-                if (glowOn) drawKeyGlow(o, settings, glowColor, drawP, glowPath, layoutLook)
-                else glowAt?.let { drawGlowSpill(o, settings, glowColor, it, glowPath) }
+                val path = glowPath ?: return@drawBehind
+                if (glowOn) drawKeyGlow(o, settings, glowColor, drawP, path, layoutLook)
+                else glowAt?.let { drawGlowSpill(o, settings, glowColor, it, path) }
             } else Modifier),
         contentAlignment = Alignment.Center
     ) {

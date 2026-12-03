@@ -93,4 +93,77 @@ class PackedListsTest {
         }
         assertEquals(1, PackedLists.parseAll(ok, 0).size)
     }
+
+    // 12.1.0 alpha 26: the raw form, with real bytes instead of one character per byte
+    private fun raw(kind: Char, size: Int, fill: (ByteBuffer) -> Unit): ByteArray {
+        val b = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
+        fill(b)
+        return byteArrayOf(2, kind.code.toByte()) + "$size:".toByteArray() + b.array()
+    }
+
+    @Test
+    fun rawListsAfterTheJsonAreReadInOrder() {
+        val d = doubleArrayOf(0.0, 1.0, 2.5, -7.25)
+        val f = floatArrayOf(1.25f, -2f)
+        val i = intArrayOf(0x01020102, 0x3a3a3a3a, 0x02020202)
+        val json = "[[\"p\",0],[\"p\",1],[\"p\",2],[\"p\",3]]".toByteArray()
+        val payload = json +
+            raw('d', 32) { b -> d.forEach { b.putDouble(it) } } +
+            raw('F', 8) { b -> f.forEach { b.putFloat(it) } } +
+            raw('I', 12) { b -> i.forEach { b.putInt(it) } } +
+            raw('D', 8) { b -> b.putDouble(Math.PI) }
+        val mark = PackedLists.firstMark(payload)
+        assertEquals(json.size, mark)
+        assertEquals(PackedLists.RAW_MARK, payload[mark])
+        val got = PackedLists.parseRaw(payload, mark)
+        assertEquals(4, got.size)
+        assertTrue(got[0] is PackedNumbers)
+        assertArrayEquals(d, (got[0] as PackedNumbers).data, 0.0)
+        assertArrayEquals(f, got[1] as FloatArray, 0f)
+        // the bytes of the numbers hold 1, 2 and ':' themselves: the length, not a mark, says where a list ends
+        assertArrayEquals(i, got[2] as IntArray)
+        assertArrayEquals(doubleArrayOf(Math.PI), got[3] as DoubleArray, 0.0)
+    }
+
+    @Test
+    fun theMarkOfTheTextFormAndOfTheRawFormAreTold() {
+        assertEquals(-1, PackedLists.firstMark("[1,2,3]".toByteArray()))
+        assertEquals(3, PackedLists.firstMark("[1]\u0001d8:".toByteArray()))
+        assertEquals(PackedLists.TEXT_MARK, "[1]\u0001d8:".toByteArray()[3])
+        assertEquals(3, PackedLists.firstMark("[1]".toByteArray() + byteArrayOf(2, 'F'.code.toByte())))
+    }
+
+    @Test
+    fun emptyRawListsWork() {
+        val payload = "[]".toByteArray() + raw('F', 0) { } + raw('d', 0) { }
+        val got = PackedLists.parseRaw(payload, 2)
+        assertEquals(2, got.size)
+        assertEquals(0, (got[0] as FloatArray).size)
+        assertEquals(0, (got[1] as PackedNumbers).data.size)
+    }
+
+    @Test
+    fun aBrokenRawTailIsRefused() {
+        val ok = raw('I', 8) { b -> b.putInt(7); b.putInt(8) }
+        val tails = listOf(
+            ok.copyOf(ok.size - 1),                               // cut off
+            byteArrayOf(2, 'I'.code.toByte()) + "9:".toByteArray() + ByteArray(8),   // says more than there is
+            byteArrayOf(2, 'I'.code.toByte()) + "-1:".toByteArray(),
+            byteArrayOf(2, 'I'.code.toByte()) + "ab:".toByteArray() + ByteArray(2),
+            byteArrayOf(2, 'I'.code.toByte()) + "8".toByteArray(),                   // no colon
+            byteArrayOf(2, 'I'.code.toByte()) + ":".toByteArray(),                   // no digits
+            byteArrayOf(2, 'I'.code.toByte()) + "99999999999:".toByteArray(),        // too long for an array
+            byteArrayOf(2, 'x'.code.toByte()) + "4:".toByteArray() + ByteArray(4),   // unknown kind
+            byteArrayOf(2, 'F'.code.toByte()) + "3:".toByteArray() + ByteArray(3),   // not a whole float
+            byteArrayOf(1, 'I'.code.toByte()) + "4:".toByteArray() + ByteArray(4),   // wrong mark
+        )
+        for (tail in tails) {
+            try {
+                PackedLists.parseRaw(tail, 0)
+                fail("should have been refused")
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+        assertEquals(1, PackedLists.parseRaw(ok, 0).size)
+    }
 }
