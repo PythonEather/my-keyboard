@@ -119,7 +119,7 @@ internal object BetaPrefs {
     val emojiAhead: Boolean get() = b(EMOJI_AHEAD, true)
     /** 12.1.0 alpha 10: the late check of the first capital letter asks the typing app on a helper thread, so the main thread never waits for the answer. Off = on the main thread, as in alpha 9. */
     val askOffThread: Boolean get() = b(ASK_OFF_THREAD, true)
-    /** 12.1.0 alpha 22: "is the field empty" is asked on the helper thread, and picking a suggestion does not ask the app what stands before the cursor when the keyboard already knows. Off = both ask on the main thread, as before. */
+    /** 12.1.0 alpha 22: "is the field empty" is asked on the helper thread, and picking a suggestion does not ask the app what stands before the cursor when the keyboard already knows. Alpha 23: the word before the previous one is asked on the helper thread, and the shortcut check on a space waits at most 40 ms. Off = all of them ask on the main thread, as before. */
     val fieldWaitsOffMain: Boolean get() = b(FIELD_WAITS, true)
     /** 12.1.0 alpha 22: the check of the input-method subtype when a field opens (two calls to Android) runs on a background thread. Off = on the main thread, as before. */
     val subtypeOffThread: Boolean get() = b(SUBTYPE_OFF_THREAD, true)

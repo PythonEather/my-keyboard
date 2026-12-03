@@ -1,11 +1,19 @@
 LOCAL_PATH := $(call my-dir)
 
+# 12.1.0 alpha 23: link-time optimisation (thin) and removal of unused code for the QuickJS and Lua libraries. Set KB_LTO to 0 if the
+# native build ever fails because of it (it only changes how the code is compiled, not what it does).
+KB_LTO := 1
+
 include $(CLEAR_VARS)
 LOCAL_MODULE := materialboard_quickjs
 LOCAL_SRC_FILES := plugin_quickjs.c quickjs/quickjs.c quickjs/cutils.c quickjs/dtoa.c \
     quickjs/libregexp.c quickjs/libunicode.c
 LOCAL_CFLAGS := -D_GNU_SOURCE -DCONFIG_VERSION=\"2026-06-04\" -fvisibility=hidden -O2 -DNDEBUG
 LOCAL_LDLIBS := -lm
+ifeq ($(KB_LTO),1)
+LOCAL_CFLAGS += -flto=thin -ffunction-sections -fdata-sections
+LOCAL_LDFLAGS += -flto=thin -Wl,--gc-sections
+endif
 include $(BUILD_SHARED_LIBRARY)
 
 include $(CLEAR_VARS)
@@ -17,6 +25,10 @@ LOCAL_SRC_FILES := plugin_lua.c lua_helpers.c \
     lua/ltablib.c lua/lutf8lib.c
 LOCAL_CFLAGS := -std=gnu99 -fvisibility=hidden -O2 -DNDEBUG -DLUA_USE_POSIX
 LOCAL_LDLIBS := -lm
+ifeq ($(KB_LTO),1)
+LOCAL_CFLAGS += -flto=thin -ffunction-sections -fdata-sections
+LOCAL_LDFLAGS += -flto=thin -Wl,--gc-sections
+endif
 include $(BUILD_SHARED_LIBRARY)
 
 # Jolt Physics (jolt/, MIT) + kb_physics: kb.physics for mods. Loaded only when a mod asks for physics (see PluginPhysics.kt).

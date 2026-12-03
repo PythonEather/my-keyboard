@@ -215,7 +215,7 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
         )
         BetaToggle(
             Icons.Rounded.Speed, "Fewer waits on the app while typing",
-            "While you type, the keyboard asked the app you type in whether the field is empty (twice, waiting for both answers), and when you picked a suggestion it asked what stands before the cursor. Now the first question is asked in the background and the second is skipped when the keyboard already knows the answer. Nothing looks different. Turn off if the tools above the keys or the space after a suggestion behave differently than before",
+            "While you type, the keyboard asked the app you type in whether the field is empty (twice, waiting for both answers), and when you picked a suggestion it asked what stands before the cursor. Now the first question is asked in the background and the second is skipped when the keyboard already knows the answer. The word before the previous one (for next-word suggestions) is also asked in the background, and the check for plugin shortcuts with symbols on a space waits at most 40 ms for the app (a slow app can cost one missed shortcut, never a frozen keyboard). Nothing else looks different. Turn off if the tools above the keys or the space after a suggestion behave differently than before",
             BetaPrefs.FIELD_WAITS, true
         )
         BetaToggle(

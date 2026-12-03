@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha23
+Twenty-third alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha23.md`.
+- **Last two waits on the typing app:** the word before the previous one (`wordBeforePrevious`, 81 times, 10 ms on average, 83 ms at most in an alpha 22 report) is asked on the helper thread, and the check for plugin shortcuts with symbols on a space (`tryExpandShortcut`, stalls of 243 ms and 209 ms) waits at most 40 ms for the app. Same switch as alpha 22: Diagnostics → Performance → "Fewer waits on the app while typing"
+- **Lua and QuickJS built with link-time optimisation:** thin LTO and removal of unused code for the two script libraries (`KB_LTO` in `Android.mk`, set it to 0 if the native build ever fails)
+
 ## 12.1.0alpha22
 Twenty-second alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha22.md`.
 - **Fewer waits on the typing app:** the "is the field empty" question (two calls, 35 times in one alpha 21 report, 10 ms on average) is asked on the helper thread, and picking a suggestion no longer asks what stands before the cursor when the keyboard already knows (a space it just put there, or the start of the field). Switch: Diagnostics → Performance → "Fewer waits on the app while typing"

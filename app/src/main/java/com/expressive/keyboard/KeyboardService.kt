@@ -117,6 +117,7 @@ import coil.decode.ImageDecoderDecoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -1182,6 +1183,34 @@ class ComposeKeyboardService : InputMethodService(),
         java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "kb-text-reader").apply { isDaemon = true } }
     }
 
+    /** 12.1.0 alpha 23: the same helper thread as a coroutine dispatcher, for the questions asked inside a coroutine. */
+    private val textReaderDispatcher by lazy { textReader.asCoroutineDispatcher() }
+
+    /**
+     * 12.1.0 alpha 23: asks the typing app for the text before the cursor on the helper thread and waits for the answer for at most
+     * [maxMs] (the keyboard must decide at once what a space does). No answer in time gives null, which the caller treats as "nothing
+     * found", so a slow app can cost one missed shortcut but never a frozen keyboard (243 ms and 209 ms stalls in the alpha 22 report).
+     * Switch: BetaPrefs.fieldWaitsOffMain (off = the old question on the main thread).
+     */
+    private fun readBeforeBounded(ic: InputConnection, n: Int, site: String, maxMs: Long): String? {
+        if (!(BetaPrefs.askOffThread && BetaPrefs.fieldWaitsOffMain)) return runCatching { ic.timedBefore(n, site)?.toString() }.getOrNull()
+        val t0 = System.nanoTime()
+        val task = textReader.submit(java.util.concurrent.Callable<String?> {
+            val s0 = System.nanoTime()
+            try { runCatching { ic.getTextBeforeCursor(n, 0)?.toString() }.getOrNull() } finally { TextReads.helper((System.nanoTime() - s0) / 1_000_000L) }
+        })
+        return try {
+            task.get(maxMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (_: java.util.concurrent.TimeoutException) {
+            task.cancel(false)
+            null
+        } catch (_: Exception) {
+            null
+        } finally {
+            TextReads.main(site, (System.nanoTime() - t0) / 1_000_000L)
+        }
+    }
+
     /**
      * 12.1.0 alpha 12: asks the typing app for the text around the cursor on the helper thread and hands the answer to [apply] on the
      * main thread. The question blocks until the app answers (199 ms and 282 ms in alpha 10 reports), so the main thread never asks it
@@ -1762,17 +1791,27 @@ class ComposeKeyboardService : InputMethodService(),
      * Слово перед предыдущим — для троек слов («я не» → «знаю»). Берётся из текста перед курсором, только если
      * между словами одни пробелы: через знак препинания контекст уже другой.
      */
-    private fun wordBeforePrevious(prev: String): String {
+    private suspend fun wordBeforePrevious(prev: String): String {
         if (prev.isEmpty()) return ""
         // 12.1.0 alpha 8: asking the typing app for the text is a blocking call; while letters are added to the current word the answer
         // cannot change, so it is asked once per word. Key: nothing assigned to lastCommittedWord, the same word, and the cursor
         // is at the same place relative to the start of the word being typed. Any doubt is a miss, which is the old behaviour.
         val sel = selectionStart()
-        val cursor = if (sel >= 0 && BetaPrefs.prevWordCache) sel - composing.length else -1
+        val comp = composing
+        val cursor = if (sel >= 0 && BetaPrefs.prevWordCache) sel - comp.length else -1
         if (cursor >= 0 && prev2CacheEpoch == prev2Epoch && prev2CacheCursor == cursor && prev2CachePrev == prev) return prev2CacheValue
         val ic = currentInputConnection ?: return ""
-        val before = runCatching { ic.timedBefore(96, "wordBeforePrevious")?.toString() }.getOrNull() ?: return ""
-        val text = if (composing.isNotEmpty() && before.endsWith(composing)) before.dropLast(composing.length) else before
+        // 12.1.0 alpha 23: the question was still asked on the main thread (81 times, 10 ms on average, 83 ms at most in the alpha 22
+        // report). It is asked on the helper thread now, from this coroutine, and the answer is used only if nothing moved meanwhile.
+        // Switch: BetaPrefs.fieldWaitsOffMain (off = the old question on the main thread)
+        val later = BetaPrefs.askOffThread && BetaPrefs.fieldWaitsOffMain
+        val epoch = prev2Epoch
+        val before = (if (later) withContext(textReaderDispatcher) {
+            val t0 = System.nanoTime()
+            try { runCatching { ic.getTextBeforeCursor(96, 0)?.toString() }.getOrNull() } finally { TextReads.helper((System.nanoTime() - t0) / 1_000_000L) }
+        } else runCatching { ic.timedBefore(96, "wordBeforePrevious")?.toString() }.getOrNull()) ?: return ""
+        if (later && (composing != comp || prev2Epoch != epoch || selectionStart() != sel)) return ""
+        val text = if (comp.isNotEmpty() && before.endsWith(comp)) before.dropLast(comp.length) else before
         val m = PREV2_RE.find(text)
         val result = if (m != null && m.groupValues[2].equals(prev, ignoreCase = true)) m.groupValues[1] else ""
         if (cursor >= 0) {
@@ -2137,7 +2176,8 @@ class ComposeKeyboardService : InputMethodService(),
         if (map.isEmpty() || flags.isPassword) return false
         var token: String? = composing.takeIf { it.isNotEmpty() && map.containsKey(it.lowercase()) }
         if (token == null && PluginRepository.hasSymbolShortcuts && tokenHasSymbol) {
-            val before = ic.timedBefore(64, "tryExpandShortcut")?.toString().orEmpty()
+            // 12.1.0 alpha 23: asked on the helper thread and waited for at most 40 ms (stalls of 243 ms and 209 ms in the alpha 22 report)
+            val before = readBeforeBounded(ic, 64, "tryExpandShortcut", 40L).orEmpty()
             token = TOKEN_AT_END_RE.find(before)?.value?.takeIf { map.containsKey(it.lowercase()) }
         }
         val t = token ?: return false
