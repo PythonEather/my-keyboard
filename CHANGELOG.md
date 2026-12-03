@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha30
+Thirtieth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha30.md`.
+- **Fixed a Lua bug from alpha 29:** the new time-limit check reset the VM's argument count when it ran at a function call, so a call could get wrong arguments. In Jade Peaks this showed up as `attempt to compare number with table` and the loading stopped. Only alpha 29 is affected.
+
 ## 12.1.0alpha29
 Twenty-ninth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha29.md`. Every item has its own switch in Diagnostics → Performance.
 - **Cheaper time limit for Lua plugins:** the Lua VM checks the time limit at calls and jumps back, not through a count hook that tests a flag at every instruction (about 55% extra time on a desktop benchmark). Endless loops, also inside `pcall`, recursion and coroutines, are still stopped with the same message. Switch: "Cheaper time limit for Lua plugins".

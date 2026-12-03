@@ -1220,6 +1220,9 @@ void luaV_kbdeadline (lua_State *L) {
 
 #define kb_deadline()  { if (l_unlikely(--G(L)->dl_count < 0)) Protect(luaV_kbdeadline(L)); }
 
+/* at a call, L->top holds the number of arguments: Protect would reset it to ci->top and corrupt the call, so only the pc is saved */
+#define kb_deadline_call()  { if (l_unlikely(--G(L)->dl_count < 0)) ProtectNT(luaV_kbdeadline(L)); }
+
 
 void luaV_execute (lua_State *L, CallInfo *ci) {
   LClosure *cl;
@@ -1753,7 +1756,7 @@ void luaV_execute (lua_State *L, CallInfo *ci) {
           L->top.p = ra + b;  /* top signals number of arguments */
         /* else previous instruction set top */
         savepc(ci);  /* in case of errors */
-        kb_deadline();
+        kb_deadline_call();
         if ((newci = luaD_precall(L, ra, nresults)) == NULL)
           updatetrap(ci);  /* C call; nothing else to be done */
         else {  /* Lua call: run function in this same C frame */
@@ -1774,7 +1777,7 @@ void luaV_execute (lua_State *L, CallInfo *ci) {
         else  /* previous instruction set top */
           b = cast_int(L->top.p - ra);
         savepc(ci);  /* several calls here can raise errors */
-        kb_deadline();
+        kb_deadline_call();
         if (TESTARG_k(i)) {
           luaF_closeupval(L, base);  /* close upvalues from current call */
           lua_assert(L->tbclist.p < base);  /* no pending tbc variables */
