@@ -10,9 +10,33 @@ import java.nio.ByteOrder
  * "F" a Float32Array (FloatArray), "I" an Int32Array (IntArray). Bytes are little-endian, as on every Android phone.
  */
 internal object PackedLists {
-    fun unpack(kind: String, text: String): Any {
-        for (c in text) require(c.code < 256) { "Packed list: not bytes" }
-        val bytes = text.toByteArray(Charsets.ISO_8859_1)
+    /**
+     * The lists of one call: after the JSON text, from [from] (a U+0001), each as U+0001, a kind letter, the number of characters,
+     * ":" and the characters. They are in the order of the markers ["p", n] of the JSON text.
+     */
+    fun parseAll(text: String, from: Int): List<Any> {
+        val out = ArrayList<Any>(2)
+        var i = from
+        while (i < text.length) {
+            require(text[i] == '\u0001' && i + 2 < text.length) { "Packed list: bad header" }
+            val colon = text.indexOf(':', i + 2)
+            require(colon > 0) { "Packed list: no length" }
+            val length = text.substring(i + 2, colon).toIntOrNull() ?: throw IllegalArgumentException("Packed list: bad length")
+            val start = colon + 1
+            require(length >= 0 && length <= text.length - start) { "Packed list: cut off" }
+            out += unpack(text[i + 1].toString(), text, start, start + length)
+            i = start + length
+        }
+        return out
+    }
+
+    fun unpack(kind: String, text: String, start: Int = 0, end: Int = text.length): Any {
+        val bytes = ByteArray(end - start)
+        for (i in bytes.indices) {
+            val c = text[start + i].code
+            require(c < 256) { "Packed list: not bytes" }
+            bytes[i] = c.toByte()
+        }
         val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         return when (kind) {
             "d" -> doubles(b, bytes.size).asList()

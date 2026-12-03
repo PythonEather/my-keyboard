@@ -20,9 +20,11 @@
     const deleteCallback = callbacks.delete.bind(callbacks);
     let nextCallback = 1;
 
-    // 12.1.0 alpha 19: a long list of numbers, or a Float32Array / Float64Array / Int32Array, crosses as bytes instead of text.
-    // JSON.stringify and the parser on the other side spend most of their time on the digits of big lists. The bytes travel as a
-    // string whose characters are all below 256, which survives the JSON text exactly. Kotlin turns it back (PackedLists).
+    // 12.1.0 alpha 19, changed in alpha 20: a long list of numbers, or a Float32Array / Float64Array / Int32Array, goes from a
+    // plugin to the keyboard as bytes instead of text. In the JSON of the call it is only a small marker ["p", n]. The bytes
+    // follow the JSON text, outside it: U+0001, the kind letter, the length, ":" and then one character per byte (0 to 255).
+    // JSON.stringify never writes a raw U+0001, so the keyboard can find where the JSON ends. Alpha 19 put the bytes inside the
+    // JSON, where every byte below 32 needed an escape that the parser on the Android side was slow to read.
     // The keyboard sets __kbPack before this file runs (the switch "Packed number lists for QuickJS plugins").
     const F64 = Float64Array;
     const F32 = Float32Array;
@@ -34,6 +36,10 @@
     const littleEndian = new U8(new F64([1]).buffer)[7] === 0x3f;
     const pack = global.__kbPack === true && littleEndian;
     delete global.__kbPack;
+    // true only while the arguments of a call to the keyboard are encoded; the answer of a callback is encoded without packing
+    let packing = false;
+    // kind letter and byte text of every list packed in the call being encoded, one after the other
+    let side = null;
 
     function bytesText(view) {
         const bytes = new U8(view.buffer, view.byteOffset, view.byteLength);
@@ -43,11 +49,17 @@
         return text;
     }
 
+    function packed(kind, view) {
+        if (side === null) side = [];
+        side.push(kind, bytesText(view));
+        return tuple("p", side.length / 2 - 1);
+    }
+
     // undefined = not a list this path takes: the ordinary encoding follows
     function packList(value) {
-        if (value instanceof F32) return tuple("p", "F", bytesText(value));
-        if (value instanceof F64) return tuple("p", "D", bytesText(value));
-        if (value instanceof I32) return tuple("p", "I", bytesText(value));
+        if (value instanceof F32) return packed("F", value);
+        if (value instanceof F64) return packed("D", value);
+        if (value instanceof I32) return packed("I", value);
         if (!isArray(value) || value.length < PACK_MIN) return undefined;
         const n = value.length < PACK_MAX ? value.length : PACK_MAX;
         const numbers = new F64(n);
@@ -56,7 +68,7 @@
             if (typeof item !== "number") return undefined;
             numbers[i] = item;
         }
-        return tuple("p", "d", bytesText(numbers));
+        return packed("d", numbers);
     }
 
     // Prevent a plugin's Array.prototype.toJSON from changing the wire format.
@@ -78,9 +90,9 @@
                 return tuple("f", id);
             }
             case "object": {
-                if (pack) {
-                    const packed = packList(value);
-                    if (packed !== undefined) return packed;
+                if (packing) {
+                    const list = packList(value);
+                    if (list !== undefined) return list;
                 }
                 const result = tuple();
                 if (isArray(value)) {
@@ -136,8 +148,19 @@
                 const id = value[1];
                 const binding = function (...args) {
                     const wire = tuple();
-                    for (let i = 0; i < args.length; i++) wire[i] = encode(args[i], 0);
-                    const reply = parse(host(id, stringify(wire)));
+                    side = null;
+                    packing = pack;
+                    try {
+                        for (let i = 0; i < args.length; i++) wire[i] = encode(args[i], 0);
+                    } finally {
+                        packing = false;
+                    }
+                    let text = stringify(wire);
+                    if (side !== null) {
+                        for (let i = 0; i < side.length; i += 2) text += "\u0001" + side[i] + side[i + 1].length + ":" + side[i + 1];
+                        side = null;
+                    }
+                    const reply = parse(host(id, text));
                     if (!reply[0]) throw new ErrorType(reply[1]);
                     return decode(reply[1]);
                 };

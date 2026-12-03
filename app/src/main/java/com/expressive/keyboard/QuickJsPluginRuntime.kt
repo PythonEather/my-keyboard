@@ -87,8 +87,12 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
     @Suppress("unused") // Called synchronously by the native runtime on the keyboard thread.
     private fun dispatchHost(id: Int, payload: ByteArray): ByteArray {
         val reply = try {
-            val args = JSONArray(payload.decodeToString())
-            val values = Array(args.length()) { decode(args.get(it), topLevel = true) }
+            val text = payload.decodeToString()
+            // 12.1.0 alpha 20: packed lists follow the JSON text, after a U+0001 (see plugin-bridge.js)
+            val cut = text.indexOf('\u0001')
+            val packed = if (cut < 0) emptyList() else PackedLists.parseAll(text, cut)
+            val args = JSONArray(if (cut < 0) text else text.substring(0, cut))
+            val values = Array(args.length()) { decode(args.get(it), topLevel = true, packed = packed) }
             tag(true, encode(bindings[id].invoke(values)))
         } catch (timeout: ScriptTimeout) {
             throw timeout
@@ -114,7 +118,7 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
         else -> value.toString()
     }
 
-    private fun decode(value: Any?, topLevel: Boolean = false): Any? = when (value) {
+    private fun decode(value: Any?, topLevel: Boolean = false, packed: List<Any> = emptyList()): Any? = when (value) {
         null, JSONObject.NULL -> null
         is Number -> value.toDouble()
         is JSONArray -> when (value.getString(0)) {
@@ -124,13 +128,13 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
                 val id = value.getInt(1)
                 callbacks[id]?.get() ?: Callback(id).also { callbacks[id] = CallbackRef(id, it, collectedFunctions) }
             }
-            "p" -> PackedLists.unpack(value.getString(1), value.getString(2))
-            "a" -> value.getJSONArray(1).let { array -> List(array.length()) { decode(array.get(it)) } }
+            "p" -> packed.getOrNull(value.getInt(1)) ?: error("Unknown packed list")
+            "a" -> value.getJSONArray(1).let { array -> List(array.length()) { decode(array.get(it), packed = packed) } }
             "o" -> value.getJSONArray(1).let { entries ->
                 buildMap {
                     for (i in 0 until entries.length()) {
                         val entry = entries.getJSONArray(i)
-                        put(entry.getString(0), decode(entry.get(1)))
+                        put(entry.getString(0), decode(entry.get(1), packed = packed))
                     }
                 }
             }

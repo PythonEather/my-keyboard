@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha20
+Twentieth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha20.md`.
+- **Packed number lists, corrected:** alpha 19 put the bytes of a list inside the JSON text of the call. Every byte below 32 then needed an escape, and the parser on the Android side was slow on them, so the test on the Redmi 9C showed no gain (30.9 ms a frame against 29.0 and 30.5 for alpha 18). The bytes now follow the JSON text instead, so the parser never reads them. QuickJS plugins only; no plugin needs a change
+
 ## 12.1.0alpha19
 Nineteenth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha19.md`.
 - **Packed number lists (QuickJS plugins):** a list of 64 or more numbers, or a `Float32Array`, `Float64Array` or `Int32Array`, goes between a QuickJS plugin and the keyboard as bytes instead of text. Meshes, `iData` and other big lists no longer pay for turning every number into digits and back. A plain list arrives as the same list of numbers as before; a typed array arrives as a float, double or int array. Switch: Diagnostics → Performance → "Packed number lists for QuickJS plugins". `kb.supports("packedLists")`
