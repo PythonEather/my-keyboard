@@ -748,7 +748,15 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
     val context = LocalContext.current
     val chipStyle = LocalSkin.current?.chips
     val fg = chipStyle?.text ?: palette.onFunc
-    val catalog = Toolbar.catalog()
+    // 12.1.0 alpha 32: the list is built again only when what it reads changes (the plugins, their buttons, the language): all three are
+    // state, so a change still redraws the toolbar. Off = at every redraw, as before.
+    val cacheOn = remember { BetaPrefs.toolbarCache }
+    val catalog = if (cacheOn) {
+        val plugins = PluginRepository.active
+        val buttons = ScriptHost.buttons
+        val lang = I18n.lang
+        remember(plugins, buttons, lang) { Toolbar.catalog() }
+    } else Toolbar.catalog()
     val byId = remember(catalog) { catalog.associateBy { it.id } }
     // 12.0.0 beta 6: the clipboard categories are read from the file here, off the main thread, so the clipboard panel opens without that wait
     LaunchedEffect(Unit) { kotlinx.coroutines.withContext(Dispatchers.IO) { ClipCategories.load(context) } }

@@ -156,6 +156,8 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
     @Suppress("unused") // Called synchronously by the native runtime on the keyboard thread.
     private fun dispatchHostFlat(id: Int, bytes: ByteArray, nums: DoubleArray, chars: CharArray, argc: Int): Any? {
         return try {
+            val timed = FrameCost.on
+            val t0 = if (timed) System.nanoTime() else 0L
             val values = arrayOfNulls<Any>(argc)
             try {
                 flatBytes = bytes
@@ -170,7 +172,11 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
                 flatNums = NO_NUMBERS
                 flatChars = NO_CHARS
             }
-            encode(bindings[id].invoke(values))
+            val t1 = if (timed) System.nanoTime() else 0L
+            val binding = bindings[id]
+            val result = binding.invoke(values)
+            if (timed) LuaHostStats.add(binding.name, t1 - t0, System.nanoTime() - t1)
+            encode(result)
         } catch (timeout: ScriptTimeout) {
             throw timeout
         } catch (error: Exception) {

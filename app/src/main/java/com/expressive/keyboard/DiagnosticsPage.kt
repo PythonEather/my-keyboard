@@ -229,6 +229,16 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.MEDIA_STOP_OFF_MAIN, true
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Key sounds and voices in the background",
+            "Starting a key sound and letting go of a plugin voice no longer make the main thread wait for the system (reports showed 104 to 267 ms and 107 ms). Turn off to do it on the main thread.",
+            BetaPrefs.AUDIO_OFF_MAIN, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Keep the toolbar list between redraws",
+            "The buttons of the toolbar above the keys are listed again only when plugins, their buttons or the language change, not at every redraw. Turn off to list them at every redraw.",
+            BetaPrefs.TOOLBAR_CACHE, true
+        )
+        BetaToggle(
             Icons.Rounded.Speed, "Cheaper time limit for Lua plugins",
             "The Lua engine checks a plugin's time limit at calls and loops instead of at every instruction. Lua code ran about a third faster in a desktop test and endless loops are still stopped. Takes effect when a plugin loads. Turn off for the old check.",
             BetaPrefs.LUA_FAST_DEADLINE, true

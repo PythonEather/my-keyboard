@@ -258,7 +258,11 @@ object HapticsEngine {
                 val custom = poolKey.startsWith("custom:")
                 // soundKeyPitch: every key has its own small pitch; soundWobble: how much each press changes (0.5 = the old plus or minus 3%)
                 val rate = (if (special && custom) 0.92f else 1f) * KeyPitch.rate(keyName, s.soundKeyPitch, s.soundWobble, jitter.nextFloat())
-                runCatching { pool?.play(id, s.soundVolume, s.soundVolume, 1, 0, rate) }
+                // 12.1.0 alpha 32: SoundPool.play asks the system's audio service, and the main thread waited 104 to 267 ms for it in reports
+                val sp = pool
+                val vol = s.soundVolume
+                if (BetaPrefs.audioOffMain) worker.post { runCatching { sp?.play(id, vol, vol, 1, 0, rate) } }
+                else runCatching { sp?.play(id, vol, vol, 1, 0, rate) }
             } else if (id != 0) {
                 pending = Triple(id, s.soundVolume, android.os.SystemClock.uptimeMillis())
             }

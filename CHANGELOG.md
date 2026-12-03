@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha32
+Thirty-second alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha32.md`.
+- **Key sounds and plugin voices in the background:** starting a key sound and letting go of a plugin voice no longer make the main thread wait for the system (reports showed 104 to 267 ms and 107 ms). Switch: "Key sounds and voices in the background".
+- **The toolbar list is kept between redraws:** the buttons above the keys are listed again only when the plugins, their buttons or the language change. Switch: "Keep the toolbar list between redraws".
+- **Report: time of the keyboard functions Lua plugins call** (one new line, only with "Collect timings" on), so the next report shows which physics or scene call takes the time while a world loads.
+
 ## 12.1.0alpha31
 Thirty-first alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha31.md`.
 - **Fading top bar for the settings pages:** the solid bar at the top is gone. The title floats over the page and the page fades out under the clock and the title. The main menu scrolls under it. Switch: "Fading top bar" (Smart tools → Settings look, on by default).

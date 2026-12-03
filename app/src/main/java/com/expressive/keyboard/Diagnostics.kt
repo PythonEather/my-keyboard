@@ -231,7 +231,7 @@ internal object Diag {
     fun isRunning(): Boolean = sampling
 
     fun reset() {
-        keyHandler.clear(); keyToFrame.clear(); suggestions.clear(); frames.clear(); slowFrames = 0; totalFrames = 0; FrameCost.resetSummary(); BridgeSplit.reset()
+        keyHandler.clear(); keyToFrame.clear(); suggestions.clear(); frames.clear(); slowFrames = 0; totalFrames = 0; FrameCost.resetSummary(); BridgeSplit.reset(); LuaHostStats.reset()
     }
 
     // ---- snapshot
@@ -305,6 +305,7 @@ internal object Diag {
             if (s.frameMs.count > 0) append("Frames: avg ${f1(s.frameMs.avg)} ms, p95 ${s.frameMs.p95} ms, slow (over 32 ms) ${f1(s.slowFramePercent)}%\n")
             FrameCost.summary()?.let { append(it).append('\n') }
             BridgeSplit.line()?.let { append(it).append('\n') }
+            LuaHostStats.line()?.let { append(it).append('\n') }
             append(TextReads.summary()).append('\n')
             ScriptHost.loadTimesLine()?.let { append(it).append('\n') }
             append("Memory: heap ${s.heapUsedMb}/${s.heapMaxMb} MB, PSS ${s.pssMb} MB, native ${s.nativeMb} MB\n")

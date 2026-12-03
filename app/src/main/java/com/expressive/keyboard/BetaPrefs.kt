@@ -63,6 +63,8 @@ internal object BetaPrefs {
     const val LUA_FAST_DEADLINE = "lua_fast_deadline"
     const val LUA_POOL = "lua_pool"
     const val LUA_MEM_SCALE = "lua_mem_scale"
+    const val TOOLBAR_CACHE = "toolbar_cache"
+    const val AUDIO_OFF_MAIN = "audio_off_main"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -130,6 +132,10 @@ internal object BetaPrefs {
     val textureQuickStamp: Boolean get() = b(TEXTURE_QUICK_STAMP, true)
     /** 12.1.0 alpha 29: letting go of the media sessions (when a game closes or the keyboard hides) runs on a background thread. Off = on the main thread, as before. */
     val mediaStopOffMain: Boolean get() = b(MEDIA_STOP_OFF_MAIN, true)
+    /** 12.1.0 alpha 32: the list of toolbar buttons is built again only when the plugins, their buttons or the language change, not at every redraw of the toolbar. Off = built at every redraw, as before. */
+    val toolbarCache: Boolean get() = b(TOOLBAR_CACHE, true)
+    /** 12.1.0 alpha 32: a key sound is started, and a plugin voice released, on a background thread. Reports showed the main thread waiting 104 to 267 ms for the sound service and 107 ms for MediaPlayer.release. Off = on the main thread, as before. */
+    val audioOffMain: Boolean get() = b(AUDIO_OFF_MAIN, true)
     /** 12.1.0 alpha 29: the Lua VM checks the time limit at calls and jumps back instead of through a count hook that costs a test at every instruction. Off = the count hook, as before. Read when a plugin loads. */
     val luaFastDeadline: Boolean get() = b(LUA_FAST_DEADLINE, true)
     /** 12.1.0 alpha 29: small blocks of a Lua plugin's memory (up to 256 bytes) come from a pool. Off = every block from malloc, as before. Read when a plugin loads. */

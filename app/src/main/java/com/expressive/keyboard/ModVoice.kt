@@ -200,14 +200,22 @@ internal class ModVoice(
 
     fun stop() {
         dead = true
-        for (p in listOf(current, queued)) {
+        val players = listOf(current, queued)
+        current = null
+        queued = null
+        // 12.1.0 alpha 32: stop and release ask the system's media service; a report showed the main thread waiting 107 ms in release
+        if (BetaPrefs.audioOffMain) {
+            Thread({ releaseAll(players) }, "voice-release").also { it.isDaemon = true }.start()
+        } else releaseAll(players)
+    }
+
+    private fun releaseAll(players: List<MediaPlayer?>) {
+        for (p in players) {
             if (p != null) {
                 runCatching { p.setOnCompletionListener(null) }
                 runCatching { p.stop() }
                 runCatching { p.release() }
             }
         }
-        current = null
-        queued = null
     }
 }
