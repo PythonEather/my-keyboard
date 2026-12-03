@@ -827,6 +827,25 @@ object ScriptHost {
         return total
     }
 
+    /**
+     * What the Lua collectors of all Lua mods did since the last call, for the slow-frame log: "12.3 ms in 40 steps (longest 9.1 ms)",
+     * or an empty text when no step ran (or the timing has only just been turned on). Called on the keyboard thread, between plugin calls.
+     */
+    fun luaGcSummary(): String {
+        var nanos = 0L
+        var steps = 0L
+        var longest = 0L
+        for (m in mods.values) {
+            val s = (m.runtime as? LuaPluginRuntime)?.gcStats() ?: continue
+            if (s.size < 3) continue
+            nanos += s[0]
+            steps += s[1]
+            if (s[2] > longest) longest = s[2]
+        }
+        if (steps <= 0L) return ""
+        return String.format(java.util.Locale.US, "%.1f ms in %d steps (longest %.1f ms)", nanos / 1.0e6, steps, longest / 1.0e6)
+    }
+
     /** The Lua mod with the biggest heap, as "id KB" (for the slow-frame log), or an empty text. */
     fun luaMemoryTop(): String {
         var best = 0L

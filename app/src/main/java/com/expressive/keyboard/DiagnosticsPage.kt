@@ -204,6 +204,16 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.NATIVE_NOISE, true
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Close GL layers without waiting",
+            "When a plugin's OpenGL layer closes (a game or panel is closed), the keyboard no longer makes the main thread wait for the drawing thread to stop (a report showed about 200 ms). The drawing thread stops on its own and frees its surface. Turn off if a layer stays on the screen or flickers after it closes. Read when a layer closes",
+            BetaPrefs.GL_ASYNC_CLOSE, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Build physics meshes in the background",
+            "kb.physics.addMesh returns at once and a second thread builds the mesh (a big terrain took about 300 ms inside the plugin's call). The first physics step or ray cast waits for it, so the result is the same. Turn off to build it inside the call, as before. Takes effect when a physics world is made",
+            BetaPrefs.PHYSICS_BG_MESH, true
+        )
+        BetaToggle(
             Icons.Rounded.Memory, "Lower memory peaks for Lua plugins",
             "Lua 5.5 lets a plugin's memory grow to about 2.8 times what it really uses before it cleans up. This cleans up at 1.3 times. A big plugin then stays under its memory limit, which avoids a long full cleanup pause, for a little more cleanup work. Takes effect when a plugin loads",
             BetaPrefs.LUA_GC_TIGHT, true

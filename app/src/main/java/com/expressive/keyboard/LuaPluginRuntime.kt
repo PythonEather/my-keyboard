@@ -78,6 +78,13 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
     /** The size of this runtime's Lua heap in KB; 0 once closed. */
     fun memoryKb(): Int = if (handle != 0L && !closePending) nativeMemoryKb(handle) else 0
 
+    /**
+     * 12.1.0 alpha 28: the time the Lua collector of this runtime used since the last call, as [nanoseconds, steps, longest step in
+     * nanoseconds]; null once closed. The first call turns the timing on (two clock reads per collector step), so it is only called
+     * while "Collect timings" is on. For the slow-frame log.
+     */
+    fun gcStats(): LongArray? = if (handle != 0L && !closePending) nativeGcStats(handle, true, true) else null
+
     override fun <T> execute(budgetMs: Long, block: () -> T): T {
         check(handle != 0L && !closePending) { "Lua runtime is closed" }
         val previous = deadline
@@ -309,6 +316,7 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
     private external fun nativeSetNativeJson(handle: Long, on: Boolean)
     private external fun nativeSetNativeNoise(handle: Long, on: Boolean)
     private external fun nativeMemoryKb(handle: Long): Int
+    private external fun nativeGcStats(handle: Long, enable: Boolean, reset: Boolean): LongArray?
     private external fun nativeSetGcPause(handle: Long, pause: Int)
     private external fun nativeClose(handle: Long)
 

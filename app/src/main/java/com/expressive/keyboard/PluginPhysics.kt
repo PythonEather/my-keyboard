@@ -21,6 +21,7 @@ internal object PhysicsNative {
 
     @JvmStatic external fun create(maxBodies: Int, gx: Float, gy: Float, gz: Float): Long
     @JvmStatic external fun destroy(h: Long)
+    @JvmStatic external fun setBackground(h: Long, on: Boolean)
     @JvmStatic external fun setGravity(h: Long, x: Float, y: Float, z: Float)
     @JvmStatic external fun addBoxes(h: Long, data: FloatArray, count: Int, friction: Float, restitution: Float): Int
     @JvmStatic external fun addMesh(h: Long, verts: FloatArray, nVerts: Int, idx: IntArray, nTris: Int, friction: Float, restitution: Float): Int
@@ -264,6 +265,7 @@ internal object PluginPhysics {
         val max = (o["maxBodies"] as? Number)?.toInt()?.coerceIn(16, MAX_BODIES) ?: 2048
         val h = PhysicsNative.create(max, g[0], g[1], g[2])
         if (h == 0L) return null
+        PhysicsNative.setBackground(h, BetaPrefs.physicsBgMesh)
         val id = nextWorld++
         worlds[id] = PhysWorld(pluginId, h)
         return id

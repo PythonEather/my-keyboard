@@ -10,6 +10,7 @@
 #include "lprefix.h"
 
 #include <string.h>
+#include <time.h>
 
 
 #include "lua.h"
@@ -1745,6 +1746,9 @@ void luaC_step (lua_State *L) {
       luaE_setdebt(g, 20000);
   }
   else {
+    struct timespec kb_t0, kb_t1;
+    int kb_timing = g->gctiming;  /* 12.1.0 alpha 28: time the step (two clock reads) only when asked */
+    if (kb_timing) clock_gettime(CLOCK_MONOTONIC, &kb_t0);
     luai_tracegc(L, 1);  /* for internal debugging */
     switch (g->gckind) {
       case KGC_INC: case KGC_GENMAJOR:
@@ -1756,6 +1760,14 @@ void luaC_step (lua_State *L) {
         break;
     }
     luai_tracegc(L, 0);  /* for internal debugging */
+    if (kb_timing) {
+      long long d;
+      clock_gettime(CLOCK_MONOTONIC, &kb_t1);
+      d = (long long)(kb_t1.tv_sec - kb_t0.tv_sec) * 1000000000LL + (kb_t1.tv_nsec - kb_t0.tv_nsec);
+      g->gcnanos += d;
+      g->gcsteps++;
+      if (d > g->gcmaxstep) g->gcmaxstep = d;
+    }
   }
 }
 

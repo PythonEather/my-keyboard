@@ -425,6 +425,9 @@ internal object FrameCost {
                 b.append(" | lua ").append(luaKb / 1024).append(" MB")
                 val top = runCatching { ScriptHost.luaMemoryTop() }.getOrDefault("")
                 if (top.isNotEmpty()) b.append(" (biggest: ").append(top).append(')')
+                // 12.1.0 alpha 28: the Lua collector's time since the previous slow-frame line, to tell its pauses from the plugin's own work
+                val gc = runCatching { ScriptHost.luaGcSummary() }.getOrDefault("")
+                if (gc.isNotEmpty()) b.append(" | lua gc ").append(gc)
             }
             if (gcRuns > 0) b.append(" | java gc +").append(gcRuns)
             return b.toString()

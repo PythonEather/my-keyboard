@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "kb_physics.h"
+#include "kb_worker.h"
 
 using namespace JPH;
 using namespace JPH::literals;
@@ -97,7 +98,19 @@ Quat eulerQuat(float xDeg, float yDeg, float zDeg) {
     return (qy * qx * qz).Normalized();
 }
 
-enum Kind : uint8_t { kFree = 0, kBody = 1, kChar = 2 };
+// 12.1.0 alpha 28: a triangle mesh that is being built on the worker thread (see World::addMesh). The worker only reads verts and
+// tris and writes shape and ok; the World reads them after wait(ticket).
+struct MeshJob {
+    VertexList verts;
+    IndexedTriangleList tris;
+    float friction = 0.6f, restitution = 0.f;
+    ShapeRefC shape;
+    bool ok = false;
+    Worker::Ref ticket;
+};
+
+// kPending: a mesh whose id has been given out but whose body is not made yet (finish() makes it)
+enum Kind : uint8_t { kFree = 0, kBody = 1, kChar = 2, kPending = 3 };
 
 struct Slot {
     Kind kind = kFree;
@@ -107,6 +120,7 @@ struct Slot {
     std::unique_ptr<CharacterVirtual> ch;
     float wantX = 0, wantZ = 0, jump = 0, vy = 0, stepUp = 0.4f;
     bool onGround = false;
+    std::shared_ptr<MeshJob> job;  // kPending only
 };
 
 struct Contact { int a, b; float x, y, z; };
@@ -142,6 +156,7 @@ public:
         int slot = id & 0xFFFF;
         if (slot >= cap_) return nullptr;
         Slot& s = slots_[slot];
+        if (s.kind == kPending && (int)s.gen == (id >> 16)) finish(slot);
         if (s.kind != want || (int)s.gen != (id >> 16)) return nullptr;
         return &s;
     }
@@ -150,6 +165,7 @@ public:
         int slot = id & 0xFFFF;
         if (slot >= cap_) return nullptr;
         Slot& s = slots_[slot];
+        if (s.kind == kPending && (int)s.gen == (id >> 16)) finish(slot);
         if (s.kind == kFree || (int)s.gen != (id >> 16)) return nullptr;
         return &s;
     }
@@ -171,6 +187,12 @@ public:
 
     int addStatic(const ShapeRefC& shape, float friction, float restitution) {
         int slot = allocSlot();
+        if (slot < 0) return -1;
+        return attachStatic(slot, shape, friction, restitution);
+    }
+
+    // makes the static body of [shape] in the free slot [slot] (the slot of a pending mesh is made free by finish() first)
+    int attachStatic(int slot, const ShapeRefC& shape, float friction, float restitution) {
         if (slot < 0 || shape == nullptr) return -1;
         BodyCreationSettings bs(shape, RVec3::sZero(), Quat::sIdentity(), EMotionType::Static, Layers::kStatic);
         bs.mFriction = friction;
@@ -217,25 +239,54 @@ public:
 
     int addMesh(const float* v, int nv, const int* idx, int nt, float friction, float restitution) {
         if (!v || !idx || nv < 3 || nt < 1 || nv > Limits::kMaxVerts || nt > Limits::kMaxTris) return -1;
-        VertexList verts;
-        verts.reserve(nv);
+        auto job = std::make_shared<MeshJob>();
+        job->verts.reserve(nv);
         for (int i = 0; i < nv; i++) {
             if (!fin3(v[i * 3], v[i * 3 + 1], v[i * 3 + 2])) return -1;
-            verts.push_back(Float3(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]));
+            job->verts.push_back(Float3(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]));
         }
-        IndexedTriangleList tris;
-        tris.reserve(nt);
+        job->tris.reserve(nt);
         for (int i = 0; i < nt; i++) {
             int a = idx[i * 3], b = idx[i * 3 + 1], c = idx[i * 3 + 2];
             if (a < 0 || b < 0 || c < 0 || a >= nv || b >= nv || c >= nv) return -1;
             if (a == b || b == c || a == c) continue;  // a flat triangle would be rejected by Jolt
-            tris.push_back(IndexedTriangle((uint32)a, (uint32)b, (uint32)c));
+            job->tris.push_back(IndexedTriangle((uint32)a, (uint32)b, (uint32)c));
         }
-        if (tris.empty()) return -1;
-        MeshShapeSettings ms(verts, tris);
-        ShapeSettings::ShapeResult r = ms.Create();
-        if (r.HasError()) return -1;
-        return addStatic(r.Get(), friction, restitution);
+        if (job->tris.empty()) return -1;
+        // a mesh without one usable triangle is refused here, at once and with no id, in both modes (Jolt's own test: a triangle with no area)
+        bool usable = false;
+        for (const IndexedTriangle& t : job->tris) {
+            if (!t.IsDegenerate(job->verts)) { usable = true; break; }
+        }
+        if (!usable) return -1;
+        job->friction = friction;
+        job->restitution = restitution;
+        if (!background_) {
+            MeshShapeSettings ms(job->verts, job->tris);
+            ShapeSettings::ShapeResult r = ms.Create();
+            if (r.HasError()) return -1;
+            return addStatic(r.Get(), friction, restitution);
+        }
+        // 12.1.0 alpha 28: building the mesh (Jolt's search tree) took 300 ms for a big terrain on a Redmi 9C, all of it inside the
+        // plugin's call. The slot and the id are made now and the tree is built on the worker thread; step(), raycast() and every
+        // call that uses the id wait for it first (finish), so the world a plugin sees is the same as when the mesh is built here.
+        int slot = allocSlot();
+        if (slot < 0) return -1;
+        MeshJob* j = job.get();
+        job->ticket = worker_.post([j] {
+            MeshShapeSettings ms(j->verts, j->tris);
+            ShapeSettings::ShapeResult r = ms.Create();
+            if (!r.HasError()) {
+                j->shape = r.Get();
+                j->ok = true;
+            }
+        });
+        Slot& s = slots_[slot];
+        s.kind = kPending;
+        s.job = std::move(job);
+        bodies_++;
+        pending_++;
+        return idOf(slot);
     }
 
     int addBody(int shape, float a, float b, float c, int motion, const float* pos, const float* rot, const float* p) {
@@ -393,12 +444,14 @@ public:
         bi.MoveKinematic(s->body, RVec3(pos[0], pos[1], pos[2]), eulerQuat(rot[0], rot[1], rot[2]), std::fmin(dt, 0.1f));
         return true;
     }
+    void setBackground(bool on) { background_ = on; }
     void setGravity(float x, float y, float z) {
         if (fin3(x, y, z)) { gravity_ = Vec3(x, y, z); sys_.SetGravity(gravity_); }
     }
 
     int step(float dt) {
         if (!std::isfinite(dt) || dt <= 0.f) return 0;
+        settleAll();
         if (dt > 0.25f) dt = 0.25f;
         if (dirty_) { sys_.OptimizeBroadPhase(); dirty_ = false; }
         acc_ += dt;
@@ -438,6 +491,7 @@ public:
     int raycast(const float* o, const float* d, float maxDist, float* out) {
         if (!o || !d || !out || !fin3(o[0], o[1], o[2]) || !fin3(d[0], d[1], d[2])) return -1;
         if (!std::isfinite(maxDist) || maxDist <= 0.f) return -1;
+        settleAll();
         Vec3 dir(d[0], d[1], d[2]);
         float len = dir.Length();
         if (len < 1.0e-6f) return -1;
@@ -482,6 +536,29 @@ public:
     }
 
 private:
+    // waits for the pending mesh of [slot] and makes its body; a mesh the engine refuses leaves a dead id (like a removed object)
+    void finish(int slot) {
+        Slot& s = slots_[slot];
+        if (s.kind != kPending) return;
+        std::shared_ptr<MeshJob> job = std::move(s.job);
+        s.job.reset();
+        pending_--;
+        Worker::wait(job->ticket);
+        if (job->ok && job->shape != nullptr) {
+            s.kind = kFree;
+            bodies_--;  // attachStatic counts it again
+            if (attachStatic(slot, job->shape, job->friction, job->restitution) >= 0) return;
+            s.gen = (uint16_t)((s.gen + 1) & 0x7FFF);
+            if (s.gen == 0) s.gen = 1;
+            return;
+        }
+        freeSlot(s);
+    }
+    void settleAll() {
+        if (pending_ == 0) return;
+        for (int i = 0; i < cap_; i++) if (slots_[i].kind == kPending) finish(i);
+    }
+
     void stepOnce(float dt) {
         // characters first: they read the world as it was, then the bodies move
         for (Slot& s : slots_) {
@@ -510,6 +587,8 @@ private:
     int cap_;
     std::vector<Slot> slots_;
     int next_ = 0, bodies_ = 0;
+    int pending_ = 0;          // meshes whose body is not made yet (kPending slots)
+    bool background_ = false;  // addMesh builds on the worker thread (setBackground)
     bool dirty_ = false;
     float acc_ = 0.f;
     Vec3 gravity_ = Vec3(0, -9.81f, 0);
@@ -520,6 +599,7 @@ private:
     std::unique_ptr<TempAllocatorImplWithMallocFallback> temp_;
     std::unique_ptr<JobSystemSingleThreaded> jobs_;
     PhysicsSystem sys_;
+    Worker worker_;  // last member: it is stopped (and joined) first, while the slots its jobs live in still exist
 };
 
 
@@ -533,6 +613,7 @@ World* create(int maxBodies, float gx, float gy, float gz) {
 }
 void destroy(World* w) { delete w; }
 void setGravity(World* w, float x, float y, float z) { if (w) w->setGravity(x, y, z); }
+void setBackground(World* w, bool on) { if (w) w->setBackground(on); }
 int addBoxes(World* w, const float* b, int n, float f, float r) { return w ? w->addBoxes(b, n, f, r) : -1; }
 int addMesh(World* w, const float* v, int nv, const int* i, int nt, float f, float r) { return w ? w->addMesh(v, nv, i, nt, f, r) : -1; }
 int addBody(World* w, int sh, float a, float b, float c, int m, const float* p, const float* r, const float* pr) {

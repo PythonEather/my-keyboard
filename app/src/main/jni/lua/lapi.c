@@ -1477,3 +1477,18 @@ LUA_API void lua_upvaluejoin (lua_State *L, int fidx1, int n1,
 }
 
 
+/* Expressive Keyboard fork (12.1.0 alpha 28): see lua.h. Turns the timing of collector steps on or off and reads what it has counted. */
+LUA_API void lua_kbgcstats (lua_State *L, int enable, int reset, long long *out) {
+  global_State *g = G(L);
+  lua_lock(L);
+  g->gctiming = (lu_byte)(enable ? 1 : 0);
+  out[0] = g->gcnanos;
+  out[1] = (long long)g->gcsteps;
+  out[2] = g->gcmaxstep;
+  if (reset) {
+    g->gcnanos = 0;
+    g->gcsteps = 0;
+    g->gcmaxstep = 0;
+  }
+  lua_unlock(L);
+}

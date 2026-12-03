@@ -745,7 +745,7 @@ end, 33)
 | `create({ gravity, maxBodies })` | A world; returns its id (`nil` if it could not be made). Up to 4 worlds per mod, up to 4096 bodies in one (default 2048) |
 | `destroy(world)`, `gravity(world, [x, y, z])` | Remove a world; change gravity |
 | `addBoxes(world, boxes, { friction, restitution })` | Scenery: 1 to 2048 `{ pos, size, rot }` boxes merged into **one** static body (`size` = half sizes). Returns the id |
-| `addMesh(world, { vertices, indices }, opts)` | A static triangle mesh (terrain, buildings): flat lists `x, y, z, ...` and `a, b, c, ...`. Up to 200,000 vertices and triangles |
+| `addMesh(world, { vertices, indices }, opts)` | A static triangle mesh (terrain, buildings): flat lists `x, y, z, ...` and `a, b, c, ...`. Up to 200,000 vertices and triangles. From 12.1.0 alpha 28 the call returns at once and the mesh is built on a second thread; the first `step` or `raycast` (or any call that uses the mesh's id) waits for it, so the world is the same. Bad input is still refused at once |
 | `addBody(world, opts)` | `shape` `"box"` (`size = {hx, hy, hz}`), `"sphere"` (`{r}`), `"capsule"` or `"cylinder"` (`{halfHeight, r}`); `motion` `"dynamic"` (default), `"static"` or `"kinematic"`; `pos`, `rot`, `mass`, `friction`, `restitution`, `linearDamping`, `angularDamping`, `gravityFactor`, `sensor` (a trigger zone: reports contacts, does not push); `bind` |
 | `addCharacter(world, opts)` | A walking character (slopes, stairs, moving ground): `pos` (its feet), `radius`, `height`, `maxSlope` (degrees, 50), `stepHeight` (0.4), `bind` |
 | `move(world, id, vx, vz, jump)`, `state(world, id)` | Drive a character; `state` returns `{ pos, velocity, onGround, tooSteep }` |

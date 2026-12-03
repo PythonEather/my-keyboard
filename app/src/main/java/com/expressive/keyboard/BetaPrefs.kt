@@ -54,6 +54,8 @@ internal object BetaPrefs {
     const val QJS_PACKED = "qjs_packed"
     const val QJS_RAW = "qjs_raw"
     const val NATIVE_NOISE = "native_noise"
+    const val GL_ASYNC_CLOSE = "gl_async_close"
+    const val PHYSICS_BG_MESH = "physics_bg_mesh"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -109,6 +111,10 @@ internal object BetaPrefs {
     val luaNativeJson: Boolean get() = b(LUA_NATIVE_JSON, true)
     /** 12.1.0 alpha 27: kb.noise for Lua plugins (read when a plugin loads) and kb.noiseGrid for every plugin (read when called). Off = neither is available. */
     val nativeNoise: Boolean get() = b(NATIVE_NOISE, true)
+    /** 12.1.0 alpha 28: closing a plugin's OpenGL layer does not make the main thread wait for the drawing thread to stop; the thread stops on its own and frees the surface. Off = wait (up to 0.8 s), as before. Read when a layer closes. */
+    val glAsyncClose: Boolean get() = b(GL_ASYNC_CLOSE, true)
+    /** 12.1.0 alpha 28: kb.physics.addMesh returns at once and a second thread builds the mesh; the first step or ray cast waits for it. Off = built inside the call, as before. Read when a physics world is made. */
+    val physicsBgMesh: Boolean get() = b(PHYSICS_BG_MESH, true)
     /** 12.1.0 alpha 7: a key with a skin is no longer drawn into its own offscreen layer. Off (default) = the old way. Read when a key is drawn. */
     val flatKeys: Boolean get() = b(FLAT_KEYS, false)
     /** 12.1.0 alpha 8: the word before the previous one (for word triples) is read from the typing app once per word, not at every pause between letters. Off = the old way. */

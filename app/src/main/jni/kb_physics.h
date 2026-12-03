@@ -1,6 +1,6 @@
 // Physics for mods: a thin, checked layer over Jolt Physics (MIT, see jolt/LICENSE).
 // Every id that comes from outside is validated here; nothing outside this file touches Jolt.
-// One World is used from one thread at a time (the keyboard's script thread): no locks, no worker threads.
+// One World is used from one thread at a time (the keyboard's script thread). The only other thread is the mesh builder of kb_worker.h (alpha 28), which touches nothing of the World but its own job.
 #pragma once
 #include <cstdint>
 
@@ -26,6 +26,9 @@ World* create(int maxBodies, float gx, float gy, float gz);
 void destroy(World* w);
 
 void setGravity(World* w, float x, float y, float z);
+// 12.1.0 alpha 28: on = addMesh returns at once and a second thread builds the mesh. The first step(), raycast() or any call that
+// uses the mesh's id waits for it, so what a plugin sees is the same. Off (the default of a new world) = built on the calling thread.
+void setBackground(World* w, bool on);
 // scenery: all boxes become ONE static body. box = cx, cy, cz, hx, hy, hz, rotX, rotY, rotZ (degrees)
 int addBoxes(World* w, const float* boxes, int count, float friction, float restitution);
 int addMesh(World* w, const float* verts, int nVerts, const int* idx, int nTris, float friction, float restitution);

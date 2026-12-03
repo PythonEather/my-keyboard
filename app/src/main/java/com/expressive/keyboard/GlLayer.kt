@@ -486,6 +486,32 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         }
     }
 
+    // 12.1.0 alpha 28: bit 1 = the thread has let go of the EGL surface, bit 2 = the view has given the SurfaceTexture to the thread
+    private val stRelease = java.util.concurrent.atomic.AtomicInteger(0)
+    private val asked = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * 12.1.0 alpha 28: stops the thread without waiting for it (shutdown() made the main thread wait in join for up to 800 ms; a report
+     * showed about 200 ms every time a game or panel closed). The view answers false from onSurfaceTextureDestroyed, which leaves the
+     * SurfaceTexture to us, and the thread releases it after it has destroyed the EGL surface made from it.
+     */
+    fun shutdownAsync() {
+        alive = false
+        GlSupport.perfLines.remove(perfKey)
+        LockSupport.unpark(this)
+        if (asked.compareAndSet(false, true)) markRelease(2)
+    }
+
+    private fun markRelease(bit: Int) {
+        if (stRelease.addAndGet(bit) == 3) {
+            try {
+                st.release()
+            } catch (t: Throwable) {
+                Log.w(GlSupport.TAG, "surface texture release", t)
+            }
+        }
+    }
+
     override fun run() {
         try {
             if (!initEgl()) {
@@ -498,6 +524,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
             prepared?.item?.let { GlSupport.fail(it.frag, "GL: " + (t.message ?: t.javaClass.simpleName)) }
         } finally {
             releaseEgl()
+            markRelease(1)
         }
     }
 
@@ -1460,9 +1487,16 @@ internal class GlTextureView(context: Context) : TextureView(context), TextureVi
     }
 
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-        renderer?.shutdown()
+        val r = renderer
         renderer = null
-        return true
+        if (r == null) return true
+        if (!BetaPrefs.glAsyncClose) {
+            r.shutdown()
+            return true
+        }
+        // 12.1.0 alpha 28: no waiting on the main thread. False = the surface texture is not released here: the drawing thread does it
+        r.shutdownAsync()
+        return false
     }
 
     override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}

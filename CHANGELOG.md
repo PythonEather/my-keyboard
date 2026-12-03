@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha28
+Twenty-eighth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha28.md`.
+- **Closing a plugin's OpenGL layer no longer freezes the keyboard:** the main thread used to wait for the drawing thread to stop (up to 0.8 s; about 200 ms in a report). The thread now stops on its own and frees its surface. Switch: "Close GL layers without waiting" (Diagnostics, on by default)
+- **Physics meshes are built in the background:** `kb.physics.addMesh` returns at once and a second thread builds the mesh (about 300 ms inside the call for a big terrain in a report). The first physics step or ray cast waits for it, so the world a plugin sees is the same. Switch: "Build physics meshes in the background" (Diagnostics, on by default)
+- **Lua collector time in the slow-frame log (measurement only):** a slow-frame line with a Lua heap now also says how long the Lua collector worked since the previous slow-frame line: `lua gc 12.3 ms in 40 steps (longest 9.1 ms)`. It tells collector pauses from the plugin's own work. It only runs while "Collect timings" is on, and nothing about how Lua collects has changed
+
 ## 12.1.0alpha27
 Twenty-seventh alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha27.md`.
 - **Native noise for Lua plugins:** `kb.noise.hash`, `value`, `fbm` and `ridged` make hash, value noise and fractal noise in C code. They do the same arithmetic in the same order as the usual Lua code, so they give the same numbers (checked bit for bit on 2.4 million values), about ten times faster on a computer. A plugin checks `kb.supports("luaNoise")` and keeps its own Lua code as the fallback

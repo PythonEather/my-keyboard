@@ -1351,6 +1351,25 @@ Java_com_expressive_keyboard_LuaPluginRuntime_nativeMemoryKb(JNIEnv *env, jobjec
 }
 
 /*
+ * 12.1.0 alpha 28: the time the Lua collector used in this runtime since the last read, as [nanoseconds, steps, longest step in
+ * nanoseconds]. "enable" turns the timing of collector steps on or off (two clock reads per step); "reset" starts a new count.
+ * For the slow-frame log (Diagnostics), to tell collector pauses from the plugin's own work.
+ */
+JNIEXPORT jlongArray JNICALL
+Java_com_expressive_keyboard_LuaPluginRuntime_nativeGcStats(JNIEnv *env, jobject owner, jlong handle, jboolean enable, jboolean reset) {
+    (void)owner;
+    PluginRuntime *plugin = (PluginRuntime *)(intptr_t)handle;
+    if (!plugin || !plugin->L) return NULL;
+    long long out[3];
+    lua_kbgcstats(plugin->L, enable ? 1 : 0, reset ? 1 : 0, out);
+    jlongArray result = (*env)->NewLongArray(env, 3);
+    if (!result) return NULL;
+    jlong values[3] = { (jlong)out[0], (jlong)out[1], (jlong)out[2] };
+    (*env)->SetLongArrayRegion(env, result, 0, 3, values);
+    return result;
+}
+
+/*
  * How much the Lua heap may grow before the next collection starts, in percent of the live size. Lua 5.5 starts at 250
  * (5.4 was 200): a mod with 140 MB of live data wants to climb to about 350 MB, and at the 256 MB limit Lua stops everything
  * for one full collection. A lower number keeps the peak near the live size and costs a little more collection work

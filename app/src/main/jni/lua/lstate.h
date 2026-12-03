@@ -369,6 +369,11 @@ typedef struct global_State {
   lua_WarnFunction warnf;  /* warning function */
   void *ud_warn;         /* auxiliary data to 'warnf' */
   LX mainth;  /* main thread of this state */
+  /* Expressive Keyboard fork (12.1.0 alpha 28): time spent in collector steps, read by lua_kbgcstats */
+  long long gcnanos;
+  unsigned int gcsteps;
+  long long gcmaxstep;
+  lu_byte gctiming;
 } global_State;
 
 

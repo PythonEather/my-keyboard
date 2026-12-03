@@ -359,6 +359,9 @@ LUA_API void (lua_warning)  (lua_State *L, const char *msg, int tocont);
 
 LUA_API int (lua_gc) (lua_State *L, int what, ...);
 
+/* Expressive Keyboard fork (12.1.0 alpha 28): time the collector used since the last reset. out = nanoseconds, steps, longest step in nanoseconds. */
+LUA_API void (lua_kbgcstats) (lua_State *L, int enable, int reset, long long *out);
+
 
 /*
 ** miscellaneous functions
