@@ -51,7 +51,7 @@ private class PhysWorld(val owner: String, val handle: Long) {
 }
 
 /**
- * kb.physics: the physics API of mods, the same for Rhino, QuickJS and Lua. A world is a number; every call checks that the world
+ * kb.physics: the physics API of mods, the same for QuickJS and Lua. A world is a number; every call checks that the world
  * belongs to the mod and that every number is finite before anything reaches the native code. Limits: 4 worlds per mod,
  * 4096 bodies per world, scenery as one body (kb.physics.addBoxes) or a mesh.
  */

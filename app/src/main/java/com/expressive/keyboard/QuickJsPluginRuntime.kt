@@ -4,7 +4,6 @@ import android.content.res.AssetManager
 import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
-import org.mozilla.javascript.Undefined
 import java.lang.ref.ReferenceQueue
 import java.lang.ref.WeakReference
 
@@ -26,7 +25,7 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
     override fun load(bindings: Map<String, Any?>, prelude: String, source: String, filename: String) {
         // the switch is read here, when a plugin loads; the bridge reads it once and removes it (see plugin-bridge.js)
         val bootstrap = "globalThis.__kbPack = ${BetaPrefs.qjsPacked};\n" +
-            assets.open("quickjs/plugin-bridge.js").bufferedReader().use { it.readText() }
+            bridgeSource(assets)
         run(BOOTSTRAP, bootstrap, "quickjs-bridge.js")
         dispatch("install", encode(bindings))
         run(EVAL, prelude, "kb-prelude.js")
@@ -104,7 +103,7 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
 
     private fun encode(value: Any?, depth: Int = 0): Any = when {
         value == null || depth > 32 -> JSONObject.NULL
-        value is Unit || value is Undefined -> tag("u")
+        value is Unit || value === ScriptUndefined -> tag("u")
         value is String || value is Boolean -> value
         value is Number -> value.toDouble().let { if (it.isFinite()) it else tag("n", it.toString()) }
         value is ScriptBinding -> tag("b", bindings.size.also { bindings += value }, value.name)
@@ -122,7 +121,7 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
         null, JSONObject.NULL -> null
         is Number -> value.toDouble()
         is JSONArray -> when (value.getString(0)) {
-            "u" -> if (topLevel) Undefined.instance else null
+            "u" -> if (topLevel) ScriptUndefined else null
             "n" -> value.getString(1).toDouble()
             "f" -> {
                 val id = value.getInt(1)
@@ -150,6 +149,12 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
     private external fun nativeClose(handle: Long)
 
     private companion object {
+        /** The bridge script is read from the app once, not once per plugin: every plugin runs on QuickJS now, so startup loads it several times. */
+        @Volatile private var bridge: String? = null
+
+        fun bridgeSource(assets: AssetManager): String = bridge
+            ?: assets.open("quickjs/plugin-bridge.js").bufferedReader().use { it.readText() }.also { bridge = it }
+
         const val BOOTSTRAP = 0
         const val EVAL = 1
         const val DISPATCH = 2

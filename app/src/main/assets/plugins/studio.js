@@ -6,6 +6,7 @@
   "author": "Expressive Keyboard",
   "description": "Пример мода на API 3: пианино из синтезатора, рисование пальцем по клавиатуре, быстрые фразы с вводом прямо в моде, озвучка текста и свои настройки. Откройте его код, чтобы сделать свой мод.",
   "icon": "@music",
+  "scriptEngine": "quickjs",
   "enabledByDefault": false,
   "config": [
     { "id": "wave", "title": "Звук пианино", "type": "choice", "default": "triangle",

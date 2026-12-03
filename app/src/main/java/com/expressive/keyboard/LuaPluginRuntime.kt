@@ -2,7 +2,6 @@ package com.expressive.keyboard
 
 import android.content.res.AssetManager
 import android.os.SystemClock
-import org.mozilla.javascript.Undefined
 import java.lang.ref.ReferenceQueue
 import java.lang.ref.WeakReference
 
@@ -245,7 +244,7 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
 
     private fun encode(value: Any?, depth: Int = 0): Any? = when {
         value == null || depth > 32 -> null
-        value is Unit || value is Undefined -> null
+        value is Unit || value === ScriptUndefined -> null
         value is String || value is Boolean -> value
         value is Number -> value.toDouble()
         value is ScriptBinding -> LuaHostRef(bindings.size.also { bindings += value }, value.name)

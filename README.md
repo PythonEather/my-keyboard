@@ -46,7 +46,7 @@
 - Typewriter and Clicky sounds, pitch per key, cursor ticks on the space bar, and a typing stats page that stays on the phone
 
 **Look**
-- Mods in **Lua 5.5** (`.lua`, `"scriptEngine": "lua"`) beside JavaScript (Rhino, QuickJS)
+- Mods in **Lua 5.5** (`.lua`, `"scriptEngine": "lua"`) beside JavaScript (QuickJS; the old Rhino engine was removed in 12.1.0 alpha 24)
 - **3D scenes** for mods: `.obj` / `.glb` models, camera, lights, fog and materials, plus GLSL textures, feedback and instancing
 - Dynamic shadow: key shadows lean away from the tilt of the phone (Settings → Colors and background)
 - Static frosted glass: the background picture is blurred once instead of live, on any Android version

@@ -286,7 +286,20 @@ data class PluginTheme(
     val colors: Map<String, Int> = emptyMap()
 )
 
-enum class PluginScriptEngine { RHINO, QUICKJS, LUA }
+enum class PluginScriptEngine { QUICKJS, LUA }
+
+/** Shown when a plugin asks for the Rhino engine, which the keyboard no longer has (12.1.0 alpha 24). */
+internal const val RHINO_NOT_SUPPORTED =
+    "This plugin asks for the Rhino script engine, which Expressive Keyboard Pro no longer supports. " +
+        "Ask its author to move it to QuickJS (\"scriptEngine\": \"quickjs\", or leave the field out)"
+
+/** The manifest's `scriptEngine`: empty means QuickJS, `rhino` is refused with a clear message. */
+internal fun parseScriptEngine(name: String): PluginScriptEngine = when (name.trim().lowercase()) {
+    "", "quickjs" -> PluginScriptEngine.QUICKJS
+    "lua" -> PluginScriptEngine.LUA
+    "rhino" -> throw IllegalArgumentException(RHINO_NOT_SUPPORTED)
+    else -> throw IllegalArgumentException("scriptEngine: expected quickjs or lua (rhino is no longer supported)")
+}
 
 @Immutable
 data class KeyboardPlugin(
@@ -320,7 +333,7 @@ data class KeyboardPlugin(
     val skinJson: String? = null,
     /** Свои настройки мода (блок "config"). */
     val config: List<ModOption> = emptyList(),
-    val scriptEngine: PluginScriptEngine = PluginScriptEngine.RHINO,
+    val scriptEngine: PluginScriptEngine = PluginScriptEngine.QUICKJS,
     /** Сколько мс даётся одному вызову скрипта (манифест: "callBudgetMs", 300..10000). */
     val callBudgetMs: Int = 300,
     /**
@@ -531,12 +544,7 @@ object PluginParser {
         ) {
             "The plugin is empty: it needs script, actions, shortcuts, symbols, theme, skin, settings, layouts, variants, icons, languages or dictionary"
         }
-        val scriptEngine = when (o.optString("scriptEngine", "rhino")) {
-            "rhino" -> PluginScriptEngine.RHINO
-            "quickjs" -> PluginScriptEngine.QUICKJS
-            "lua" -> PluginScriptEngine.LUA
-            else -> throw IllegalArgumentException("scriptEngine: expected rhino, quickjs or lua")
-        }
+        val scriptEngine = parseScriptEngine(o.optString("scriptEngine", ""))
         val callBudget = o.optInt("callBudgetMs", 300).coerceIn(300, 10000)
         val display = o.optString("display", "").trim()
         require(display.isEmpty() || display == "fullscreen" || display == "floating" || display == "landscape" || display == "landscape-right") {

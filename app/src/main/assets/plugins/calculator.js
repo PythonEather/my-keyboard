@@ -5,20 +5,78 @@
   "version": "1.0",
   "author": "Expressive Keyboard",
   "description": "Мод: калькулятор прямо в клавиатуре. Результат вставляется в поле одной кнопкой.",
-  "icon": "@calc"
+  "icon": "@calc",
+  "scriptEngine": "quickjs"
 }
 */
 
 var expr = "";
 var result = "";
 
+// Small recursive-descent parser instead of Function("return …"): no script compiling on every key press, and nothing is evaluated.
+// Grammar: sum = product { (+|-) product } ; product = unary { (*|/) unary } ; unary = [+|-] unary | atom ; atom = number | "(" sum ")" , then any number of "%".
 function calc(s) {
-  var clean = s.replace(/×/g, "*").replace(/÷/g, "/").replace(/,/g, ".").replace(/−/g, "-");
-  if (!clean || !/^[0-9+\-*\/().%\s]+$/.test(clean)) return null;
-  clean = clean.replace(/(\d+(\.\d+)?)%/g, "($1/100)");
+  var t = s.replace(/×/g, "*").replace(/÷/g, "/").replace(/,/g, ".").replace(/−/g, "-");
+  var n = t.length, i = 0;
+  if (!n) return null;
+
+  function space() { while (i < n && /\s/.test(t.charAt(i))) i++; }
+  function fail() { throw 0; }
+
+  function number() {
+    var j = i;
+    while (j < n && t.charAt(j) >= "0" && t.charAt(j) <= "9") j++;
+    if (t.charAt(j) === ".") { j++; while (j < n && t.charAt(j) >= "0" && t.charAt(j) <= "9") j++; }
+    if (j === i || (j === i + 1 && t.charAt(i) === ".")) fail();
+    var v = parseFloat(t.substring(i, j));
+    i = j;
+    return v;
+  }
+
+  function atom() {
+    space();
+    var v;
+    if (t.charAt(i) === "(") { i++; v = sum(); space(); if (t.charAt(i) !== ")") fail(); i++; }
+    else v = number();
+    space();
+    while (t.charAt(i) === "%") { v /= 100; i++; space(); }
+    return v;
+  }
+
+  function unary() {
+    space();
+    var c = t.charAt(i);
+    if (c === "-") { i++; return -unary(); }
+    if (c === "+") { i++; return unary(); }
+    return atom();
+  }
+
+  function product() {
+    var v = unary();
+    for (;;) {
+      space();
+      var c = t.charAt(i);
+      if (c === "*") { i++; v *= unary(); }
+      else if (c === "/") { i++; v /= unary(); }
+      else return v;
+    }
+  }
+
+  function sum() {
+    var v = product();
+    for (;;) {
+      space();
+      var c = t.charAt(i);
+      if (c === "+") { i++; v += product(); }
+      else if (c === "-") { i++; v -= product(); }
+      else return v;
+    }
+  }
+
   try {
-    var v = Function("return (" + clean + ");")();
-    if (typeof v !== "number" || !isFinite(v)) return null;
+    var v = sum();
+    space();
+    if (i < n || !isFinite(v)) return null;
     return String(Math.round(v * 1e10) / 1e10);
   } catch (e) {
     return null;

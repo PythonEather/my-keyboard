@@ -1,5 +1,5 @@
 // Extra kb.* helpers written in JavaScript on top of the host functions (loaded after the main prelude).
-// ES5 only: the same file runs in QuickJS and in Rhino. tools/plugin-test runs it in Node against a mock of kb.
+// ES5 only: the same file runs in QuickJS and in Node. tools/plugin-test runs it in Node against a mock of kb.
 (function () {
   "use strict";
   var parse = JSON.parse, stringify = JSON.stringify;

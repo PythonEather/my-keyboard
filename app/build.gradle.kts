@@ -26,8 +26,8 @@ android {
         applicationId = "com.pythoneather.expressivekeyboardpro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 106
-        versionName = "12.1.0alpha23"
+        versionCode = 107
+        versionName = "12.1.0alpha24"
         // QuickJS is compiled with optimizations in every build type: debug builds used -O0 and ran scripts several times slower
         externalNativeBuild {
             ndkBuild {
@@ -294,9 +294,6 @@ dependencies {
 
     implementation("io.coil-kt:coil-compose:2.6.0")
     implementation("io.coil-kt:coil-gif:2.6.0")
-
-    // JavaScript для модов (плагинов со скриптами): чистая Java, работает в режиме интерпретатора
-    implementation("org.mozilla:rhino:1.7.15")
 
     // ставит baseline-профили Compose при установке: быстрее первый показ клавиатуры и прокрутка
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")

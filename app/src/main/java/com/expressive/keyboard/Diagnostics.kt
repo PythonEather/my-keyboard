@@ -305,6 +305,7 @@ internal object Diag {
             if (s.frameMs.count > 0) append("Frames: avg ${f1(s.frameMs.avg)} ms, p95 ${s.frameMs.p95} ms, slow (over 32 ms) ${f1(s.slowFramePercent)}%\n")
             FrameCost.summary()?.let { append(it).append('\n') }
             append(TextReads.summary()).append('\n')
+            ScriptHost.loadTimesLine()?.let { append(it).append('\n') }
             append("Memory: heap ${s.heapUsedMb}/${s.heapMaxMb} MB, PSS ${s.pssMb} MB, native ${s.nativeMb} MB\n")
             DictLoadStats.lines().takeIf { it.isNotEmpty() }?.let { l ->
                 append("Word lists (this run):\n")

@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha24
+Twenty-fourth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha24.md`.
+- **Rhino removed:** every plugin script now runs on QuickJS (or Lua). A plugin that asks for `"scriptEngine": "rhino"` is refused with a clear message instead of failing on its code, and a plugin with no engine named now runs on QuickJS. In the alpha 22 report Rhino's start took 300 ms on the main thread
+- **Built-in plugins on QuickJS:** Calculator, Effects, Notes, Smart quotes and Studio. The calculator has its own small expression parser instead of building a function on every key press
+- **Report line for plugin start times:** "Plugin scripts (start of each, this run)" in the diagnostic report
+
 ## 12.1.0alpha23
 Twenty-third alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha23.md`.
 - **Last two waits on the typing app:** the word before the previous one (`wordBeforePrevious`, 81 times, 10 ms on average, 83 ms at most in an alpha 22 report) is asked on the helper thread, and the check for plugin shortcuts with symbols on a space (`tryExpandShortcut`, stalls of 243 ms and 209 ms) waits at most 40 ms for the app. Same switch as alpha 22: Diagnostics → Performance → "Fewer waits on the app while typing"

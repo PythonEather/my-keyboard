@@ -8,9 +8,6 @@
 -dontwarn org.openjsse.**
 -dontwarn okhttp3.internal.platform.**
 
-# Rhino (JavaScript модов): классы ищутся по имени через рефлексию
--keep class !org.mozilla.javascript.tools.**, org.mozilla.javascript.** { *; }
--dontwarn org.mozilla.javascript.**
 -keep class com.expressive.keyboard.QuickJsPluginRuntime {
     native <methods>;
     byte[] dispatchHost(int, byte[]);

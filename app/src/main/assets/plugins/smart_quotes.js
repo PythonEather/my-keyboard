@@ -6,6 +6,7 @@
   "author": "Expressive Keyboard",
   "description": "Мод: кавычка \" сама становится « или » — в зависимости от того, открываете вы цитату или закрываете. Пример события key.",
   "icon": "«»",
+  "scriptEngine": "quickjs",
   "permissions": ["read_text"],
   "enabledByDefault": false
 }

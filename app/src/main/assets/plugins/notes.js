@@ -6,6 +6,7 @@
   "author": "Expressive Keyboard",
   "description": "Мод: сохраняйте выделенный или скопированный текст и вставляйте его одним касанием. Заметки хранятся только на телефоне.",
   "icon": "@note",
+  "scriptEngine": "quickjs",
   "permissions": ["read_text", "clipboard"]
 }
 */

@@ -6,6 +6,7 @@
   "author": "Expressive Keyboard",
   "description": "Пример мода на API 4: искры и жидкость отскакивают от клавиш и реагируют на палец, шейдер, наклон клавиатуры. Настройки разбиты на вкладки, есть пресеты.",
   "icon": "@magic",
+  "scriptEngine": "quickjs",
   "enabledByDefault": false,
   "permissions": ["sensors"],
   "config": [

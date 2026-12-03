@@ -20,13 +20,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import androidx.compose.ui.graphics.toArgb
-import org.mozilla.javascript.NativeArray
-import org.mozilla.javascript.RhinoException
-import org.mozilla.javascript.Scriptable
-import org.mozilla.javascript.Undefined
 import java.net.HttpURLConnection
 import java.net.URL
-import org.mozilla.javascript.Context as Rhino
 
 // ============================================================================
 // 14. МОДЫ: JAVASCRIPT-СКРИПТЫ ПЛАГИНОВ
@@ -196,6 +191,16 @@ private class Mod(val plugin: KeyboardPlugin) {
 }
 
 object ScriptHost {
+    /**
+     * 12.1.0 alpha 24: how long each plugin script took to start in this run (runtime creation, prelude and the script's own top level),
+     * for the share report. Written on the thread that loads the plugins, read when the report is built.
+     */
+    private val loadTimes: MutableMap<String, String> = java.util.Collections.synchronizedMap(LinkedHashMap())
+
+    internal fun loadTimesLine(): String? = synchronized(loadTimes) {
+        if (loadTimes.isEmpty()) null else "Plugin scripts (start of each, this run): " + loadTimes.values.joinToString("; ")
+    }
+
     private val main = Handler(Looper.getMainLooper())
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors)
     private var mods: Map<String, Mod> = emptyMap()
@@ -435,17 +440,16 @@ object ScriptHost {
 
     /** Текст для журнала: объекты и массивы — как JSON, а не «[object Object]». */
     private fun logText(v: Any?): String {
-        if (v is Undefined) return "undefined"
+        if (v === ScriptUndefined) return "undefined"
         return when (val x = fromJs(v)) {
             null -> "null"
             is Map<*, *> -> runCatching { org.json.JSONObject(x).toString() }.getOrElse { x.toString() }
             is Collection<*> -> runCatching { org.json.JSONArray(x).toString() }.getOrElse { x.toString() }
-            else -> Rhino.toString(x)
+            else -> jsString(x)
         }
     }
 
     private fun describe(t: Throwable): String = when (t) {
-        is RhinoException -> "${t.details()} (line ${t.lineNumber()})"
         is ScriptTimeout -> t.message.orEmpty()
         else -> t.message ?: t.javaClass.simpleName
     }
@@ -535,13 +539,13 @@ object ScriptHost {
         screenSize = null
         ModFx.reset()
         val next = LinkedHashMap<String, Mod>()
+        loadTimes.clear()
         for (p in plugins) {
             val src = p.script ?: continue
             val m = Mod(p)
             val started = SystemClock.uptimeMillis()
             val runtime = runCatching {
                 when (p.scriptEngine) {
-                    PluginScriptEngine.RHINO -> RhinoPluginRuntime()
                     PluginScriptEngine.QUICKJS -> QuickJsPluginRuntime(context.assets)
                     PluginScriptEngine.LUA -> LuaPluginRuntime(context.assets)
                 }
@@ -551,7 +555,9 @@ object ScriptHost {
                 runtime.load(bindings(m), PRELUDE + "\n" + preludeExtra(context), src, p.id + (if (p.scriptEngine == PluginScriptEngine.LUA) ".lua" else ".js"))
             }.onSuccess {
                 next[p.id] = m
-                log(p.id, "✓ loaded in " + (SystemClock.uptimeMillis() - started) + " ms")
+                val took = SystemClock.uptimeMillis() - started
+                loadTimes[p.id] = p.id + " (" + p.scriptEngine.name.lowercase() + ") " + took + " ms"
+                log(p.id, "✓ loaded in " + took + " ms")
             }.onFailure { stop(m) }
         }
         mods = next
@@ -1299,27 +1305,24 @@ object ScriptHost {
 
     // ------------------------------------------------------------------ преобразования JS ⇄ Kotlin
 
-    internal fun fromJs(v: Any?, depth: Int = 0): Any? = when {
-        v == null || v is Undefined -> null
+    /**
+     * The runtimes (QuickJS, Lua) already hand over plain values: null, ScriptUndefined, String, Boolean, Double, List, Map
+     * and script functions. This only flattens the few odd cases (undefined, other number types, text-like values).
+     */
+    internal fun fromJs(v: Any?): Any? = when {
+        v == null || v === ScriptUndefined -> null
         v is CharSequence -> v.toString()
         v is Boolean -> v
         v is Number -> v.toDouble()
-        v is org.mozilla.javascript.Function -> RhinoPluginFunction(v)
         v is PluginScriptFunction || v is Map<*, *> || v is List<*> -> v
-        // глубже 32 уровней — почти наверняка объект ссылается сам на себя
-        depth > 32 -> null
-        v is NativeArray -> (0 until minOf(v.length, 100_000L).toInt()).map { fromJs(v.get(it, v), depth + 1) }
-        v is Scriptable -> v.ids.associate { id ->
-            id.toString() to fromJs(if (id is Number) v.get(id.toInt(), v) else v.get(id.toString(), v), depth + 1)
-        }
         else -> v.toString()
     }
 
     private fun str(a: Array<Any?>, i: Int, def: String = ""): String =
-        a.getOrNull(i)?.takeIf { it !is Undefined && it != null }?.let { Rhino.toString(it) } ?: def
+        a.getOrNull(i)?.takeIf { it !== ScriptUndefined }?.let { jsString(it) } ?: def
 
     private fun num(a: Array<Any?>, i: Int, def: Double): Double =
-        a.getOrNull(i)?.takeIf { it !is Undefined && it != null }?.let { Rhino.toNumber(it) }?.takeIf { !it.isNaN() } ?: def
+        a.getOrNull(i)?.takeIf { it !== ScriptUndefined }?.let { jsNumber(it) }?.takeIf { !it.isNaN() } ?: def
 
     private fun opts(a: Array<Any?>, i: Int): Map<String, Any?> = (fromJs(a.getOrNull(i)) as? Map<*, *>)
         ?.entries?.associate { it.key.toString() to it.value } ?: emptyMap()
@@ -1936,7 +1939,7 @@ object ScriptHost {
 
         // --- касания клавиатуры: игры и рисование поверх клавиш (пока включено, клавиши не нажимаются)
         def(kb, "captureTouches") { a ->
-            m.touches = a.getOrNull(0).let { it == null || it is Undefined || Rhino.toBoolean(it) }
+            m.touches = a.getOrNull(0).let { it == null || it === ScriptUndefined || jsBoolean(it) }
             // kb.captureTouches(true, { zone: {x, y, w, h}, exit: "topEnd" | "topStart" | "bottomEnd" | "bottomStart" })
             val o = opts(a, 1)
             m.touchZone = (o["zone"] as? Map<*, *>)?.let { z ->

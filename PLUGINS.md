@@ -16,10 +16,14 @@ The script runs in a sandbox: it has no access to Java or to other apps' files (
 anything that touches text, the network, links and AI needs a permission; and every script call has a time limit (300 ms by default, up to 10 s with `callBudgetMs`; loading — 2 s, or `callBudgetMs` if that is larger),
 so a stuck mod cannot freeze the keyboard. The limit is per call, not per frame: drawing does not run in the script (see below). Errors and `console.log` output are shown in the plugin card ("Script log").
 
-Scripts run on Rhino by default. To pick QuickJS for a particular mod, add
-`"scriptEngine": "quickjs"` to its manifest. The field works for `.json`, for the `@plugin` comment in `.js`
-and for the manifest inside a `.zip`. A mod can also be written in Lua 5.5 (`"scriptEngine": "lua"`, or a `.lua` file, see *Mods in Lua*).
-All engines share the same `kb.*` API and can run at the same time.
+JavaScript mods run on QuickJS. `"scriptEngine": "quickjs"` in the manifest says so explicitly, and leaving the field out gives the same result.
+The field works for `.json`, for the `@plugin` comment in `.js` and for the manifest inside a `.zip`. A mod can also be written in
+Lua 5.5 (`"scriptEngine": "lua"`, or a `.lua` file, see *Mods in Lua*). Both engines share the same `kb.*` API and can run at the same time.
+
+**Rhino is gone (12.1.0 alpha 24).** The keyboard no longer contains the Rhino engine. A mod that asks for it (`"scriptEngine": "rhino"`)
+is not installed, and the keyboard says why in plain words instead of failing on its code. A mod that never named an engine now runs on
+QuickJS: plain ES5 and ES6 code keeps working, only code that relied on a Rhino quirk can behave differently. To move a mod over,
+change `"rhino"` to `"quickjs"` (or delete the field) and read the script log of its card once.
 
 Built-in examples: the mods Notes, Calculator, Smart quotes «», Studio (piano, drawing on the keyboard, an input field, text-to-speech, its own settings; `.js`) and Effects (particles, liquid, a shader, tilt, settings tabs and presets; `.js`), and the skins Liquid Glass, Neon and
 Neumorphism (`app/src/main/assets/plugins/`). Templates: **Save mod example (.js)** and **Save plugin example**.
@@ -46,7 +50,7 @@ Plugins here are not limited to a few buttons, to Android 13+ shaders or to a 30
 | **Retained groups, pan and zoom** | Send a big scene once, move the camera inside the keyboard with no script round trip | 8+ |
 | **Particles and liquid** | Up to 20,000 particles, up to 3,000 liquid ones, driven by the keyboard, not the script | 8+ |
 | **Own screen** | Fullscreen, landscape (`landscape`, `landscape-right`) or a floating panel for a mod: games, maps, tools | 8+ |
-| **Three script engines** | Rhino (default), QuickJS (`"scriptEngine": "quickjs"`) or Lua 5.5 (`"scriptEngine": "lua"`, a `.lua` file), same `kb.*` API, may run side by side | 8+ |
+| **Two script engines** | QuickJS (default, `"scriptEngine": "quickjs"`) or Lua 5.5 (`"scriptEngine": "lua"`, a `.lua` file), same `kb.*` API, may run side by side. Rhino was removed in 12.1.0 alpha 24 | 8+ |
 | **Sensors, microphone, app, media** | Tilt, gyro, microphone level and bands, the app being typed in, now playing and player controls (each needs a permission) | 8+ |
 | **Settings, themes, skins** | Plugins can add skins, themes, layouts, icons, languages, dictionaries, arrange the Settings home screen (`settings_layout`) and the keyboard toolbar (`toolbar_layout`) | 8+ |
 | **Dynamic shadow, static frosted glass** | Shadows that lean with the phone tilt, a background blurred once | 8+ |
@@ -75,8 +79,8 @@ Three things people often get wrong:
 | `permissions` | no | `network` — internet, `read_text` — read the typed text, `clipboard` — read the clipboard, `launch` — open links, apps and "Share", `ai` — AI requests with the user's key, `sensors` — tilt and rotation of the phone, `microphone` — volume and frequencies from the microphone, `app_info` — which app is being typed in, `screen` — show the mod's own screen (fullscreen, landscape or a floating panel), `media` — what is playing and the player controls, `settings_layout` — arrange the Settings home screen, `toolbar_layout` — arrange the keyboard toolbar |
 | `config` | no | The mod's own settings — they appear in its card (see "Mod settings") |
 | `script` | no | The mod's JavaScript (a string or an array of strings) |
-| `scriptEngine` | no | `rhino` (default), `quickjs` or `lua` |
-| `callBudgetMs` | no | How many ms one script call gets: 300 (default) … 10000. Needed by heavy mods (3D, big meshes). Time spent inside `kb.*` functions (for example parsing a mesh in `kb.overlay`) does not count toward the limit (Rhino) |
+| `scriptEngine` | no | `quickjs` (default) or `lua`. `rhino` is no longer supported: such a mod is refused with a message that says so |
+| `callBudgetMs` | no | How many ms one script call gets: 300 (default) … 10000. Needed by heavy mods (3D, big meshes). Time spent inside `kb.*` functions (for example parsing a mesh in `kb.overlay`) does not count toward the limit |
 | `display` | no | The mod's own screen: `fullscreen`, `landscape`, `landscape-right` or `floating` (see "The mod's own screen") |
 | `enabledByDefault` | no | `false` — a built-in plugin appears turned off |
 
@@ -487,7 +491,7 @@ passes to any `kb.*` function (mesh attributes, `iData`, big lists in `kb.scene`
 a plain list still arrives as a list of numbers, exactly (8 bytes a number). A `Float32Array`, `Float64Array` or `Int32Array` also works and arrives
 as a float, double or int array; use a `Float32Array` for shader data, it is half the size. A short list, or a list that holds anything but numbers,
 is sent the old way. Switch: Settings → Diagnostics → Performance (alpha) → "Packed number lists for QuickJS plugins", read when a mod loads. Lua mods
-have their own packed path and Rhino mods are not changed.
+have their own packed path.
 
 **Pictures chosen by the user.** A setting of type `image` lets the person using your mod pick a picture from the gallery (a photo on the cube,
 their own sprite, a custom noise). Check with `kb.supports("imageSettings")`.
