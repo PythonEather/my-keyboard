@@ -11,6 +11,7 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
     private var handle = nativeCreate().also { check(it != 0L) { "Could not create QuickJS runtime" } }
     private var deadline = Long.MAX_VALUE
     private var closePending = false
+    private var nativeDepth = 0
     private val bindings = ArrayList<ScriptBinding>()
     private val collectedFunctions = ReferenceQueue<Callback>()
     private val callbacks = HashMap<Int, CallbackRef>()
@@ -77,7 +78,16 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
     private fun run(mode: Int, source: String, filename: String): String {
         val remaining = deadline - SystemClock.uptimeMillis()
         if (remaining <= 0) throw ScriptTimeout()
-        val response = nativeRun(handle, mode, source.toByteArray(), filename, remaining) ?: throw ScriptTimeout()
+        // 12.1.0 alpha 25: only measuring (BridgeSplit); the outermost native call of a call is the one that is counted
+        val timed = BridgeSplit.on && nativeDepth == 0
+        val t0 = if (timed) System.nanoTime() else 0L
+        nativeDepth++
+        val response = try {
+            nativeRun(handle, mode, source.toByteArray(), filename, remaining) ?: throw ScriptTimeout()
+        } finally {
+            nativeDepth--
+            if (timed) BridgeSplit.native(System.nanoTime() - t0)
+        }
         val result = response.decodeToString(startIndex = 1)
         if (response[0].toInt() != 0) throw IllegalStateException(result)
         return result
@@ -85,6 +95,11 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
 
     @Suppress("unused") // Called synchronously by the native runtime on the keyboard thread.
     private fun dispatchHost(id: Int, payload: ByteArray): ByteArray {
+        // 12.1.0 alpha 25: only measuring (BridgeSplit); three clock reads per host call, and none when timings are off
+        val timed = BridgeSplit.on
+        val t0 = if (timed) System.nanoTime() else 0L
+        var t1 = t0
+        var t2 = t0
         val reply = try {
             val text = payload.decodeToString()
             // 12.1.0 alpha 20: packed lists follow the JSON text, after a U+0001 (see plugin-bridge.js)
@@ -92,13 +107,23 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
             val packed = if (cut < 0) emptyList() else PackedLists.parseAll(text, cut)
             val args = JSONArray(if (cut < 0) text else text.substring(0, cut))
             val values = Array(args.length()) { decode(args.get(it), topLevel = true, packed = packed) }
-            tag(true, encode(bindings[id].invoke(values)))
+            if (timed) t1 = System.nanoTime()
+            val answer = bindings[id].invoke(values)
+            if (timed) t2 = System.nanoTime()
+            tag(true, encode(answer))
         } catch (timeout: ScriptTimeout) {
             throw timeout
         } catch (error: Exception) {
             tag(false, error.message ?: error.javaClass.simpleName)
         }
-        return reply.toString().toByteArray()
+        val bytes = reply.toString().toByteArray()
+        if (timed) {
+            val t3 = System.nanoTime()
+            if (t1 == t0) t1 = t3
+            if (t2 == t0) t2 = t3
+            BridgeSplit.host(t1 - t0, t2 - t1, t3 - t2, payload.size, bindings.getOrNull(id)?.name ?: "?")
+        }
+        return bytes
     }
 
     private fun encode(value: Any?, depth: Int = 0): Any = when {

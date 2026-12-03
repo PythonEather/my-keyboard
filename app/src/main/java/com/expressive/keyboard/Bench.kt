@@ -112,7 +112,8 @@ internal object Bench {
             version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?",
             name = m.name, requested = m.requested, drawn = if (m.name.startsWith("scene")) minOf(m.requested, SceneParser.limit()) else -1,
             instanced = if (m.name.startsWith("scene")) Scene3dRenderer.lastInstanced else -1, instDraws = Scene3dRenderer.lastInstDraws,
-            seconds = ms / 1000.0, s = s, gcRuns = gc, start = m.battery, end = r, extra = extra
+            seconds = ms / 1000.0, s = s, gcRuns = gc, start = m.battery, end = r, extra = extra,
+            bridge = BridgeSplit.line().orEmpty()
         )
         save(context, line)
         return line
@@ -125,7 +126,7 @@ internal object Bench {
     internal fun format(
         stamp: String, version: String, name: String, requested: Int, drawn: Int, seconds: Double,
         s: Diag.Snapshot, gcRuns: Long, start: Reading, end: Reading, extra: String,
-        instanced: Int = -1, instDraws: Int = 0,
+        instanced: Int = -1, instDraws: Int = 0, bridge: String = "",
     ): String = buildString {
         append(stamp).append("  ").append(version).append("  ").append(name)
         if (requested > 0) {
@@ -146,6 +147,7 @@ internal object Bench {
         }
         if (s.keyToFrameMs.count > 0) append(" | press to frame p95 ").append(s.keyToFrameMs.p95).append(" ms")
         if (s.suggestionUs.count > 0) append(" | suggestions avg ").append(f1(s.suggestionUs.avg / 1000.0)).append(" ms, p95 ").append(f1(s.suggestionUs.p95 / 1000.0)).append(" ms")
+        if (bridge.isNotEmpty()) append(" | ").append(bridge)
         if (gcRuns >= 0) append(" | java gc ").append(gcRuns).append(" runs")
         append(" | heap ").append(s.heapUsedMb).append(" MB, PSS ").append(s.pssMb).append(" MB, native ").append(s.nativeMb).append(" MB")
         append(" | battery ").append(if (start.percent >= 0) start.percent.toString() else "?").append("% to ").append(if (end.percent >= 0) end.percent.toString() else "?").append('%')

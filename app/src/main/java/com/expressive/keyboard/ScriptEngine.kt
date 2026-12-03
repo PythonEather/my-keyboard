@@ -458,13 +458,19 @@ object ScriptHost {
         // обычный вызов (300 мс) мод может расширить в манифесте: "callBudgetMs"; загрузка (2 с) остаётся как есть
         val budget = if (budgetMs == CALL_BUDGET_MS) maxOf(budgetMs, m.plugin.callBudgetMs.toLong()) else budgetMs
         val t0 = SystemClock.uptimeMillis()
+        // 12.1.0 alpha 25: only measuring (BridgeSplit); ordinary QuickJS calls, not loading, and only while timings are on
+        val split = FrameCost.on && budgetMs == CALL_BUDGET_MS && m.runtime is QuickJsPluginRuntime && !BridgeSplit.counting
+        val n0 = if (split) System.nanoTime() else 0L
+        if (split) BridgeSplit.counting = true
         return try {
             val r = m.runtime.execute(budget, block)
+            if (split) { BridgeSplit.counting = false; BridgeSplit.call(System.nanoTime() - n0) }
             record(m, t0, what, false)
             // «три раза подряд»: вызов, уложившийся во время, обрывает серию
             m.timeouts = 0
             Result.success(r)
         } catch (t: Throwable) {
+            if (split) { BridgeSplit.counting = false; BridgeSplit.call(System.nanoTime() - n0) }
             record(m, t0, what, true)
             log(m.plugin.id, "✕ " + describe(t) + (if (what.isNotEmpty()) "  [" + what + "]" else ""))
             // мод, который трижды подвесил клавиатуру, больше не получает событий и таймеров

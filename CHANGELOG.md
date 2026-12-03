@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha25
+Twenty-fifth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha25.md`.
+- **Measurement only, nothing runs differently:** each QuickJS plugin call is split into script time and bridge time (the keyboard reading the call, doing the work, writing the answer). The numbers are in the benchmark lines (the GL data feed one too), in the report, and in each slow-frame line, and they only run while "Collect timings" is on
+- **Which keyboard function costs the most:** the report names the three host functions with the most work in the run, with their call counts and longest call
+- **A new unit test** (`BridgeSplitTest`) covers the arithmetic of the split
+
 ## 12.1.0alpha24
 Twenty-fourth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha24.md`.
 - **Rhino removed:** every plugin script now runs on QuickJS (or Lua). A plugin that asks for `"scriptEngine": "rhino"` is refused with a clear message instead of failing on its code, and a plugin with no engine named now runs on QuickJS. In the alpha 22 report Rhino's start took 300 ms on the main thread

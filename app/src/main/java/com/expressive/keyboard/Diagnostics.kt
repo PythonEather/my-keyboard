@@ -231,7 +231,7 @@ internal object Diag {
     fun isRunning(): Boolean = sampling
 
     fun reset() {
-        keyHandler.clear(); keyToFrame.clear(); suggestions.clear(); frames.clear(); slowFrames = 0; totalFrames = 0; FrameCost.resetSummary()
+        keyHandler.clear(); keyToFrame.clear(); suggestions.clear(); frames.clear(); slowFrames = 0; totalFrames = 0; FrameCost.resetSummary(); BridgeSplit.reset()
     }
 
     // ---- snapshot
@@ -304,6 +304,7 @@ internal object Diag {
             if (s.keyToFrameMs.count > 0) append("Press to next frame: avg ${f1(s.keyToFrameMs.avg)} ms, p95 ${s.keyToFrameMs.p95} ms, max ${s.keyToFrameMs.max} ms\n")
             if (s.frameMs.count > 0) append("Frames: avg ${f1(s.frameMs.avg)} ms, p95 ${s.frameMs.p95} ms, slow (over 32 ms) ${f1(s.slowFramePercent)}%\n")
             FrameCost.summary()?.let { append(it).append('\n') }
+            BridgeSplit.line()?.let { append(it).append('\n') }
             append(TextReads.summary()).append('\n')
             ScriptHost.loadTimesLine()?.let { append(it).append('\n') }
             append("Memory: heap ${s.heapUsedMb}/${s.heapMaxMb} MB, PSS ${s.pssMb} MB, native ${s.nativeMb} MB\n")
@@ -406,6 +407,7 @@ internal object FrameCost {
         val pluginMs: Long, val pluginCalls: Int, val topMs: Long, val topWhat: String,
         val glDraws: Int, val glMaxMs: Long, val sceneMs: Long, val uploadMs: Long, val gcRuns: Long,
         val uiMs: Long = 0L, val uiParts: String = "", val mainMs: Long = 0L, val mainWhat: String = "",
+        val bridge: String = "",
     ) {
         /** The text added to a slow-frame line: plugins, GL, the Lua heap and Java collections. */
         fun describe(): String {
@@ -413,6 +415,7 @@ internal object FrameCost {
             val b = StringBuilder("  |")
             b.append(" plugins ").append(pluginMs).append(" ms in ").append(pluginCalls).append(" calls")
             if (topMs > 0) b.append(" (longest ").append(topMs).append(" ms ").append(topWhat).append(')')
+            if (bridge.isNotEmpty()) b.append(" [").append(bridge).append(']')
             b.append(" | gl ").append(glDraws).append(" draws, longest ").append(glMaxMs).append(" ms")
             if (sceneMs > 0 || uploadMs > 0) b.append(" (scene ").append(sceneMs).append(", mesh upload ").append(uploadMs).append(')')
             if (uiMs > 0) b.append(" | ui frame ").append(uiMs).append(" ms (").append(uiParts).append(')')
@@ -495,7 +498,7 @@ internal object FrameCost {
         synchronized(lock) {
             val s = Snap(
                 pluginMs, pluginCalls, topMs, topWhat, glDraws, glMaxNs / 1_000_000L, sceneNs / 1_000_000L, uploadNs / 1_000_000L, runs,
-                uiTotalNs / 1_000_000L, uiParts, mainMs, mainWhat
+                uiTotalNs / 1_000_000L, uiParts, mainMs, mainWhat, BridgeSplit.takeFrame()
             )
             pluginMs = 0L; pluginCalls = 0; topMs = 0L; topWhat = ""
             glDraws = 0; glMaxNs = 0L; sceneNs = 0L; uploadNs = 0L
