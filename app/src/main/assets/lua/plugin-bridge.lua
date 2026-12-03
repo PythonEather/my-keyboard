@@ -185,15 +185,17 @@ end
 local function json_stringify(value) return json_encode_plain(value, 0) end
 
 -- ---------------------------------------------------------------- entry points for the native side
--- helpers: the native helpers (12.1.0 alpha 21, lua_helpers.c): jsonDecode (the same parser as above, in C), vec3, quat, mat4.
+-- helpers: the native helpers (12.1.0 alpha 21, lua_helpers.c): jsonDecode (the same parser as above, in C), vec3, quat, mat4, and from alpha 27 noise.
 -- nativeJson: the switch "Native JSON for Lua plugins"; off = kb.json.decode is the Lua parser above, as before.
+-- nativeNoise: the switch "Native noise functions"; off = there is no kb.noise (a plugin checks kb.supports("luaNoise")).
 return {
-    install = function(bindings, helpers, nativeJson)
+    install = function(bindings, helpers, nativeJson, nativeNoise)
         for name, value in pairs(bindings) do G[name] = value end
         if type(G.kb) == "table" then
             G.kb.json = { decode = (nativeJson and helpers and helpers.jsonDecode) or json_decode, encode = json_stringify }
             if helpers then
                 G.kb.vec3, G.kb.quat, G.kb.mat4 = helpers.vec3, helpers.quat, helpers.mat4
+                if nativeNoise then G.kb.noise = helpers.noise end
             end
         end
     end,

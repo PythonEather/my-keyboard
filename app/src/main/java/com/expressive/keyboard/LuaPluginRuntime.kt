@@ -34,6 +34,7 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
         nativeSetPacked(handle, packed)
         nativeSetFlat(handle, BetaPrefs.luaFlat)
         nativeSetNativeJson(handle, BetaPrefs.luaNativeJson)
+        nativeSetNativeNoise(handle, BetaPrefs.nativeNoise)
         // 12.1.0 alpha 6: Lua 5.5 lets the heap grow to 2.5 times its live size before it collects. A 145 MB world then reaches the 256 MB limit, and Lua runs a full stop-the-world collection (172 ms on a PC). 130 keeps the peak near 1.45 times
         nativeSetGcPause(handle, if (BetaPrefs.luaGcTight) GC_PAUSE_TIGHT else GC_PAUSE_LUA55)
     }
@@ -306,6 +307,7 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
     private external fun nativeSetPacked(handle: Long, on: Boolean)
     private external fun nativeSetFlat(handle: Long, on: Boolean)
     private external fun nativeSetNativeJson(handle: Long, on: Boolean)
+    private external fun nativeSetNativeNoise(handle: Long, on: Boolean)
     private external fun nativeMemoryKb(handle: Long): Int
     private external fun nativeSetGcPause(handle: Long, pause: Int)
     private external fun nativeClose(handle: Long)

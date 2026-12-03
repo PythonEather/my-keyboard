@@ -199,6 +199,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.LUA_NATIVE_JSON, true
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Native noise functions",
+            "Adds kb.noise (hash, value noise, fbm and ridged noise made by C code) for Lua plugins and kb.noiseGrid (a whole grid of noise values in one call) for every plugin. They give the same numbers as the usual Lua code, many times faster. A plugin only uses them if it asks for them. Takes effect when a plugin loads. Turn off to test a plugin without them",
+            BetaPrefs.NATIVE_NOISE, true
+        )
+        BetaToggle(
             Icons.Rounded.Memory, "Lower memory peaks for Lua plugins",
             "Lua 5.5 lets a plugin's memory grow to about 2.8 times what it really uses before it cleans up. This cleans up at 1.3 times. A big plugin then stays under its memory limit, which avoids a long full cleanup pause, for a little more cleanup work. Takes effect when a plugin loads",
             BetaPrefs.LUA_GC_TIGHT, true

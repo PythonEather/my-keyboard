@@ -53,6 +53,7 @@ internal object BetaPrefs {
     const val DICT_BINARY = "dict_binary"
     const val QJS_PACKED = "qjs_packed"
     const val QJS_RAW = "qjs_raw"
+    const val NATIVE_NOISE = "native_noise"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -106,6 +107,8 @@ internal object BetaPrefs {
     val luaFlat: Boolean get() = b(LUA_FLAT, true)
     /** 12.1.0 alpha 21: kb.json.decode of a Lua plugin (and the JSON values the keyboard hands to it) is parsed by C code, not by a Lua script. Off = the Lua parser, as before. Read when a plugin loads. */
     val luaNativeJson: Boolean get() = b(LUA_NATIVE_JSON, true)
+    /** 12.1.0 alpha 27: kb.noise for Lua plugins (read when a plugin loads) and kb.noiseGrid for every plugin (read when called). Off = neither is available. */
+    val nativeNoise: Boolean get() = b(NATIVE_NOISE, true)
     /** 12.1.0 alpha 7: a key with a skin is no longer drawn into its own offscreen layer. Off (default) = the old way. Read when a key is drawn. */
     val flatKeys: Boolean get() = b(FLAT_KEYS, false)
     /** 12.1.0 alpha 8: the word before the previous one (for word triples) is read from the typing app once per word, not at every pause between letters. Off = the old way. */

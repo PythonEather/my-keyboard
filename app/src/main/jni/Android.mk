@@ -23,7 +23,8 @@ LOCAL_SRC_FILES := plugin_lua.c lua_helpers.c \
     lua/lmem.c lua/lobject.c lua/lopcodes.c lua/lparser.c lua/lstate.c lua/lstring.c lua/ltable.c lua/ltm.c \
     lua/lundump.c lua/lvm.c lua/lzio.c lua/lauxlib.c lua/lbaselib.c lua/lcorolib.c lua/lmathlib.c lua/lstrlib.c \
     lua/ltablib.c lua/lutf8lib.c
-LOCAL_CFLAGS := -std=gnu99 -fvisibility=hidden -O2 -DNDEBUG -DLUA_USE_POSIX
+# -ffp-contract=off: kb.noise (lua_helpers.c) must give the very numbers of the Lua code, so no multiply and add may be fused into one rounding
+LOCAL_CFLAGS := -std=gnu99 -fvisibility=hidden -O2 -DNDEBUG -DLUA_USE_POSIX -ffp-contract=off
 LOCAL_LDLIBS := -lm
 ifeq ($(KB_LTO),1)
 LOCAL_CFLAGS += -flto=thin -ffunction-sections -fdata-sections

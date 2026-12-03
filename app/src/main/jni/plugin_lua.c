@@ -61,6 +61,7 @@ typedef struct {
     size_t used;
     int packed;               /* 1: a list of 8 or more numbers crosses to Kotlin as one double[] (see numbers_to_java) */
     int native_json;          /* 1: kb.json.decode and the JSON values from Kotlin use the C parser (lua_helpers.c) instead of the Lua one */
+    int native_noise;         /* 1: kb.noise (hash, value, fbm, ridged in C, lua_helpers.c) is installed (12.1.0 alpha 27) */
     /* 12.1.0 alpha 7: the arguments of a host call travel as three flat arrays instead of one JNI call per value (see wire_encode) */
     int wire;                 /* 1: use the flat arrays */
     jmethodID dispatch_wire;
@@ -1079,9 +1080,10 @@ static int install_bindings(lua_State *L) {
     PluginRuntime *plugin = plugin_of(L);
     lua_rawgeti(L, LUA_REGISTRYINDEX, plugin->bridge_install);
     push_java(L, plugin->env, frame->bindings, 0);
-    kbh_open(L);                                  /* the native helpers: kb.vec3, kb.quat, kb.mat4 and the C JSON parser */
+    kbh_open(L);                                  /* the native helpers: kb.vec3, kb.quat, kb.mat4, kb.noise and the C JSON parser */
     lua_pushboolean(L, plugin->native_json);
-    lua_call(L, 3, 0);
+    lua_pushboolean(L, plugin->native_noise);
+    lua_call(L, 4, 0);
     return 0;
 }
 
@@ -1378,6 +1380,15 @@ Java_com_expressive_keyboard_LuaPluginRuntime_nativeSetNativeJson(JNIEnv *env, j
     (void)owner;
     PluginRuntime *plugin = (PluginRuntime *)(intptr_t)handle;
     if (plugin) plugin->native_json = on ? 1 : 0;
+}
+
+/* Switches kb.noise on or off for one runtime (Diagnostics -> Performance, alpha 27). Takes effect when the plugin's bindings are installed. */
+JNIEXPORT void JNICALL
+Java_com_expressive_keyboard_LuaPluginRuntime_nativeSetNativeNoise(JNIEnv *env, jobject owner, jlong handle, jboolean on) {
+    (void)env;
+    (void)owner;
+    PluginRuntime *plugin = (PluginRuntime *)(intptr_t)handle;
+    if (plugin) plugin->native_noise = on ? 1 : 0;
 }
 
 /* Switches the flat host-call arguments on or off for one runtime (Diagnostics -> Performance). */

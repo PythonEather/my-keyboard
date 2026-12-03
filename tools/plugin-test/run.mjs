@@ -182,6 +182,7 @@ function makeKb(plugin, rec) {
     field: () => ({ type: "text", package: "test", password: false }),
     openPanel() {}, closePanel() {}, hide() {},
     keyboardSize: () => ({ width: 400, height: 260 }), keys: () => [], keyRect: () => null, pressKey() {},
+    noiseGrid: (o) => new Array(Math.max(0, (o.nx | 0) * (o.nz | 0))).fill(0.5),
     colors: () => ({ background: "#101010", key: "#202020", keyText: "#ffffff", accent: "#6750A4" }),
     device: () => ({ width: 400, height: 260, density: 2.75, dark: true, landscape: false }),
     setLayout() {}, setSkin() {}, setIcon() {}, resetIcon() {}, setSuggestions() {}, keyEffects() {}, keyboardEffect() {}, postEffect: () => false,

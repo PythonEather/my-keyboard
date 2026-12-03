@@ -3,6 +3,7 @@
  *
  *   kb.json.decode(text)   the same parser as the one in plugin-bridge.lua, written in C (same results, same error texts)
  *   kb.vec3, kb.quat, kb.mat4   vector, quaternion and 4x4 matrix math on plain Lua tables of numbers
+ *   kb.noise            (12.1.0 alpha 27) hash, value noise, fbm and ridged noise: the same arithmetic, in the same order, as the usual Lua code
  *
  * Nothing here touches Java. All memory comes from the Lua allocator (luaL_Buffer, lua tables), so the memory limit of the
  * runtime applies and an error never leaks anything.
@@ -11,6 +12,9 @@
  * m[13], m[14], m[15]. A vector is { x, y, z }, a quaternion is { x, y, z, w }. Every function that returns a table takes
  * an optional last argument `out`: that table is filled and returned instead of a new one (no garbage in a frame loop).
  */
+#if defined(__clang__)
+#pragma clang fp contract(off)   /* kb.noise must round exactly as the Lua code does: no fused multiply-add (alpha 27) */
+#endif
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -700,6 +704,97 @@ static int mat4_look_at(lua_State *L) {
     return write_nums(L, 4, m, 16);
 }
 
+/* ------------------------------------------------------------------ noise (12.1.0 alpha 27) */
+
+/*
+ * kb.noise.hash(ix, iz)                    an integer lattice point to a number in [0, 1)
+ * kb.noise.value(x, z)                     value noise: the four corners of the cell are hashed and blended smoothly
+ * kb.noise.fbm(x, z, octaves [, lacunarity, gain, offsetX, offsetZ])      defaults 2.0, 0.5, 17.3, 9.1
+ * kb.noise.ridged(x, z, octaves [, lacunarity, gain, offsetX, offsetZ])   defaults 2.0, 0.5, 31.7, -13.9
+ *
+ * Every operation is done in the same order as in the Lua code documented in PLUGINS.md, so the numbers are identical to it,
+ * bit for bit (the file is built with -ffp-contract=off so that no multiply and add is fused). The integers of the hash wrap to
+ * 32 bits as the "& 0xFFFFFFFF" of the Lua code does. Octave i of a sum looks at (x * f + i * offsetX, z * f + i * offsetZ).
+ */
+#define NOISE_MAX_OCTAVES 32
+
+static uint32_t noise_hash(int64_t x, int64_t z) {
+    uint32_t h = (uint32_t)x * 374761393u + (uint32_t)z * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    h ^= h >> 16;
+    return h;
+}
+
+static double noise_unit(int64_t x, int64_t z) {
+    return (double)noise_hash(x, z) / 4294967296.0;
+}
+
+/* The cell of a coordinate: its floor as an integer and as a double. Errors for NaN, infinity and values too big for an integer. */
+static int64_t noise_cell(lua_State *L, double v, double *floored) {
+    double f = floor(v);
+    if (!(fabs(f) < 4.0e18)) luaL_error(L, "noise coordinate out of range");
+    *floored = f;
+    return (int64_t)f;
+}
+
+static double noise_value(lua_State *L, double x, double z) {
+    double fx, fz;
+    int64_t xi = noise_cell(L, x, &fx);
+    int64_t zi = noise_cell(L, z, &fz);
+    double xf = x - fx, zf = z - fz;
+    double u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
+    double a = noise_unit(xi, zi), b = noise_unit(xi + 1, zi);
+    double c = noise_unit(xi, zi + 1), d = noise_unit(xi + 1, zi + 1);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+
+static double noise_sum(lua_State *L, double x, double z, int octaves, double lacunarity, double gain, double ox, double oz, int ridged) {
+    double s = 0, a = 0.5, f = 1, n = 0;
+    for (int i = 0; i < octaves; i++) {
+        double v = noise_value(L, x * f + i * ox, z * f + i * oz);
+        if (ridged) {
+            v = 1 - fabs(2 * v - 1);
+            s = s + a * v * v;
+        } else {
+            s = s + a * v;
+        }
+        n = n + a;
+        a = a * gain;
+        f = f * lacunarity;
+    }
+    return s / n;
+}
+
+static int noise_octaves(lua_State *L, int arg) {
+    lua_Integer n = luaL_checkinteger(L, arg);
+    luaL_argcheck(L, n >= 1 && n <= NOISE_MAX_OCTAVES, arg, "octaves must be 1 to 32");
+    return (int)n;
+}
+
+static int noise_l_hash(lua_State *L) {
+    lua_Integer x = luaL_checkinteger(L, 1), z = luaL_checkinteger(L, 2);
+    lua_pushnumber(L, noise_unit((int64_t)x, (int64_t)z));
+    return 1;
+}
+
+static int noise_l_value(lua_State *L) {
+    double x = (double)luaL_checknumber(L, 1), z = (double)luaL_checknumber(L, 2);
+    lua_pushnumber(L, noise_value(L, x, z));
+    return 1;
+}
+
+static int noise_l_sum(lua_State *L, int ridged) {
+    double x = (double)luaL_checknumber(L, 1), z = (double)luaL_checknumber(L, 2);
+    int octaves = noise_octaves(L, 3);
+    double lacunarity = (double)luaL_optnumber(L, 4, 2.0), gain = (double)luaL_optnumber(L, 5, 0.5);
+    double ox = (double)luaL_optnumber(L, 6, ridged ? 31.7 : 17.3), oz = (double)luaL_optnumber(L, 7, ridged ? -13.9 : 9.1);
+    lua_pushnumber(L, noise_sum(L, x, z, octaves, lacunarity, gain, ox, oz, ridged));
+    return 1;
+}
+
+static int noise_l_fbm(lua_State *L) { return noise_l_sum(L, 0); }
+static int noise_l_ridged(lua_State *L) { return noise_l_sum(L, 1); }
+
 /* ------------------------------------------------------------------ registration */
 
 static const luaL_Reg vec3_funcs[] = {
@@ -714,6 +809,11 @@ static const luaL_Reg quat_funcs[] = {
     {NULL, NULL}
 };
 
+static const luaL_Reg noise_funcs[] = {
+    {"hash", noise_l_hash}, {"value", noise_l_value}, {"fbm", noise_l_fbm}, {"ridged", noise_l_ridged},
+    {NULL, NULL}
+};
+
 static const luaL_Reg mat4_funcs[] = {
     {"identity", mat4_identity}, {"multiply", mat4_multiply}, {"fromTRS", mat4_from_trs}, {"transpose", mat4_transpose},
     {"invert", mat4_invert}, {"transformPoint", mat4_transform_point}, {"transformDirection", mat4_transform_direction},
@@ -721,9 +821,9 @@ static const luaL_Reg mat4_funcs[] = {
     {NULL, NULL}
 };
 
-/* Pushes { jsonDecode = <C function>, vec3 = {...}, quat = {...}, mat4 = {...} }; plugin-bridge.lua installs them under kb. */
+/* Pushes { jsonDecode = <C function>, vec3 = {...}, quat = {...}, mat4 = {...}, noise = {...} }; plugin-bridge.lua installs them under kb. */
 int kbh_open(lua_State *L) {
-    lua_createtable(L, 0, 4);
+    lua_createtable(L, 0, 5);
     lua_pushcfunction(L, kbh_json_decode);
     lua_setfield(L, -2, "jsonDecode");
     luaL_newlib(L, vec3_funcs);
@@ -732,5 +832,7 @@ int kbh_open(lua_State *L) {
     lua_setfield(L, -2, "quat");
     luaL_newlib(L, mat4_funcs);
     lua_setfield(L, -2, "mat4");
+    luaL_newlib(L, noise_funcs);
+    lua_setfield(L, -2, "noise");
     return 1;
 }

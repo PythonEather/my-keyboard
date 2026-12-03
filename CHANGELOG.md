@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha27
+Twenty-seventh alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha27.md`.
+- **Native noise for Lua plugins:** `kb.noise.hash`, `value`, `fbm` and `ridged` make hash, value noise and fractal noise in C code. They do the same arithmetic in the same order as the usual Lua code, so they give the same numbers (checked bit for bit on 2.4 million values), about ten times faster on a computer. A plugin checks `kb.supports("luaNoise")` and keeps its own Lua code as the fallback
+- **`kb.noiseGrid` for every plugin:** one call returns a whole grid of noise values (`nx * nz`, up to 65536) of kind `value`, `fbm` or `ridged`, with the same numbers as `kb.noise`. For QuickJS plugins, where one call per value would cost more than the noise. Check with `kb.supports("noiseGrid")`
+- **New switch:** Diagnostics → Performance → "Native noise functions", on by default. Off removes both functions
+- **Two new benchmark examples:** `bench_lua_noise.lua` and `bench_noise_grid.js` time the script's own noise against the native one and check that the numbers are identical
+- **New unit tests** in `NoiseMathTest`: the Kotlin noise is compared bit for bit with values made by the Lua code
+
 ## 12.1.0alpha26
 Twenty-sixth alpha of the performance update. Full notes: `release-notes/12.1.0alpha26.md`.
 - **Raw bytes for QuickJS number lists:** a long list of numbers, a Float32Array, a Float64Array or an Int32Array goes from a plugin to the keyboard as raw bytes copied by C code. Before, the script turned the bytes into a text of 262144 characters for a list of 32768 numbers, and the keyboard turned the text back. A plain list of numbers is read by C code too, so the script runs no loop over it. A new switch, "Raw bytes for QuickJS number lists" (Diagnostics, on by default), brings back the text form

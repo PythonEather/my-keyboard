@@ -1423,6 +1423,11 @@ object ScriptHost {
         def(kb, "vibrate") { a -> b()?.scriptVibrate(num(a, 0, 20.0).toInt().coerceIn(1, 400)); Unit }
         // 12.1.0 alpha 15: kb.bench("begin", name, objectCount) starts a measured run and returns "" or the reason it did not start;
         // kb.bench("end", note) saves the run (frames, memory, collections, battery, heat) and returns its line. Numbers only.
+        // 12.1.0 alpha 27: a grid of noise values in one call, for both engines (a QuickJS plugin cannot afford one call per value)
+        def(kb, "noiseGrid") { a ->
+            if (!BetaPrefs.nativeNoise) throw IllegalStateException("kb.noiseGrid is switched off (Diagnostics > Performance > Native noise functions)")
+            NoiseMath.grid(opts(a, 0))
+        }
         def(kb, "bench") { a ->
             when (str(a, 0)) {
                 "begin" -> Bench.begin(ctx, str(a, 1, "run"), num(a, 2, 0.0).toInt())
@@ -1600,6 +1605,8 @@ object ScriptHost {
                 "packedLists" -> m.plugin.scriptEngine == PluginScriptEngine.QUICKJS && BetaPrefs.qjsPacked
                 "luaMath" -> m.plugin.scriptEngine == PluginScriptEngine.LUA
                 "luaNativeJson" -> m.plugin.scriptEngine == PluginScriptEngine.LUA && BetaPrefs.luaNativeJson
+                "luaNoise" -> m.plugin.scriptEngine == PluginScriptEngine.LUA && BetaPrefs.nativeNoise
+                "noiseGrid" -> BetaPrefs.nativeNoise
                 "physics" -> PluginPhysics.available
                 else -> false
             }

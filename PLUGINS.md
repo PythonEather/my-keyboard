@@ -592,7 +592,7 @@ kb.glTiles("terrain");                       // { tiles, numbers }, or null
   longer freeze the first frames. Updating the GPU driver or the system invalidates it by itself.
 - **`kb.glDebug(true)`** shows one line per GL layer over the keyboard: fps, frame time, resolution factor, heat level and the last shader error
   (`kb.glDebug(false)` hides it). The same numbers (plus shader cache hits) are in the mod's diagnostics.
-- `kb.supports("glFeedback")`, `kb.supports("glInstancing")`, `kb.supports("glDebug")`, `kb.supports("glQuality")`, `kb.supports("glTextures")`, `kb.supports("glData")`, `kb.supports("packedLists")` (QuickJS mods only), `kb.supports("glBigMesh")`, `kb.supports("glTiles")`, `kb.supports("bigScript")`, `kb.supports("worldFiles")`, `kb.supports("imageSettings")` and `kb.supports("scene3d")` are `true` in versions that have these.
+- `kb.supports("glFeedback")`, `kb.supports("glInstancing")`, `kb.supports("glDebug")`, `kb.supports("glQuality")`, `kb.supports("glTextures")`, `kb.supports("glData")`, `kb.supports("packedLists")` (QuickJS mods only), `kb.supports("luaNoise")` (Lua mods only), `kb.supports("noiseGrid")`, `kb.supports("glBigMesh")`, `kb.supports("glTiles")`, `kb.supports("bigScript")`, `kb.supports("worldFiles")`, `kb.supports("imageSettings")` and `kb.supports("scene3d")` are `true` in versions that have these.
 
 If the shader fails to compile or link, the reason goes to the mod's **Script log** and `kb.glError(fragSource)` returns it (or `null`).
 Reading the same uniform name in both stages with different precision is a common link error: declare it `highp` in both, or only in one stage.
@@ -894,6 +894,63 @@ local world = kb.mat4.fromTRS({ 2, 0, 5 }, q, { 1, 1, 1 })
 local p = kb.mat4.transformPoint(world, { 0, 0, 1 })   -- { 3, 0, 5 }
 ```
 
+
+### Noise (Lua `kb.noise` and `kb.noiseGrid` for every mod, 12.1.0 alpha 27)
+
+Terrain, clouds and textures made from value noise cost most of their time in the noise itself. The keyboard has the usual noise in native code, with the same arithmetic in the same order as the Lua code below, so it gives the very same numbers (bit for bit): a world made with it looks exactly like the one made with the script. Both can be switched off together in Diagnostics → Performance → "Native noise functions" (on by default).
+
+- **Lua, one value a call:** `kb.supports("luaNoise")` is true on a Lua keyboard with the switch on, and then `kb.noise` exists.
+- **Every mod, a whole grid in one call:** `kb.supports("noiseGrid")` is true while the switch is on. A QuickJS mod should use this one: a call from QuickJS into the keyboard costs more than the noise of one point, so one call a value would be slower than doing the math in JavaScript.
+
+| Function | Description |
+|---|---|
+| `kb.noise.hash(ix, iz)` | an integer lattice point to a number from 0 up to (not including) 1. Both arguments must be whole numbers |
+| `kb.noise.value(x, z)` | value noise: the hashes of the four corners of the cell, blended smoothly. 0 to 1 |
+| `kb.noise.fbm(x, z, octaves [, lacunarity, gain, offsetX, offsetZ])` | fractal noise: `octaves` (1 to 32) layers of `value`, each `lacunarity` times finer and `gain` times weaker. Defaults 2, 0.5, 17.3, 9.1. Layer `i` looks at `(x * f + i * offsetX, z * f + i * offsetZ)` |
+| `kb.noise.ridged(x, z, octaves [, lacunarity, gain, offsetX, offsetZ])` | the same with sharp ridges (`1 - abs(2 * value - 1)`, squared). Defaults 2, 0.5, 31.7, -13.9 |
+| `kb.noiseGrid(options)` | a list of `nx * nz` numbers, row by row with x running fastest. The point of cell `(i, j)` is `(x + i * dx, z + j * dz)` (`i` and `j` count from 0) |
+
+`kb.noiseGrid` options: `kind` (`"fbm"` by default, `"value"` or `"ridged"`), `x`, `z` (0), `dx`, `dz` (1), `nx`, `nz` (whole numbers, required, at most 65536 values together), and for `fbm` and `ridged` `octaves` (4), `lacunarity`, `gain`, `offsetX`, `offsetZ` as in the table. A wrong value raises an error. A coordinate that is NaN, infinite or larger than about 4e18 raises "noise coordinate out of range".
+
+The Lua code that `kb.noise` matches (for keyboards without it, and as the reference):
+
+```lua
+local floor, abs = math.floor, math.abs
+local function ihash(x, z)
+  local h = (x * 374761393 + z * 668265263) & 0xFFFFFFFF
+  h = ((h ~ (h >> 13)) * 1274126177) & 0xFFFFFFFF
+  h = h ~ (h >> 16)
+  return h / 4294967296.0
+end
+local function vnoise(x, z)
+  local xi, zi = floor(x), floor(z)
+  local xf, zf = x - xi, z - zi
+  local u, v = xf * xf * (3 - 2 * xf), zf * zf * (3 - 2 * zf)
+  local a, b = ihash(xi, zi), ihash(xi + 1, zi)
+  local c, d = ihash(xi, zi + 1), ihash(xi + 1, zi + 1)
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v
+end
+local function fbm(x, z, oct)            -- kb.noise.fbm(x, z, oct)
+  local s, a, f, n = 0, 0.5, 1, 0
+  for i = 0, oct - 1 do
+    s = s + a * vnoise(x * f + i * 17.3, z * f + i * 9.1)
+    n = n + a; a = a * 0.5; f = f * 2.0
+  end
+  return s / n
+end
+```
+
+```lua
+-- use the native one when there is one, keep the script's own as the fallback
+if kb.supports("luaNoise") then
+  fbm = function(x, z, oct) return kb.noise.fbm(x, z, oct, 2.0, 0.5, 17.3, 9.1) end
+end
+
+-- any mod: a 64 x 64 height map in one call
+local heights = kb.noiseGrid({ kind = "fbm", x = 0, z = 0, dx = 0.05, dz = 0.05, nx = 64, nz = 64, octaves = 5 })
+```
+
+The examples `bench_lua_noise.lua` and `bench_noise_grid.js` time the script's own noise against the native one on your phone.
 
 ## Sound, vibration, voice
 
