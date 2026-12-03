@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha22
+Twenty-second alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha22.md`.
+- **Fewer waits on the typing app:** the "is the field empty" question (two calls, 35 times in one alpha 21 report, 10 ms on average) is asked on the helper thread, and picking a suggestion no longer asks what stands before the cursor when the keyboard already knows (a space it just put there, or the start of the field). Switch: Diagnostics → Performance → "Fewer waits on the app while typing"
+- **Input method check in the background:** the two calls to Android when a field opens (`Subtypes.register` and `switchTo`, 150 to 247 ms on the main thread in two slow frames) run on a background thread. Switch: "Check the input method in the background"
+- **Lua benchmark in the report:** `bench_lua_helpers.lua` saves each result as a line in Diagnostics → Share report (needs "Collect timings")
+
 ## 12.1.0alpha21
 Twenty-first alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha21.md`.
 - **Shader data from QuickJS plugins without boxing:** the alpha 20 report showed the plugin call (32 to 55 ms for 8192 numbers) still ending in `GlSupport.toFloats`, which made one boxed number per item twice a frame (once to compare with the last frame, once to convert). A packed list now arrives as a `PackedNumbers` view of one `double[]`, and `toFloats` and the compare read the array directly. Nothing changes for plugins. No switch (it is the same list of numbers, only cheaper to read)

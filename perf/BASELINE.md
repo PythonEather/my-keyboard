@@ -53,6 +53,7 @@ the keyboard, so they grow with how long the person waited: 5.7 s (alpha 9), 37 
 | GL data feed 8192 numbers, 25% change, feed off | Redmi 9C | alpha18 | 30.5 / 83 | 25.8% | n/a | 42 | 91 | 100%, 36.3 to 35.8 °C, heat 0 |
 | GL data feed 8192 numbers, 25% change, feed on, packed lists in the JSON text | Redmi 9C | alpha19 | 30.9 / 83 | 25.0% | n/a | 49 | 98 | 93%, 38.5 to 37.8 °C, heat 0 |
 | GL data feed 8192 numbers, 25% change, feed on, packed bytes after the JSON text | Redmi 9C | alpha20 | 21.2 / 50 | 17.0% | n/a | 20 | 99 | 89%, 37.0 to 37.0 °C, heat 0 |
+| GL data feed 8192 numbers, 25% change, feed on, no boxing in toFloats | Redmi 9C | alpha21 | 18.4 / 33 | 13.9% | n/a | 17 | 87 | 82%, 34.9 to 35.1 °C, heat 0 |
 | typing burst | Redmi 9C | alpha15 | 22.4 / 50 | 20.8% | 1.6 | 65 | 92 | 2% charging, 36.5 to 36.2 °C, heat 0 |
 
 These Redmi 9C lines were taken at 2% battery while charging, not at the 50% and not-charging the method asks for, so the heat and battery
@@ -72,3 +73,5 @@ The alpha 19 line is no better than the alpha 18 lines (30.9 ms against 29.0 and
 parser spent its time on the escapes (stacks in `Integer.parseInt` and `String.fastSubstring`). Alpha 20 puts them after the JSON text.
 
 The alpha 20 line is the first real gain from the packed lists (21.2 ms against 30.9 ms for alpha 19). 91% of its slow frames were still the plugin call (32 to 55 ms), with `GlSupport.toFloats` in one stack. Alpha 21 stops boxing a number per item there.
+
+The alpha 21 line is a smaller gain (18.4 ms against 21.2 ms for alpha 20, one run each). The plugin call was still 98% of the slow frames (21 to 36 ms each). A second alpha 21 report after typing (49 key presses, Redmi 9C) gave key handling 2.9 ms on average, but press to next frame 55.8 ms on average (p95 82 ms), 7.7% slow frames (plugin call in 55% of them, UI thread in 43%), and these waits still on the main thread: `updateFieldEmpty` x35 (10 ms on average, 52 ms at most), `pickSuggestion` x8 (14 ms, 64 ms), `wordBeforePrevious` x6 (4 ms). The Lua JSON test: C parser 11.1 ms, Lua parser 11.3 ms for one parse of 500 objects (the same on this phone). Alpha 22 takes the first two waits off the main thread.

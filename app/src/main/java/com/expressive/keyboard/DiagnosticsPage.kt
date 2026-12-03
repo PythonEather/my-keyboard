@@ -214,6 +214,16 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.ASK_LATER, true
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Fewer waits on the app while typing",
+            "While you type, the keyboard asked the app you type in whether the field is empty (twice, waiting for both answers), and when you picked a suggestion it asked what stands before the cursor. Now the first question is asked in the background and the second is skipped when the keyboard already knows the answer. Nothing looks different. Turn off if the tools above the keys or the space after a suggestion behave differently than before",
+            BetaPrefs.FIELD_WAITS, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Check the input method in the background",
+            "When a text field opens, the keyboard asks Android which language (input method subtype) is active and switches it to match the keyboard. That used to freeze the keyboard for 150 to 250 ms in some reports. Now it runs in the background. Takes effect the next time a field opens",
+            BetaPrefs.SUBTYPE_OFF_THREAD, true
+        )
+        BetaToggle(
             Icons.Rounded.Speed, "Paste offer above the toolbar: fade in",
             "The paste offer above the toolbar fades and slides in its own row instead of popping in. The keyboard changes height once when it appears and once after it goes. Takes effect on the next offer",
             BetaPrefs.CLIP_OFFER_SLIDE, true

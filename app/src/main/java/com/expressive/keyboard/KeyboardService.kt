@@ -154,10 +154,11 @@ private val PAIRS = mapOf('(' to ')', '[' to ']', '{' to '}', '«' to '»')
 private const val KEEP_PAGE_ANY_FIELD = "*"
 
 /** 12.1.0 alpha 12: kinds of question to the typing app that go to the helper thread (see askAsync). */
-private const val READ_KINDS = 3
+private const val READ_KINDS = 4
 private const val KIND_CURSOR = 0
 private const val KIND_CALC = 1
 private const val KIND_SENTENCE = 2
+private const val KIND_EMPTY = 3
 
 /** 12.1.0 alpha 12: a question to the typing app on the calling thread, timed by the function that asked (see TextReads in Diagnostics.kt). */
 private fun InputConnection.timedBefore(n: Int, site: String): CharSequence? {
@@ -730,9 +731,14 @@ class ComposeKeyboardService : InputMethodService(),
         // подтип ввода (язык проверки правописания в приложении) — под текущий язык клавиатуры
         val enabled = Languages.enabled(settings)
         // после показа окна: переключение подтипа в самом начале ввода сбивало бы приложение
-        serviceScope.launch(Dispatchers.Main) {
+        // 12.1.0 alpha 22: both calls talk to Android (binder) and blocked the main thread for 150 to 250 ms in alpha 21 reports, so with
+        // the switch on they run in the background (the API 28+ path only: before it the call needs the window token). Switch: BetaPrefs.subtypeOffThread
+        val subtypeLang = kb.language
+        val subtypeVerify = !restarting
+        val subtypeOffMain = BetaPrefs.subtypeOffThread && Build.VERSION.SDK_INT >= 28
+        serviceScope.launch(if (subtypeOffMain) Dispatchers.Default else Dispatchers.Main) {
             Subtypes.register(this@ComposeKeyboardService, enabled)
-            Subtypes.switchTo(this@ComposeKeyboardService, kb.language, verify = !restarting)
+            Subtypes.switchTo(this@ComposeKeyboardService, if (subtypeOffMain) subtypeLang else kb.language, verify = subtypeVerify)
         }
         ClipStore.scanScreenshots(this, settings, ::onScreenshot)
     }
@@ -1677,16 +1683,36 @@ class ComposeKeyboardService : InputMethodService(),
 
     /** Пусто ли поле: запрос к полю — только когда курсор в самом начале или неизвестен. */
     private fun updateFieldEmpty() {
+        // 12.1.0 alpha 22: with the cursor at the start the keyboard asked the app twice (before and after the cursor) and waited for both
+        // (10 ms on average, 52 ms at most, 35 times in one alpha 21 report). Now it keeps what it knows, asks on the helper thread
+        // and applies the answer when it comes. Switch: BetaPrefs.fieldWaitsOffMain
+        val later = BetaPrefs.askOffThread && BetaPrefs.fieldWaitsOffMain
+        var ask = false
         val empty = composing.isEmpty() && rawComposing.isEmpty() && !flags.isPassword && run {
             val pos = selectionStart()
             if (pos > 0) return@run false
             // позиция неизвестна — не спрашиваем поле на каждой букве, оставляем как было
             if (pos < 0) return@run kb.fieldEmpty
             val ic = currentInputConnection ?: return@run false
+            if (later) {
+                ask = true
+                return@run kb.fieldEmpty
+            }
             runCatching {
                 ic.timedBefore(1, "updateFieldEmpty").isNullOrEmpty() && ic.timedAfter(1, "updateFieldEmpty").isNullOrEmpty()
             }.getOrDefault(false)
         }
+        applyFieldEmpty(empty)
+        if (ask) {
+            askAsync(KIND_EMPTY, 1, 1) { before, after ->
+                // typing or a move in the meantime: that path asked its own question
+                if (composing.isNotEmpty() || rawComposing.isNotEmpty() || flags.isPassword || selectionStart() != 0) return@askAsync
+                applyFieldEmpty(before.isNullOrEmpty() && after.isNullOrEmpty())
+            }
+        }
+    }
+
+    private fun applyFieldEmpty(empty: Boolean) {
         if (kb.fieldEmpty != empty) kb.fieldEmpty = empty
         if (empty) reofferParked()
         if (!empty && kb.toolsDismissed) kb.toolsDismissed = false
@@ -2896,7 +2922,11 @@ class ComposeKeyboardService : InputMethodService(),
             if (chip.isKeepExact && composing.isNotEmpty() && word == composing) WordPredictorEngine.rejectCorrection(kb.language, word)
             if (composing.isEmpty() && kb.shift != ShiftState.OFF) word = word.replaceFirstChar { it.uppercase() }
             // курсор стоит вплотную к слову (его переставили) — следующее слово не должно к нему приклеиться
-            val glue = composing.isEmpty() && ic.timedBefore(1, "pickSuggestion")?.lastOrNull()?.let { isWordLetter(it) || it.isDigit() } == true
+            // 12.1.0 alpha 22: the question blocked the main thread (14 ms on average, 64 ms at most in an alpha 21 report). It is not asked when the
+            // keyboard knows what stands before the cursor: a space it put there or that was just typed (both are forgotten when the cursor moves),
+            // or the start of the field. Any doubt is the old question. Switch: BetaPrefs.fieldWaitsOffMain
+            val knownNoGlue = BetaPrefs.fieldWaitsOffMain && (autoSpace || lastActionWasSpace || selectionStart() == 0)
+            val glue = composing.isEmpty() && !knownNoGlue && ic.timedBefore(1, "pickSuggestion")?.lastOrNull()?.let { isWordLetter(it) || it.isDigit() } == true
             icCommit(ic, (if (glue) " " else "") + "$word ")
             charBeforeAutoSpace = word.lastOrNull()
             // выбранная подсказка — сигнал сильнее, чем просто набранное слово
