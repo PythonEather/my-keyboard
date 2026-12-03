@@ -48,6 +48,9 @@ the keyboard, so they grow with how long the person waited: 5.7 s (alpha 9), 37 
 | scene 500 (256 drawn) | Redmi 9C | alpha16 | 17.1 / 33 | 6.1% | n/a | 16 | 90 | 2% charging, 34.6 to 34.3 °C, heat 0 |
 | scene 2000 (256 drawn) | Redmi 9C | alpha16 | 22.9 / 50 | 26.5% | n/a | 43 | 87 | 2% charging, 34.5 to 34.5 °C, heat 0 |
 | scene 2000 (2000 drawn, 1 instanced call) | Redmi 9C | alpha17 | 22.3 / 50 | 26.3% | n/a | 46 | 117 | 60%, 34.1 to 34.1 °C, heat 0 |
+| scene 2000 (2000 drawn, 1 instanced call) | Redmi 9C | alpha18 | 21.6 / 50 | 25.4% | n/a | 42 | 96 | 100%, 33.8 to 33.8 °C, heat 0 |
+| GL data feed 8192 numbers, 25% change, feed on | Redmi 9C | alpha18 | 29.0 / 83 | 25.4% | n/a | 36 | 122 | 100%, 35.2 to 35.2 °C, heat 0 |
+| GL data feed 8192 numbers, 25% change, feed off | Redmi 9C | alpha18 | 30.5 / 83 | 25.8% | n/a | 42 | 91 | 100%, 36.3 to 35.8 °C, heat 0 |
 | typing burst | Redmi 9C | alpha15 | 22.4 / 50 | 20.8% | 1.6 | 65 | 92 | 2% charging, 36.5 to 36.2 °C, heat 0 |
 
 These Redmi 9C lines were taken at 2% battery while charging, not at the 50% and not-charging the method asks for, so the heat and battery
@@ -58,3 +61,7 @@ objects in one instanced call at the same frame time as the 256 of alpha 16 (88%
 
 Rules for reading a new line against the baseline: a step is not done if the average frame time, the 95th percentile or the
 Java collection count gets worse than the baseline by more than about 10% on either phone.
+
+The two alpha 18 GL data feed lines are the same run with the feed on and off: the frame time did not change, and 91 to 93% of the slow frames
+were the plugin call (53 to 102 ms for 8192 numbers) while the GL pass was 1 to 5 ms. The cost is the script turning the numbers into text and
+the keyboard parsing them (alpha 19, packed number lists). Compare the next lines of this run with these two.

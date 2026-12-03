@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha19
+Nineteenth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha19.md`.
+- **Packed number lists (QuickJS plugins):** a list of 64 or more numbers, or a `Float32Array`, `Float64Array` or `Int32Array`, goes between a QuickJS plugin and the keyboard as bytes instead of text. Meshes, `iData` and other big lists no longer pay for turning every number into digits and back. A plain list arrives as the same list of numbers as before; a typed array arrives as a float, double or int array. Switch: Diagnostics → Performance → "Packed number lists for QuickJS plugins". `kb.supports("packedLists")`
+- **Binary word lists:** the word pairs and triples of a language (`en_bi`, `ru_bi`, `ru_tri`) are read from a file that is built once and mapped into memory, not parsed from megabytes of text at every start. The first start after an update builds the file; the next starts map it. Suggestions give the same answers as before. Switch: Diagnostics → Performance → "Binary word lists"
+- **Report:** a new block "Word lists (this run)" says for each pair model whether it came from the file or the text, and how long it took
+- **Tests:** the new model is compared with the old one on the real English and Russian pairs, and a cut-off or foreign file is refused
+
 ## 12.1.0alpha18
 Eighteenth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha18.md`.
 - **Built-ins in one block:** a GL shader (OpenGL ES 3.0) that declares `layout(std140) uniform KbBuiltins { ... }` gets `iTime`, `iFrame`, `iResolution`, `iDensity`, `iTouch`, `iTilt` and `iAudio` from one buffer, written with one call per frame instead of one call each. Where each member sits is asked from the driver, so any order and any subset works

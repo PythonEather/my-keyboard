@@ -169,6 +169,16 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.SCENE_INSTANCED, true
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Packed number lists for QuickJS plugins",
+            "A long list of numbers (64 or more), or a Float32Array, Float64Array or Int32Array, goes between a QuickJS plugin and the keyboard as bytes instead of text. That is much cheaper for meshes, shader data (iData) and other big lists. Takes effect when a plugin loads. Turn off if a plugin gets wrong numbers",
+            BetaPrefs.QJS_PACKED, true
+        )
+        BetaToggle(
+            Icons.Rounded.Memory, "Binary word lists",
+            "The word pairs and triples of a language are read from a file that was built once and is mapped into memory, instead of parsing megabytes of text at every start. The first start after an update still reads the text and saves the file. Takes effect when a dictionary loads (restart the keyboard). Turn off if suggestions look different or the keyboard fails to load a language",
+            BetaPrefs.DICT_BINARY, true
+        )
+        BetaToggle(
             Icons.Rounded.Memory, "Packed numbers for Lua plugins",
             "Long lists of numbers go between a Lua plugin and the keyboard as one array instead of one object per number, so there is less garbage to clean up. Takes effect when a plugin loads. Turn off if a Lua plugin gets wrong numbers",
             BetaPrefs.LUA_PACKED, true

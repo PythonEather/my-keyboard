@@ -20,6 +20,45 @@
     const deleteCallback = callbacks.delete.bind(callbacks);
     let nextCallback = 1;
 
+    // 12.1.0 alpha 19: a long list of numbers, or a Float32Array / Float64Array / Int32Array, crosses as bytes instead of text.
+    // JSON.stringify and the parser on the other side spend most of their time on the digits of big lists. The bytes travel as a
+    // string whose characters are all below 256, which survives the JSON text exactly. Kotlin turns it back (PackedLists).
+    // The keyboard sets __kbPack before this file runs (the switch "Packed number lists for QuickJS plugins").
+    const F64 = Float64Array;
+    const F32 = Float32Array;
+    const I32 = Int32Array;
+    const U8 = Uint8Array;
+    const fromCharCode = String.fromCharCode;
+    const PACK_MIN = 64;
+    const PACK_MAX = 100000;
+    const littleEndian = new U8(new F64([1]).buffer)[7] === 0x3f;
+    const pack = global.__kbPack === true && littleEndian;
+    delete global.__kbPack;
+
+    function bytesText(view) {
+        const bytes = new U8(view.buffer, view.byteOffset, view.byteLength);
+        let text = "";
+        // small chunks: every argument of apply sits on the native stack
+        for (let i = 0; i < bytes.length; i += 1024) text += apply(fromCharCode, null, bytes.subarray(i, i + 1024));
+        return text;
+    }
+
+    // undefined = not a list this path takes: the ordinary encoding follows
+    function packList(value) {
+        if (value instanceof F32) return tuple("p", "F", bytesText(value));
+        if (value instanceof F64) return tuple("p", "D", bytesText(value));
+        if (value instanceof I32) return tuple("p", "I", bytesText(value));
+        if (!isArray(value) || value.length < PACK_MIN) return undefined;
+        const n = value.length < PACK_MAX ? value.length : PACK_MAX;
+        const numbers = new F64(n);
+        for (let i = 0; i < n; i++) {
+            const item = value[i];
+            if (typeof item !== "number") return undefined;
+            numbers[i] = item;
+        }
+        return tuple("p", "d", bytesText(numbers));
+    }
+
     // Prevent a plugin's Array.prototype.toJSON from changing the wire format.
     function tuple(...items) {
         return withoutPrototype(items, null);
@@ -39,6 +78,10 @@
                 return tuple("f", id);
             }
             case "object": {
+                if (pack) {
+                    const packed = packList(value);
+                    if (packed !== undefined) return packed;
+                }
                 const result = tuple();
                 if (isArray(value)) {
                     for (let i = 0; i < value.length && i < 100000; i++) {

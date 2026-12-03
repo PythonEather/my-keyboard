@@ -1588,6 +1588,7 @@ object ScriptHost {
                 "mediaInfo" -> m.has("media") && MediaBridge.hasAccess(ctx)
                 "dynamicShadow" -> true
                 "bench" -> true
+                "packedLists" -> m.plugin.scriptEngine == PluginScriptEngine.QUICKJS && BetaPrefs.qjsPacked
                 "physics" -> PluginPhysics.available
                 else -> false
             }

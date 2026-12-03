@@ -47,6 +47,8 @@ internal object BetaPrefs {
     const val CLIP_OFFER_RESERVE = "clip_offer_reserve"
     const val EMOJI_AHEAD = "emoji_ahead"
     const val ASK_OFF_THREAD = "ask_off_thread"
+    const val DICT_BINARY = "dict_binary"
+    const val QJS_PACKED = "qjs_packed"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -112,6 +114,10 @@ internal object BetaPrefs {
     val emojiAhead: Boolean get() = b(EMOJI_AHEAD, true)
     /** 12.1.0 alpha 10: the late check of the first capital letter asks the typing app on a helper thread, so the main thread never waits for the answer. Off = on the main thread, as in alpha 9. */
     val askOffThread: Boolean get() = b(ASK_OFF_THREAD, true)
+    /** 12.1.0 alpha 19: the word pairs and word triples of a language are read from a file that was built once and is mapped into memory. Off = the text is parsed at every start, as before. Read when a dictionary loads. */
+    val dictBinary: Boolean get() = b(DICT_BINARY, true)
+    /** 12.1.0 alpha 19: a long list of numbers (or a Float32Array, Float64Array, Int32Array) crosses between a QuickJS plugin and the keyboard as bytes, not as text. Off = as text, as before. Read when a plugin loads. */
+    val qjsPacked: Boolean get() = b(QJS_PACKED, true)
 
     /**
      * The beta program, like the one in Google Play: on = test versions are offered, off = only final releases. Phones that never

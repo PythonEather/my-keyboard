@@ -360,71 +360,6 @@ class RareWords private constructor(
     }
 }
 
-/**
- * Пары слов из Google Books Ngrams (dict/<code>_bi.txt): что идёт за предыдущим словом и насколько вероятно.
- * Хранится массивами, а не картой строк: 200 000 пар занимают единицы мегабайт памяти.
- * Строка файла: «слово следующее/вес следующее/вес …», вес = round(-2·ln P), варианты по убыванию вероятности.
- */
-class BigramModel(lines: List<String>) {
-    private val vocab: Array<String>
-    private val starts: IntArray
-    private val prevs: IntArray
-    private val nexts: IntArray
-    private val weights: ByteArray
-
-    init {
-        val all = java.util.TreeSet<String>()
-        val rows = lines.mapNotNull { l -> l.split(' ').takeIf { it.size >= 2 } }
-        for (r in rows) {
-            all += r[0]
-            for (i in 1 until r.size) all += r[i].substringBefore('/')
-        }
-        vocab = all.toTypedArray()
-        val sorted = rows.sortedBy { it[0] }
-        val total = sorted.sumOf { it.size - 1 }
-        prevs = IntArray(sorted.size)
-        starts = IntArray(sorted.size + 1)
-        nexts = IntArray(total)
-        weights = ByteArray(total)
-        var k = 0
-        sorted.forEachIndexed { n, r ->
-            prevs[n] = java.util.Arrays.binarySearch(vocab, r[0])
-            starts[n] = k
-            for (i in 1 until r.size) {
-                val cut = r[i].lastIndexOf('/')
-                nexts[k] = java.util.Arrays.binarySearch(vocab, r[i].substring(0, cut))
-                weights[k] = (r[i].substring(cut + 1).toIntOrNull() ?: 40).toByte()
-                k++
-            }
-        }
-        starts[sorted.size] = k
-    }
-
-    private fun row(prev: String): Int {
-        val id = java.util.Arrays.binarySearch(vocab, prev)
-        return if (id < 0) -1 else java.util.Arrays.binarySearch(prevs, id)
-    }
-
-    /** -ln P(w | prev) или отрицательное, если такой пары в модели нет. */
-    fun cost(prev: String, w: String): Float {
-        val r = row(prev)
-        if (r < 0) return -1f
-        val id = java.util.Arrays.binarySearch(vocab, w)
-        if (id < 0) return -1f
-        for (i in starts[r] until starts[r + 1]) if (nexts[i] == id) return weights[i] / 2f
-        return -1f
-    }
-
-    fun known(prev: String): Boolean = row(prev) >= 0
-
-    /** Следующие слова по убыванию вероятности. */
-    fun next(prev: String): List<String> {
-        val r = row(prev)
-        if (r < 0) return emptyList()
-        return (starts[r] until starts[r + 1]).map { vocab[nexts[it]] }
-    }
-}
-
 /** Словарь одного языка: слова по убыванию частоты, редкие формы и частые ошибки написания. */
 class LangDict(words: List<String>, rare: RareWords? = null, typos: Map<String, String> = emptyMap()) {
     /** Дочитываются после частых слов: подсказки работают сразу, не дожидаясь их. */
@@ -585,19 +520,54 @@ object Dictionaries {
 
     fun readBigrams(context: Context, code: String): BigramModel? = runCatching {
         if (!bundled(context, code + "_bi")) null
-        else BigramModel(context.assets.open("dict/${code}_bi.txt").bufferedReader().use { it.readLines() })
+        else loadPairs(context, code, "bi") { BigramModel(context.assets.open("dict/${code}_bi.txt").bufferedReader().use { it.readLines() }) }
     }.getOrNull()
 
     /** Тройки: строки «слово слово следующее/вес …» → модель с контекстом «слово|слово». */
     fun readTrigrams(context: Context, code: String): BigramModel? = runCatching {
         if (!bundled(context, code + "_tri")) null
-        else BigramModel(context.assets.open("dict/${code}_tri.txt").bufferedReader().use { r ->
-            r.readLines().mapNotNull { l ->
-                val a = l.indexOf(' ')
-                if (a <= 0) null else l.substring(0, a) + "|" + l.substring(a + 1)
-            }
-        })
+        else loadPairs(context, code, "tri") {
+            BigramModel(context.assets.open("dict/${code}_tri.txt").bufferedReader().use { r ->
+                r.readLines().mapNotNull { l ->
+                    val a = l.indexOf(' ')
+                    if (a <= 0) null else l.substring(0, a) + "|" + l.substring(a + 1)
+                }
+            })
+        }
     }.getOrNull()
+
+    /**
+     * 12.1.0 alpha 19: the word pairs of a language come from a file that was built once and is mapped into memory (no text to read
+     * and parse, nothing of it in the Java heap). The first start of a new version, or a start after the system cleaned the cache,
+     * builds the model from the text and saves the file for the next start. Off ("Binary word lists" in Diagnostics): the text is
+     * parsed at every start, as before alpha 19. How long each way took is in the Diagnostics report ([DictLoadStats]).
+     */
+    private fun loadPairs(context: Context, code: String, kind: String, fromText: () -> BigramModel): BigramModel {
+        val started = SystemClock.elapsedRealtime()
+        if (!BetaPrefs.dictBinary) {
+            val m = fromText()
+            DictLoadStats.add("${code}_$kind", "text", SystemClock.elapsedRealtime() - started, m.pairCount, 0L)
+            return m
+        }
+        val stamp = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrDefault(0L)
+        val dir = File(context.cacheDir, "dict").apply { mkdirs() }
+        val cache = File(dir, "$code-$kind-$stamp.bgm")
+        BigramModel.load(cache)?.let {
+            DictLoadStats.add("${code}_$kind", "file", SystemClock.elapsedRealtime() - started, it.pairCount, cache.length())
+            return it
+        }
+        val model = fromText()
+        val built = SystemClock.elapsedRealtime() - started
+        var size = 0L
+        runCatching {
+            dir.listFiles()?.filter { it.name.startsWith("$code-$kind-") }?.forEach { it.delete() }
+            val tmp = File(dir, cache.name + ".tmp")
+            model.save(tmp)
+            if (tmp.renameTo(cache)) size = cache.length() else tmp.delete()
+        }
+        DictLoadStats.add("${code}_$kind", "text, saved", built, model.pairCount, size)
+        return model
+    }
 
     fun readNames(context: Context, code: String): Set<String> = runCatching {
         if (!bundled(context, code + "_names")) emptySet()

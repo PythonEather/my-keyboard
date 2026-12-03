@@ -24,7 +24,9 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
         WeakReference<Callback>(callback, queue)
 
     override fun load(bindings: Map<String, Any?>, prelude: String, source: String, filename: String) {
-        val bootstrap = assets.open("quickjs/plugin-bridge.js").bufferedReader().use { it.readText() }
+        // the switch is read here, when a plugin loads; the bridge reads it once and removes it (see plugin-bridge.js)
+        val bootstrap = "globalThis.__kbPack = ${BetaPrefs.qjsPacked};\n" +
+            assets.open("quickjs/plugin-bridge.js").bufferedReader().use { it.readText() }
         run(BOOTSTRAP, bootstrap, "quickjs-bridge.js")
         dispatch("install", encode(bindings))
         run(EVAL, prelude, "kb-prelude.js")
@@ -122,6 +124,7 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
                 val id = value.getInt(1)
                 callbacks[id]?.get() ?: Callback(id).also { callbacks[id] = CallbackRef(id, it, collectedFunctions) }
             }
+            "p" -> PackedLists.unpack(value.getString(1), value.getString(2))
             "a" -> value.getJSONArray(1).let { array -> List(array.length()) { decode(array.get(it)) } }
             "o" -> value.getJSONArray(1).let { entries ->
                 buildMap {

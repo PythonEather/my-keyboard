@@ -482,6 +482,13 @@ kb.glUniforms("bars", { iData: numbers });   // later, as often as you like
 Without OpenGL ES 3.0, or with the switch off, `iData` is not fed and `kb.glError` says so. A complete test is
 [`bench_gl_data.js`](app/src/main/assets/examples/bench_gl_data.js).
 
+**Big lists of numbers (QuickJS, 12.1.0 alpha 19).** Check with `kb.supports("packedLists")`. A list of 64 or more numbers that a QuickJS mod
+passes to any `kb.*` function (mesh attributes, `iData`, big lists in `kb.scene`) crosses as bytes, not as text. Nothing has to change in the mod:
+a plain list still arrives as a list of numbers, exactly (8 bytes a number). A `Float32Array`, `Float64Array` or `Int32Array` also works and arrives
+as a float, double or int array; use a `Float32Array` for shader data, it is half the size. A short list, or a list that holds anything but numbers,
+is sent the old way. Switch: Settings → Diagnostics → Performance (alpha) → "Packed number lists for QuickJS plugins", read when a mod loads. Lua mods
+have their own packed path and Rhino mods are not changed.
+
 **Pictures chosen by the user.** A setting of type `image` lets the person using your mod pick a picture from the gallery (a photo on the cube,
 their own sprite, a custom noise). Check with `kb.supports("imageSettings")`.
 
@@ -581,7 +588,7 @@ kb.glTiles("terrain");                       // { tiles, numbers }, or null
   longer freeze the first frames. Updating the GPU driver or the system invalidates it by itself.
 - **`kb.glDebug(true)`** shows one line per GL layer over the keyboard: fps, frame time, resolution factor, heat level and the last shader error
   (`kb.glDebug(false)` hides it). The same numbers (plus shader cache hits) are in the mod's diagnostics.
-- `kb.supports("glFeedback")`, `kb.supports("glInstancing")`, `kb.supports("glDebug")`, `kb.supports("glQuality")`, `kb.supports("glTextures")`, `kb.supports("glData")`, `kb.supports("glBigMesh")`, `kb.supports("glTiles")`, `kb.supports("bigScript")`, `kb.supports("worldFiles")`, `kb.supports("imageSettings")` and `kb.supports("scene3d")` are `true` in versions that have these.
+- `kb.supports("glFeedback")`, `kb.supports("glInstancing")`, `kb.supports("glDebug")`, `kb.supports("glQuality")`, `kb.supports("glTextures")`, `kb.supports("glData")`, `kb.supports("packedLists")` (QuickJS mods only), `kb.supports("glBigMesh")`, `kb.supports("glTiles")`, `kb.supports("bigScript")`, `kb.supports("worldFiles")`, `kb.supports("imageSettings")` and `kb.supports("scene3d")` are `true` in versions that have these.
 
 If the shader fails to compile or link, the reason goes to the mod's **Script log** and `kb.glError(fragSource)` returns it (or `null`).
 Reading the same uniform name in both stages with different precision is a common link error: declare it `highp` in both, or only in one stage.
