@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -168,9 +169,9 @@ internal fun PinnedBar(page: SettingsPage, content: @Composable () -> Unit) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CompactHeader(title: String, showBack: Boolean, onBack: () -> Unit) {
+internal fun CompactHeader(title: String, showBack: Boolean, solid: Boolean = true, onBack: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(settingsPageBg()).statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().then(if (solid) Modifier.background(settingsPageBg()) else Modifier).statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -189,6 +190,34 @@ internal fun CompactHeader(title: String, showBack: Boolean, onBack: () -> Unit)
             color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis
         )
     }
+}
+
+/**
+ * 12.1.0 alpha 31: the header of a page with "Fading top bar" on. No solid box: the colour of the page is nearly solid at the top (under
+ * the clock and the status icons) and fades to clear below the title, over [FADE_DP], so what scrolls under it fades out instead of being
+ * cut off. The fade is drawn below the header's own bounds, so it takes no room and does not catch touches. [onHeight] gets the height of the
+ * header itself in pixels (without the fade), for the page to start its content below it.
+ */
+@Composable
+internal fun FadingHeader(title: String, showBack: Boolean, tint: androidx.compose.ui.graphics.Color, onHeight: (Int) -> Unit, modifier: Modifier = Modifier, onBack: () -> Unit) {
+    Box(
+        modifier.fillMaxWidth()
+            .onSizeChanged { onHeight(it.height) }
+            .drawBehind {
+                val h = size.height
+                val f = 28.dp.toPx()
+                val solidColor = tint.copy(alpha = 0.94f)
+                drawRect(
+                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                        0f to solidColor,
+                        (h / (h + f)).coerceIn(0f, 1f) to solidColor,
+                        1f to androidx.compose.ui.graphics.Color.Transparent,
+                        startY = 0f, endY = h + f
+                    ),
+                    size = androidx.compose.ui.geometry.Size(size.width, h + f)
+                )
+            }
+    ) { CompactHeader(title, showBack, solid = false, onBack = onBack) }
 }
 
 // ----------------------------------------------------------------------------------------- live preview

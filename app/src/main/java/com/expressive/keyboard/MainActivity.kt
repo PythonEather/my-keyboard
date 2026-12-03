@@ -404,12 +404,19 @@ internal fun SettingsPageScaffold(
             runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.NEW_LOOK, true) }.getOrDefault(true)
     }
     val cardTint = remember(page) { readCardTint(appContext) }
+    // 12.1.0 alpha 31: "Fading top bar" (Smart tools). The header floats over the page; a page with fixed parts above its scrolling part starts
+    // below the header, a page without them (the main menu) scrolls under it.
+    val fadeBar = remember(page) { runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.FADE_TOP_BAR, true) }.getOrDefault(true) }
+    val fixedAbove = newLook || showTest || tabInfo != null || page == SettingsPage.ANIMATIONS
+    var headerPx by remember { mutableStateOf(0) }
+    val headerDp = with(androidx.compose.ui.platform.LocalDensity.current) { headerPx.toDp() }
     Scaffold(
         // the collapsing bar must not see the scrolling when the compact header is used: it would swallow it
-        modifier = if (newLook) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = if (newLook || fadeBar) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = settingsPageBg(),
         topBar = {
-            if (newLook) CompactHeader(page.title, showBack) { onNavigate(page.parent) }
+            if (fadeBar) { /* the header is drawn over the page below */ }
+            else if (newLook) CompactHeader(page.title, showBack) { onNavigate(page.parent) }
             else LargeTopAppBar(
                 title = { Text(tr(page.title), fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
@@ -432,7 +439,8 @@ internal fun SettingsPageScaffold(
             if (pinned != null && pinned.first == page) pinned.second()
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(padding).padding(top = if (fadeBar && fixedAbove) headerDp else 0.dp)) {
             if (showTest) {
                 PillField(
                     testText, { testText = it }, "Проверьте клавиатуру здесь…", Icons.Rounded.Keyboard,
@@ -454,7 +462,7 @@ internal fun SettingsPageScaffold(
                     .graphicsLayer { alpha = bodyAlpha },
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(if (fadeBar && !fixedAbove) headerDp + 4.dp else 4.dp))
                 if (bodyReady) {
                 val expressiveLook = DesignStyle.keepsExpressiveSettings(settings.designStyle) && settings.shapeAmount == ShapeAmount.FULL
                 val subLook = remember(page, expressiveLook) { if (page == SettingsPage.HOME) null else SubpageLook(expressiveLook) }
@@ -498,6 +506,10 @@ internal fun SettingsPageScaffold(
                 }
                 Spacer(Modifier.height(24.dp))
             }
+        }
+        if (fadeBar) {
+            FadingHeader(page.title, showBack, cs.surfaceContainer, { headerPx = it }, Modifier.align(Alignment.TopStart)) { onNavigate(page.parent) }
+        }
         }
     }
 }

@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha31
+Thirty-first alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha31.md`.
+- **Fading top bar for the settings pages:** the solid bar at the top is gone. The title floats over the page and the page fades out under the clock and the title. The main menu scrolls under it. Switch: "Fading top bar" (Smart tools → Settings look, on by default).
+
 ## 12.1.0alpha30
 Thirtieth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha30.md`.
 - **Fixed a Lua bug from alpha 29:** the new time-limit check reset the VM's argument count when it ran at a function call, so a call could get wrong arguments. In Jade Peaks this showed up as `attempt to compare number with table` and the loading stopped. Only alpha 29 is affected.

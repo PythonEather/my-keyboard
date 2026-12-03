@@ -30,6 +30,7 @@ internal object BetaPrefs {
     const val BETA_JOINED_AT = "beta_joined_at"
     const val SEGMENTED_DOWNLOAD = "segmented_download"
     const val NEW_LOOK = "new_look"
+    const val FADE_TOP_BAR = "fade_top_bar"
     const val CARD_TINT = "card_tint"
     const val CARD_COLOR = "card_color"
     const val FRAME_BUDGET = "frame_budget"
@@ -95,6 +96,8 @@ internal object BetaPrefs {
     val betaUpdates: Boolean get() = b(BETA_UPDATES, false)
     val segmentedDownload: Boolean get() = b(SEGMENTED_DOWNLOAD, true)
     val newLook: Boolean get() = b(NEW_LOOK, true)
+    /** 12.1.0 alpha 31: the top of a settings page is a fade, not a solid bar. Off = the old bars. */
+    val fadeTopBar: Boolean get() = b(FADE_TOP_BAR, true)
     /** 12.1.0 alpha: short time limit for plugin frames plus a rest after a slow frame. Off = the old 300 ms limit for frames. */
     val frameBudget: Boolean get() = b(FRAME_BUDGET, true)
     /** 12.1.0 alpha 2: mesh data goes to the GPU through one reusable buffer and changed parts only. Off = the old upload. */

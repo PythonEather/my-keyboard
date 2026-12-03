@@ -112,6 +112,11 @@ internal fun SmartToolsPage(settings: KeyboardSettings) {
             "Expressive Material 3 layout (tinted section cards, jump bar, bouncy tiles, sliders with minus and plus) on every page except the main menu and About. Applies when you open a page. Off: the look of beta 1",
             BetaPrefs.NEW_LOOK, true
         )
+        BetaToggle(
+            Icons.Rounded.Palette, "Fading top bar",
+            "The title at the top of a settings page has no solid bar: the page fades out under the clock and the title. The main menu scrolls under it. Applies when you open a page. Off: the old solid bars",
+            BetaPrefs.FADE_TOP_BAR, true
+        )
         ChoiceItem(
             Icons.Rounded.ColorLens, "Section card colour",
             "The tint of the big card behind each group of settings. Mixed gives every section its own tone. Applies when you open a page",
