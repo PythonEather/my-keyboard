@@ -379,6 +379,9 @@ LUA_API lua_State *lua_newstate (lua_Alloc f, void *ud, unsigned seed) {
   g->gcsteps = 0;
   g->gcmaxstep = 0;
   g->gctiming = 0;
+  g->dl_count = INT_MAX;
+  g->dl_every = 2048;
+  g->dl_cb = NULL;
   g->GCdebt = 0;
   setivalue(&g->nilvalue, 0);  /* to signal that state is not yet built */
   setgcparam(g, PAUSE, LUAI_GCPAUSE);

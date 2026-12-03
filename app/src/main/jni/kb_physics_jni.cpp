@@ -26,6 +26,7 @@ FN(jlong, create)(JNIEnv*, jclass, jint maxBodies, jfloat gx, jfloat gy, jfloat 
 }
 FN(void, destroy)(JNIEnv*, jclass, jlong h) { kbp::destroy(W(h)); }
 FN(void, setBackground)(JNIEnv*, jclass, jlong h, jboolean on) { kbp::setBackground(W(h), on != JNI_FALSE); }
+FN(void, setSkipWait)(JNIEnv*, jclass, jlong h, jboolean on) { kbp::setSkipWait(W(h), on != JNI_FALSE); }
 FN(void, setGravity)(JNIEnv*, jclass, jlong h, jfloat x, jfloat y, jfloat z) { kbp::setGravity(W(h), x, y, z); }
 
 FN(jint, addBoxes)(JNIEnv* e, jclass, jlong h, jfloatArray data, jint count, jfloat friction, jfloat rest) {

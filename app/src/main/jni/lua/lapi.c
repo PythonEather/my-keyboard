@@ -1492,3 +1492,21 @@ LUA_API void lua_kbgcstats (lua_State *L, int enable, int reset, long long *out)
   }
   lua_unlock(L);
 }
+
+
+/* Expressive Keyboard fork (12.1.0 alpha 29): see lua.h. */
+LUA_API void lua_kbsetdeadline (lua_State *L, int (*cb) (lua_State *L), int every) {
+  global_State *g = G(L);
+  lua_lock(L);
+  if (every < 16) every = 16;
+  g->dl_cb = cb;
+  g->dl_every = every;
+  g->dl_count = cb ? every : INT_MAX;
+  lua_unlock(L);
+}
+
+
+LUA_API void lua_kbcheckdeadline (lua_State *L) {
+  global_State *g = G(L);
+  if (g->dl_cb) g->dl_count = 0;
+}

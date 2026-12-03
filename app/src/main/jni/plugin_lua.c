@@ -39,8 +39,22 @@ int kbh_open(lua_State *L);
 
 enum RunMode { BOOTSTRAP, EVAL };
 
-#define MEMORY_LIMIT (256u * 1024u * 1024u)
+#define MEMORY_LIMIT (256u * 1024u * 1024u)   /* the limit when Kotlin does not pass one (12.1.0 alpha 29: it scales it to the device) */
 #define HOOK_COUNT 10000
+#define DEADLINE_EVERY 2048                 /* 12.1.0 alpha 29: calls and jumps back between two reads of the clock (see lua_kbsetdeadline) */
+#define OPT_FAST_DEADLINE 1                 /* options of nativeCreate */
+#define OPT_POOL 2
+/* 12.1.0 alpha 29: blocks of up to POOL_MAX bytes (most of what a script allocates: tables, strings, closures) are cut from 32 KiB chunks and
+ * kept on a free list per size when they are freed. No header per block, no call to malloc and free. The chunks go back at nativeClose. */
+#define POOL_MAX 256
+#if UINTPTR_MAX > 0xFFFFFFFFu
+#define POOL_GRAIN 16                       /* Lua's userdata is aligned for long double: 16 on a 64-bit phone */
+#else
+#define POOL_GRAIN 8
+#endif
+#define POOL_CLASSES (POOL_MAX / POOL_GRAIN)
+#define POOL_CHUNK (32u * 1024u)
+#define POOL_HEADER 16u
 #define DATA_LIMIT (16u * 1024u * 1024u)   /* string bytes per host call or result */
 #define DATA_NODES 6000000u                 /* values (numbers, strings, tables) per host call or result */
 #define MAX_DEPTH 32                        /* nesting converted from Lua; deeper values become nil */
@@ -62,6 +76,12 @@ typedef struct {
     int packed;               /* 1: a list of 8 or more numbers crosses to Kotlin as one double[] (see numbers_to_java) */
     int native_json;          /* 1: kb.json.decode and the JSON values from Kotlin use the C parser (lua_helpers.c) instead of the Lua one */
     int native_noise;         /* 1: kb.noise (hash, value, fbm, ridged in C, lua_helpers.c) is installed (12.1.0 alpha 27) */
+    int fast_deadline;        /* 1: the VM checks the deadline at calls and jumps back, there is no count hook (12.1.0 alpha 29) */
+    int pool;                 /* 1: small blocks come from the pool below */
+    size_t limit;             /* memory limit in bytes */
+    void *pool_free[POOL_CLASSES];   /* free blocks, one list per size */
+    void *pool_chunks;        /* every chunk, linked through its first word */
+    char *pool_cur, *pool_end;       /* unused rest of the newest chunk */
     /* 12.1.0 alpha 7: the arguments of a host call travel as three flat arrays instead of one JNI call per value (see wire_encode) */
     int wire;                 /* 1: use the flat arrays */
     jmethodID dispatch_wire;
@@ -178,10 +198,82 @@ static void *limited_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
         return NULL;
     }
     size_t old = ptr ? osize : 0;   /* with a NULL block osize is a type tag, not a size */
-    if (plugin->used - old + nsize > MEMORY_LIMIT) return NULL;
+    if (plugin->used - old + nsize > plugin->limit) return NULL;
     void *block = realloc(ptr, nsize);
     if (block) plugin->used = plugin->used - old + nsize;
     return block;
+}
+
+#define POOL_CLASS(size) (((size) + POOL_GRAIN - 1) / POOL_GRAIN - 1)
+
+static void *pool_take(PluginRuntime *plugin, size_t cls) {
+    void *free_block = plugin->pool_free[cls];
+    if (free_block) {
+        plugin->pool_free[cls] = *(void **)free_block;
+        return free_block;
+    }
+    size_t size = (cls + 1) * POOL_GRAIN;
+    if ((size_t)(plugin->pool_end - plugin->pool_cur) < size) {
+        char *chunk = malloc(POOL_CHUNK);
+        if (!chunk) return NULL;
+        *(void **)chunk = plugin->pool_chunks;   /* the rest of the old chunk (under POOL_MAX bytes) is not used again */
+        plugin->pool_chunks = chunk;
+        plugin->pool_cur = chunk + POOL_HEADER;
+        plugin->pool_end = chunk + POOL_CHUNK;
+    }
+    void *block = plugin->pool_cur;
+    plugin->pool_cur += size;
+    return block;
+}
+
+static void pool_put(PluginRuntime *plugin, void *block, size_t cls) {
+    *(void **)block = plugin->pool_free[cls];
+    plugin->pool_free[cls] = block;
+}
+
+/* Same limit and the same counting of bytes as limited_alloc; only where the memory comes from differs. Lua passes the exact size
+ * of the block it frees or resizes, so the size class of a block is known without a header. */
+static void *pooled_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
+    PluginRuntime *plugin = ud;
+    if (nsize == 0) {
+        if (ptr) {
+            plugin->used -= osize;
+            if (osize <= POOL_MAX) pool_put(plugin, ptr, POOL_CLASS(osize));
+            else free(ptr);
+        }
+        return NULL;
+    }
+    size_t old = ptr ? osize : 0;
+    if (plugin->used - old + nsize > plugin->limit) return NULL;
+    void *block;
+    if (!ptr) {
+        block = nsize <= POOL_MAX ? pool_take(plugin, POOL_CLASS(nsize)) : malloc(nsize);
+    } else if (osize > POOL_MAX && nsize > POOL_MAX) {
+        block = realloc(ptr, nsize);
+    } else if (osize <= POOL_MAX && nsize <= POOL_MAX && POOL_CLASS(osize) == POOL_CLASS(nsize)) {
+        block = ptr;   /* the same size class: the block already has the room */
+    } else {
+        block = nsize <= POOL_MAX ? pool_take(plugin, POOL_CLASS(nsize)) : malloc(nsize);
+        if (block) {
+            memcpy(block, ptr, osize < nsize ? osize : nsize);
+            if (osize <= POOL_MAX) pool_put(plugin, ptr, POOL_CLASS(osize));
+            else free(ptr);
+        }
+    }
+    if (block) plugin->used = plugin->used - old + nsize;
+    return block;
+}
+
+static void pool_release(PluginRuntime *plugin) {
+    void *chunk = plugin->pool_chunks;
+    while (chunk) {
+        void *next = *(void **)chunk;
+        free(chunk);
+        chunk = next;
+    }
+    plugin->pool_chunks = NULL;
+    plugin->pool_cur = plugin->pool_end = NULL;
+    memset(plugin->pool_free, 0, sizeof(plugin->pool_free));
 }
 
 static void deadline_hook(lua_State *L, lua_Debug *ar) {
@@ -195,6 +287,20 @@ static void deadline_hook(lua_State *L, lua_Debug *ar) {
     if (plugin->interrupted) luaL_error(L, "script ran too long and was stopped");
 }
 
+/* 12.1.0 alpha 29: the same test for the check that the VM runs itself (lua_kbsetdeadline). Non-zero = stop the script. */
+static int deadline_cb(lua_State *L) {
+    PluginRuntime *plugin = NULL;
+    lua_getallocf(L, (void **)&plugin);
+    if (!plugin->interrupted && monotonic_ms() >= plugin->deadline) plugin->interrupted = 1;
+    return plugin->interrupted;
+}
+
+/* Back to normal checking (every DEADLINE_EVERY calls and jumps back, or every HOOK_COUNT instructions with the old hook). */
+static void deadline_normal(PluginRuntime *plugin) {
+    if (plugin->fast_deadline) lua_kbsetdeadline(plugin->L, deadline_cb, DEADLINE_EVERY);
+    else lua_sethook(plugin->L, deadline_hook, LUA_MASKCOUNT, HOOK_COUNT);
+}
+
 static PluginRuntime *plugin_of(lua_State *L) {
     PluginRuntime *plugin = NULL;
     lua_getallocf(L, (void **)&plugin);
@@ -203,7 +309,8 @@ static PluginRuntime *plugin_of(lua_State *L) {
 
 static void stop_everything(PluginRuntime *plugin) {
     plugin->interrupted = 1;
-    lua_sethook(plugin->L, deadline_hook, LUA_MASKCOUNT, 1);
+    if (plugin->fast_deadline) lua_kbcheckdeadline(plugin->L);   /* the next call or jump back raises the error */
+    else lua_sethook(plugin->L, deadline_hook, LUA_MASKCOUNT, 1);
 }
 
 /* ------------------------------------------------------------------ text: Java UTF-16 <-> Lua UTF-8 */
@@ -1128,7 +1235,7 @@ static void open_safe_libs(lua_State *L) {
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_expressive_keyboard_LuaPluginRuntime_nativeCreate(JNIEnv *env, jobject owner) {
+Java_com_expressive_keyboard_LuaPluginRuntime_nativeCreate(JNIEnv *env, jobject owner, jint options, jint limitMb) {
     if (!jni_init(env)) return 0;
     jclass cls = (*env)->GetObjectClass(env, owner);
     jmethodID dispatch = (*env)->GetMethodID(env, cls, "dispatchHost", "(I[Ljava/lang/Object;)Ljava/lang/Object;");
@@ -1137,8 +1244,14 @@ Java_com_expressive_keyboard_LuaPluginRuntime_nativeCreate(JNIEnv *env, jobject 
     if (!dispatch_wire) (*env)->ExceptionClear(env);   /* an older Kotlin side: the object path only */
     PluginRuntime *plugin = calloc(1, sizeof(*plugin));
     if (!plugin) return 0;
-    plugin->L = lua_newstate(limited_alloc, plugin, luaL_makeseed(NULL));   /* Lua 5.5 takes a seed for string hashes */
+    plugin->fast_deadline = (options & OPT_FAST_DEADLINE) ? 1 : 0;
+    plugin->pool = (options & OPT_POOL) ? 1 : 0;
+    plugin->limit = MEMORY_LIMIT;
+    if (limitMb >= 32 && limitMb <= 1024) plugin->limit = (size_t)limitMb * 1024u * 1024u;
+    if (sizeof(void *) == 4 && plugin->limit > 128u * 1024u * 1024u) plugin->limit = 128u * 1024u * 1024u;   /* 32-bit: little address space */
+    plugin->L = lua_newstate(plugin->pool ? pooled_alloc : limited_alloc, plugin, luaL_makeseed(NULL));   /* Lua 5.5 takes a seed for string hashes */
     if (!plugin->L) {
+        pool_release(plugin);
         free(plugin);
         return 0;
     }
@@ -1147,7 +1260,7 @@ Java_com_expressive_keyboard_LuaPluginRuntime_nativeCreate(JNIEnv *env, jobject 
     plugin->bridge_install = plugin->bridge_json = plugin->callbacks = LUA_NOREF;
     plugin->deadline = INT64_MAX;
     open_safe_libs(plugin->L);
-    lua_sethook(plugin->L, deadline_hook, LUA_MASKCOUNT, HOOK_COUNT);
+    deadline_normal(plugin);
     return (jlong)(intptr_t)plugin;
 }
 
@@ -1211,7 +1324,7 @@ static void enter_run(PluginRuntime *plugin, JNIEnv *env, jobject owner, jlong b
         plugin->env = env;
         plugin->owner = owner;
         plugin->interrupted = 0;
-        lua_sethook(L, deadline_hook, LUA_MASKCOUNT, HOOK_COUNT);
+        deadline_normal(plugin);
     } else if (entry->previous_deadline < plugin->deadline) {
         plugin->deadline = entry->previous_deadline;
     }
@@ -1228,7 +1341,7 @@ static void leave_run(PluginRuntime *plugin, const Entry *entry) {
         plugin->owner = NULL;
         plugin->env = NULL;
         /* leave the hook running every instruction only while a stop is in progress */
-        lua_sethook(L, deadline_hook, LUA_MASKCOUNT, HOOK_COUNT);
+        deadline_normal(plugin);
     } else if (was_interrupted && !entry->previous_interrupt) {
         plugin->interrupted = 1;   /* a nested call that timed out stops the outer script too */
     }
@@ -1424,6 +1537,7 @@ Java_com_expressive_keyboard_LuaPluginRuntime_nativeClose(JNIEnv *env, jobject o
     (void)owner;
     PluginRuntime *plugin = (PluginRuntime *)(intptr_t)handle;
     lua_close(plugin->L);
+    pool_release(plugin);
     if (plugin->jbytes) (*env)->DeleteGlobalRef(env, plugin->jbytes);
     if (plugin->jnums) (*env)->DeleteGlobalRef(env, plugin->jnums);
     if (plugin->jchars) (*env)->DeleteGlobalRef(env, plugin->jchars);

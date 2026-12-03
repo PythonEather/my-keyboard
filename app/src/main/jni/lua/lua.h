@@ -362,6 +362,14 @@ LUA_API int (lua_gc) (lua_State *L, int what, ...);
 /* Expressive Keyboard fork (12.1.0 alpha 28): time the collector used since the last reset. out = nanoseconds, steps, longest step in nanoseconds. */
 LUA_API void (lua_kbgcstats) (lua_State *L, int enable, int reset, long long *out);
 
+/* Expressive Keyboard fork (12.1.0 alpha 29): installs a deadline check that the VM runs itself, every 'every' calls and jumps back
+** (instead of a count hook, which costs a flag test at every instruction). cb = NULL removes it. The check returns non-zero to stop
+** the script: the VM then raises "script ran too long and was stopped" and keeps checking at every call and jump back, so a script
+** cannot go on by catching the error with pcall. */
+LUA_API void (lua_kbsetdeadline) (lua_State *L, int (*cb) (lua_State *L), int every);
+/* makes the next call or jump back run the check at once */
+LUA_API void (lua_kbcheckdeadline) (lua_State *L);
+
 
 /*
 ** miscellaneous functions

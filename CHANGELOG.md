@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha29
+Twenty-ninth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha29.md`. Every item has its own switch in Diagnostics → Performance.
+- **Cheaper time limit for Lua plugins:** the Lua VM checks the time limit at calls and jumps back, not through a count hook that tests a flag at every instruction (about 55% extra time on a desktop benchmark). Endless loops, also inside `pcall`, recursion and coroutines, are still stopped with the same message. Switch: "Cheaper time limit for Lua plugins".
+- **Pooled small blocks for Lua:** blocks up to 256 bytes come from a pool (faster, less memory on desktop). Switch: "Pooled small blocks for Lua plugins".
+- **Lua memory limit scaled to the phone:** a sixth of the memory, 96 to 256 MB, at most 128 MB in a 32-bit app. Switch: "Lua memory limit scaled to the phone".
+- **Physics `step` does not wait for a mesh being built:** it returns 0 steps until the mesh is ready. Switch: "Physics step does not wait for meshes".
+- **Quick stamp for plugin textures** (a report showed 225 ms hashing one picture). Switch: "Quick stamp for plugin textures".
+- **Media sessions released in the background** (a report showed 127 ms on the main thread). Switch: "Release media sessions in the background".
+
 ## 12.1.0alpha28
 Twenty-eighth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha28.md`.
 - **Closing a plugin's OpenGL layer no longer freezes the keyboard:** the main thread used to wait for the drawing thread to stop (up to 0.8 s; about 200 ms in a report). The thread now stops on its own and frees its surface. Switch: "Close GL layers without waiting" (Diagnostics, on by default)

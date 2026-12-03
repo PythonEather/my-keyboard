@@ -751,7 +751,7 @@ end, 33)
 | `move(world, id, vx, vz, jump)`, `state(world, id)` | Drive a character; `state` returns `{ pos, velocity, onGround, tooSteep }` |
 | `teleport`, `setVelocity`, `velocity`, `impulse` | `(world, id, [x, y, z])`; `velocity` reads it back |
 | `kinematic(world, id, pos, rot, dt)` | Move a door, lift or platform to a pose over `dt` seconds; it pushes what it meets |
-| `step(world, dt)` | Advance the world. Returns the number of fixed steps made. A long frame never spirals: at most 5 steps per call |
+| `step(world, dt)` | Advance the world. Returns the number of fixed steps made. A long frame never spirals: at most 5 steps per call. From 12.1.0 alpha 29, while a mesh from `addMesh` is still being built it makes no step and returns 0 (the time is not saved up); `raycast` and calls that use the mesh's id still wait for it |
 | `pose(world, id)` | `{ pos, rot }` of any body |
 | `raycast(world, origin, direction, maxDistance)` | The first hit: `{ id, distance, normal, point }`, or `nil`. A zero direction is refused |
 | `contacts(world)` | Contacts that began since the last call: `{ { a, b, point }, ... }` (up to 256 kept) |

@@ -179,14 +179,30 @@ internal object MediaBridge {
     fun stop() {
         if (!listening) return
         listening = false
-        runCatching { manager?.removeOnActiveSessionsChangedListener(sessionsListener) }
-        for (c in controllers) runCatching { c.unregisterCallback(callback) }
+        val m = manager
+        val old = controllers
         controllers = emptyList()
         manager = null
         lastKey = null
+        // 12.1.0 alpha 29: each of these is a call to the system's media service. A report showed the main thread stuck 127 ms in this
+        // method when a game closed. The state is already cleared above (publish() ignores a late callback); the calls go to a thread.
+        val release = {
+            runCatching { m?.removeOnActiveSessionsChangedListener(sessionsListener) }
+            for (c in old) runCatching { c.unregisterCallback(callback) }
+        }
+        if (BetaPrefs.mediaStopOffMain && Looper.myLooper() == Looper.getMainLooper()) {
+            try {
+                Thread(release, "media-release").start()
+            } catch (_: Throwable) {
+                release()
+            }
+        } else {
+            release()
+        }
     }
 
     private fun attach(list: List<MediaController>?) {
+        if (!listening) return   // alpha 29: stop() may have run while Android was about to call this
         for (c in controllers) runCatching { c.unregisterCallback(callback) }
         controllers = list.orEmpty()
         for (c in controllers) runCatching { c.registerCallback(callback, main) }
@@ -194,6 +210,7 @@ internal object MediaBridge {
     }
 
     private fun publish() {
+        if (!listening) return   // alpha 29: a callback that arrives after stop() has nothing to say
         val s = build(pick(controllers))
         val key = listOf(s["title"], s["artist"], s["album"], s["playing"], s["app"], s["duration"])
         if (key == lastKey) return

@@ -214,6 +214,36 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.PHYSICS_BG_MESH, true
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Physics step does not wait for meshes",
+            "While a physics mesh is still being built, kb.physics.step makes no step and returns 0 instead of making the main thread wait (a report showed about 320 ms). Ray casts still wait. Needs the background mesh switch above. Takes effect when a physics world is made. Turn off to wait again.",
+            BetaPrefs.PHYSICS_STEP_NO_WAIT, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Quick stamp for plugin textures",
+            "A texture file is told apart from a changed one by a sample of its text instead of reading all of it (hashing one big picture took 225 ms while loading). Turn off to check every character.",
+            BetaPrefs.TEXTURE_QUICK_STAMP, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Release media sessions in the background",
+            "Letting go of the media sessions, when a game closes or the keyboard hides, no longer makes the main thread wait for the system (a report showed 127 ms). Turn off to do it on the main thread.",
+            BetaPrefs.MEDIA_STOP_OFF_MAIN, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Cheaper time limit for Lua plugins",
+            "The Lua engine checks a plugin's time limit at calls and loops instead of at every instruction. Lua code ran about a third faster in a desktop test and endless loops are still stopped. Takes effect when a plugin loads. Turn off for the old check.",
+            BetaPrefs.LUA_FAST_DEADLINE, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Pooled small blocks for Lua plugins",
+            "Small pieces of a Lua plugin's memory (up to 256 bytes) come from a pool instead of one request each to the system. Faster and a little less memory. The pool is given back when the plugin closes. Takes effect when a plugin loads. Turn off for plain allocation.",
+            BetaPrefs.LUA_POOL, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Lua memory limit scaled to the phone",
+            "A Lua plugin may use a sixth of the phone's memory, between 96 and 256 MB (at most 128 MB in a 32-bit app), instead of always 256 MB. Takes effect when a plugin loads. Turn off for 256 MB.",
+            BetaPrefs.LUA_MEM_SCALE, true
+        )
+        BetaToggle(
             Icons.Rounded.Memory, "Lower memory peaks for Lua plugins",
             "Lua 5.5 lets a plugin's memory grow to about 2.8 times what it really uses before it cleans up. This cleans up at 1.3 times. A big plugin then stays under its memory limit, which avoids a long full cleanup pause, for a little more cleanup work. Takes effect when a plugin loads",
             BetaPrefs.LUA_GC_TIGHT, true

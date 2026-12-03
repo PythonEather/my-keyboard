@@ -59,6 +59,13 @@ public:
         t->cv.wait(l, [&] { return t->done; });
     }
 
+    // true when the job of [t] has run (12.1.0 alpha 29: a caller that must not block asks first). A null ticket counts as done.
+    static bool isDone(const Ref& t) {
+        if (!t) return true;
+        std::lock_guard<std::mutex> g(t->m);
+        return t->done;
+    }
+
     // Lets the job that is running finish, drops the ones still queued (their tickets count as done), and joins the thread.
     void stop() {
         bool join = false;

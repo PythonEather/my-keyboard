@@ -1134,7 +1134,7 @@ void luaV_finishOp (lua_State *L) {
 
 
 /* for test instructions, execute the jump instruction that follows it */
-#define donextjump(ci)	{ Instruction ni = *pc; dojump(ci, ni, 1); }
+#define donextjump(ci)	{ Instruction ni = *pc; if (GETARG_sJ(ni) < 0) kb_deadline(); dojump(ci, ni, 1); }   /* 12.1.0 alpha 29: a test that jumps back is a loop too */
 
 /*
 ** do a conditional jump: skip next instruction if 'cond' is not what
@@ -1199,6 +1199,26 @@ void luaV_finishOp (lua_State *L) {
 #define vmdispatch(o)	switch(o)
 #define vmcase(l)	case l:
 #define vmbreak		break
+
+
+/*
+** Expressive Keyboard fork (12.1.0 alpha 29): the slow path of the deadline check (see lua_kbsetdeadline). Called when the counter of
+** calls and jumps back has run out. With no check installed it only refills the counter.
+*/
+void luaV_kbdeadline (lua_State *L) {
+  global_State *g = G(L);
+  if (g->dl_cb == NULL) {
+    g->dl_count = INT_MAX;
+    return;
+  }
+  g->dl_count = g->dl_every;
+  if (g->dl_cb(L)) {
+    g->dl_count = 0;   /* keep checking at every call and jump back */
+    luaG_runerror(L, "script ran too long and was stopped");
+  }
+}
+
+#define kb_deadline()  { if (l_unlikely(--G(L)->dl_count < 0)) Protect(luaV_kbdeadline(L)); }
 
 
 void luaV_execute (lua_State *L, CallInfo *ci) {
@@ -1650,6 +1670,7 @@ void luaV_execute (lua_State *L, CallInfo *ci) {
         vmbreak;
       }
       vmcase(OP_JMP) {
+        if (GETARG_sJ(i) < 0) kb_deadline();   /* a jump back: a loop */
         dojump(ci, i, 0);
         vmbreak;
       }
@@ -1732,6 +1753,7 @@ void luaV_execute (lua_State *L, CallInfo *ci) {
           L->top.p = ra + b;  /* top signals number of arguments */
         /* else previous instruction set top */
         savepc(ci);  /* in case of errors */
+        kb_deadline();
         if ((newci = luaD_precall(L, ra, nresults)) == NULL)
           updatetrap(ci);  /* C call; nothing else to be done */
         else {  /* Lua call: run function in this same C frame */
@@ -1752,6 +1774,7 @@ void luaV_execute (lua_State *L, CallInfo *ci) {
         else  /* previous instruction set top */
           b = cast_int(L->top.p - ra);
         savepc(ci);  /* several calls here can raise errors */
+        kb_deadline();
         if (TESTARG_k(i)) {
           luaF_closeupval(L, base);  /* close upvalues from current call */
           lua_assert(L->tbclist.p < base);  /* no pending tbc variables */
@@ -1849,6 +1872,7 @@ void luaV_execute (lua_State *L, CallInfo *ci) {
         }
         else if (floatforloop(L, ra))  /* float loop */
           pc -= GETARG_Bx(i);  /* jump back */
+        kb_deadline();
         updatetrap(ci);  /* allows a signal to break the loop */
         vmbreak;
       }
@@ -1900,8 +1924,10 @@ void luaV_execute (lua_State *L, CallInfo *ci) {
       vmcase(OP_TFORLOOP) {
        l_tforloop: {
         StkId ra = RA(i);
-        if (!ttisnil(s2v(ra + 3)))  /* continue loop? */
+        if (!ttisnil(s2v(ra + 3))) {  /* continue loop? */
           pc -= GETARG_Bx(i);  /* jump back */
+          kb_deadline();
+        }
         vmbreak;
       }}
       vmcase(OP_SETLIST) {

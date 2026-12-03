@@ -374,6 +374,11 @@ typedef struct global_State {
   unsigned int gcsteps;
   long long gcmaxstep;
   lu_byte gctiming;
+  /* Expressive Keyboard fork (12.1.0 alpha 29): a deadline check made by the VM itself (see lua_kbsetdeadline). The count hook makes
+  ** the interpreter test a flag at every instruction; this counter is only touched at calls and at jumps back, which is enough to stop any loop. */
+  int dl_count;                  /* events left until the next check; INT_MAX while no check is installed */
+  int dl_every;                  /* events between two checks */
+  int (*dl_cb) (lua_State *L);   /* returns non-zero: the script must be stopped */
 } global_State;
 
 

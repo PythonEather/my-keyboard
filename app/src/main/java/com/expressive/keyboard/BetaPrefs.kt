@@ -56,6 +56,12 @@ internal object BetaPrefs {
     const val NATIVE_NOISE = "native_noise"
     const val GL_ASYNC_CLOSE = "gl_async_close"
     const val PHYSICS_BG_MESH = "physics_bg_mesh"
+    const val PHYSICS_STEP_NO_WAIT = "physics_step_no_wait"
+    const val TEXTURE_QUICK_STAMP = "texture_quick_stamp"
+    const val MEDIA_STOP_OFF_MAIN = "media_stop_off_main"
+    const val LUA_FAST_DEADLINE = "lua_fast_deadline"
+    const val LUA_POOL = "lua_pool"
+    const val LUA_MEM_SCALE = "lua_mem_scale"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -115,6 +121,18 @@ internal object BetaPrefs {
     val glAsyncClose: Boolean get() = b(GL_ASYNC_CLOSE, true)
     /** 12.1.0 alpha 28: kb.physics.addMesh returns at once and a second thread builds the mesh; the first step or ray cast waits for it. Off = built inside the call, as before. Read when a physics world is made. */
     val physicsBgMesh: Boolean get() = b(PHYSICS_BG_MESH, true)
+    /** 12.1.0 alpha 29: while a physics mesh is still being built, `step` makes no step (returns 0) instead of waiting for it; ray casts still wait. Off = wait, as in alpha 28. Needs the switch above. Read when a physics world is made. */
+    val physicsStepNoWait: Boolean get() = b(PHYSICS_STEP_NO_WAIT, true)
+    /** 12.1.0 alpha 29: a plugin's texture file is told apart from a changed one by a sample of its text, not by hashing all of it (225 ms for a big picture in a report). Off = hash everything, as before. */
+    val textureQuickStamp: Boolean get() = b(TEXTURE_QUICK_STAMP, true)
+    /** 12.1.0 alpha 29: letting go of the media sessions (when a game closes or the keyboard hides) runs on a background thread. Off = on the main thread, as before. */
+    val mediaStopOffMain: Boolean get() = b(MEDIA_STOP_OFF_MAIN, true)
+    /** 12.1.0 alpha 29: the Lua VM checks the time limit at calls and jumps back instead of through a count hook that costs a test at every instruction. Off = the count hook, as before. Read when a plugin loads. */
+    val luaFastDeadline: Boolean get() = b(LUA_FAST_DEADLINE, true)
+    /** 12.1.0 alpha 29: small blocks of a Lua plugin's memory (up to 256 bytes) come from a pool. Off = every block from malloc, as before. Read when a plugin loads. */
+    val luaPool: Boolean get() = b(LUA_POOL, true)
+    /** 12.1.0 alpha 29: the memory limit of a Lua plugin is a sixth of the phone's memory, between 96 and 256 MB (at most 128 MB in a 32-bit app). Off = 256 MB, as before. Read when a plugin loads. */
+    val luaMemScale: Boolean get() = b(LUA_MEM_SCALE, true)
     /** 12.1.0 alpha 7: a key with a skin is no longer drawn into its own offscreen layer. Off (default) = the old way. Read when a key is drawn. */
     val flatKeys: Boolean get() = b(FLAT_KEYS, false)
     /** 12.1.0 alpha 8: the word before the previous one (for word triples) is read from the typing app once per word, not at every pause between letters. Off = the old way. */

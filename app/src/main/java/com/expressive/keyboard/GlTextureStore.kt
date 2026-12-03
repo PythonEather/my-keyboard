@@ -29,12 +29,31 @@ internal object GlTextureFiles {
         GlTextures.userOption(path)?.let { return registerUser(ctx.applicationContext, plugin, path, it) }
         val stored = plugin.files[path] ?: return false
         val app = ctx.applicationContext
-        var stamp = stored.hashCode() * 31 + stored.length
+        var stamp = (if (BetaPrefs.textureQuickStamp) quickStamp(stored) else stored.hashCode()) * 31 + stored.length
         if (stored.startsWith(PluginParser.MEDIA_MARK)) {
             PluginParser.mediaFile(app, plugin.id, stored)?.let { stamp = stamp * 31 + it.length().toInt() + it.lastModified().toInt() }
         }
         map[plugin.id + "/" + path] = Source(stamp) { read(app, plugin, path, stored) }
         return true
+    }
+
+    /**
+     * 12.1.0 alpha 29: the stamp of a file that is told apart from its changed self by 64 characters spread over the whole text and its
+     * length, not by every character. `String.hashCode()` of a big base64 picture took 225 ms the first time (a report's main thread
+     * stack during loading). A change to a picture changes the encoded text from the changed spot to its end and usually its length, so the sample sees it.
+     */
+    private fun quickStamp(s: String): Int {
+        val n = s.length
+        if (n <= 256) return s.hashCode()
+        var h = 17
+        val step = n / 64
+        var i = 0
+        while (i < n) {
+            h = h * 31 + s[i].code
+            i += step
+        }
+        for (k in 1..16) h = h * 31 + s[n - k].code
+        return h
     }
 
     /** A picture the user chose in one of the plugin's own `image` settings; a plugin can never name another plugin's picture. */

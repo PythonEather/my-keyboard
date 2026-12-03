@@ -445,13 +445,23 @@ public:
         return true;
     }
     void setBackground(bool on) { background_ = on; }
+    void setSkipWait(bool on) { skipWait_ = on; }
     void setGravity(float x, float y, float z) {
         if (fin3(x, y, z)) { gravity_ = Vec3(x, y, z); sys_.SetGravity(gravity_); }
     }
 
     int step(float dt) {
         if (!std::isfinite(dt) || dt <= 0.f) return 0;
-        settleAll();
+        if (pending_ > 0) {
+            // 12.1.0 alpha 29: a report showed the first step waiting 320 ms for the mesh builder (PhysicsNative.step on the main thread).
+            // With skipWait_ the step is not made while a mesh is still being built: it returns 0 steps and the time is not saved up,
+            // so nothing falls through a floor that is not there yet. A ray cast, or any call that uses the mesh's id, still waits.
+            if (skipWait_) {
+                if (!settleReady()) return 0;
+            } else {
+                settleAll();
+            }
+        }
         if (dt > 0.25f) dt = 0.25f;
         if (dirty_) { sys_.OptimizeBroadPhase(); dirty_ = false; }
         acc_ += dt;
@@ -558,6 +568,15 @@ private:
         if (pending_ == 0) return;
         for (int i = 0; i < cap_; i++) if (slots_[i].kind == kPending) finish(i);
     }
+    // makes the bodies of the meshes the worker has already built, without waiting for the others; true when no mesh is pending any more
+    bool settleReady() {
+        if (pending_ == 0) return true;
+        for (int i = 0; i < cap_; i++) {
+            Slot& s = slots_[i];
+            if (s.kind == kPending && s.job && Worker::isDone(s.job->ticket)) finish(i);
+        }
+        return pending_ == 0;
+    }
 
     void stepOnce(float dt) {
         // characters first: they read the world as it was, then the bodies move
@@ -589,6 +608,7 @@ private:
     int next_ = 0, bodies_ = 0;
     int pending_ = 0;          // meshes whose body is not made yet (kPending slots)
     bool background_ = false;  // addMesh builds on the worker thread (setBackground)
+    bool skipWait_ = false;    // step() makes no step while a mesh is pending instead of waiting for it (setSkipWait)
     bool dirty_ = false;
     float acc_ = 0.f;
     Vec3 gravity_ = Vec3(0, -9.81f, 0);
@@ -614,6 +634,7 @@ World* create(int maxBodies, float gx, float gy, float gz) {
 void destroy(World* w) { delete w; }
 void setGravity(World* w, float x, float y, float z) { if (w) w->setGravity(x, y, z); }
 void setBackground(World* w, bool on) { if (w) w->setBackground(on); }
+void setSkipWait(World* w, bool on) { if (w) w->setSkipWait(on); }
 int addBoxes(World* w, const float* b, int n, float f, float r) { return w ? w->addBoxes(b, n, f, r) : -1; }
 int addMesh(World* w, const float* v, int nv, const int* i, int nt, float f, float r) { return w ? w->addMesh(v, nv, i, nt, f, r) : -1; }
 int addBody(World* w, int sh, float a, float b, float c, int m, const float* p, const float* r, const float* pr) {

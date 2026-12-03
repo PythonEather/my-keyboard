@@ -21,7 +21,11 @@ internal class LuaJsonText(@JvmField val text: String)
 internal class LuaHostError(@JvmField val message: String)
 
 internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScriptRuntime {
-    private var handle = nativeCreate().also { check(it != 0L) { "Could not create Lua runtime" } }
+    // 12.1.0 alpha 29: what the native runtime is made with is read once, here (Diagnostics -> Performance): bit 1 = the VM checks the time limit itself, bit 2 = pooled small blocks
+    private var handle = nativeCreate(
+        (if (BetaPrefs.luaFastDeadline) 1 else 0) or (if (BetaPrefs.luaPool) 2 else 0),
+        if (BetaPrefs.luaMemScale) memoryLimitMb() else 0
+    ).also { check(it != 0L) { "Could not create Lua runtime" } }
     private var deadline = Long.MAX_VALUE
     private var closePending = false
     private val bindings = ArrayList<ScriptBinding>()
@@ -305,7 +309,7 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
         else -> error("Unknown Lua value")
     }
 
-    private external fun nativeCreate(): Long
+    private external fun nativeCreate(options: Int, limitMb: Int): Long
     private external fun nativeRun(handle: Long, mode: Int, code: ByteArray, filename: String, budgetMs: Long): ByteArray?
     private external fun nativeInstall(handle: Long, bindings: Any?, budgetMs: Long): Boolean
     private external fun nativeCall(
@@ -321,6 +325,19 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
     private external fun nativeClose(handle: Long)
 
     private companion object {
+        @Volatile private var memLimitMb = 0
+
+        /** 12.1.0 alpha 29: a Lua plugin's memory limit is a sixth of the phone's memory, between 96 and 256 MB (the native code also caps a 32-bit app at 128 MB). */
+        fun memoryLimitMb(): Int {
+            if (memLimitMb == 0) {
+                val totalKb = runCatching {
+                    java.io.File("/proc/meminfo").bufferedReader().use { r -> r.readLine()?.let { Regex("\\d+").find(it)?.value?.toLong() } ?: 0L }
+                }.getOrDefault(0L)
+                memLimitMb = if (totalKb <= 0L) 256 else (totalKb / 1024 / 6).toInt().coerceIn(96, 256)
+            }
+            return memLimitMb
+        }
+
         const val BOOTSTRAP = 0
         const val EVAL = 1
         const val GC_PAUSE_TIGHT = 130
