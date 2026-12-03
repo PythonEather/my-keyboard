@@ -40,6 +40,7 @@ internal object BetaPrefs {
     const val LUA_PACKED = "lua_packed"
     const val LUA_GC_TIGHT = "lua_gc_tight"
     const val LUA_FLAT = "lua_flat"
+    const val LUA_NATIVE_JSON = "lua_native_json"
     const val FLAT_KEYS = "flat_keys"
     const val PREV_WORD_CACHE = "prev_word_cache"
     const val ASK_LATER = "ask_later"
@@ -100,6 +101,8 @@ internal object BetaPrefs {
     val luaGcTight: Boolean get() = b(LUA_GC_TIGHT, true)
     /** 12.1.0 alpha 7: what a Lua plugin sends to the keyboard (scene patches, overlays) crosses as three flat arrays in one call, not one JNI call per value. Off = the old way. Read when a plugin loads. */
     val luaFlat: Boolean get() = b(LUA_FLAT, true)
+    /** 12.1.0 alpha 21: kb.json.decode of a Lua plugin (and the JSON values the keyboard hands to it) is parsed by C code, not by a Lua script. Off = the Lua parser, as before. Read when a plugin loads. */
+    val luaNativeJson: Boolean get() = b(LUA_NATIVE_JSON, true)
     /** 12.1.0 alpha 7: a key with a skin is no longer drawn into its own offscreen layer. Off (default) = the old way. Read when a key is drawn. */
     val flatKeys: Boolean get() = b(FLAT_KEYS, false)
     /** 12.1.0 alpha 8: the word before the previous one (for word triples) is read from the typing app once per word, not at every pause between letters. Off = the old way. */

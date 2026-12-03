@@ -1589,6 +1589,8 @@ object ScriptHost {
                 "dynamicShadow" -> true
                 "bench" -> true
                 "packedLists" -> m.plugin.scriptEngine == PluginScriptEngine.QUICKJS && BetaPrefs.qjsPacked
+                "luaMath" -> m.plugin.scriptEngine == PluginScriptEngine.LUA
+                "luaNativeJson" -> m.plugin.scriptEngine == PluginScriptEngine.LUA && BetaPrefs.luaNativeJson
                 "physics" -> PluginPhysics.available
                 else -> false
             }

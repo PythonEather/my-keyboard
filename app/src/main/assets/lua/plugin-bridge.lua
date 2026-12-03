@@ -2,7 +2,7 @@
 -- Values no longer cross the boundary as JSON: plugin_lua.c converts Lua tables, strings and numbers to Java objects
 -- and back directly, and keeps the Lua callbacks handed to Kotlin in a registry table. What is left here is the
 -- plugin-facing JSON helpers (kb.json) and the two functions the native side calls:
---   install(bindings)   makes the keyboard's functions and tables Lua globals
+--   install(bindings, helpers, nativeJson)   makes the keyboard's functions and tables Lua globals, and adds the native helpers
 --   jsonDecode(text)    parses JSON text into plain tables (null becomes nil), used for ScriptJson values
 -- The chunk returns a table holding both.
 
@@ -185,11 +185,16 @@ end
 local function json_stringify(value) return json_encode_plain(value, 0) end
 
 -- ---------------------------------------------------------------- entry points for the native side
+-- helpers: the native helpers (12.1.0 alpha 21, lua_helpers.c): jsonDecode (the same parser as above, in C), vec3, quat, mat4.
+-- nativeJson: the switch "Native JSON for Lua plugins"; off = kb.json.decode is the Lua parser above, as before.
 return {
-    install = function(bindings)
+    install = function(bindings, helpers, nativeJson)
         for name, value in pairs(bindings) do G[name] = value end
         if type(G.kb) == "table" then
-            G.kb.json = { decode = json_decode, encode = json_stringify }
+            G.kb.json = { decode = (nativeJson and helpers and helpers.jsonDecode) or json_decode, encode = json_stringify }
+            if helpers then
+                G.kb.vec3, G.kb.quat, G.kb.mat4 = helpers.vec3, helpers.quat, helpers.mat4
+            end
         end
     end,
     jsonDecode = json_decode,

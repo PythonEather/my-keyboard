@@ -28,6 +28,17 @@ class PackedListsTest {
     }
 
     @Test
+    fun aPlainListIsAPackedNumbersViewSoNothingIsBoxedUntilItIsRead() {
+        val values = doubleArrayOf(1.0, 2.5, -3.0)
+        val got = PackedLists.unpack("d", text(24) { b -> values.forEach { b.putDouble(it) } })
+        assertTrue(got is PackedNumbers)
+        got as PackedNumbers
+        assertArrayEquals(values, got.data, 0.0)
+        assertArrayEquals(floatArrayOf(1f, 2.5f, -3f), got.toFloatArray(), 0f)
+        assertEquals(listOf(1.0, 2.5, -3.0), got)   // still an ordinary list of Doubles to the code that reads it as one
+    }
+
+    @Test
     fun typedArraysKeepTheirType() {
         val d = doubleArrayOf(0.1, 0.2)
         assertArrayEquals(d, PackedLists.unpack("D", text(16) { b -> d.forEach { b.putDouble(it) } }) as DoubleArray, 0.0)

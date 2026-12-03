@@ -6,7 +6,7 @@ import java.nio.ByteOrder
 /**
  * 12.1.0 alpha 19: the Kotlin end of the packed lists of the QuickJS bridge (assets/quickjs/plugin-bridge.js, packList).
  * The script sends the bytes of a list of numbers as a string whose characters are all below 256; this turns it back.
- * Kinds: "d" a plain list of numbers (becomes a List<Double>, as a list sent as text always was), "D" a Float64Array (DoubleArray),
+ * Kinds: "d" a plain list of numbers (a List<Double>, as a list sent as text always was: a PackedNumbers, so that nothing is boxed until an item is read, alpha 21), "D" a Float64Array (DoubleArray),
  * "F" a Float32Array (FloatArray), "I" an Int32Array (IntArray). Bytes are little-endian, as on every Android phone.
  */
 internal object PackedLists {
@@ -39,7 +39,7 @@ internal object PackedLists {
         }
         val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         return when (kind) {
-            "d" -> doubles(b, bytes.size).asList()
+            "d" -> PackedNumbers(doubles(b, bytes.size))
             "D" -> doubles(b, bytes.size)
             "F" -> {
                 require(bytes.size % 4 == 0) { "Packed list: odd size" }

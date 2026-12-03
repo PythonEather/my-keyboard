@@ -189,6 +189,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.LUA_FLAT, true
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Native JSON for Lua plugins",
+            "kb.json.decode and the JSON a Lua plugin gets from the keyboard are read by C code instead of a Lua script. It gives the same result about ten times faster. Takes effect when a plugin loads. Turn off if a Lua plugin reads JSON differently than before",
+            BetaPrefs.LUA_NATIVE_JSON, true
+        )
+        BetaToggle(
             Icons.Rounded.Memory, "Lower memory peaks for Lua plugins",
             "Lua 5.5 lets a plugin's memory grow to about 2.8 times what it really uses before it cleans up. This cleans up at 1.3 times. A big plugin then stays under its memory limit, which avoids a long full cleanup pause, for a little more cleanup work. Takes effect when a plugin loads",
             BetaPrefs.LUA_GC_TIGHT, true

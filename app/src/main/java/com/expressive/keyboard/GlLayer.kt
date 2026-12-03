@@ -156,6 +156,17 @@ object GlSupport {
     private fun sameValue(old: FloatArray, v: Any?): Boolean = when (v) {
         is Number -> old.size == 1 && old[0] == v.toFloat()
         is Boolean -> old.size == 1 && old[0] == (if (v) 1f else 0f)
+        // 12.1.0 alpha 21: a list that crossed as one double[] (Lua, and QuickJS since alpha 19): no boxed Double per number
+        is PackedNumbers -> {
+            val d = v.data
+            var same = old.size == d.size
+            var j = 0
+            while (same && j < d.size) {
+                if (old[j] != d[j].toFloat()) same = false
+                j++
+            }
+            same
+        }
         is List<*> -> {
             var same = old.size == v.size
             var j = 0

@@ -845,12 +845,51 @@ The `kb.*` functions, events, permissions and time limits are the same as for Ja
 - **Tables** are both objects and lists. A table with keys `1..n` and nothing else becomes a list, any other table an object (an empty table is a list). Lists start at 1.
 - **`nil`** is both `null` and `undefined`. Callbacks are plain functions: `kb.on("word", function(e) ... end)`.
 - **No promises.** `kb.fetch`, `kb.ask`, `kb.translateAsync`, `kb.input`, `kb.sleep` and `kb.saves` exist only for JavaScript. Use the callback forms: `kb.http(opts, function(err, res) ... end)`, `kb.ai`, `kb.translate`, `kb.prompt`, `setTimeout`.
-- **`kb.json.encode(value)` and `kb.json.decode(text)`** for JSON. `kb.storage.get(key, fallback)` and `kb.storage.set(key, value)` keep Lua values.
+- **`kb.json.encode(value)` and `kb.json.decode(text)`** for JSON (`decode` is parsed in C since 12.1.0 alpha 21, with the same results as the Lua parser before; switch: Diagnostics → Performance → "Native JSON for Lua plugins"). `kb.storage.get(key, fallback)` and `kb.storage.set(key, value)` keep Lua values.
 - **`print(...)`** and `console.log(...)` write to the Script log.
 - **Lua 5.5 differences from 5.4:** decimal numbers print with all the digits needed to read them back (`0.1 + 0.2` prints `0.30000000000000004`; use `string.format("%.1f", x)` or `math.floor` for text on screen, whole numbers print as before). A `for` loop variable is read only (copy it to a local before changing it). `global` is a keyword for declarations and still works as a variable name.
 - **`require("lib.maze")`** (or `require("lib/maze.lua")`) loads another `.lua` file from the mod's `.zip`; the result is cached.
 - **Sandbox.** The standard libraries `base`, `coroutine`, `table`, `string`, `utf8` and `math` are there. `io`, `os`, `debug`, `package`, `dofile`, `loadfile`, `collectgarbage` and `string.dump` are removed, and `load` reads text only. A script gets 256 MB of memory (64 MB before 11.2.44; check `kb.supports("bigScript")`), and a script that runs past its time limit is stopped even if it wraps the loop in `pcall`.
 - Lua mods are not covered by the `tools/plugin-test` check (it runs JavaScript in Node).
+
+### Vector, quaternion and matrix helpers (Lua, 12.1.0 alpha 21)
+
+Check with `kb.supports("luaMath")` (and `kb.supports("luaNativeJson")` for the C JSON parser, true while its switch is on). These functions work on plain tables of numbers and are written in C. They exist only for Lua mods.
+
+- A vector is `{ x, y, z }`, a quaternion is `{ x, y, z, w }` (a unit quaternion for rotation), a matrix is 16 numbers in column-major order, like OpenGL: `m[1]` to `m[4]` is the first column and the translation is `m[13]`, `m[14]`, `m[15]`.
+- A table with more numbers than needed is read from the start (the rest is ignored). A table with too few numbers, or a value that is not a number (a numeric string does not count), raises an error such as `bad argument #1 to 'add' (a table of 3 numbers expected)`.
+- Every function that returns a table takes an optional last argument `out`. When you pass a table, the result is written into it and that table is returned, so a frame loop can reuse its tables and make no garbage. `out` may be one of the inputs. Without it, a new table is made.
+
+| Function | Description |
+|---|---|
+| `kb.vec3.add(a, b [, out])`, `sub(a, b [, out])` | `a + b`, `a - b` |
+| `kb.vec3.scale(a, s [, out])` | `a * s` |
+| `kb.vec3.dot(a, b)`, `length(a)`, `distance(a, b)` | numbers |
+| `kb.vec3.cross(a, b [, out])` | cross product |
+| `kb.vec3.normalize(a [, out])` | unit length; a zero vector stays zero |
+| `kb.vec3.lerp(a, b, t [, out])` | `a + (b - a) * t` |
+| `kb.quat.identity([out])` | `{ 0, 0, 0, 1 }` |
+| `kb.quat.fromAxisAngle(axis, radians [, out])` | the axis is normalised; a zero axis gives the identity |
+| `kb.quat.multiply(a, b [, out])` | `a * b`: `b` is applied first |
+| `kb.quat.conjugate(q [, out])`, `normalize(q [, out])` | the opposite rotation of a unit quaternion; unit length (zero gives the identity) |
+| `kb.quat.slerp(a, b, t [, out])` | the short way round, unit length |
+| `kb.quat.rotate(q, v [, out])` | the vector turned by a unit quaternion |
+| `kb.mat4.identity([out])` | the identity matrix |
+| `kb.mat4.multiply(a, b [, out])` | `a * b`: `b` is applied first, so `multiply(parent, child)` gives the child in the parent's space |
+| `kb.mat4.fromTRS(position, quaternion, scale [, out])` | translation × rotation × scale |
+| `kb.mat4.transpose(m [, out])` | transposed |
+| `kb.mat4.invert(m [, out])` | the inverse, or `nil` when the matrix has none |
+| `kb.mat4.transformPoint(m, v [, out])` | the point with translation, divided by w when w is not 0 or 1 |
+| `kb.mat4.transformDirection(m, v [, out])` | the vector without translation |
+| `kb.mat4.perspective(fovY, aspect, near, far [, out])` | OpenGL clip space (depth -1 to 1); `fovY` in radians; raises an error when `fovY` is not between 0 and π, `aspect` is 0 or `near` equals `far` |
+| `kb.mat4.lookAt(eye, center, up [, out])` | the view matrix of a camera at `eye` looking at `center` |
+
+```lua
+local q = kb.quat.fromAxisAngle({ 0, 1, 0 }, math.rad(90))
+local world = kb.mat4.fromTRS({ 2, 0, 5 }, q, { 1, 1, 1 })
+local p = kb.mat4.transformPoint(world, { 0, 0, 1 })   -- { 3, 0, 5 }
+```
+
 
 ## Sound, vibration, voice
 

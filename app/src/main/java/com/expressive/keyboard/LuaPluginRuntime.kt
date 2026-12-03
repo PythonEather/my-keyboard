@@ -21,16 +21,6 @@ internal class LuaFnRef(@JvmField val id: Int)
 internal class LuaJsonText(@JvmField val text: String)
 internal class LuaHostError(@JvmField val message: String)
 
-/**
- * A Lua list of numbers that crossed the boundary as one double[] (12.1.0 alpha 4, see numbers_to_java in plugin_lua.c): the list
- * view of it. Nothing is boxed until a script value is read, and code that knows the type reads [data] directly.
- */
-internal class PackedNumbers(@JvmField val data: DoubleArray) : AbstractList<Double>(), RandomAccess {
-    override val size: Int get() = data.size
-    override fun get(index: Int): Double = data[index]
-    fun toFloatArray(): FloatArray = FloatArray(data.size) { data[it].toFloat() }
-}
-
 internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScriptRuntime {
     private var handle = nativeCreate().also { check(it != 0L) { "Could not create Lua runtime" } }
     private var deadline = Long.MAX_VALUE
@@ -44,6 +34,7 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
     init {
         nativeSetPacked(handle, packed)
         nativeSetFlat(handle, BetaPrefs.luaFlat)
+        nativeSetNativeJson(handle, BetaPrefs.luaNativeJson)
         // 12.1.0 alpha 6: Lua 5.5 lets the heap grow to 2.5 times its live size before it collects. A 145 MB world then reaches the 256 MB limit, and Lua runs a full stop-the-world collection (172 ms on a PC). 130 keeps the peak near 1.45 times
         nativeSetGcPause(handle, if (BetaPrefs.luaGcTight) GC_PAUSE_TIGHT else GC_PAUSE_LUA55)
     }
@@ -315,6 +306,7 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
     ): Array<Any?>?
     private external fun nativeSetPacked(handle: Long, on: Boolean)
     private external fun nativeSetFlat(handle: Long, on: Boolean)
+    private external fun nativeSetNativeJson(handle: Long, on: Boolean)
     private external fun nativeMemoryKb(handle: Long): Int
     private external fun nativeSetGcPause(handle: Long, pause: Int)
     private external fun nativeClose(handle: Long)

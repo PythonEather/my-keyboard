@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha21
+Twenty-first alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha21.md`.
+- **Shader data from QuickJS plugins without boxing:** the alpha 20 report showed the plugin call (32 to 55 ms for 8192 numbers) still ending in `GlSupport.toFloats`, which made one boxed number per item twice a frame (once to compare with the last frame, once to convert). A packed list now arrives as a `PackedNumbers` view of one `double[]`, and `toFloats` and the compare read the array directly. Nothing changes for plugins. No switch (it is the same list of numbers, only cheaper to read)
+- **Native JSON for Lua plugins:** `kb.json.decode` and the JSON values the keyboard hands to a Lua plugin are parsed by C code instead of a Lua script. Same results and same error texts (checked against the Lua parser on 240,000 generated and damaged texts), about 9 to 13 times faster on a computer. Switch: Diagnostics → Performance → "Native JSON for Lua plugins"
+- **Vector, quaternion and matrix helpers for Lua plugins:** new `kb.vec3`, `kb.quat` and `kb.mat4` (add, cross, normalize, slerp, `fromTRS`, `multiply`, `invert`, `lookAt`, `perspective` and more) in C, on plain tables of numbers, with an optional table to reuse for the result. Check with `kb.supports("luaMath")`. See PLUGINS.md → Mods in Lua
+
 ## 12.1.0alpha20
 Twentieth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha20.md`.
 - **Packed number lists, corrected:** alpha 19 put the bytes of a list inside the JSON text of the call. Every byte below 32 then needed an escape, and the parser on the Android side was slow on them, so the test on the Redmi 9C showed no gain (30.9 ms a frame against 29.0 and 30.5 for alpha 18). The bytes now follow the JSON text instead, so the parser never reads them. QuickJS plugins only; no plugin needs a change

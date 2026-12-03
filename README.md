@@ -17,6 +17,7 @@
 - Real GLSL layers on every Android version the app installs on (8.0+): fragment and vertex shaders, meshes, instancing, feedback (the shader reads the previous frame), and automatic quality that lowers resolution and fps when the phone is slow or hot
 - GLSL layers were first committed to this fork on 22 Nov 2026 (commit `544021f`, 21:12 UTC+8)
 - **Picture settings for mods** (`"type": "image"`): the person using a mod picks a picture from the gallery in the mod's settings and the mod gives it to a shader as a texture (`kb.config().photo`); the picture stays in the app's own storage and only that mod can read it
+- **Native helpers for Lua mods**: `kb.json.decode` parsed in C, and `kb.vec3`, `kb.quat` and `kb.mat4` (vector, quaternion and 4x4 matrix math on plain tables, with an optional table to reuse for the result)
 - **Packed number lists for QuickJS mods**: a long list of numbers or a `Float32Array` crosses to the keyboard as bytes, not text, which is much cheaper for meshes and shader data
 - **Faster data for GLSL layers** (OpenGL ES 3.0): the built-ins in one `KbBuiltins` uniform block, and a long list of numbers as the float texture `iData` that uploads only the rows that changed (see `bench_gl_data.js`)
 - **Image textures in GLSL layers** (`textures: { iTex0: "brick.png" }`): pictures from the `.zip` (or `data:` URIs) as `sampler2D` uniforms, for textured 3D, sprites, noise and lookup-table colour effects; repeat, mirror, nearest and mipmaps (see `gl_textures.js`)

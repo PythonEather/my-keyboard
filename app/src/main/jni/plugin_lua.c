@@ -10,6 +10,10 @@
 #include "lua/lauxlib.h"
 #include "lua/lualib.h"
 
+/* lua_helpers.c (12.1.0 alpha 21) */
+int kbh_json_decode(lua_State *L);
+int kbh_open(lua_State *L);
+
 /*
  * Lua 5.5 for plugins. Same contract as plugin_quickjs.c for source text (the Kotlin side hands over source and gets
  * [status byte][text] back), but VALUES no longer travel as JSON text: Lua tables, strings and numbers are converted
@@ -56,6 +60,7 @@ typedef struct {
     lua_Integer next_callback;
     size_t used;
     int packed;               /* 1: a list of 8 or more numbers crosses to Kotlin as one double[] (see numbers_to_java) */
+    int native_json;          /* 1: kb.json.decode and the JSON values from Kotlin use the C parser (lua_helpers.c) instead of the Lua one */
     /* 12.1.0 alpha 7: the arguments of a host call travel as three flat arrays instead of one JNI call per value (see wire_encode) */
     int wire;                 /* 1: use the flat arrays */
     jmethodID dispatch_wire;
@@ -892,7 +897,8 @@ static void push_java(lua_State *L, JNIEnv *env, jobject obj, int depth) {
         lua_remove(L, -2);
     } else if ((*env)->IsInstanceOf(env, obj, J.json_text)) {
         jstring text = (jstring)(*env)->GetObjectField(env, obj, J.json_text_field);
-        lua_rawgeti(L, LUA_REGISTRYINDEX, plugin_of(L)->bridge_json);
+        if (plugin_of(L)->native_json) lua_pushcfunction(L, kbh_json_decode);
+        else lua_rawgeti(L, LUA_REGISTRYINDEX, plugin_of(L)->bridge_json);
         push_jstring(L, env, text);
         if (text) (*env)->DeleteLocalRef(env, text);
         if (lua_pcall(L, 1, 1, 0) != LUA_OK) {   /* unparsable JSON is nil, as with kb.json.decode */
@@ -1073,7 +1079,9 @@ static int install_bindings(lua_State *L) {
     PluginRuntime *plugin = plugin_of(L);
     lua_rawgeti(L, LUA_REGISTRYINDEX, plugin->bridge_install);
     push_java(L, plugin->env, frame->bindings, 0);
-    lua_call(L, 1, 0);
+    kbh_open(L);                                  /* the native helpers: kb.vec3, kb.quat, kb.mat4 and the C JSON parser */
+    lua_pushboolean(L, plugin->native_json);
+    lua_call(L, 3, 0);
     return 0;
 }
 
@@ -1361,6 +1369,15 @@ Java_com_expressive_keyboard_LuaPluginRuntime_nativeSetPacked(JNIEnv *env, jobje
     (void)owner;
     PluginRuntime *plugin = (PluginRuntime *)(intptr_t)handle;
     if (plugin) plugin->packed = on ? 1 : 0;
+}
+
+/* Switches the C JSON parser on or off for one runtime (Diagnostics -> Performance). Takes effect for kb.json.decode when the plugin's bindings are installed. */
+JNIEXPORT void JNICALL
+Java_com_expressive_keyboard_LuaPluginRuntime_nativeSetNativeJson(JNIEnv *env, jobject owner, jlong handle, jboolean on) {
+    (void)env;
+    (void)owner;
+    PluginRuntime *plugin = (PluginRuntime *)(intptr_t)handle;
+    if (plugin) plugin->native_json = on ? 1 : 0;
 }
 
 /* Switches the flat host-call arguments on or off for one runtime (Diagnostics -> Performance). */
