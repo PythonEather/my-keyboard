@@ -1486,7 +1486,7 @@ Java_com_expressive_keyboard_LuaPluginRuntime_nativeGcStats(JNIEnv *env, jobject
  * How much the Lua heap may grow before the next collection starts, in percent of the live size. Lua 5.5 starts at 250
  * (5.4 was 200): a mod with 140 MB of live data wants to climb to about 350 MB, and at the 256 MB limit Lua stops everything
  * for one full collection. A lower number keeps the peak near the live size and costs a little more collection work
- * (Diagnostics -> Performance (alpha)).
+ * (Diagnostics -> Performance (beta)).
  */
 JNIEXPORT void JNICALL
 Java_com_expressive_keyboard_LuaPluginRuntime_nativeSetGcPause(JNIEnv *env, jobject owner, jlong handle, jint pause) {

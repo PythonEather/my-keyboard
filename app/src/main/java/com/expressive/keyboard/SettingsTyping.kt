@@ -476,6 +476,12 @@ internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
         ) {
             KeyboardPrefs.edit(context) { putBoolean("clip_offer_top", it) }
         }
+        // 12.1.0 beta 1: moved here from Diagnostics -> Performance; off by default (optional)
+        if (settings.clipOfferTop) BetaToggle(
+            Icons.Rounded.ContentPaste, "Paste offer: keep its room",
+            "Keeps the row of the paste offer always there, so the keyboard never changes height (no resizing, no flicker). The keyboard stays one row taller while \"Paste offer above the toolbar\" is on",
+            BetaPrefs.CLIP_OFFER_RESERVE, false
+        )
         AnimatedVisibility(settings.clipboardHistory) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 ChoiceItem(

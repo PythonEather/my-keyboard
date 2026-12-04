@@ -141,8 +141,9 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
     // ---- 12.1.0 alpha 15: repeatable tests whose numbers are saved and sent with the report
     BenchSection(onChanged = { tick++ })
 
-    // ---- 12.1.0 alpha: switches for the performance changes (each one can go back to the old way)
-    SettingsSection("Performance (alpha)", collapsible = true) {
+    // ---- 12.1.0 beta 1: the performance features of the alphas. All of them are on by default and now ARE the way the keyboard renders and runs;
+    // each switch stays as a way back to the old path if a phone or a plugin needs it.
+    SettingsSection("Performance (beta)", collapsible = true) {
         BetaToggle(
             Icons.Rounded.Speed, "Short frame limit for plugins",
             "Plugin frames get 50 ms instead of 300 ms, and the keyboard rests after a slow frame. Turn off if a plugin that worked before stops",
@@ -324,11 +325,6 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.CLIP_OFFER_SLIDE, true
         )
         BetaToggle(
-            Icons.Rounded.Speed, "Paste offer above the toolbar: keep its room",
-            "Keeps the row of the paste offer always there, so the keyboard never changes height (no resizing, no flicker), but the keyboard stays one row taller while \"Paste offer above the toolbar\" is on. Use it to find out if the resizing causes the flicker. Off by default",
-            BetaPrefs.CLIP_OFFER_RESERVE, false
-        )
-        BetaToggle(
             Icons.Rounded.Speed, "Load emoji pictures ahead",
             "Picture sheets of the open emoji category and of its neighbours are decoded in the background, and no text emoji is drawn while a sheet loads (it used to draw them and swap them for pictures). Uses up to 24 MB while the emoji panel is open. Turn off if emoji appear blank",
             BetaPrefs.EMOJI_AHEAD, true
@@ -377,7 +373,7 @@ internal fun BenchSection(onChanged: () -> Unit) {
     var typed by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf(Bench.saved(context)) }
 
-    SettingsSection("Benchmarks (alpha)", collapsible = true) {
+    SettingsSection("Benchmarks (beta)", collapsible = true) {
         InfoCard(
             Icons.Rounded.Info,
             "Tests you can repeat after every update, to see if a change made things better or worse. Turn on \"Collect timings\" first. Each test saves one line of numbers on this phone; \"Share report\" sends them. For the 3D scene tests, add the example plugin \"Benchmark: 3D scene\" in Plugin Studio and open the keyboard."

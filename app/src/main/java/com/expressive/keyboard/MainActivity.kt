@@ -152,6 +152,7 @@ class MainActivity : ComponentActivity() {
         KeyboardPrefs.ensureInit(this)
         WordPredictorEngine.ensureInitialized(this)
         IconStore.ensureLoaded(this)
+        AppIcons.repair(this)
         PluginRepository.ensureLoaded(this)
         EmojiCatalog.warmUp(this)
         enableEdgeToEdge()

@@ -71,12 +71,36 @@ internal object BetaPrefs {
     const val TURKISH_CASE = "turkish_case"
     const val WORDLIST_CLEAN = "wordlist_clean"
     const val WAVY_SLIDERS = "wavy_sliders"
+    /** 12.1.0 beta 1: the outline of the cards on the main menu (off = flat), and how strong it is (10..100). Read when the menu opens. */
+    const val MENU_OUTLINE = "menu_card_outline"
+    const val MENU_OUTLINE_STRENGTH = "menu_card_outline_strength"
     const val THEMES_STAGGER = "themes_stagger"
 
     @Volatile private var sp: SharedPreferences? = null
 
+    /** Set once the performance switches of the alphas were put back to their defaults (12.1.0 beta 1). */
+    private const val PERF_BETA1_DONE = "perf_defaults_beta1"
+
+    /** The performance and rendering features of the alphas. In beta 1 they are the default way, so a phone that still has one of them switched off from the test period starts on them. */
+    private val PERF_DEFAULT_ON = arrayOf(
+        FRAME_BUDGET, GL_FEED, SCENE_FAST, GL_DATA_FEED, SCENE_INSTANCED, QJS_PACKED, QJS_RAW, DICT_BINARY, LUA_PACKED, LUA_FLAT,
+        LUA_NATIVE_JSON, NATIVE_NOISE, GL_ASYNC_CLOSE, PHYSICS_BG_MESH, PHYSICS_STEP_NO_WAIT, TEXTURE_QUICK_STAMP, MEDIA_STOP_OFF_MAIN,
+        AUDIO_OFF_MAIN, TOOLBAR_CACHE, STABLE_SCREEN_TURN, PHYSICS_FAST_CONVERT, TELEX_FIX, TURKISH_CASE, WORDLIST_CLEAN, WAVY_SLIDERS,
+        THEMES_STAGGER, LUA_FAST_DEADLINE, LUA_POOL, LUA_MEM_SCALE, LUA_GC_TIGHT, PREV_WORD_CACHE, ASK_LATER, FIELD_WAITS,
+        SUBTYPE_OFF_THREAD, CLIP_OFFER_SLIDE, EMOJI_AHEAD, ASK_OFF_THREAD
+    )
+
     fun init(context: Context) {
-        if (sp == null) sp = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        if (sp == null) {
+            val p = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            if (!p.getBoolean(PERF_BETA1_DONE, false)) {
+                // forget the stored value of each switch: it is then on, as the default says; a switch can still be turned off afterwards
+                val e = p.edit()
+                for (k in PERF_DEFAULT_ON) e.remove(k)
+                e.putBoolean(PERF_BETA1_DONE, true).apply()
+            }
+            sp = p
+        }
     }
 
     fun prefs(context: Context): SharedPreferences {

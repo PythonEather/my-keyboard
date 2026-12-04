@@ -17,7 +17,7 @@
 --   1. Pick the size of the grid and press "Run the noise test". Each round makes the grid three ways, one round per timer tick,
 --      so the time limit of a script call is never reached.
 --   2. The toast shows the time of one round for each way, and whether the numbers were the same (they must be).
---   3. Diagnostics -> Performance (alpha): turn "Native noise functions" off, close the keyboard, open it, run again: the test then
+--   3. Diagnostics -> Performance (beta): turn "Native noise functions" off, close the keyboard, open it, run again: the test then
 --      says that kb.noise is not available.
 
 local floor, abs = math.floor, math.abs

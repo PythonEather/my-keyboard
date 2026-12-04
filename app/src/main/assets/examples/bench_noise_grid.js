@@ -18,7 +18,7 @@
 //   1. Pick the size of the grid and press "Run the noise test". Each round makes the grid in JavaScript, then with one kb.noiseGrid call,
 //      one round per timer tick so the time limit of a script call is never reached.
 //   2. The toast shows the time of one round for each way and whether the numbers were the same (they must be).
-//   3. Diagnostics -> Performance (alpha): turn "Native noise functions" off, close the keyboard, open it, run again: the test then
+//   3. Diagnostics -> Performance (beta): turn "Native noise functions" off, close the keyboard, open it, run again: the test then
 //      says that kb.noiseGrid is not available.
 
 // the JavaScript code of PLUGINS.md (Math.imul keeps the integers at 32 bits, as the Lua "& 0xFFFFFFFF" does)

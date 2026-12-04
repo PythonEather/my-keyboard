@@ -40,14 +40,15 @@ import android.widget.Toast
 /**
  * The app icon choice (12.0.0 beta 4). Every icon is a launcher entry (an activity-alias in the manifest) and exactly one of them is
  * enabled. Which one it is lives in the system, so there is nothing to save or restore: [current] asks the system.
- * The default is [DEFAULT]; its alias is the one the manifest enables.
+ * The default is [DEFAULT] (Flower keys since 12.1.0 beta 1; Rose is now one of the options); its alias is the one the manifest enables.
  */
 internal object AppIcons {
-    const val DEFAULT = "rose"
+    const val DEFAULT = "flower"
 
     class Option(val id: String, val title: String, val alias: String, val background: Int, val foreground: Int)
 
     val options = listOf(
+        Option("flower", "Flower keys", "IconFlower", R.color.ic_icon_flower_bg, R.drawable.ic_icon_flower_fg),
         Option("rose", "Rose", "IconRose", R.color.ic_launcher_background, R.drawable.ic_launcher_foreground),
         Option("mint", "Mint", "IconMint", R.color.ic_icon_mint_bg, R.drawable.ic_icon_mint_fg),
         Option("bubble", "Bubble", "IconBubble", R.color.ic_icon_bubble_bg, R.drawable.ic_icon_bubble_fg),
@@ -62,15 +63,36 @@ internal object AppIcons {
     /** The id of the icon that is on now. If the system says nothing about any of them, it is the default. */
     fun current(context: Context): String = runCatching {
         val pm = context.packageManager
+        // a choice the user made (explicitly enabled) wins over the manifest default
+        val chosen = options.firstOrNull { o ->
+            pm.getComponentEnabledSetting(component(context, o)) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        }
+        if (chosen != null) return@runCatching chosen.id
         val on = options.firstOrNull { o ->
             when (pm.getComponentEnabledSetting(component(context, o))) {
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED -> false
                 else -> o.id == DEFAULT
             }
         }
         on?.id ?: DEFAULT
     }.getOrDefault(DEFAULT)
+
+    /**
+     * 12.1.0 beta 1: the default changed from Rose to Flower keys. Someone who had picked another icon still has that one switched
+     * on, and the new default would now show next to it. This keeps exactly one launcher entry: their choice stays, and a person
+     * who never chose anything gets Flower keys.
+     */
+    fun repair(context: Context) {
+        runCatching {
+            val pm = context.packageManager
+            var visible = 0
+            for (o in options) {
+                val st = pm.getComponentEnabledSetting(component(context, o))
+                if (st == PackageManager.COMPONENT_ENABLED_STATE_ENABLED || (st == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && o.id == DEFAULT)) visible++
+            }
+            if (visible != 1) set(context, current(context))
+        }
+    }
 
     /** Turns [id] on first and the others off after it, so there is always at least one launcher entry. */
     fun set(context: Context, id: String): Boolean = runCatching {

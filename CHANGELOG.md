@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta1
+First beta of the performance update. It combines alpha 1 to alpha 36. Full notes: `release-notes/12.1.0beta1.md`.
+- **New default icon: Flower keys.** Rose is still there as an option (Diagnostics -> App icon); a phone with another chosen icon keeps it.
+- **Flat main menu cards.** The outline of alpha 36 is off by default; Colors & background -> "Main menu cards" turns it on and sets its strength.
+- **Paste offer: keep its room** moved to Clipboard & GIF (optional, off). GIF stays optional.
+- **Performance features are the default.** "Performance (beta)" and "Benchmarks (beta)" in Diagnostics; every performance switch is on, also on phones that had turned one off in the alphas.
+- **From the alphas:** the new main menu, wavy sliders, fading top bar, new About and Plugins pages, hold Enter in more fields, the top bar and paste offer row, faster plugins (Lua 5.5.1, QuickJS packed lists, native noise and JSON, instanced 3D, background physics meshes), far fewer waits on the typing app, binary word lists, emoji loading, Telex and Turkish fixes, and the measuring tools.
+
 ## 12.1.0alpha36
 Thirty-sixth alpha of the performance update. Full notes: `release-notes/12.1.0alpha36.md`.
 - **Main menu cards:** a word is never cut in the middle. The title size steps down until the longest word fits, the icons are smaller, and cards in a row have the same height.

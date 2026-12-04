@@ -18,7 +18,7 @@
 -- if "Collect timings" is on):
 --   1. Here: pick the size of the text and press "Run the JSON test". The text is parsed once per timer tick, so the time limit
 --      of a script call is never reached; the toast shows the average time of one parse and which parser was used.
---   2. Diagnostics -> Performance (alpha): turn "Native JSON for Lua plugins" off, close the keyboard, open it, run the test again.
+--   2. Diagnostics -> Performance (beta): turn "Native JSON for Lua plugins" off, close the keyboard, open it, run the test again.
 --   3. "Run the matrix test" builds 2000 world matrices a round (fromTRS, multiply, invert) with and without reusing tables.
 -- A phone shows other numbers than a computer: the Lua parser is slower there, the C one much less so.
 

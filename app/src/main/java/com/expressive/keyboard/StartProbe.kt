@@ -186,7 +186,7 @@ internal object StartProbe {
             val waitMs = now - created
             val pct = { part: Int, whole: Int -> if (whole == 0) 0 else part * 100 / whole }
             val b = StringBuilder()
-            b.append("Start wait probe (alpha 16): onCreate ").append(createMs).append(" ms, then ").append(waitMs)
+            b.append("Start wait probe: onCreate ").append(createMs).append(" ms, then ").append(waitMs)
                 .append(" ms until Android asked for the keyboard view\n")
             if (samplesAfterCreate > 0) {
                 b.append("  main thread in the wait: idle ").append(pct(idleAfterCreate, samplesAfterCreate)).append("% (").append(idleAfterCreate * STEP_MS)

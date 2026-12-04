@@ -221,6 +221,23 @@ private val HOME_BLOBS = listOf(
     ExpressiveShapePreset.BLOB_5, ExpressiveShapePreset.BLOB_6, ExpressiveShapePreset.BLOB_7, ExpressiveShapePreset.BLOB_8
 )
 
+/**
+ * 12.1.0 beta 1: the outline of the main menu cards. Flat (no outline) unless it is turned on in Colors & background -> Main menu cards.
+ * Read once when the menu opens.
+ */
+@Composable
+internal fun rememberMenuOutline(): Color {
+    val context = LocalContext.current
+    val line = MaterialTheme.colorScheme.outlineVariant
+    return remember(context, line) {
+        runCatching {
+            val p = BetaPrefs.prefs(context)
+            if (p.getBoolean(BetaPrefs.MENU_OUTLINE, false)) line.copy(alpha = p.getInt(BetaPrefs.MENU_OUTLINE_STRENGTH, 60).coerceIn(10, 100) / 100f)
+            else Color.Unspecified
+        }.getOrDefault(Color.Unspecified)
+    }
+}
+
 /** The blob a card at [index] uses (a circle when expressive shapes are off). */
 @Composable
 internal fun rememberBlobSpec(index: Int, expressive: Boolean): WavySpec =
@@ -410,7 +427,7 @@ internal fun HomeWideCard(icon: ImageVector, title: String, subtitle: String?, b
     val cs = MaterialTheme.colorScheme
     val spec = rememberBlobSpec(blobIndex, expressive)
     val (bg, fg) = blobColors(blobIndex)
-    ExpressivePress(glassSurface(cs.surfaceBright), 40.dp, 22.dp, Modifier.fillMaxWidth().introReveal(intro, order), onClick, outline = cs.outlineVariant.copy(alpha = 0.6f)) { rot ->
+    ExpressivePress(glassSurface(cs.surfaceBright), 40.dp, 22.dp, Modifier.fillMaxWidth().introReveal(intro, order), onClick, outline = rememberMenuOutline()) { rot ->
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -472,7 +489,7 @@ private fun HomeTile(page: SettingsPage, index: Int, expressive: Boolean, intro:
     val (bg, fg) = blobColors(index)
     ExpressivePress(
         glassSurface(cs.surfaceBright), 34.dp, 18.dp, modifier.introReveal(intro, order), onClick,
-        outline = cs.outlineVariant.copy(alpha = 0.6f)
+        outline = rememberMenuOutline()
     ) { rot ->
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),

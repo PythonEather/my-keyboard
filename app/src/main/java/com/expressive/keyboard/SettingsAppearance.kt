@@ -279,6 +279,21 @@ internal fun ColorsPage(settings: KeyboardSettings) {
             )
         }
     }
+    // 12.1.0 beta 1: how the cards of the main menu look; flat by default
+    SettingsSection("Main menu cards") {
+        var outlineOn by remember { mutableStateOf(BetaPrefs.prefs(context).getBoolean(BetaPrefs.MENU_OUTLINE, false)) }
+        ToggleItem(
+            Icons.Rounded.BorderOuter, "Card outline",
+            "A thin line around the cards on the main menu. Off = flat cards. Takes effect when the main menu opens", outlineOn
+        ) { outlineOn = it; BetaPrefs.setBool(context, BetaPrefs.MENU_OUTLINE, it) }
+        if (outlineOn) {
+            var strength by remember { mutableFloatStateOf(BetaPrefs.prefs(context).getInt(BetaPrefs.MENU_OUTLINE_STRENGTH, 60).toFloat()) }
+            SliderItem(
+                Icons.Rounded.Tune, "Outline strength", strength, 10f..100f, { "${it.roundToInt()}%" },
+                onCommit = { strength = it; BetaPrefs.setInt(context, BetaPrefs.MENU_OUTLINE_STRENGTH, it.roundToInt()) }
+            )
+        }
+    }
     SettingsSection("Формы") {
         GroupItem {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
