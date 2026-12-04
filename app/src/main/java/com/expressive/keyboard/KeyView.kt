@@ -488,7 +488,7 @@ internal fun KeyView(
                     try {
                         when (k.type) {
                             KeyType.ENTER -> {
-                                if (live.editorEnter && live.settings.enterHoldSend) {
+                                if (live.editorEnter && (live.settings.enterHoldSend || live.settings.enterHoldNewline)) {
                                     val released = withTimeoutOrNull(live.settings.enterHoldMs.toLong()) { awaitPressEnd(id) }
                                     if (released == true) act.commitKey(k, live.output)
                                     else if (released == null) {

@@ -2372,7 +2372,7 @@ class ComposeKeyboardService : InputMethodService(),
         return true
     }
 
-    private fun performEnter() {
+    private fun performEnter(forceNewline: Boolean = false) {
         val ic = currentInputConnection ?: return
         if (ScriptHost.has("enter") && ScriptHost.cancelled("enter")) return
         glideWord = false
@@ -2408,6 +2408,12 @@ class ComposeKeyboardService : InputMethodService(),
             (action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED))
         val multiline = ((info?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
         when {
+            // 12.1.0 alpha 33: holding Enter where it sends the message types a new line instead (like holding the send key in Gboard)
+            forceNewline && multiline -> icCommit(ic, "\n")
+            forceNewline -> {
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+                expectUnknown()
+            }
             actionable -> {
                 ic.performEditorAction(customAction ?: action)
                 expectUnknown()
@@ -2425,13 +2431,19 @@ class ComposeKeyboardService : InputMethodService(),
     }
 
     override fun holdEnter() {
-        if (kb.panel != ActivePanel.KEYBOARD || !settings.enterHoldSend) return
+        if (kb.panel != ActivePanel.KEYBOARD) return
         val info = currentInputEditorInfo ?: return
         if ((info.imeOptions and EditorInfo.IME_MASK_ACTION) != EditorInfo.IME_ACTION_SEND) return
         val connection = currentInputConnection ?: return
-        if (ScriptHost.has("enter") && ScriptHost.cancelled("enter")) return
-        // A multiline editor can advertise Send while reserving a short Enter for a newline.
-        connection.performEditorAction(EditorInfo.IME_ACTION_SEND)
+        if ((info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) {
+            // A multiline editor can advertise Send while reserving a short Enter for a newline: holding sends.
+            if (!settings.enterHoldSend) return
+            if (ScriptHost.has("enter") && ScriptHost.cancelled("enter")) return
+            connection.performEditorAction(EditorInfo.IME_ACTION_SEND)
+            return
+        }
+        // A short Enter already sends here, so holding it gives the other choice: a new line (performEnter asks the scripts).
+        if (settings.enterHoldNewline) performEnter(forceNewline = true)
     }
 
     private fun toggleShift() {

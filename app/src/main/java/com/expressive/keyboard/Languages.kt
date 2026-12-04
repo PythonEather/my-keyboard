@@ -179,8 +179,8 @@ object Languages {
         L("sq", "SQ", "Shqip", "Албанский", "sq-AL", listOf("qwertzuiopç", "asdfghjklë", "yxcvbnm"), dict = "sq"),
         L("hu", "HU", "Magyar", "Венгерский", "hu-HU", listOf("qwertzuiopőú", "asdfghjkléáű", "yxcvbnmöüó"), "aá eé ií oóöő uúüű", dict = "hu"),
         L("ro", "RO", "Română", "Румынский", "ro-RO", QWERTY, "aăâ iî sș tț", dict = "ro"),
-        L("tr", "TR", "Türkçe", "Турецкий", "tr-TR", listOf("qwertyuıopğü", "asdfghjklşi", "zxcvbnmöç"), "aâ iî uû", dict = "tr"),
-        L("az", "AZ", "Azərbaycan", "Азербайджанский", "az-AZ", listOf("qwertyuiopöğ", "asdfghjklıə", "zxcvbnmçş"), "uü", dict = null),
+        L("tr", "TR", "Türkçe", "Турецкий", "tr-TR", listOf("qwertyuıopğü", "asdfghjklşi", "zxcvbnmöç"), "aâ iî uû", shift = "iİ", dict = "tr"),
+        L("az", "AZ", "Azərbaycan", "Азербайджанский", "az-AZ", listOf("qwertyuiopöğ", "asdfghjklıə", "zxcvbnmçş"), "uü", shift = "iİ", dict = null),
         L("uz", "UZ", "Oʻzbek", "Узбекский", "uz-UZ", listOf("qwertyuiopʻ", "asdfghjkl", "zxcvbnm"), "oʻ gʻ", dict = null),
         L("sv", "SV", "Svenska", "Шведский", "sv-SE", listOf("qwertyuiopå", "asdfghjklöä", "zxcvbnm"), "eé aá", dict = "sv"),
         L("fi", "FI", "Suomi", "Финский", "fi-FI", listOf("qwertyuiopå", "asdfghjklöä", "zxcvbnm"), "sš zž", dict = "fi"),
@@ -770,6 +770,7 @@ object Telex {
     private fun isVowel(c: Char) = splitTone(c).first in BASE
 
     fun compose(raw: String): String {
+        val fix = BetaPrefs.telexFix
         val w = StringBuilder()
         for (ch in raw) {
             val lower = ch.lowercaseChar()
@@ -787,6 +788,13 @@ object Telex {
                 else -> null
             }
             if (mod != null && last != null) {
+                // 12.1.0 alpha 33: uow gives ươ (hương, thương), not uơ. After q the u belongs to the consonant (quơ).
+                if (fix && lower == 'w' && lastBase == 'o' && w.length >= 2) {
+                    val before = w[w.length - 2]
+                    if ((before == 'u' || before == 'U') && !(w.length >= 3 && w[w.length - 3].lowercaseChar() == 'q')) {
+                        w.setCharAt(w.length - 2, if (before == 'U') 'Ư' else 'ư')
+                    }
+                }
                 w.setCharAt(w.length - 1, withTone(mod, lastTone, lastUp))
                 continue
             }
@@ -796,7 +804,7 @@ object Telex {
             }
             val tone = TONE_KEYS.indexOf(lower) + 1
             if ((tone > 0 || lower == 'z') && w.any { isVowel(it) }) {
-                val pos = tonePosition(w)
+                val pos = tonePosition(w, fix)
                 if (pos >= 0) {
                     val (b, cur) = splitTone(w[pos])
                     val target = if (lower == 'z') 0 else tone
@@ -814,11 +822,28 @@ object Telex {
             }
             w.append(ch)
         }
+        // 12.1.0 alpha 33: after the last key the tone mark sits where the whole word needs it (toasn gives toán, not tóan)
+        if (fix) retone(w)
         return w.toString()
     }
 
+    /** 12.1.0 alpha 33: moves the tone mark of the word to the letter that the finished word needs. */
+    private fun retone(w: StringBuilder) {
+        var tone = 0
+        var from = -1
+        for (i in w.indices) {
+            val t = splitTone(w[i]).second
+            if (t > 0) { tone = t; from = i }
+        }
+        if (tone <= 0) return
+        val pos = tonePosition(w, true)
+        if (pos < 0 || pos == from) return
+        w.setCharAt(from, withTone(splitTone(w[from]).first, 0, w[from].isUpperCase()))
+        w.setCharAt(pos, withTone(splitTone(w[pos]).first, tone, w[pos].isUpperCase()))
+    }
+
     /** Куда ставить тон: на ăâêôơư, иначе по правилам кластера гласных (qu/gi — не гласные). */
-    private fun tonePosition(w: CharSequence): Int {
+    private fun tonePosition(w: CharSequence, fix: Boolean = false): Int {
         val s = w.toString().lowercase()
         var start = 0
         if (s.startsWith("qu") || (s.startsWith("gi") && s.length > 2 && isVowel(s[2]))) start = 2
@@ -827,6 +852,8 @@ object Telex {
         if (end < start) return -1
         var begin = end
         while (begin - 1 >= start && isVowel(s[begin - 1])) begin--
+        // 12.1.0 alpha 33: in ươ the tone goes on the ơ
+        if (fix) for (i in begin until end) if (splitTone(s[i]).first == 'ư' && splitTone(s[i + 1]).first == 'ơ') return i + 1
         for (i in begin..end) if (splitTone(s[i]).first in "ăâêôơư") return i
         val cluster = end - begin + 1
         val closed = end < s.length - 1

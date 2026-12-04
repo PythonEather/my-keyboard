@@ -592,7 +592,7 @@ object WordPredictorEngine {
                         words = addEnglishContractions(words)
                     }
                 }
-                pluginWords[lang.id]?.let { words += it.map { w -> w.lowercase() } }
+                pluginWords[lang.id]?.let { words += it.map { w -> lc(lang, w) } }
                 // свои слова пользователя не исправляются (dict.mine), но и не считаются самыми частыми: раньше они
                 // вставали в начало списка, и последнее добавленное слово («hoon») предлагалось после каждого пробела
                 // и при наборе любого слова. Теперь они идут после частых слов языка (если словарь у языка есть)
@@ -601,10 +601,10 @@ object WordPredictorEngine {
                     // в словаре всё в нижнем регистре, а как писать — помнит mineCase
                     val own = LinkedHashSet<String>()
                     for (m in mine) {
-                        val lower = m.lowercase()
+                        val lower = lc(lang, m)
                         if (own.add(lower)) mineCase[lower] = m
                     }
-                    val base = words.filter { it.lowercase() !in own }
+                    val base = words.filter { lc(lang, it) !in own }
                     val at = min(base.size, MY_WORDS_RANK)
                     words.clear()
                     words.addAll(base.subList(0, at))
@@ -774,7 +774,7 @@ object WordPredictorEngine {
         val code = lang.dict ?: lang.id
         val all = readMyWords(app).toMutableMap()
         val old = all[code].orEmpty()
-        val known = old.mapTo(HashSet()) { it.lowercase() }
+        val known = old.mapTo(HashSet()) { lc(lang, it) }
         val collector = MyWordCollector(known)
         var i = 0
         while (i < raw.length && !collector.full) {
@@ -784,7 +784,7 @@ object WordPredictorEngine {
             if (i > start) collector.add(raw.substring(start, i))
         }
         // слово сразу «знакомое», но не самое частое: небольшой список запоминаем и движком
-        if (collector.tokens <= 200) for (w in collector.fresh) learn(lang, "", w.lowercase(), LEARNED)
+        if (collector.tokens <= 200) for (w in collector.fresh) learn(lang, "", lc(lang, w), LEARNED)
         val added = collector.fresh.size
         if (added > 0) {
             all[code] = collector.fresh.asReversed() + old
@@ -806,7 +806,7 @@ object WordPredictorEngine {
         val code = lang.dict ?: lang.id
         val all = readMyWords(app).toMutableMap()
         val old = all[code].orEmpty()
-        val known = old.mapTo(HashSet()) { it.lowercase() }
+        val known = old.mapTo(HashSet()) { lc(lang, it) }
         val collector = MyWordCollector(known)
         val lines = BoundedLines(textReader(input), 1 shl 20)
         var first = true
@@ -840,7 +840,7 @@ object WordPredictorEngine {
             if (lines.cut) break
         }
         // как в addMyWords: небольшой список слово сразу «знакомое» и для движка, большой файл его не засоряет
-        if (collector.tokens <= 200) for (w in collector.fresh) learn(lang, "", w.lowercase(), LEARNED)
+        if (collector.tokens <= 200) for (w in collector.fresh) learn(lang, "", lc(lang, w), LEARNED)
         val added = collector.fresh.size
         if (added > 0) {
             all[code] = collector.fresh.asReversed() + old
@@ -937,8 +937,8 @@ object WordPredictorEngine {
         val code = lang.dict ?: lang.id
         val all = readMyWords(app).toMutableMap()
         val list = all[code] ?: return
-        val lower = word.lowercase()
-        all[code] = list.filterNot { it.lowercase() == lower }
+        val lower = lc(lang, word)
+        all[code] = list.filterNot { lc(lang, it) == lower }
         writeMyWords(app, all)
         forget(lang, lower)
         invalidate(code, sameFiles = true)
@@ -991,13 +991,13 @@ object WordPredictorEngine {
      */
     fun learn(lang: KeyboardLanguage, previous: String, word: String, boost: Int = 1, starter: Boolean = false) {
         val orig = word.trim()
-        val w = orig.lowercase()
+        val w = lc(lang, orig)
         if (w.length < 2 || !w.all(::isWordChar)) return
         val k = uKey(lang, w)
         userWords[k] = (userWords[k] ?: 0) + boost
         touchRecent(k)
         userVer++
-        val p = previous.trim().lowercase()
+        val p = lc(lang, previous.trim())
         if (p.isNotEmpty() && p.all(::isWordChar)) {
             val key = "${lang.id}:$p|$w"
             userBigrams[key] = (userBigrams[key] ?: 0) + 1
@@ -1030,7 +1030,7 @@ object WordPredictorEngine {
 
     /** Забыть слово (долгое нажатие на подсказку). */
     fun forget(lang: KeyboardLanguage, word: String) {
-        val w = word.trim().lowercase()
+        val w = lc(lang, word.trim())
         userWords.remove(uKey(lang, w))
         userCaps.remove(uKey(lang, w))
         userVer++
@@ -1431,11 +1431,17 @@ object WordPredictorEngine {
         return false
     }
 
-    private fun applyCase(word: String, cap: Boolean, allCaps: Boolean): String = when {
+    /** 12.1.0 alpha 33: Turkish and Azerbaijani lower and upper case: I and ı, İ and i are pairs. */
+    private val TURKIC = Locale.forLanguageTag("tr")
+    private fun turkic(lang: KeyboardLanguage) = (lang.id == "tr" || lang.id == "az") && BetaPrefs.turkishCase
+    private fun lc(lang: KeyboardLanguage, s: String): String = if (turkic(lang)) s.lowercase(TURKIC) else s.lowercase()
+    private fun uc(lang: KeyboardLanguage?, s: String): String = if (lang != null && turkic(lang)) s.uppercase(TURKIC) else s.uppercase()
+
+    private fun applyCase(word: String, cap: Boolean, allCaps: Boolean, lang: KeyboardLanguage? = null): String = when {
         word.isEmpty() -> word
-        allCaps -> word.uppercase()
+        allCaps -> uc(lang, word)
         // слово со своим написанием (iPhone, McDonald) не трогаем
-        cap -> if (word.drop(1).any { it.isUpperCase() }) word else word.replaceFirstChar { it.uppercase() }
+        cap -> if (word.drop(1).any { it.isUpperCase() }) word else word.replaceFirstChar { uc(lang, it.toString()) }
         else -> word
     }
 
@@ -1466,7 +1472,7 @@ object WordPredictorEngine {
     private val systemMisses = ConcurrentHashMap<String, MutableSet<String>>()
 
     fun rejectCorrection(lang: KeyboardLanguage, word: String) {
-        rejectedUntil[uKey(lang, word.trim().lowercase())] = System.currentTimeMillis() + REJECT_MS
+        rejectedUntil[uKey(lang, lc(lang, word.trim()))] = System.currentTimeMillis() + REJECT_MS
         noteCorrectionRejected()
     }
 
@@ -1680,14 +1686,14 @@ object WordPredictorEngine {
     }
 
     fun cachedNextLetters(lang: KeyboardLanguage, prefix: String): Map<Char, Float>? =
-        synchronized(nextCache) { nextCache["${lang.id}:${prefix.lowercase()}"] }
+        synchronized(nextCache) { nextCache["${lang.id}:${lc(lang, prefix)}"] }
 
     /**
      * ln P(следующая буква | начало слова) по частотному словарю и вашим словам — для динамических зон клавиш.
      * Пусто — такого начала в словаре нет (имя, сленг): тогда зоны ничего не сдвигают.
      */
     fun nextLetters(lang: KeyboardLanguage, prefix: String): Map<Char, Float> {
-        val p = prefix.lowercase()
+        val p = lc(lang, prefix)
         val key = "${lang.id}:$p"
         cachedNextLetters(lang, p)?.let { return it }
         val d = dictFor(lang)
@@ -1724,7 +1730,7 @@ object WordPredictorEngine {
 
     /** Бонус слову свайпа за предыдущее слово («доброе» → «утро»). */
     fun glideContext(lang: KeyboardLanguage, previous: String): (String) -> Float {
-        val p = previous.trim().lowercase()
+        val p = lc(lang, previous.trim())
         return { w -> if (p.isEmpty()) 0f else contextBonus(lang, p, w) }
     }
 
@@ -1757,7 +1763,7 @@ object WordPredictorEngine {
     ): List<Candidate> {
         val d = dictFor(lang) ?: return emptyList()
         val maxLenDiff = if (lower.length <= 4) 1 else 2
-        val p = prev.trim().lowercase()
+        val p = lc(lang, prev.trim())
         val best = ArrayList<Candidate>()
         checkCancelled()
         // кандидаты из индекса SymSpell; «ё» ищем и как «е»
@@ -2067,21 +2073,21 @@ object WordPredictorEngine {
         if (clean.drop(1).any { it.isUpperCase() } && !clean.all { it.isUpperCase() }) return null
         // «кто-» или «rock'» — слово ещё не дописано, а не опечатка
         if (clean.last() == '-' || clean.last() == '\'') return null
-        val lower = clean.lowercase()
+        val lower = lc(lang, clean)
         if (isRejected(uKey(lang, lower))) return null
         val t = touches?.takeIf { it.size == clean.length }
-        val prev = previous.trim().lowercase()
+        val prev = lc(lang, previous.trim())
         // частая ошибка написания («пожалуста», «извени») — сразу, если вы сами так не пишете
         val fix = typoFix(lang, lower)
             ?: if (isKnown(lower, lang)) rareWordFix(lower, lang, st, prev, t) ?: realWordFix(lower, lang, st, prev, t) ?: confusionFix(lower, lang, st, prev)
             else correctionLower(lower, lang, st, prev, t)
         fix ?: return null
-        return applyCase(properCase(lang, fix), clean.first().isUpperCase(), clean.length > 1 && clean.all { it.isUpperCase() })
+        return applyCase(properCase(lang, fix), clean.first().isUpperCase(), clean.length > 1 && clean.all { it.isUpperCase() }, lang)
     }
 
     private fun properCase(lang: KeyboardLanguage, w: String): String {
-        learnedCase(lang, w.lowercase())?.let { return it }
-        return if (w in (dictFor(lang)?.names ?: emptySet())) w.replaceFirstChar { it.uppercase() } else w
+        learnedCase(lang, lc(lang, w))?.let { return it }
+        return if (w in (dictFor(lang)?.names ?: emptySet())) w.replaceFirstChar { uc(lang, it.toString()) } else w
     }
 
     /**
@@ -2133,13 +2139,13 @@ object WordPredictorEngine {
         val clean = word.trim()
         if (clean.length < 2 || clean.last() == '-' || clean.last() == '\'') return own
         if (clean.drop(1).any { it.isUpperCase() } && !clean.all { it.isUpperCase() }) return own
-        val lower = clean.lowercase()
+        val lower = lc(lang, clean)
         // слово другой письменности (английское на русской раскладке) системная проверка этого языка не поймёт
         if (!lang.keyPositions.containsKey(lower[0])) return own
         if (isRejected(uKey(lang, lower)) || learned(lang, lower) || isPersonal(lang, lower)) return own
         if (typoFix(lang, lower) != null) return own
         // their/there, тся/ться: система считает слово верным, а по соседним словам оно не подходит
-        if (own != null && ctxFix[uKey(lang, lower)] == own.lowercase()) return own
+        if (own != null && ctxFix[uKey(lang, lower)] == lc(lang, own)) return own
         if ((systemMisses[lang.id]?.size ?: 0) >= 3) return own
         if (!sys.typo) {
             if (own != null && confident[uKey(lang, lower)] == true) {
@@ -2152,7 +2158,7 @@ object WordPredictorEngine {
         val cap = clean.first().isUpperCase()
         val allCaps = clean.length > 1 && clean.all { it.isUpperCase() }
         if (own != null && sys.suggestions.take(3).any { it.equals(own, ignoreCase = true) }) return own
-        if (sys.recommended) return applyCase(first, cap, allCaps)
+        if (sys.recommended) return applyCase(first, cap, allCaps, lang)
         if (own != null) return own
         // слово из своего словаря без уверенной рекомендации не трогаем
         if (effectiveStrength(strength) != "NORMAL" || lower.length < 3 || isKnown(lower, lang)) return null
@@ -2162,7 +2168,7 @@ object WordPredictorEngine {
             lower.length <= 7 -> 7f
             else -> 9.5f
         }
-        return if (editCost(lang, lower, first.lowercase(), limit, null) <= limit) applyCase(first, cap, allCaps) else null
+        return if (editCost(lang, lower, lc(lang, first), limit, null) <= limit) applyCase(first, cap, allCaps, lang) else null
     }
 
     // ---------------------------------------------------------------- подсказки
@@ -2234,7 +2240,7 @@ object WordPredictorEngine {
         cancelled: (() -> Boolean)? = null
     ): PredictionSnapshot? {
         cancelCheck.set(cancelled)
-        prev2Local.set(previous2.trim().lowercase())
+        prev2Local.set(lc(lang, previous2.trim()))
         return try {
             predictInner(word, previous, undo, lang, capitalizeNext, effectiveStrength(strength), autoCorrect, touches, sys, wholeWord)
         } catch (_: Cancelled) {
@@ -2260,7 +2266,7 @@ object WordPredictorEngine {
         val clean = word.trim()
         if (clean.isEmpty()) return nextWords(previous, undo, lang, capitalizeNext)
 
-        val lower = clean.lowercase()
+        val lower = lc(lang, clean)
         val allCaps = clean.length > 1 && clean.all { it.isUpperCase() }
         val cap = clean.first().isUpperCase()
         val sysOk = sys != null && sys.inDictionary && !sys.typo
@@ -2269,10 +2275,10 @@ object WordPredictorEngine {
         val fix = if (autoCorrect) mergeSystem(clean, own, sys, lang, strength) else null
         // варианты системной проверки — когда она считает слово опечаткой
         val sysAlt = if (sys != null && sys.typo) {
-            sys.suggestions.filter { sameScript(lang, it) }.map { applyCase(it, cap, allCaps) }.filter { it != clean && it != fix }
+            sys.suggestions.filter { sameScript(lang, it) }.map { applyCase(it, cap, allCaps, lang) }.filter { it != clean && it != fix }
         } else emptyList()
         // слово уже набрано целиком (курсор поставили на него): дописывать нечего, нужны исправления
-        val prevLower = previous.trim().lowercase()
+        val prevLower = lc(lang, previous.trim())
         val exact = if (wholeWord && !known) emptyList() else completions(lower, lang, 3, prevLower)
         // дописывание с опечаткой в набранной части встаёт впереди точного, только если оно заметно вероятнее
         // (у готового слова из словаря «похожие» только мешают: «или» → «ели»)
@@ -2281,7 +2287,7 @@ object WordPredictorEngine {
         val merged = if (fuzzy.isEmpty()) exact else {
             val d = dictFor(lang)
             fun unified(w: String): Float {
-                val l = w.lowercase()
+                val l = lc(lang, w)
                 return freqCost(d?.rankOf(l)?.takeIf { it >= 0 } ?: 200_000) - userBonus(lang, l) - contextBonus(lang, prevLower, l)
             }
             val out = ArrayList<String>(3)
@@ -2294,7 +2300,7 @@ object WordPredictorEngine {
             }
             out
         }
-        val comps = merged.map { applyCase(it, cap, allCaps) }.filter { it != clean && it != fix }
+        val comps = merged.map { applyCase(it, cap, allCaps, lang) }.filter { it != clean && it != fix }
 
         val chips = when {
             fix != null -> listOf(
@@ -2320,7 +2326,7 @@ object WordPredictorEngine {
             )
             else -> {
                 // похожие слова — только как подсказки, без замены по пробелу
-                val near = if (clean.length >= 3) nearWords(lower, lang, 9f, 2, previous, touches?.takeIf { it.size == clean.length }).map { applyCase(it.word, cap, allCaps) } else emptyList()
+                val near = if (clean.length >= 3) nearWords(lower, lang, 9f, 2, previous, touches?.takeIf { it.size == clean.length }).map { applyCase(it.word, cap, allCaps, lang) } else emptyList()
                 listOf(
                     near.getOrNull(0)?.let { SuggestionChipModel(it, it) } ?: SuggestionChipModel.EMPTY,
                     SuggestionChipModel(clean, clean, isPrimary = true, isKeepExact = true),
@@ -2329,7 +2335,7 @@ object WordPredictorEngine {
             }
         }
         // забыли переключить раскладку — вариант на другом языке вместо последней подсказки
-        val switched = if (!known && fix == null) (otherLayoutWord(lower, lang) ?: translitWord(lower, lang, prevLower))?.let { applyCase(it, cap, allCaps) } else null
+        val switched = if (!known && fix == null) (otherLayoutWord(lower, lang) ?: translitWord(lower, lang, prevLower))?.let { applyCase(it, cap, allCaps, lang) } else null
         val finalChips = if (switched != null) chips.dropLast(1) + SuggestionChipModel(switched, switched) else chips
         return PredictionSnapshot(finalChips, fix, clean, own, sys != null, known)
     }
@@ -2346,8 +2352,8 @@ object WordPredictorEngine {
     ): String? {
         if (lower.length < 3) return null
         val t = touches?.takeIf { it.size == lower.length }
-        return nearWords(lower, lang, 9f, 3, previous.trim().lowercase(), t)
-            .map { applyCase(it.word, cap, allCaps) }
+        return nearWords(lower, lang, 9f, 3, lc(lang, previous.trim()), t)
+            .map { applyCase(it.word, cap, allCaps, lang) }
             .firstOrNull { !it.equals(fix, ignoreCase = true) }
     }
 
@@ -2357,7 +2363,7 @@ object WordPredictorEngine {
         lang: KeyboardLanguage,
         cap: Boolean
     ): PredictionSnapshot {
-        val prev = previous.trim().lowercase()
+        val prev = lc(lang, previous.trim())
         val p2 = prev2Local.get().orEmpty()
         // Every source adds points to a word; the three best words win. A word that your trigrams,
         // your pairs and the model all like beats one that only one of them knows. Recent habits count a bit more.
@@ -2400,7 +2406,7 @@ object WordPredictorEngine {
                 }
             }
         }
-        val words = set.filter { it.isNotBlank() }.map { if (lang.baseId == "en" && it == "i") "I" else applyCase(it, cap, false) }
+        val words = set.filter { it.isNotBlank() }.map { if (lang.baseId == "en" && it == "i") "I" else applyCase(it, cap, false, lang) }
         val a = words.getOrElse(0) { "" }
         val b = words.getOrElse(1) { "" }
         val c = words.getOrElse(2) { "" }

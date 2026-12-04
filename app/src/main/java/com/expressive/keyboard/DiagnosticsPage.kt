@@ -239,6 +239,31 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.TOOLBAR_CACHE, true
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Keep the keyboard when a game turns the screen",
+            "Starting or ending a landscape game no longer builds the whole keyboard again (reports showed 433 to 916 ms redraws at those moments). Turn off to go back to the old way.",
+            BetaPrefs.STABLE_SCREEN_TURN, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Faster mesh numbers for physics",
+            "The vertices and indices of a physics mesh are converted in one pass, the indices straight to whole numbers, with fewer temporary arrays. Turn off to convert them as before.",
+            BetaPrefs.PHYSICS_FAST_CONVERT, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Better Vietnamese Telex",
+            "The tone mark moves to the right letter as you type more letters (toasn gives toán, dduwowcj gives được), and uow gives ươ, as in hương. Turn off for the old rules.",
+            BetaPrefs.TELEX_FIX, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Turkish capital I and İ",
+            "In Turkish and Azerbaijani, Shift+i gives İ and Shift+ı gives I, and suggestions match İ with i and I with ı. Turn off for the old casing.",
+            BetaPrefs.TURKISH_CASE, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Cleaner word lists",
+            "Downloaded word lists are cleaned when read: Turkish words with a capital İ, Vietnamese letters that are stored as a letter plus a mark, and Russian-only letters in the Ukrainian list. Turn off to use the lists as downloaded.",
+            BetaPrefs.WORDLIST_CLEAN, true
+        )
+        BetaToggle(
             Icons.Rounded.Speed, "Cheaper time limit for Lua plugins",
             "The Lua engine checks a plugin's time limit at calls and loops instead of at every instruction. Lua code ran about a third faster in a desktop test and endless loops are still stopped. Takes effect when a plugin loads. Turn off for the old check.",
             BetaPrefs.LUA_FAST_DEADLINE, true

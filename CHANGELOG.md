@@ -2,6 +2,17 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha33
+Thirty-third alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha33.md`.
+- **Starting or ending a landscape game no longer builds the whole keyboard again** (reports showed redraws of 433 to 916 ms at those moments). Switch: "Keep the keyboard when a game turns the screen".
+- **Physics meshes: faster conversion of vertices and indices** (one pass, the indices straight to whole numbers, fewer temporary arrays). Switch: "Faster mesh numbers for physics".
+- **Vietnamese Telex:** the tone mark moves to the right letter as you type more letters (`toasn` gives toán), and `uow` gives ươ (hương). Switch: "Better Vietnamese Telex".
+- **Turkish and Azerbaijani:** Shift+i types İ, and suggestions treat I, ı, İ and i as pairs. Switch: "Turkish capital I and İ".
+- **Cleaner word lists** for Turkish (words with İ), Vietnamese (letters stored in two parts) and Ukrainian (Russian-only letters). Switch: "Cleaner word lists".
+- **Licenses page:** FrequencyWords is listed as CC BY-SA 4.0 (word lists) and MIT (code).
+- **Hold Enter for a new line:** where Enter sends the message (chat apps, comment boxes), holding it now types a new line, like holding the send key in Gboard. Switch: "Hold Enter for a new line" (Settings → Gestures → Enter), on by default.
+- **Tool:** `tools/ngrams/build_lang_pairs.py` builds next-word suggestions for Ukrainian, Turkish, Kazakh and Vietnamese from the Leipzig corpora.
+
 ## 12.1.0alpha32
 Thirty-second alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha32.md`.
 - **Key sounds and plugin voices in the background:** starting a key sound and letting go of a plugin voice no longer make the main thread wait for the system (reports showed 104 to 267 ms and 107 ms). Switch: "Key sounds and voices in the background".
@@ -14,7 +25,7 @@ Thirty-first alpha of the performance update (a test version, may be unstable). 
 
 ## 12.1.0alpha30
 Thirtieth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha30.md`.
-- **Fixed a Lua bug from alpha 29:** the new time-limit check reset the VM's argument count when it ran at a function call, so a call could get wrong arguments. In Jade Peaks this showed up as `attempt to compare number with table` and the loading stopped. Only alpha 29 is affected.
+- **Fixed a Lua bug from alpha 29:** the new time-limit check reset the VM's argument count when it ran at a function call, so a call could get wrong arguments. In a large Lua plugin this showed up as `attempt to compare number with table` and the loading stopped. Only alpha 29 is affected.
 
 ## 12.1.0alpha29
 Twenty-ninth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha29.md`. Every item has its own switch in Diagnostics → Performance.

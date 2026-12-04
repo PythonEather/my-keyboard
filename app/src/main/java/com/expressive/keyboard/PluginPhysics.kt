@@ -120,9 +120,13 @@ internal object PluginPhysics {
             val w = world(pluginId, a) ?: return@def null
             val m = opts(a, 1)
             val v = numbers(m["vertices"]) ?: throw IllegalArgumentException("addMesh(world, { vertices, indices }): vertices is a flat list of numbers")
-            val ix = numbers(m["indices"]) ?: throw IllegalArgumentException("addMesh(world, { vertices, indices }): indices is a flat list of numbers")
-            if (v.size < 9 || v.size % 3 != 0 || ix.size < 3 || ix.size % 3 != 0) throw IllegalArgumentException("addMesh: vertices and indices come in threes")
-            val idx = IntArray(ix.size) { ix[it].toInt() }
+            val idx = if (BetaPrefs.physicsFastConvert) {
+                ints(m["indices"]) ?: throw IllegalArgumentException("addMesh(world, { vertices, indices }): indices is a flat list of numbers")
+            } else {
+                val ix = numbers(m["indices"]) ?: throw IllegalArgumentException("addMesh(world, { vertices, indices }): indices is a flat list of numbers")
+                IntArray(ix.size) { ix[it].toInt() }
+            }
+            if (v.size < 9 || v.size % 3 != 0 || idx.size < 3 || idx.size % 3 != 0) throw IllegalArgumentException("addMesh: vertices and indices come in threes")
             val o = opts(a, 2)
             val id = PhysicsNative.addMesh(w.handle, v, v.size / 3, idx, idx.size / 3, f(o["friction"], 0.6f), f(o["restitution"], 0f))
             if (id < 0) null else id
@@ -347,6 +351,17 @@ internal object PluginPhysics {
 
     private fun numbers(v: Any?): FloatArray? {
         val list = ScriptHost.fromJs(v) as? List<*> ?: return null
+        if (list is PackedNumbers && BetaPrefs.physicsFastConvert) {
+            // 12.1.0 alpha 33: one pass (convert and test), not a copy and then a second loop
+            val d = list.data
+            val out = FloatArray(d.size)
+            for (i in d.indices) {
+                val x = d[i].toFloat()
+                if (!x.isFinite()) return null
+                out[i] = x
+            }
+            return out
+        }
         if (list is PackedNumbers) {
             val packed = list.toFloatArray()
             for (x in packed) if (!x.isFinite()) return null
@@ -357,6 +372,28 @@ internal object PluginPhysics {
             val x = (list[i] as? Number)?.toFloat() ?: return null
             if (!x.isFinite()) return null
             out[i] = x
+        }
+        return out
+    }
+
+    /** 12.1.0 alpha 33: a flat list of whole numbers (mesh indices) as an int array in one pass, null when an item is not a finite number. */
+    private fun ints(v: Any?): IntArray? {
+        val list = ScriptHost.fromJs(v) as? List<*> ?: return null
+        if (list is PackedNumbers) {
+            val d = list.data
+            val out = IntArray(d.size)
+            for (i in d.indices) {
+                val x = d[i]
+                if (!x.isFinite()) return null
+                out[i] = x.toInt()
+            }
+            return out
+        }
+        val out = IntArray(list.size)
+        for (i in list.indices) {
+            val x = (list[i] as? Number)?.toDouble() ?: return null
+            if (!x.isFinite()) return null
+            out[i] = x.toInt()
         }
         return out
     }

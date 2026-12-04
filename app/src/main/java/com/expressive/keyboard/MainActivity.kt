@@ -937,7 +937,7 @@ internal fun AboutPage() {
                     "OpenMoji © HfG Schwäbisch Gmünd — CC BY-SA 4.0\n" +
                     "Emoji names: Unicode CLDR — Unicode License\n" +
                     "Pinyin: mozillazg/pinyin-data, phrase-pinyin-data — MIT; OpenCC — Apache 2.0\n" +
-                    "Word frequencies: hermitdave/FrequencyWords — MIT\n" +
+                    "Word frequencies: hermitdave/FrequencyWords, from OpenSubtitles (P. Lison & J. Tiedemann, opus.nlpl.eu) — word lists CC BY-SA 4.0, code MIT\n" +
                     "Russian word pairs: Google Books Ngram Viewer (v20200217) — CC BY 3.0\n" +
                     "Russian word pairs and triples: OpenSubtitles 2018 (OPUS, opus.nlpl.eu, P. Lison & J. Tiedemann); " +
                     "Leipzig Corpora Collection (web 2019, news 2023, Wikipedia 2021) — CC BY 4.0\n" +

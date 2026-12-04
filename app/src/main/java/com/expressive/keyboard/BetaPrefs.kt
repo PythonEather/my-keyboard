@@ -65,6 +65,11 @@ internal object BetaPrefs {
     const val LUA_MEM_SCALE = "lua_mem_scale"
     const val TOOLBAR_CACHE = "toolbar_cache"
     const val AUDIO_OFF_MAIN = "audio_off_main"
+    const val STABLE_SCREEN_TURN = "stable_screen_turn"
+    const val PHYSICS_FAST_CONVERT = "physics_fast_convert"
+    const val TELEX_FIX = "telex_fix"
+    const val TURKISH_CASE = "turkish_case"
+    const val WORDLIST_CLEAN = "wordlist_clean"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -136,6 +141,16 @@ internal object BetaPrefs {
     val toolbarCache: Boolean get() = b(TOOLBAR_CACHE, true)
     /** 12.1.0 alpha 32: a key sound is started, and a plugin voice released, on a background thread. Reports showed the main thread waiting 104 to 267 ms for the sound service and 107 ms for MediaPlayer.release. Off = on the main thread, as before. */
     val audioOffMain: Boolean get() = b(AUDIO_OFF_MAIN, true)
+    /** 12.1.0 alpha 33: the wrapper that turns the screen for a landscape game stays in the keyboard's layout when the turn is 0, so a game starting or ending no longer builds the whole keyboard again. Off = no wrapper at turn 0, as before. Read when the keyboard is drawn. */
+    val stableScreenTurn: Boolean get() = b(STABLE_SCREEN_TURN, true)
+    /** 12.1.0 alpha 33: the numbers of a physics call (mesh vertices and indices) are converted in one pass, the indices straight to int. Off = as before. */
+    val physicsFastConvert: Boolean get() = b(PHYSICS_FAST_CONVERT, true)
+    /** 12.1.0 alpha 33: Vietnamese Telex puts the tone on the right letter of the word as it is now (toasn gives toán), and uow gives ươ. Off = the old rules. */
+    val telexFix: Boolean get() = b(TELEX_FIX, true)
+    /** 12.1.0 alpha 33: Turkish and Azerbaijani capitals: I and ı, İ and i are pairs (Shift+i gives İ, and a capital İ is looked up as i). Off = as before. */
+    val turkishCase: Boolean get() = b(TURKISH_CASE, true)
+    /** 12.1.0 alpha 33: downloaded word lists are cleaned when read: Turkish İ words that were broken by lowercasing, Vietnamese letters stored as base letter plus mark, Russian-only letters in the Ukrainian list. Off = lists as downloaded. */
+    val wordlistClean: Boolean get() = b(WORDLIST_CLEAN, true)
     /** 12.1.0 alpha 29: the Lua VM checks the time limit at calls and jumps back instead of through a count hook that costs a test at every instruction. Off = the count hook, as before. Read when a plugin loads. */
     val luaFastDeadline: Boolean get() = b(LUA_FAST_DEADLINE, true)
     /** 12.1.0 alpha 29: small blocks of a Lua plugin's memory (up to 256 bytes) come from a pool. Off = every block from malloc, as before. Read when a plugin loads. */

@@ -345,7 +345,11 @@ fun KeyboardRoot(
  */
 @Composable
 internal fun ScreenTurn(turn: Int, content: @Composable () -> Unit) {
-    if (turn == 0) {
+    // 12.1.0 alpha 33: with turn 0 the content used to be drawn directly, and with a turn inside the Layout below. Compose cannot move a
+    // group between the two places, so a game that turned the screen on or off made it build the whole keyboard again (reports: redraws
+    // of 433 to 916 ms). Now the Layout is always there, and at turn 0 it passes the constraints on and places the content at the corner.
+    val stable = remember { BetaPrefs.stableScreenTurn }
+    if (turn == 0 && !stable) {
         content()
         return
     }
@@ -354,6 +358,12 @@ internal fun ScreenTurn(turn: Int, content: @Composable () -> Unit) {
     val fallbackW = with(density) { conf.screenWidthDp.dp.roundToPx() }
     val fallbackH = with(density) { conf.screenHeightDp.dp.roundToPx() }
     Layout(content = content) { measurables, constraints ->
+        if (turn == 0) {
+            val straight = measurables.map { it.measure(constraints) }
+            val sw = (straight.maxOfOrNull { it.width } ?: 0).coerceIn(constraints.minWidth, constraints.maxWidth)
+            val sh = (straight.maxOfOrNull { it.height } ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)
+            return@Layout layout(sw, sh) { straight.forEach { it.place(0, 0) } }
+        }
         val w = if (constraints.hasBoundedWidth) constraints.maxWidth else fallbackW
         val h = if (constraints.hasBoundedHeight) constraints.maxHeight else fallbackH
         val placeables = measurables.map { it.measure(Constraints.fixed(h, w)) }

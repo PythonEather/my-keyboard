@@ -181,6 +181,7 @@ data class KeyboardSettings(
     val soundEnabled: Boolean = false,
     val longPressMs: Float = 320f,
     val enterHoldSend: Boolean = true,
+    val enterHoldNewline: Boolean = true,
     val enterHoldMs: Float = 550f,
     val flickSensitivity: Float = 0.5f,
     val fontStyle: String = "ROUNDED",
@@ -720,6 +721,7 @@ object KeyboardPrefs {
             soundEnabled = p.getBoolean("sound_enabled", false),
             longPressMs = p.getFloat("long_press_ms", 320f).coerceIn(180f, 700f),
             enterHoldSend = p.getBoolean("enter_hold_send", true),
+            enterHoldNewline = p.getBoolean("enter_hold_newline", true),
             enterHoldMs = p.getFloat("enter_hold_ms", 550f).coerceIn(300f, 1500f),
             flickSensitivity = p.getFloat("flick_sensitivity", 0.5f).coerceIn(0f, 1f),
             fontStyle = if (font == null || font == "DEFAULT") "ROUNDED" else font,
@@ -1014,7 +1016,7 @@ object KeyboardPrefs {
         listOf(
             "key_glow", "key_glow_sync", "dynamic_shadow", "bg_frost_static", "show_number_row", "show_key_borders", "key_preview", "key_background", "emoji_return_keyboard", "auto_capitalize", "auto_correct_enabled",
             "double_space_period", "haptics_enabled", "vibrate_on_release", "strong_special_keys", "sound_enabled",
-            "show_hints", "show_header", "number_pad", "floating_keyboard", "liquid_glass", "glass_merge", "myanmar_visual", "show_suggestions", "inline_calculator", "enter_hold_send", "show_mic_button", "suggestions_full_width", "show_emoji_key", "show_globe_key", "panel_animations",
+            "show_hints", "show_header", "number_pad", "floating_keyboard", "liquid_glass", "glass_merge", "myanmar_visual", "show_suggestions", "inline_calculator", "enter_hold_send", "enter_hold_newline", "show_mic_button", "suggestions_full_width", "show_emoji_key", "show_globe_key", "panel_animations",
             "backspace_swipe", "swipe_down_hide", "clipboard_history", "clip_offer_top", "key_push", "button_wash", "shockwave", "shockwave_ring", "tilt_parallax", "tilt_parallax_invert", "typing_glow", "edge_swipe", "edge_swipe_haptic", "per_app_themes", "day_night", "space_ticks", "space_tick_lines", "typing_stats", "instant_input", "glide_typing", "glide_trail", "swipe_up_hint",
             "space_long_press", "auto_pair", "incognito", "dict_auto_download", "punctuation_keys", "smart_punctuation",
             "system_spellcheck", "edit_bar", "auto_space_punct", "eco_mode", "eco_press", "eco_panels", "eco_blur", "eco_trail", "eco_preview", "eco_haptics", "eco_sound", "eco_suggestions", "dash_merge", "clip_screenshots", "correct_everywhere", "dynamic_zones", "ai_voice_cleanup", "tools_button", "pinned_tools", "landscape_split"

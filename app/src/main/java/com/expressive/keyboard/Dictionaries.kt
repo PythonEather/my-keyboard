@@ -486,7 +486,31 @@ object Dictionaries {
             bundled(context, code) -> context.assets.open("dict/$code.txt").bufferedReader().use { it.readLines() }
             else -> null
         }
-    }.getOrNull()
+    }.getOrNull()?.let { cleaned(code, it) }
+
+    /**
+     * 12.1.0 alpha 33: fixes found in the downloaded subtitle lists, applied when the list is read (so lists that are already
+     * downloaded are fixed too, and the order by frequency stays). Turkish: a capital İ was lowercased to i plus a combining dot,
+     * which nobody types. Vietnamese: about 5% of the words are stored as a letter plus a separate mark, but the keyboard types
+     * the joined letter. Ukrainian: subtitles are mixed with Russian, so words with ы, э, ё or ъ are dropped.
+     */
+    private fun cleaned(code: String, words: List<String>): List<String> {
+        if (!BetaPrefs.wordlistClean) return words
+        val turkic = code == "tr" || code == "az"
+        val vi = code == "vi"
+        val uk = code == "uk"
+        if (!turkic && !vi && !uk) return words
+        val seen = HashSet<String>(words.size * 2)
+        val out = ArrayList<String>(words.size)
+        for (w0 in words) {
+            var w = w0
+            if (turkic) w = w.replace("i\u0307", "i")
+            if (vi) w = java.text.Normalizer.normalize(w, java.text.Normalizer.Form.NFC)
+            if (uk && w.any { it == 'ы' || it == 'э' || it == 'ё' || it == 'ъ' }) continue
+            if (w.isNotEmpty() && seen.add(w)) out += w
+        }
+        return out
+    }
 
     /** Встроенные в приложение редкие слова языка (dict/<code>_more.txt) — только для ru и en. */
     fun moreMarker(context: Context, code: String) = File(File(context.applicationContext.filesDir, DIR), "${code}_more.$MORE_VERSION")

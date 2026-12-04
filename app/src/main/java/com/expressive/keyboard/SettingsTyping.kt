@@ -240,7 +240,10 @@ internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
         ToggleItem(Icons.Rounded.Send, "Отправка долгим нажатием Enter",
             "Если приложение поддерживает IME-действие отправки", settings.enterHoldSend
         ) { KeyboardPrefs.edit(context) { putBoolean("enter_hold_send", it) } }
-        if (settings.enterHoldSend) SliderItem(
+        ToggleItem(Icons.Rounded.Send, "Новая строка долгим нажатием Enter",
+            "Если Enter отправляет сообщение (чаты, комментарии), удержание вставляет перенос строки", settings.enterHoldNewline
+        ) { KeyboardPrefs.edit(context) { putBoolean("enter_hold_newline", it) } }
+        if (settings.enterHoldSend || settings.enterHoldNewline) SliderItem(
             icon = Icons.Rounded.Timer, title = "Задержка удержания Enter",
             value = settings.enterHoldMs, range = 300f..1500f,
             format = { "${it.roundToInt()} " + tr("мс") },
