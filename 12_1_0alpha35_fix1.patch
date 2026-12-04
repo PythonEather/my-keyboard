@@ -1,0 +1,2509 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 3558b0f..bd22cd5 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,15 @@
+ 
+ Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
+ 
++## 12.1.0alpha35
++Thirty-fifth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha35.md`.
++- **Hold Enter works in more fields.** Before, it only worked when the field's action was exactly "Send". Now it works wherever a short Enter sends or acts, and the held Enter types a real line break. New line "Hold Enter (last)" in the Diagnostics report.
++- **New main menu (phones):** big title with a round search button that grows into the search field, a bold What's new card, pill cards with blob icons, wavy group titles, one smooth entrance. Five small pages are now the last tab of the page they belong to (menu 25 to 20); Extra effects stays on the menu.
++- **Wavy sliders.** The filled part of every slider in Settings is a wave. The group titles on the main menu have a wavy line. Switch: Diagnostics -> "Wavy sliders".
++- **About page like an app page in Google Play:** big icon, name, author, three numbers, one wide button, sections with a round arrow, Updates card, Developer contact, folded Licenses.
++- **Plugins page in Material 3 Expressive:** foldable help card, big install tiles, folded more-ways list, new plugin cards, groups with a count; the Built-in list starts folded.
++- **Themes page:** the theme cards are built one row per frame, so the page no longer freezes for a moment when it opens. Switch: Diagnostics -> "Themes page opens in steps".
++
+ ## 12.1.0alpha34
+ Thirty-fourth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha34.md`.
+ - **Hold Enter is easy to find:** the "Enter" section (hold to send, hold for a new line, hold time) moved to the first tab of Settings → Gestures & speed, next to Space.
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index ef8ecf1..ebfeec1 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -26,8 +26,8 @@ android {
+         applicationId = "com.pythoneather.expressivekeyboardpro"
+         minSdk = 26
+         targetSdk = 35
+-        versionCode = 117
+-        versionName = "12.1.0alpha34"
++        versionCode = 118
++        versionName = "12.1.0alpha35"
+         // QuickJS is compiled with optimizations in every build type: debug builds used -O0 and ran scripts several times slower
+         externalNativeBuild {
+             ndkBuild {
+diff --git a/app/src/main/java/com/expressive/keyboard/AboutStore.kt b/app/src/main/java/com/expressive/keyboard/AboutStore.kt
+new file mode 100644
+index 0000000..7bee865
+--- /dev/null
++++ b/app/src/main/java/com/expressive/keyboard/AboutStore.kt
+@@ -0,0 +1,521 @@
++@file:OptIn(
++    androidx.compose.material3.ExperimentalMaterial3Api::class,
++    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
++    androidx.compose.foundation.ExperimentalFoundationApi::class,
++    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
++    androidx.compose.ui.text.ExperimentalTextApi::class
++)
++
++package com.expressive.keyboard
++
++import android.Manifest
++import android.content.ClipDescription
++import android.content.ClipboardManager
++import android.content.Context
++import android.content.Intent
++import android.content.SharedPreferences
++import android.content.pm.PackageManager
++import android.graphics.Color as AndroidColor
++import android.graphics.Paint as AndroidPaint
++import android.graphics.Typeface as AndroidTypeface
++import android.graphics.drawable.ColorDrawable
++import android.inputmethodservice.InputMethodService
++import android.media.AudioManager
++import android.net.Uri
++import android.os.Build
++import android.os.Bundle
++import android.os.SystemClock
++import android.os.VibrationEffect
++import android.os.Vibrator
++import android.os.VibratorManager
++import android.provider.OpenableColumns
++import android.provider.Settings
++import android.speech.RecognitionListener
++import android.speech.RecognizerIntent
++import android.speech.SpeechRecognizer
++import android.text.InputType
++import android.view.HapticFeedbackConstants
++import android.view.KeyEvent
++import android.view.View
++import android.view.Window
++import android.view.inputmethod.EditorInfo
++import android.view.inputmethod.InputConnection
++import android.view.inputmethod.InputMethodManager
++import android.widget.Toast
++import androidx.activity.ComponentActivity
++import androidx.activity.compose.BackHandler
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.compose.setContent
++import androidx.activity.enableEdgeToEdge
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.animation.*
++import androidx.compose.animation.core.*
++import androidx.compose.animation.core.Animatable
++import androidx.compose.foundation.*
++import androidx.compose.foundation.Canvas
++import androidx.compose.foundation.gestures.awaitEachGesture
++import androidx.compose.foundation.gestures.awaitFirstDown
++import androidx.compose.foundation.interaction.MutableInteractionSource
++import androidx.compose.foundation.interaction.collectIsPressedAsState
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.lazy.LazyRow
++import androidx.compose.foundation.lazy.grid.GridCells
++import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
++import androidx.compose.foundation.lazy.grid.items as gridItems
++import androidx.compose.foundation.lazy.itemsIndexed
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.foundation.text.BasicTextField
++import androidx.compose.foundation.text.KeyboardActions
++import androidx.compose.foundation.text.KeyboardOptions
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.automirrored.rounded.*
++import androidx.compose.material.icons.outlined.Mic
++import androidx.compose.material.icons.rounded.*
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.runtime.saveable.rememberSaveable
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.*
++import androidx.compose.ui.focus.FocusRequester
++import androidx.compose.ui.focus.focusRequester
++import androidx.compose.ui.geometry.*
++import androidx.compose.ui.graphics.*
++import androidx.compose.ui.graphics.drawscope.*
++import androidx.compose.ui.graphics.vector.ImageVector
++import androidx.compose.ui.input.nestedscroll.nestedScroll
++import androidx.compose.ui.input.pointer.*
++import androidx.compose.ui.layout.*
++import androidx.compose.ui.platform.*
++import androidx.compose.ui.text.*
++import androidx.compose.ui.text.font.*
++import androidx.compose.ui.text.input.ImeAction
++import androidx.compose.ui.text.input.KeyboardCapitalization
++import androidx.compose.ui.text.style.*
++import androidx.compose.ui.unit.*
++import androidx.core.content.ContextCompat
++import androidx.core.content.FileProvider
++import androidx.core.view.WindowCompat
++import androidx.core.view.WindowInsetsControllerCompat
++import androidx.core.view.inputmethod.EditorInfoCompat
++import androidx.core.view.inputmethod.InputConnectionCompat
++import androidx.core.view.inputmethod.InputContentInfoCompat
++import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.LifecycleEventObserver
++import androidx.lifecycle.LifecycleOwner
++import androidx.lifecycle.LifecycleRegistry
++import androidx.lifecycle.ViewModelStore
++import androidx.lifecycle.ViewModelStoreOwner
++import androidx.lifecycle.compose.LocalLifecycleOwner
++import androidx.lifecycle.setViewTreeLifecycleOwner
++import androidx.lifecycle.setViewTreeViewModelStoreOwner
++import androidx.savedstate.SavedStateRegistry
++import androidx.savedstate.SavedStateRegistryController
++import androidx.savedstate.SavedStateRegistryOwner
++import androidx.savedstate.setViewTreeSavedStateRegistryOwner
++import coil.ImageLoader
++import coil.compose.AsyncImage
++import coil.decode.GifDecoder
++import coil.decode.ImageDecoderDecoder
++import java.io.File
++import java.net.HttpURLConnection
++import java.net.URL
++import java.net.URLEncoder
++import java.util.Locale
++import java.util.concurrent.ConcurrentHashMap
++import kotlin.math.PI
++import kotlin.math.abs
++import kotlin.math.cos
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.cancel
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++import org.json.JSONArray
++import org.json.JSONObject
++
++// ============================================================================
++// 12.1.0 alpha 35: the About page laid out like the page of an app in Google Play: a big icon with the name and the author in the
++// accent colour, a row of three numbers, one wide install button, then sections whose title has a round arrow, rows with an icon,
++// and chips. Everything settles in on one shared clock; every animated value is read in a layer or draw lambda.
++// ============================================================================
++
++private const val RELEASE_URL = "https://github.com/PythonEather/my-keyboard/releases/tag/v"
++
++private fun storeOpen(context: Context, url: String) {
++    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
++}
++
++@Composable
++internal fun AboutPage() {
++    val context = LocalContext.current
++    val cs = MaterialTheme.colorScheme
++    val scope = rememberCoroutineScope()
++    val version = remember {
++        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
++    }
++    val progress = Updater.progress
++    val update = Updater.available
++    // the update channel of this phone: Stable, or Beta when it is in the beta program (see Settings > Beta program)
++    val channel = remember(version) { if (BetaPrefs.enrolled(context, UpdateLogic.isBeta(version))) "Beta" else "Stable" }
++    val intro = rememberPageIntro(true)
++    val languages = Languages.all.size
++
++    Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
++        // ---- the app: icon, name, author
++        Row(
++            Modifier.fillMaxWidth().introReveal(intro, 0),
++            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)
++        ) {
++            AppIconWithProgress(96.dp, progress) { StoreAppIcon() }
++            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
++                Text("Expressive Keyboard Pro", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
++                Text(
++                    "PythonEather", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = cs.primary,
++                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { storeOpen(context, "https://github.com/PythonEather") }
++                )
++                Text("Material 3 Expressive", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
++            }
++        }
++
++        // ---- three numbers with thin dividers
++        Row(Modifier.fillMaxWidth().introReveal(intro, 1), verticalAlignment = Alignment.CenterVertically) {
++            StoreStat(version, tr("Версия"), Modifier.weight(1.3f))
++            StoreStatDivider()
++            StoreStat(languages.toString(), tr("Языков"), Modifier.weight(1f))
++            StoreStatDivider()
++            StoreStat(channel, uiL("Channel", "Канал"), Modifier.weight(1f))
++        }
++
++        // ---- the wide button, the status line under it, the download details
++        Column(Modifier.fillMaxWidth().introReveal(intro, 2), verticalArrangement = Arrangement.spacedBy(10.dp)) {
++            Button(
++                onClick = {
++                    val u = update
++                    if (u != null) scope.launch { Updater.downloadAndInstall(context, u) } else scope.launch { Updater.check(context) }
++                },
++                enabled = progress == null && !Updater.checking,
++                shape = CircleShape,
++                modifier = Modifier.fillMaxWidth().height(54.dp)
++            ) {
++                Text(
++                    when {
++                        progress != null -> tr("Скачиваю… {0}%", (progress * 100).toInt())
++                        update != null && Updater.stopped -> uiL("Resume ${update.version}", "Продолжить ${update.version}")
++                        update != null -> tr("Обновить до {0}", update.version)
++                        Updater.checking -> tr("Проверяю…")
++                        else -> tr("Проверить обновления")
++                    },
++                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold
++                )
++            }
++            val updateError = if (progress == null) Updater.error else null
++            val updateStatus: String? = when {
++                progress != null || Updater.checking -> null
++                updateError != null -> updateError
++                update != null -> tr("Доступна версия {0}", update.version)
++                Updater.upToDate -> tr("У вас последняя версия")
++                Updater.noRelease -> tr("На GitHub пока нет релиза с APK")
++                else -> null
++            }
++            if (updateStatus != null) {
++                Text(
++                    updateStatus, style = MaterialTheme.typography.bodyMedium, color = if (updateError != null) cs.error else cs.onSurfaceVariant,
++                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
++                )
++            }
++            // while a file comes in: how much is stored, the speed, and Stop (what is stored is kept; the button above continues it)
++            AnimatedVisibility(progress != null) {
++                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
++                    Column(Modifier.weight(1f)) { DownloadDetails() }
++                    TextButton(onClick = { Updater.stop() }) { Text(uiL("Stop", "Стоп")) }
++                }
++            }
++        }
++        UpdateCard()
++
++        // ---- What's new
++        StoreSection(
++            uiL("What’s new", "Что нового"), Modifier.introReveal(intro, 3),
++            onArrow = { storeOpen(context, RELEASE_URL + version) }
++        ) {
++            Text(uiL("Version $version", "Версия $version"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = cs.onSurface)
++            Text(
++                uiL("Tap the arrow to read the notes of this version on GitHub.", "Нажмите на стрелку, чтобы прочитать заметки этой версии на GitHub."),
++                style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant
++            )
++        }
++
++        // ---- About this app: a short text and chips; the arrow opens everything it can do
++        var more by rememberSaveable { mutableStateOf(false) }
++        val turn = animateFloatAsState(if (more) 90f else 0f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "aboutArrow")
++        StoreSection(
++            uiL("About this app", "О приложении"), Modifier.introReveal(intro, 4).animateContentSize(spring(dampingRatio = 0.85f, stiffness = 380f)),
++            onArrow = { more = !more }, arrowTurn = { turn.value }
++        ) {
++            Text(
++                uiL(
++                    "A keyboard in Material 3 Expressive: colours from your wallpaper, plugins in Lua and JavaScript, and $languages languages.",
++                    "Клавиатура в Material 3 Expressive: цвета из обоев, плагины на Lua и JavaScript и $languages языков."
++                ),
++                style = MaterialTheme.typography.bodyLarge, color = cs.onSurface
++            )
++            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                StoreChip("Material You")
++                StoreChip(uiL("Plugins", "Плагины"))
++                StoreChip(uiL("$languages languages", "Языков: $languages"))
++                StoreChip(uiL("Emoji", "Эмодзи"))
++            }
++            if (more) {
++                Spacer(Modifier.height(4.dp))
++                listOf(
++                    Icons.Rounded.Palette to "Material You: цвета из обоев или из любого своего цвета",
++                    Icons.Rounded.Extension to "Моды на JavaScript: свои панели, кнопки, клавиши, события и подсказки",
++                    Icons.Rounded.Language to tr("Языков: {0} — с частотными словарями, пиньинем, каной, хангылем и Telex", languages),
++                    Icons.Rounded.EmojiEmotions to "Все эмодзи Unicode 16 с поиском и встроенными стилями",
++                    Icons.Rounded.Brush to "Свои иконки для любых кнопок и вкладок эмодзи",
++                    Icons.Rounded.Swipe to "Курсор свайпом по пробелу, удаление слов свайпом по ⌫",
++                    Icons.Rounded.SwapHoriz to "Режим одной руки",
++                    Icons.Rounded.Translate to "Переводчик, GIF, буфер обмена, голосовой ввод",
++                    Icons.Rounded.Spellcheck to "Подсказки и автоисправление, которые учатся вашим словам"
++                ).forEachIndexed { n, (icon, text) ->
++                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
++                        val (bg, fg) = blobColors(n)
++                        Box(Modifier.size(40.dp).wavyBackground(rememberBlobSpec(n, true), bg), contentAlignment = Alignment.Center) {
++                            Icon(icon, null, tint = fg, modifier = Modifier.size(22.dp))
++                        }
++                        Text(tr(text), style = MaterialTheme.typography.bodyLarge, color = cs.onSurface, modifier = Modifier.weight(1f))
++                    }
++                }
++            }
++        }
++
++        // ---- Updates
++        StoreSection(uiL("Updates", "Обновления"), Modifier.introReveal(intro, 5)) {
++            StoreCard {
++                var auto by remember { mutableStateOf(Updater.autoEnabled(context)) }
++                StoreSwitchRow(Icons.Rounded.Autorenew, tr("Проверять при запуске"), tr("Раз за запуск настроек, без фоновой работы"), auto) { v ->
++                    auto = v
++                    Updater.setAuto(context, v)
++                }
++                var fast by remember { mutableStateOf(Updater.segmentedEnabled(context)) }
++                StoreSwitchRow(
++                    Icons.Rounded.Bolt, uiL("Fast download", "Быстрая загрузка"),
++                    uiL("Several connections for one file; a stopped or broken download continues where it was", "Несколько соединений для одного файла; прерванная загрузка продолжается с того же места"),
++                    fast
++                ) { v ->
++                    fast = v
++                    Updater.setSegmented(context, v)
++                }
++            }
++        }
++
++        // ---- the last crash, only when there is one
++        var crash by remember { mutableStateOf(CrashLog.read(context)) }
++        crash?.let { report ->
++            StoreSection(tr("Последний сбой"), Modifier.introReveal(intro, 6)) {
++                StoreCard {
++                    Text(
++                        report.lineSequence().firstOrNull { it.contains("Exception") || it.contains("Error") }?.take(200) ?: report.take(200),
++                        style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, modifier = Modifier.padding(16.dp)
++                    )
++                    StoreRow(Icons.Rounded.ContentCopy, tr("Скопировать отчёт о сбое"), tr("Отправьте его автору — по нему можно найти причину")) {
++                        val cm = context.getSystemService(android.content.ClipboardManager::class.java)
++                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("crash", report))
++                        Toast.makeText(context, tr("Скопировано"), Toast.LENGTH_SHORT).show()
++                    }
++                    StoreRow(Icons.Rounded.Delete, tr("Убрать отчёт"), null) {
++                        CrashLog.clear(context)
++                        crash = null
++                    }
++                }
++            }
++        }
++
++        // ---- Developer contact, like in Google Play
++        StoreSection(uiL("Developer contact", "Связь с разработчиком"), Modifier.introReveal(intro, 7)) {
++            StoreCard {
++                StoreRow(Icons.Rounded.Code, "GitHub", "@PythonEather") { storeOpen(context, "https://github.com/PythonEather") }
++                StoreRow(Icons.Rounded.Forum, uiL("Telegram channel", "Канал в Telegram"), "@PythonEather") { storeOpen(context, "https://t.me/PythonEather") }
++                StoreRow(
++                    Icons.Rounded.Favorite, uiL("Based on Expressive Keyboard", "Основано на Expressive Keyboard"), uiL("by kotlalipopus (MIT)", "от kotlalipopus (MIT)")
++                ) { storeOpen(context, "https://github.com/kotlalipopus/Expressive-Keyboard") }
++            }
++        }
++
++        // ---- Licenses, folded
++        val licenses = listOf(
++            "Twemoji © Twitter / jdecked — CC-BY 4.0",
++            "Noto Emoji, Blobmoji © Google — Apache 2.0",
++            "OpenMoji © HfG Schwäbisch Gmünd — CC BY-SA 4.0",
++            "Emoji names: Unicode CLDR — Unicode License",
++            "Pinyin: mozillazg/pinyin-data, phrase-pinyin-data — MIT; OpenCC — Apache 2.0",
++            "Word frequencies: hermitdave/FrequencyWords, from OpenSubtitles (P. Lison & J. Tiedemann, opus.nlpl.eu) — word lists CC BY-SA 4.0, code MIT",
++            "Russian word pairs: Google Books Ngram Viewer (v20200217) — CC BY 3.0",
++            "Russian word pairs and triples: OpenSubtitles 2018 (OPUS, opus.nlpl.eu, P. Lison & J. Tiedemann); " +
++                "Leipzig Corpora Collection (web 2019, news 2023, Wikipedia 2021) — CC BY 4.0",
++            "Amharic word list: Leipzig Corpora Collection (Wikipedia 2021, community 2017) — CC BY 4.0",
++            "English word pairs: Peter Norvig, count_1w / count_2w (from Google Web 1T)",
++            "Nunito font — SIL OFL 1.1"
++        )
++        StoreFold(
++            Icons.Rounded.MenuBook, tr("Лицензии"), uiL("Open-source licenses, ${licenses.size} projects", "Открытые лицензии: ${licenses.size}"),
++            Modifier.introReveal(intro, 8)
++        ) {
++            Text(licenses.joinToString("\n\n"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
++        }
++    }
++}
++
++// ----------------------------------------------------------------------- building blocks
++
++/** The app icon: a rounded square with a soft gradient and the keyboard glyph, like an icon in the store. */
++@Composable
++private fun StoreAppIcon() {
++    val cs = MaterialTheme.colorScheme
++    Box(
++        Modifier.fillMaxSize().clip(RoundedCornerShape(27))
++            .background(Brush.linearGradient(listOf(cs.primary, androidx.compose.ui.graphics.lerp(cs.primary, cs.tertiary, 0.6f)))),
++        contentAlignment = Alignment.Center
++    ) {
++        Icon(Icons.Rounded.Keyboard, null, tint = cs.onPrimary, modifier = Modifier.fillMaxSize(0.5f))
++    }
++}
++
++@Composable
++private fun StoreStat(value: String, label: String, modifier: Modifier = Modifier) {
++    val cs = MaterialTheme.colorScheme
++    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
++        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
++        Text(label, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
++    }
++}
++
++@Composable
++private fun StoreStatDivider() {
++    Box(Modifier.width(1.dp).height(32.dp).background(MaterialTheme.colorScheme.outlineVariant))
++}
++
++/**
++ * A section of the page: a bold title with a round arrow on the right (when [onArrow] is given) and the content under it.
++ * [arrowTurn] is read in the layer of the arrow, so turning it does not recompose the section.
++ */
++@Composable
++private fun StoreSection(
++    title: String,
++    modifier: Modifier = Modifier,
++    onArrow: (() -> Unit)? = null,
++    arrowTurn: () -> Float = { 0f },
++    content: @Composable ColumnScope.() -> Unit
++) {
++    val cs = MaterialTheme.colorScheme
++    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
++            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
++            if (onArrow != null) {
++                Box(
++                    Modifier.size(40.dp).clip(CircleShape).background(cs.secondaryContainer).clickable(onClick = onArrow),
++                    contentAlignment = Alignment.Center
++                ) {
++                    Icon(
++                        Icons.AutoMirrored.Rounded.ArrowForward, null, tint = cs.onSecondaryContainer,
++                        modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = arrowTurn() }
++                    )
++                }
++            }
++        }
++        content()
++    }
++}
++
++@Composable
++private fun StoreChip(text: String) {
++    val cs = MaterialTheme.colorScheme
++    Text(
++        text, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant,
++        modifier = Modifier.clip(CircleShape).border(1.dp, cs.outlineVariant, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp)
++    )
++}
++
++/** A soft rounded card that holds a few rows. */
++@Composable
++private fun StoreCard(content: @Composable ColumnScope.() -> Unit) {
++    Column(
++        Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(glassSurface(MaterialTheme.colorScheme.surfaceBright)).padding(vertical = 6.dp),
++        content = content
++    )
++}
++
++@Composable
++private fun StoreRow(icon: ImageVector, title: String, subtitle: String?, onClick: () -> Unit) {
++    val cs = MaterialTheme.colorScheme
++    Row(
++        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp),
++        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)
++    ) {
++        Box(Modifier.size(44.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
++            Icon(icon, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(22.dp))
++        }
++        Column(Modifier.weight(1f)) {
++            Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
++            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
++        }
++    }
++}
++
++@Composable
++private fun StoreSwitchRow(icon: ImageVector, title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
++    val cs = MaterialTheme.colorScheme
++    Row(
++        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 18.dp, vertical = 12.dp),
++        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)
++    ) {
++        Box(Modifier.size(44.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
++            Icon(icon, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(22.dp))
++        }
++        Column(Modifier.weight(1f)) {
++            Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
++            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
++        }
++        Switch(
++            checked = checked, onCheckedChange = onChange,
++            thumbContent = if (checked) {
++                { Icon(Icons.Rounded.Check, null, modifier = Modifier.size(SwitchDefaults.IconSize)) }
++            } else null
++        )
++    }
++}
++
++/** A row that folds a long block away: icon, name and a short line, an arrow that turns when it opens. */
++@Composable
++private fun StoreFold(icon: ImageVector, title: String, subtitle: String?, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
++    val cs = MaterialTheme.colorScheme
++    var open by rememberSaveable(title) { mutableStateOf(false) }
++    val turn = animateFloatAsState(if (open) 90f else 0f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "foldTurn")
++    Column(
++        modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.85f, stiffness = 380f))
++            .clip(RoundedCornerShape(32.dp)).background(glassSurface(cs.surfaceBright))
++    ) {
++        Row(
++            Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 18.dp, vertical = 14.dp),
++            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)
++        ) {
++            Box(Modifier.size(44.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
++                Icon(icon, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(22.dp))
++            }
++            Column(Modifier.weight(1f)) {
++                Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
++                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
++            }
++            Icon(
++                Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = cs.onSurfaceVariant,
++                modifier = Modifier.graphicsLayer { rotationZ = turn.value }
++            )
++        }
++        if (open) Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 18.dp), content = content)
++    }
++}
+diff --git a/app/src/main/java/com/expressive/keyboard/Animations.kt b/app/src/main/java/com/expressive/keyboard/Animations.kt
+index ca0dc39..d6f2163 100644
+--- a/app/src/main/java/com/expressive/keyboard/Animations.kt
++++ b/app/src/main/java/com/expressive/keyboard/Animations.kt
+@@ -780,6 +780,6 @@ private fun AnimSlider(title: String, value: Float, range: ClosedFloatingPointRa
+             Text(tr(title), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+             Text(format(value), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+         }
+-        Slider(value = value, onValueChange = onChange, valueRange = range)
++        SettingsSlider(value = value, onValueChange = onChange, valueRange = range)
+     }
+ }
+diff --git a/app/src/main/java/com/expressive/keyboard/BetaPrefs.kt b/app/src/main/java/com/expressive/keyboard/BetaPrefs.kt
+index 7805277..c6cfb08 100644
+--- a/app/src/main/java/com/expressive/keyboard/BetaPrefs.kt
++++ b/app/src/main/java/com/expressive/keyboard/BetaPrefs.kt
+@@ -70,6 +70,8 @@ internal object BetaPrefs {
+     const val TELEX_FIX = "telex_fix"
+     const val TURKISH_CASE = "turkish_case"
+     const val WORDLIST_CLEAN = "wordlist_clean"
++    const val WAVY_SLIDERS = "wavy_sliders"
++    const val THEMES_STAGGER = "themes_stagger"
+ 
+     @Volatile private var sp: SharedPreferences? = null
+ 
+@@ -151,6 +153,10 @@ internal object BetaPrefs {
+     val turkishCase: Boolean get() = b(TURKISH_CASE, true)
+     /** 12.1.0 alpha 33: downloaded word lists are cleaned when read: Turkish İ words that were broken by lowercasing, Vietnamese letters stored as base letter plus mark, Russian-only letters in the Ukrainian list. Off = lists as downloaded. */
+     val wordlistClean: Boolean get() = b(WORDLIST_CLEAN, true)
++    /** 12.1.0 alpha 35: the tracks of the sliders in Settings are wavy where the slider is filled, and the group titles on the main menu get a wavy line. Off = the plain Material tracks. Read when a page opens. */
++    val wavySliders: Boolean get() = b(WAVY_SLIDERS, true)
++    /** 12.1.0 alpha 35: the theme cards on the Themes page are built one row per frame instead of all in the first frame (the page used to freeze for a moment when it opened). Off = all at once. Read when the page opens. */
++    val themesStagger: Boolean get() = b(THEMES_STAGGER, true)
+     /** 12.1.0 alpha 29: the Lua VM checks the time limit at calls and jumps back instead of through a count hook that costs a test at every instruction. Off = the count hook, as before. Read when a plugin loads. */
+     val luaFastDeadline: Boolean get() = b(LUA_FAST_DEADLINE, true)
+     /** 12.1.0 alpha 29: small blocks of a Lua plugin's memory (up to 256 bytes) come from a pool. Off = every block from malloc, as before. Read when a plugin loads. */
+diff --git a/app/src/main/java/com/expressive/keyboard/Diagnostics.kt b/app/src/main/java/com/expressive/keyboard/Diagnostics.kt
+index 3edc23f..7cc9b97 100644
+--- a/app/src/main/java/com/expressive/keyboard/Diagnostics.kt
++++ b/app/src/main/java/com/expressive/keyboard/Diagnostics.kt
+@@ -293,6 +293,7 @@ internal object Diag {
+             append("Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append("), ")
+                 .append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
+             append("Safe mode: ").append(SafeMode.describe(context)).append('\n')
++            append("Hold Enter (last): ").append(HoldEnterLog.last).append('\n')
+             append('\n').append("Keyboard ready after Android asked for it: ").append(if (readyMs >= 0) "$readyMs ms" else "not measured yet").append('\n')
+             append("Cold start (process to first keyboard): ").append(if (s.coldStartMs >= 0) "${s.coldStartMs} ms" else "not measured yet").append('\n')
+             append("Service start to first keyboard: ").append(if (s.serviceStartMs >= 0) "${s.serviceStartMs} ms" else "not measured yet").append('\n')
+diff --git a/app/src/main/java/com/expressive/keyboard/DiagnosticsPage.kt b/app/src/main/java/com/expressive/keyboard/DiagnosticsPage.kt
+index e483a6a..2788f1c 100644
+--- a/app/src/main/java/com/expressive/keyboard/DiagnosticsPage.kt
++++ b/app/src/main/java/com/expressive/keyboard/DiagnosticsPage.kt
+@@ -263,6 +263,16 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
+             "Downloaded word lists are cleaned when read: Turkish words with a capital İ, Vietnamese letters that are stored as a letter plus a mark, and Russian-only letters in the Ukrainian list. Turn off to use the lists as downloaded.",
+             BetaPrefs.WORDLIST_CLEAN, true
+         )
++        BetaToggle(
++            Icons.Rounded.Speed, "Wavy sliders",
++            "The filled part of a slider in Settings is a wave, and the group titles on the main menu have a wavy line. Turn off for the plain straight sliders. Takes effect when a page opens.",
++            BetaPrefs.WAVY_SLIDERS, true
++        )
++        BetaToggle(
++            Icons.Rounded.Speed, "Themes page opens in steps",
++            "The theme cards are built one row per frame, so the Themes page no longer freezes for a moment when it opens. Turn off to build them all at once.",
++            BetaPrefs.THEMES_STAGGER, true
++        )
+         BetaToggle(
+             Icons.Rounded.Speed, "Cheaper time limit for Lua plugins",
+             "The Lua engine checks a plugin's time limit at calls and loops instead of at every instruction. Lua code ran about a third faster in a desktop test and endless loops are still stopped. Takes effect when a plugin loads. Turn off for the old check.",
+diff --git a/app/src/main/java/com/expressive/keyboard/HomeMenu.kt b/app/src/main/java/com/expressive/keyboard/HomeMenu.kt
+new file mode 100644
+index 0000000..6a092bb
+--- /dev/null
++++ b/app/src/main/java/com/expressive/keyboard/HomeMenu.kt
+@@ -0,0 +1,496 @@
++@file:OptIn(
++    androidx.compose.material3.ExperimentalMaterial3Api::class,
++    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
++    androidx.compose.foundation.ExperimentalFoundationApi::class,
++    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
++    androidx.compose.ui.text.ExperimentalTextApi::class
++)
++
++package com.expressive.keyboard
++
++import android.Manifest
++import android.content.ClipDescription
++import android.content.ClipboardManager
++import android.content.Context
++import android.content.Intent
++import android.content.SharedPreferences
++import android.content.pm.PackageManager
++import android.graphics.Color as AndroidColor
++import android.graphics.Paint as AndroidPaint
++import android.graphics.Typeface as AndroidTypeface
++import android.graphics.drawable.ColorDrawable
++import android.inputmethodservice.InputMethodService
++import android.media.AudioManager
++import android.net.Uri
++import android.os.Build
++import android.os.Bundle
++import android.os.SystemClock
++import android.os.VibrationEffect
++import android.os.Vibrator
++import android.os.VibratorManager
++import android.provider.OpenableColumns
++import android.provider.Settings
++import android.speech.RecognitionListener
++import android.speech.RecognizerIntent
++import android.speech.SpeechRecognizer
++import android.text.InputType
++import android.view.HapticFeedbackConstants
++import android.view.KeyEvent
++import android.view.View
++import android.view.Window
++import android.view.inputmethod.EditorInfo
++import android.view.inputmethod.InputConnection
++import android.view.inputmethod.InputMethodManager
++import android.widget.Toast
++import androidx.activity.ComponentActivity
++import androidx.activity.compose.BackHandler
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.compose.setContent
++import androidx.activity.enableEdgeToEdge
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.animation.*
++import androidx.compose.animation.core.*
++import androidx.compose.animation.core.Animatable
++import androidx.compose.foundation.*
++import androidx.compose.foundation.Canvas
++import androidx.compose.foundation.gestures.awaitEachGesture
++import androidx.compose.foundation.gestures.awaitFirstDown
++import androidx.compose.foundation.interaction.MutableInteractionSource
++import androidx.compose.foundation.interaction.collectIsPressedAsState
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.lazy.LazyRow
++import androidx.compose.foundation.lazy.grid.GridCells
++import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
++import androidx.compose.foundation.lazy.grid.items as gridItems
++import androidx.compose.foundation.lazy.itemsIndexed
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.foundation.text.BasicTextField
++import androidx.compose.foundation.text.KeyboardActions
++import androidx.compose.foundation.text.KeyboardOptions
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.automirrored.rounded.*
++import androidx.compose.material.icons.outlined.Mic
++import androidx.compose.material.icons.rounded.*
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.runtime.saveable.rememberSaveable
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.*
++import androidx.compose.ui.focus.FocusRequester
++import androidx.compose.ui.focus.focusRequester
++import androidx.compose.ui.geometry.*
++import androidx.compose.ui.graphics.*
++import androidx.compose.ui.graphics.drawscope.*
++import androidx.compose.ui.graphics.vector.ImageVector
++import androidx.compose.ui.input.nestedscroll.nestedScroll
++import androidx.compose.ui.input.pointer.*
++import androidx.compose.ui.layout.*
++import androidx.compose.ui.platform.*
++import androidx.compose.ui.text.*
++import androidx.compose.ui.text.font.*
++import androidx.compose.ui.text.input.ImeAction
++import androidx.compose.ui.text.input.KeyboardCapitalization
++import androidx.compose.ui.text.style.*
++import androidx.compose.ui.unit.*
++import androidx.core.content.ContextCompat
++import androidx.core.content.FileProvider
++import androidx.core.view.WindowCompat
++import androidx.core.view.WindowInsetsControllerCompat
++import androidx.core.view.inputmethod.EditorInfoCompat
++import androidx.core.view.inputmethod.InputConnectionCompat
++import androidx.core.view.inputmethod.InputContentInfoCompat
++import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.LifecycleEventObserver
++import androidx.lifecycle.LifecycleOwner
++import androidx.lifecycle.LifecycleRegistry
++import androidx.lifecycle.ViewModelStore
++import androidx.lifecycle.ViewModelStoreOwner
++import androidx.lifecycle.compose.LocalLifecycleOwner
++import androidx.lifecycle.setViewTreeLifecycleOwner
++import androidx.lifecycle.setViewTreeViewModelStoreOwner
++import androidx.savedstate.SavedStateRegistry
++import androidx.savedstate.SavedStateRegistryController
++import androidx.savedstate.SavedStateRegistryOwner
++import androidx.savedstate.setViewTreeSavedStateRegistryOwner
++import coil.ImageLoader
++import coil.compose.AsyncImage
++import coil.decode.GifDecoder
++import coil.decode.ImageDecoderDecoder
++import java.io.File
++import java.net.HttpURLConnection
++import java.net.URL
++import java.net.URLEncoder
++import java.util.Locale
++import java.util.concurrent.ConcurrentHashMap
++import kotlin.math.PI
++import kotlin.math.abs
++import kotlin.math.cos
++import kotlin.math.roundToInt
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.cancel
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++import org.json.JSONArray
++import org.json.JSONObject
++
++// ============================================================================
++// 12.1.0 alpha 35: the new main menu of Settings (phones). A big title with a round search button, a bold "What's new" card,
++// pill cards with a blob icon, and group titles with a wavy line. Every animated value is read inside graphicsLayer / draw
++// lambdas, so a moving card never recomposes, and the whole entrance runs on ONE clock (no coroutine per card).
++// The same blocks (ExpressivePress, the intro clock) are used by the About and Plugins pages.
++// ============================================================================
++
++private const val INTRO_MS = 1300f
++private const val INTRO_STEP_MS = 55f
++private const val INTRO_ITEM_MS = 560f
++private const val INTRO_MAX_ORDER = 16
++
++/** Text in the language of the app: English, or Russian when the app is in Russian. */
++internal fun uiL(en: String, ru: String): String = if (I18n.lang == "ru") ru else en
++
++/** 0..1 for one item of an entrance. [t] is the shared clock (0..1); items start [order] steps after each other. */
++private fun introLocal(t: Float, order: Int): Float =
++    ((t * INTRO_MS - order.coerceIn(0, INTRO_MAX_ORDER) * INTRO_STEP_MS) / INTRO_ITEM_MS).coerceIn(0f, 1f)
++
++/** Ease-out with a small overshoot: the "settles with a bounce" feel without a spring per item. */
++private fun easeOutBack(x: Float): Float {
++    val y = x - 1f
++    return 1f + 2.25f * y * y * y + 1.25f * y * y
++}
++
++/** One clock for a whole page entrance. [play] false = already played, the clock starts at the end. Read it only inside layer / draw lambdas. */
++@Composable
++internal fun rememberPageIntro(play: Boolean): () -> Float {
++    val clock = remember { Animatable(if (play) 0f else 1f) }
++    LaunchedEffect(Unit) { if (play) clock.animateTo(1f, tween(INTRO_MS.toInt(), easing = LinearEasing)) }
++    return remember(clock) { { clock.value } }
++}
++
++/** Fade and rise of one block of a page, driven by the shared clock of [rememberPageIntro]. Nothing is recomposed while it runs. */
++internal fun Modifier.introReveal(t: () -> Float, order: Int): Modifier = graphicsLayer {
++    val local = introLocal(t(), order)
++    if (local < 1f) {
++        alpha = local
++        translationY = (1f - easeOutBack(local)) * 36.dp.toPx()
++    }
++}
++
++/**
++ * The surface every card of the new pages is built on: a squish and a corner swell while it is pressed, and a blob that wobbles.
++ * [bg] is drawn in the draw phase; the corner and the scale are read in graphicsLayer, so a press never recomposes the content.
++ */
++@Composable
++internal fun ExpressivePress(
++    bg: Color,
++    restCorner: Dp,
++    pressCorner: Dp,
++    modifier: Modifier,
++    onClick: () -> Unit,
++    content: @Composable (rot: () -> Float) -> Unit
++) {
++    val interaction = remember { MutableInteractionSource() }
++    val pressed by interaction.collectIsPressedAsState()
++    val rot = animateFloatAsState(if (pressed) 40f else 0f, spring(dampingRatio = 0.5f, stiffness = 300f), label = "pressRot")
++    val corner = animateDpAsState(if (pressed) pressCorner else restCorner, spring(dampingRatio = 0.6f, stiffness = 700f), label = "pressCorner")
++    val scale = animateFloatAsState(if (pressed) 0.96f else 1f, spring(dampingRatio = 0.55f, stiffness = 520f), label = "pressScale")
++    Box(
++        modifier
++            .graphicsLayer {
++                scaleX = scale.value
++                scaleY = scale.value
++            }
++            .roundedLayer { corner.value }
++            .drawBehind { drawRect(bg) }
++            .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick),
++        contentAlignment = Alignment.CenterStart
++    ) { content { rot.value } }
++}
++
++private val HOME_BLOBS = listOf(
++    ExpressiveShapePreset.BLOB_1, ExpressiveShapePreset.BLOB_2, ExpressiveShapePreset.BLOB_3, ExpressiveShapePreset.BLOB_4,
++    ExpressiveShapePreset.BLOB_5, ExpressiveShapePreset.BLOB_6, ExpressiveShapePreset.BLOB_7, ExpressiveShapePreset.BLOB_8
++)
++
++/** The blob a card at [index] uses (a circle when expressive shapes are off). */
++@Composable
++internal fun rememberBlobSpec(index: Int, expressive: Boolean): WavySpec =
++    remember(index, expressive) { if (expressive) WavySpec.of(HOME_BLOBS[index.mod(HOME_BLOBS.size)]) else WavySpec.Circle }
++
++/** Colour pairs of the blob icons, one after another: peach, green, beige, soft mix. */
++@Composable
++internal fun blobColors(index: Int): Pair<Color, Color> {
++    val cs = MaterialTheme.colorScheme
++    return when (index.mod(4)) {
++        0 -> cs.primaryContainer to cs.onPrimaryContainer
++        1 -> cs.tertiaryContainer to cs.onTertiaryContainer
++        2 -> cs.secondaryContainer to cs.onSecondaryContainer
++        else -> androidx.compose.ui.graphics.lerp(cs.primaryContainer, cs.tertiaryContainer, 0.45f) to cs.onPrimaryContainer
++    }
++}
++
++// ----------------------------------------------------------------------- header
++
++/**
++ * The top of the main menu: the app name in big letters and a round search button. Tapping the button grows it into the search
++ * field over the title (the title fades and slides away). The width is animated in the layout phase and the colour in the draw
++ * phase. Back, the X button on an empty field, or clearing the search closes it again.
++ */
++@Composable
++internal fun HomeHeader(query: String, onQueryChange: (String) -> Unit) {
++    val cs = MaterialTheme.colorScheme
++    var open by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
++    var wantFocus by remember { mutableStateOf(false) }
++    val progress = remember { Animatable(if (open) 1f else 0f) }
++    // the field exists only while the search is (almost) open, so the closed button costs nothing
++    val showField by remember { derivedStateOf { progress.value > 0.02f } }
++    val focusRequester = remember { FocusRequester() }
++    val focusManager = LocalFocusManager.current
++    val keyboard = LocalSoftwareKeyboardController.current
++
++    LaunchedEffect(open) {
++        progress.animateTo(if (open) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow))
++    }
++    LaunchedEffect(showField, wantFocus) {
++        if (wantFocus && showField) {
++            withFrameNanos { }
++            runCatching { focusRequester.requestFocus() }
++            keyboard?.show()
++            wantFocus = false
++        }
++    }
++    fun close() {
++        onQueryChange("")
++        open = false
++        wantFocus = false
++        focusManager.clearFocus()
++    }
++    BackHandler(enabled = open) { close() }
++
++    val closedColor = cs.primaryContainer
++    val openColor = glassSurface(cs.surfaceBright)
++    val iconTint = if (open) cs.primary else cs.onPrimaryContainer
++    val shape = RoundedCornerShape(30.dp)
++
++    Box(
++        Modifier.fillMaxWidth().statusBarsPadding().padding(top = 28.dp, bottom = 2.dp).heightIn(min = 88.dp),
++        contentAlignment = Alignment.CenterEnd
++    ) {
++        Text(
++            tr("Expressive Keyboard Pro"),
++            modifier = Modifier
++                .align(Alignment.CenterStart)
++                .padding(end = 76.dp)
++                .graphicsLayer {
++                    val p = progress.value
++                    alpha = (1f - p * 1.6f).coerceIn(0f, 1f)
++                    translationX = -p * 28.dp.toPx()
++                },
++            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 38.sp, lineHeight = 42.sp),
++            fontWeight = FontWeight.ExtraBold,
++            color = cs.onSurface
++        )
++        Row(
++            Modifier
++                .layout { measurable, constraints ->
++                    val h = 60.dp.roundToPx()
++                    val maxW = maxOf(h, constraints.maxWidth)
++                    val w = (h + (maxW - h) * progress.value).roundToInt().coerceIn(h, maxW)
++                    val placeable = measurable.measure(Constraints.fixed(w, h))
++                    layout(w, h) { placeable.place(0, 0) }
++                }
++                .clip(shape)
++                .drawBehind { drawRect(androidx.compose.ui.graphics.lerp(closedColor, openColor, progress.value.coerceIn(0f, 1f))) },
++            verticalAlignment = Alignment.CenterVertically
++        ) {
++            Box(
++                Modifier.size(60.dp).clickable(enabled = !open) {
++                    open = true
++                    wantFocus = true
++                },
++                contentAlignment = Alignment.Center
++            ) {
++                Icon(Icons.Rounded.Search, tr("Поиск"), tint = iconTint)
++            }
++            if (showField) {
++                BasicTextField(
++                    value = query,
++                    onValueChange = onQueryChange,
++                    modifier = Modifier
++                        .weight(1f)
++                        .focusRequester(focusRequester)
++                        .graphicsLayer { alpha = ((progress.value - 0.35f) / 0.65f).coerceIn(0f, 1f) },
++                    singleLine = true,
++                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
++                    cursorBrush = SolidColor(cs.primary),
++                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
++                    keyboardActions = KeyboardActions(onSearch = {
++                        focusManager.clearFocus()
++                        keyboard?.hide()
++                    }),
++                    decorationBox = { inner ->
++                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
++                            if (query.isEmpty()) {
++                                Text(
++                                    tr("Найти настройку: вибрация, шрифт, свайп…"),
++                                    style = MaterialTheme.typography.bodyLarge,
++                                    color = cs.onSurfaceVariant,
++                                    maxLines = 1,
++                                    overflow = TextOverflow.Ellipsis
++                                )
++                            }
++                            inner()
++                        }
++                    }
++                )
++                Box(
++                    Modifier
++                        .size(52.dp)
++                        .graphicsLayer { alpha = ((progress.value - 0.5f) / 0.5f).coerceIn(0f, 1f) }
++                        .clickable(enabled = open) { if (query.isNotEmpty()) onQueryChange("") else close() },
++                    contentAlignment = Alignment.Center
++                ) {
++                    Icon(Icons.Rounded.Close, tr("Очистить"), tint = cs.onSurfaceVariant)
++                }
++            }
++        }
++    }
++}
++
++/** The colour of the page over the status bar, fading out downwards: what scrolls up under the clock fades instead of being cut. */
++@Composable
++internal fun HomeStatusScrim(modifier: Modifier = Modifier) {
++    val bg = settingsPageBg()
++    Box(
++        modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).drawBehind {
++            drawRect(Brush.verticalGradient(listOf(bg.copy(alpha = 0.96f), bg.copy(alpha = 0f))))
++        }
++    )
++}
++
++// ----------------------------------------------------------------------- cards
++
++/** The big "What's new" card: the accent colour, a large blob and the text in white. */
++@Composable
++internal fun HomeFeatured(page: SettingsPage, expressive: Boolean, intro: () -> Float, order: Int, onClick: () -> Unit) {
++    val cs = MaterialTheme.colorScheme
++    val spec = rememberBlobSpec(2, expressive)
++    ExpressivePress(cs.primary, 48.dp, 26.dp, Modifier.fillMaxWidth().introReveal(intro, order), onClick) { rot ->
++        Row(
++            Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 26.dp),
++            verticalAlignment = Alignment.CenterVertically,
++            horizontalArrangement = Arrangement.spacedBy(18.dp)
++        ) {
++            Box(Modifier.size(68.dp).wavyBackground(spec, cs.primaryContainer, rot), contentAlignment = Alignment.Center) {
++                Icon(page.icon, null, tint = cs.onPrimaryContainer, modifier = Modifier.size(32.dp))
++            }
++            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
++                Text(tr(page.title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = cs.onPrimary)
++                Text(tr(page.subtitle), style = MaterialTheme.typography.bodyLarge, color = cs.onPrimary.copy(alpha = 0.92f), maxLines = 3, overflow = TextOverflow.Ellipsis)
++            }
++        }
++    }
++}
++
++/** A wide pill with a blob icon, a title and a short line (Arrange important settings, the microphone permission). */
++@Composable
++internal fun HomeWideCard(icon: ImageVector, title: String, subtitle: String?, blobIndex: Int, expressive: Boolean, intro: () -> Float, order: Int, onClick: () -> Unit) {
++    val cs = MaterialTheme.colorScheme
++    val spec = rememberBlobSpec(blobIndex, expressive)
++    val (bg, fg) = blobColors(blobIndex)
++    ExpressivePress(glassSurface(cs.surfaceBright), 40.dp, 22.dp, Modifier.fillMaxWidth().introReveal(intro, order), onClick) { rot ->
++        Row(
++            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
++            verticalAlignment = Alignment.CenterVertically,
++            horizontalArrangement = Arrangement.spacedBy(16.dp)
++        ) {
++            Box(Modifier.size(52.dp).wavyBackground(spec, bg, rot), contentAlignment = Alignment.Center) {
++                Icon(icon, null, tint = fg, modifier = Modifier.size(26.dp))
++            }
++            Column(Modifier.weight(1f)) {
++                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.onSurface)
++                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
++            }
++        }
++    }
++}
++
++/** A group title in capitals with a wavy line under it. */
++@Composable
++internal fun HomeSectionTitle(title: String, intro: () -> Float, order: Int) {
++    val cs = MaterialTheme.colorScheme
++    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).introReveal(intro, order), verticalArrangement = Arrangement.spacedBy(4.dp)) {
++        Text(
++            tr(title).uppercase(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold,
++            letterSpacing = 1.4.sp, color = cs.primary
++        )
++        HomeWave(Modifier.fillMaxWidth())
++    }
++}
++
++/** The wavy line under a group title. Built once per size; a straight line when wavy shapes are off. */
++@Composable
++private fun HomeWave(modifier: Modifier = Modifier) {
++    val color = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
++    val wavy = LocalWavySliders.current
++    Box(
++        modifier.height(16.dp).drawWithCache {
++            val stroke = 3.5.dp.toPx()
++            val amp = if (wavy) 3.dp.toPx() else 0f
++            val wave = 22.dp.toPx()
++            val cy = size.height / 2f
++            val end = size.width - stroke / 2f
++            val path = Path()
++            var px = stroke / 2f
++            path.moveTo(px, cy)
++            while (px < end) {
++                px = minOf(px + 4f, end)
++                path.lineTo(px, cy + amp * kotlin.math.sin(px / wave * 6.2831855f))
++            }
++            onDrawBehind { drawPath(path, color, style = Stroke(width = stroke, cap = StrokeCap.Round)) }
++        }
++    )
++}
++
++/** One page of the menu as a pill: a blob icon and the title. */
++@Composable
++private fun HomeTile(page: SettingsPage, index: Int, expressive: Boolean, intro: () -> Float, order: Int, modifier: Modifier, onClick: () -> Unit) {
++    val cs = MaterialTheme.colorScheme
++    val spec = rememberBlobSpec(index, expressive)
++    val (bg, fg) = blobColors(index)
++    ExpressivePress(glassSurface(cs.surfaceBright), 38.dp, 18.dp, modifier.introReveal(intro, order), onClick) { rot ->
++        Row(
++            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
++            verticalAlignment = Alignment.CenterVertically,
++            horizontalArrangement = Arrangement.spacedBy(12.dp)
++        ) {
++            Box(Modifier.size(46.dp).wavyBackground(spec, bg, rot), contentAlignment = Alignment.Center) {
++                Icon(page.icon, null, tint = fg, modifier = Modifier.size(24.dp))
++            }
++            Text(
++                tr(page.title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
++                color = cs.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis
++            )
++        }
++    }
++}
++
++/** A group of pages as two columns of pills. A lone last pill takes the whole row. */
++@Composable
++internal fun HomeTileGrid(pages: List<SettingsPage>, firstIndex: Int, expressive: Boolean, intro: () -> Float, firstOrder: Int, onNavigate: (SettingsPage) -> Unit) {
++    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
++        pages.chunked(2).forEachIndexed { row, pair ->
++            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
++                pair.forEachIndexed { col, p ->
++                    val n = row * 2 + col
++                    HomeTile(p, firstIndex + n, expressive, intro, firstOrder + n, Modifier.weight(1f).fillMaxHeight()) { onNavigate(p) }
++                }
++            }
++        }
++    }
++}
+diff --git a/app/src/main/java/com/expressive/keyboard/KeyView.kt b/app/src/main/java/com/expressive/keyboard/KeyView.kt
+index 358ad87..4200b64 100644
+--- a/app/src/main/java/com/expressive/keyboard/KeyView.kt
++++ b/app/src/main/java/com/expressive/keyboard/KeyView.kt
+@@ -492,6 +492,7 @@ internal fun KeyView(
+                                     val released = withTimeoutOrNull(live.settings.enterHoldMs.toLong()) { awaitPressEnd(id) }
+                                     if (released == true) act.commitKey(k, live.output)
+                                     else if (released == null) {
++                                        HoldEnterLog.last = "the hold reached ${live.settings.enterHoldMs.toLong()} ms"
+                                         act.holdEnter()
+                                         awaitPressEnd(id)
+                                     }
+diff --git a/app/src/main/java/com/expressive/keyboard/KeyboardService.kt b/app/src/main/java/com/expressive/keyboard/KeyboardService.kt
+index edd3019..8eb6be5 100644
+--- a/app/src/main/java/com/expressive/keyboard/KeyboardService.kt
++++ b/app/src/main/java/com/expressive/keyboard/KeyboardService.kt
+@@ -146,6 +146,11 @@ import kotlin.math.sqrt
+ 
+ private val OFFER_BREAKERS = setOf(KeyType.CHARACTER, KeyType.SPACE, KeyType.BACKSPACE, KeyType.ENTER)
+ 
++/** 12.1.0 alpha 35: what the last hold on Enter did and what the text field told us (flags only, never typed text): shown in the Diagnostics report. */
++internal object HoldEnterLog {
++    @Volatile var last: String = "not used yet"
++}
++
+ /** Скорость набора для события "typing" (только время и вид клавиши, без букв). */
+ private val typingStats = TypingStats()
+ 
+@@ -2409,10 +2414,18 @@ class ComposeKeyboardService : InputMethodService(),
+         val multiline = ((info?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+         when {
+             // 12.1.0 alpha 33: holding Enter where it sends the message types a new line instead (like holding the send key in Gboard)
+-            forceNewline && multiline -> icCommit(ic, "\n")
+             forceNewline -> {
+-                sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+-                expectUnknown()
++                // alpha 35: an Enter key event triggers the send action again in most chat fields, so a held Enter commits the line break as text
++                icCommit(ic, "\n")
++                // some fields strip line breaks from committed text: Shift+Enter is the key most of them accept for a new line
++                val before = runCatching { ic.getTextBeforeCursor(1, 0) }.getOrNull()
++                if (before != null && !before.endsWith("\n")) {
++                    val t = SystemClock.uptimeMillis()
++                    ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0, KeyEvent.META_SHIFT_ON))
++                    ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0, KeyEvent.META_SHIFT_ON))
++                    expectUnknown()
++                    HoldEnterLog.last += "; the field dropped the line break, sent Shift+Enter"
++                }
+             }
+             actionable -> {
+                 ic.performEditorAction(customAction ?: action)
+@@ -2431,19 +2444,33 @@ class ComposeKeyboardService : InputMethodService(),
+     }
+ 
+     override fun holdEnter() {
+-        if (kb.panel != ActivePanel.KEYBOARD) return
+-        val info = currentInputEditorInfo ?: return
+-        if ((info.imeOptions and EditorInfo.IME_MASK_ACTION) != EditorInfo.IME_ACTION_SEND) return
+-        val connection = currentInputConnection ?: return
+-        if ((info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) {
+-            // A multiline editor can advertise Send while reserving a short Enter for a newline: holding sends.
+-            if (!settings.enterHoldSend) return
+-            if (ScriptHost.has("enter") && ScriptHost.cancelled("enter")) return
+-            connection.performEditorAction(EditorInfo.IME_ACTION_SEND)
++        if (kb.panel != ActivePanel.KEYBOARD) { HoldEnterLog.last = "hold seen, but a panel is open (${kb.panel}), ignored"; return }
++        val info = currentInputEditorInfo
++        val connection = currentInputConnection
++        if (info == null || connection == null) { HoldEnterLog.last = "hold seen, but no text field is connected"; return }
++        val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
++        val noEnterAction = (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
++        val customAction = info.takeIf { it.actionLabel != null }?.actionId
++        val realAction = customAction != null || (action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED)
++        val multiline = (info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
++        // Search, Go, Next and Previous move around: a held Enter there stays what it was
++        val navigation = customAction == null && (action == EditorInfo.IME_ACTION_SEARCH || action == EditorInfo.IME_ACTION_GO ||
++            action == EditorInfo.IME_ACTION_NEXT || action == EditorInfo.IME_ACTION_PREVIOUS)
++        val facts = "action=$action custom=${customAction != null} noEnterAction=$noEnterAction multiline=$multiline"
++        if (noEnterAction) {
++            // A multiline editor can advertise Send while reserving a short Enter for a new line: holding sends.
++            if (!settings.enterHoldSend) { HoldEnterLog.last = "hold seen ($facts), hold-to-send is off"; return }
++            if (!realAction || navigation) { HoldEnterLog.last = "hold seen ($facts), nothing to send, ignored"; return }
++            if (ScriptHost.has("enter") && ScriptHost.cancelled("enter")) { HoldEnterLog.last = "hold seen ($facts), a plugin cancelled it"; return }
++            connection.performEditorAction(customAction ?: action)
++            HoldEnterLog.last = "hold seen ($facts): sent"
+             return
+         }
+-        // A short Enter already sends here, so holding it gives the other choice: a new line (performEnter asks the scripts).
+-        if (settings.enterHoldNewline) performEnter(forceNewline = true)
++        // The short Enter already sends here (an editor action, or a key event in a field without one): holding gives the other choice, a new line.
++        if (!settings.enterHoldNewline) { HoldEnterLog.last = "hold seen ($facts), hold-for-new-line is off"; return }
++        if (navigation || (!realAction && multiline)) { HoldEnterLog.last = "hold seen ($facts), the short Enter already types a new line here, ignored"; return }
++        HoldEnterLog.last = "hold seen ($facts): new line"
++        performEnter(forceNewline = true)
+     }
+ 
+     private fun toggleShift() {
+diff --git a/app/src/main/java/com/expressive/keyboard/MainActivity.kt b/app/src/main/java/com/expressive/keyboard/MainActivity.kt
+index 5ba5694..f09e635 100644
+--- a/app/src/main/java/com/expressive/keyboard/MainActivity.kt
++++ b/app/src/main/java/com/expressive/keyboard/MainActivity.kt
+@@ -404,18 +404,23 @@ internal fun SettingsPageScaffold(
+             runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.NEW_LOOK, true) }.getOrDefault(true)
+     }
+     val cardTint = remember(page) { readCardTint(appContext) }
++    // 12.1.0 alpha 35: wavy sliders (Diagnostics), read when a page opens
++    val wavySliders = remember(page) { runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.WAVY_SLIDERS, true) }.getOrDefault(true) }
+     // 12.1.0 alpha 31: "Fading top bar" (Smart tools). The header floats over the page; a page with fixed parts above its scrolling part starts
+     // below the header, a page without them (the main menu) scrolls under it.
+     val fadeBar = remember(page) { runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.FADE_TOP_BAR, true) }.getOrDefault(true) }
+     val fixedAbove = newLook || showTest || tabInfo != null || page == SettingsPage.ANIMATIONS
++    // 12.1.0 alpha 35: on phones the main menu draws its own header (the big title and the round search button), see HomeMenu.kt
++    val ownHeader = page == SettingsPage.HOME && selected == null
+     var headerPx by remember { mutableStateOf(0) }
+     val headerDp = with(androidx.compose.ui.platform.LocalDensity.current) { headerPx.toDp() }
+     Scaffold(
+         // the collapsing bar must not see the scrolling when the compact header is used: it would swallow it
+-        modifier = if (newLook || fadeBar) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
++        modifier = if (newLook || fadeBar || ownHeader) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+         containerColor = settingsPageBg(),
+         topBar = {
+-            if (fadeBar) { /* the header is drawn over the page below */ }
++            if (ownHeader) { /* the main menu draws its own header */ }
++            else if (fadeBar) { /* the header is drawn over the page below */ }
+             else if (newLook) CompactHeader(page.title, showBack) { onNavigate(page.parent) }
+             else LargeTopAppBar(
+                 title = { Text(tr(page.title), fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+@@ -467,24 +472,33 @@ internal fun SettingsPageScaffold(
+                 val expressiveLook = DesignStyle.keepsExpressiveSettings(settings.designStyle) && settings.shapeAmount == ShapeAmount.FULL
+                 val subLook = remember(page, expressiveLook) { if (page == SettingsPage.HOME) null else SubpageLook(expressiveLook) }
+                 // every page except Home gets the new look (see SettingsRedesign.kt)
+-                CompositionLocalProvider(LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint) {
++                CompositionLocalProvider(LocalWavySliders provides wavySliders, LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint) {
+                     if (page != SettingsPage.HOME && page != SettingsPage.WHATS_NEW) PageHeader(page, expressiveLook)
+                     when (page) {
+                         SettingsPage.HOME -> HomePage(settings, onNavigate, selected)
+                         SettingsPage.WHATS_NEW -> WhatsNewPage(onNavigate)
+                         SettingsPage.POWER -> PowerPage(settings)
+-                        SettingsPage.THEMES -> ThemesPage(settings, onNavigate)
++                        SettingsPage.THEMES -> {
++                            ThemesPage(settings, onNavigate)
++                            MergedTab(tabInfo) { AutoThemesPage(settings) }
++                        }
+                         SettingsPage.THEME_EDITOR -> ThemeEditorPage(settings, onNavigate)
+                         SettingsPage.ANIMATIONS -> AnimationsPage(settings)
+                         SettingsPage.EXTRAS -> ExtrasPage(settings)
+                         SettingsPage.AUTO_THEMES -> AutoThemesPage(settings)
+                         SettingsPage.LAYOUT_PROFILES -> LayoutProfilesPage()
+                         SettingsPage.TYPING_STATS -> TypingStatsPage(settings)
+-                        SettingsPage.SMART_TOOLS -> SmartToolsPage(settings)
++                        SettingsPage.SMART_TOOLS -> {
++                            SmartToolsPage(settings)
++                            MergedTab(tabInfo) { BetaProgramPage() }
++                        }
+                         SettingsPage.DIAGNOSTICS -> DiagnosticsPage(settings)
+                         SettingsPage.BETA_PROGRAM -> BetaProgramPage()
+                         SettingsPage.COLORS -> ColorsPage(settings)
+-                        SettingsPage.SIZE -> KeyboardSizePage(settings)
++                        SettingsPage.SIZE -> {
++                            KeyboardSizePage(settings)
++                            MergedTab(tabInfo) { LayoutProfilesPage() }
++                        }
+                         SettingsPage.KEYS -> KeysPage(settings, onNavigate)
+                         SettingsPage.LAYOUT -> LayoutEditorPage(settings)
+                         SettingsPage.LONG_PRESS -> LongPressPage(settings)
+@@ -492,9 +506,15 @@ internal fun SettingsPageScaffold(
+                             ToolbarPage(settings)
+                             IconsPage(settings)
+                         }
+-                        SettingsPage.LANGUAGES -> LanguagesPage(settings)
++                        SettingsPage.LANGUAGES -> {
++                            LanguagesPage(settings)
++                            MergedTab(tabInfo) { MyWordsPage(settings) }
++                        }
+                         SettingsPage.MY_WORDS -> MyWordsPage(settings)
+-                        SettingsPage.TYPING -> TypingPage(settings, SettingsPage.TYPING)
++                        SettingsPage.TYPING -> {
++                            TypingPage(settings, SettingsPage.TYPING)
++                            MergedTab(tabInfo) { TypingStatsPage(settings) }
++                        }
+                         SettingsPage.GESTURES -> TypingPage(settings, SettingsPage.GESTURES)
+                         SettingsPage.CLIPBOARD -> TypingPage(settings, SettingsPage.CLIPBOARD)
+                         SettingsPage.FEEDBACK -> FeedbackPage(settings)
+@@ -507,7 +527,8 @@ internal fun SettingsPageScaffold(
+                 Spacer(Modifier.height(24.dp))
+             }
+         }
+-        if (fadeBar) {
++        if (ownHeader) HomeStatusScrim(Modifier.align(Alignment.TopStart))
++        else if (fadeBar) {
+             FadingHeader(page.title, showBack, cs.surfaceContainer, { headerPx = it }, Modifier.align(Alignment.TopStart)) { onNavigate(page.parent) }
+         }
+         }
+@@ -577,7 +598,9 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) ->
+     }
+     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+     var editingPins by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+-    ExpandingSearch(query, { query = it }, "Найти настройку: вибрация, шрифт, свайп…")
++    // phones: the big title with the round search button (HomeMenu.kt); the two-pane layout keeps the compact search
++    if (selected == null) HomeHeader(query) { query = it }
++    else ExpandingSearch(query, { query = it }, "Найти настройку: вибрация, шрифт, свайп…")
+     val searching = query.isNotBlank()
+     if (searching) {
+         val found = remember(query) { SettingsSearch.find(query) }
+@@ -591,11 +614,17 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) ->
+     }
+     // The normal screen stays composed while the search results are shown (it is only collapsed to nothing), so
+     // typing does not tear it down and clearing the search does not rebuild every tile: that rebuild was the lag.
+-    Column(Modifier.collapsedIf(searching), verticalArrangement = Arrangement.spacedBy(20.dp)) {
++    Column(
++        Modifier.collapsedIf(searching).padding(horizontal = if (selected == null) 4.dp else 0.dp),
++        verticalArrangement = Arrangement.spacedBy(if (selected == null) 22.dp else 20.dp)
++    ) {
+         var i = 0
+-        // phones (one pane): two-column cards and a soft staggered entrance; the two-pane tablet layout keeps the list
++        // order of the entrance: every block starts a little after the one before, all on one clock
++        var ord = 0
++        // phones (one pane): pill cards and a soft staggered entrance; the two-pane tablet layout keeps the list
+         val grid = selected == null
+-        val intro = remember { !HomeIntro.played }
++        val play = remember { !HomeIntro.played }
++        val clock = rememberPageIntro(play)
+         LaunchedEffect(Unit) { delay(1500); HomeIntro.played = true }
+         // a plugin with the settings_layout permission may pin, reorder and hide pages (never Plugins, Backup or About)
+         val arranger = PluginSettingsLayout.owner(settings.pluginSettingsLayout)
+@@ -608,7 +637,7 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) ->
+         val showWhatsNew = PluginSettingsLayout.arrange(listOf(whatsNew), layout).isNotEmpty()
+         if (grid) {
+             if (showWhatsNew) {
+-                FeaturedCard(whatsNew, expressive, if (intro) i else -1) { onNavigate(whatsNew) }
++                HomeFeatured(whatsNew, expressive, clock, ord++) { onNavigate(whatsNew) }
+                 i++
+             }
+         } else SettingsSection(null) {
+@@ -642,13 +671,21 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) ->
+             } else {
+                 if (pins.isNotEmpty()) {
+                     if (grid) {
+-                        HomeGridSection("Important", pins, i, expressive, intro, onNavigate)
++                        HomeSectionTitle("Important", clock, ord++)
++                        HomeTileGrid(pins, i, expressive, clock, ord, onNavigate)
++                        ord += pins.size
+                         i += pins.size
+                     } else SettingsSection("Important") {
+                         for (p in pins) CategoryTile(p, i++, selected = p == selected || p == selected?.parent, expressive = expressive) { onNavigate(p) }
+                     }
+                 }
+-                SettingsSection(null) {
++                if (grid) {
++                    HomeWideCard(
++                        Icons.Rounded.Edit, tr("Arrange important settings"),
++                        uiL("Pin pages to the top, drag into your order", "Закрепите страницы сверху и расставьте по порядку"),
++                        3, expressive, clock, ord++
++                    ) { editingPins = true }
++                } else SettingsSection(null) {
+                     ActionItem(
+                         Icons.Rounded.Edit, "Arrange important settings", "Pin pages to the top and drag them into your order",
+                         onClick = { editingPins = true }
+@@ -658,11 +695,13 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) ->
+         }
+         if (!editingPins) {
+             val looks = PluginSettingsLayout.arrange(
+-                listOf(SettingsPage.SIZE, SettingsPage.KEYS, SettingsPage.THEMES, SettingsPage.COLORS, SettingsPage.ANIMATIONS, SettingsPage.EXTRAS, SettingsPage.AUTO_THEMES, SettingsPage.LAYOUT_PROFILES), layout
++                listOf(SettingsPage.SIZE, SettingsPage.KEYS, SettingsPage.THEMES, SettingsPage.COLORS, SettingsPage.ANIMATIONS, SettingsPage.EXTRAS), layout
+             ).filter { it !in pins }
+             if (looks.isNotEmpty()) {
+                 if (grid) {
+-                    HomeGridSection("Внешний вид", looks, i, expressive, intro, onNavigate)
++                    HomeSectionTitle("Внешний вид", clock, ord++)
++                    HomeTileGrid(looks, i, expressive, clock, ord, onNavigate)
++                    ord += looks.size
+                     i += looks.size
+                 } else SettingsSection("Внешний вид") {
+                     for (p in looks) {
+@@ -671,24 +710,22 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) ->
+                 }
+             }
+             val groups = listOf(
+-                "Ввод" to listOf(SettingsPage.LANGUAGES, SettingsPage.GESTURES, SettingsPage.TYPING, SettingsPage.MY_WORDS, SettingsPage.FEEDBACK, SettingsPage.TYPING_STATS),
++                "Ввод" to listOf(SettingsPage.LANGUAGES, SettingsPage.GESTURES, SettingsPage.TYPING, SettingsPage.FEEDBACK),
+                 "Инструменты" to listOf(SettingsPage.LAYOUT, SettingsPage.TOOLBAR, SettingsPage.CLIPBOARD, SettingsPage.SMART_TOOLS, SettingsPage.PLUGINS),
+-                "Приложение" to listOf(SettingsPage.POWER, SettingsPage.BACKUP, SettingsPage.DIAGNOSTICS, SettingsPage.BETA_PROGRAM, SettingsPage.ABOUT)
++                "Приложение" to listOf(SettingsPage.POWER, SettingsPage.BACKUP, SettingsPage.DIAGNOSTICS, SettingsPage.ABOUT)
+             )
+             for ((title, allPages) in groups) {
+                 val pages = PluginSettingsLayout.arrange(allPages, layout).filter { it !in pins }
+                 if (pages.isEmpty()) continue
+                 val showMic = SettingsPage.TOOLBAR in allPages && imeSelected && !micGranted
+                 if (grid) {
+-                    HomeGridSection(
+-                        title, pages, i, expressive, intro, onNavigate,
+-                        hasExtra = showMic,
+-                        extra = {
+-                            ActionItem(Icons.Rounded.Mic, "Микрофон для голосового ввода", null,
+-                                onClick = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) })
+-                        }
+-                    )
++                    HomeSectionTitle(title, clock, ord++)
++                    HomeTileGrid(pages, i, expressive, clock, ord, onNavigate)
++                    ord += pages.size
+                     i += pages.size
++                    if (showMic) HomeWideCard(
++                        Icons.Rounded.Mic, tr("Микрофон для голосового ввода"), null, 1, expressive, clock, ord++
++                    ) { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+                 } else SettingsSection(title) {
+                     for (p in pages) {
+                         val idx = i++
+@@ -756,196 +793,3 @@ internal fun AuthorLine() {
+         )
+     }
+ }
+-
+-/** Text of the About page in the language of the app (English or Russian). */
+-private fun aboutL(en: String, ru: String) = if (I18n.lang == "ru") ru else en
+-
+-@Composable
+-private fun AboutStat(value: String, label: String, modifier: Modifier = Modifier) {
+-    val cs = MaterialTheme.colorScheme
+-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.onSurface, maxLines = 1)
+-        Text(label, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
+-    }
+-}
+-
+-@Composable
+-internal fun AboutPage() {
+-    val context = LocalContext.current
+-    val cs = MaterialTheme.colorScheme
+-    val version = remember {
+-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
+-    }
+-    val spec = remember { WavySpec(ShapeProfile.LOBES, 6, 0.1f) }
+-    val scope = rememberCoroutineScope()
+-    val progress = Updater.progress
+-    val update = Updater.available
+-    // the update channel of this phone: Stable, or Beta when it is in the beta program (see Settings > Beta program)
+-    val channel = remember(version) { if (BetaPrefs.enrolled(context, UpdateLogic.isBeta(version))) "Beta" else "Stable" }
+-    // шапка как на странице приложения в Google Play: большая иконка, имя, автор, ряд цифр и широкая кнопка
+-    Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+-            AppIconWithProgress(96.dp, progress) {
+-                Box(Modifier.fillMaxSize().wavyBackground(spec, cs.primary), contentAlignment = Alignment.Center) {
+-                    Icon(Icons.Rounded.Keyboard, null, tint = cs.onPrimary, modifier = Modifier.size(46.dp))
+-                }
+-            }
+-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+-                Text("Expressive Keyboard Pro", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
+-                Text(
+-                    "@PythonEather", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.primary,
+-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/PythonEather")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+-                    }
+-                )
+-                Text("Material 3 Expressive", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+-            }
+-        }
+-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+-            AboutStat(version, tr("Версия"), Modifier.weight(1f))
+-            Box(Modifier.width(1.dp).height(32.dp).background(cs.outlineVariant))
+-            AboutStat(Languages.all.size.toString(), tr("Языков"), Modifier.weight(1f))
+-            Box(Modifier.width(1.dp).height(32.dp).background(cs.outlineVariant))
+-            AboutStat(channel, aboutL("Channel", "Канал"), Modifier.weight(1f))
+-        }
+-        Button(
+-            onClick = {
+-                val u = update
+-                if (u != null) scope.launch { Updater.downloadAndInstall(context, u) } else scope.launch { Updater.check(context) }
+-            },
+-            enabled = progress == null && !Updater.checking,
+-            modifier = Modifier.fillMaxWidth().height(52.dp)
+-        ) {
+-            Text(
+-                when {
+-                    progress != null -> tr("Скачиваю… {0}%", (progress * 100).toInt())
+-                    update != null && Updater.stopped -> aboutL("Resume ${update.version}", "Продолжить ${update.version}")
+-                    update != null -> tr("Обновить до {0}", update.version)
+-                    Updater.checking -> tr("Проверяю…")
+-                    else -> tr("Проверить обновления")
+-                },
+-                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold
+-            )
+-        }
+-        // while a file comes in: how much is stored, the speed, and Stop (what is stored is kept; the button above continues it)
+-        AnimatedVisibility(progress != null) {
+-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+-                Column(Modifier.weight(1f)) { DownloadDetails() }
+-                TextButton(onClick = { Updater.stop() }) { Text(aboutL("Stop", "Стоп")) }
+-            }
+-        }
+-    }
+-    AuthorLine()
+-    var crash by remember { mutableStateOf(CrashLog.read(context)) }
+-    crash?.let { report ->
+-        SettingsSection("Последний сбой") {
+-            InfoCard(Icons.Rounded.BugReport, report.lineSequence().firstOrNull { it.contains("Exception") || it.contains("Error") }?.take(200) ?: report.take(200))
+-            ActionItem(Icons.Rounded.ContentCopy, "Скопировать отчёт о сбое", "Отправьте его автору — по нему можно найти причину", onClick = {
+-                val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+-                cm?.setPrimaryClip(android.content.ClipData.newPlainText("crash", report))
+-                Toast.makeText(context, tr("Скопировано"), Toast.LENGTH_SHORT).show()
+-            })
+-            ActionItem(Icons.Rounded.Delete, "Убрать отчёт", null, onClick = {
+-                CrashLog.clear(context)
+-                crash = null
+-            })
+-        }
+-    }
+-    SettingsSection("Обновления") {
+-        val scope = rememberCoroutineScope()
+-        var auto by remember { mutableStateOf(Updater.autoEnabled(context)) }
+-        ActionItem(
+-            Icons.Rounded.SystemUpdate, "Проверить обновления",
+-            when {
+-                Updater.checking -> tr("Проверяю…")
+-                Updater.error != null -> Updater.error
+-                Updater.available != null -> tr("Доступна версия {0}", Updater.available!!.version)
+-                Updater.upToDate -> tr("У вас последняя версия")
+-                Updater.noRelease -> tr("На GitHub пока нет релиза с APK")
+-                else -> tr("Новые версии приходят с GitHub")
+-            },
+-            onClick = { scope.launch { Updater.check(context) } }
+-        )
+-        ToggleItem(Icons.Rounded.Autorenew, "Проверять при запуске", "Раз за запуск настроек, без фоновой работы", auto) { v ->
+-            auto = v
+-            Updater.setAuto(context, v)
+-        }
+-        var fast by remember { mutableStateOf(Updater.segmentedEnabled(context)) }
+-        ToggleItem(
+-            Icons.Rounded.Bolt, aboutL("Fast download", "Быстрая загрузка"),
+-            aboutL("Several connections for one file; a stopped or broken download continues where it was", "Несколько соединений для одного файла; прерванная загрузка продолжается с того же места"),
+-            fast
+-        ) { v ->
+-            fast = v
+-            Updater.setSegmented(context, v)
+-        }
+-        ActionItem(
+-            Icons.Rounded.NewReleases, aboutL("What’s new in this version", "Что нового в этой версии"), version,
+-            onClick = {
+-                runCatching {
+-                    context.startActivity(
+-                        Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/PythonEather/my-keyboard/releases/tag/v$version")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+-                    )
+-                }
+-            }
+-        )
+-    }
+-    UpdateCard()
+-    var featuresOpen by remember { mutableStateOf(false) }
+-    val arrowTurn by animateFloatAsState(if (featuresOpen) 90f else 0f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "aboutArrow")
+-    Row(
+-        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable { featuresOpen = !featuresOpen }
+-            .padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+-        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+-    ) {
+-        Text(tr("О приложении"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
+-        FilledTonalIconButton(onClick = { featuresOpen = !featuresOpen }) {
+-            Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, modifier = Modifier.rotate(arrowTurn))
+-        }
+-    }
+-    AnimatedVisibility(
+-        featuresOpen,
+-        enter = expandVertically(spring(dampingRatio = 0.8f, stiffness = 380f)) + fadeIn(),
+-        exit = shrinkVertically(spring(stiffness = 500f)) + fadeOut()
+-    ) {
+-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+-            listOf(
+-                Icons.Rounded.Palette to "Material You: цвета из обоев или из любого своего цвета",
+-                Icons.Rounded.Extension to "Моды на JavaScript: свои панели, кнопки, клавиши, события и подсказки",
+-                Icons.Rounded.Language to tr("Языков: {0} — с частотными словарями, пиньинем, каной, хангылем и Telex", Languages.all.size),
+-                Icons.Rounded.EmojiEmotions to "Все эмодзи Unicode 16 с поиском и встроенными стилями",
+-                Icons.Rounded.Brush to "Свои иконки для любых кнопок и вкладок эмодзи",
+-                Icons.Rounded.Swipe to "Курсор свайпом по пробелу, удаление слов свайпом по ⌫",
+-                Icons.Rounded.SwapHoriz to "Режим одной руки",
+-                Icons.Rounded.Translate to "Переводчик, GIF, буфер обмена, голосовой ввод",
+-                Icons.Rounded.Spellcheck to "Подсказки и автоисправление, которые учатся вашим словам"
+-            ).forEach { (icon, text) ->
+-                GroupItem {
+-                    Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+-                        IconBadge(icon)
+-                        Text(tr(text), style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
+-                    }
+-                }
+-            }
+-        }
+-    }
+-    SettingsSection("Лицензии") {
+-        GroupItem {
+-            Text(
+-                "Twemoji © Twitter / jdecked — CC-BY 4.0\n" +
+-                    "Noto Emoji, Blobmoji © Google — Apache 2.0\n" +
+-                    "OpenMoji © HfG Schwäbisch Gmünd — CC BY-SA 4.0\n" +
+-                    "Emoji names: Unicode CLDR — Unicode License\n" +
+-                    "Pinyin: mozillazg/pinyin-data, phrase-pinyin-data — MIT; OpenCC — Apache 2.0\n" +
+-                    "Word frequencies: hermitdave/FrequencyWords, from OpenSubtitles (P. Lison & J. Tiedemann, opus.nlpl.eu) — word lists CC BY-SA 4.0, code MIT\n" +
+-                    "Russian word pairs: Google Books Ngram Viewer (v20200217) — CC BY 3.0\n" +
+-                    "Russian word pairs and triples: OpenSubtitles 2018 (OPUS, opus.nlpl.eu, P. Lison & J. Tiedemann); " +
+-                    "Leipzig Corpora Collection (web 2019, news 2023, Wikipedia 2021) — CC BY 4.0\n" +
+-                    "Amharic word list: Leipzig Corpora Collection (Wikipedia 2021, community 2017) — CC BY 4.0\n" +
+-                    "English word pairs: Peter Norvig, count_1w / count_2w (from Google Web 1T)\n" +
+-                    "Nunito font — SIL OFL 1.1",
+-                Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+-            )
+-        }
+-    }
+-}
+diff --git a/app/src/main/java/com/expressive/keyboard/ModConfigEditor.kt b/app/src/main/java/com/expressive/keyboard/ModConfigEditor.kt
+index a3607f7..d938b35 100644
+--- a/app/src/main/java/com/expressive/keyboard/ModConfigEditor.kt
++++ b/app/src/main/java/com/expressive/keyboard/ModConfigEditor.kt
+@@ -217,7 +217,7 @@ private fun ModOptionRow(p: KeyboardPlugin, o: ModOption, value: Any?, rev: Int)
+             "slider" -> {
+                 var v by remember(rev, value) { mutableFloatStateOf((value as? Number)?.toFloat() ?: o.min) }
+                 Text("${tr(o.title)}: " + if (o.step >= 1f) v.roundToInt().toString() else "%.2f".format(v), style = MaterialTheme.typography.bodyMedium)
+-                Slider(
++                SettingsSlider(
+                     value = v.coerceIn(o.min, o.max),
+                     onValueChange = { x -> v = if (o.step > 0f) (kotlin.math.round((x - o.min) / o.step) * o.step + o.min).coerceIn(o.min, o.max) else x },
+                     onValueChangeFinished = { set(v) },
+diff --git a/app/src/main/java/com/expressive/keyboard/PluginsExpressive.kt b/app/src/main/java/com/expressive/keyboard/PluginsExpressive.kt
+new file mode 100644
+index 0000000..6ffd5bc
+--- /dev/null
++++ b/app/src/main/java/com/expressive/keyboard/PluginsExpressive.kt
+@@ -0,0 +1,311 @@
++@file:OptIn(
++    androidx.compose.material3.ExperimentalMaterial3Api::class,
++    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
++    androidx.compose.foundation.ExperimentalFoundationApi::class,
++    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
++    androidx.compose.ui.text.ExperimentalTextApi::class
++)
++
++package com.expressive.keyboard
++
++import android.Manifest
++import android.content.ClipDescription
++import android.content.ClipboardManager
++import android.content.Context
++import android.content.Intent
++import android.content.SharedPreferences
++import android.content.pm.PackageManager
++import android.graphics.Color as AndroidColor
++import android.graphics.Paint as AndroidPaint
++import android.graphics.Typeface as AndroidTypeface
++import android.graphics.drawable.ColorDrawable
++import android.inputmethodservice.InputMethodService
++import android.media.AudioManager
++import android.net.Uri
++import android.os.Build
++import android.os.Bundle
++import android.os.SystemClock
++import android.os.VibrationEffect
++import android.os.Vibrator
++import android.os.VibratorManager
++import android.provider.OpenableColumns
++import android.provider.Settings
++import android.speech.RecognitionListener
++import android.speech.RecognizerIntent
++import android.speech.SpeechRecognizer
++import android.text.InputType
++import android.view.HapticFeedbackConstants
++import android.view.KeyEvent
++import android.view.View
++import android.view.Window
++import android.view.inputmethod.EditorInfo
++import android.view.inputmethod.InputConnection
++import android.view.inputmethod.InputMethodManager
++import android.widget.Toast
++import androidx.activity.ComponentActivity
++import androidx.activity.compose.BackHandler
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.compose.setContent
++import androidx.activity.enableEdgeToEdge
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.animation.*
++import androidx.compose.animation.core.*
++import androidx.compose.animation.core.Animatable
++import androidx.compose.foundation.*
++import androidx.compose.foundation.Canvas
++import androidx.compose.foundation.gestures.awaitEachGesture
++import androidx.compose.foundation.gestures.awaitFirstDown
++import androidx.compose.foundation.interaction.MutableInteractionSource
++import androidx.compose.foundation.interaction.collectIsPressedAsState
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.lazy.LazyRow
++import androidx.compose.foundation.lazy.grid.GridCells
++import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
++import androidx.compose.foundation.lazy.grid.items as gridItems
++import androidx.compose.foundation.lazy.itemsIndexed
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.foundation.text.BasicTextField
++import androidx.compose.foundation.text.KeyboardActions
++import androidx.compose.foundation.text.KeyboardOptions
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.automirrored.rounded.*
++import androidx.compose.material.icons.outlined.Mic
++import androidx.compose.material.icons.rounded.*
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.runtime.saveable.rememberSaveable
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.*
++import androidx.compose.ui.focus.FocusRequester
++import androidx.compose.ui.focus.focusRequester
++import androidx.compose.ui.geometry.*
++import androidx.compose.ui.graphics.*
++import androidx.compose.ui.graphics.drawscope.*
++import androidx.compose.ui.graphics.vector.ImageVector
++import androidx.compose.ui.input.nestedscroll.nestedScroll
++import androidx.compose.ui.input.pointer.*
++import androidx.compose.ui.layout.*
++import androidx.compose.ui.platform.*
++import androidx.compose.ui.text.*
++import androidx.compose.ui.text.font.*
++import androidx.compose.ui.text.input.ImeAction
++import androidx.compose.ui.text.input.KeyboardCapitalization
++import androidx.compose.ui.text.style.*
++import androidx.compose.ui.unit.*
++import androidx.core.content.ContextCompat
++import androidx.core.content.FileProvider
++import androidx.core.view.WindowCompat
++import androidx.core.view.WindowInsetsControllerCompat
++import androidx.core.view.inputmethod.EditorInfoCompat
++import androidx.core.view.inputmethod.InputConnectionCompat
++import androidx.core.view.inputmethod.InputContentInfoCompat
++import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.LifecycleEventObserver
++import androidx.lifecycle.LifecycleOwner
++import androidx.lifecycle.LifecycleRegistry
++import androidx.lifecycle.ViewModelStore
++import androidx.lifecycle.ViewModelStoreOwner
++import androidx.lifecycle.compose.LocalLifecycleOwner
++import androidx.lifecycle.setViewTreeLifecycleOwner
++import androidx.lifecycle.setViewTreeViewModelStoreOwner
++import androidx.savedstate.SavedStateRegistry
++import androidx.savedstate.SavedStateRegistryController
++import androidx.savedstate.SavedStateRegistryOwner
++import androidx.savedstate.setViewTreeSavedStateRegistryOwner
++import coil.ImageLoader
++import coil.compose.AsyncImage
++import coil.decode.GifDecoder
++import coil.decode.ImageDecoderDecoder
++import java.io.File
++import java.net.HttpURLConnection
++import java.net.URL
++import java.net.URLEncoder
++import java.util.Locale
++import java.util.concurrent.ConcurrentHashMap
++import kotlin.math.PI
++import kotlin.math.abs
++import kotlin.math.cos
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.cancel
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++import org.json.JSONArray
++import org.json.JSONObject
++
++// ============================================================================
++// 12.1.0 alpha 35: Plugins in Material 3 Expressive. A foldable "how it works" card, big install tiles that squish and spring their
++// corners when pressed, a folded list of the other ways to add a plugin, and plugin groups with a count. The plugin card itself is
++// PluginCard in SettingsPlugins.kt (it sits on PluginCardShell below). Every animated value is read inside layer or draw lambdas.
++// ============================================================================
++
++/** One of the less common ways to add a plugin (a row in the folded list). */
++internal class PluginMoreItem(val icon: ImageVector, val title: String, val subtitle: String, val onClick: () -> Unit)
++
++/** The long help text: how to install, how to use, how to make your own. It is folded away until the card is tapped. */
++@Composable
++internal fun PluginHowCard(text: String, modifier: Modifier = Modifier) {
++    val cs = MaterialTheme.colorScheme
++    var open by rememberSaveable { mutableStateOf(false) }
++    val turn = animateFloatAsState(if (open) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "howTurn")
++    val spec = rememberBlobSpec(4, true)
++    Column(
++        modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.85f, stiffness = 380f))
++            .clip(RoundedCornerShape(36.dp)).background(glassSurface(cs.primaryContainer))
++            .clickable { open = !open }.padding(18.dp),
++        verticalArrangement = Arrangement.spacedBy(12.dp)
++    ) {
++        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
++            Box(Modifier.size(56.dp).wavyBackground(spec, cs.primary), contentAlignment = Alignment.Center) {
++                Icon(Icons.Rounded.Extension, null, tint = cs.onPrimary, modifier = Modifier.size(28.dp))
++            }
++            Column(Modifier.weight(1f)) {
++                Text(uiL("How plugins work", "Как работают плагины"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer)
++                Text(
++                    uiL("Install, use and make your own", "Установка, использование и свои моды"),
++                    style = MaterialTheme.typography.bodyMedium, color = cs.onPrimaryContainer.copy(alpha = 0.8f)
++                )
++            }
++            Icon(Icons.Rounded.ExpandMore, null, tint = cs.onPrimaryContainer, modifier = Modifier.graphicsLayer { rotationZ = turn.value })
++        }
++        if (open) Text(tr(text), style = MaterialTheme.typography.bodyMedium, color = cs.onPrimaryContainer)
++    }
++}
++
++/** The three main ways to add a plugin as big tiles: from a file (wide), from a link, a new one in Studio. */
++@Composable
++internal fun PluginInstallTiles(onImport: () -> Unit, onLink: () -> Unit, onStudio: () -> Unit, modifier: Modifier = Modifier) {
++    val cs = MaterialTheme.colorScheme
++    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
++        PluginTile(
++            Icons.Rounded.FileOpen, tr("Импорт из файла"), ".js · .zip · .json", cs.primary, cs.onPrimary, cs.primaryContainer, cs.onPrimaryContainer,
++            3, Modifier.fillMaxWidth(), onImport
++        )
++        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
++            PluginTile(
++                Icons.Rounded.Link, uiL("From a link", "По ссылке"), "https://", cs.tertiaryContainer, cs.onTertiaryContainer, cs.tertiary, cs.onTertiary,
++                5, Modifier.weight(1f).fillMaxHeight(), onLink
++            )
++            PluginTile(
++                Icons.Rounded.Add, uiL("New in Studio", "Новый в Studio"), "Lua · QuickJS", cs.secondaryContainer, cs.onSecondaryContainer, cs.secondary, cs.onSecondary,
++                1, Modifier.weight(1f).fillMaxHeight(), onStudio
++            )
++        }
++    }
++}
++
++@Composable
++private fun PluginTile(
++    icon: ImageVector, title: String, subtitle: String, container: Color, onContainer: Color, blob: Color, onBlob: Color,
++    blobIndex: Int, modifier: Modifier, onClick: () -> Unit
++) {
++    val spec = rememberBlobSpec(blobIndex, true)
++    ExpressivePress(container, 40.dp, 20.dp, modifier, onClick) { rot ->
++        Row(
++            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp),
++            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)
++        ) {
++            Box(Modifier.size(50.dp).wavyBackground(spec, blob, rot), contentAlignment = Alignment.Center) {
++                Icon(icon, null, tint = onBlob, modifier = Modifier.size(26.dp))
++            }
++            Column(Modifier.weight(1f)) {
++                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = onContainer, maxLines = 2, overflow = TextOverflow.Ellipsis)
++                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = onContainer.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
++            }
++        }
++    }
++}
++
++/** The less common ways to add a plugin, folded into one row until it is tapped. */
++@Composable
++internal fun PluginMoreWays(items: List<PluginMoreItem>, modifier: Modifier = Modifier) {
++    val cs = MaterialTheme.colorScheme
++    var open by rememberSaveable { mutableStateOf(false) }
++    val turn = animateFloatAsState(if (open) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "moreTurn")
++    Column(
++        modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.85f, stiffness = 380f))
++            .clip(RoundedCornerShape(32.dp)).background(glassSurface(cs.surfaceBright))
++    ) {
++        Row(
++            Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 18.dp, vertical = 14.dp),
++            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)
++        ) {
++            Box(Modifier.size(44.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
++                Icon(Icons.Rounded.MoreHoriz, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(22.dp))
++            }
++            Column(Modifier.weight(1f)) {
++                Text(uiL("More ways to add", "Другие способы"), style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
++                Text(uiL("Clipboard, examples to start from", "Буфер обмена, примеры для старта"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
++            }
++            Icon(Icons.Rounded.ExpandMore, null, tint = cs.onSurfaceVariant, modifier = Modifier.graphicsLayer { rotationZ = turn.value })
++        }
++        if (open) Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
++            items.forEach { it ->
++                Row(
++                    Modifier.fillMaxWidth().clickable(onClick = it.onClick).padding(horizontal = 18.dp, vertical = 10.dp),
++                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)
++                ) {
++                    Box(Modifier.size(40.dp).clip(CircleShape).background(cs.surfaceContainerHighest), contentAlignment = Alignment.Center) {
++                        Icon(it.icon, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp))
++                    }
++                    Column(Modifier.weight(1f)) {
++                        Text(tr(it.title), style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
++                        Text(tr(it.subtitle), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
++                    }
++                }
++            }
++        }
++    }
++}
++
++/** A group title with the number of plugins in it. */
++@Composable
++internal fun PluginGroupTitle(title: String, count: Int, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
++    val cs = MaterialTheme.colorScheme
++    Row(modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
++        Text(tr(title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
++        Text(
++            count.toString(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer,
++            modifier = Modifier.clip(CircleShape).background(cs.primaryContainer).padding(horizontal = 12.dp, vertical = 4.dp)
++        )
++        Spacer(Modifier.weight(1f))
++        if (trailing != null) trailing()
++    }
++}
++
++/** A group of plugin cards that can be folded (the long built-in list starts folded). */
++@Composable
++internal fun PluginFoldGroup(title: String, count: Int, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
++    val cs = MaterialTheme.colorScheme
++    var open by rememberSaveable(title) { mutableStateOf(false) }
++    val turn = animateFloatAsState(if (open) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "groupTurn")
++    Column(modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.85f, stiffness = 380f)), verticalArrangement = Arrangement.spacedBy(10.dp)) {
++        Box(Modifier.clip(RoundedCornerShape(24.dp)).clickable { open = !open }) {
++            PluginGroupTitle(title, count) {
++                Box(Modifier.size(36.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
++                    Icon(Icons.Rounded.ExpandMore, null, tint = cs.onSecondaryContainer, modifier = Modifier.graphicsLayer { rotationZ = turn.value })
++                }
++            }
++        }
++        if (open) content()
++    }
++}
++
++/**
++ * The body of a plugin card: a big soft shape that squishes when pressed. A plugin that is on sits on the card colour, one that is
++ * off is a little darker, so the state is readable at a glance.
++ */
++@Composable
++internal fun PluginCardShell(enabled: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
++    val cs = MaterialTheme.colorScheme
++    val bg = if (enabled) glassSurface(cs.surfaceBright) else glassSurface(cs.surfaceContainerHigh)
++    ExpressivePress(
++        bg, 32.dp, 22.dp,
++        Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.85f, stiffness = 380f)), onClick
++    ) { _ -> content() }
++}
+diff --git a/app/src/main/java/com/expressive/keyboard/SettingsComponents.kt b/app/src/main/java/com/expressive/keyboard/SettingsComponents.kt
+index 672b5ee..797bd4d 100644
+--- a/app/src/main/java/com/expressive/keyboard/SettingsComponents.kt
++++ b/app/src/main/java/com/expressive/keyboard/SettingsComponents.kt
+@@ -677,7 +677,7 @@ internal fun SliderItem(
+                         local = v
+                         onCommit(v)
+                     }
+-                    Slider(
++                    SettingsSlider(
+                         value = local,
+                         onValueChange = onChange,
+                         onValueChangeFinished = { onCommit(local) },
+@@ -701,7 +701,7 @@ internal fun SliderItem(
+                         Text(format(local), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                     }
+                 }
+-                Slider(
++                SettingsSlider(
+                     value = local,
+                     onValueChange = onChange,
+                     onValueChangeFinished = { onCommit(local) },
+@@ -714,6 +714,67 @@ internal fun SliderItem(
+     }
+ }
+ 
++/** 12.1.0 alpha 35: true when the sliders and group titles of Settings are drawn wavy (set when a page opens, from Diagnostics). */
++internal val LocalWavySliders = compositionLocalOf { false }
++
++/** One wave line: the filled part of a slider is a wave that flattens out before the handle, the rest is a straight line with a gap. */
++@Composable
++internal fun WavyTrackLine(fraction: Float, active: Color, inactive: Color, modifier: Modifier = Modifier) {
++    Canvas(modifier.fillMaxWidth().height(32.dp)) {
++        val w = size.width
++        val cy = size.height / 2f
++        val stroke = 4.dp.toPx()
++        val amp = 3.dp.toPx()
++        val wave = 18.dp.toPx()
++        val gap = 8.dp.toPx()
++        val taper = 14.dp.toPx()
++        val x = w * fraction.coerceIn(0f, 1f)
++        val activeEnd = (x - gap).coerceAtLeast(0f)
++        if (activeEnd > 0f) {
++            val path = Path()
++            var px = 0f
++            path.moveTo(0f, cy)
++            while (px < activeEnd) {
++                px = minOf(px + 3f, activeEnd)
++                val a = amp * minOf(1f, (activeEnd - px) / taper)
++                path.lineTo(px, cy + a * kotlin.math.sin(px / wave * 6.2831855f))
++            }
++            drawPath(path, active, style = Stroke(width = stroke, cap = StrokeCap.Round))
++        }
++        val from = x + gap
++        if (from < w) drawLine(inactive, Offset(from, cy), Offset(w, cy), strokeWidth = stroke, cap = StrokeCap.Round)
++    }
++}
++
++/** A slider of the settings pages. With wavy sliders on, the track is [WavyTrackLine]; the thumb and the touch behaviour are the standard ones. */
++@Composable
++internal fun SettingsSlider(
++    value: Float,
++    onValueChange: (Float) -> Unit,
++    valueRange: ClosedFloatingPointRange<Float>,
++    modifier: Modifier = Modifier,
++    steps: Int = 0,
++    onValueChangeFinished: (() -> Unit)? = null
++) {
++    if (!LocalWavySliders.current) {
++        Slider(
++            value = value, onValueChange = onValueChange, modifier = modifier, valueRange = valueRange,
++            steps = steps, onValueChangeFinished = onValueChangeFinished
++        )
++        return
++    }
++    val cs = MaterialTheme.colorScheme
++    Slider(
++        value = value, onValueChange = onValueChange, modifier = modifier, valueRange = valueRange,
++        steps = steps, onValueChangeFinished = onValueChangeFinished,
++        track = { st ->
++            val span = st.valueRange.endInclusive - st.valueRange.start
++            val f = if (span > 0f) (st.value - st.valueRange.start) / span else 0f
++            WavyTrackLine(f, cs.primary, cs.secondaryContainer)
++        }
++    )
++}
++
+ /** Связанная группа кнопок M3 Expressive: выбранная кнопка становится «таблеткой» и шире соседей. */
+ @Composable
+ internal fun ButtonGroup(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+@@ -886,141 +947,6 @@ internal fun CategoryTile(page: SettingsPage, index: Int, selected: Boolean = fa
+ /** Remembers that the home entrance animation already played in this app run, so coming back to Home does not replay it. */
+ internal object HomeIntro { var played = false }
+ 
+-/**
+- * Shared body of the home cards: expressive shape morph and a small squish on press, plus a soft staggered entrance.
+- * Every animated value is read inside graphicsLayer / draw lambdas, so a moving card never recomposes.
+- * [revealOrder] < 0 means no entrance (already played).
+- */
+-@Composable
+-private fun HomeCardShell(
+-    bg: Color,
+-    revealOrder: Int,
+-    modifier: Modifier,
+-    onClick: () -> Unit,
+-    content: @Composable (rot: () -> Float) -> Unit
+-) {
+-    val interaction = remember { MutableInteractionSource() }
+-    val pressed by interaction.collectIsPressedAsState()
+-    val rot = animateFloatAsState(if (pressed) 40f else 0f, spring(dampingRatio = 0.5f, stiffness = 300f), label = "homeCardRot")
+-    val corner = animateDpAsState(if (pressed) 14.dp else 28.dp, spring(dampingRatio = 0.6f, stiffness = 700f), label = "homeCardCorner")
+-    val scale = animateFloatAsState(if (pressed) 0.97f else 1f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "homeCardScale")
+-    val reveal = remember { Animatable(if (revealOrder < 0) 1f else 0f) }
+-    LaunchedEffect(Unit) {
+-        if (revealOrder >= 0) {
+-            kotlinx.coroutines.delay(revealOrder * 40L)
+-            reveal.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessLow))
+-        }
+-    }
+-    Box(
+-        modifier
+-            .graphicsLayer {
+-                val r = reveal.value
+-                alpha = r.coerceIn(0f, 1f)
+-                translationY = (1f - r) * 36.dp.toPx()
+-                scaleX = scale.value
+-                scaleY = scale.value
+-            }
+-            .roundedLayer { corner.value }
+-            .background(bg)
+-            .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick),
+-        contentAlignment = Alignment.CenterStart
+-    ) { content { rot.value } }
+-}
+-
+-/** Compact card: wavy icon and the page title. Two of them fit in a row, so Home needs about half the scrolling. */
+-@Composable
+-internal fun CategoryCard(page: SettingsPage, index: Int, expressive: Boolean, revealOrder: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
+-    val cs = MaterialTheme.colorScheme
+-    val (bg, fg) = when (index % 3) {
+-        0 -> cs.primaryContainer to cs.onPrimaryContainer
+-        1 -> cs.secondaryContainer to cs.onSecondaryContainer
+-        else -> cs.tertiaryContainer to cs.onTertiaryContainer
+-    }
+-    val spec = remember(page, expressive) { if (expressive) WavySpec.of(page.shape) else WavySpec.Circle }
+-    HomeCardShell(glassSurface(cs.surfaceBright), revealOrder, modifier, onClick) { rot ->
+-        Row(
+-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+-            verticalAlignment = Alignment.CenterVertically,
+-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+-        ) {
+-            Box(Modifier.size(40.dp).wavyBackground(spec, bg, rot), contentAlignment = Alignment.Center) {
+-                Icon(page.icon, null, tint = fg, modifier = Modifier.size(22.dp))
+-            }
+-            Text(
+-                tr(page.title),
+-                style = MaterialTheme.typography.titleSmall,
+-                color = cs.onSurface,
+-                maxLines = 3,
+-                overflow = TextOverflow.Ellipsis,
+-                modifier = Modifier.weight(1f)
+-            )
+-        }
+-    }
+-}
+-
+-/** The big highlighted card at the top of Home (What's new). */
+-@Composable
+-internal fun FeaturedCard(page: SettingsPage, expressive: Boolean, revealOrder: Int, onClick: () -> Unit) {
+-    val cs = MaterialTheme.colorScheme
+-    val spec = remember(page, expressive) { if (expressive) WavySpec.of(page.shape) else WavySpec.Circle }
+-    HomeCardShell(cs.primaryContainer, revealOrder, Modifier.fillMaxWidth(), onClick) { rot ->
+-        Row(
+-            Modifier.fillMaxWidth().padding(20.dp),
+-            verticalAlignment = Alignment.CenterVertically,
+-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+-        ) {
+-            Box(Modifier.size(56.dp).wavyBackground(spec, cs.primary, rot), contentAlignment = Alignment.Center) {
+-                Icon(page.icon, null, tint = cs.onPrimary, modifier = Modifier.size(28.dp))
+-            }
+-            Column(Modifier.weight(1f)) {
+-                Text(tr(page.title), style = MaterialTheme.typography.titleLarge, color = cs.onPrimaryContainer)
+-                Text(
+-                    tr(page.subtitle),
+-                    style = MaterialTheme.typography.bodyMedium,
+-                    color = cs.onPrimaryContainer.copy(alpha = 0.78f),
+-                    maxLines = 2,
+-                    overflow = TextOverflow.Ellipsis
+-                )
+-            }
+-            Icon(Icons.Rounded.ChevronRight, null, tint = cs.onPrimaryContainer)
+-        }
+-    }
+-}
+-
+-/** A Home group as a two-column grid of compact cards. A lone last card takes the whole row. */
+-@Composable
+-internal fun HomeGridSection(
+-    title: String?,
+-    pages: List<SettingsPage>,
+-    firstIndex: Int,
+-    expressive: Boolean,
+-    intro: Boolean,
+-    onNavigate: (SettingsPage) -> Unit,
+-    hasExtra: Boolean = false,
+-    extra: @Composable () -> Unit = {}
+-) {
+-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+-        if (title != null) {
+-            Text(
+-                tr(title),
+-                modifier = Modifier.padding(start = 16.dp),
+-                style = MaterialTheme.typography.titleSmall,
+-                fontWeight = FontWeight.ExtraBold,
+-                color = MaterialTheme.colorScheme.primary
+-            )
+-        }
+-        pages.chunked(2).forEachIndexed { row, pair ->
+-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+-                pair.forEachIndexed { col, p ->
+-                    val idx = firstIndex + row * 2 + col
+-                    CategoryCard(p, idx, expressive, if (intro && idx < 14) idx else -1, Modifier.weight(1f).fillMaxHeight()) { onNavigate(p) }
+-                }
+-            }
+-        }
+-        if (hasExtra) SettingsSection(null) { extra() }
+-    }
+-}
+-
+ // ----------------------------------------------------------------------- выбор цвета
+ 
+ internal val SWATCHES = listOf(
+diff --git a/app/src/main/java/com/expressive/keyboard/SettingsPanels.kt b/app/src/main/java/com/expressive/keyboard/SettingsPanels.kt
+index 147da1a..0423072 100644
+--- a/app/src/main/java/com/expressive/keyboard/SettingsPanels.kt
++++ b/app/src/main/java/com/expressive/keyboard/SettingsPanels.kt
+@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.CompositionLocalProvider
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.compositionLocalOf
+ import androidx.compose.runtime.getValue
+@@ -88,6 +89,16 @@ internal class PageTabsInfo(val tabs: List<PageTab>, val selected: Int, private
+ 
+ internal val LocalPageTabs = compositionLocalOf<PageTabsInfo?> { null }
+ 
++/**
++ * 12.1.0 alpha 35: a page that moved into another page as its last tab (Extra effects into Animations, Themes by app and time into Themes,
++ * Layout profiles into Size and position, My words into Languages, Typing stats into Suggestions, Beta program into Smart tools).
++ * It is built only while that tab is open, and without the section filter of the parent, so all its sections show.
++ */
++@Composable
++internal fun MergedTab(info: PageTabsInfo?, content: @Composable () -> Unit) {
++    if (info != null && info.selected == info.tabs.lastIndex) CompositionLocalProvider(LocalPageTabs provides null) { content() }
++}
++
+ internal object PageTabs {
+     fun of(page: SettingsPage): List<PageTab>? = when (page) {
+         SettingsPage.COLORS -> listOf(
+@@ -99,7 +110,8 @@ internal object PageTabs {
+                 "Размер", Icons.Rounded.Height,
+                 listOf("Клавиши: размер и форма", "Кнопка эмодзи: размер и место", "Рамка и отступы клавиатуры", "Панель над клавишами"), others = true
+             ),
+-            PageTab("Положение", Icons.Rounded.SwapHoriz, listOf("Режим одной руки", "Плавающая клавиатура", "Масштаб клавиатуры (DPI)"))
++            PageTab("Положение", Icons.Rounded.SwapHoriz, listOf("Режим одной руки", "Плавающая клавиатура", "Масштаб клавиатуры (DPI)")),
++            PageTab("Profiles", Icons.Rounded.Save, emptyList())
+         )
+         SettingsPage.KEYS -> listOf(
+             PageTab("Клавиши", Icons.Rounded.Keyboard, listOf("Клавиши и кнопки"), others = true),
+@@ -111,7 +123,8 @@ internal object PageTabs {
+                 listOf("Темы", "Жидкое стекло", "Общие настройки темы"), others = true,
+                 prefixes = listOf("Настройки темы «{0}»")
+             ),
+-            PageTab("Свои", Icons.Rounded.Brush, listOf("Свои темы"))
++            PageTab("Свои", Icons.Rounded.Brush, listOf("Свои темы")),
++            PageTab("Auto", Icons.Rounded.DarkMode, emptyList())
+         )
+         SettingsPage.ANIMATIONS -> listOf(
+             PageTab("Нажатие", Icons.Rounded.TouchApp, listOf("Нажатие клавиши", "Подсказка над клавишей"), others = true),
+@@ -140,7 +153,8 @@ internal object PageTabs {
+         SettingsPage.TYPING -> listOf(
+             PageTab("Исправления", Icons.Rounded.Spellcheck, listOf("Исправления", "Калькулятор"), others = true),
+             PageTab("ИИ", Icons.Rounded.AutoAwesome, listOf("Исправление текста ИИ")),
+-            PageTab("Приватность", Icons.Rounded.Lock, listOf("Приватность"))
++            PageTab("Приватность", Icons.Rounded.Lock, listOf("Приватность")),
++            PageTab("Stats", Icons.Rounded.BarChart, emptyList())
+         )
+         SettingsPage.GESTURES -> listOf(
+             PageTab("Свайпы", Icons.Rounded.Gesture, listOf("Печать без отрыва пальца", "Жесты на клавишах", "Пробел", "Enter"), others = true),
+@@ -156,7 +170,8 @@ internal object PageTabs {
+         )
+         SettingsPage.LANGUAGES -> listOf(
+             PageTab("Языки", Icons.Rounded.Language, listOf("Включённые языки", "Добавить язык"), others = true),
+-            PageTab("Словари", Icons.Rounded.MenuBook, listOf("Словари"))
++            PageTab("Словари", Icons.Rounded.MenuBook, listOf("Словари")),
++            PageTab("My words", Icons.Rounded.Edit, emptyList())
+         )
+         SettingsPage.TOOLBAR -> listOf(
+             PageTab("Панель", Icons.Rounded.DragIndicator, listOf("Размер", "Кнопка панели", "Кнопки"), others = true),
+@@ -164,7 +179,8 @@ internal object PageTabs {
+         )
+         SettingsPage.SMART_TOOLS -> listOf(
+             PageTab("Typing", Icons.Rounded.Keyboard, listOf("Pasting and typing", "Key accuracy"), others = true),
+-            PageTab("Safety and look", Icons.Rounded.Security, listOf("Safe mode and updates", "Settings look", "App icon", "Theme contrast", "Changed settings"))
++            PageTab("Safety and look", Icons.Rounded.Security, listOf("Safe mode and updates", "Settings look", "App icon", "Theme contrast", "Changed settings")),
++            PageTab("Beta", Icons.Rounded.Bolt, emptyList())
+         )
+         SettingsPage.TYPING_STATS -> listOf(
+             PageTab("Сегодня", Icons.Rounded.Today, listOf("Speed", "Streak"), others = true),
+diff --git a/app/src/main/java/com/expressive/keyboard/SettingsPlugins.kt b/app/src/main/java/com/expressive/keyboard/SettingsPlugins.kt
+index 9739275..fbb0634 100644
+--- a/app/src/main/java/com/expressive/keyboard/SettingsPlugins.kt
++++ b/app/src/main/java/com/expressive/keyboard/SettingsPlugins.kt
+@@ -218,78 +218,79 @@ internal fun PluginsPage(settings: KeyboardSettings) {
+         } else exportJsonLauncher.launch(fileStem(p) + ".json")
+     }
+ 
+-    InfoCard(
+-        Icons.Rounded.Extension,
+-        "Как установить: нажмите «Импорт из файла» и выберите плагин (.json, .js или .zip) или скопируйте его текст " +
++    // 12.1.0 alpha 35: Material 3 Expressive layout (PluginsExpressive.kt); every action and every dialog is the same as before
++    val intro = rememberPageIntro(true)
++    val helpText = "Как установить: нажмите «Импорт из файла» и выберите плагин (.json, .js или .zip) или скопируйте его текст " +
+             "и нажмите «Импорт из буфера обмена». Плагин появится в списке ниже — его можно включить, выключить или удалить.\n\n" +
+             "Как пользоваться: на клавиатуре нажмите кнопку с сеткой слева вверху, затем кнопку «Плагины» — откроются вкладки плагинов " +
+             "с их кнопками и панелями. Кнопки, отмеченные плагином, появляются прямо на панели инструментов.\n\n" +
+             "Как сделать свой: сохраните пример кнопкой ниже, отредактируйте и импортируйте. Описание формата — в файле PLUGINS.md."
+-    )
+-    SettingsSection("Установка") {
+-        ActionItem(Icons.Rounded.FileOpen, "Импорт из файла", ".js (мод), .zip (мод с картинками) или .json", onClick = {
+-            importLauncher.launch(arrayOf("application/json", "application/javascript", "text/javascript", "application/zip", "text/plain", "application/octet-stream", "*/*"))
+-        })
+-        ActionItem(Icons.Rounded.Link, "Install from a link", "A GitHub or other https link to a plugin (.js, .json or .zip); installed plugins are updated when the link has a newer version", onClick = {
+-            linkDialog = true
+-        })
+-        val linkedCount = PluginRepository.linkSources(context).keys.count { id -> plugins.any { it.id == id && !it.builtIn } }
+-        if (linkedCount > 0) {
+-            ActionItem(Icons.Rounded.Refresh, "Check linked plugins for updates", "$linkedCount plugin(s) were installed from a link", onClick = {
+-                Toast.makeText(context, tr("Checking for updates…"), Toast.LENGTH_SHORT).show()
+-                scope.launch {
+-                    val rs = withContext(Dispatchers.IO) { PluginRepository.checkLinkUpdates(context) }
+-                    val updated = rs.count { it.second.getOrNull()?.kind == PluginRepository.LinkResult.Kind.UPDATED }
+-                    val failed = rs.count { it.second.isFailure }
+-                    Toast.makeText(
+-                        context,
+-                        tr("Updated: {0}, already up to date: {1}, failed: {2}", updated, rs.size - updated - failed, failed),
+-                        Toast.LENGTH_LONG
+-                    ).show()
+-                }
+-            })
+-        }
+-        ActionItem(Icons.Rounded.Add, "New plugin in Studio", "Start a Lua or QuickJS plugin with a main script, a map and an entity file, and build it in Plugin Studio", onClick = {
+-            newPluginDialog = true
+-        })
+-        ActionItem(Icons.Rounded.Code, "Сохранить пример мода (.js)", "Своя панель, кнопка, реакция на слова и хранилище", onClick = {
+-            modExampleLauncher.launch("my-mod.js")
+-        })
+-        ActionItem(Icons.Rounded.ContentPaste, "Импорт из буфера обмена", "Скопируйте JSON плагина или код мода и нажмите", onClick = {
+-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+-            val text = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+-            if (text.isBlank()) Toast.makeText(context, tr("Буфер обмена пуст"), Toast.LENGTH_SHORT).show()
+-            else onImported(PluginRepository.importText(context, text))
+-        })
+-        ActionItem(Icons.Rounded.Download, "Сохранить пример плагина", "Шаблон со всеми возможностями формата", onClick = {
+-            exampleLauncher.launch("my-plugin.json")
+-        })
+-    }
+-    PluginSecuritySection(settings)
+-    if (errors.isNotEmpty()) {
+-        SettingsSection("Не загрузились") {
+-            errors.forEach { e ->
+-                GroupItem {
+-                    Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+-                        Icon(Icons.Rounded.Warning, null, tint = cs.error)
+-                        Text(e, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
++    val linkedCount = PluginRepository.linkSources(context).keys.count { id -> plugins.any { it.id == id && !it.builtIn } }
++    val user = plugins.filter { !it.builtIn }
++    val builtIn = plugins.filter { it.builtIn }
++    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
++        PluginHowCard(helpText, Modifier.introReveal(intro, 0))
++        PluginInstallTiles(
++            onImport = { importLauncher.launch(arrayOf("application/json", "application/javascript", "text/javascript", "application/zip", "text/plain", "application/octet-stream", "*/*")) },
++            onLink = { linkDialog = true },
++            onStudio = { newPluginDialog = true },
++            modifier = Modifier.introReveal(intro, 1)
++        )
++        PluginMoreWays(
++            buildList {
++                add(PluginMoreItem(Icons.Rounded.ContentPaste, "Импорт из буфера обмена", "Скопируйте JSON плагина или код мода и нажмите") {
++                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
++                    val text = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
++                    if (text.isBlank()) Toast.makeText(context, tr("Буфер обмена пуст"), Toast.LENGTH_SHORT).show()
++                    else onImported(PluginRepository.importText(context, text))
++                })
++                add(PluginMoreItem(Icons.Rounded.Code, "Сохранить пример мода (.js)", "Своя панель, кнопка, реакция на слова и хранилище") {
++                    modExampleLauncher.launch("my-mod.js")
++                })
++                add(PluginMoreItem(Icons.Rounded.Download, "Сохранить пример плагина", "Шаблон со всеми возможностями формата") {
++                    exampleLauncher.launch("my-plugin.json")
++                })
++                if (linkedCount > 0) add(PluginMoreItem(Icons.Rounded.Refresh, "Check linked plugins for updates", "$linkedCount plugin(s) were installed from a link") {
++                    Toast.makeText(context, tr("Checking for updates…"), Toast.LENGTH_SHORT).show()
++                    scope.launch {
++                        val rs = withContext(Dispatchers.IO) { PluginRepository.checkLinkUpdates(context) }
++                        val updated = rs.count { it.second.getOrNull()?.kind == PluginRepository.LinkResult.Kind.UPDATED }
++                        val failed = rs.count { it.second.isFailure }
++                        Toast.makeText(
++                            context,
++                            tr("Updated: {0}, already up to date: {1}, failed: {2}", updated, rs.size - updated - failed, failed),
++                            Toast.LENGTH_LONG
++                        ).show()
++                    }
++                })
++            },
++            Modifier.introReveal(intro, 2)
++        )
++        PluginSecuritySection(settings)
++        if (errors.isNotEmpty()) {
++            SettingsSection("Не загрузились") {
++                errors.forEach { e ->
++                    GroupItem {
++                        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
++                            Icon(Icons.Rounded.Warning, null, tint = cs.error)
++                            Text(e, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
++                        }
+                     }
+                 }
+             }
+         }
+-    }
+-    val user = plugins.filter { !it.builtIn }
+-    val builtIn = plugins.filter { it.builtIn }
+-    if (user.isNotEmpty()) {
+-        SettingsSection("Мои плагины") {
+-            user.forEach { p ->
+-                PluginCard(p, expanded == p.id, onExpand = { expanded = if (expanded == p.id) null else p.id }, onDelete = { confirmDelete = p }, onExport = startExport, onEdit = { studioId = it.id })
++        if (user.isNotEmpty()) {
++            Column(Modifier.fillMaxWidth().introReveal(intro, 3), verticalArrangement = Arrangement.spacedBy(10.dp)) {
++                PluginGroupTitle("Мои плагины", user.size)
++                user.forEach { p ->
++                    PluginCard(p, expanded == p.id, onExpand = { expanded = if (expanded == p.id) null else p.id }, onDelete = { confirmDelete = p }, onExport = startExport, onEdit = { studioId = it.id })
++                }
+             }
+         }
+-    }
+-    SettingsSection("Встроенные") {
+-        builtIn.forEach { p ->
+-            PluginCard(p, expanded == p.id, onExpand = { expanded = if (expanded == p.id) null else p.id }, onDelete = null, onExport = startExport, onEdit = { studioId = it.id })
++        PluginFoldGroup("Встроенные", builtIn.size, Modifier.introReveal(intro, 4)) {
++            builtIn.forEach { p ->
++                PluginCard(p, expanded == p.id, onExpand = { expanded = if (expanded == p.id) null else p.id }, onDelete = null, onExport = startExport, onEdit = { studioId = it.id })
++            }
+         }
+     }
+ 
+@@ -437,16 +438,18 @@ internal fun PluginCard(p: KeyboardPlugin, expanded: Boolean, onExpand: () -> Un
+         val pr = presets[(p.id.hashCode() and 0x7fffffff) % presets.size]
+         WavySpec.of(pr).decor(settings)
+     }
+-    GroupItem(onClick = onExpand) {
+-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
++    // 12.1.0 alpha 35: the blob of an opened card wobbles; the value is read while drawing, so the card does not recompose
++    val blobRot = animateFloatAsState(if (expanded) 28f else 0f, spring(dampingRatio = 0.45f, stiffness = 260f), label = "pluginBlob")
++    PluginCardShell(enabled, onExpand) {
++        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                 Box(
+-                    Modifier.size(48.dp).wavyBackground(spec, if (enabled) cs.primaryContainer else cs.surfaceContainerHighest),
++                    Modifier.size(54.dp).wavyBackground(spec, if (enabled) cs.primaryContainer else cs.surfaceContainerHighest) { blobRot.value },
+                     contentAlignment = Alignment.Center
+                 ) { SpecIcon(p.icon, if (enabled) cs.onPrimaryContainer else cs.onSurfaceVariant, 24.dp) }
+                 Column(Modifier.weight(1f)) {
+                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+-                        Text(tr(p.name), style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
++                        Text(tr(p.name), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                         if (p.usesNetwork) Icon(Icons.Rounded.Public, "Использует сеть", tint = cs.tertiary, modifier = Modifier.size(16.dp))
+                     }
+                     Text(
+diff --git a/app/src/main/java/com/expressive/keyboard/ThemeUi.kt b/app/src/main/java/com/expressive/keyboard/ThemeUi.kt
+index 4cd33cd..aa5b6bf 100644
+--- a/app/src/main/java/com/expressive/keyboard/ThemeUi.kt
++++ b/app/src/main/java/com/expressive/keyboard/ThemeUi.kt
+@@ -423,7 +423,15 @@ internal fun ThemesPage(settings: KeyboardSettings, onNavigate: (SettingsPage) -
+         GroupItem {
+             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                 val items = DesignStyle.entries.map { d -> Triple(d.title, d.subtitle, d.skin) } + extra.map { Triple(tr(it.name), if (it.builtIn) "" else tr("Своя тема"), it.id) }
+-                items.chunked(2).forEach { pair ->
++                val rows = items.chunked(2)
++                val stagger = remember { runCatching { BetaPrefs.prefs(context).getBoolean(BetaPrefs.THEMES_STAGGER, true) }.getOrDefault(true) }
++                var shown by remember { mutableIntStateOf(if (stagger) 1 else rows.size) }
++                LaunchedEffect(rows.size) { while (shown < rows.size) { withFrameNanos { }; shown++ } }
++                rows.forEachIndexed { rowIndex, pair ->
++                    if (rowIndex >= shown) {
++                        Spacer(Modifier.fillMaxWidth().height(150.dp))
++                        return@forEachIndexed
++                    }
+                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                         pair.forEach { (title, sub, skinId) ->
+                             val plugin = plugins.firstOrNull { it.id == skinId }
+diff --git a/release-notes/12.1.0alpha35.md b/release-notes/12.1.0alpha35.md
+new file mode 100644
+index 0000000..b8c18fb
+--- /dev/null
++++ b/release-notes/12.1.0alpha35.md
+@@ -0,0 +1,37 @@
++**This is alpha 35 of 12.1.0.** It builds on alpha 34. It fixes hold-Enter and redesigns the main menu, the About page and the Plugins page, and changes how Settings is arranged. There are no engine or performance changes. Not tested on a phone: this build has not been compiled or run by the person who wrote it, so look at every page listed below.
++
++**1. Hold Enter**
++- Cause: the hold was handled only when the text field's action was exactly "Send". Many chat and comment boxes use Done, a custom action, or no action and take Enter as a key, so the hold was dropped without a sound.
++- Now, where a short Enter sends or acts, holding it types a new line. Search, Go, Next and Previous are left alone.
++- Where a short Enter already types a new line, holding still sends if the field has a Send or custom action. The switches in Settings -> Gestures & speed -> Enter still apply.
++- The new line is committed as text. Before, a field without a multiline flag got an Enter key event, and most chat fields read that as Send again. If a field strips line breaks from committed text, the keyboard sends Shift+Enter once.
++- Diagnostics report: new line "Hold Enter (last)" with the field's action number, custom action, no-enter-action flag, multiline flag and what the keyboard did. No typed text.
++
++**2. The new main menu (phones)**
++- Big title with a round search button. Tap the button and it grows into the search field over the title (the title slides away); Back or X closes it.
++- A bold "What's new" card, an "Arrange important settings" pill, group titles in capitals with a wavy line, and every page as a pill with its own blob icon. Blobs wobble and cards squish while pressed.
++- One entrance clock for the whole screen: cards fade and rise one after another. It plays once per app start. Animated values are read while drawing, so a card in motion does not recompose.
++- Tablets (two panes) keep the list.
++- Shorter menu (25 to 20): five small pages are now the last tab of the page they belong to: Themes by app and time (Themes -> Auto), Layout profiles (Size and position -> Profiles), My words (Languages -> My words), Typing stats (Suggestions and fixes -> Stats), Beta program (Smart tools -> Beta). Extra effects stays on the main menu, in Appearance, as in the design.
++- The old pages still open from search and from "What's new".
++
++**3. Wavy sliders**
++- The filled part of a slider is a wave that flattens out before the handle. The empty part stays a straight line. Group titles on the main menu get a wavy line after the title.
++- Applies to the sliders on the Settings pages, the animation sliders and the plugin setting sliders.
++- Switch: Diagnostics -> "Wavy sliders" (read when a page opens). Off = the standard Material sliders.
++- Known limit: sliders with steps no longer show tick marks while wavy.
++
++**4. About page, laid out like an app page in Google Play**
++- Big rounded icon (the download ring still runs around it), the name, the author in the accent colour, a row of three numbers (version, languages, channel) and one wide button. The update status is one line under the button.
++- Sections with a round arrow: "What's new" (opens the notes of this version on GitHub) and "About this app" (short text and chips; the arrow opens everything the app can do).
++- "Updates" card (check on start, fast download), "Developer contact" (GitHub, Telegram channel, the original project) and a folded Licenses row. The last-crash block shows only when there is a crash report.
++
++**5. Plugins page in Material 3 Expressive, and Themes**
++- A foldable "How plugins work" card, three big install tiles (from a file, from a link, new in Studio) and a folded "More ways to add" list (clipboard, the two examples, check linked plugins). Every action and dialog is the same as before.
++- Plugin cards are big soft shapes with a blob icon that wobbles when the card opens; a plugin that is off is darker. The card's contents (settings, log, export, edit, delete) are unchanged.
++- "My plugins" and "Built-in" are groups with a count; the Built-in list starts folded.
++- Themes: the theme cards are built one row per frame. Switch: Diagnostics -> "Themes page opens in steps".
++
++**Not in this build:** the settings search is the old one, and the other pages keep their alpha 34 look.
++
++**Check:** main menu (open, search, press a card, scroll), About (button, arrows, toggles), Plugins (tiles, a card open and closed, the folded groups), Themes (open and scroll), Size and position -> Profiles, Languages -> My words, Suggestions -> Stats, Smart tools -> Beta, Plugins (Built-in folded), a slider on any page, and hold Enter in the app where it failed.
