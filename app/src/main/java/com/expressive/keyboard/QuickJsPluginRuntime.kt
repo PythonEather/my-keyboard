@@ -15,6 +15,8 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
     private val bindings = ArrayList<ScriptBinding>()
     private val collectedFunctions = ReferenceQueue<Callback>()
     private val callbacks = HashMap<Int, CallbackRef>()
+    // 12.1.0 beta 3: reads the arguments of a plugin call straight into maps and lists (see WireDecoder)
+    private val wire = WireDecoder({ callbackFor(it) }, ScriptUndefined)
 
     private inner class Callback(val id: Int) : PluginScriptFunction {
         fun belongsTo(runtime: QuickJsPluginRuntime) = this@QuickJsPluginRuntime === runtime
@@ -22,6 +24,9 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
 
     private class CallbackRef(val id: Int, callback: Callback, queue: ReferenceQueue<Callback>) :
         WeakReference<Callback>(callback, queue)
+
+    private fun callbackFor(id: Int): Any =
+        callbacks[id]?.get() ?: Callback(id).also { callbacks[id] = CallbackRef(id, it, collectedFunctions) }
 
     override fun load(bindings: Map<String, Any?>, prelude: String, source: String, filename: String) {
         // the switch is read here, when a plugin loads; the bridge reads it once and removes it (see plugin-bridge.js)
@@ -117,8 +122,13 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
                 json = text.substring(0, cut)
                 packed = PackedLists.parseAll(text, cut)
             }
-            val args = JSONArray(json)
-            val values = Array(args.length()) { decode(args.get(it), topLevel = true, packed = packed) }
+            // 12.1.0 beta 3: the text is read once, into the final maps and lists. Text the new reader does not accept is read the old way, through org.json
+            val values = try {
+                wire.decodeArgs(json, packed)
+            } catch (unreadable: Exception) {
+                val args = JSONArray(json)
+                Array(args.length()) { decode(args.get(it), topLevel = true, packed = packed) }
+            }
             if (timed) t1 = System.nanoTime()
             val answer = bindings[id].invoke(values)
             if (timed) t2 = System.nanoTime()

@@ -385,8 +385,19 @@ object PluginParser {
     )
     val COLOR_KEYS = setOf("background", "key", "keyText", "func", "funcText", "accent", "accentText")
 
-    fun parseColor(s: String?): Int? =
-        if (s.isNullOrBlank()) null else runCatching { AndroidColor.parseColor(s.trim()) }.getOrNull()
+    // 12.1.0 beta 3: a colour string is parsed once. A plugin sends the same few colours thousands of times a second, and a text that is
+    // not a colour made parseColor throw every time; that result is remembered too. Short strings only, and at most 4096 of them.
+    private val parsedColors = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    private val NOT_A_COLOR = Any()
+
+    fun parseColor(s: String?): Int? {
+        if (s.isNullOrBlank()) return null
+        val known = parsedColors[s]
+        if (known != null) return known as? Int
+        val parsed = runCatching { AndroidColor.parseColor(s.trim()) }.getOrNull()
+        if (s.length <= 32 && parsedColors.size < 4096) parsedColors[s] = parsed ?: NOT_A_COLOR
+        return parsed
+    }
 
     fun parse(raw: String, builtIn: Boolean): KeyboardPlugin {
         val o = JSONObject(raw)

@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta3
+Third beta of the performance update. Full notes: `release-notes/12.1.0beta3.md`.
+- **Plugin calls are read in one pass.** The text a QuickJS plugin sends (shape lists above all) was parsed with `org.json` into a tree and then copied into maps and lists; frames of 130 to 250 ms in the beta 2 reports were spent there. It is now read once, straight into the final maps and lists, and short strings are shared. Anything the new reader does not accept is read the old way.
+- **Colour strings are parsed once.** `parseColor` remembers what it parsed, including texts that are not colours (they threw on every call).
+
 ## 12.1.0beta2
 Second beta of the performance update. Full notes: `release-notes/12.1.0beta2.md`.
 - **Plugin sounds on their own thread.** Starting, changing and stopping a plugin voice no longer runs on the main thread (beta 1 report: `playAudio` 13 ms on average, 26 ms at most, `setAudio` up to 23 ms). A burst of `setAudio` calls becomes one change, and pitch and speed are set again only when they changed. Switch: "Plugin sounds on their own thread".
