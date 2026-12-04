@@ -404,18 +404,23 @@ internal fun SettingsPageScaffold(
             runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.NEW_LOOK, true) }.getOrDefault(true)
     }
     val cardTint = remember(page) { readCardTint(appContext) }
+    // 12.1.0 alpha 35: wavy sliders (Diagnostics), read when a page opens
+    val wavySliders = remember(page) { runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.WAVY_SLIDERS, true) }.getOrDefault(true) }
     // 12.1.0 alpha 31: "Fading top bar" (Smart tools). The header floats over the page; a page with fixed parts above its scrolling part starts
     // below the header, a page without them (the main menu) scrolls under it.
     val fadeBar = remember(page) { runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.FADE_TOP_BAR, true) }.getOrDefault(true) }
     val fixedAbove = newLook || showTest || tabInfo != null || page == SettingsPage.ANIMATIONS
+    // 12.1.0 alpha 35: on phones the main menu draws its own header (the big title and the round search button), see HomeMenu.kt
+    val ownHeader = page == SettingsPage.HOME && selected == null
     var headerPx by remember { mutableStateOf(0) }
     val headerDp = with(androidx.compose.ui.platform.LocalDensity.current) { headerPx.toDp() }
     Scaffold(
         // the collapsing bar must not see the scrolling when the compact header is used: it would swallow it
-        modifier = if (newLook || fadeBar) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = if (newLook || fadeBar || ownHeader) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = settingsPageBg(),
         topBar = {
-            if (fadeBar) { /* the header is drawn over the page below */ }
+            if (ownHeader) { /* the main menu draws its own header */ }
+            else if (fadeBar) { /* the header is drawn over the page below */ }
             else if (newLook) CompactHeader(page.title, showBack) { onNavigate(page.parent) }
             else LargeTopAppBar(
                 title = { Text(tr(page.title), fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -467,24 +472,33 @@ internal fun SettingsPageScaffold(
                 val expressiveLook = DesignStyle.keepsExpressiveSettings(settings.designStyle) && settings.shapeAmount == ShapeAmount.FULL
                 val subLook = remember(page, expressiveLook) { if (page == SettingsPage.HOME) null else SubpageLook(expressiveLook) }
                 // every page except Home gets the new look (see SettingsRedesign.kt)
-                CompositionLocalProvider(LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint) {
+                CompositionLocalProvider(LocalWavySliders provides wavySliders, LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint) {
                     if (page != SettingsPage.HOME && page != SettingsPage.WHATS_NEW) PageHeader(page, expressiveLook)
                     when (page) {
                         SettingsPage.HOME -> HomePage(settings, onNavigate, selected)
                         SettingsPage.WHATS_NEW -> WhatsNewPage(onNavigate)
                         SettingsPage.POWER -> PowerPage(settings)
-                        SettingsPage.THEMES -> ThemesPage(settings, onNavigate)
+                        SettingsPage.THEMES -> {
+                            ThemesPage(settings, onNavigate)
+                            MergedTab(tabInfo) { AutoThemesPage(settings) }
+                        }
                         SettingsPage.THEME_EDITOR -> ThemeEditorPage(settings, onNavigate)
                         SettingsPage.ANIMATIONS -> AnimationsPage(settings)
                         SettingsPage.EXTRAS -> ExtrasPage(settings)
                         SettingsPage.AUTO_THEMES -> AutoThemesPage(settings)
                         SettingsPage.LAYOUT_PROFILES -> LayoutProfilesPage()
                         SettingsPage.TYPING_STATS -> TypingStatsPage(settings)
-                        SettingsPage.SMART_TOOLS -> SmartToolsPage(settings)
+                        SettingsPage.SMART_TOOLS -> {
+                            SmartToolsPage(settings)
+                            MergedTab(tabInfo) { BetaProgramPage() }
+                        }
                         SettingsPage.DIAGNOSTICS -> DiagnosticsPage(settings)
                         SettingsPage.BETA_PROGRAM -> BetaProgramPage()
                         SettingsPage.COLORS -> ColorsPage(settings)
-                        SettingsPage.SIZE -> KeyboardSizePage(settings)
+                        SettingsPage.SIZE -> {
+                            KeyboardSizePage(settings)
+                            MergedTab(tabInfo) { LayoutProfilesPage() }
+                        }
                         SettingsPage.KEYS -> KeysPage(settings, onNavigate)
                         SettingsPage.LAYOUT -> LayoutEditorPage(settings)
                         SettingsPage.LONG_PRESS -> LongPressPage(settings)
@@ -492,9 +506,15 @@ internal fun SettingsPageScaffold(
                             ToolbarPage(settings)
                             IconsPage(settings)
                         }
-                        SettingsPage.LANGUAGES -> LanguagesPage(settings)
+                        SettingsPage.LANGUAGES -> {
+                            LanguagesPage(settings)
+                            MergedTab(tabInfo) { MyWordsPage(settings) }
+                        }
                         SettingsPage.MY_WORDS -> MyWordsPage(settings)
-                        SettingsPage.TYPING -> TypingPage(settings, SettingsPage.TYPING)
+                        SettingsPage.TYPING -> {
+                            TypingPage(settings, SettingsPage.TYPING)
+                            MergedTab(tabInfo) { TypingStatsPage(settings) }
+                        }
                         SettingsPage.GESTURES -> TypingPage(settings, SettingsPage.GESTURES)
                         SettingsPage.CLIPBOARD -> TypingPage(settings, SettingsPage.CLIPBOARD)
                         SettingsPage.FEEDBACK -> FeedbackPage(settings)
@@ -507,7 +527,8 @@ internal fun SettingsPageScaffold(
                 Spacer(Modifier.height(24.dp))
             }
         }
-        if (fadeBar) {
+        if (ownHeader) HomeStatusScrim(Modifier.align(Alignment.TopStart))
+        else if (fadeBar) {
             FadingHeader(page.title, showBack, cs.surfaceContainer, { headerPx = it }, Modifier.align(Alignment.TopStart)) { onNavigate(page.parent) }
         }
         }
@@ -577,7 +598,9 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
     }
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var editingPins by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    ExpandingSearch(query, { query = it }, "Найти настройку: вибрация, шрифт, свайп…")
+    // phones: the big title with the round search button (HomeMenu.kt); the two-pane layout keeps the compact search
+    if (selected == null) HomeHeader(query) { query = it }
+    else ExpandingSearch(query, { query = it }, "Найти настройку: вибрация, шрифт, свайп…")
     val searching = query.isNotBlank()
     if (searching) {
         val found = remember(query) { SettingsSearch.find(query) }
@@ -591,11 +614,17 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
     }
     // The normal screen stays composed while the search results are shown (it is only collapsed to nothing), so
     // typing does not tear it down and clearing the search does not rebuild every tile: that rebuild was the lag.
-    Column(Modifier.collapsedIf(searching), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    Column(
+        Modifier.collapsedIf(searching).padding(horizontal = if (selected == null) 4.dp else 0.dp),
+        verticalArrangement = Arrangement.spacedBy(if (selected == null) 22.dp else 20.dp)
+    ) {
         var i = 0
-        // phones (one pane): two-column cards and a soft staggered entrance; the two-pane tablet layout keeps the list
+        // order of the entrance: every block starts a little after the one before, all on one clock
+        var ord = 0
+        // phones (one pane): pill cards and a soft staggered entrance; the two-pane tablet layout keeps the list
         val grid = selected == null
-        val intro = remember { !HomeIntro.played }
+        val play = remember { !HomeIntro.played }
+        val clock = rememberPageIntro(play)
         LaunchedEffect(Unit) { delay(1500); HomeIntro.played = true }
         // a plugin with the settings_layout permission may pin, reorder and hide pages (never Plugins, Backup or About)
         val arranger = PluginSettingsLayout.owner(settings.pluginSettingsLayout)
@@ -608,7 +637,7 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
         val showWhatsNew = PluginSettingsLayout.arrange(listOf(whatsNew), layout).isNotEmpty()
         if (grid) {
             if (showWhatsNew) {
-                FeaturedCard(whatsNew, expressive, if (intro) i else -1) { onNavigate(whatsNew) }
+                HomeFeatured(whatsNew, expressive, clock, ord++) { onNavigate(whatsNew) }
                 i++
             }
         } else SettingsSection(null) {
@@ -642,13 +671,21 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
             } else {
                 if (pins.isNotEmpty()) {
                     if (grid) {
-                        HomeGridSection("Important", pins, i, expressive, intro, onNavigate)
+                        HomeSectionTitle("Important", clock, ord++)
+                        HomeTileGrid(pins, i, expressive, clock, ord, onNavigate)
+                        ord += pins.size
                         i += pins.size
                     } else SettingsSection("Important") {
                         for (p in pins) CategoryTile(p, i++, selected = p == selected || p == selected?.parent, expressive = expressive) { onNavigate(p) }
                     }
                 }
-                SettingsSection(null) {
+                if (grid) {
+                    HomeWideCard(
+                        Icons.Rounded.Edit, tr("Arrange important settings"),
+                        uiL("Pin pages to the top, drag into your order", "Закрепите страницы сверху и расставьте по порядку"),
+                        3, expressive, clock, ord++
+                    ) { editingPins = true }
+                } else SettingsSection(null) {
                     ActionItem(
                         Icons.Rounded.Edit, "Arrange important settings", "Pin pages to the top and drag them into your order",
                         onClick = { editingPins = true }
@@ -658,11 +695,13 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
         }
         if (!editingPins) {
             val looks = PluginSettingsLayout.arrange(
-                listOf(SettingsPage.SIZE, SettingsPage.KEYS, SettingsPage.THEMES, SettingsPage.COLORS, SettingsPage.ANIMATIONS, SettingsPage.EXTRAS, SettingsPage.AUTO_THEMES, SettingsPage.LAYOUT_PROFILES), layout
+                listOf(SettingsPage.SIZE, SettingsPage.KEYS, SettingsPage.THEMES, SettingsPage.COLORS, SettingsPage.ANIMATIONS, SettingsPage.EXTRAS), layout
             ).filter { it !in pins }
             if (looks.isNotEmpty()) {
                 if (grid) {
-                    HomeGridSection("Внешний вид", looks, i, expressive, intro, onNavigate)
+                    HomeSectionTitle("Внешний вид", clock, ord++)
+                    HomeTileGrid(looks, i, expressive, clock, ord, onNavigate)
+                    ord += looks.size
                     i += looks.size
                 } else SettingsSection("Внешний вид") {
                     for (p in looks) {
@@ -671,24 +710,22 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
                 }
             }
             val groups = listOf(
-                "Ввод" to listOf(SettingsPage.LANGUAGES, SettingsPage.GESTURES, SettingsPage.TYPING, SettingsPage.MY_WORDS, SettingsPage.FEEDBACK, SettingsPage.TYPING_STATS),
+                "Ввод" to listOf(SettingsPage.LANGUAGES, SettingsPage.GESTURES, SettingsPage.TYPING, SettingsPage.FEEDBACK),
                 "Инструменты" to listOf(SettingsPage.LAYOUT, SettingsPage.TOOLBAR, SettingsPage.CLIPBOARD, SettingsPage.SMART_TOOLS, SettingsPage.PLUGINS),
-                "Приложение" to listOf(SettingsPage.POWER, SettingsPage.BACKUP, SettingsPage.DIAGNOSTICS, SettingsPage.BETA_PROGRAM, SettingsPage.ABOUT)
+                "Приложение" to listOf(SettingsPage.POWER, SettingsPage.BACKUP, SettingsPage.DIAGNOSTICS, SettingsPage.ABOUT)
             )
             for ((title, allPages) in groups) {
                 val pages = PluginSettingsLayout.arrange(allPages, layout).filter { it !in pins }
                 if (pages.isEmpty()) continue
                 val showMic = SettingsPage.TOOLBAR in allPages && imeSelected && !micGranted
                 if (grid) {
-                    HomeGridSection(
-                        title, pages, i, expressive, intro, onNavigate,
-                        hasExtra = showMic,
-                        extra = {
-                            ActionItem(Icons.Rounded.Mic, "Микрофон для голосового ввода", null,
-                                onClick = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) })
-                        }
-                    )
+                    HomeSectionTitle(title, clock, ord++)
+                    HomeTileGrid(pages, i, expressive, clock, ord, onNavigate)
+                    ord += pages.size
                     i += pages.size
+                    if (showMic) HomeWideCard(
+                        Icons.Rounded.Mic, tr("Микрофон для голосового ввода"), null, 1, expressive, clock, ord++
+                    ) { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
                 } else SettingsSection(title) {
                     for (p in pages) {
                         val idx = i++
@@ -754,198 +791,5 @@ internal fun AuthorLine() {
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
                 .clickable { open("https://github.com/kotlalipopus/Expressive-Keyboard") }.padding(horizontal = 6.dp, vertical = 6.dp)
         )
-    }
-}
-
-/** Text of the About page in the language of the app (English or Russian). */
-private fun aboutL(en: String, ru: String) = if (I18n.lang == "ru") ru else en
-
-@Composable
-private fun AboutStat(value: String, label: String, modifier: Modifier = Modifier) {
-    val cs = MaterialTheme.colorScheme
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.onSurface, maxLines = 1)
-        Text(label, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
-    }
-}
-
-@Composable
-internal fun AboutPage() {
-    val context = LocalContext.current
-    val cs = MaterialTheme.colorScheme
-    val version = remember {
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
-    }
-    val spec = remember { WavySpec(ShapeProfile.LOBES, 6, 0.1f) }
-    val scope = rememberCoroutineScope()
-    val progress = Updater.progress
-    val update = Updater.available
-    // the update channel of this phone: Stable, or Beta when it is in the beta program (see Settings > Beta program)
-    val channel = remember(version) { if (BetaPrefs.enrolled(context, UpdateLogic.isBeta(version))) "Beta" else "Stable" }
-    // шапка как на странице приложения в Google Play: большая иконка, имя, автор, ряд цифр и широкая кнопка
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            AppIconWithProgress(96.dp, progress) {
-                Box(Modifier.fillMaxSize().wavyBackground(spec, cs.primary), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Keyboard, null, tint = cs.onPrimary, modifier = Modifier.size(46.dp))
-                }
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Expressive Keyboard Pro", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
-                Text(
-                    "@PythonEather", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.primary,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/PythonEather")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    }
-                )
-                Text("Material 3 Expressive", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-            }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            AboutStat(version, tr("Версия"), Modifier.weight(1f))
-            Box(Modifier.width(1.dp).height(32.dp).background(cs.outlineVariant))
-            AboutStat(Languages.all.size.toString(), tr("Языков"), Modifier.weight(1f))
-            Box(Modifier.width(1.dp).height(32.dp).background(cs.outlineVariant))
-            AboutStat(channel, aboutL("Channel", "Канал"), Modifier.weight(1f))
-        }
-        Button(
-            onClick = {
-                val u = update
-                if (u != null) scope.launch { Updater.downloadAndInstall(context, u) } else scope.launch { Updater.check(context) }
-            },
-            enabled = progress == null && !Updater.checking,
-            modifier = Modifier.fillMaxWidth().height(52.dp)
-        ) {
-            Text(
-                when {
-                    progress != null -> tr("Скачиваю… {0}%", (progress * 100).toInt())
-                    update != null && Updater.stopped -> aboutL("Resume ${update.version}", "Продолжить ${update.version}")
-                    update != null -> tr("Обновить до {0}", update.version)
-                    Updater.checking -> tr("Проверяю…")
-                    else -> tr("Проверить обновления")
-                },
-                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold
-            )
-        }
-        // while a file comes in: how much is stored, the speed, and Stop (what is stored is kept; the button above continues it)
-        AnimatedVisibility(progress != null) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) { DownloadDetails() }
-                TextButton(onClick = { Updater.stop() }) { Text(aboutL("Stop", "Стоп")) }
-            }
-        }
-    }
-    AuthorLine()
-    var crash by remember { mutableStateOf(CrashLog.read(context)) }
-    crash?.let { report ->
-        SettingsSection("Последний сбой") {
-            InfoCard(Icons.Rounded.BugReport, report.lineSequence().firstOrNull { it.contains("Exception") || it.contains("Error") }?.take(200) ?: report.take(200))
-            ActionItem(Icons.Rounded.ContentCopy, "Скопировать отчёт о сбое", "Отправьте его автору — по нему можно найти причину", onClick = {
-                val cm = context.getSystemService(android.content.ClipboardManager::class.java)
-                cm?.setPrimaryClip(android.content.ClipData.newPlainText("crash", report))
-                Toast.makeText(context, tr("Скопировано"), Toast.LENGTH_SHORT).show()
-            })
-            ActionItem(Icons.Rounded.Delete, "Убрать отчёт", null, onClick = {
-                CrashLog.clear(context)
-                crash = null
-            })
-        }
-    }
-    SettingsSection("Обновления") {
-        val scope = rememberCoroutineScope()
-        var auto by remember { mutableStateOf(Updater.autoEnabled(context)) }
-        ActionItem(
-            Icons.Rounded.SystemUpdate, "Проверить обновления",
-            when {
-                Updater.checking -> tr("Проверяю…")
-                Updater.error != null -> Updater.error
-                Updater.available != null -> tr("Доступна версия {0}", Updater.available!!.version)
-                Updater.upToDate -> tr("У вас последняя версия")
-                Updater.noRelease -> tr("На GitHub пока нет релиза с APK")
-                else -> tr("Новые версии приходят с GitHub")
-            },
-            onClick = { scope.launch { Updater.check(context) } }
-        )
-        ToggleItem(Icons.Rounded.Autorenew, "Проверять при запуске", "Раз за запуск настроек, без фоновой работы", auto) { v ->
-            auto = v
-            Updater.setAuto(context, v)
-        }
-        var fast by remember { mutableStateOf(Updater.segmentedEnabled(context)) }
-        ToggleItem(
-            Icons.Rounded.Bolt, aboutL("Fast download", "Быстрая загрузка"),
-            aboutL("Several connections for one file; a stopped or broken download continues where it was", "Несколько соединений для одного файла; прерванная загрузка продолжается с того же места"),
-            fast
-        ) { v ->
-            fast = v
-            Updater.setSegmented(context, v)
-        }
-        ActionItem(
-            Icons.Rounded.NewReleases, aboutL("What’s new in this version", "Что нового в этой версии"), version,
-            onClick = {
-                runCatching {
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/PythonEather/my-keyboard/releases/tag/v$version")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                }
-            }
-        )
-    }
-    UpdateCard()
-    var featuresOpen by remember { mutableStateOf(false) }
-    val arrowTurn by animateFloatAsState(if (featuresOpen) 90f else 0f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "aboutArrow")
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable { featuresOpen = !featuresOpen }
-            .padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(tr("О приложении"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
-        FilledTonalIconButton(onClick = { featuresOpen = !featuresOpen }) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, modifier = Modifier.rotate(arrowTurn))
-        }
-    }
-    AnimatedVisibility(
-        featuresOpen,
-        enter = expandVertically(spring(dampingRatio = 0.8f, stiffness = 380f)) + fadeIn(),
-        exit = shrinkVertically(spring(stiffness = 500f)) + fadeOut()
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            listOf(
-                Icons.Rounded.Palette to "Material You: цвета из обоев или из любого своего цвета",
-                Icons.Rounded.Extension to "Моды на JavaScript: свои панели, кнопки, клавиши, события и подсказки",
-                Icons.Rounded.Language to tr("Языков: {0} — с частотными словарями, пиньинем, каной, хангылем и Telex", Languages.all.size),
-                Icons.Rounded.EmojiEmotions to "Все эмодзи Unicode 16 с поиском и встроенными стилями",
-                Icons.Rounded.Brush to "Свои иконки для любых кнопок и вкладок эмодзи",
-                Icons.Rounded.Swipe to "Курсор свайпом по пробелу, удаление слов свайпом по ⌫",
-                Icons.Rounded.SwapHoriz to "Режим одной руки",
-                Icons.Rounded.Translate to "Переводчик, GIF, буфер обмена, голосовой ввод",
-                Icons.Rounded.Spellcheck to "Подсказки и автоисправление, которые учатся вашим словам"
-            ).forEach { (icon, text) ->
-                GroupItem {
-                    Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconBadge(icon)
-                        Text(tr(text), style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
-                    }
-                }
-            }
-        }
-    }
-    SettingsSection("Лицензии") {
-        GroupItem {
-            Text(
-                "Twemoji © Twitter / jdecked — CC-BY 4.0\n" +
-                    "Noto Emoji, Blobmoji © Google — Apache 2.0\n" +
-                    "OpenMoji © HfG Schwäbisch Gmünd — CC BY-SA 4.0\n" +
-                    "Emoji names: Unicode CLDR — Unicode License\n" +
-                    "Pinyin: mozillazg/pinyin-data, phrase-pinyin-data — MIT; OpenCC — Apache 2.0\n" +
-                    "Word frequencies: hermitdave/FrequencyWords, from OpenSubtitles (P. Lison & J. Tiedemann, opus.nlpl.eu) — word lists CC BY-SA 4.0, code MIT\n" +
-                    "Russian word pairs: Google Books Ngram Viewer (v20200217) — CC BY 3.0\n" +
-                    "Russian word pairs and triples: OpenSubtitles 2018 (OPUS, opus.nlpl.eu, P. Lison & J. Tiedemann); " +
-                    "Leipzig Corpora Collection (web 2019, news 2023, Wikipedia 2021) — CC BY 4.0\n" +
-                    "Amharic word list: Leipzig Corpora Collection (Wikipedia 2021, community 2017) — CC BY 4.0\n" +
-                    "English word pairs: Peter Norvig, count_1w / count_2w (from Google Web 1T)\n" +
-                    "Nunito font — SIL OFL 1.1",
-                Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
-            )
-        }
     }
 }

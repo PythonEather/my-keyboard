@@ -423,7 +423,15 @@ internal fun ThemesPage(settings: KeyboardSettings, onNavigate: (SettingsPage) -
         GroupItem {
             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val items = DesignStyle.entries.map { d -> Triple(d.title, d.subtitle, d.skin) } + extra.map { Triple(tr(it.name), if (it.builtIn) "" else tr("Своя тема"), it.id) }
-                items.chunked(2).forEach { pair ->
+                val rows = items.chunked(2)
+                val stagger = remember { runCatching { BetaPrefs.prefs(context).getBoolean(BetaPrefs.THEMES_STAGGER, true) }.getOrDefault(true) }
+                var shown by remember { mutableIntStateOf(if (stagger) 1 else rows.size) }
+                LaunchedEffect(rows.size) { while (shown < rows.size) { withFrameNanos { }; shown++ } }
+                rows.forEachIndexed { rowIndex, pair ->
+                    if (rowIndex >= shown) {
+                        Spacer(Modifier.fillMaxWidth().height(150.dp))
+                        return@forEachIndexed
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         pair.forEach { (title, sub, skinId) ->
                             val plugin = plugins.firstOrNull { it.id == skinId }

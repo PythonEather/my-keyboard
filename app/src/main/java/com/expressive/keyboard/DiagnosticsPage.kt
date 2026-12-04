@@ -264,6 +264,16 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.WORDLIST_CLEAN, true
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Wavy sliders",
+            "The filled part of a slider in Settings is a wave, and the group titles on the main menu have a wavy line. Turn off for the plain straight sliders. Takes effect when a page opens.",
+            BetaPrefs.WAVY_SLIDERS, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Themes page opens in steps",
+            "The theme cards are built one row per frame, so the Themes page no longer freezes for a moment when it opens. Turn off to build them all at once.",
+            BetaPrefs.THEMES_STAGGER, true
+        )
+        BetaToggle(
             Icons.Rounded.Speed, "Cheaper time limit for Lua plugins",
             "The Lua engine checks a plugin's time limit at calls and loops instead of at every instruction. Lua code ran about a third faster in a desktop test and endless loops are still stopped. Takes effect when a plugin loads. Turn off for the old check.",
             BetaPrefs.LUA_FAST_DEADLINE, true

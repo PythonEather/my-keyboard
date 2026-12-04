@@ -146,6 +146,11 @@ import kotlin.math.sqrt
 
 private val OFFER_BREAKERS = setOf(KeyType.CHARACTER, KeyType.SPACE, KeyType.BACKSPACE, KeyType.ENTER)
 
+/** 12.1.0 alpha 35: what the last hold on Enter did and what the text field told us (flags only, never typed text): shown in the Diagnostics report. */
+internal object HoldEnterLog {
+    @Volatile var last: String = "not used yet"
+}
+
 /** Скорость набора для события "typing" (только время и вид клавиши, без букв). */
 private val typingStats = TypingStats()
 
@@ -2409,10 +2414,18 @@ class ComposeKeyboardService : InputMethodService(),
         val multiline = ((info?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
         when {
             // 12.1.0 alpha 33: holding Enter where it sends the message types a new line instead (like holding the send key in Gboard)
-            forceNewline && multiline -> icCommit(ic, "\n")
             forceNewline -> {
-                sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
-                expectUnknown()
+                // alpha 35: an Enter key event triggers the send action again in most chat fields, so a held Enter commits the line break as text
+                icCommit(ic, "\n")
+                // some fields strip line breaks from committed text: Shift+Enter is the key most of them accept for a new line
+                val before = runCatching { ic.getTextBeforeCursor(1, 0) }.getOrNull()
+                if (before != null && !before.endsWith("\n")) {
+                    val t = SystemClock.uptimeMillis()
+                    ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0, KeyEvent.META_SHIFT_ON))
+                    ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0, KeyEvent.META_SHIFT_ON))
+                    expectUnknown()
+                    HoldEnterLog.last += "; the field dropped the line break, sent Shift+Enter"
+                }
             }
             actionable -> {
                 ic.performEditorAction(customAction ?: action)
@@ -2431,19 +2444,33 @@ class ComposeKeyboardService : InputMethodService(),
     }
 
     override fun holdEnter() {
-        if (kb.panel != ActivePanel.KEYBOARD) return
-        val info = currentInputEditorInfo ?: return
-        if ((info.imeOptions and EditorInfo.IME_MASK_ACTION) != EditorInfo.IME_ACTION_SEND) return
-        val connection = currentInputConnection ?: return
-        if ((info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) {
-            // A multiline editor can advertise Send while reserving a short Enter for a newline: holding sends.
-            if (!settings.enterHoldSend) return
-            if (ScriptHost.has("enter") && ScriptHost.cancelled("enter")) return
-            connection.performEditorAction(EditorInfo.IME_ACTION_SEND)
+        if (kb.panel != ActivePanel.KEYBOARD) { HoldEnterLog.last = "hold seen, but a panel is open (${kb.panel}), ignored"; return }
+        val info = currentInputEditorInfo
+        val connection = currentInputConnection
+        if (info == null || connection == null) { HoldEnterLog.last = "hold seen, but no text field is connected"; return }
+        val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
+        val noEnterAction = (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
+        val customAction = info.takeIf { it.actionLabel != null }?.actionId
+        val realAction = customAction != null || (action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED)
+        val multiline = (info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        // Search, Go, Next and Previous move around: a held Enter there stays what it was
+        val navigation = customAction == null && (action == EditorInfo.IME_ACTION_SEARCH || action == EditorInfo.IME_ACTION_GO ||
+            action == EditorInfo.IME_ACTION_NEXT || action == EditorInfo.IME_ACTION_PREVIOUS)
+        val facts = "action=$action custom=${customAction != null} noEnterAction=$noEnterAction multiline=$multiline"
+        if (noEnterAction) {
+            // A multiline editor can advertise Send while reserving a short Enter for a new line: holding sends.
+            if (!settings.enterHoldSend) { HoldEnterLog.last = "hold seen ($facts), hold-to-send is off"; return }
+            if (!realAction || navigation) { HoldEnterLog.last = "hold seen ($facts), nothing to send, ignored"; return }
+            if (ScriptHost.has("enter") && ScriptHost.cancelled("enter")) { HoldEnterLog.last = "hold seen ($facts), a plugin cancelled it"; return }
+            connection.performEditorAction(customAction ?: action)
+            HoldEnterLog.last = "hold seen ($facts): sent"
             return
         }
-        // A short Enter already sends here, so holding it gives the other choice: a new line (performEnter asks the scripts).
-        if (settings.enterHoldNewline) performEnter(forceNewline = true)
+        // The short Enter already sends here (an editor action, or a key event in a field without one): holding gives the other choice, a new line.
+        if (!settings.enterHoldNewline) { HoldEnterLog.last = "hold seen ($facts), hold-for-new-line is off"; return }
+        if (navigation || (!realAction && multiline)) { HoldEnterLog.last = "hold seen ($facts), the short Enter already types a new line here, ignored"; return }
+        HoldEnterLog.last = "hold seen ($facts): new line"
+        performEnter(forceNewline = true)
     }
 
     private fun toggleShift() {

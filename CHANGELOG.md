@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha35
+Thirty-fifth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha35.md`.
+- **Hold Enter works in more fields.** Before, it only worked when the field's action was exactly "Send". Now it works wherever a short Enter sends or acts, and the held Enter types a real line break. New line "Hold Enter (last)" in the Diagnostics report.
+- **New main menu (phones):** big title with a round search button that grows into the search field, a bold What's new card, pill cards with blob icons, wavy group titles, one smooth entrance. Five small pages are now the last tab of the page they belong to (menu 25 to 20); Extra effects stays on the menu.
+- **Wavy sliders.** The filled part of every slider in Settings is a wave. The group titles on the main menu have a wavy line. Switch: Diagnostics -> "Wavy sliders".
+- **About page like an app page in Google Play:** big icon, name, author, three numbers, one wide button, sections with a round arrow, Updates card, Developer contact, folded Licenses.
+- **Plugins page in Material 3 Expressive:** foldable help card, big install tiles, folded more-ways list, new plugin cards, groups with a count; the Built-in list starts folded.
+- **Themes page:** the theme cards are built one row per frame, so the page no longer freezes for a moment when it opens. Switch: Diagnostics -> "Themes page opens in steps".
+
 ## 12.1.0alpha34
 Thirty-fourth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha34.md`.
 - **Hold Enter is easy to find:** the "Enter" section (hold to send, hold for a new line, hold time) moved to the first tab of Settings → Gestures & speed, next to Space.

@@ -492,6 +492,7 @@ internal fun KeyView(
                                     val released = withTimeoutOrNull(live.settings.enterHoldMs.toLong()) { awaitPressEnd(id) }
                                     if (released == true) act.commitKey(k, live.output)
                                     else if (released == null) {
+                                        HoldEnterLog.last = "the hold reached ${live.settings.enterHoldMs.toLong()} ms"
                                         act.holdEnter()
                                         awaitPressEnd(id)
                                     }

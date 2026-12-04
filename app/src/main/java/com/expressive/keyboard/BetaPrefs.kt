@@ -70,6 +70,8 @@ internal object BetaPrefs {
     const val TELEX_FIX = "telex_fix"
     const val TURKISH_CASE = "turkish_case"
     const val WORDLIST_CLEAN = "wordlist_clean"
+    const val WAVY_SLIDERS = "wavy_sliders"
+    const val THEMES_STAGGER = "themes_stagger"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -151,6 +153,10 @@ internal object BetaPrefs {
     val turkishCase: Boolean get() = b(TURKISH_CASE, true)
     /** 12.1.0 alpha 33: downloaded word lists are cleaned when read: Turkish İ words that were broken by lowercasing, Vietnamese letters stored as base letter plus mark, Russian-only letters in the Ukrainian list. Off = lists as downloaded. */
     val wordlistClean: Boolean get() = b(WORDLIST_CLEAN, true)
+    /** 12.1.0 alpha 35: the tracks of the sliders in Settings are wavy where the slider is filled, and the group titles on the main menu get a wavy line. Off = the plain Material tracks. Read when a page opens. */
+    val wavySliders: Boolean get() = b(WAVY_SLIDERS, true)
+    /** 12.1.0 alpha 35: the theme cards on the Themes page are built one row per frame instead of all in the first frame (the page used to freeze for a moment when it opened). Off = all at once. Read when the page opens. */
+    val themesStagger: Boolean get() = b(THEMES_STAGGER, true)
     /** 12.1.0 alpha 29: the Lua VM checks the time limit at calls and jumps back instead of through a count hook that costs a test at every instruction. Off = the count hook, as before. Read when a plugin loads. */
     val luaFastDeadline: Boolean get() = b(LUA_FAST_DEADLINE, true)
     /** 12.1.0 alpha 29: small blocks of a Lua plugin's memory (up to 256 bytes) come from a pool. Off = every block from malloc, as before. Read when a plugin loads. */

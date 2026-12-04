@@ -293,6 +293,7 @@ internal object Diag {
             append("Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append("), ")
                 .append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
             append("Safe mode: ").append(SafeMode.describe(context)).append('\n')
+            append("Hold Enter (last): ").append(HoldEnterLog.last).append('\n')
             append('\n').append("Keyboard ready after Android asked for it: ").append(if (readyMs >= 0) "$readyMs ms" else "not measured yet").append('\n')
             append("Cold start (process to first keyboard): ").append(if (s.coldStartMs >= 0) "${s.coldStartMs} ms" else "not measured yet").append('\n')
             append("Service start to first keyboard: ").append(if (s.serviceStartMs >= 0) "${s.serviceStartMs} ms" else "not measured yet").append('\n')

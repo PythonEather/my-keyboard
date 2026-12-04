@@ -780,6 +780,6 @@ private fun AnimSlider(title: String, value: Float, range: ClosedFloatingPointRa
             Text(tr(title), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
             Text(format(value), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1)
         }
-        Slider(value = value, onValueChange = onChange, valueRange = range)
+        SettingsSlider(value = value, onValueChange = onChange, valueRange = range)
     }
 }

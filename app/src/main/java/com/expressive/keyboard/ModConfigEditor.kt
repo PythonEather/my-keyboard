@@ -217,7 +217,7 @@ private fun ModOptionRow(p: KeyboardPlugin, o: ModOption, value: Any?, rev: Int)
             "slider" -> {
                 var v by remember(rev, value) { mutableFloatStateOf((value as? Number)?.toFloat() ?: o.min) }
                 Text("${tr(o.title)}: " + if (o.step >= 1f) v.roundToInt().toString() else "%.2f".format(v), style = MaterialTheme.typography.bodyMedium)
-                Slider(
+                SettingsSlider(
                     value = v.coerceIn(o.min, o.max),
                     onValueChange = { x -> v = if (o.step > 0f) (kotlin.math.round((x - o.min) / o.step) * o.step + o.min).coerceIn(o.min, o.max) else x },
                     onValueChangeFinished = { set(v) },

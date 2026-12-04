@@ -218,78 +218,79 @@ internal fun PluginsPage(settings: KeyboardSettings) {
         } else exportJsonLauncher.launch(fileStem(p) + ".json")
     }
 
-    InfoCard(
-        Icons.Rounded.Extension,
-        "Как установить: нажмите «Импорт из файла» и выберите плагин (.json, .js или .zip) или скопируйте его текст " +
+    // 12.1.0 alpha 35: Material 3 Expressive layout (PluginsExpressive.kt); every action and every dialog is the same as before
+    val intro = rememberPageIntro(true)
+    val helpText = "Как установить: нажмите «Импорт из файла» и выберите плагин (.json, .js или .zip) или скопируйте его текст " +
             "и нажмите «Импорт из буфера обмена». Плагин появится в списке ниже — его можно включить, выключить или удалить.\n\n" +
             "Как пользоваться: на клавиатуре нажмите кнопку с сеткой слева вверху, затем кнопку «Плагины» — откроются вкладки плагинов " +
             "с их кнопками и панелями. Кнопки, отмеченные плагином, появляются прямо на панели инструментов.\n\n" +
             "Как сделать свой: сохраните пример кнопкой ниже, отредактируйте и импортируйте. Описание формата — в файле PLUGINS.md."
-    )
-    SettingsSection("Установка") {
-        ActionItem(Icons.Rounded.FileOpen, "Импорт из файла", ".js (мод), .zip (мод с картинками) или .json", onClick = {
-            importLauncher.launch(arrayOf("application/json", "application/javascript", "text/javascript", "application/zip", "text/plain", "application/octet-stream", "*/*"))
-        })
-        ActionItem(Icons.Rounded.Link, "Install from a link", "A GitHub or other https link to a plugin (.js, .json or .zip); installed plugins are updated when the link has a newer version", onClick = {
-            linkDialog = true
-        })
-        val linkedCount = PluginRepository.linkSources(context).keys.count { id -> plugins.any { it.id == id && !it.builtIn } }
-        if (linkedCount > 0) {
-            ActionItem(Icons.Rounded.Refresh, "Check linked plugins for updates", "$linkedCount plugin(s) were installed from a link", onClick = {
-                Toast.makeText(context, tr("Checking for updates…"), Toast.LENGTH_SHORT).show()
-                scope.launch {
-                    val rs = withContext(Dispatchers.IO) { PluginRepository.checkLinkUpdates(context) }
-                    val updated = rs.count { it.second.getOrNull()?.kind == PluginRepository.LinkResult.Kind.UPDATED }
-                    val failed = rs.count { it.second.isFailure }
-                    Toast.makeText(
-                        context,
-                        tr("Updated: {0}, already up to date: {1}, failed: {2}", updated, rs.size - updated - failed, failed),
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            })
-        }
-        ActionItem(Icons.Rounded.Add, "New plugin in Studio", "Start a Lua or QuickJS plugin with a main script, a map and an entity file, and build it in Plugin Studio", onClick = {
-            newPluginDialog = true
-        })
-        ActionItem(Icons.Rounded.Code, "Сохранить пример мода (.js)", "Своя панель, кнопка, реакция на слова и хранилище", onClick = {
-            modExampleLauncher.launch("my-mod.js")
-        })
-        ActionItem(Icons.Rounded.ContentPaste, "Импорт из буфера обмена", "Скопируйте JSON плагина или код мода и нажмите", onClick = {
-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val text = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-            if (text.isBlank()) Toast.makeText(context, tr("Буфер обмена пуст"), Toast.LENGTH_SHORT).show()
-            else onImported(PluginRepository.importText(context, text))
-        })
-        ActionItem(Icons.Rounded.Download, "Сохранить пример плагина", "Шаблон со всеми возможностями формата", onClick = {
-            exampleLauncher.launch("my-plugin.json")
-        })
-    }
-    PluginSecuritySection(settings)
-    if (errors.isNotEmpty()) {
-        SettingsSection("Не загрузились") {
-            errors.forEach { e ->
-                GroupItem {
-                    Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Warning, null, tint = cs.error)
-                        Text(e, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+    val linkedCount = PluginRepository.linkSources(context).keys.count { id -> plugins.any { it.id == id && !it.builtIn } }
+    val user = plugins.filter { !it.builtIn }
+    val builtIn = plugins.filter { it.builtIn }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        PluginHowCard(helpText, Modifier.introReveal(intro, 0))
+        PluginInstallTiles(
+            onImport = { importLauncher.launch(arrayOf("application/json", "application/javascript", "text/javascript", "application/zip", "text/plain", "application/octet-stream", "*/*")) },
+            onLink = { linkDialog = true },
+            onStudio = { newPluginDialog = true },
+            modifier = Modifier.introReveal(intro, 1)
+        )
+        PluginMoreWays(
+            buildList {
+                add(PluginMoreItem(Icons.Rounded.ContentPaste, "Импорт из буфера обмена", "Скопируйте JSON плагина или код мода и нажмите") {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    val text = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                    if (text.isBlank()) Toast.makeText(context, tr("Буфер обмена пуст"), Toast.LENGTH_SHORT).show()
+                    else onImported(PluginRepository.importText(context, text))
+                })
+                add(PluginMoreItem(Icons.Rounded.Code, "Сохранить пример мода (.js)", "Своя панель, кнопка, реакция на слова и хранилище") {
+                    modExampleLauncher.launch("my-mod.js")
+                })
+                add(PluginMoreItem(Icons.Rounded.Download, "Сохранить пример плагина", "Шаблон со всеми возможностями формата") {
+                    exampleLauncher.launch("my-plugin.json")
+                })
+                if (linkedCount > 0) add(PluginMoreItem(Icons.Rounded.Refresh, "Check linked plugins for updates", "$linkedCount plugin(s) were installed from a link") {
+                    Toast.makeText(context, tr("Checking for updates…"), Toast.LENGTH_SHORT).show()
+                    scope.launch {
+                        val rs = withContext(Dispatchers.IO) { PluginRepository.checkLinkUpdates(context) }
+                        val updated = rs.count { it.second.getOrNull()?.kind == PluginRepository.LinkResult.Kind.UPDATED }
+                        val failed = rs.count { it.second.isFailure }
+                        Toast.makeText(
+                            context,
+                            tr("Updated: {0}, already up to date: {1}, failed: {2}", updated, rs.size - updated - failed, failed),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                })
+            },
+            Modifier.introReveal(intro, 2)
+        )
+        PluginSecuritySection(settings)
+        if (errors.isNotEmpty()) {
+            SettingsSection("Не загрузились") {
+                errors.forEach { e ->
+                    GroupItem {
+                        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Warning, null, tint = cs.error)
+                            Text(e, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+                        }
                     }
                 }
             }
         }
-    }
-    val user = plugins.filter { !it.builtIn }
-    val builtIn = plugins.filter { it.builtIn }
-    if (user.isNotEmpty()) {
-        SettingsSection("Мои плагины") {
-            user.forEach { p ->
-                PluginCard(p, expanded == p.id, onExpand = { expanded = if (expanded == p.id) null else p.id }, onDelete = { confirmDelete = p }, onExport = startExport, onEdit = { studioId = it.id })
+        if (user.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().introReveal(intro, 3), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PluginGroupTitle("Мои плагины", user.size)
+                user.forEach { p ->
+                    PluginCard(p, expanded == p.id, onExpand = { expanded = if (expanded == p.id) null else p.id }, onDelete = { confirmDelete = p }, onExport = startExport, onEdit = { studioId = it.id })
+                }
             }
         }
-    }
-    SettingsSection("Встроенные") {
-        builtIn.forEach { p ->
-            PluginCard(p, expanded == p.id, onExpand = { expanded = if (expanded == p.id) null else p.id }, onDelete = null, onExport = startExport, onEdit = { studioId = it.id })
+        PluginFoldGroup("Встроенные", builtIn.size, Modifier.introReveal(intro, 4)) {
+            builtIn.forEach { p ->
+                PluginCard(p, expanded == p.id, onExpand = { expanded = if (expanded == p.id) null else p.id }, onDelete = null, onExport = startExport, onEdit = { studioId = it.id })
+            }
         }
     }
 
@@ -437,16 +438,18 @@ internal fun PluginCard(p: KeyboardPlugin, expanded: Boolean, onExpand: () -> Un
         val pr = presets[(p.id.hashCode() and 0x7fffffff) % presets.size]
         WavySpec.of(pr).decor(settings)
     }
-    GroupItem(onClick = onExpand) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // 12.1.0 alpha 35: the blob of an opened card wobbles; the value is read while drawing, so the card does not recompose
+    val blobRot = animateFloatAsState(if (expanded) 28f else 0f, spring(dampingRatio = 0.45f, stiffness = 260f), label = "pluginBlob")
+    PluginCardShell(enabled, onExpand) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(
-                    Modifier.size(48.dp).wavyBackground(spec, if (enabled) cs.primaryContainer else cs.surfaceContainerHighest),
+                    Modifier.size(54.dp).wavyBackground(spec, if (enabled) cs.primaryContainer else cs.surfaceContainerHighest) { blobRot.value },
                     contentAlignment = Alignment.Center
                 ) { SpecIcon(p.icon, if (enabled) cs.onPrimaryContainer else cs.onSurfaceVariant, 24.dp) }
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(tr(p.name), style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tr(p.name), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (p.usesNetwork) Icon(Icons.Rounded.Public, "Использует сеть", tint = cs.tertiary, modifier = Modifier.size(16.dp))
                     }
                     Text(
