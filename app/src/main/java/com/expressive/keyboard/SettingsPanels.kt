@@ -145,8 +145,7 @@ internal object PageTabs {
             PageTab("Share", Icons.Rounded.Share, listOf("Share a profile"))
         )
         SettingsPage.PLUGINS -> listOf(
-            PageTab("Плагины", Icons.Rounded.Extension, listOf("Мои плагины", "Не загрузились", "Встроенные")),
-            PageTab("Установка", Icons.Rounded.Link, listOf("Установка"), others = true),
+            PageTab("Плагины", Icons.Rounded.Extension, listOf("Мои плагины", "Не загрузились", "Встроенные"), others = true),
             PageTab("Защита", Icons.Rounded.Lock, listOf("Plugin security"))
         )
         // 12.0.0 beta 3: the pages that were one long scroll are split into tabs too, so every page opens on one short screen

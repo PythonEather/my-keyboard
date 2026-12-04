@@ -484,6 +484,7 @@ class ComposeKeyboardService : InputMethodService(),
         KeyboardPrefs.ensureInit(this)
         WordPredictorEngine.ensureInitialized(this)
         EmojiCatalog.warmUp(this)
+        serviceScope.launch(Dispatchers.Default) { KeyVariantsCatalog.warmUp() }
         EmojiRecents.load(this)
         IconStore.ensureLoaded(this)
         ScriptHost.bridge = this

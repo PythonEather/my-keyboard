@@ -228,15 +228,17 @@ internal fun PluginsPage(settings: KeyboardSettings) {
     val linkedCount = PluginRepository.linkSources(context).keys.count { id -> plugins.any { it.id == id && !it.builtIn } }
     val user = plugins.filter { !it.builtIn }
     val builtIn = plugins.filter { it.builtIn }
+    // alpha 36: the plugin list, the add tiles and the help card belong to the Plugins tab only (the Security tab shows just the security section)
+    val onPluginsTab = LocalPageTabs.current?.shows("Мои плагины") ?: true
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        PluginHowCard(helpText, Modifier.introReveal(intro, 0))
-        PluginInstallTiles(
+        if (onPluginsTab) PluginHowCard(helpText, Modifier.introReveal(intro, 0))
+        if (onPluginsTab) PluginInstallTiles(
             onImport = { importLauncher.launch(arrayOf("application/json", "application/javascript", "text/javascript", "application/zip", "text/plain", "application/octet-stream", "*/*")) },
             onLink = { linkDialog = true },
             onStudio = { newPluginDialog = true },
             modifier = Modifier.introReveal(intro, 1)
         )
-        PluginMoreWays(
+        if (onPluginsTab) PluginMoreWays(
             buildList {
                 add(PluginMoreItem(Icons.Rounded.ContentPaste, "Импорт из буфера обмена", "Скопируйте JSON плагина или код мода и нажмите") {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -279,7 +281,7 @@ internal fun PluginsPage(settings: KeyboardSettings) {
                 }
             }
         }
-        if (user.isNotEmpty()) {
+        if (onPluginsTab && user.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().introReveal(intro, 3), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 PluginGroupTitle("Мои плагины", user.size)
                 user.forEach { p ->
@@ -287,7 +289,7 @@ internal fun PluginsPage(settings: KeyboardSettings) {
                 }
             }
         }
-        PluginFoldGroup("Встроенные", builtIn.size, Modifier.introReveal(intro, 4)) {
+        if (onPluginsTab) PluginFoldGroup("Встроенные", builtIn.size, Modifier.introReveal(intro, 4)) {
             builtIn.forEach { p ->
                 PluginCard(p, expanded == p.id, onExpand = { expanded = if (expanded == p.id) null else p.id }, onDelete = null, onExport = startExport, onEdit = { studioId = it.id })
             }

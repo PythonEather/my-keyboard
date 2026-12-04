@@ -192,6 +192,7 @@ internal fun ExpressivePress(
     pressCorner: Dp,
     modifier: Modifier,
     onClick: () -> Unit,
+    outline: Color = Color.Unspecified,
     content: @Composable (rot: () -> Float) -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -206,7 +207,10 @@ internal fun ExpressivePress(
                 scaleY = scale.value
             }
             .roundedLayer { corner.value }
-            .drawBehind { drawRect(bg) }
+            .drawBehind {
+                drawRect(bg)
+                if (outline != Color.Unspecified) drawRect(outline, style = Stroke(width = 3.dp.toPx()))
+            }
             .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick),
         contentAlignment = Alignment.CenterStart
     ) { content { rot.value } }
@@ -226,11 +230,14 @@ internal fun rememberBlobSpec(index: Int, expressive: Boolean): WavySpec =
 @Composable
 internal fun blobColors(index: Int): Pair<Color, Color> {
     val cs = MaterialTheme.colorScheme
+    // alpha 36: the soft pastel containers looked washed out, so each blob leans towards its accent colour (less on dark themes)
+    val k = if (cs.surface.luminance() < 0.4f) 0.12f else 0.35f
+    fun strong(container: Color, accent: Color): Color = androidx.compose.ui.graphics.lerp(container, accent, k)
     return when (index.mod(4)) {
-        0 -> cs.primaryContainer to cs.onPrimaryContainer
-        1 -> cs.tertiaryContainer to cs.onTertiaryContainer
-        2 -> cs.secondaryContainer to cs.onSecondaryContainer
-        else -> androidx.compose.ui.graphics.lerp(cs.primaryContainer, cs.tertiaryContainer, 0.45f) to cs.onPrimaryContainer
+        0 -> strong(cs.primaryContainer, cs.primary) to cs.onPrimaryContainer
+        1 -> strong(cs.tertiaryContainer, cs.tertiary) to cs.onTertiaryContainer
+        2 -> strong(cs.secondaryContainer, cs.secondary) to cs.onSecondaryContainer
+        else -> androidx.compose.ui.graphics.lerp(strong(cs.primaryContainer, cs.primary), strong(cs.tertiaryContainer, cs.tertiary), 0.45f) to cs.onPrimaryContainer
     }
 }
 
@@ -403,7 +410,7 @@ internal fun HomeWideCard(icon: ImageVector, title: String, subtitle: String?, b
     val cs = MaterialTheme.colorScheme
     val spec = rememberBlobSpec(blobIndex, expressive)
     val (bg, fg) = blobColors(blobIndex)
-    ExpressivePress(glassSurface(cs.surfaceBright), 40.dp, 22.dp, Modifier.fillMaxWidth().introReveal(intro, order), onClick) { rot ->
+    ExpressivePress(glassSurface(cs.surfaceBright), 40.dp, 22.dp, Modifier.fillMaxWidth().introReveal(intro, order), onClick, outline = cs.outlineVariant.copy(alpha = 0.6f)) { rot ->
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -414,7 +421,7 @@ internal fun HomeWideCard(icon: ImageVector, title: String, subtitle: String?, b
             }
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.onSurface)
-                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface.copy(alpha = 0.82f))
             }
         }
     }
@@ -436,11 +443,11 @@ internal fun HomeSectionTitle(title: String, intro: () -> Float, order: Int) {
 /** The wavy line under a group title. Built once per size; a straight line when wavy shapes are off. */
 @Composable
 private fun HomeWave(modifier: Modifier = Modifier) {
-    val color = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+    val color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
     val wavy = LocalWavySliders.current
     Box(
         modifier.height(16.dp).drawWithCache {
-            val stroke = 3.5.dp.toPx()
+            val stroke = 4.dp.toPx()
             val amp = if (wavy) 3.dp.toPx() else 0f
             val wave = 22.dp.toPx()
             val cy = size.height / 2f
@@ -463,21 +470,44 @@ private fun HomeTile(page: SettingsPage, index: Int, expressive: Boolean, intro:
     val cs = MaterialTheme.colorScheme
     val spec = rememberBlobSpec(index, expressive)
     val (bg, fg) = blobColors(index)
-    ExpressivePress(glassSurface(cs.surfaceBright), 38.dp, 18.dp, modifier.introReveal(intro, order), onClick) { rot ->
+    ExpressivePress(
+        glassSurface(cs.surfaceBright), 34.dp, 18.dp, modifier.introReveal(intro, order), onClick,
+        outline = cs.outlineVariant.copy(alpha = 0.6f)
+    ) { rot ->
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Box(Modifier.size(46.dp).wavyBackground(spec, bg, rot), contentAlignment = Alignment.Center) {
-                Icon(page.icon, null, tint = fg, modifier = Modifier.size(24.dp))
+            Box(Modifier.size(40.dp).wavyBackground(spec, bg, rot), contentAlignment = Alignment.Center) {
+                Icon(page.icon, null, tint = fg, modifier = Modifier.size(22.dp))
             }
-            Text(
-                tr(page.title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                color = cs.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis
-            )
+            TileTitle(tr(page.title), cs.onSurface, Modifier.weight(1f))
         }
     }
+}
+
+/**
+ * The title of a pill. The size steps down (15 sp to 11 sp) until the longest word fits the width, so a word is never cut in the
+ * middle; the steps are measured once per width and the result is remembered.
+ */
+@Composable
+private fun TileTitle(text: String, color: Color, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    val base = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+    var widthPx by remember { mutableIntStateOf(0) }
+    val longest = remember(text) { text.split(' ', '\n').maxByOrNull { it.length } ?: text }
+    val sizeSp = remember(longest, widthPx, base) {
+        var s = 15f
+        if (widthPx > 0) {
+            while (s > 11f && measurer.measure(longest, base.copy(fontSize = s.sp)).size.width > widthPx) s -= 0.5f
+        }
+        s
+    }
+    Text(
+        text, modifier.onSizeChanged { if (it.width != widthPx) widthPx = it.width },
+        style = base.copy(fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.2f).sp), color = color, maxLines = 3, overflow = TextOverflow.Ellipsis
+    )
 }
 
 /** A group of pages as two columns of pills. A lone last pill takes the whole row. */

@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha36
+Thirty-sixth alpha of the performance update. Full notes: `release-notes/12.1.0alpha36.md`.
+- **Main menu cards:** a word is never cut in the middle. The title size steps down until the longest word fits, the icons are smaller, and cards in a row have the same height.
+- **Stronger colours:** darker subtitles, stronger blob icon colours, a thin outline on every card and a stronger wavy line under group titles.
+- **Plugins page:** the empty Installation tab is gone. The plugin list, the add tiles and the help card show on the Plugins tab, the Security tab shows only plugin security.
+- **Faster first keyboard frame:** the key variants table is built in the background at start.
+
 ## 12.1.0alpha35
 Thirty-fifth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha35.md`.
 - **Hold Enter works in more fields.** Before, it only worked when the field's action was exactly "Send". Now it works wherever a short Enter sends or acts, and the held Enter types a real line break. New line "Hold Enter (last)" in the Diagnostics report.

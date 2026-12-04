@@ -238,6 +238,13 @@ object KeyVariantsCatalog {
         }
     }
 
+    @Volatile private var warmedSize = 0
+
+    /** Builds the tables on a background thread right at start, so the first key drawn on the main thread does not wait for them. */
+    fun warmUp() {
+        warmedSize = variantsMap.size + currencyVariants.size
+    }
+
     fun getVariantsFor(label: String, upper: Boolean): List<String> {
         val base = PluginRepository.variants[label.lowercase()] ?: variantsMap[label.lowercase()] ?: currencyVariants[label] ?: listOf(label)
         return if (upper) base.map { it.uppercase() } else base
