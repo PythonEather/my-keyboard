@@ -167,7 +167,7 @@ internal fun java.io.InputStream.readLimited(max: Int = 2 shl 20): String = use 
         val n = input.read(buf)
         if (n < 0) break
         out.write(buf, 0, n)
-        if (out.size() > max) throw java.io.IOException("ответ сервера слишком большой")
+        if (out.size() > max) throw java.io.IOException(tr("ответ сервера слишком большой"))
     }
     out.toString(Charsets.UTF_8.name())
 }

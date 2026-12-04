@@ -65,7 +65,7 @@ object LearnedBackup {
         if (root.optString("format") == "expressive-keyboard-settings") {
             return Restored(KeyboardPrefs.importJson(app, text), 0)
         }
-        require(root.optString("format") == FORMAT) { "Это не резервная копия клавиатуры" }
+        require(root.optString("format") == FORMAT) { tr("Это не резервная копия клавиатуры") }
         val settings = if (withSettings) root.optJSONObject("settings")?.let { KeyboardPrefs.importJson(app, it.toString()) } ?: 0 else 0
         var words = 0
         root.optJSONObject("dictionary")?.let { d ->

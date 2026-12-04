@@ -1093,7 +1093,7 @@ object KeyboardPrefs {
     /** Возвращает число применённых значений; файлы шрифта/фона из копии не переносятся. */
     fun importJson(context: Context, raw: String): Int {
         val root = JSONObject(raw)
-        require(root.optString("format") == "expressive-keyboard-settings") { "Это не файл настроек клавиатуры" }
+        require(root.optString("format") == "expressive-keyboard-settings") { tr("Это не файл настроек клавиатуры") }
         val values = root.getJSONObject("values")
         var n = 0
         edit(context) {

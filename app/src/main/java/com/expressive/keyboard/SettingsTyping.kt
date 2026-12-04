@@ -163,7 +163,7 @@ internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
         ToggleItem(Icons.Rounded.Gesture, "Свайп-набор", "Ведите палец от буквы к букве — слово вставится само, ещё варианты — в подсказках", settings.glideTyping) {
             KeyboardPrefs.edit(context) { putBoolean("glide_typing", it) }
         }
-        AnimatedVisibility(settings.glideTyping) {
+        TileVisibility(settings.glideTyping) {
             ToggleItem(Icons.Rounded.Timeline, "След за пальцем", null, settings.glideTrail) {
                 KeyboardPrefs.edit(context) { putBoolean("glide_trail", it) }
             }

@@ -414,6 +414,15 @@ internal val LocalTileGrid = compositionLocalOf { false }
 internal const val TILE_ID = "tile"
 
 /**
+ * AnimatedVisibility for a switch that draws as a tile. The grid tells a tile from a row by the id on the wrapper, so a tile
+ * inside a plain AnimatedVisibility was taken for a row and got a second card behind it (the "Finger trail" tile).
+ */
+@Composable
+internal fun TileVisibility(visible: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(visible, modifier = Modifier.layoutId(TILE_ID)) { content() }
+}
+
+/**
  * A switch as a tile: icon and switch on top, the name under them. The whole tile is the button.
  * Material 3 Expressive: springs with a little bounce move the shape (pressed: squarer, on: rounder), the size and the colour.
  */
@@ -549,9 +558,11 @@ internal fun TileGrid(content: @Composable ColumnScope.() -> Unit) {
                 val m = measurables[i]
                 if (m.layoutId == TILE_ID) {
                     closeRun()
-                    if (y > 0) y += gap
                     val next = measurables.getOrNull(i + 1)
-                    if (next != null && next.layoutId == TILE_ID) {
+                    // a tile that is shut (TileVisibility closed) has no height: it takes no room and no gap, and does not stand in a pair
+                    val pair = next != null && next.layoutId == TILE_ID && m.minIntrinsicHeight(half) > 0 && next.minIntrinsicHeight(half) > 0
+                    if (pair && next != null) {
+                        if (y > 0) y += gap
                         val h = maxOf(m.minIntrinsicHeight(half), next.minIntrinsicHeight(half))
                         cells.add(Cell(m.measure(Constraints.fixed(half, h)), 0, y, false))
                         cells.add(Cell(next.measure(Constraints.fixed(half, h)), half + gap, y, false))
@@ -559,9 +570,14 @@ internal fun TileGrid(content: @Composable ColumnScope.() -> Unit) {
                         i += 2
                     } else {
                         val item = m.measure(Constraints(minWidth = width, maxWidth = width, maxHeight = constraints.maxHeight))
+                        i++
+                        if (item.height == 0) {
+                            cells.add(Cell(item, 0, y, false))
+                            continue
+                        }
+                        if (y > 0) y += gap
                         cells.add(Cell(item, 0, y, false))
                         y += item.height
-                        i++
                     }
                 } else {
                     val item = m.measure(Constraints(maxWidth = width, maxHeight = constraints.maxHeight))

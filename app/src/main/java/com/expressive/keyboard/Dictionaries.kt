@@ -622,7 +622,7 @@ object Dictionaries {
                         readTimeout = 20_000
                     }
                     try {
-                        if (conn.responseCode != 200) throw IllegalStateException("сервер ответил ${conn.responseCode}")
+                        if (conn.responseCode != 200) throw IllegalStateException(tr("сервер ответил {0}", conn.responseCode))
                         val out = LinkedHashSet<String>()
                         val seen = HashSet<String>()
                         val more = ArrayList<String>()
@@ -642,7 +642,7 @@ object Dictionaries {
                                 }
                             }
                         }
-                        require(out.size >= 500) { "слишком маленький словарь" }
+                        require(out.size >= 500) { tr("слишком маленький словарь") }
                         moreLines = more
                         out
                     } finally {
@@ -657,7 +657,7 @@ object Dictionaries {
                 // при обновлении словаря старый файл мешает переименованию на части файловых систем
                 if (!tmp.renameTo(f)) {
                     f.delete()
-                    if (!tmp.renameTo(f)) throw IllegalStateException("не удалось сохранить словарь")
+                    if (!tmp.renameTo(f)) throw IllegalStateException(tr("не удалось сохранить словарь"))
                 }
                 val mf = moreFile(app, code)
                 if (moreLines.isNotEmpty()) {
@@ -671,7 +671,7 @@ object Dictionaries {
                 runCatching { moreMarker(app, code).writeText("ok") }
                 return@runCatching words.size + moreLines.size
             }
-            throw lastError ?: IllegalStateException("словарь не найден")
+            throw lastError ?: IllegalStateException(tr("словарь не найден"))
         }
         status = if (r.isSuccess) status - code else status + (code to (r.exceptionOrNull()?.message ?: "ошибка"))
         withContext(Dispatchers.Main) { version++ }

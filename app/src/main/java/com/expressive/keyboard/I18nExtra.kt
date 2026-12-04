@@ -228,7 +228,35 @@ internal val EN_EXTRA: Map<String, String> = hashMapOf(
     "Размер" to "Size",
     "Нажатие" to "Press",
     "Свои" to "Custom",
-    "Защита" to "Security"
+    "Защита" to "Security",
+    // 12.1.0 alpha 34: tab labels and messages that showed in Russian in the English interface
+    "ИИ" to "AI",
+    "Свайпы" to "Swipes",
+    "Панель" to "Toolbar",
+    "Иконки" to "Icons",
+    "Сброс иконок" to "Reset icons",
+    "История" to "History",
+    "Копия" to "Backup",
+    "Очистить диктовку" to "Clean up dictation",
+    "На GitHub пока нет релиза с APK" to "There is no release with an APK on GitHub yet",
+    "ответ сервера слишком большой" to "the server reply is too large",
+    "сервер ответил {0}" to "the server answered {0}",
+    "слишком маленький словарь" to "the word list is too small",
+    "не удалось сохранить словарь" to "could not save the word list",
+    "словарь не найден" to "word list not found",
+    "Это не файл настроек клавиатуры" to "This is not a keyboard settings file",
+    "Это не резервная копия клавиатуры" to "This is not a keyboard backup",
+    "Порядок кнопок на панели инструментов (кнопка с сеткой слева вверху). На самой клавиатуре порядок тоже " +
+        "меняется: удерживайте кнопку и перетащите её влево или вправо." to
+        "The order of the buttons on the toolbar (the grid button at the top left). On the keyboard itself the order also changes: hold a button and drag it left or right.",
+    "Как установить: нажмите «Импорт из файла» и выберите плагин (.json, .js или .zip) или скопируйте его текст " +
+        "и нажмите «Импорт из буфера обмена». Плагин появится в списке ниже — его можно включить, выключить или удалить.\n\n" +
+        "Как пользоваться: на клавиатуре нажмите кнопку с сеткой слева вверху, затем кнопку «Плагины» — откроются вкладки плагинов " +
+        "с их кнопками и панелями. Кнопки, отмеченные плагином, появляются прямо на панели инструментов.\n\n" +
+        "Как сделать свой: сохраните пример кнопкой ниже, отредактируйте и импортируйте. Описание формата — в файле PLUGINS.md." to
+        "How to install: tap “Import from file” and choose a plugin (.json, .js or .zip), or copy its text and tap “Import from clipboard”. The plugin appears in the list below — you can turn it on, turn it off or delete it.\n\n" +
+        "How to use: on the keyboard tap the grid button at the top left, then the “Plugins” button — the plugin tabs open with their buttons and panels. Buttons that a plugin marks appear right on the toolbar.\n\n" +
+        "How to make your own: save the example with the button below, edit it and import it. The format is described in the file PLUGINS.md."
 )
 
 internal val ES_EXTRA: Map<String, String> = hashMapOf(

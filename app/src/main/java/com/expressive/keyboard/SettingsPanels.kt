@@ -143,8 +143,8 @@ internal object PageTabs {
             PageTab("Приватность", Icons.Rounded.Lock, listOf("Приватность"))
         )
         SettingsPage.GESTURES -> listOf(
-            PageTab("Свайпы", Icons.Rounded.Gesture, listOf("Печать без отрыва пальца", "Жесты на клавишах", "Пробел"), others = true),
-            PageTab("Скорость", Icons.Rounded.Speed, listOf("Скорость", "Enter", "Удобства"))
+            PageTab("Свайпы", Icons.Rounded.Gesture, listOf("Печать без отрыва пальца", "Жесты на клавишах", "Пробел", "Enter"), others = true),
+            PageTab("Скорость", Icons.Rounded.Speed, listOf("Скорость", "Удобства"))
         )
         SettingsPage.CLIPBOARD -> listOf(
             PageTab("Буфер", Icons.Rounded.ContentPaste, listOf("Буфер обмена", "Long copied text", "Категории буфера"), others = true),

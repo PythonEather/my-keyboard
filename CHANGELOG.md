@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0alpha34
+Thirty-fourth alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha34.md`.
+- **Hold Enter is easy to find:** the "Enter" section (hold to send, hold for a new line, hold time) moved to the first tab of Settings → Gestures & speed, next to Space.
+- **"Finger trail" tile fixed:** a switch that appears and disappears with another switch was drawn on top of a second card. It now stands in the grid like the other tiles, and a hidden one takes no room.
+- **English interface:** the tabs Swipes, AI, Toolbar, Icons, History and Backup, the "Reset icons" section, the dictation task, the toolbar and plugin help texts, the GitHub "no release" line and the dictionary and file errors no longer show in Russian.
+
 ## 12.1.0alpha33
 Thirty-third alpha of the performance update (a test version, may be unstable). Full notes: `release-notes/12.1.0alpha33.md`.
 - **Starting or ending a landscape game no longer builds the whole keyboard again** (reports showed redraws of 433 to 916 ms at those moments). Switch: "Keep the keyboard when a game turns the screen".
