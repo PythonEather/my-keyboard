@@ -7,6 +7,55 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
+| 12.1.0beta3 | 2026-12-05 | `f1030ae` | 12.1.0beta3: plugin calls read in one pass, colour cache |
+| 12.1.0beta2 | 2026-12-04 | `731e7d1` | 12.1.0beta2: audio thread, panel steps, helper report |
+| 12.1.0beta1 | 2026-12-04 | `05f16c4` | 12.1.0 beta 1 |
+| 12.1.0alpha36 | 2026-12-04 | `77ff5e8` | 12.1.0 alpha 36 |
+| 12.1.0alpha35 | 2026-12-04 | `702ea96` | 12.1.0alpha35 |
+| 12.1.0alpha34 | 2026-12-04 | `ed533f6` | 12.1.0alpha34 |
+| 12.1.0alpha33 | 2026-12-04 | `c77fb30` | 12.1.0alpha33 |
+| 12.1.0alpha32 | 2026-12-04 | `bb7b00b` | 12.1.0alpha32 |
+| 12.1.0alpha31 | 2026-12-03 | `2dcd5d0` | 12.1.0alpha31 |
+| 12.1.0alpha30 | 2026-12-03 | `859a7a8` | 12.1.0alpha30 |
+| 12.1.0alpha29 | 2026-12-03 | `b265b79` | 12.1.0alpha29 |
+| 12.1.0alpha28 | 2026-12-03 | `e4959e3` | 12.1.0alpha28 |
+| 12.1.0alpha27 | 2026-12-03 | `d7a575e` | 12.1.0alpha27 |
+| 12.1.0alpha26 | 2026-12-03 | `96dda66` | 12.1.0alpha26 |
+| 12.1.0alpha25 | 2026-12-03 | `da485d0` | 12.1.0alpha25 |
+| 12.1.0alpha24 | 2026-12-03 | `24de32f` | 12.1.0alpha24 |
+| 12.1.0alpha23 | 2026-12-03 | `6ff57d0` | 12.1.0alpha23 |
+| 12.1.0alpha22 | 2026-12-03 | `bd61bd1` | 12.1.0alpha22 |
+| 12.1.0alpha21 | 2026-12-03 | `15c082a` | 12.1.0alpha21 |
+| 12.1.0alpha20 | 2026-12-03 | `38bb839` | 12.1.0alpha20 |
+| 12.1.0alpha19 | 2026-12-03 | `7bdef0b` | 12.1.0alpha19 |
+| 12.1.0alpha18 | 2026-12-03 | `325341c` | 12.1.0alpha18 |
+| 12.1.0alpha17 | 2026-12-03 | `bd0d2a6` | 12.1.0alpha17 |
+| 12.1.0alpha16 | 2026-12-02 | `c01a29c` | 12.1.0alpha16 |
+| 12.1.0alpha15 | 2026-12-02 | `820d2a5` | 12.1.0alpha15 |
+| 12.1.0alpha14 | 2026-12-02 | `3c514c8` | 12.1.0alpha14 |
+| 12.1.0alpha13 | 2026-12-02 | `15a70d2` | 12.1.0alpha13 |
+| 12.1.0alpha12 | 2026-12-02 | `8c44e2f` | 12.1.0alpha12 |
+| 12.1.0alpha11 | 2026-12-02 | `6573ebd` | 12.1.0alpha11 |
+| 12.1.0alpha10 | 2026-12-02 | `a001fc6` | 12.1.0alpha10 |
+| 12.1.0alpha9 | 2026-12-02 | `09a8465` | 12.1.0alpha9 |
+| 12.1.0alpha8 | 2026-12-02 | `22f344b` | 12.1.0alpha8 |
+| 12.1.0alpha7 | 2026-12-02 | `1758165` | 12.1.0alpha7 |
+| 12.1.0alpha6 | 2026-12-02 | `0edea6e` | 12.1.0alpha6 |
+| 12.1.0alpha5 | 2026-12-02 | `0e28c03` | 12.1.0alpha5 |
+| 12.1.0alpha4 | 2026-12-02 | `d0c383b` | 12.1.0alpha4 |
+| 12.1.0alpha3 | 2026-12-01 | `3ffaf66` | 12.1.0alpha3 |
+| 12.1.0alpha2 | 2026-12-01 | `1985da1` | 12.1.0alpha2 |
+| 12.1.0alpha1 | 2026-12-01 | `c87ac34` | 12.1.0alpha1 |
+| 12.0.0 | 2026-12-01 | `cace998` | 12.0.0 |
+| 12.0.0beta11 | 2026-12-01 | `35d0031` | 12.0.0beta11: Jolt physics, ARM-only ABIs |
+| 12.0.0beta10 | 2026-11-30 | `6b32d6b` | 12.0.0beta10 |
+| 12.0.0beta9 | 2026-11-30 | `7a4bbc9` | 12.0.0beta9 |
+| 12.0.0beta8 | 2026-11-30 | `04a91c7` | 12.0.0beta8 |
+| 12.0.0beta7 | 2026-11-30 | `a2eab32` | 12.0.0beta7 |
+| 12.0.0beta6 | 2026-11-30 | `6d9ff26` | 12.0.0beta6 |
+| 12.0.0beta5 | 2026-11-30 | `c948b65` | 12.0.0beta5: four keyboard layouts |
+| 12.0.0beta4 | 2026-11-30 | `d4e2450` | 12.0.0beta4: card colour, faster pages, six app icons |
+| 12.0.0beta3 | 2026-11-30 | `4834646` | 12.0.0beta3: new layout for every settings page |
 | 12.0.0beta2 | 2026-11-30 | `383c0f7` | 12.0.0beta2: new settings look, Diagnostics dashboard, live animation preview |
 | 12.0.0beta | 2026-11-30 | `6df515e` | 12.0.0beta: diagnostics, safe mode, health check, speed and memory work, 11 new features |
 | 11.2.48 | 2026-11-30 | `4fab162` | 11.2.48: static liquid glass, baseline profile, English trigrams |
