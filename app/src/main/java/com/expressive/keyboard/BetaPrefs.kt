@@ -75,6 +75,8 @@ internal object BetaPrefs {
     const val MENU_OUTLINE = "menu_card_outline"
     const val MENU_OUTLINE_STRENGTH = "menu_card_outline_strength"
     const val THEMES_STAGGER = "themes_stagger"
+    const val VOICE_THREAD = "voice_thread"
+    const val PANEL_STEPS = "panel_steps"
 
     @Volatile private var sp: SharedPreferences? = null
 
@@ -181,6 +183,10 @@ internal object BetaPrefs {
     val wavySliders: Boolean get() = b(WAVY_SLIDERS, true)
     /** 12.1.0 alpha 35: the theme cards on the Themes page are built one row per frame instead of all in the first frame (the page used to freeze for a moment when it opened). Off = all at once. Read when the page opens. */
     val themesStagger: Boolean get() = b(THEMES_STAGGER, true)
+    /** 12.1.0 beta 2: plugin voices (start, setAudio, stop) run on one audio thread, a sound that was decoded once is not decoded again, and the microphone events for plugins wait for the last one to be handled. Off = on the main thread, as in beta 1. Read when a voice starts. */
+    val voiceThread: Boolean get() = b(VOICE_THREAD, true)
+    /** 12.1.0 beta 2: the emoji and clipboard panels show their frame first and build the list in the next frame, and an emoji cell whose picture sheet is ready no longer starts an effect of its own. Off = all in one frame, as in beta 1. Read when a panel opens. */
+    val panelSteps: Boolean get() = b(PANEL_STEPS, true)
     /** 12.1.0 alpha 29: the Lua VM checks the time limit at calls and jumps back instead of through a count hook that costs a test at every instruction. Off = the count hook, as before. Read when a plugin loads. */
     val luaFastDeadline: Boolean get() = b(LUA_FAST_DEADLINE, true)
     /** 12.1.0 alpha 29: small blocks of a Lua plugin's memory (up to 256 bytes) come from a pool. Off = every block from malloc, as before. Read when a plugin loads. */

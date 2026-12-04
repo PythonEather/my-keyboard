@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta2
+Second beta of the performance update. Full notes: `release-notes/12.1.0beta2.md`.
+- **Plugin sounds on their own thread.** Starting, changing and stopping a plugin voice no longer runs on the main thread (beta 1 report: `playAudio` 13 ms on average, 26 ms at most, `setAudio` up to 23 ms). A burst of `setAudio` calls becomes one change, and pitch and speed are set again only when they changed. Switch: "Plugin sounds on their own thread".
+- **Sounds are decoded once.** A sound given as base64 text was decoded at every `playAudio` call. It is now written to a file once and played from it.
+- **Microphone events for plugins wait for the last one.** No new event is posted while the last one is still waiting on the main thread (900 ms in the report), and a silent room is reported 5 times a second instead of 20.
+- **Emoji and clipboard panels open in two steps.** The frame shows first and the list is built in the next frame (opening frames were 166 to 216 ms). An emoji cell whose picture sheet is ready no longer starts a state and an effect of its own. Switch: "Emoji and clipboard panels open in two steps".
+- **Helper thread stalls are named.** The report line now says which question was the slowest and which app was asked, so a 4 second stall can be traced.
+
 ## 12.1.0beta1
 First beta of the performance update. It combines alpha 1 to alpha 36. Full notes: `release-notes/12.1.0beta1.md`.
 - **New default icon: Flower keys.** Rose is still there as an option (Diagnostics -> App icon); a phone with another chosen icon keeps it.

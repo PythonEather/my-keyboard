@@ -845,6 +845,9 @@ object ModAudio {
         private set
     private var thread: Thread? = null
     @Volatile private var running = false
+    @Volatile private var eventPending = false
+    private var lastEmitLevel = 0f
+    private var lastEmitAt = 0L
 
     fun hasPermission(context: Context): Boolean =
         context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -891,8 +894,20 @@ object ModAudio {
                 if (now - lastSent < 50L) continue
                 lastSent = now
                 val l = level
+                val gate = BetaPrefs.voiceThread
+                if (gate) {
+                    // 12.1.0 beta 2: no new event while the last one still waits on the main thread (a report showed 900 ms of these), and a silent room is reported 5 times a second, not 20
+                    if (eventPending) continue
+                    if (l == 0f && lastEmitLevel == 0f && now - lastEmitAt < 200L) continue
+                }
                 val bands = FREQS.map { goertzel(buf, n, it, RATE.toFloat()).toDouble() }
-                main.post { ScriptHost.emit("audio", mapOf("level" to l, "bands" to bands)) }
+                lastEmitLevel = l
+                lastEmitAt = now
+                if (gate) eventPending = true
+                main.post {
+                    eventPending = false
+                    ScriptHost.emit("audio", mapOf("level" to l, "bands" to bands))
+                }
             }
         } catch (_: RuntimeException) {
             // микрофон занял голосовой ввод или система его не дала

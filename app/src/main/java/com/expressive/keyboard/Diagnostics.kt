@@ -348,12 +348,16 @@ internal object TextReads {
     private class Site { var n = 0; var sum = 0L; var max = 0L }
     private val sites = HashMap<String, Site>()
 
-    fun helper(ms: Long) {
+    /** 12.1.0 beta 2: which question was the slowest (a kind or a function name, and the app that was asked), so a 4 s stall can be traced. */
+    @Volatile private var maxWho = ""
+
+    fun helper(ms: Long, who: String = "") {
         if (!Diag.timing) return
         count.incrementAndGet()
         totalMs.addAndGet(ms)
         var m = maxMs.get()
         while (ms > m && !maxMs.compareAndSet(m, ms)) m = maxMs.get()
+        if (who.isNotEmpty() && ms >= maxMs.get()) maxWho = who
     }
 
     /** A question asked on the main thread by [site] (a function name) that took [ms]. */
@@ -371,7 +375,8 @@ internal object TextReads {
         val n = count.get()
         val state = if (BetaPrefs.askOffThread) "helper thread on" else "helper thread OFF (those questions block the main thread)"
         val helperLine = if (n == 0) "Text from the typing app: $state, no helper questions counted"
-        else "Text from the typing app: $state, $n helper questions, avg ${totalMs.get() / n} ms, max ${maxMs.get()} ms"
+        else "Text from the typing app: $state, $n helper questions, avg ${totalMs.get() / n} ms, max ${maxMs.get()} ms" +
+            (if (maxWho.isNotEmpty()) " (slowest: $maxWho)" else "")
         val top = synchronized(sites) { sites.entries.sortedByDescending { it.value.sum }.take(6).map { "${it.key} x${it.value.n} avg ${it.value.sum / it.value.n} ms max ${it.value.max} ms" } }
         return if (top.isEmpty()) helperLine else helperLine + "\nStill asked on the main thread (by function): " + top.joinToString("; ")
     }

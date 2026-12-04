@@ -394,6 +394,21 @@ internal fun TranslatorBar(state: KeyboardState, actions: KeyboardActions, setti
     }
 }
 
+/**
+ * 12.1.0 beta 2: false in the first frame of a panel and true from the next one. The panel frame shows at once and the heavy list is built
+ * one frame later, so opening a panel is two short frames instead of one of 166 to 216 ms. Off (BetaPrefs.panelSteps) = true at once.
+ */
+@Composable
+internal fun rememberSecondFrame(): Boolean {
+    if (!BetaPrefs.panelSteps) return true
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        ready = true
+    }
+    return ready
+}
+
 /** Вкладки внизу между ABC и ⌫, как в Gboard; удержание эмодзи с тонами кожи — выбор тона. */
 @Composable
 internal fun EmojiPanel(recents: List<String>, actions: KeyboardActions, settings: KeyboardSettings, palette: KeyPalette, font: FontFamily) {
@@ -431,6 +446,7 @@ internal fun EmojiPanel(recents: List<String>, actions: KeyboardActions, setting
         runCatching { tabsRow.animateScrollToItem((tab + 1 - 2).coerceAtLeast(0)) }
     }
     val lastTab = cats.size
+    val gridReady = rememberSecondFrame()
     Column(Modifier.fillMaxSize().panelSurface(palette)) {
         val v = variantsOf
         if (v != null) {
@@ -471,7 +487,7 @@ internal fun EmojiPanel(recents: List<String>, actions: KeyboardActions, setting
                     if (cats.isEmpty()) LoadingIndicator(Modifier.size(40.dp), color = palette.accent)
                     else Text(tr("Пока пусто"), color = palette.muted, fontFamily = font)
                 }
-            } else {
+            } else if (gridReady) {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(44.dp),
                     state = grid,
@@ -765,6 +781,7 @@ internal fun ClipboardPanel(state: KeyboardState, actions: KeyboardActions, pale
     var reveal by remember { mutableStateOf(false) }
     // удалённая категория (в настройках) — просто возвращаемся ко всем записям
     val active = if (filter == "ALL" || filter == "IMAGES" || filter == "LINKS" || cats.any { it.id == filter }) filter else "ALL"
+    val gridReady = rememberSecondFrame()
     val items = when (active) {
         "ALL" -> all
         "IMAGES" -> all.filter { ClipImages.isImage(it) }
@@ -853,7 +870,7 @@ internal fun ClipboardPanel(state: KeyboardState, actions: KeyboardActions, pale
                     color = palette.muted, fontFamily = font, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp)
                 )
             }
-        } else {
+        } else if (gridReady) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 modifier = Modifier.weight(1f).fillMaxWidth(),

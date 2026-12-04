@@ -294,6 +294,14 @@ object EmojiStyles {
     val srcSize = IntSize(CELL, CELL)
 }
 
+@Composable
+private fun rememberEmojiSheet(context: Context, style: String, sheetNo: Int): ImageBitmap? {
+    val sheet by produceState(EmojiStyles.cached(style, sheetNo), style, sheetNo) {
+        if (value == null) value = EmojiStyles.sheet(context, style, sheetNo)
+    }
+    return sheet
+}
+
 /** Стиль эмодзи из настроек: встроенный набор картинок, свой шрифт или системный шрифт. */
 @Composable
 fun EmojiGlyph(emoji: String, size: Dp, style: String, font: FontFamily?, modifier: Modifier = Modifier, waitForImage: Boolean = false) {
@@ -303,10 +311,9 @@ fun EmojiGlyph(emoji: String, size: Dp, style: String, font: FontFamily?, modifi
     val image = EmojiPacks.version >= 0 && EmojiStyles.isImageStyle(style) && EmojiStyles.has(context, style, index)
     if (image) {
         val sheetNo = index / 256
-        val sheet by produceState(EmojiStyles.cached(style, sheetNo), style, sheetNo) {
-            if (value == null) value = EmojiStyles.sheet(context, style, sheetNo)
-        }
-        val s = sheet
+        // 12.1.0 beta 2: a sheet that is already decoded is used at once, so a cell does not start a state and an effect of its own (about 40 cells at every opening)
+        val ready = if (BetaPrefs.panelSteps) EmojiStyles.cached(style, sheetNo) else null
+        val s = ready ?: rememberEmojiSheet(context, style, sheetNo)
         if (s != null) {
             val src = EmojiStyles.srcOffset(index)
             Canvas(modifier.size(size)) {

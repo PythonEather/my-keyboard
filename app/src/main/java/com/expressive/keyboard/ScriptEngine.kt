@@ -1230,6 +1230,9 @@ object ScriptHost {
         return bytes.toString(Charsets.UTF_8)
     }
 
+    /** 12.1.0 beta 2: where the sound of a plugin was written once (key: plugin, length and hash of its text). */
+    private val voiceFiles = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     /** Звук из data: URI или файла архива мода. Большие файлы архива (музыка) играют прямо с диска, без загрузки в память. */
     private fun playAudio(ctx: Context, m: Mod, src: String, o: Map<String, Any?>): Int {
         val loop = o["loop"] == true
@@ -1239,12 +1242,18 @@ object ScriptHost {
         val path: String = if (stored != null && stored.startsWith(PluginParser.MEDIA_MARK)) {
             (PluginParser.mediaFile(ctx, m.plugin.id, stored) ?: throw IllegalArgumentException("playAudio: file \"$src\" is missing")).absolutePath
         } else {
-            val bytes = android.util.Base64.decode(stored ?: src.substringAfter(','), android.util.Base64.DEFAULT)
-            require(bytes.size < 8 * 1024 * 1024) { "playAudio: file is larger than 8 MB" }
-            val dir = java.io.File(ctx.cacheDir, "mod_audio").apply { mkdirs() }
-            val f = java.io.File(dir, "${m.plugin.id.hashCode()}_${src.hashCode()}.bin")
-            if (!f.exists() || f.length() != bytes.size.toLong()) f.writeBytes(bytes)
-            f.absolutePath
+            // 12.1.0 beta 2: a sound that was decoded once is played from its file again; before, every call decoded the whole base64 text first
+            val raw = stored ?: src
+            val cacheKey = if (BetaPrefs.voiceThread) "${m.plugin.id}|${raw.length}|${raw.hashCode()}" else null
+            val known = cacheKey?.let { voiceFiles[it] }?.takeIf { java.io.File(it).exists() }
+            known ?: run {
+                val bytes = android.util.Base64.decode(stored ?: src.substringAfter(','), android.util.Base64.DEFAULT)
+                require(bytes.size < 8 * 1024 * 1024) { "playAudio: file is larger than 8 MB" }
+                val dir = java.io.File(ctx.cacheDir, "mod_audio").apply { mkdirs() }
+                val f = java.io.File(dir, "${m.plugin.id.hashCode()}_${src.hashCode()}.bin")
+                if (!f.exists() || f.length() != bytes.size.toLong()) f.writeBytes(bytes)
+                f.absolutePath.also { p -> if (cacheKey != null) voiceFiles[cacheKey] = p }
+            }
         }
         val pid = m.nextPlayer++
         val voice = ModVoice(path, loop, gapless, m.reverb) { m.players.remove(pid) }

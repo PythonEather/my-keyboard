@@ -235,6 +235,16 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.AUDIO_OFF_MAIN, true
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Plugin sounds on their own thread",
+            "Starting, changing and stopping a plugin voice runs on one audio thread, a sound that was decoded once is not decoded again, and microphone events wait for the last one to be handled (a report showed 13 ms per playAudio and 900 ms of microphone events on the main thread). Turn off to run all of it on the main thread.",
+            BetaPrefs.VOICE_THREAD, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Emoji and clipboard panels open in two steps",
+            "The panel frame shows first and the list is built in the next frame, so opening a panel is two short frames instead of one long one (reports showed 166 to 216 ms). Turn off to build everything in one frame.",
+            BetaPrefs.PANEL_STEPS, true
+        )
+        BetaToggle(
             Icons.Rounded.Speed, "Keep the toolbar list between redraws",
             "The buttons of the toolbar above the keys are listed again only when plugins, their buttons or the language change, not at every redraw. Turn off to list them at every redraw.",
             BetaPrefs.TOOLBAR_CACHE, true

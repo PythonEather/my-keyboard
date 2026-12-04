@@ -1201,9 +1201,10 @@ class ComposeKeyboardService : InputMethodService(),
     private fun readBeforeBounded(ic: InputConnection, n: Int, site: String, maxMs: Long): String? {
         if (!(BetaPrefs.askOffThread && BetaPrefs.fieldWaitsOffMain)) return runCatching { ic.timedBefore(n, site)?.toString() }.getOrNull()
         val t0 = System.nanoTime()
+        val who = currentInputEditorInfo?.packageName ?: "?"
         val task = textReader.submit(java.util.concurrent.Callable<String?> {
             val s0 = System.nanoTime()
-            try { runCatching { ic.getTextBeforeCursor(n, 0)?.toString() }.getOrNull() } finally { TextReads.helper((System.nanoTime() - s0) / 1_000_000L) }
+            try { runCatching { ic.getTextBeforeCursor(n, 0)?.toString() }.getOrNull() } finally { TextReads.helper((System.nanoTime() - s0) / 1_000_000L, "$site in $who") }
         })
         return try {
             task.get(maxMs, java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -1231,12 +1232,13 @@ class ComposeKeyboardService : InputMethodService(),
         val ic = currentInputConnection ?: return false
         val mine = readSeq.incrementAndGet(kind)
         val generation = inputGeneration
+        val who = currentInputEditorInfo?.packageName ?: "?"
         textReader.execute {
             if (readSeq.get(kind) != mine) return@execute
             val t0 = System.nanoTime()
             val b = if (before > 0) runCatching { ic.getTextBeforeCursor(before, 0)?.toString() }.getOrNull() else null
             val a = if (after > 0) runCatching { ic.getTextAfterCursor(after, 0)?.toString() }.getOrNull() else null
-            TextReads.helper((System.nanoTime() - t0) / 1_000_000L)
+            TextReads.helper((System.nanoTime() - t0) / 1_000_000L, "ask $kind in $who")
             selectionHandler.post {
                 if (generation != inputGeneration || readSeq.get(kind) != mine) return@post
                 apply(b, a)

@@ -4,6 +4,9 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.PlaybackParams
 import android.media.audiofx.EnvironmentalReverb
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -100,10 +103,42 @@ internal class ModVoice(
     private var current: MediaPlayer? = null
     private var queued: MediaPlayer? = null
 
+    /**
+     * 12.1.0 beta 2: this voice lives on one shared audio thread: its players are made, started, changed and released there, so the
+     * calls to the system's media service (13 ms per playAudio and up to 23 ms per setAudio in a beta 1 report) never run on the main
+     * thread. The callbacks of a player arrive on the thread that made it, so all the state below is touched by that one thread.
+     * Off (BetaPrefs.voiceThread) = on the main thread, as in beta 1.
+     */
+    private val onThread = BetaPrefs.voiceThread
+    @Volatile private var updateQueued = false
+    private val applied = FloatArray(8)
+    private var appliedFor: MediaPlayer? = null
+    private var ratedFor: MediaPlayer? = null
+    private var ratedPitch = 1f
+    private var ratedRate = 1f
+
     private val chained get() = loop && gapless
 
-    fun start() {
-        val first = create()
+    private fun post(block: () -> Unit) {
+        if (onThread) handler.post { runCatching { block() } } else block()
+    }
+
+    private fun finished() {
+        if (onThread) mainHandler.post(onFinished) else onFinished()
+    }
+
+    fun start() = post { startNow() }
+
+    private fun startNow() {
+        if (dead) return
+        val first = try {
+            create()
+        } catch (e: Exception) {
+            // the file could not be opened: the voice is over, the script is told it finished
+            dead = true
+            finished()
+            return
+        }
         current = first
         first.setOnPreparedListener { p ->
             if (dead) return@setOnPreparedListener
@@ -136,13 +171,13 @@ internal class ModVoice(
                 } else {
                     // следующий не успел подготовиться (очень короткий файл): начинаем заново, пауза неизбежна
                     current = null
-                    start()
+                    startNow()
                 }
             } else if (!loop) {
                 runCatching { done.release() }
                 if (current === done) current = null
                 dead = true
-                onFinished()
+                finished()
             }
         }
         return mp
@@ -170,6 +205,7 @@ internal class ModVoice(
     /**
      * Применяет громкость, панораму, реверберацию, а при withRate — ещё высоту тона и скорость.
      * Высоту тона нельзя задавать у игрока, который ждёт в очереди: на некоторых версиях Android PlaybackParams запускает воспроизведение.
+     * 12.1.0 beta 2: the pitch and speed are set again only when they changed (each set is a call to the media service).
      */
     private fun apply(mp: MediaPlayer, withRate: Boolean) {
         val (l, r) = VoiceMath.panGains(pan)
@@ -185,28 +221,72 @@ internal class ModVoice(
                 mp.setAuxEffectSendLevel(0f)
             }
         }
-        if (withRate && (pitch != 1f || rate != 1f)) {
-            runCatching { mp.playbackParams = PlaybackParams().setPitch(pitch.coerceIn(0.25f, 4f)).setSpeed(rate.coerceIn(0.25f, 4f)) }
+        if (withRate) {
+            val wanted = pitch != 1f || rate != 1f
+            val had = ratedFor === mp && (ratedPitch != 1f || ratedRate != 1f)
+            if ((wanted || had) && (ratedFor !== mp || pitch != ratedPitch || rate != ratedRate)) {
+                runCatching { mp.playbackParams = PlaybackParams().setPitch(pitch.coerceIn(0.25f, 4f)).setSpeed(rate.coerceIn(0.25f, 4f)) }
+                ratedFor = mp
+                ratedPitch = pitch
+                ratedRate = rate
+            }
+            appliedFor = mp
+            rememberApplied()
         }
     }
+
+    private fun rememberApplied() {
+        applied[0] = volume; applied[1] = pan; applied[2] = pitch; applied[3] = rate
+        applied[4] = distance; applied[5] = maxDistance; applied[6] = reverbSend; applied[7] = reverbSize
+    }
+
+    private fun sameAsApplied() =
+        applied[0] == volume && applied[1] == pan && applied[2] == pitch && applied[3] == rate &&
+            applied[4] == distance && applied[5] == maxDistance && applied[6] == reverbSend && applied[7] == reverbSize
 
     /** kb.setAudio: меняет параметры уже играющего звука. */
     fun update() {
         if (dead) return
-        current?.let { apply(it, withRate = true) }
+        if (!onThread) {
+            updateNow()
+            return
+        }
+        // a burst of setAudio calls becomes one change with the newest values
+        if (updateQueued) return
+        updateQueued = true
+        handler.post {
+            updateQueued = false
+            runCatching { updateNow() }
+        }
+    }
+
+    private fun updateNow() {
+        if (dead) return
+        val cur = current
+        if (cur != null && cur === appliedFor && sameAsApplied()) return
+        cur?.let { apply(it, withRate = true) }
         // игрок в очереди получит высоту тона, когда станет текущим
         queued?.let { apply(it, withRate = false) }
     }
 
     fun stop() {
         dead = true
-        val players = listOf(current, queued)
-        current = null
-        queued = null
+        if (onThread) {
+            handler.post { runCatching { releaseAll(takePlayers()) } }
+            return
+        }
+        val players = takePlayers()
         // 12.1.0 alpha 32: stop and release ask the system's media service; a report showed the main thread waiting 107 ms in release
         if (BetaPrefs.audioOffMain) {
             Thread({ releaseAll(players) }, "voice-release").also { it.isDaemon = true }.start()
         } else releaseAll(players)
+    }
+
+    private fun takePlayers(): List<MediaPlayer?> {
+        val players = listOf(current, queued)
+        current = null
+        queued = null
+        return players
     }
 
     private fun releaseAll(players: List<MediaPlayer?>) {
@@ -217,5 +297,15 @@ internal class ModVoice(
                 runCatching { p.release() }
             }
         }
+    }
+
+    private companion object {
+        private val handler: Handler by lazy {
+            val t = HandlerThread("voice-audio")
+            t.isDaemon = true
+            t.start()
+            Handler(t.looper)
+        }
+        private val mainHandler = Handler(Looper.getMainLooper())
     }
 }
