@@ -810,7 +810,9 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
     val minWidth = maxWidth
     Row(
         // кнопок мало — они стоят по центру; много — ряд прокручивается
-        modifier = Modifier.fillMaxHeight().horizontalScroll(rememberScrollState()).widthIn(min = minWidth).padding(start = 4.dp, end = if (shieldOn) 46.dp else 4.dp)
+        // the shield's room is cut off BEFORE the scroll, so buttons scroll inside what is left and never slide under the shield
+        modifier = Modifier.fillMaxHeight().padding(end = if (shieldOn) 46.dp else 0.dp).horizontalScroll(rememberScrollState())
+            .widthIn(min = if (shieldOn) minWidth - 46.dp else minWidth).padding(horizontal = 4.dp)
             .pointerInput(ids) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = start@{ at ->

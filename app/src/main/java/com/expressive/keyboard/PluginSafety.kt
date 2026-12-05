@@ -194,8 +194,9 @@ internal fun BoxScope.SecurityIndicatorLayer(settings: KeyboardSettings, palette
                 null, tint = fg, modifier = Modifier.size(15.dp)
             )
             Text(
-                shown.text, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp)
+                // the label is shown in full: it takes all the room the chip has (up to two lines), and only then is it cut
+                shown.text, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
             )
             if (shown.danger) {
                 Box(

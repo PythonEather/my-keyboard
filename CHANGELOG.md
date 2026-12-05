@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta7
+Seventh beta of the performance update. Full notes: `release-notes/12.1.0beta7.md`.
+- **The security shield no longer covers a toolbar button.** With many toolbar buttons the last ones slid under the shield. The room for the shield is now cut off before the buttons scroll, so they scroll only in the space left of it.
+- **The security chip shows its full label.** The text was cut at one line and 200 dp, so a long label such as a plugin name with "reading text + internet" ended in "...". It now uses all the room the chip has, up to two lines.
+
 ## 12.1.0beta6
 Sixth beta of the performance update. Full notes: `release-notes/12.1.0beta6.md`.
 - **A new plugin security reminder: shield and chip.** The repeating banner and the red dot are gone. A shield in the toolbar lights in the theme colour while a plugin uses something sensitive; tap it to see what each plugin can reach and counts of what it did. A small chip shows for about two seconds the first time a plugin uses a permission and again when something changes (an update, a new permission, a new internet address). Danger (the microphone, or text, clipboard or now playing together with internet) is a bright red chip that shakes for two seconds, with **Mute 1h**. Plugins you mark **Trusted** never show the chip. Only reminders: nothing is blocked or switched off.
