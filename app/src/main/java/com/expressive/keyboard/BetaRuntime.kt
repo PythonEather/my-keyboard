@@ -73,19 +73,20 @@ internal object SettingsSnapshot {
 /**
  * Keyboard safe mode. [begin] runs first thing when the keyboard service starts and sets a flag that [markStable] clears once the
  * keyboard has been on screen for a moment (or was hidden or closed on purpose). A flag that is still set at the next start means
- * the process died in between: two failed starts in a row start without your plugins, four put the settings back to their
- * defaults. The settings are copied first and the copy can be restored from Diagnostics.
+ * the process died in between. Since 12.1.0 beta 5 it counts as a failed start only when a crash was recorded too (the system ending
+ * the app for memory is not a failure), two failed starts in a row start without your plugins, and the settings are never reset.
  */
 internal object SafeMode {
     private const val FILE = "v12_safe_mode"
     private const val IN_FLIGHT = "in_flight"
     private const val FAILURES = "failures"
+    private const val CRASHED = "crashed"
     private const val COPY_FILE = "safe_mode_settings_copy.json"
 
     /** Your own plugins are off for this run of the app (the built-in ones stay). */
     @Volatile var pluginsOff = false
         private set
-    /** The settings were put back to their defaults at this start. */
+    /** Kept so older screens still compile: since 12.1.0 beta 5 safe mode never puts the settings back to defaults. */
     @Volatile var settingsWereReset = false
         private set
     private var began = false
@@ -99,43 +100,35 @@ internal object SafeMode {
             BetaPrefs.init(context)
             val p = sp(context)
             if (!BetaPrefs.safeMode) {
-                p.edit().putBoolean(IN_FLIGHT, false).putInt(FAILURES, 0).commit()
+                p.edit().putBoolean(IN_FLIGHT, false).putBoolean(CRASHED, false).putInt(FAILURES, 0).commit()
                 return
             }
-            val d = SafeModeLogic.decide(p.getBoolean(IN_FLIGHT, false), p.getInt(FAILURES, 0))
-            var failures = d.failures
+            val d = SafeModeLogic.decide(p.getBoolean(IN_FLIGHT, false), p.getBoolean(CRASHED, false), p.getInt(FAILURES, 0))
             pluginsOff = d.pluginsOff
-            if (d.resetSettings) {
-                runCatching {
-                    File(context.applicationContext.filesDir, COPY_FILE).writeText(SettingsSnapshot.capture(context))
-                    val prefs = KeyboardPrefs.prefs(context)
-                    val edit = prefs.edit()
-                    for (k in prefs.all.keys) if (!SettingsDiff.isSecret(k)) edit.remove(k)
-                    edit.commit()
-                    settingsWereReset = true
-                    failures = SafeModeLogic.PLUGINS_OFF_AT
-                }
-            }
             // commit(), not apply(): the process may die a moment later and the flag has to be on disk
-            p.edit().putInt(FAILURES, failures).putBoolean(IN_FLIGHT, true).commit()
+            p.edit().putInt(FAILURES, d.failures).putBoolean(IN_FLIGHT, true).putBoolean(CRASHED, false).commit()
         }
+    }
+
+    /** Called by the crash handler (any thread) when an uncaught exception is about to end the process: this is what makes a dead start a failed one. */
+    fun noteCrash(context: Context) {
+        runCatching { sp(context).edit().putBoolean(CRASHED, true).commit() }
     }
 
     /** The start worked (the keyboard was on screen for a moment) or ended on purpose: forget the failures. */
     fun markStable(context: Context) {
-        runCatching { sp(context).edit().putBoolean(IN_FLIGHT, false).putInt(FAILURES, 0).apply() }
-        if (pluginsOff || settingsWereReset) {
-            // the keyboard works now; the notice stays until the person has seen it in Diagnostics
-        }
+        runCatching { sp(context).edit().putBoolean(IN_FLIGHT, false).putBoolean(CRASHED, false).putInt(FAILURES, 0).apply() }
     }
 
     /** The start ended on purpose (the window was hidden or the service closed): not a failure, but not yet proof of a good start either. */
     fun endedOnPurpose(context: Context) {
-        runCatching { sp(context).edit().putBoolean(IN_FLIGHT, false).apply() }
+        // commit(): the flag has to be on disk at once, the process may end right after the window closes
+        runCatching { sp(context).edit().putBoolean(IN_FLIGHT, false).commit() }
     }
 
     fun hasSettingsCopy(context: Context): Boolean = File(context.applicationContext.filesDir, COPY_FILE).exists()
 
+    /** A copy made by an earlier version (12.0 to 12.1.0 beta 4) that reset the settings: it can still be put back. */
     fun restoreSettingsCopy(context: Context): Boolean = runCatching {
         val f = File(context.applicationContext.filesDir, COPY_FILE)
         SettingsSnapshot.apply(context, f.readText())
@@ -149,9 +142,8 @@ internal object SafeMode {
         val failures = runCatching { sp(context).getInt(FAILURES, 0) }.getOrDefault(0)
         return buildString {
             append("on")
-            if (failures > 0) append(", $failures failed start(s) in a row")
+            if (failures > 0) append(", $failures crashed start(s) in a row")
             if (pluginsOff) append(", your plugins are off this time")
-            if (settingsWereReset) append(", settings were put back to defaults (a copy is kept)")
         }
     }
 }

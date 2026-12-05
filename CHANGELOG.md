@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta5
+Fifth beta of the performance update. Full notes: `release-notes/12.1.0beta5.md`.
+- **Safe mode never resets your settings.** A start that dies counts as failed only if the app recorded a real crash. Android ending the app (out of memory, a swipe away) blames nothing. Two crashed starts in a row still start without your own plugins.
+- **Parts of the keyboard fail on their own.** The 3D and shader layers, physics, the plugin microphone, the word predictor and each plugin have their own failure count: the first failure reloads the part, the second reloads it lighter, the third switches it off with a message. Failures are forgiven after 24 hours; more than 3 in a minute switches the part off at once. Diagnostics -> Parts shows them and turns them back on.
+- **Automatic backup.** A .zip is saved into `Download/ExpressiveKeyboardPro/` every day (or week, or only after an update) and before a part is switched off. You tick what goes in; the newest 7 stay. Restore lets you pick which parts come back.
+
 ## 12.1.0beta4
 Fourth beta of the performance update. Full notes: `release-notes/12.1.0beta4.md`.
 - **Shapes are written with the native `JSON.stringify`.** `kb.overlay`, `kb.background` and `kb.defineGroup` turned every field of every shape into two arrays in script before sending (script side of a 230-shape list: 1.73 ms, now 0.75 ms in a desktop test). Plain shapes are now written in one native call and read by the keyboard straight from it; everything else (`gl`, `batch`, images, shaders, number lists) is encoded as before. An `undefined` field is left out and `NaN` or `Infinity` is sent as `null`.

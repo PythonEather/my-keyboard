@@ -487,9 +487,7 @@ object ScriptHost {
                     m.stopped = true
                     stoppedMods[m.plugin.id] = "blew its time limit 3 times in a row"
                     log(m.plugin.id, "⏸ mod slowed the keyboard down and was turned off until restart")
-                    appContext?.let { c ->
-                        main.post { Toast.makeText(c, "Plugin \"" + m.plugin.id + "\" was too slow and is stopped until restart", Toast.LENGTH_LONG).show() }
-                    }
+                    guardPlugin(m, "blew its time limit 3 times in a row")
                 }
             }
             Result.failure(t)
@@ -528,6 +526,7 @@ object ScriptHost {
         }
         firstLoad = false
         appContext = context.applicationContext
+        PartGuard.attach(context)
         mods.values.forEach(::stop)
         mods = emptyMap()
         stoppedMods.clear()
@@ -546,30 +545,65 @@ object ScriptHost {
         ModFx.reset()
         val next = LinkedHashMap<String, Mod>()
         loadTimes.clear()
-        for (p in plugins) {
-            val src = p.script ?: continue
-            val m = Mod(p)
-            val started = SystemClock.uptimeMillis()
-            val runtime = runCatching {
-                when (p.scriptEngine) {
-                    PluginScriptEngine.QUICKJS -> QuickJsPluginRuntime(context.assets)
-                    PluginScriptEngine.LUA -> LuaPluginRuntime(context.assets)
-                }
-            }.onFailure { log(p.id, "✕ " + describe(it)) }.getOrNull() ?: continue
-            m.runtime = runtime
-            exec(m, maxOf(LOAD_BUDGET_MS, m.plugin.callBudgetMs.toLong()), "load") {
-                runtime.load(bindings(m), PRELUDE + "\n" + preludeExtra(context), src, p.id + (if (p.scriptEngine == PluginScriptEngine.LUA) ".lua" else ".js"))
-            }.onSuccess {
-                next[p.id] = m
-                val took = SystemClock.uptimeMillis() - started
-                loadTimes[p.id] = p.id + " (" + p.scriptEngine.name.lowercase() + ") " + took + " ms"
-                log(p.id, "✓ loaded in " + took + " ms")
-            }.onFailure { stop(m) }
-        }
+        for (p in plugins) loadOne(context, p)?.let { next[p.id] = it }
         mods = next
         lastApp = ""
         publish()
         renderTick++
+    }
+
+    /** Starts one plugin's script (runtime, prelude, its own top level). Returns null if it could not start. */
+    private fun loadOne(context: Context, p: KeyboardPlugin): Mod? {
+        val src = p.script ?: return null
+        val m = Mod(p)
+        val started = SystemClock.uptimeMillis()
+        val runtime = runCatching {
+            when (p.scriptEngine) {
+                PluginScriptEngine.QUICKJS -> QuickJsPluginRuntime(context.assets)
+                PluginScriptEngine.LUA -> LuaPluginRuntime(context.assets)
+            }
+        }.onFailure { log(p.id, "✕ " + describe(it)) }.getOrNull() ?: return null
+        m.runtime = runtime
+        var ok = false
+        exec(m, maxOf(LOAD_BUDGET_MS, m.plugin.callBudgetMs.toLong()), "load") {
+            runtime.load(bindings(m), PRELUDE + "\n" + preludeExtra(context), src, p.id + (if (p.scriptEngine == PluginScriptEngine.LUA) ".lua" else ".js"))
+        }.onSuccess {
+            ok = true
+            val took = SystemClock.uptimeMillis() - started
+            loadTimes[p.id] = p.id + " (" + p.scriptEngine.name.lowercase() + ") " + took + " ms"
+            log(p.id, "✓ loaded in " + took + " ms")
+        }.onFailure { stop(m) }
+        return if (ok) m else null
+    }
+
+    /**
+     * 12.1.0 beta 5: loads ONE plugin again and leaves the others as they are (the part guard uses it after a plugin was stopped
+     * for being too slow). The plugin's own state is lost, as with any reload of it.
+     */
+    private fun restartMod(id: String) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { restartMod(id) }
+            return
+        }
+        val ctx = appContext ?: return
+        val old = mods[id] ?: return
+        stop(old)
+        stoppedMods.remove(id)
+        val fresh = loadOne(ctx, old.plugin)
+        val next = LinkedHashMap(mods)
+        if (fresh != null) next[id] = fresh else next.remove(id)
+        mods = next
+        publish()
+        renderTick++
+    }
+
+    /** 12.1.0 beta 5: a stopped plugin goes to the part guard: reload it (twice), then leave it off until the person turns it back on. */
+    private fun guardPlugin(m: Mod, reason: String) {
+        val ctx = appContext ?: return
+        val id = m.plugin.id
+        val action = PartGuard.fail(ctx, PartGuard.plugin(id), reason)
+        if (action == PartGuardLogic.Action.SWITCH_OFF) main.post { PluginRepository.setEnabled(ctx, id, false) }
+        else main.postDelayed({ restartMod(id) }, 500L)
     }
 
     private fun stop(m: Mod) {

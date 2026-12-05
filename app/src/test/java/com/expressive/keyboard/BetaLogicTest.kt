@@ -255,13 +255,66 @@ class SettingsDiffTest {
 
 class SafeModeLogicTest {
     @Test fun aCleanStartResetsTheCount() {
-        assertEquals(SafeModeLogic.Decision(0, false, false), SafeModeLogic.decide(false, 3))
+        assertEquals(SafeModeLogic.Decision(0, false), SafeModeLogic.decide(false, false, 3))
+        assertEquals(SafeModeLogic.Decision(0, false), SafeModeLogic.decide(false, true, 3))
     }
 
-    @Test fun failuresEscalate() {
-        assertEquals(SafeModeLogic.Decision(1, false, false), SafeModeLogic.decide(true, 0))
-        assertEquals(SafeModeLogic.Decision(2, true, false), SafeModeLogic.decide(true, 1))
-        assertEquals(SafeModeLogic.Decision(4, true, true), SafeModeLogic.decide(true, 3))
+    @Test fun onlyARecordedCrashCounts() {
+        assertEquals(SafeModeLogic.Decision(1, false), SafeModeLogic.decide(true, true, 0))
+        assertEquals(SafeModeLogic.Decision(2, true), SafeModeLogic.decide(true, true, 1))
+        assertEquals(SafeModeLogic.Decision(5, true), SafeModeLogic.decide(true, true, 4))
+    }
+
+    @Test fun aKillBySystemBlamesNothing() {
+        assertEquals(SafeModeLogic.Decision(0, false), SafeModeLogic.decide(true, false, 0))
+        assertEquals(SafeModeLogic.Decision(1, false), SafeModeLogic.decide(true, false, 1))
+        // a count left by an older version plus a kill: not blamed, plugins stay on
+        assertEquals(SafeModeLogic.Decision(3, false), SafeModeLogic.decide(true, false, 3))
+    }
+}
+
+class PartGuardLogicTest {
+    private val t0 = 1_000_000L
+
+    @Test fun failuresEscalateReloadLighterOff() {
+        val a = PartGuardLogic.fail(PartGuardLogic.State(), t0)
+        assertEquals(PartGuardLogic.Action.RELOAD, a.action)
+        val b = PartGuardLogic.fail(a.state, t0 + 120_000)
+        assertEquals(PartGuardLogic.Action.RELOAD_LIGHT, b.action)
+        val c = PartGuardLogic.fail(b.state, t0 + 240_000)
+        assertEquals(PartGuardLogic.Action.SWITCH_OFF, c.action)
+    }
+
+    @Test fun failuresAreForgivenAfterADay() {
+        val a = PartGuardLogic.fail(PartGuardLogic.State(), t0)
+        val later = t0 + PartGuardLogic.FORGIVE_MS + 1
+        assertEquals(PartGuardLogic.State(), PartGuardLogic.settled(a.state, later))
+        assertEquals(PartGuardLogic.Action.RELOAD, PartGuardLogic.fail(a.state, later).action)
+    }
+
+    @Test fun aBurstSwitchesThePartOff() {
+        var st = PartGuardLogic.State()
+        var last = PartGuardLogic.Action.RELOAD
+        // strikes would escalate anyway; the burst rule must act on its own even when strikes were forgiven in between
+        for (i in 0..3) {
+            val o = PartGuardLogic.fail(st.copy(strikes = 0), t0 + i * 1000L)
+            st = o.state
+            last = o.action
+        }
+        assertEquals(PartGuardLogic.Action.SWITCH_OFF, last)
+    }
+
+    @Test fun lighterModeLastsUntilForgiven() {
+        val s = PartGuardLogic.State(2, t0, listOf(t0))
+        assertTrue(PartGuardLogic.light(s, t0 + 1000))
+        assertFalse(PartGuardLogic.light(s, t0 + PartGuardLogic.FORGIVE_MS + 1))
+    }
+
+    @Test fun stateSurvivesTheRoundTrip() {
+        val s = PartGuardLogic.State(2, 123L, listOf(1L, 2L))
+        assertEquals(s, PartGuardLogic.State.decode(s.encode()))
+        assertEquals(PartGuardLogic.State(), PartGuardLogic.State.decode(null))
+        assertEquals(PartGuardLogic.State(), PartGuardLogic.State.decode("junk"))
     }
 }
 

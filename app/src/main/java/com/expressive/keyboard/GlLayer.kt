@@ -213,6 +213,23 @@ object GlSupport {
         SceneStore.drop(key)
     }
 
+    /** 12.1.0 beta 5: raised to start the GL layers again after the drawing thread failed (see [partFailed]). */
+    val restartTick = mutableIntStateOf(0)
+    /** 12.1.0 beta 5: the GL part has failed twice lately: layers draw at half resolution at most. */
+    @Volatile var lite = false
+
+    /**
+     * 12.1.0 beta 5: the GL drawing thread died or could not start. The part guard decides: start the layers again (twice, the second
+     * time lighter) or leave the GL layers off until the person turns them back on. Nothing else in the keyboard is touched.
+     */
+    fun partFailed(app: Context, why: String) {
+        val action = PartGuard.fail(app, PartGuard.GL, why)
+        lite = action == PartGuardLogic.Action.RELOAD_LIGHT
+        if (action != PartGuardLogic.Action.SWITCH_OFF) {
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ restartTick.intValue++ }, 400L)
+        }
+    }
+
     fun fail(frag: String, message: String) {
         if (errors.size > 32) errors.clear()
         errors[frag.hashCode()] = message
@@ -514,14 +531,17 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
 
     override fun run() {
         try {
+            GlSupport.lite = PartGuard.isLight(app, PartGuard.GL)
             if (!initEgl()) {
                 prepared?.item?.let { GlSupport.fail(it.frag, "GL: could not create an OpenGL ES context") }
+                if (alive) GlSupport.partFailed(app, "could not create an OpenGL ES context")
                 return
             }
             loop()
         } catch (t: Throwable) {
             Log.w(GlSupport.TAG, "gl thread failed", t)
             prepared?.item?.let { GlSupport.fail(it.frag, "GL: " + (t.message ?: t.javaClass.simpleName)) }
+            if (alive) GlSupport.partFailed(app, "drawing thread failed: " + (t.message ?: t.javaClass.simpleName))
         } finally {
             releaseEgl()
             markRelease(1)
@@ -674,6 +694,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         } else {
             quality = 1f
         }
+        if (GlSupport.lite) quality = min(quality, 0.5f)
         if (!GlSupport.perfVisible.value) return
         perfDraws++
         perfNanos += costNanos
@@ -1541,11 +1562,16 @@ private fun BoxScope.GlPerfOverlay() {
 /** GL-слои из списка элементов: рисуются под обычными фигурами того же слоя. */
 @Composable
 internal fun BoxScope.GlItems(items: List<OverlayItem>) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // 12.1.0 beta 5: after repeated failures the GL part stays off (the rest of the keyboard and the plugins carry on)
+    val offList = PartGuard.offParts
+    if (PartGuard.isOff(ctx, PartGuard.GL) || PartGuard.GL in offList) return
     if (GlSupport.perfVisible.value) GlPerfOverlay()
+    val restart = GlSupport.restartTick.intValue
     var n = 0
     for (it in items) {
         if (it is OverlayItem.Gl && n < GlSupport.MAX_LAYERS) {
-            key(n) { GlItemLayer(it) }
+            key(n, restart) { GlItemLayer(it) }
             n++
         }
     }

@@ -573,6 +573,8 @@ object WordPredictorEngine {
         appContext = appContext ?: app
         val code = lang.dict ?: lang.id
         lastUse[code] = android.os.SystemClock.elapsedRealtime()
+        // 12.1.0 beta 5: after repeated failures the predictor stays off until it is turned back on in Diagnostics
+        if (PartGuard.isOff(app, PartGuard.PREDICTOR)) return
         if (!force && dicts.containsKey(code)) return
         if (!loading.add(code)) {
             if (force) staleWhileLoading.add(code)
@@ -638,6 +640,11 @@ object WordPredictorEngine {
                 if (dict.bigrams == null) dict.bigrams = Dictionaries.readBigrams(app, code)
                 if (dict.trigrams == null) dict.trigrams = Dictionaries.readTrigrams(app, code)
                 if (dict.names.isEmpty()) dict.names = Dictionaries.readNames(app, code)
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                // 12.1.0 beta 5: this dictionary could not be built (out of memory, a broken file): the part guard decides, the keyboard carries on
+                dicts.remove(code)
+                if (PartGuard.fail(app, PartGuard.PREDICTOR, "dictionary $code: " + (t.message ?: t.javaClass.simpleName)) != PartGuardLogic.Action.SWITCH_OFF) restart = true
             } finally {
                 loading.remove(code)
                 if (restart || staleWhileLoading.contains(code)) prepare(app, lang, force = true)

@@ -79,12 +79,12 @@ internal fun SmartToolsPage(settings: KeyboardSettings) {
     SettingsSection("Safe mode and updates") {
         BetaToggle(
             Icons.Rounded.Security, "Safe mode",
-            "If the keyboard fails to start twice in a row it starts without your plugins; after four failures the settings go back to defaults (a copy is kept)",
+            "If the keyboard crashes while starting twice in a row it starts without your own plugins. The app being ended by Android (for memory, say) does not count, and your settings are never reset",
             BetaPrefs.SAFE_MODE, true
         )
         DiagRow("Safe mode now", SafeMode.describe(context))
         if (SafeMode.hasSettingsCopy(context)) {
-            ActionItem(Icons.Rounded.Restore, "Put back the settings from before the reset", "Your settings as they were before safe mode reset them", onClick = {
+            ActionItem(Icons.Rounded.Restore, "Put back the settings from before the reset", "A copy kept by an older version that reset your settings", onClick = {
                 val ok = SafeMode.restoreSettingsCopy(context)
                 Toast.makeText(context, tr(if (ok) "Settings put back" else "Could not put the settings back"), Toast.LENGTH_SHORT).show()
                 tick++
@@ -106,6 +106,8 @@ internal fun SmartToolsPage(settings: KeyboardSettings) {
             })
         }
     }
+    PartsSection()
+    AutoBackupSection()
     SettingsSection("Settings look") {
         BetaToggle(
             Icons.Rounded.Palette, "New settings look",

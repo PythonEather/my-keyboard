@@ -1178,6 +1178,8 @@ object PluginRepository {
     fun isEnabled(id: String) = id !in disabled
 
     fun setEnabled(context: Context, id: String, enabled: Boolean) {
+        // 12.1.0 beta 5: turning a plugin on by hand also clears what the part guard remembers about it
+        if (enabled) PartGuard.turnBackOn(context, PartGuard.plugin(id))
         disabled = if (enabled) disabled - id else disabled + id
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putStringSet("disabled", disabled).apply()
         recompute(context.applicationContext)

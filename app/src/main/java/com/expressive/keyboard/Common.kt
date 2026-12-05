@@ -195,6 +195,8 @@ object CrashLog {
 
     private class Handler(private val app: android.content.Context, private val prev: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {
         override fun uncaughtException(t: Thread, e: Throwable) {
+            // 12.1.0 beta 5: a real crash is what makes a start that dies a failed one for safe mode (a kill by the system leaves no such note)
+            runCatching { SafeMode.noteCrash(app) }
             runCatching {
                 val version = runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "?"
                 val text = buildString {

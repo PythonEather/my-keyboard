@@ -861,6 +861,8 @@ object ModAudio {
             return
         }
         if (!hasPermission(context)) return
+        // 12.1.0 beta 5: after repeated failures the plugin microphone stays off until it is turned back on in Diagnostics
+        if (PartGuard.isOff(context, PartGuard.AUDIO)) return
         running = true
         lateinit var t: Thread
         t = Thread({ loop(t) }, "mod-audio")
@@ -911,6 +913,11 @@ object ModAudio {
             }
         } catch (_: RuntimeException) {
             // микрофон занял голосовой ввод или система его не дала
+        } catch (t: Throwable) {
+            // 12.1.0 beta 5: something worse than a busy microphone: the part guard decides if it starts again
+            if (PartGuard.failNow(PartGuard.AUDIO, t.javaClass.simpleName + ": " + (t.message ?: "")) != PartGuardLogic.Action.SWITCH_OFF) {
+                main.postDelayed({ ScriptHost.refreshDevices() }, 600L)
+            }
         } finally {
             runCatching { rec.stop() }
             rec.release()

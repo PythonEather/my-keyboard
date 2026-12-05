@@ -474,6 +474,7 @@ class ComposeKeyboardService : InputMethodService(),
         Diag.serviceCreated()
         StartProbe.begin(this)
         SafeMode.begin(this)
+        PartGuard.attach(this)
         BackgroundBatch.attach(this)
         SlowFrameLog.attach(this)
         Diag.describeWith { "panel=${kb.panel.name} language=${kb.language.id}" }
@@ -830,7 +831,7 @@ class ComposeKeyboardService : InputMethodService(),
         IdleAudit.shown(true)
         BackgroundBatch.keyboardShown(true)
         // on screen for four seconds without a crash: the start was good (safe mode forgets its failed starts)
-        inputView?.postDelayed({ SafeMode.markStable(this) }, 4000L)
+        inputView?.postDelayed({ SafeMode.markStable(this); AutoBackup.runIfDue(this) }, 4000L)
         serviceScope.launch(Dispatchers.IO) { UpdateHealth.runIfNeeded(this@ComposeKeyboardService) }
         moveLifecycle(Lifecycle.State.RESUMED)
         voice.refreshPermission()

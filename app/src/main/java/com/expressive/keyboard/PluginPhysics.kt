@@ -66,6 +66,22 @@ internal object PluginPhysics {
 
     val available: Boolean get() = PhysicsNative.available
 
+    /** 12.1.0 beta 5: the physics part failed. Every world is let go (their memory comes back); the guard decides if physics may run again. */
+    private fun physicsFailed(t: Throwable) {
+        Log.w(TAG, "physics engine failed", t)
+        PartGuard.failNow(PartGuard.PHYSICS, t.javaClass.simpleName + ": " + (t.message ?: ""))
+        releaseAll()
+    }
+
+    @Synchronized
+    fun releaseAll() {
+        for (e in worlds.entries.toList()) {
+            e.value.alive = false
+            if (PhysicsNative.available) runCatching { PhysicsNative.destroy(e.value.handle) }
+        }
+        worlds.clear()
+    }
+
     /** A mod stopped or was removed: its worlds go with it. */
     @Synchronized
     fun release(pluginId: String) {
@@ -83,7 +99,17 @@ internal object PluginPhysics {
         fun def(name: String, body: (Array<Any?>) -> Any?) {
             p[name] = ScriptBinding(name) { a ->
                 if (!PhysicsNative.available) throw IllegalStateException("physics is not available on this build")
-                synchronized(this) { body(a) }
+                if (PartGuard.isOffNow(PartGuard.PHYSICS)) throw IllegalStateException("physics is switched off after repeated failures (Diagnostics, Parts)")
+                try {
+                    synchronized(this) { body(a) }
+                } catch (e: Exception) {
+                    // a mistake in the plugin's own call (a bad argument) is the plugin's business, not a failure of the physics part
+                    throw e
+                } catch (t: Throwable) {
+                    // an error of the engine itself (out of memory, a broken native library): the part guard takes over
+                    physicsFailed(t)
+                    throw IllegalStateException("physics failed: " + (t.message ?: t.javaClass.simpleName))
+                }
             }
         }
         def("create") { a -> create(pluginId, opts(a, 0)) }
