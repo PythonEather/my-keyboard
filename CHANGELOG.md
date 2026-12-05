@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta4
+Fourth beta of the performance update. Full notes: `release-notes/12.1.0beta4.md`.
+- **Shapes are written with the native `JSON.stringify`.** `kb.overlay`, `kb.background` and `kb.defineGroup` turned every field of every shape into two arrays in script before sending (script side of a 230-shape list: 1.73 ms, now 0.75 ms in a desktop test). Plain shapes are now written in one native call and read by the keyboard straight from it; everything else (`gl`, `batch`, images, shaders, number lists) is encoded as before. An `undefined` field is left out and `NaN` or `Infinity` is sent as `null`.
+
 ## 12.1.0beta3
 Third beta of the performance update. Full notes: `release-notes/12.1.0beta3.md`.
 - **Plugin calls are read in one pass.** The text a QuickJS plugin sends (shape lists above all) was parsed with `org.json` into a tree and then copied into maps and lists; frames of 130 to 250 ms in the beta 2 reports were spent there. It is now read once, straight into the final maps and lists, and short strings are shared. Anything the new reader does not accept is read the old way.

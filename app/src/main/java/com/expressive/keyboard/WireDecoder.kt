@@ -102,6 +102,8 @@ internal class WireDecoder(
             "p" -> { comma(); skip(); lists.getOrNull(number().toInt()) ?: error("Unknown packed list") }
             "a" -> { comma(); skip(); list() }
             "o" -> { comma(); skip(); map() }
+            // 12.1.0 beta 4: ["r", json] is a value written with the plain JSON.stringify of the bridge (see shapeList in plugin-bridge.js)
+            "r" -> { comma(); skip(); plain(0) }
             else -> error("Unknown QuickJS value")
         }
         skip()
@@ -151,6 +153,56 @@ internal class WireDecoder(
             if (c == ',') continue
             if (c == ']') return out
             fail("expected , or ]")
+        }
+    }
+
+    private fun plain(depth: Int): Any? {
+        if (depth > 64) fail("too deep")
+        return when (s[i]) {
+            '{' -> plainMap(depth)
+            '[' -> plainList(depth)
+            '"' -> string()
+            'n' -> { literal("null"); null }
+            't' -> { literal("true"); true }
+            'f' -> { literal("false"); false }
+            else -> number()
+        }
+    }
+
+    private fun plainList(depth: Int): List<Any?> {
+        i++ // [
+        val out = ArrayList<Any?>()
+        skip()
+        if (s[i] == ']') { i++; return out }
+        while (true) {
+            skip()
+            out.add(plain(depth + 1))
+            skip()
+            val c = s[i++]
+            if (c == ',') continue
+            if (c == ']') return out
+            fail("expected , or ]")
+        }
+    }
+
+    private fun plainMap(depth: Int): Map<String, Any?> {
+        i++ // {
+        val out = LinkedHashMap<String, Any?>()
+        skip()
+        if (s[i] == '}') { i++; return out }
+        while (true) {
+            skip()
+            if (s[i] != '"') fail("a key is a string")
+            val key = string()
+            skip()
+            expect(':')
+            skip()
+            out[key] = plain(depth + 1)
+            skip()
+            val c = s[i++]
+            if (c == ',') continue
+            if (c == '}') return out
+            fail("expected , or }")
         }
     }
 

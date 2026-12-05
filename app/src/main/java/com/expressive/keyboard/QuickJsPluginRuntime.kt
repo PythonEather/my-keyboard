@@ -176,6 +176,7 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
             }
             "p" -> packed.getOrNull(value.getInt(1)) ?: error("Unknown packed list")
             "a" -> value.getJSONArray(1).let { array -> List(array.length()) { decode(array.get(it), packed = packed) } }
+            "r" -> plain(value.get(1))
             "o" -> value.getJSONArray(1).let { entries ->
                 buildMap {
                     for (i in 0 until entries.length()) {
@@ -185,6 +186,21 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
                 }
             }
             else -> error("Unknown QuickJS value")
+        }
+        else -> value
+    }
+
+    /** 12.1.0 beta 4: a value written as plain JSON (tag "r"), turned into the same maps and lists; only used when WireDecoder could not read the call. */
+    private fun plain(value: Any?): Any? = when (value) {
+        null, JSONObject.NULL -> null
+        is Number -> value.toDouble()
+        is JSONArray -> List(value.length()) { plain(value.get(it)) }
+        is JSONObject -> buildMap {
+            val names = value.keys()
+            while (names.hasNext()) {
+                val name = names.next()
+                put(name, plain(value.get(name)))
+            }
         }
         else -> value
     }

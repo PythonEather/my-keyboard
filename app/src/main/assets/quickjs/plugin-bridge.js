@@ -126,6 +126,34 @@
         }
     }
 
+    // 12.1.0 beta 4: the lists of shapes that kb.overlay, kb.background and kb.defineGroup take. Every field of every shape went through
+    // encode() here, which builds two arrays per field in script (slow on QuickJS on a phone), and the keyboard then read the doubled text.
+    // A shape that is plain data (a rect, circle, oval, line, path, text, pixels or group element) is written with the native
+    // JSON.stringify instead and marked ["r", json]; the keyboard reads the object straight from it. Fields that are undefined are left
+    // out and NaN or Infinity are written as null; the keyboard treated each of those as "not given" already. Anything else in the list
+    // (a gl or batch layer with its number lists, an image, a shader, a typed array) and any shape that stringify cannot write keeps the
+    // ordinary encoding, item by item.
+    const PLAIN_SHAPE = { __proto__: null, line: true, path: true, rect: true, circle: true, oval: true, text: true, pixels: true, group: true };
+
+    function shapeList(list) {
+        const n = list.length;
+        if (n === 0 || n > 100000 || (n >= PACK_MIN && typeof list[0] === "number")) return stringify(encode(list, 0));
+        let text = "[\"a\",[";
+        for (let i = 0; i < n; i++) {
+            const item = list[i];
+            if (i !== 0) text += ",";
+            let json;
+            if (item !== null && typeof item === "object" && !isArray(item)) {
+                const type = item.type;
+                if (type === undefined || PLAIN_SHAPE[type] === true) {
+                    try { json = stringify(item); } catch (_) { json = undefined; }
+                }
+            }
+            text += json === undefined ? stringify(encode(item, 1)) : "[\"r\"," + json + "]";
+        }
+        return text + "]]";
+    }
+
     function installProperty(object, name, value) {
         // Define an own data property even for a key such as "__proto__".
         define(object, name, { __proto__: null, value, writable: true, configurable: true, enumerable: true });
@@ -160,16 +188,29 @@
             }
             case "b": {
                 const id = value[1];
+                const name = value[2];
+                const shapes = name === "overlay" || name === "background" || name === "defineGroup";
                 const binding = function (...args) {
-                    const wire = tuple();
+                    let text;
                     side = null;
                     packing = pack;
                     try {
-                        for (let i = 0; i < args.length; i++) wire[i] = encode(args[i], 0);
+                        if (shapes) {
+                            text = "[";
+                            for (let i = 0; i < args.length; i++) {
+                                if (i !== 0) text += ",";
+                                const arg = args[i];
+                                text += isArray(arg) ? shapeList(arg) : stringify(encode(arg, 0));
+                            }
+                            text += "]";
+                        } else {
+                            const wire = tuple();
+                            for (let i = 0; i < args.length; i++) wire[i] = encode(args[i], 0);
+                            text = stringify(wire);
+                        }
                     } finally {
                         packing = false;
                     }
-                    let text = stringify(wire);
                     let lists;
                     if (side !== null) {
                         lists = side;
