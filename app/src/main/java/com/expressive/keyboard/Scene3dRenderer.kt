@@ -469,7 +469,9 @@ internal class Scene3dRenderer(
                 GLES20.glDisable(GLES20.GL_BLEND)
                 var c = false
                 if (useInst) c = drawInstancedDepth(mat, c)
+                resetDrawCache()
                 for (s in opaque) if (!s.inGroup) c = drawSurface(s, c)
+                resetDrawCache()
                 if (c) GLES20.glDisable(GLES20.GL_CULL_FACE)
                 cur = savedLocs
                 shadow.end()
@@ -527,6 +529,7 @@ internal class Scene3dRenderer(
             GLES20.glUniform4f(cur.uShadow, 0f, 0f, -1f, 0f)
             GLES20.glDepthRangef(0.5f, 1f)
             GLES20.glFrontFace(GLES20.GL_CW)
+            resetDrawCache()
             for (s in opaque) {
                 if (s.mirror > 0f || s.model[13] < h) continue
                 val model = s.model
@@ -546,6 +549,7 @@ internal class Scene3dRenderer(
             // the floor itself, partly see-through so that the picture under it shows
             GLES20.glEnable(GLES20.GL_BLEND)
             GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            resetDrawCache()
             for (s in opaque) if (s.mirror > 0f && s.seen) {
                 val solid = s.color
                 s.color = floatArrayOf(solid[0], solid[1], solid[2], solid[3] * (1f - 0.85f * s.mirror))
@@ -555,12 +559,14 @@ internal class Scene3dRenderer(
             GLES20.glDisable(GLES20.GL_BLEND)
         }
         if (useInst) culling = drawInstancedMain(culling, state, frame, fx, n, sunMat, sun, shadowSize)
+        resetDrawCache()
         for (s in opaque) if (s.seen && !s.inGroup && (floor == null || s.mirror <= 0f)) culling = drawSurface(s, culling)
         if (translucent.isNotEmpty()) {
             // after the solid objects, far to near, blended over them; they do not write depth, so they cannot hide each other wrongly
             GLES20.glEnable(GLES20.GL_BLEND)
             GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
             GLES20.glDepthMask(false)
+            resetDrawCache()
             for (s in translucent) if (s.seen) culling = drawSurface(s, culling)
             GLES20.glDepthMask(true)
         }
@@ -689,6 +695,7 @@ internal class Scene3dRenderer(
         val cam = frame.pos
         var visited = 0
         val reuse = BetaPrefs.sceneReuseOn
+        dsOn = reuse   // 12.1.0 beta 13: the same switch also turns off the skipping of repeated GL state in drawSurface
         for (o in state.objects.values) {
             if (visited++ >= cap) break
             if (!o.visible) continue
@@ -1038,50 +1045,110 @@ internal class Scene3dRenderer(
     }
 
     /** Draws one surface; returns whether back-face culling is on afterwards. */
+    // ------------------------------------------------------------------ 12.1.0 beta 12 -> 13: drawSurface skips what the last surface already set
+    // What the GL state holds after the last drawSurface call of a run of calls (one program). A run starts at resetDrawCache() or when
+    // `cur` is another program; the first surface of a run sets everything, the next ones only what differs.
+    private var dsLocs: Locs? = null
+    private var dsOn = true
+    private var dsEm0 = Float.NaN
+    private var dsEm1 = Float.NaN
+    private var dsEm2 = Float.NaN
+    private var dsSpec0 = Float.NaN
+    private var dsSpec1 = Float.NaN
+    private var dsUnlit = Float.NaN
+    private var dsAlphaCut = Float.NaN
+    private var dsReflect = Float.NaN
+    private var dsHasTex = Float.NaN
+    private var dsSkin = Float.NaN
+    private var dsVbo = -1
+    private var dsStride = -1
+    private var dsAttrSkin = -1
+    private var dsIbo = -1
+
+    /** Call before a run of drawSurface calls, and after anything else touched the program, buffers or attributes. */
+    private fun resetDrawCache() {
+        dsLocs = null
+    }
+
     private fun drawSurface(s: Surface, culling: Boolean): Boolean {
         val cull = applyCull(s.doubleSided, culling)
+        if (dsLocs !== cur || !dsOn) {
+            dsLocs = cur
+            dsEm0 = Float.NaN; dsEm1 = Float.NaN; dsEm2 = Float.NaN
+            dsSpec0 = Float.NaN; dsSpec1 = Float.NaN
+            dsUnlit = Float.NaN; dsAlphaCut = Float.NaN; dsReflect = Float.NaN; dsHasTex = Float.NaN; dsSkin = Float.NaN
+            dsVbo = -1; dsStride = -1; dsAttrSkin = -1; dsIbo = -1
+        }
+        var calls = 1   // the draw itself
+        // the matrices and the colour differ for almost every surface: always sent
         GLES20.glUniformMatrix4fv(cur.uModel, 1, false, s.model, 0)
         GLES20.glUniformMatrix3fv(cur.uNormalMat, 1, false, s.normal, 0)
         GLES20.glUniform4fv(cur.uColor, 1, s.color, 0)
-        GLES20.glUniform3fv(cur.uEmissive, 1, s.emissive, 0)
-        GLES20.glUniform2f(cur.uSpec, s.specular, s.shininess)
-        GLES20.glUniform1f(cur.uUnlit, if (s.unlit) 1f else 0f)
-        GLES20.glUniform1f(cur.uAlphaCut, s.alphaCut)
-        GLES20.glUniform1f(cur.uReflect, s.reflect)
+        calls += 3
+        val em = s.emissive
+        if (em[0] != dsEm0 || em[1] != dsEm1 || em[2] != dsEm2) {
+            GLES20.glUniform3fv(cur.uEmissive, 1, em, 0)
+            dsEm0 = em[0]; dsEm1 = em[1]; dsEm2 = em[2]
+            calls++
+        }
+        if (s.specular != dsSpec0 || s.shininess != dsSpec1) {
+            GLES20.glUniform2f(cur.uSpec, s.specular, s.shininess)
+            dsSpec0 = s.specular; dsSpec1 = s.shininess
+            calls++
+        }
+        val unlit = if (s.unlit) 1f else 0f
+        if (unlit != dsUnlit) { GLES20.glUniform1f(cur.uUnlit, unlit); dsUnlit = unlit; calls++ }
+        if (s.alphaCut != dsAlphaCut) { GLES20.glUniform1f(cur.uAlphaCut, s.alphaCut); dsAlphaCut = s.alphaCut; calls++ }
+        if (s.reflect != dsReflect) { GLES20.glUniform1f(cur.uReflect, s.reflect); dsReflect = s.reflect; calls++ }
         val tex = s.texture
+        val hasTex = if (tex != null) 1f else 0f
+        if (hasTex != dsHasTex) { GLES20.glUniform1f(cur.uHasTex, hasTex); dsHasTex = hasTex; calls++ }
         if (tex != null) {
-            GLES20.glUniform1f(cur.uHasTex, 1f)
             bindTexture(tex, cur.uTex, 1)
-        } else {
-            GLES20.glUniform1f(cur.uHasTex, 0f)
+            calls++
         }
         val p = s.part
         val rows = s.rows
         val skin = p.skinned && rows != null
-        GLES20.glUniform1f(cur.uSkin, if (skin) 1f else 0f)
-        if (skin) GLES20.glUniform4fv(cur.uPal, rows!!.size / 4, rows, 0)
+        val skinF = if (skin) 1f else 0f
+        if (skinF != dsSkin) { GLES20.glUniform1f(cur.uSkin, skinF); dsSkin = skinF; calls++ }
+        if (skin) { GLES20.glUniform4fv(cur.uPal, rows!!.size / 4, rows, 0); calls++ }
         val stride = if (p.skinned) 64 else 32
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, p.vbo)
-        GLES20.glEnableVertexAttribArray(0)
-        GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, stride, 0)
-        GLES20.glEnableVertexAttribArray(1)
-        GLES20.glVertexAttribPointer(1, 3, GLES20.GL_FLOAT, false, stride, 12)
-        GLES20.glEnableVertexAttribArray(2)
-        GLES20.glVertexAttribPointer(2, 2, GLES20.GL_FLOAT, false, stride, 24)
-        if (skin) {
-            GLES20.glEnableVertexAttribArray(3)
-            GLES20.glVertexAttribPointer(3, 4, GLES20.GL_FLOAT, false, stride, 32)
-            GLES20.glEnableVertexAttribArray(4)
-            GLES20.glVertexAttribPointer(4, 4, GLES20.GL_FLOAT, false, stride, 48)
-        } else {
-            GLES20.glDisableVertexAttribArray(3)
-            GLES20.glDisableVertexAttribArray(4)
+        if (p.vbo != dsVbo || stride != dsStride) {
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, p.vbo)
+            GLES20.glEnableVertexAttribArray(0)
+            GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, stride, 0)
+            GLES20.glEnableVertexAttribArray(1)
+            GLES20.glVertexAttribPointer(1, 3, GLES20.GL_FLOAT, false, stride, 12)
+            GLES20.glEnableVertexAttribArray(2)
+            GLES20.glVertexAttribPointer(2, 2, GLES20.GL_FLOAT, false, stride, 24)
+            dsVbo = p.vbo; dsStride = stride
+            dsAttrSkin = -1   // the pointers of attributes 3 and 4 belong to the buffer that was bound when they were set
+            calls += 7
         }
-        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, p.ibo)
+        val attrSkin = if (skin) 1 else 0
+        if (attrSkin != dsAttrSkin) {
+            if (skin) {
+                GLES20.glEnableVertexAttribArray(3)
+                GLES20.glVertexAttribPointer(3, 4, GLES20.GL_FLOAT, false, stride, 32)
+                GLES20.glEnableVertexAttribArray(4)
+                GLES20.glVertexAttribPointer(4, 4, GLES20.GL_FLOAT, false, stride, 48)
+                calls += 4
+            } else {
+                GLES20.glDisableVertexAttribArray(3)
+                GLES20.glDisableVertexAttribArray(4)
+                calls += 2
+            }
+            dsAttrSkin = attrSkin
+        }
+        if (p.ibo != dsIbo) {
+            GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, p.ibo)
+            dsIbo = p.ibo
+            calls++
+        }
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, p.count, if (p.wide) GLES20.GL_UNSIGNED_INT else GLES20.GL_UNSIGNED_SHORT, 0)
         frameDraws++
-        // 8 uniforms, texture flag (+ bind), skin flag (+ palette), 2 buffer binds, 3 or 5 attributes (enable + pointer, or disable), the draw
-        frameCalls += 8 + (if (tex != null) 2 else 1) + (if (skin) 2 else 1) + 2 + (if (skin) 10 else 8) + 1
+        frameCalls += calls
         return cull
     }
 }

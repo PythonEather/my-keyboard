@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta13
+Thirteenth beta of the performance update. Full notes: `release-notes/12.1.0beta13.md`.
+- **Objects drawn one by one set only what changed.** Each such object (see-through ones, skinned ones, objects with a model of their own) used to send 21 GL calls: 8 uniforms, the texture and skin flags, two buffer binds, 8 attribute calls and the draw. Now the matrices and the colour are always sent, and a uniform, buffer or attribute setup is sent only when it differs from the object drawn just before. Objects that share a model and look cost about 6 calls instead of 21.
+- **Same switch.** "Reuse unchanged 3D scene objects" in Diagnostics -> Performance also turns this off, so one switch compares beta 13 with beta 11 behaviour.
+- The `gl calls` number of the `kb.glDebug` line and of saved scene benchmark lines now counts the calls that were really sent.
+
 ## 12.1.0beta12
 Twelfth beta of the performance update. Full notes: `release-notes/12.1.0beta12.md`.
 - **A patch that only moves the camera now costs almost nothing to copy.** When no object was named in a patch since the last copy, the copy of the scene for drawing uses the same list of objects again instead of rebuilding a 2000-entry map.
