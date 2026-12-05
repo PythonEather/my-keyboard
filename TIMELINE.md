@@ -7,6 +7,7 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
+| 12.1.0beta4 | 2026-12-05 | `7822a71` | 12.1.0beta4: shapes written with native JSON.stringify |
 | 12.1.0beta3 | 2026-12-05 | `f1030ae` | 12.1.0beta3: plugin calls read in one pass, colour cache |
 | 12.1.0beta2 | 2026-12-04 | `731e7d1` | 12.1.0beta2: audio thread, panel steps, helper report |
 | 12.1.0beta1 | 2026-12-04 | `05f16c4` | 12.1.0 beta 1 |
