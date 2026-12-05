@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta9
+Ninth beta of the performance update. Full notes: `release-notes/12.1.0beta9.md`.
+- **Benchmark lines show the scene numbers.** A saved scene benchmark line now also holds the scene time per frame (average and longest), draw calls, GL calls of the object paths and the object count, so the report tells how much of a frame the drawing took.
+- **New example: Benchmark: 3D scene (Lua).** Same grid of cubes as the JavaScript one, but the objects stand still and only the camera orbits, so it measures drawing without the script's own cost. An option moves a quarter of the objects as the JavaScript one does.
+
 ## 12.1.0beta8
 Eighth beta of the performance update. Full notes: `release-notes/12.1.0beta8.md`.
 - **More numbers on the `kb.glDebug` line.** The line now also shows the scene time per frame, draw calls (and how many were instanced), GL calls of the object paths, the number of objects and how much time plugin calls took per second. Nothing about drawing or running plugins changed: this only measures, and only while `kb.glDebug(true)` is on.

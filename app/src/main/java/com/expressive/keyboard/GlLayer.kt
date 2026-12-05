@@ -84,6 +84,43 @@ object GlSupport {
     /** Bumped whenever live uniforms or cached meshes change: a renderer with a static shader redraws only when this moves. */
     @Volatile var liveVersion = 0
 
+    /** 12.1.0 beta 9: while a kb.bench run is on, the scene numbers of every frame are added up here and saved in the run's line. */
+    @Volatile @JvmField var benchOn = false
+    private val benchLock = Any()
+    private var benchFrames = 0L
+    private var benchNs = 0L
+    private var benchMaxNs = 0L
+    private var benchDraws = 0L
+    private var benchInst = 0L
+    private var benchCalls = 0L
+    private var benchObjs = 0L
+
+    fun benchReset() {
+        synchronized(benchLock) { benchFrames = 0L; benchNs = 0L; benchMaxNs = 0L; benchDraws = 0L; benchInst = 0L; benchCalls = 0L; benchObjs = 0L }
+    }
+
+    fun benchRecord(ns: Long, draws: Int, inst: Int, calls: Int, objs: Int) {
+        synchronized(benchLock) {
+            benchFrames++
+            benchNs += ns
+            if (ns > benchMaxNs) benchMaxNs = ns
+            benchDraws += draws
+            benchInst += inst
+            benchCalls += calls
+            benchObjs += objs
+        }
+    }
+
+    /** The scene part of a saved benchmark line, or an empty text when no scene frame was drawn during the run. */
+    fun benchLine(): String = synchronized(benchLock) {
+        if (benchFrames == 0L) return ""
+        val n = benchFrames
+        String.format(
+            java.util.Locale.US, "scene avg %.1f ms, max %.1f ms, draws %d (inst %d), gl calls %d, objs %d per frame (%d scene frames)",
+            benchNs / 1e6 / n, benchMaxNs / 1e6, benchDraws / n, benchInst / n, benchCalls / n, benchObjs / n, n
+        )
+    }
+
     /** 12.1.0 beta 8: plugin call time and count since the last kb.glDebug line (counted only while kb.glDebug is on, whole milliseconds per call). */
     val statScriptMs = java.util.concurrent.atomic.AtomicLong()
     val statScriptCalls = java.util.concurrent.atomic.AtomicLong()
@@ -1340,12 +1377,14 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         ).also { scene3d = it }
         texturePool.sync(item)
         val perf = GlSupport.perfVisible.value
-        val timed = FrameCost.on || perf
+        val bench = GlSupport.benchOn
+        val timed = FrameCost.on || perf || bench
         val t0 = if (timed) System.nanoTime() else 0L
         val moving = r.draw(spec, state, cam, depth, item.blend, 1000f / item.fps.coerceAtLeast(1))
         if (timed) {
             val dt = System.nanoTime() - t0
             if (FrameCost.on) FrameCost.scene(dt)
+            if (bench) GlSupport.benchRecord(dt, r.frameDraws, r.frameInstDraws, r.frameCalls, r.frameObjects)
             if (perf) {
                 // 12.1.0 beta 8: the scene part of this frame, for the kb.glDebug line
                 perfSceneNs += dt

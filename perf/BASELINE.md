@@ -25,6 +25,10 @@ instanced calls that took. To compare with the old drawing, switch "Instanced 3D
 row. The question to answer from it: is the frame time spent in `scene` (shader and draw cost) or outside it (composition and frame
 pacing)? If `scene` is a small part of the frame ms, changing the draw path will not help much.
 
+From beta 9 the scene lines end with the scene numbers of the whole run, and the example **Benchmark: 3D scene (Lua)** keeps the objects still
+(only the camera orbits). Use it for the drawing cost, and the same example with "Move a quarter" on, or the JavaScript one, for the
+script cost. Turn safe mode off before a run.
+
 ## Start wait (alpha 16)
 
 The cold start has a long wait between the end of onCreate and Android's first request for the keyboard view (12 s, 2.3 s, 24 s and
