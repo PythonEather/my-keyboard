@@ -2,8 +2,8 @@
 {
   "id": "bench.scene_lua",
   "name": "Benchmark: 3D scene (Lua)",
-  "version": "1.0",
-  "description": "A repeatable test for the 3D scene, written in Lua. By default the objects stand still and only the camera orbits, so the line shows what drawing costs without the script moving objects. Turn on \"Move a quarter of the objects\" to add the script's own cost. Run it per object count (100, 500, 2000) before and after an update, and compare the saved lines in Diagnostics -> Share report.",
+  "version": "1.1",
+  "description": "A repeatable test for the 3D scene, written in Lua. The scene is updated 30 times a second from the keyboard's frame event (setInterval cannot do that: it waits at least 50 ms). By default the objects stand still and only the camera orbits, so the line shows what drawing costs without the script moving objects. Turn on \"Move a quarter of the objects\" to add the script's own cost. Run it per object count (100, 500, 2000) before and after an update, and compare the saved lines in Diagnostics -> Share report.",
   "icon": "📐",
   "config": [
     { "id": "objects", "title": "Objects", "type": "slider", "min": 100, "max": 2000, "step": 100, "default": 500 },
@@ -14,17 +14,20 @@
 }
 ]=]
 
--- How to use it (needs 12.1.0 beta 9 or newer):
+-- How to use it (needs 12.1.0 beta 10 or newer):
 --   1. Diagnostics -> turn on "Collect timings". Turn off safe mode.
 --   2. Here: pick the number of objects and turn "Run the test" on. Leave "Move a quarter" off to measure drawing alone.
 --   3. Close the keyboard and open it again. The scene plays for the chosen time, then a message says the line was saved.
 --   4. Turn "Run the test" off, repeat for the other counts (and once with "Move a quarter" on), then Diagnostics -> Share report.
--- The camera always orbits, because a still scene is not redrawn and would cost nothing.
+-- The camera always orbits, because a still scene is not redrawn and would cost nothing. The scene is updated 30 times a second from the
+-- "frame" event (version 1.1; version 1.0 used setInterval, which cannot go faster than every 50 ms, so it updated only about 18 times a second).
 -- The same objects and the same movements are used on every run, so lines can be compared with each other and with the JavaScript
 -- version (Benchmark: 3D scene), which always moves a quarter of the objects.
 
 local LAYER = "bench"
-local timer, endTimer = nil, nil
+local endTimer = nil
+local animating = false
+local acc, angle, tick, dist, count, moving = 0, 0, 0, 0, 0, false
 local finished = false   -- one run per switch-on: the next opening of the keyboard does not start it again
 local running = false
 
@@ -63,7 +66,7 @@ local function describe(n)
 end
 
 local function stop()
-  if timer then clearInterval(timer); timer = nil end
+  animating = false
   if endTimer then clearTimeout(endTimer); endTimer = nil end
   if running then running = false; kb.bench("cancel") end
 end
@@ -73,7 +76,7 @@ local function start(allowMeasure)
   local c = kb.config()
   local n = math.max(1, math.min(2000, c.objects or 500))
   local secs = math.max(5, math.min(120, c.seconds or 20))
-  local moving = c.moving == true
+  moving = c.moving == true
   stop()
   if not kb.supports("scene3d") then kb.toast("This keyboard version has no 3D scenes"); return end
   local measure = allowMeasure == true and c.run == true and not finished and kb.supports("bench")
@@ -83,28 +86,36 @@ local function start(allowMeasure)
   local err = kb.bench("begin", "scene lua", n)
   if err ~= nil and err ~= "" then kb.toast(tostring(err)); return end
   running = true
-  local angle, tick = 0, 0
-  local dist = cols(n) * 1.2 + 3
-  timer = setInterval(function()
-    angle = angle + 0.02
-    tick = tick + 1
-    local patch = { camera = { pos = { math.sin(angle) * dist, dist * 0.55, math.cos(angle) * dist } } }
-    if moving then
-      local objs = {}
-      -- every fourth object turns: n / 4 changes cross from the script to the keyboard in each frame
-      for i = tick % 4, n - 1, 4 do objs["o" .. i] = { rot = { 0, (angle * 60 + i * 7) % 360, 0 } } end
-      patch.objects = objs
-    end
-    kb.scene(LAYER, patch)
-  end, 33)
+  count = n
+  acc, angle, tick = 0, 0, 0
+  dist = cols(n) * 1.2 + 3
+  animating = true
   endTimer = setTimeout(function()
-    if timer then clearInterval(timer); timer = nil end
+    animating = false
     running = false
     finished = true
-    local line = kb.bench("end", moving and "moving a quarter of the objects each frame" or "static objects, orbiting camera")
+    local line = kb.bench("end", (moving and "moving a quarter of the objects each frame" or "static objects, orbiting camera") .. ", 30 updates a second from the frame event")
     kb.toast((line ~= nil and line ~= "") and "Benchmark saved. Turn the test off, or pick another object count." or "Benchmark did not finish")
   end, secs * 1000)
 end
+
+-- one update every 33 ms, whatever the rate of the frame event (up to 60 a second): the same work on every run
+kb.on("frame", function(dt)
+  if not animating then return end
+  acc = acc + dt
+  if acc < 33 then return end
+  acc = acc % 33
+  angle = angle + 0.02
+  tick = tick + 1
+  local patch = { camera = { pos = { math.sin(angle) * dist, dist * 0.55, math.cos(angle) * dist } } }
+  if moving then
+    local objs = {}
+    -- every fourth object turns: count / 4 changes cross from the script to the keyboard in each update
+    for i = tick % 4, count - 1, 4 do objs["o" .. i] = { rot = { 0, (angle * 60 + i * 7) % 360, 0 } } end
+    patch.objects = objs
+  end
+  kb.scene(LAYER, patch)
+end)
 
 setTimeout(function() start(false) end, 600)
 kb.on("show", function() start(true) end)

@@ -397,6 +397,9 @@ internal class Scene3dRenderer(
     @JvmField var frameInstDraws = 0
     @JvmField var frameCalls = 0
     @JvmField var frameObjects = 0
+    /** 12.1.0 beta 10: nanoseconds of the last frame spent collecting the surfaces, and sorting them and packing the instance groups. */
+    @JvmField var frameCollectNs = 0L
+    @JvmField var frameGroupNs = 0L
 
     /**
      * Draws the objects of [state] seen by [frame]. [depthBuffer] is false when the phone gave no depth buffer
@@ -408,6 +411,8 @@ internal class Scene3dRenderer(
         frameInstDraws = 0
         frameCalls = 0
         frameObjects = 0
+        frameCollectNs = 0L
+        frameGroupNs = 0L
         sync(spec)
         if (!ensureProgram()) return false
         cur = mainLocs
@@ -420,7 +425,10 @@ internal class Scene3dRenderer(
         // 12.1.0 alpha 17: with instanced drawing a scene may hold up to 2048 objects; without it (switch off, no OpenGL ES 3.0, no depth buffer) only the first 256 are drawn, as before
         val inst = depthBuffer && wantInstancing()
         val cap = if (inst) Int.MAX_VALUE else SceneParser.MAX_OBJECTS
+        val tCollect = System.nanoTime()
         val moving = if (BetaPrefs.sceneFast) collectFast(spec, state, frame, depthBuffer, now, sun, cap) else collectLegacy(spec, state, frame, now, cap)
+        val tGroups = System.nanoTime()
+        frameCollectNs = tGroups - tCollect
         lastInstanced = 0
         lastInstDraws = 0
         frameObjects = opaque.size + translucent.size
@@ -429,6 +437,7 @@ internal class Scene3dRenderer(
         // near things first: the pixels behind them are then skipped (moved up from the main pass in alpha 17: the instances are packed in this order)
         if (fx.culling) opaque.sortBy { it.distance }
         val useInst = inst && buildGroups()
+        frameGroupNs = System.nanoTime() - tGroups
         var sunMat: FloatArray? = null
         if (fx.autoQuality && lastFrameNs != 0L) quality.frame((now - lastFrameNs) / 1_000_000f, targetMs)
         lastFrameNs = now

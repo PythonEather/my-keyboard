@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta10
+Tenth beta of the performance update. Full notes: `release-notes/12.1.0beta10.md`.
+- **The scene time is split.** The `kb.glDebug` line and the saved scene benchmark lines now show how much of the scene time went to collecting the surfaces and to sorting and packing the instance groups. The rest is the shadow pass, uniforms and the GL submit.
+- **Benchmark: 3D scene (Lua) 1.1** updates the scene 30 times a second from the frame event. Before, it used `setInterval`, which waits at least 50 ms, so it updated only about 18 times a second.
+- **PLUGINS.md:** says that `setInterval` cannot go faster than every 50 ms and points to the frame event for animation.
+
 ## 12.1.0beta9
 Ninth beta of the performance update. Full notes: `release-notes/12.1.0beta9.md`.
 - **Benchmark lines show the scene numbers.** A saved scene benchmark line now also holds the scene time per frame (average and longest), draw calls, GL calls of the object paths and the object count, so the report tells how much of a frame the drawing took.

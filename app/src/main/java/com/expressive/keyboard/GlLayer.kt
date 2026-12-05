@@ -94,12 +94,14 @@ object GlSupport {
     private var benchInst = 0L
     private var benchCalls = 0L
     private var benchObjs = 0L
+    private var benchCollectNs = 0L
+    private var benchGroupNs = 0L
 
     fun benchReset() {
-        synchronized(benchLock) { benchFrames = 0L; benchNs = 0L; benchMaxNs = 0L; benchDraws = 0L; benchInst = 0L; benchCalls = 0L; benchObjs = 0L }
+        synchronized(benchLock) { benchFrames = 0L; benchNs = 0L; benchMaxNs = 0L; benchDraws = 0L; benchInst = 0L; benchCalls = 0L; benchObjs = 0L; benchCollectNs = 0L; benchGroupNs = 0L }
     }
 
-    fun benchRecord(ns: Long, draws: Int, inst: Int, calls: Int, objs: Int) {
+    fun benchRecord(ns: Long, draws: Int, inst: Int, calls: Int, objs: Int, collectNs: Long, groupNs: Long) {
         synchronized(benchLock) {
             benchFrames++
             benchNs += ns
@@ -108,6 +110,8 @@ object GlSupport {
             benchInst += inst
             benchCalls += calls
             benchObjs += objs
+            benchCollectNs += collectNs
+            benchGroupNs += groupNs
         }
     }
 
@@ -116,8 +120,9 @@ object GlSupport {
         if (benchFrames == 0L) return ""
         val n = benchFrames
         String.format(
-            java.util.Locale.US, "scene avg %.1f ms, max %.1f ms, draws %d (inst %d), gl calls %d, objs %d per frame (%d scene frames)",
-            benchNs / 1e6 / n, benchMaxNs / 1e6, benchDraws / n, benchInst / n, benchCalls / n, benchObjs / n, n
+            java.util.Locale.US, "scene avg %.1f ms (collect %.1f, sort+groups %.1f, rest %.1f), max %.1f ms, draws %d (inst %d), gl calls %d, objs %d per frame (%d scene frames)",
+            benchNs / 1e6 / n, benchCollectNs / 1e6 / n, benchGroupNs / 1e6 / n, (benchNs - benchCollectNs - benchGroupNs) / 1e6 / n,
+            benchMaxNs / 1e6, benchDraws / n, benchInst / n, benchCalls / n, benchObjs / n, n
         )
     }
 
@@ -502,6 +507,8 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
     private var perfSceneInst = 0L
     private var perfSceneCalls = 0L
     private var perfSceneObjs = 0L
+    private var perfSceneCollectNs = 0L
+    private var perfSceneGroupNs = 0L
 
     // render-to-texture (feedback: true): two framebuffers, the shader reads the other one as iPrev
     private var fbo = IntArray(2)
@@ -753,8 +760,8 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         // 12.1.0 beta 8: scene ms, draw calls (and instanced ones), GL calls of the object paths and objects per frame, plugin call time per second
         val sf = perfSceneFrames
         val sceneText = if (sf > 0) String.format(
-            java.util.Locale.US, "  | scene %.1f ms  draws %d (inst %d)  gl calls %d  objs %d",
-            perfSceneNs / 1e6 / sf, perfSceneDraws / sf, perfSceneInst / sf, perfSceneCalls / sf, perfSceneObjs / sf
+            java.util.Locale.US, "  | scene %.1f ms (collect %.1f, groups %.1f)  draws %d (inst %d)  gl calls %d  objs %d",
+            perfSceneNs / 1e6 / sf, perfSceneCollectNs / 1e6 / sf, perfSceneGroupNs / 1e6 / sf, perfSceneDraws / sf, perfSceneInst / sf, perfSceneCalls / sf, perfSceneObjs / sf
         ) else ""
         val sMs = GlSupport.statScriptMs.getAndSet(0L)
         val sCalls = GlSupport.statScriptCalls.getAndSet(0L)
@@ -767,6 +774,8 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         perfSceneInst = 0L
         perfSceneCalls = 0L
         perfSceneObjs = 0L
+        perfSceneCollectNs = 0L
+        perfSceneGroupNs = 0L
         GlSupport.perfTick.intValue++
         perfStart = now
         perfDraws = 0
@@ -1384,7 +1393,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         if (timed) {
             val dt = System.nanoTime() - t0
             if (FrameCost.on) FrameCost.scene(dt)
-            if (bench) GlSupport.benchRecord(dt, r.frameDraws, r.frameInstDraws, r.frameCalls, r.frameObjects)
+            if (bench) GlSupport.benchRecord(dt, r.frameDraws, r.frameInstDraws, r.frameCalls, r.frameObjects, r.frameCollectNs, r.frameGroupNs)
             if (perf) {
                 // 12.1.0 beta 8: the scene part of this frame, for the kb.glDebug line
                 perfSceneNs += dt
@@ -1393,6 +1402,8 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
                 perfSceneInst += r.frameInstDraws
                 perfSceneCalls += r.frameCalls
                 perfSceneObjs += r.frameObjects
+                perfSceneCollectNs += r.frameCollectNs
+                perfSceneGroupNs += r.frameGroupNs
             }
         }
         return moving
