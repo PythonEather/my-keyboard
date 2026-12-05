@@ -130,6 +130,35 @@ object Mat4 {
         multiplyInto(t.a, t.d, out)            // T * (R * S)
     }
 
+    /**
+     * 12.1.0 beta 12: the same matrix as [trsInto] (T * Ry * Rx * Rz * S), worked out with the product written out instead of five 4x4
+     * multiplications and a thread-local lookup. It can differ from [trsInto] by rounding (about 1e-6); the scene uses it only while
+     * "Reuse unchanged 3D scene objects" is on, so the switch off still gives the exact beta 10 numbers. An angle of exactly 0 skips its
+     * cosine and sine (they are exactly 1 and 0).
+     */
+    fun trsDirectInto(pos: FloatArray, rotDeg: FloatArray, scale: FloatArray, out: FloatArray) {
+        val ax = rotDeg[0]; val ay = rotDeg[1]; val az = rotDeg[2]
+        val cx: Float; val sx: Float; val cy: Float; val sy: Float; val cz: Float; val sz: Float
+        if (ax == 0f) { cx = 1f; sx = 0f } else { val r = Math.toRadians(ax.toDouble()); cx = cos(r).toFloat(); sx = sin(r).toFloat() }
+        if (ay == 0f) { cy = 1f; sy = 0f } else { val r = Math.toRadians(ay.toDouble()); cy = cos(r).toFloat(); sy = sin(r).toFloat() }
+        if (az == 0f) { cz = 1f; sz = 0f } else { val r = Math.toRadians(az.toDouble()); cz = cos(r).toFloat(); sz = sin(r).toFloat() }
+        val sxx = scale[0]; val syy = scale[1]; val szz = scale[2]
+        // R = Ry * Rx * Rz, row r column c; column c is then multiplied by scale[c]
+        out[0] = (cy * cz + sy * sx * sz) * sxx
+        out[1] = (cx * sz) * sxx
+        out[2] = (-sy * cz + cy * sx * sz) * sxx
+        out[3] = 0f
+        out[4] = (-cy * sz + sy * sx * cz) * syy
+        out[5] = (cx * cz) * syy
+        out[6] = (sy * sz + cy * sx * cz) * syy
+        out[7] = 0f
+        out[8] = (sy * cx) * szz
+        out[9] = -sx * szz
+        out[10] = (cy * cx) * szz
+        out[11] = 0f
+        out[12] = pos[0]; out[13] = pos[1]; out[14] = pos[2]; out[15] = 1f
+    }
+
     /** glTF rotation quaternion (x, y, z, w) as a matrix. */
     fun fromQuaternion(x: Float, y: Float, z: Float, w: Float): FloatArray {
         val n = sqrt(x * x + y * y + z * z + w * w).takeIf { it > 1e-8f } ?: return identity()

@@ -70,7 +70,11 @@ class SceneMaterial(
     /** 0..1: a flat floor or water surface that shows a mirror picture of the objects above it. */
     var mirror: Float? = null
 ) {
-    fun copy() = SceneMaterial(color?.copyOf(), emissive?.copyOf(), specular, shininess, texture, unlit, doubleSided, alphaCut, reflect, mirror)
+    /**
+     * 12.1.0 beta 12: the colour arrays are shared, not copied. A patch always puts a new array into [color] and [emissive] (it never
+     * writes into the old one), so a copy cannot be changed through the original.
+     */
+    fun copy() = SceneMaterial(color, emissive, specular, shininess, texture, unlit, doubleSided, alphaCut, reflect, mirror)
 
     fun apply(m: Map<*, *>) {
         if (m.containsKey("color")) color = m["color"]?.let { SceneValues.color(it, floatArrayOf(1f, 1f, 1f, 1f)) }
@@ -111,10 +115,14 @@ class SceneObject(
     /** Joint poses set by the mod (`pose` of the object), by joint name. */
     var pose: LinkedHashMap<String, JointPose> = LinkedHashMap()
 
+    /**
+     * 12.1.0 beta 12: pos, rot and scale are shared, not copied. A patch puts a new array into them (it never writes into the old one),
+     * so a copy cannot be changed through the original. Only what a patch changes in place (material, anim, pose) is copied.
+     */
     fun copy(): SceneObject {
-        val o = SceneObject(id, model, pos.copyOf(), rot.copyOf(), scale.copyOf(), visible, material.copy())
+        val o = SceneObject(id, model, pos, rot, scale, visible, material.copy())
         o.anim = anim.copy()
-        for ((k, v) in pose) o.pose[k] = v.copy()
+        if (pose.isNotEmpty()) for ((k, v) in pose) o.pose[k] = v.copy()
         return o
     }
 
@@ -172,10 +180,17 @@ class SceneState(
 ) {
     var render = SceneRender()
 
+    /**
+     * 12.1.0 beta 12: a number that goes up whenever a patch touches the objects (changes, adds or removes one). A copy for drawing
+     * remembers it in [fromObjRev], so the next copy knows nothing changed in the objects when the numbers are equal.
+     */
+    @JvmField var objRev: Int = 0
+    @JvmField var fromObjRev: Int = -1
+
     fun copy(): SceneState {
         val o = LinkedHashMap<String, SceneObject>()
         for ((k, v) in objects) o[k] = v.copy().also { it.srcRev = v.rev }
-        return SceneState(camera.copy(), ambient.copyOf(), fog, lights, o).also { it.render = render }
+        return SceneState(camera.copy(), ambient.copyOf(), fog, lights, o).also { it.render = render; it.fromObjRev = objRev }
     }
 
     /**
@@ -183,12 +198,17 @@ class SceneState(
      * that moves the camera or a few objects no longer copies the other thousands. The order of the objects stays the same.
      */
     fun copyReusing(prev: SceneState): SceneState {
-        val o = LinkedHashMap<String, SceneObject>()
+        // 12.1.0 beta 12: no patch touched the objects since [prev] was made (a camera-only patch): the whole map of [prev] is used
+        // again. It is never changed after it was made, so two states can hold the same one.
+        if (prev.fromObjRev == objRev) {
+            return SceneState(camera.copy(), ambient.copyOf(), fog, lights, prev.objects).also { it.render = render; it.fromObjRev = objRev }
+        }
+        val o = LinkedHashMap<String, SceneObject>(objects.size * 2)
         for ((k, v) in objects) {
             val p = prev.objects[k]
             o[k] = if (p != null && p.srcRev == v.rev) p else v.copy().also { it.srcRev = v.rev }
         }
-        return SceneState(camera.copy(), ambient.copyOf(), fog, lights, o).also { it.render = render }
+        return SceneState(camera.copy(), ambient.copyOf(), fog, lights, o).also { it.render = render; it.fromObjRev = objRev }
     }
 
     /** Changes only what the patch names. `objects` is a map id → fields (null removes one), or a list that replaces all of them. */
@@ -198,6 +218,7 @@ class SceneState(
         if (patch.containsKey("ambient")) ambient = SceneValues.color(patch["ambient"], ambient).copyOf(3)
         if (patch.containsKey("fog")) fog = SceneParser.fog(patch["fog"])
         if (patch.containsKey("lights")) lights = SceneParser.lights(patch["lights"])
+        if (patch.containsKey("objects")) objRev++
         when (val o = patch["objects"]) {
             is Map<*, *> -> for ((k, v) in o) {
                 val id = k?.toString() ?: continue

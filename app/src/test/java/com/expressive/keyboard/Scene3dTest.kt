@@ -3,6 +3,7 @@ package com.expressive.keyboard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -869,5 +870,59 @@ class Scene3dTest {
         assertTrue(SceneHost.isDefaultBackground(SceneHost.BACKGROUND_FRAG))
         assertTrue(SceneHost.isDefaultBackground(SceneHost.BACKGROUND_FRAG + "// plugin/id\n"))
         assertFalse(SceneHost.isDefaultBackground("precision mediump float;\nvoid main() {}"))
+    }
+
+    // ------------------------------------------------------------------ 12.1.0 beta 12
+
+    @Test
+    fun theDirectMatrixFormulaMatchesTheProductOfMatrices() {
+        val rnd = java.util.Random(12)
+        val a = FloatArray(16)
+        val b = FloatArray(16)
+        repeat(2000) {
+            fun r(lo: Float, hi: Float) = lo + rnd.nextFloat() * (hi - lo)
+            val pos = floatArrayOf(r(-50f, 50f), r(-50f, 50f), r(-50f, 50f))
+            // some angles are exactly 0, which takes the shortcut
+            val rot = floatArrayOf(if (it % 3 == 0) 0f else r(-360f, 360f), if (it % 5 == 0) 0f else r(-360f, 360f), if (it % 7 == 0) 0f else r(-360f, 360f))
+            val sc = floatArrayOf(r(0.1f, 5f), r(0.1f, 5f), r(0.1f, 5f))
+            Mat4.trsInto(pos, rot, sc, a)
+            Mat4.trsDirectInto(pos, rot, sc, b)
+            nearV(a, b, 1e-4f)
+        }
+    }
+
+    @Test
+    fun aCameraOnlyPatchReusesTheWholeObjectMap() {
+        val live = SceneState(objects = linkedMapOf("a" to SceneObject("a", "cube"), "b" to SceneObject("b", "cube")))
+        val s1 = live.copy()
+        live.apply(mapOf("camera" to mapOf("pos" to listOf(1f, 2f, 3f))))
+        val s2 = live.copyReusing(s1)
+        assertSame(s1.objects, s2.objects)
+        near(3f, s2.camera.pos[2])
+        near(0f, s1.camera.pos[2])
+        // a patch that names an object makes a new map, and only that object is copied again
+        live.apply(mapOf("objects" to mapOf("a" to mapOf("pos" to listOf(5f, 0f, 0f)))))
+        val s3 = live.copyReusing(s2)
+        assertNotSame(s2.objects, s3.objects)
+        assertNotSame(s2.objects["a"], s3.objects["a"])
+        assertSame(s2.objects["b"], s3.objects["b"])
+        near(5f, s3.objects["a"]!!.pos[0])
+        near(0f, s2.objects["a"]!!.pos[0])
+        // taking an object away or adding one is seen too
+        live.apply(mapOf("objects" to mapOf("b" to null, "c" to mapOf("model" to "cube"))))
+        val s4 = live.copyReusing(s3)
+        assertEquals(listOf("a", "c"), s4.objects.keys.toList())
+    }
+
+    @Test
+    fun aCopyDoesNotChangeWhenTheLiveObjectIsPatchedLater() {
+        val live = SceneState(objects = linkedMapOf("a" to SceneObject("a", "cube")))
+        live.apply(mapOf("objects" to mapOf("a" to mapOf("pos" to listOf(1f, 1f, 1f), "material" to mapOf("color" to "#ff0000")))))
+        val snap = live.copy()
+        live.apply(mapOf("objects" to mapOf("a" to mapOf("pos" to listOf(9f, 9f, 9f), "material" to mapOf("color" to "#00ff00")))))
+        val o = snap.objects["a"]!!
+        near(1f, o.pos[0])
+        near(1f, o.material.color!![0])
+        near(0f, o.material.color!![1])
     }
 }

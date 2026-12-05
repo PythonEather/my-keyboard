@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta12
+Twelfth beta of the performance update. Full notes: `release-notes/12.1.0beta12.md`.
+- **A patch that only moves the camera now costs almost nothing to copy.** When no object was named in a patch since the last copy, the copy of the scene for drawing uses the same list of objects again instead of rebuilding a 2000-entry map.
+- **The matrix of a moved object is worked out faster.** The model matrix is written out directly instead of five 4x4 multiplications. It can differ from the old numbers by rounding only (about 1e-6). An angle of 0 skips its cosine and sine.
+- **Less garbage per copied object.** A copy shares the position, rotation, scale and colour arrays with the object it came from (patches never write into them), so the keyboard collects less garbage while objects move.
+- Both fixes follow the switch "Reuse unchanged 3D scene objects" in Diagnostics -> Performance: off gives the beta 10 way.
+- **Benchmark: 3D scene (Lua) 1.2** has a new option, "Heavy scene": a colour of its own per object (so objects cannot be drawn together), shadows, 8 lights and every fifth object see-through. It is the hard case to compare drawing changes against.
+
 ## 12.1.0beta11
 Eleventh beta of the performance update. Full notes: `release-notes/12.1.0beta11.md`.
 - **A change to a 3D scene no longer copies every object.** Each patch of `kb.scene` used to make the drawing thread copy all objects of the scene (2000 objects: 2000 copies, even for a patch that only moved the camera). Now only the objects the patch changed are copied.

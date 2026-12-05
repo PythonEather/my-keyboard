@@ -758,7 +758,7 @@ internal class Scene3dRenderer(
             System.arraycopy(c, 25, normal, 0, 9)
             return
         }
-        Mat4.trsInto(p, r, s, model)
+        Mat4.trsDirectInto(p, r, s, model)
         Mat4.normalMatrixInto(model, normal)
         if (c == null) { c = FloatArray(34); o.mCache = c }
         c[0] = p[0]; c[1] = p[1]; c[2] = p[2]; c[3] = r[0]; c[4] = r[1]; c[5] = r[2]; c[6] = s[0]; c[7] = s[1]; c[8] = s[2]
