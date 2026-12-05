@@ -187,6 +187,8 @@ private class Mod(val plugin: KeyboardPlugin) {
     var audio = false
     /** When the mod last called an API that needs a sensitive permission (for the security indicator). */
     val used = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** 12.1.0 beta 6: how many times the keyboard gave this mod something sensitive since it loaded (counts only, for the security list). */
+    val counts = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
     fun has(p: String) = p in plugin.permissions
 }
 
@@ -658,7 +660,17 @@ object ScriptHost {
         MediaBridge.sync(ctx, usable && listens("media"))
     }
 
-    /** What each enabled plugin with sensitive permissions is using right now: for the red dot and the reminder. */
+    /** Plugin id -> permission -> how many times it was used or delivered since the plugin loaded. Counts only. */
+    internal fun accessCounts(): Map<String, Map<String, Int>> {
+        val out = HashMap<String, Map<String, Int>>()
+        for (m in mods.values) {
+            if (m.counts.isEmpty()) continue
+            out[m.plugin.id] = m.counts.entries.associate { it.key to it.value.get() }
+        }
+        return out
+    }
+
+    /** What each enabled plugin with sensitive permissions is using right now: for the security chip and shield. */
     internal fun sensitiveUse(): List<SensitiveUse> {
         val now = SystemClock.uptimeMillis()
         val out = ArrayList<SensitiveUse>()
@@ -921,6 +933,8 @@ object ScriptHost {
                 val hs = m.handlers[event] ?: continue
                 val perm = EVENT_PERMS[event]
                 if (perm != null && (privateMode || !m.has(perm))) continue
+                // one cheap increment per delivery: the count shown in the security list (never what was delivered)
+                if (perm != null && perm in PluginSafety.SENSITIVE) m.counts.getOrPut(perm) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
                 for (h in hs.toList()) {
                     exec(m, budgetOf?.invoke(m) ?: CALL_BUDGET_MS, event) {
                         fromJs(m.runtime.call(h, args, readResult = true))
@@ -1398,6 +1412,7 @@ object ScriptHost {
     private fun need(m: Mod, perm: String) {
         if (!m.has(perm)) throw IllegalStateException("permission \"$perm\" is required in the permissions field")
         m.used[perm] = SystemClock.uptimeMillis()
+        if (perm in PluginSafety.SENSITIVE) m.counts.getOrPut(perm) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
     }
 
     // ------------------------------------------------------------------ API kb.*
@@ -1863,8 +1878,14 @@ object ScriptHost {
             while (m.httpTimes.isNotEmpty() && now - m.httpTimes.first() > 60_000L) m.httpTimes.removeFirst()
             require(m.httpTimes.size < 60) { "http: at most 60 requests per minute" }
             m.httpTimes.addLast(now)
+            // 12.1.0 beta 6: the internet ledger keeps the address and the amounts, never the content
+            val host = runCatching { java.net.URI(url).host }.getOrNull().orEmpty()
+            PluginWatch.noteHost(ctx, m.plugin, host)
+            val sentChars = (o["body"]?.toString()?.length ?: 0).toLong()
             io.launch {
                 val r = runCatching { httpCall(url, o) }
+                r.getOrNull()?.let { (_, body) -> PluginWatch.traffic(id, host, sentChars, body.length.toLong()) }
+                    ?: PluginWatch.traffic(id, host, sentChars, 0L)
                 withContext(Dispatchers.Main) {
                     if (cb == null || mods[id] !== m) return@withContext
                     exec(m, CALL_BUDGET_MS) {
@@ -1886,6 +1907,7 @@ object ScriptHost {
         }
         def(kb, "translate") { a ->
             need(m, "network")
+            PluginWatch.noteHost(ctx, m.plugin, "translation service")
             val text = str(a, 0)
             val to = str(a, 1, "en")
             val cb = a.getOrNull(2).scriptFunction()

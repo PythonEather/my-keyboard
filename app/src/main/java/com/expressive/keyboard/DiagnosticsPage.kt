@@ -141,6 +141,9 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
     // ---- 12.1.0 alpha 15: repeatable tests whose numbers are saved and sent with the report
     BenchSection(onChanged = { tick++ })
 
+    // ---- 12.1.0 beta 6: where plugins send data (addresses and amounts only)
+    SecurityLedgerSection()
+
     // ---- 12.1.0 beta 1: the performance features of the alphas. All of them are on by default and now ARE the way the keyboard renders and runs;
     // each switch stays as a way back to the old path if a phone or a plugin needs it.
     SettingsSection("Performance (beta)", collapsible = true) {
@@ -435,5 +438,22 @@ internal fun BenchSection(onChanged: () -> Unit) {
             Toast.makeText(context, tr("Deleted"), Toast.LENGTH_SHORT).show()
             onChanged()
         })
+    }
+}
+
+/** Diagnostics: which internet addresses each plugin contacted and how much data went each way. Never what the data was. */
+@Composable
+internal fun SecurityLedgerSection() {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    val rows = remember(tick) { PluginWatch.ledgerRows(context) }
+    SettingsSection("Internet ledger", collapsible = true) {
+        if (rows.isEmpty()) DiagRow("Plugins online", "no plugin has contacted an address yet")
+        else rows.forEach { r -> DiagRow(r.plugin + " → " + r.host, r.summary) }
+        ActionItem(
+            Icons.Rounded.Refresh, "Refresh the ledger",
+            "Shows where plugin data goes and how much (rounded), never what it is. Amounts are since the keyboard started",
+            onClick = { tick++ }
+        )
     }
 }

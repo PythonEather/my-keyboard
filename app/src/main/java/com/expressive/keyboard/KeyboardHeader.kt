@@ -804,11 +804,13 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
 
     // жест — на всём ряду: координаты ряда не меняются, когда кнопки меняются местами
     val gapPx = with(LocalDensity.current) { 2.dp.toPx() }
+    // 12.1.0 beta 6: the security shield sits at the right end, outside the buttons that can be dragged; the row leaves room for it
+    val shieldOn = settings.securityShield
     BoxWithConstraints(Modifier.fillMaxWidth().height(44.dp).chipBackground(chipStyle, palette.func, CircleShape)) {
     val minWidth = maxWidth
     Row(
         // кнопок мало — они стоят по центру; много — ряд прокручивается
-        modifier = Modifier.fillMaxHeight().horizontalScroll(rememberScrollState()).widthIn(min = minWidth).padding(horizontal = 4.dp)
+        modifier = Modifier.fillMaxHeight().horizontalScroll(rememberScrollState()).widthIn(min = minWidth).padding(start = 4.dp, end = if (shieldOn) 46.dp else 4.dp)
             .pointerInput(ids) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = start@{ at ->
@@ -885,6 +887,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
             }
         }
     }
+    if (shieldOn) Box(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) { SecurityShield(palette, fg) }
     }
 }
 

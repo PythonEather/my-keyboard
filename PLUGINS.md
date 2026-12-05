@@ -1593,13 +1593,27 @@ Both are user settings (Settings → Colors and background), and a plugin may sw
 | `dynamic_shadow` (`true`/`false`) | Key shadows lean away from the tilt of the phone. Works for keys drawn by a theme or skin; flat keys get a soft shadow. The motion sensor is used only while the keyboard is open. `kb.supports("dynamicShadow")` is `true`. |
 | `bg_frost_static` (`true`/`false`) | The background picture is blurred once (with the existing blur strength, `bg_blur_dp`) instead of live. No battery cost, works on every Android version. |
 
-### Security: red dot and reminder
+### Security: chip and shield (12.1.0 beta 6)
 
-The keyboard draws a small red dot, above everything a plugin can draw, while a plugin is actually using a sensitive
-permission (`read_text`, `clipboard`, `microphone`, `sensors`, `media`, `app_info`). A warning banner with a red icon appears
-every few minutes (default 4) while such a plugin is enabled; the user can change the interval or switch the reminder off in
-Settings → Plugins → Plugin security. With the reminder off the dot still shows for the microphone and for `network` combined with
-`read_text`, `clipboard` or `media`. Plugins cannot change these settings.
+The keyboard watches nothing but permission names, counts, times and internet host names. It only reminds; it never blocks a
+plugin, switches one off or shows what a plugin read. Everything below is drawn by the keyboard above what a plugin can draw.
+
+- **Shield.** A shield sits at the right end of the toolbar. It is quiet until a plugin uses a sensitive permission (`read_text`,
+  `clipboard`, `microphone`, `sensors`, `media`, `app_info`), then it lights in the theme colour. Tap it for a plain list: each
+  plugin, what it can reach, and counts of what it did since it loaded (for example "read typed text 214 times"), with a **Trust** button.
+- **Chip.** A small chip slides in for about two seconds the first time a plugin uses a permission, and again only when something
+  changes: an update of the plugin, a new permission, or a new internet address (`kb.http`, `kb.translate`). Tap it for the list.
+- **Danger.** The microphone, or `read_text`, `clipboard` or `media` together with `network`, shows a bright red chip that shakes for
+  two seconds and has **Mute 1h**. It comes back at most every 15 minutes while the danger goes on. The shield turns bright red too.
+  Red never follows the theme colour.
+- **Trusted plugins** (Settings → Plugins → Plugin security, or the list above) never show the chip, not even the red one. The shield
+  still lights for them in the theme colour.
+- **Internet ledger** (Settings → Diagnostics): the addresses each plugin contacted and how much data went each way this run. Never the data.
+- The chip and the shield each have a switch in Settings → Plugins → Plugin security. Plugins cannot change these settings, the
+  trusted list, or the counts.
+
+Limits: it is a reminder, not a sandbox. The counts cover the paths the keyboard itself provides (events it delivers and API calls it
+answers), and amounts of data are rounded. Nothing is shown or saved about what was read or sent.
 
 ## Plugin Studio: edit a plugin inside the app
 

@@ -796,7 +796,7 @@ internal fun KeyboardScreen(
         PopupLayer(popup, palette, font, popupSpec.decor(settings), settings.animPopup, settings.animSpeed, settings.popupStyle)
         ScriptFrameTicker()
         ModFxTicker()
-        SecurityIndicatorLayer(settings)
+        SecurityIndicatorLayer(settings, palette)
     }
 }
 

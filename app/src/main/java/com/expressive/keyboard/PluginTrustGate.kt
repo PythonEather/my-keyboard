@@ -97,7 +97,7 @@ private fun PluginTrustWarning(scrollable: Boolean) {
             color = TrustText, fontSize = if (compact) 12.sp else 14.sp, textAlign = TextAlign.Center
         )
         Text(
-            tr("A plugin you enable can read what you type, your clipboard, microphone level, motion sensors, the current app and what music is playing, and some can go online. The keyboard shows permission prompts, a red dot and reminders, but those are warnings, not a shield. It cannot stop a plugin you chose to install."),
+            tr("A plugin you enable can read what you type, your clipboard, microphone level, motion sensors, the current app and what music is playing, and some can go online. The keyboard shows permission prompts, a shield and short chips when a plugin uses something sensitive, but those are reminders, not protection. It cannot stop a plugin you chose to install."),
             color = TrustText, fontSize = if (compact) 12.sp else 14.sp, textAlign = TextAlign.Center
         )
         Text(

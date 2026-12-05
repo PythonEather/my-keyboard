@@ -108,3 +108,15 @@ data class TopBarLook(
     val picY: Float = 0f,
     val picZoom: Float = 1f
 )
+
+/**
+ * Plugin security (12.1.0 beta 6): the small chip, the toolbar shield and the plugins the user trusts. Only reminders, nothing is blocked.
+ * [trusted] holds plugin ids separated by commas; a trusted plugin never shows the chip (the shield still lights).
+ */
+data class SecuritySettings(
+    val chip: Boolean = true,
+    val shield: Boolean = true,
+    val trusted: String = ""
+) {
+    val trustedSet: Set<String> get() = trusted.split(',').filter { it.isNotBlank() }.toSet()
+}

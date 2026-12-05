@@ -214,9 +214,8 @@ data class KeyboardSettings(
     val bgFrostStatic: Boolean = false,
     /** Key shadows lean away from the tilt of the phone. */
     val dynamicShadow: Boolean = false,
-    /** Reminder about plugins that use sensitive permissions (not changeable by plugins). */
-    val securityReminder: Boolean = true,
-    val securityReminderMin: Int = 4,
+    /** The security chip, the toolbar shield and the trusted plugins (not changeable by plugins). */
+    val securityCfg: SecuritySettings = SecuritySettings(),
     /** The "YOU ARE THE SECURITY" notice has been confirmed (5 taps); it is never shown again. */
     val pluginTrustAck: Boolean = false,
     /** Plugins with the settings_layout permission may arrange the Settings home screen. */
@@ -534,6 +533,10 @@ data class KeyboardSettings(
 
     val toolbarOrderList: List<String> get() = toolbarOrder.split(',').filter { it.isNotBlank() }
     val toolbarHiddenSet: Set<String> get() = toolbarHidden.split(',').filter { it.isNotBlank() }.toSet()
+    val securityReminder: Boolean get() = securityCfg.chip
+    val securityShield: Boolean get() = securityCfg.shield
+    val securityTrusted: String get() = securityCfg.trusted
+    val securityTrustedSet: Set<String> get() = securityCfg.trustedSet
     val userLayoutMap: Map<String, List<String>> by lazy { UserLayouts.parse(userLayouts) }
 
     val hasBackgroundImage: Boolean get() = bgImageVersion != 0L
@@ -752,8 +755,11 @@ object KeyboardPrefs {
             bgBlurDp = p.getFloat("bg_blur_dp", 0f).coerceIn(0f, 24f),
             bgFrostStatic = p.getBoolean("bg_frost_static", false),
             dynamicShadow = p.getBoolean("dynamic_shadow", false),
-            securityReminder = p.getBoolean("security_reminder", true),
-            securityReminderMin = p.getInt("security_reminder_min", 4).coerceIn(1, 1440),
+            securityCfg = SecuritySettings(
+                chip = p.getBoolean("security_reminder", true),
+                shield = p.getBoolean("security_shield", true),
+                trusted = p.getString("security_trusted", "") ?: ""
+            ),
             pluginTrustAck = p.getBoolean(PluginTrust.PREF_KEY, false),
             pluginSettingsLayout = p.getBoolean("plugin_settings_layout", true),
             pluginToolbarLayout = p.getBoolean("plugin_toolbar_layout", true),

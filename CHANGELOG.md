@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta6
+Sixth beta of the performance update. Full notes: `release-notes/12.1.0beta6.md`.
+- **A new plugin security reminder: shield and chip.** The repeating banner and the red dot are gone. A shield in the toolbar lights in the theme colour while a plugin uses something sensitive; tap it to see what each plugin can reach and counts of what it did. A small chip shows for about two seconds the first time a plugin uses a permission and again when something changes (an update, a new permission, a new internet address). Danger (the microphone, or text, clipboard or now playing together with internet) is a bright red chip that shakes for two seconds, with **Mute 1h**. Plugins you mark **Trusted** never show the chip. Only reminders: nothing is blocked or switched off.
+- **Internet ledger** in Diagnostics: the addresses each plugin contacted and how much data went each way, never what it was.
+
 ## 12.1.0beta5
 Fifth beta of the performance update. Full notes: `release-notes/12.1.0beta5.md`.
 - **Safe mode never resets your settings.** A start that dies counts as failed only if the app recorded a real crash. Android ending the app (out of memory, a swipe away) blames nothing. Two crashed starts in a row still start without your own plugins.
