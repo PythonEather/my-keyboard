@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta8
+Eighth beta of the performance update. Full notes: `release-notes/12.1.0beta8.md`.
+- **More numbers on the `kb.glDebug` line.** The line now also shows the scene time per frame, draw calls (and how many were instanced), GL calls of the object paths, the number of objects and how much time plugin calls took per second. Nothing about drawing or running plugins changed: this only measures, and only while `kb.glDebug(true)` is on.
+
 ## 12.1.0beta7
 Seventh beta of the performance update. Full notes: `release-notes/12.1.0beta7.md`.
 - **The security shield no longer covers a toolbar button.** With many toolbar buttons the last ones slid under the shield. The room for the shield is now cut off before the buttons scroll, so they scroll only in the space left of it.

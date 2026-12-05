@@ -390,11 +390,24 @@ internal class Scene3dRenderer(
     // ------------------------------------------------------------------ drawing
 
     /**
+     * 12.1.0 beta 8: numbers of the last frame for the kb.glDebug line. Plain fields, written and read on the GL thread only.
+     * frameCalls counts the GL calls of the per-object and per-group paths (uniforms, buffer binds, attribute setup, draw); a texture bind counts as one call.
+     */
+    @JvmField var frameDraws = 0
+    @JvmField var frameInstDraws = 0
+    @JvmField var frameCalls = 0
+    @JvmField var frameObjects = 0
+
+    /**
      * Draws the objects of [state] seen by [frame]. [depthBuffer] is false when the phone gave no depth buffer
      * (objects then simply overlap in drawing order). [blendOn] is the layer's own blend state, restored afterwards.
      * Returns true while an object is playing an animation, so the layer must keep drawing frames.
      */
     fun draw(spec: SceneSpec, state: SceneState, frame: SceneFrame, depthBuffer: Boolean, blendOn: Boolean, targetMs: Float = 33f): Boolean {
+        frameDraws = 0
+        frameInstDraws = 0
+        frameCalls = 0
+        frameObjects = 0
         sync(spec)
         if (!ensureProgram()) return false
         cur = mainLocs
@@ -410,6 +423,7 @@ internal class Scene3dRenderer(
         val moving = if (BetaPrefs.sceneFast) collectFast(spec, state, frame, depthBuffer, now, sun, cap) else collectLegacy(spec, state, frame, now, cap)
         lastInstanced = 0
         lastInstDraws = 0
+        frameObjects = opaque.size + translucent.size
         if (opaque.isEmpty() && translucent.isEmpty()) return moving
         sortFarToNear(translucent)
         // near things first: the pixels behind them are then skipped (moved up from the main pass in alpha 17: the instances are packed in this order)
@@ -916,6 +930,9 @@ internal class Scene3dRenderer(
         }
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, p.ibo)
         GLES30.glDrawElementsInstanced(GLES20.GL_TRIANGLES, p.count, if (p.wide) GLES20.GL_UNSIGNED_INT else GLES20.GL_UNSIGNED_SHORT, 0, count)
+        frameDraws++
+        frameInstDraws++
+        frameCalls += 10 + InstanceLayout.LOCS.size
     }
 
     /** The shadow pass for the grouped surfaces (every one of them, in view or not). Leaves the plain shadow program in use. */
@@ -1029,6 +1046,9 @@ internal class Scene3dRenderer(
         }
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, p.ibo)
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, p.count, if (p.wide) GLES20.GL_UNSIGNED_INT else GLES20.GL_UNSIGNED_SHORT, 0)
+        frameDraws++
+        // 8 uniforms, texture flag (+ bind), skin flag (+ palette), 2 buffer binds, 3 or 5 attributes (enable + pointer, or disable), the draw
+        frameCalls += 8 + (if (tex != null) 2 else 1) + (if (skin) 2 else 1) + 2 + (if (skin) 10 else 8) + 1
         return cull
     }
 }

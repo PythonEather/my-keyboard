@@ -422,6 +422,10 @@ object ScriptHost {
     private fun record(m: Mod, t0: Long, what: String, failed: Boolean) {
         val ms = SystemClock.uptimeMillis() - t0
         if (FrameCost.on) FrameCost.plugin(m.plugin.id, ms, what)
+        if (GlSupport.perfVisible.value) {
+            GlSupport.statScriptMs.addAndGet(ms)
+            GlSupport.statScriptCalls.incrementAndGet()
+        }
         val s = m.stats
         s.calls++
         s.totalMs += ms

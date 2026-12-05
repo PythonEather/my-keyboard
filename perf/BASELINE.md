@@ -18,6 +18,13 @@ Up to alpha 16 the 500 and 2000 object runs drew only the first 256 objects (the
 "256 drawn, the limit". From alpha 17 (instanced drawing, limit 2048) the same runs draw all of them and the line says how many
 instanced calls that took. To compare with the old drawing, switch "Instanced 3D drawing" off and run again.
 
+## Live numbers (beta 8)
+
+`kb.glDebug(true)` now shows, besides fps and frame time: `scene` ms, `draws` (and `inst`), `gl calls` of the object paths, `objs` and
+`script` ms per second. Use it on the same **Benchmark: 3D scene** runs (100, 500, 2000 objects) and write the line next to the table
+row. The question to answer from it: is the frame time spent in `scene` (shader and draw cost) or outside it (composition and frame
+pacing)? If `scene` is a small part of the frame ms, changing the draw path will not help much.
+
 ## Start wait (alpha 16)
 
 The cold start has a long wait between the end of onCreate and Android's first request for the keyboard view (12 s, 2.3 s, 24 s and

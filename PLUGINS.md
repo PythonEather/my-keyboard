@@ -592,6 +592,7 @@ kb.glTiles("terrain");                       // { tiles, numbers }, or null
   longer freeze the first frames. Updating the GPU driver or the system invalidates it by itself.
 - **`kb.glDebug(true)`** shows one line per GL layer over the keyboard: fps, frame time, resolution factor, heat level and the last shader error
   (`kb.glDebug(false)` hides it). The same numbers (plus shader cache hits) are in the mod's diagnostics.
+  From 12.1.0 beta 8, a layer that draws a 3D scene adds `scene` (ms per frame), `draws` (draw calls, `inst` of them instanced), `gl calls` (GL calls of the object and group draw paths, not the whole frame), `objs` (objects after culling) and `script` (plugin call time per second). They are counted only while `kb.glDebug(true)` is on.
 - `kb.supports("glFeedback")`, `kb.supports("glInstancing")`, `kb.supports("glDebug")`, `kb.supports("glQuality")`, `kb.supports("glTextures")`, `kb.supports("glData")`, `kb.supports("packedLists")` (QuickJS mods only), `kb.supports("luaNoise")` (Lua mods only), `kb.supports("noiseGrid")`, `kb.supports("glBigMesh")`, `kb.supports("glTiles")`, `kb.supports("bigScript")`, `kb.supports("worldFiles")`, `kb.supports("imageSettings")` and `kb.supports("scene3d")` are `true` in versions that have these.
 
 If the shader fails to compile or link, the reason goes to the mod's **Script log** and `kb.glError(fragSource)` returns it (or `null`).

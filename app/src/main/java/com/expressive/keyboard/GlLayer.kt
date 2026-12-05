@@ -84,6 +84,10 @@ object GlSupport {
     /** Bumped whenever live uniforms or cached meshes change: a renderer with a static shader redraws only when this moves. */
     @Volatile var liveVersion = 0
 
+    /** 12.1.0 beta 8: plugin call time and count since the last kb.glDebug line (counted only while kb.glDebug is on, whole milliseconds per call). */
+    val statScriptMs = java.util.concurrent.atomic.AtomicLong()
+    val statScriptCalls = java.util.concurrent.atomic.AtomicLong()
+
     private val statDraws = java.util.concurrent.atomic.AtomicLong()
     private val statSkips = java.util.concurrent.atomic.AtomicLong()
     private val statNanos = java.util.concurrent.atomic.AtomicLong()
@@ -455,6 +459,12 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
     private var perfStart = 0L
     private var perfDraws = 0
     private var perfNanos = 0L
+    private var perfSceneNs = 0L
+    private var perfSceneFrames = 0
+    private var perfSceneDraws = 0L
+    private var perfSceneInst = 0L
+    private var perfSceneCalls = 0L
+    private var perfSceneObjs = 0L
 
     // render-to-texture (feedback: true): two framebuffers, the shader reads the other one as iPrev
     private var fbo = IntArray(2)
@@ -703,8 +713,23 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         if (now - perfStart < 500L) return
         val sec = (now - perfStart) / 1000.0
         val err = GlSupport.error(item.frag)?.let { "  ERR " + it.take(80).replace('\n', ' ') } ?: ""
+        // 12.1.0 beta 8: scene ms, draw calls (and instanced ones), GL calls of the object paths and objects per frame, plugin call time per second
+        val sf = perfSceneFrames
+        val sceneText = if (sf > 0) String.format(
+            java.util.Locale.US, "  | scene %.1f ms  draws %d (inst %d)  gl calls %d  objs %d",
+            perfSceneNs / 1e6 / sf, perfSceneDraws / sf, perfSceneInst / sf, perfSceneCalls / sf, perfSceneObjs / sf
+        ) else ""
+        val sMs = GlSupport.statScriptMs.getAndSet(0L)
+        val sCalls = GlSupport.statScriptCalls.getAndSet(0L)
+        val scriptText = if (sCalls > 0L) String.format(java.util.Locale.US, "  | script %.0f ms/s in %.0f calls/s", sMs / sec, sCalls / sec) else ""
         GlSupport.perfLines[perfKey] = (item.id ?: "gl") + ": " +
-            String.format(java.util.Locale.US, "%.0f fps  %.1f ms  x%.2f  heat %d", perfDraws / sec, perfNanos / 1e6 / perfDraws, item.scale * quality, GlThermal.status) + err
+            String.format(java.util.Locale.US, "%.0f fps  %.1f ms  x%.2f  heat %d", perfDraws / sec, perfNanos / 1e6 / perfDraws, item.scale * quality, GlThermal.status) + sceneText + scriptText + err
+        perfSceneNs = 0L
+        perfSceneFrames = 0
+        perfSceneDraws = 0L
+        perfSceneInst = 0L
+        perfSceneCalls = 0L
+        perfSceneObjs = 0L
         GlSupport.perfTick.intValue++
         perfStart = now
         perfDraws = 0
@@ -1314,9 +1339,23 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
             bindTexture = { tex, loc, unit -> prepared?.item?.let { texturePool.bindSpec(it, tex, loc, unit) } }
         ).also { scene3d = it }
         texturePool.sync(item)
-        val t0 = if (FrameCost.on) System.nanoTime() else 0L
+        val perf = GlSupport.perfVisible.value
+        val timed = FrameCost.on || perf
+        val t0 = if (timed) System.nanoTime() else 0L
         val moving = r.draw(spec, state, cam, depth, item.blend, 1000f / item.fps.coerceAtLeast(1))
-        if (FrameCost.on) FrameCost.scene(System.nanoTime() - t0)
+        if (timed) {
+            val dt = System.nanoTime() - t0
+            if (FrameCost.on) FrameCost.scene(dt)
+            if (perf) {
+                // 12.1.0 beta 8: the scene part of this frame, for the kb.glDebug line
+                perfSceneNs += dt
+                perfSceneFrames++
+                perfSceneDraws += r.frameDraws
+                perfSceneInst += r.frameInstDraws
+                perfSceneCalls += r.frameCalls
+                perfSceneObjs += r.frameObjects
+            }
+        }
         return moving
     }
 
