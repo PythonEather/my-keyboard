@@ -96,12 +96,13 @@ object GlSupport {
     private var benchObjs = 0L
     private var benchCollectNs = 0L
     private var benchGroupNs = 0L
+    private var benchSnapNs = 0L
 
     fun benchReset() {
-        synchronized(benchLock) { benchFrames = 0L; benchNs = 0L; benchMaxNs = 0L; benchDraws = 0L; benchInst = 0L; benchCalls = 0L; benchObjs = 0L; benchCollectNs = 0L; benchGroupNs = 0L }
+        synchronized(benchLock) { benchFrames = 0L; benchNs = 0L; benchMaxNs = 0L; benchDraws = 0L; benchInst = 0L; benchCalls = 0L; benchObjs = 0L; benchCollectNs = 0L; benchGroupNs = 0L; benchSnapNs = 0L }
     }
 
-    fun benchRecord(ns: Long, draws: Int, inst: Int, calls: Int, objs: Int, collectNs: Long, groupNs: Long) {
+    fun benchRecord(ns: Long, draws: Int, inst: Int, calls: Int, objs: Int, collectNs: Long, groupNs: Long, snapNs: Long) {
         synchronized(benchLock) {
             benchFrames++
             benchNs += ns
@@ -112,6 +113,7 @@ object GlSupport {
             benchObjs += objs
             benchCollectNs += collectNs
             benchGroupNs += groupNs
+            benchSnapNs += snapNs
         }
     }
 
@@ -120,8 +122,8 @@ object GlSupport {
         if (benchFrames == 0L) return ""
         val n = benchFrames
         String.format(
-            java.util.Locale.US, "scene avg %.1f ms (collect %.1f, sort+groups %.1f, rest %.1f), max %.1f ms, draws %d (inst %d), gl calls %d, objs %d per frame (%d scene frames)",
-            benchNs / 1e6 / n, benchCollectNs / 1e6 / n, benchGroupNs / 1e6 / n, (benchNs - benchCollectNs - benchGroupNs) / 1e6 / n,
+            java.util.Locale.US, "scene avg %.1f ms (collect %.1f, sort+groups %.1f, rest %.1f), snapshot %.1f ms, max %.1f ms, draws %d (inst %d), gl calls %d, objs %d per frame (%d scene frames)",
+            benchNs / 1e6 / n, benchCollectNs / 1e6 / n, benchGroupNs / 1e6 / n, (benchNs - benchCollectNs - benchGroupNs) / 1e6 / n, benchSnapNs / 1e6 / n,
             benchMaxNs / 1e6, benchDraws / n, benchInst / n, benchCalls / n, benchObjs / n, n
         )
     }
@@ -509,6 +511,9 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
     private var perfSceneObjs = 0L
     private var perfSceneCollectNs = 0L
     private var perfSceneGroupNs = 0L
+    private var perfSceneSnapNs = 0L
+    /** 12.1.0 beta 11: nanoseconds the last SceneStore.read took (only measured while kb.glDebug or a benchmark is on). */
+    private var snapNs = 0L
 
     // render-to-texture (feedback: true): two framebuffers, the shader reads the other one as iPrev
     private var fbo = IntArray(2)
@@ -760,8 +765,8 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         // 12.1.0 beta 8: scene ms, draw calls (and instanced ones), GL calls of the object paths and objects per frame, plugin call time per second
         val sf = perfSceneFrames
         val sceneText = if (sf > 0) String.format(
-            java.util.Locale.US, "  | scene %.1f ms (collect %.1f, groups %.1f)  draws %d (inst %d)  gl calls %d  objs %d",
-            perfSceneNs / 1e6 / sf, perfSceneCollectNs / 1e6 / sf, perfSceneGroupNs / 1e6 / sf, perfSceneDraws / sf, perfSceneInst / sf, perfSceneCalls / sf, perfSceneObjs / sf
+            java.util.Locale.US, "  | scene %.1f ms (collect %.1f, groups %.1f)  snapshot %.1f ms  draws %d (inst %d)  gl calls %d  objs %d",
+            perfSceneNs / 1e6 / sf, perfSceneCollectNs / 1e6 / sf, perfSceneGroupNs / 1e6 / sf, perfSceneSnapNs / 1e6 / sf, perfSceneDraws / sf, perfSceneInst / sf, perfSceneCalls / sf, perfSceneObjs / sf
         ) else ""
         val sMs = GlSupport.statScriptMs.getAndSet(0L)
         val sCalls = GlSupport.statScriptCalls.getAndSet(0L)
@@ -776,6 +781,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         perfSceneObjs = 0L
         perfSceneCollectNs = 0L
         perfSceneGroupNs = 0L
+        perfSceneSnapNs = 0L
         GlSupport.perfTick.intValue++
         perfStart = now
         perfDraws = 0
@@ -1333,7 +1339,10 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         var sceneState: SceneState? = null
         var camFrame: SceneFrame? = null
         if (scene != null) {
+            val timedSnap = GlSupport.perfVisible.value || GlSupport.benchOn
+            val tSnap = if (timedSnap) System.nanoTime() else 0L
             val snap = SceneStore.read(item.liveKey, scene, sceneSnap)
+            snapNs = if (timedSnap) System.nanoTime() - tSnap else 0L
             sceneSnap = snap
             sceneState = snap.state
             camFrame = SceneFrame.of(snap.state.camera, w.toFloat() / h)
@@ -1393,7 +1402,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         if (timed) {
             val dt = System.nanoTime() - t0
             if (FrameCost.on) FrameCost.scene(dt)
-            if (bench) GlSupport.benchRecord(dt, r.frameDraws, r.frameInstDraws, r.frameCalls, r.frameObjects, r.frameCollectNs, r.frameGroupNs)
+            if (bench) GlSupport.benchRecord(dt, r.frameDraws, r.frameInstDraws, r.frameCalls, r.frameObjects, r.frameCollectNs, r.frameGroupNs, snapNs)
             if (perf) {
                 // 12.1.0 beta 8: the scene part of this frame, for the kb.glDebug line
                 perfSceneNs += dt
@@ -1404,6 +1413,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
                 perfSceneObjs += r.frameObjects
                 perfSceneCollectNs += r.frameCollectNs
                 perfSceneGroupNs += r.frameGroupNs
+                perfSceneSnapNs += snapNs
             }
         }
         return moving

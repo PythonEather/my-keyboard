@@ -95,6 +95,16 @@ class SceneObject(
     var visible: Boolean = true,
     var material: SceneMaterial = SceneMaterial()
 ) {
+    /**
+     * 12.1.0 beta 11: a number that is new every time the object is made or changed by a patch. A copy for drawing remembers the number of
+     * the object it was made from (srcRev), so the next copy can reuse it when the object has not changed since.
+     */
+    @JvmField var rev: Int = nextRev()
+    @JvmField var srcRev: Int = -1
+
+    /** Only in objects made for drawing: pos, rot, scale (9 numbers), then the model matrix (16) and the normal matrix (9) worked out from them. */
+    @JvmField var mCache: FloatArray? = null
+
     /** The clip a skinned model plays (`anim` of the object). */
     var anim: AnimPlayState = AnimPlayState()
 
@@ -117,6 +127,12 @@ class SceneObject(
         (m["material"] as? Map<*, *>)?.let { material.apply(it) }
         if (m.containsKey("anim")) anim.apply(m["anim"], SceneClock.nowNs())
         if (m.containsKey("pose")) applyPose(m["pose"])
+        rev = nextRev()
+    }
+
+    companion object {
+        private val revCounter = java.util.concurrent.atomic.AtomicInteger()
+        fun nextRev(): Int = revCounter.incrementAndGet()
     }
 
     /** `pose: { jointName: { rot, pos, scale, mode } }`: a joint with `null` is released, `pose: null` releases all of them. */
@@ -158,7 +174,20 @@ class SceneState(
 
     fun copy(): SceneState {
         val o = LinkedHashMap<String, SceneObject>()
-        for ((k, v) in objects) o[k] = v.copy()
+        for ((k, v) in objects) o[k] = v.copy().also { it.srcRev = v.rev }
+        return SceneState(camera.copy(), ambient.copyOf(), fog, lights, o).also { it.render = render }
+    }
+
+    /**
+     * 12.1.0 beta 11: like [copy], but an object that has not changed since [prev] was made is taken from [prev] as it is, so a patch
+     * that moves the camera or a few objects no longer copies the other thousands. The order of the objects stays the same.
+     */
+    fun copyReusing(prev: SceneState): SceneState {
+        val o = LinkedHashMap<String, SceneObject>()
+        for ((k, v) in objects) {
+            val p = prev.objects[k]
+            o[k] = if (p != null && p.srcRev == v.rev) p else v.copy().also { it.srcRev = v.rev }
+        }
         return SceneState(camera.copy(), ambient.copyOf(), fog, lights, o).also { it.render = render }
     }
 

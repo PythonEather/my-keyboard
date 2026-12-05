@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta11
+Eleventh beta of the performance update. Full notes: `release-notes/12.1.0beta11.md`.
+- **A change to a 3D scene no longer copies every object.** Each patch of `kb.scene` used to make the drawing thread copy all objects of the scene (2000 objects: 2000 copies, even for a patch that only moved the camera). Now only the objects the patch changed are copied.
+- **An object that did not move keeps its matrices.** The model and normal matrix are worked out again only when pos, rot or scale changed.
+- **New switch** in Diagnostics -> Performance: "Reuse unchanged 3D scene objects" (on). Off = the beta 10 way, to compare.
+- **`snapshot` in the scene numbers.** The `kb.glDebug` line and the saved scene benchmark lines show the time the scene copy took.
+
 ## 12.1.0beta10
 Tenth beta of the performance update. Full notes: `release-notes/12.1.0beta10.md`.
 - **The scene time is split.** The `kb.glDebug` line and the saved scene benchmark lines now show how much of the scene time went to collecting the surfaces and to sorting and packing the instance groups. The rest is the shadow pass, uniforms and the GL submit.

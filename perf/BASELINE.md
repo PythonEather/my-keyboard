@@ -65,6 +65,8 @@ the keyboard, so they grow with how long the person waited: 5.7 s (alpha 9), 37 
 | scene 2000 (2000 drawn, 1 instanced call), Lua, moving a quarter, setInterval | Redmi 9C | beta8 | 16.1 / 16 | 0.9% | n/a | 42 | 99 | 1% charging, 34.2 to 34.2 °C, heat 0 |
 | scene 2000, Lua, moving a quarter, setInterval (scene avg 39.6 ms with a 1.8 s first frame, 241 scene frames) | Redmi 9C | beta9 | 16.1 / 16 | 0.7% | n/a | 41 | 85 | 59% to 58%, 36.9 to 37.2 °C, heat 0 |
 | scene 2000, Lua, static, orbiting camera, setInterval (scene avg 19.8 ms, 364 scene frames) | Redmi 9C | beta9 | 16.0 / 16 | 0.5% | n/a | 59 | 80 | 58% to 58%, 37.5 °C, heat 0 |
+| scene 2000, Lua, moving a quarter, frame event 30/s (scene avg 19.1: collect 14.8, sort+groups 3.4, rest 0.9; 469 scene frames) | Redmi 9C | beta10 | 16.0 / 16 | 0.4% | n/a | 53 | 112 | 54%, 35.4 °C, heat 0 |
+| scene 2000, Lua, static, frame event 30/s (scene avg 18.8: collect 14.7, sort+groups 3.2, rest 0.8; 505 scene frames) | Redmi 9C | beta10 | 16.0 / 16 | 0.3% | n/a | 53 | 93 | 54%, 35.4 to 34.6 °C, heat 0 |
 | GL data feed 8192 numbers, 25% change, feed off | Redmi 9C | alpha18 | 30.5 / 83 | 25.8% | n/a | 42 | 91 | 100%, 36.3 to 35.8 °C, heat 0 |
 | GL data feed 8192 numbers, 25% change, feed on, packed lists in the JSON text | Redmi 9C | alpha19 | 30.9 / 83 | 25.0% | n/a | 49 | 98 | 93%, 38.5 to 37.8 °C, heat 0 |
 | GL data feed 8192 numbers, 25% change, feed on, packed bytes after the JSON text | Redmi 9C | alpha20 | 21.2 / 50 | 17.0% | n/a | 20 | 99 | 89%, 37.0 to 37.0 °C, heat 0 |

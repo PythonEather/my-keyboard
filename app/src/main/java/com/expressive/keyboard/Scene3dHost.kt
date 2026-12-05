@@ -61,7 +61,8 @@ internal object SceneStore {
         }
         synchronized(live) {
             if (prev != null && prev.owner === live && prev.version == live.version) return prev
-            return SceneSnapshot(live, live.version, live.state.copy())
+            val state = if (prev != null && prev.owner === live && BetaPrefs.sceneReuseOn) live.state.copyReusing(prev.state) else live.state.copy()
+            return SceneSnapshot(live, live.version, state)
         }
     }
 }

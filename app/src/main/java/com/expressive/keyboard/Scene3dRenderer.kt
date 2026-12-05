@@ -688,13 +688,15 @@ internal class Scene3dRenderer(
         var drawn = 0
         val cam = frame.pos
         var visited = 0
+        val reuse = BetaPrefs.sceneReuseOn
         for (o in state.objects.values) {
             if (visited++ >= cap) break
             if (!o.visible) continue
             val gpu = resolvedMap.getOrPut(o.model) { gpuModel(o.model, spec) } ?: continue
             if (drawn == modelPool.size) { modelPool.add(FloatArray(16)); normalPool.add(FloatArray(9)) }
             val model = modelPool[drawn]
-            Mat4.trsInto(o.pos, o.rot, o.scale, model)
+            // 12.1.0 beta 11: an object that did not move keeps the matrices of the last frame (they are also put in the normal matrix below)
+            if (reuse) matricesOf(o, model, normalPool[drawn]) else Mat4.trsInto(o.pos, o.rot, o.scale, model)
             val sk = gpu.skeleton
             var seen = true
             if (cull) {
@@ -706,7 +708,7 @@ internal class Scene3dRenderer(
                 }
             }
             val normal = normalPool[drawn]
-            Mat4.normalMatrixInto(model, normal)
+            if (!reuse) Mat4.normalMatrixInto(model, normal)
             drawn++
             val dx = o.pos[0] - cam[0]
             val dy = o.pos[1] - cam[1]
@@ -740,6 +742,28 @@ internal class Scene3dRenderer(
             }
         }
         return moving
+    }
+
+    /**
+     * 12.1.0 beta 11: the model and normal matrix of [o]. They are worked out only when pos, rot or scale differ from the numbers the
+     * object's cache was made from; otherwise the cached matrices are copied (an object made for drawing never changes, so its cache stays right).
+     */
+    private fun matricesOf(o: SceneObject, model: FloatArray, normal: FloatArray) {
+        var c = o.mCache
+        val p = o.pos; val r = o.rot; val s = o.scale
+        if (c != null &&
+            c[0] == p[0] && c[1] == p[1] && c[2] == p[2] && c[3] == r[0] && c[4] == r[1] && c[5] == r[2] && c[6] == s[0] && c[7] == s[1] && c[8] == s[2]
+        ) {
+            System.arraycopy(c, 9, model, 0, 16)
+            System.arraycopy(c, 25, normal, 0, 9)
+            return
+        }
+        Mat4.trsInto(p, r, s, model)
+        Mat4.normalMatrixInto(model, normal)
+        if (c == null) { c = FloatArray(34); o.mCache = c }
+        c[0] = p[0]; c[1] = p[1]; c[2] = p[2]; c[3] = r[0]; c[4] = r[1]; c[5] = r[2]; c[6] = s[0]; c[7] = s[1]; c[8] = s[2]
+        System.arraycopy(model, 0, c, 9, 16)
+        System.arraycopy(normal, 0, c, 25, 9)
     }
 
     // ------------------------------------------------------------------ 12.1.0 alpha 17: instanced drawing

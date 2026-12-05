@@ -173,6 +173,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.SCENE_INSTANCED, true
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Reuse unchanged 3D scene objects",
+            "When a plugin changes a 3D scene, only the objects it changed are copied for drawing, and an object that did not move keeps its matrices instead of working them out again every frame. Turn off if an object does not move, show or hide when it should",
+            BetaPrefs.SCENE_REUSE, true
+        )
+        BetaToggle(
             Icons.Rounded.Speed, "Packed number lists for QuickJS plugins",
             "A long list of numbers (64 or more), or a Float32Array, Float64Array or Int32Array, goes between a QuickJS plugin and the keyboard as bytes instead of text. That is much cheaper for meshes, shader data (iData) and other big lists. Takes effect when a plugin loads. Turn off if a plugin gets wrong numbers",
             BetaPrefs.QJS_PACKED, true
