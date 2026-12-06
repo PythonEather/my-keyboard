@@ -142,6 +142,9 @@ internal class Scene3dRenderer(
     /** The first frames of instanced drawing are checked for GL errors; one error turns it off for good (the old way draws from then on). */
     private var instCheck = 20
     private val frustum = Frustum()
+    /** 12.1.0 beta 22: read when the 3D program is built (see ensureProgram), so a scene never changes its look in the middle of a run. */
+    private var fastShadow = false
+    private var lightCap = Scene3dShaders.MAX_LIGHTS
     private val lightPos = FloatArray(Scene3dShaders.MAX_LIGHTS * 4)
     private val lightCol = FloatArray(Scene3dShaders.MAX_LIGHTS * 4)
     private val models = HashMap<String, GpuModel>()
@@ -226,8 +229,12 @@ internal class Scene3dRenderer(
     private fun ensureProgram(): Boolean {
         if (program != 0) return true
         if (programFailed) return false
+        fastShadow = BetaPrefs.sceneFastShadow
+        lightCap = if (BetaPrefs.sceneLightCap) 4 else Scene3dShaders.MAX_LIGHTS
+        SceneShaderApplied.fastShadow = fastShadow
+        SceneShaderApplied.lights = lightCap
         val vs = compile(GLES20.GL_VERTEX_SHADER, Scene3dShaders.vert(paletteCap()))
-        val fs = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, Scene3dShaders.FRAG) else 0
+        val fs = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, Scene3dShaders.frag(fastShadow)) else 0
         if (vs == 0 || fs == 0) {
             programFailed = true
             return false
@@ -426,7 +433,7 @@ internal class Scene3dRenderer(
         val now = SceneClock.nowNs()
         val fx = state.render
         var sun = -1
-        val lightsInUse = minOf(state.lights.size, Scene3dShaders.MAX_LIGHTS)
+        val lightsInUse = minOf(state.lights.size, lightCap)
         for (k in 0 until lightsInUse) if (state.lights[k].directional) { sun = k; break }
         // 12.1.0: a switch (Diagnostics → Performance) keeps the old way of collecting the surfaces
         // 12.1.0 alpha 17: with instanced drawing a scene may hold up to 2048 objects; without it (switch off, no OpenGL ES 3.0, no depth buffer) only the first 256 are drawn, as before
@@ -499,7 +506,7 @@ internal class Scene3dRenderer(
         GLES20.glUniform3fv(cur.uAmbient, 1, state.ambient, 0)
         val fog = state.fog
         GLES20.glUniform4f(cur.uFog, fog?.color?.get(0) ?: 0f, fog?.color?.get(1) ?: 0f, fog?.color?.get(2) ?: 0f, fog?.density ?: 0f)
-        val n = minOf(state.lights.size, Scene3dShaders.MAX_LIGHTS)
+        val n = minOf(state.lights.size, lightCap)
         val lp = lightPos
         val lc = lightCol
         lp.fill(0f)
@@ -832,7 +839,7 @@ internal class Scene3dRenderer(
     private fun ensureInstPrograms(): Boolean {
         if (instProgram != 0 && instDepthProgram != 0) return true
         val vs = compile(GLES20.GL_VERTEX_SHADER, Scene3dShaders.instVert())
-        val fs = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, Scene3dShaders.instFrag()) else 0
+        val fs = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, Scene3dShaders.instFrag(fastShadow)) else 0
         val ds = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, Scene3dShaders.instDepthFrag()) else 0
         val a = if (vs != 0 && fs != 0) linkProgram(vs, fs, "3D") else 0
         val b = if (vs != 0 && ds != 0) linkProgram(vs, ds, "shadow") else 0
@@ -1289,5 +1296,16 @@ internal class Scene3dRenderer(
         frameDraws++
         frameCalls += calls
         return cull
+    }
+}
+
+/** 12.1.0 beta 22: what the 3D program was really built with (set when the program is built), for the report. */
+internal object SceneShaderApplied {
+    @Volatile @JvmField var fastShadow: Boolean? = null
+    @Volatile @JvmField var lights = 0
+
+    fun line(): String? {
+        val f = fastShadow ?: return null
+        return "3D scene shader: sun shadows ${if (f) "one read (fast)" else "nine reads"}, up to $lights lights"
     }
 }

@@ -377,6 +377,16 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             "The thread that draws GL layers and 3D scenes runs at a higher priority, so it waits less when the processor is busy. The report says what Android really gave it. Takes effect when a GL layer starts (close and open the keyboard). Turn off if typing feels slower while a 3D plugin runs",
             BetaPrefs.GL_PRIORITY, true
         )
+        BetaToggle(
+            Icons.Rounded.Speed, "Fast sun shadows in 3D scenes",
+            "Sun shadows read the shadow picture once per pixel instead of nine times. Edges get harder and the shadow work is a ninth. Takes effect when a 3D scene starts (close and open the keyboard). Off by default, for testing whether shadows cost time in a heavy scene",
+            BetaPrefs.SCENE_FAST_SHADOW, false
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Four lights at most in 3D scenes",
+            "Only the first four lights of a scene light the pixels, the others are ignored. Less work per pixel. Takes effect when a 3D scene starts (close and open the keyboard). Off by default, for testing whether lights cost time in a heavy scene",
+            BetaPrefs.SCENE_LIGHT_CAP, false
+        )
     }
 
     // ---- slow frames

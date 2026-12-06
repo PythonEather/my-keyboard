@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta22
+Twenty-second beta of the performance update. Full notes: `release-notes/12.1.0beta22.md`.
+- **Two switches to find out what a heavy 3D scene costs on the GPU.** Diagnostics -> Performance: "Fast sun shadows in 3D scenes" (the shadow picture is read once per pixel instead of nine times) and "Four lights at most in 3D scenes" (only the first four lights light the pixels). Both are off by default, so nothing changes until one is turned on; both are read when a 3D scene starts
+- **The report says what the 3D shader was built with** (a line after the GL thread priority line), and a slow-frame line says at what resolution the GL layer drew (the resolution governor and the heat lower it)
+- **Docs.** The beta 21 notes had a wrong way to test the process-end note (a force stop from Settings first hides the keyboard window, which closes the screen and wipes the note). They now say to use `adb shell am force-stop`
+
 ## 12.1.0beta21
 Twenty-first beta of the performance update. Full notes: `release-notes/12.1.0beta21.md`.
 - **The report says whether the app process ended while a plugin screen was open.** A note is written when a full-screen or floating plugin screen opens and wiped when it closes; a note still there at the next start means the process ended with the screen open. While a screen is open the app also notes a sign of life and its memory use (PSS) once a minute and every memory warning from Android. From Android 11 the report adds Android's own exit reason. Needs no setting

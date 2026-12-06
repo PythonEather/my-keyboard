@@ -7,7 +7,8 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.1.0beta21 | 2026-12-06 | _not committed yet_ | |
+| 12.1.0beta22 | 2026-12-06 | _not committed yet_ | |
+| 12.1.0beta21 | 2026-12-06 | `268fae0` | 12.1.0beta21: note when the app process ends with a plugin screen open, higher priority for the GL drawing thread, baseline notes |
 | 12.1.0beta20 | 2026-12-06 | `838c9f3` | 12.1.0beta20: kb.slice, kb.pause, kb.over, kb.budgetLeft and kb.clock for Lua plugins, notes on moving Lua off the main thread |
 | 12.1.0beta19 | 2026-12-06 | `2cfd0dd` | 12.1.0beta19: physics library warm-up, haptic off the main thread, profiler status line |
 | 12.1.0beta18 | 2026-12-06 | `8b8ee09` | 12.1.0beta18: Lua profiler, slow host call log, kb.overlay timing |

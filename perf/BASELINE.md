@@ -132,3 +132,23 @@ step 7.3 ms, in a 200 ms frame whose plugin time was 0 ms.
 **A clean line (to take with beta 21 or later):** force stop the app (Settings, Apps), open the keyboard, open the game, play 5 minutes
 without leaving it, then Diagnostics, Share report, so the counters hold one run of one plugin version. Do it on both phones when the
 second one is available. The new lines "Plugin screens" and "GL drawing thread priority" are in the same report.
+
+## A heavy 3D scene on the Redmi 9C (beta 21)
+
+A boss fight in a plugin game, switch "Higher priority for the GL drawing thread" on (the thread was raised from 0 to -4). The counters cover
+about 3.5 minutes of frames and mix roaming with the fight, so they are rough. The slow-frame log (10 longest, 10 newest) holds only the fight.
+
+| What | Value |
+|---|---|
+| Frames | avg 37.3 ms, p95 116 ms, slow (over 32 ms) 9.7% |
+| Slow frames by cause (571) | UI thread 84%, GL pass 50%, plugin call 30%, none 5% (a frame can have several) |
+| Logged slow frames (100 to 133 ms) | plugin 1 to 11 ms, GL pass 32 to 55 ms, UI frame swap 83 to 142 ms |
+| Lua host calls | 18241 calls, 7499 ms; `step` 3679 ms in 1156 calls = 3.2 ms a call |
+| Memory | heap 41 MB, PSS 191 MB, native 111 MB |
+
+The same game while roaming and loading (beta 20 and 21 reports) had 80% to 90% of its slow frames in plugin calls and 6% to 14% in GL passes. In the fight the split flips: the GPU is the limit.
+
+**A repeatable line (to take with beta 22 or later):** the heaviest scene of the game, the same route for about one minute each time. Run it once with
+both new scene switches off, then with "Fast sun shadows in 3D scenes", then with "Four lights at most in 3D scenes", then with both on. Close and open the
+keyboard after changing a switch. Compare the frame lines, the GL pass and the swap time in the slow-frame lines, and the resolution shown there.
+

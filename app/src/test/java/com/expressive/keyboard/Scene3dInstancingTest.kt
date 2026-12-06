@@ -27,6 +27,20 @@ class Scene3dInstancingTest {
     }
 
     @Test
+    fun fastShadowVariantOnlyAddsOneDefine() {
+        // beta 22: with the switch off the text is the plain one; with it on, the only difference is the define that picks the one-read branch
+        assertEquals(Scene3dShaders.FRAG, Scene3dShaders.frag(false))
+        assertFalse(Scene3dShaders.FRAG.contains("#define FAST_SHADOW"))
+        val fast = Scene3dShaders.frag(true)
+        assertTrue(fast.contains("#define FAST_SHADOW"))
+        assertEquals(Scene3dShaders.FRAG, fast.replace("\n#define FAST_SHADOW", ""))
+        val inst = Scene3dShaders.instFrag(true)
+        assertTrue(inst.startsWith("#version 300 es\n"))
+        assertTrue(inst.contains("#define FAST_SHADOW"))
+        assertFalse(Scene3dShaders.instFrag().contains("#define FAST_SHADOW"))
+    }
+
+    @Test
     fun instancedFragmentShaderKeepsTheLightingOfThePlainOne() {
         // everything but the words above is the same text, so a lighting change made in FRAG reaches both programs
         val plain = Scene3dShaders.FRAG.lines().filter { it.contains("pow(") || it.contains("sunShadow") || it.contains("smoothstep") }

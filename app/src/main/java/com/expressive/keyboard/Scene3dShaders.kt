@@ -84,6 +84,11 @@ uniform vec3 uAo; // strength, ground height, fade height
 float sunShadow(vec3 N) {
   vec3 p = (uShadowMat * vec4(vWorld + N * uShadow.w, 1.0)).xyz * 0.5 + 0.5;
   if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0 || p.z >= 1.0) return 1.0;
+#ifdef FAST_SHADOW
+  vec4 t0 = texture2D(uShadowMap, p.xy);
+  float d0 = dot(t0, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0));
+  return (p.z - 0.0015 > d0) ? 1.0 - uShadow.x : 1.0;
+#else
   float dark = 0.0;
   for (int x = -1; x <= 1; x++) {
     for (int y = -1; y <= 1; y++) {
@@ -93,6 +98,7 @@ float sunShadow(vec3 N) {
     }
   }
   return 1.0 - uShadow.x * dark / 9.0;
+#endif
 }
 void main() {
   vec4 base = uColor;
@@ -155,6 +161,13 @@ void main() {
 }
 """
 
+    /**
+     * 12.1.0 beta 22: [FRAG] with the fast shadow switch applied. Fast shadows read the shadow picture once per pixel instead of nine times
+     * (the 3x3 filter): harder edges, a ninth of the reads. The text is the same as [FRAG] unless [fastShadow] is true.
+     */
+    fun frag(fastShadow: Boolean = false): String =
+        if (fastShadow) FRAG.replace("#define MAXL 8", "#define MAXL 8\n#define FAST_SHADOW") else FRAG
+
     // ------------------------------------------------------------------ 12.1.0 alpha 17: the instanced programs (OpenGL ES 3.0)
 
     /**
@@ -200,7 +213,7 @@ void main() {
      * (`in`, `texture`, an output variable), with the colour, the emissive colour and the specular numbers read from the vertex shader
      * instead of from uniforms. The names are the same as in the plain shader, except those three, which start with `v`.
      */
-    fun instFrag(): String = "#version 300 es\n" + FRAG
+    fun instFrag(fastShadow: Boolean = false): String = "#version 300 es\n" + frag(fastShadow)
         .replace("varying vec3 vWorld;", "in vec3 vWorld;")
         .replace("varying vec3 vNormal;", "in vec3 vNormal;")
         .replace("varying vec2 vUv;", "in vec2 vUv;")

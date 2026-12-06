@@ -318,6 +318,7 @@ internal object Diag {
             append("Memory: heap ${s.heapUsedMb}/${s.heapMaxMb} MB, PSS ${s.pssMb} MB, native ${s.nativeMb} MB\n")
             for (x in RunMarker.reportLines(context)) append(x).append('\n')
             GlThreadPriority.line()?.let { append(it).append('\n') }
+            SceneShaderApplied.line()?.let { append(it).append('\n') }
             DictLoadStats.lines().takeIf { it.isNotEmpty() }?.let { l ->
                 append("Word lists (this run):\n")
                 for (x in l) append("  ").append(x).append('\n')
@@ -417,12 +418,13 @@ internal object FrameCost {
     private var slowGl = 0
     private var slowUi = 0
     private var slowNone = 0
+    @Volatile private var glScalePct = 0
 
     class Snap(
         val pluginMs: Long, val pluginCalls: Int, val topMs: Long, val topWhat: String,
         val glDraws: Int, val glMaxMs: Long, val sceneMs: Long, val uploadMs: Long, val gcRuns: Long,
         val uiMs: Long = 0L, val uiParts: String = "", val mainMs: Long = 0L, val mainWhat: String = "",
-        val bridge: String = "",
+        val bridge: String = "", val glScale: Int = 0,
     ) {
         /** The text added to a slow-frame line: plugins, GL, the Lua heap and Java collections. */
         fun describe(): String {
@@ -433,6 +435,7 @@ internal object FrameCost {
             if (bridge.isNotEmpty()) b.append(" [").append(bridge).append(']')
             b.append(" | gl ").append(glDraws).append(" draws, longest ").append(glMaxMs).append(" ms")
             if (sceneMs > 0 || uploadMs > 0) b.append(" (scene ").append(sceneMs).append(", mesh upload ").append(uploadMs).append(')')
+            if (glScale > 0) b.append(" at ").append(glScale).append("% resolution")
             if (uiMs > 0) b.append(" | ui frame ").append(uiMs).append(" ms (").append(uiParts).append(')')
             if (mainMs > 0) b.append(" | main thread stuck ").append(mainMs).append(" ms at: ").append(mainWhat)
             val luaKb = runCatching { ScriptHost.luaMemoryKb() }.getOrDefault(0L)
@@ -502,6 +505,8 @@ internal object FrameCost {
     /** One pass of the GL thread, in nanoseconds. */
     fun gl(ns: Long) { synchronized(lock) { glDraws++; if (ns > glMaxNs) glMaxNs = ns } }
     fun scene(ns: Long) { synchronized(lock) { sceneNs += ns } }
+    /** 12.1.0 beta 22: the resolution the GL layer drew its last frame at, as a share of its full size (the governor and the heat lower it). */
+    fun glScale(v: Float) { glScalePct = (v * 100f + 0.5f).toInt() }
     fun upload(ns: Long) { synchronized(lock) { uploadNs += ns } }
 
     /** readGc: count the Java collections since the last logged frame (a string lookup, so only for a frame that is logged). */
@@ -516,7 +521,7 @@ internal object FrameCost {
         synchronized(lock) {
             val s = Snap(
                 pluginMs, pluginCalls, topMs, topWhat, glDraws, glMaxNs / 1_000_000L, sceneNs / 1_000_000L, uploadNs / 1_000_000L, runs,
-                uiTotalNs / 1_000_000L, uiParts, mainMs, mainWhat, BridgeSplit.takeFrame()
+                uiTotalNs / 1_000_000L, uiParts, mainMs, mainWhat, BridgeSplit.takeFrame(), glScalePct
             )
             pluginMs = 0L; pluginCalls = 0; topMs = 0L; topWhat = ""
             glDraws = 0; glMaxNs = 0L; sceneNs = 0L; uploadNs = 0L

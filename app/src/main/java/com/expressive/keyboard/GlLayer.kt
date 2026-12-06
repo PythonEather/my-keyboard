@@ -763,6 +763,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
             quality = 1f
         }
         if (GlSupport.lite) quality = min(quality, 0.5f)
+        if (FrameCost.on) FrameCost.glScale(item.scale * quality)
         if (!GlSupport.perfVisible.value) return
         perfDraws++
         perfNanos += costNanos
