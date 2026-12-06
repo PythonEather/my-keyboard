@@ -1762,7 +1762,7 @@ object ScriptHost {
                 "dynamicShadow" -> true
                 "bench" -> true
                 "packedLists" -> m.plugin.scriptEngine == PluginScriptEngine.QUICKJS && BetaPrefs.qjsPacked
-                "luaMath" -> m.plugin.scriptEngine == PluginScriptEngine.LUA
+                "luaMath", "luaSlice" -> m.plugin.scriptEngine == PluginScriptEngine.LUA   // luaSlice (12.1.0 beta 20): kb.clock, kb.slice, kb.pause, kb.over, kb.budgetLeft
                 "luaNativeJson" -> m.plugin.scriptEngine == PluginScriptEngine.LUA && BetaPrefs.luaNativeJson
                 "luaNoise" -> m.plugin.scriptEngine == PluginScriptEngine.LUA && BetaPrefs.nativeNoise
                 "noiseGrid" -> BetaPrefs.nativeNoise

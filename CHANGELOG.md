@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta20
+Twentieth beta of the performance update. Full notes: `release-notes/12.1.0beta20.md`.
+- **Lua plugins can cut a long job into pieces.** New for Lua mods: `kb.slice(fn, options)` runs a long loop in short pieces (6 ms of work by default, then a timer tick), `kb.pause()` marks where the loop may stop, `kb.over()` and `kb.budgetLeft()` ask how much of the piece is left, and `kb.clock()` reads the phone's clock in milliseconds. The screen and the keys get a frame between pieces, so a 300 ms world load stops freezing the keyboard. Check with `kb.supports("luaSlice")`
+- **Why a plugin helper and not a Lua thread.** A Lua call runs on the main thread, which is why a long script freezes the keyboard. Moving it needs every one of the 21 call sites and the 172 keyboard functions to be sorted by thread; the findings and a step-by-step plan are in `perf/LUA_THREAD.md`. Nothing about how scripts run has changed
+- **Docs.** `PLUGINS.md` has the new section "Long jobs in pieces"
+
 ## 12.1.0beta19
 Nineteenth beta of the performance update. Full notes: `release-notes/12.1.0beta19.md`.
 - **The physics library loads on another thread.** A script that uses `kb.physics` now gets the Jolt library loaded in the background when it starts. Before, the first physics call loaded it on the main thread and held the keyboard for 217 ms in the middle of a world load

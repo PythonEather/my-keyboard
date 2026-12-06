@@ -3,6 +3,7 @@
  *
  *   kb.json.decode(text)   the same parser as the one in plugin-bridge.lua, written in C (same results, same error texts)
  *   kb.vec3, kb.quat, kb.mat4   vector, quaternion and 4x4 matrix math on plain Lua tables of numbers
+ *   kb.clock()          (12.1.0 beta 20) milliseconds on the phone's monotonic clock, as a number with a fraction. Two calls give a time span
  *   kb.noise            (12.1.0 alpha 27) hash, value noise, fbm and ridged noise: the same arithmetic, in the same order, as the usual Lua code
  *
  * Nothing here touches Java. All memory comes from the Lua allocator (luaL_Buffer, lua tables), so the memory limit of the
@@ -19,6 +20,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "lua/lua.h"
 #include "lua/lauxlib.h"
@@ -797,6 +799,17 @@ static int noise_l_ridged(lua_State *L) { return noise_l_sum(L, 1); }
 
 /* ------------------------------------------------------------------ registration */
 
+/* ------------------------------------------------------------------ clock */
+
+/* kb.clock(): the monotonic clock in milliseconds (a number with a fraction of a millisecond). It never goes back, and it does not
+ * jump when the user changes the time, so a span between two calls is a real span. It does not touch Java: one system call. */
+static int clock_l_now(lua_State *L) {
+    struct timespec time;
+    clock_gettime(CLOCK_MONOTONIC, &time);
+    lua_pushnumber(L, (lua_Number)time.tv_sec * 1000.0 + (lua_Number)time.tv_nsec / 1000000.0);
+    return 1;
+}
+
 static const luaL_Reg vec3_funcs[] = {
     {"add", vec3_add}, {"sub", vec3_sub}, {"scale", vec3_scale}, {"dot", vec3_dot}, {"cross", vec3_cross},
     {"length", vec3_length}, {"distance", vec3_distance}, {"normalize", vec3_normalize}, {"lerp", vec3_lerp},
@@ -821,11 +834,13 @@ static const luaL_Reg mat4_funcs[] = {
     {NULL, NULL}
 };
 
-/* Pushes { jsonDecode = <C function>, vec3 = {...}, quat = {...}, mat4 = {...}, noise = {...} }; plugin-bridge.lua installs them under kb. */
+/* Pushes { jsonDecode = <C function>, clock = <C function>, vec3 = {...}, quat = {...}, mat4 = {...}, noise = {...} }; plugin-bridge.lua installs them under kb. */
 int kbh_open(lua_State *L) {
-    lua_createtable(L, 0, 5);
+    lua_createtable(L, 0, 6);
     lua_pushcfunction(L, kbh_json_decode);
     lua_setfield(L, -2, "jsonDecode");
+    lua_pushcfunction(L, clock_l_now);
+    lua_setfield(L, -2, "clock");
     luaL_newlib(L, vec3_funcs);
     lua_setfield(L, -2, "vec3");
     luaL_newlib(L, quat_funcs);

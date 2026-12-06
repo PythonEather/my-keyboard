@@ -593,7 +593,7 @@ kb.glTiles("terrain");                       // { tiles, numbers }, or null
 - **`kb.glDebug(true)`** shows one line per GL layer over the keyboard: fps, frame time, resolution factor, heat level and the last shader error
   (`kb.glDebug(false)` hides it). The same numbers (plus shader cache hits) are in the mod's diagnostics.
   From 12.1.0 beta 8, a layer that draws a 3D scene adds `scene` (ms per frame), `draws` (draw calls, `inst` of them instanced), `gl calls` (GL calls of the object and group draw paths, not the whole frame; from 12.1.0 beta 11 the line also has `snapshot`, the time to get the scene to draw (a change copies only the changed objects; switch "Reuse unchanged 3D scene objects" in Diagnostics); from 12.1.0 beta 10 the scene time is split into `collect` for gathering the surfaces and `groups` for sorting and packing the instances, and what is left of `scene` is the shadow pass, uniforms and GL submit), `objs` (objects after culling) and `script` (plugin call time per second). They are counted only while `kb.glDebug(true)` is on. The saved benchmark lines (Diagnostics -> Share report) carry the same numbers averaged over the run (12.1.0 beta 9). The example `bench_scene_lua.lua` keeps the objects still and moves only the camera, to measure drawing without the script's cost; from version 1.1 (12.1.0 beta 10) it updates the scene 30 times a second from the frame event.
-- `kb.supports("glFeedback")`, `kb.supports("glInstancing")`, `kb.supports("glDebug")`, `kb.supports("glQuality")`, `kb.supports("glTextures")`, `kb.supports("glData")`, `kb.supports("packedLists")` (QuickJS mods only), `kb.supports("luaNoise")` (Lua mods only), `kb.supports("noiseGrid")`, `kb.supports("glBigMesh")`, `kb.supports("glTiles")`, `kb.supports("bigScript")`, `kb.supports("worldFiles")`, `kb.supports("imageSettings")` and `kb.supports("scene3d")` are `true` in versions that have these.
+- `kb.supports("glFeedback")`, `kb.supports("glInstancing")`, `kb.supports("glDebug")`, `kb.supports("glQuality")`, `kb.supports("glTextures")`, `kb.supports("glData")`, `kb.supports("packedLists")` (QuickJS mods only), `kb.supports("luaNoise")` (Lua mods only), `kb.supports("luaSlice")` (Lua mods only), `kb.supports("noiseGrid")`, `kb.supports("glBigMesh")`, `kb.supports("glTiles")`, `kb.supports("bigScript")`, `kb.supports("worldFiles")`, `kb.supports("imageSettings")` and `kb.supports("scene3d")` are `true` in versions that have these.
 
 If the shader fails to compile or link, the reason goes to the mod's **Script log** and `kb.glError(fragSource)` returns it (or `null`).
 Reading the same uniform name in both stages with different precision is a common link error: declare it `highp` in both, or only in one stage.
@@ -895,6 +895,40 @@ local world = kb.mat4.fromTRS({ 2, 0, 5 }, q, { 1, 1, 1 })
 local p = kb.mat4.transformPoint(world, { 0, 0, 1 })   -- { 3, 0, 5 }
 ```
 
+
+### Long jobs in pieces (Lua `kb.slice`, 12.1.0 beta 20)
+
+A Lua call runs on the keyboard's main thread. While a long loop runs, nothing on the screen moves and no key reacts: a world load of 300 ms is 18 dropped frames. `kb.slice` runs a long job in short pieces, so the keyboard draws a frame between them. Check with `kb.supports("luaSlice")`. They exist only for Lua mods.
+
+```lua
+local job = kb.slice(function()
+  for i = 1, #tiles do
+    sendTile(tiles[i])
+    kb.pause()          -- stops here only when this piece has used its time
+  end
+end, {
+  budget = 6,           -- milliseconds of work in one piece
+  every = 12,           -- milliseconds between the end of one piece and the start of the next
+  onDone = function() print("loaded") end,
+  onError = function(message) print(message) end,
+})
+```
+
+| Function | Description |
+|---|---|
+| `kb.clock()` | the phone's monotonic clock in milliseconds, as a number with a fraction. Two calls give a time span. It does not touch Java, so it is cheap enough to call in a loop |
+| `kb.slice(fn [, options])` | runs `fn` in pieces and returns a handle. The first piece starts in a timer tick, not inside this call. `options`: `budget` (1 to 40, default 6), `every` (0 to 5000, default 12), `onDone()`, `onError(message)` and `onTick(number of pieces so far)` |
+| `kb.pause()` | inside a job: stops the job here if the piece has used its time, and goes on in the next piece. Does nothing when time is left, or outside a job |
+| `kb.over()` | `true` when the running piece has used its time (`false` outside a job). For a loop that wants to stop by itself |
+| `kb.budgetLeft()` | milliseconds left in the running piece, `0` when it is used up, `nil` outside a job |
+| `handle.cancel()` | stops the job. It can be called from inside the job |
+| `handle.status()` | `"running"`, `"done"`, `"failed"` or `"cancelled"` |
+| `handle.stats()` | `{ ticks = pieces so far, spentMs = total work, worstMs = the longest piece }` |
+
+- A piece can go over its budget by the length of one step of your loop, so keep the work between two `kb.pause()` calls small. `worstMs` shows how far over it went.
+- Without `onError`, an error in the job is raised from the timer, and shows in the Script log like any other error.
+- Do not call `kb.pause()` inside a `table.sort` or `string.gsub` callback, or inside a coroutine of your own: Lua cannot stop there, and the job fails with an error.
+- A smaller `budget` keeps the screen smoother and makes the job take longer. 6 ms of a 16 ms frame leaves room for the keyboard to draw; raise it only while the player cannot see the screen move.
 
 ### Noise (Lua `kb.noise` and `kb.noiseGrid` for every mod, 12.1.0 alpha 27)
 
