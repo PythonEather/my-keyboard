@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta19
+Nineteenth beta of the performance update. Full notes: `release-notes/12.1.0beta19.md`.
+- **The physics library loads on another thread.** A script that uses `kb.physics` now gets the Jolt library loaded in the background when it starts. Before, the first physics call loaded it on the main thread and held the keyboard for 217 ms in the middle of a world load
+- **`kb.haptic` no longer waits for the vibrator.** The call goes to one background thread (up to 4 waiting). It was seen holding the main thread for 86 ms
+- **The report says whether the Lua profiler was on**, so a missing profile section is never a guess
+
 ## 12.1.0beta18
 Eighteenth beta of the performance update. Full notes: `release-notes/12.1.0beta18.md`.
 - **A Lua profiler for plugin authors.** A new switch, "Lua profiler (for finding slow plugin code)" in Diagnostics -> Performance, samples which Lua function is running and adds the slowest ones to the share report, with their file and line. Off by default; takes effect when a plugin loads

@@ -570,6 +570,8 @@ object ScriptHost {
             }
         }.onFailure { log(p.id, "✕ " + describe(it)) }.getOrNull() ?: return null
         m.runtime = runtime
+        // 12.1.0 beta 19: a script that uses physics gets the library loaded on another thread now, not on the main thread at its first call
+        if (src.contains("kb.physics")) PluginPhysics.warmUp()
         var ok = false
         exec(m, maxOf(LOAD_BUDGET_MS, m.plugin.callBudgetMs.toLong()), "load") {
             runtime.load(bindings(m), PRELUDE + "\n" + preludeExtra(context), src, p.id + (if (p.scriptEngine == PluginScriptEngine.LUA) ".lua" else ".js"))
@@ -909,7 +911,9 @@ object ScriptHost {
      * were running (host calls they made included). Null while the profiler is off or nothing was sampled.
      */
     fun luaProfileReport(): String? {
-        if (!BetaPrefs.luaProfiler) return null
+        val hasLua = mods.values.any { it.runtime is LuaPluginRuntime }
+        // 12.1.0 beta 19: the report always says whether the profiler was on, so a missing section is never a guess
+        if (!BetaPrefs.luaProfiler) return if (hasLua) "Lua profiler: off (turn it on in Diagnostics -> Performance, then restart the keyboard)" else null
         val out = StringBuilder()
         for (m in mods.values) {
             val rows = (m.runtime as? LuaPluginRuntime)?.profile(8) ?: continue
@@ -926,7 +930,7 @@ object ScriptHost {
             }
         }
         if (out.isEmpty() && !BetaPrefs.luaFastDeadline) return "Lua profiler: needs \"fast deadline check\" to be on (Diagnostics -> Performance)"
-        return out.toString().trimEnd('\n').ifEmpty { null }
+        return out.toString().trimEnd('\n').ifEmpty { if (hasLua) "Lua profiler: on, but nothing was sampled yet (restart the keyboard after turning it on, then play)" else null }
     }
 
     /** 12.1.0 beta 18: starts the profiler of every Lua mod again from zero (the report was reset). */
@@ -1366,7 +1370,23 @@ object ScriptHost {
         f("reverbSize")?.let { v.reverbSize = it.coerceIn(0f, 1f) }
     }
 
+    /**
+     * 12.1.0 beta 19: the vibrator is a call to another process, and it was seen holding the main thread for 86 ms (kb.haptic in the slow
+     * host call list, BinderProxy.transactNative in the slow-frame log). It now runs on one background thread. Up to 4 are waiting;
+     * a haptic that would be the fifth is dropped, because a vibration that late is no use.
+     */
+    private val hapticQueue = java.util.concurrent.ThreadPoolExecutor(
+        1, 1, 10L, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.ArrayBlockingQueue<Runnable>(4),
+        { r -> Thread(r, "haptic").apply { isDaemon = true } },
+        java.util.concurrent.ThreadPoolExecutor.DiscardPolicy()
+    ).apply { allowCoreThreadTimeOut(true) }
+
     private fun haptic(ctx: Context, kind: String, pattern: LongArray?) {
+        hapticQueue.execute { hapticNow(ctx, kind, pattern) }
+    }
+
+    private fun hapticNow(ctx: Context, kind: String, pattern: LongArray?) {
         runCatching {
             val vib = if (android.os.Build.VERSION.SDK_INT >= 31) {
                 (ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as android.os.VibratorManager).defaultVibrator

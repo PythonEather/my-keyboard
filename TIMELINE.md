@@ -7,7 +7,8 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.1.0beta18 | 2026-12-06 | _not committed yet_ | |
+| 12.1.0beta19 | 2026-12-06 | _not committed yet_ | |
+| 12.1.0beta18 | 2026-12-06 | `8b8ee09` | 12.1.0beta18: Lua profiler, slow host call log, kb.overlay timing |
 | 12.1.0beta17 | 2026-12-06 | `f9f908f` | 12.1.0beta17: warm the float regex off the main thread, scene classes in the baseline profile |
 | 12.1.0beta16 | 2026-12-06 | `956e870` | 12.1.0beta16: update the 3D drawing copy in place, share material/anim/pose in copies, early inside answer in the view test |
 | 12.1.0beta15 | 2026-12-06 | `d4b768d` | 12.1.0beta15: read Lua kb.scene patches straight into the scene, kb.scene timers, benchmark 1.4 |

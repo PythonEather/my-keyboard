@@ -64,6 +64,19 @@ internal object PluginPhysics {
     private val worlds = HashMap<Int, PhysWorld>()
     private var nextWorld = 1
 
+    /**
+     * 12.1.0 beta 19: loads the physics library (Jolt) on another thread. The library is loaded the first time a mod uses physics, and on the
+     * Redmi 9C that took 217 ms on the main thread, in the middle of a game's world load (PhysicsNative.<clinit> in the slow-frame log).
+     * Called when a script that mentions kb.physics starts, so the library is in long before the first call. Safe to call many times.
+     */
+    fun warmUp() {
+        if (warming) return
+        warming = true
+        Thread({ runCatching { PhysicsNative.available } }, "physics-warmup").apply { isDaemon = true; start() }
+    }
+
+    @Volatile private var warming = false
+
     val available: Boolean get() = PhysicsNative.available
 
     /** 12.1.0 beta 5: the physics part failed. Every world is let go (their memory comes back); the guard decides if physics may run again. */
