@@ -118,11 +118,18 @@ internal class Scene3dRenderer(
         var first = 0
         var seenCount = 0
         var total = 0
+        /** 12.1.0 beta 14 (see-through steps only): true = its items are drawn one by one, in this place of the order. */
+        var plain = false
         fun matches(s: Surface) = s.part === part && s.texture == texture && s.unlit == unlit && s.doubleSided == doubleSided && s.alphaCut == alphaCut && s.reflect == reflect
-        fun reset(s: Surface) { part = s.part; texture = s.texture; unlit = s.unlit; doubleSided = s.doubleSided; alphaCut = s.alphaCut; reflect = s.reflect; items.clear() }
+        fun reset(s: Surface) { part = s.part; texture = s.texture; unlit = s.unlit; doubleSided = s.doubleSided; alphaCut = s.alphaCut; reflect = s.reflect; plain = false; items.clear() }
     }
     private val groups = ArrayList<InstGroup>()
     private var groupCount = 0
+    // 12.1.0 beta 14: the see-through surfaces, far to near, as steps. A step is a run of neighbours that share a part and settings (one instanced call) or a few surfaces drawn one by one.
+    private val transSteps = ArrayList<InstGroup>()
+    private var transStepCount = 0
+    /** How many instances (not floats) of the instance buffer are filled this frame: the opaque groups first, then the see-through steps. */
+    private var instCursor = 0
     private var instProgram = 0
     private var instDepthProgram = 0
     private var instLocs = Locs.NONE
@@ -436,7 +443,13 @@ internal class Scene3dRenderer(
         sortFarToNear(translucent)
         // near things first: the pixels behind them are then skipped (moved up from the main pass in alpha 17: the instances are packed in this order)
         if (fx.culling) opaque.sortBy { it.distance }
-        val useInst = inst && buildGroups()
+        var useInst = false
+        var useTransInst = false
+        if (inst) {
+            useInst = buildGroups()
+            useTransInst = buildTransSteps()
+            if (instCursor > 0) uploadInstances(instCursor * InstanceLayout.FLOATS)
+        }
         frameGroupNs = System.nanoTime() - tGroups
         var sunMat: FloatArray? = null
         if (fx.autoQuality && lastFrameNs != 0L) quality.frame((now - lastFrameNs) / 1_000_000f, targetMs)
@@ -567,7 +580,8 @@ internal class Scene3dRenderer(
             GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
             GLES20.glDepthMask(false)
             resetDrawCache()
-            for (s in translucent) if (s.seen) culling = drawSurface(s, culling)
+            if (useTransInst) culling = drawTransSteps(culling, state, frame, fx, n, sunMat, sun, shadowSize)
+            else for (s in translucent) if (s.seen) culling = drawSurface(s, culling)
             GLES20.glDepthMask(true)
         }
         if (culling) GLES20.glDisable(GLES20.GL_CULL_FACE)
@@ -581,7 +595,7 @@ internal class Scene3dRenderer(
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         for (a in 0..4) GLES20.glDisableVertexAttribArray(a)
-        if (useInst && instCheck > 0) instCheck--
+        if ((useInst || useTransInst) && instCheck > 0) instCheck--
         return moving
     }
 
@@ -873,6 +887,7 @@ internal class Scene3dRenderer(
             w++
         }
         groupCount = w
+        instCursor = 0
         if (groupCount == 0) return false
         var need = 0
         for (i in 0 until groupCount) need += groups[i].items.size
@@ -902,10 +917,134 @@ internal class Scene3dRenderer(
             cursor += n
             seenTotal += g.seenCount
         }
-        uploadInstances(cursor * InstanceLayout.FLOATS)
+        instCursor = cursor
         lastInstanced = seenTotal
         lastInstDraws = groupCount
         return true
+    }
+
+    /**
+     * 12.1.0 beta 14: the see-through surfaces in view, in their far-to-near order, become steps. Neighbours in that order that share a part and
+     * settings are one instanced call; the instances of a call are blended in buffer order, so the result is the same as drawing them one by one.
+     * A run shorter than [InstanceLayout.MIN_GROUP], a skinned part or a mirror floor is drawn one by one in its place of the order. Returns false
+     * (the old drawing is used) when the switch is off, nothing would be instanced, or the steps change between the two ways too often.
+     * Appends the instances after the opaque groups in [instData]; the caller uploads the buffer.
+     */
+    private fun buildTransSteps(): Boolean {
+        transStepCount = 0
+        if (!BetaPrefs.sceneInstAlpha || translucent.size < InstanceLayout.MIN_GROUP) return false
+        var count = 0
+        var step: InstGroup? = null
+        for (s in translucent) {
+            if (!s.seen) continue
+            if (s.part.skinned || s.mirror > 0f) {
+                if (step != null && step.plain) { step.items.add(s); continue }
+                step = nextTransStep(count++, s).also { it.plain = true }
+                step.items.add(s)
+                continue
+            }
+            if (step != null && !step.plain && step.matches(s)) { step.items.add(s); continue }
+            step = nextTransStep(count++, s)
+            step.items.add(s)
+        }
+        // a short run is drawn one by one; count the stretches of instanced steps, each costs a change of program and its numbers
+        var blocks = 0
+        var instanced = 0
+        var inBlock = false
+        var surfaces = 0
+        for (i in 0 until count) {
+            val g = transSteps[i]
+            if (!g.plain && g.items.size < InstanceLayout.MIN_GROUP) g.plain = true
+            if (g.plain) { inBlock = false; continue }
+            if (!inBlock) { blocks++; inBlock = true }
+            instanced++
+            surfaces += g.items.size
+        }
+        if (instanced == 0 || blocks > 4) return false
+        val need = instCursor + surfaces
+        if (instData.size < need * InstanceLayout.FLOATS) instData = instData.copyOf(maxOf(need * InstanceLayout.FLOATS, instData.size * 2))
+        var cursor = instCursor
+        for (i in 0 until count) {
+            val g = transSteps[i]
+            if (g.plain) continue
+            g.first = cursor
+            val items = g.items
+            for (j in 0 until items.size) {
+                val s = items[j]
+                InstanceLayout.write(instData, (cursor + j) * InstanceLayout.FLOATS, s.model, s.normal, s.color, s.emissive, s.specular, s.shininess)
+            }
+            g.seenCount = items.size
+            g.total = items.size
+            cursor += items.size
+        }
+        instCursor = cursor
+        transStepCount = count
+        lastInstanced += surfaces
+        lastInstDraws += instanced
+        return true
+    }
+
+    /** Step [i] of the see-through steps, made or reused, started for [s] and empty. */
+    private fun nextTransStep(i: Int, s: Surface): InstGroup {
+        val g: InstGroup
+        if (i < transSteps.size) {
+            g = transSteps[i]
+            g.reset(s)
+        } else {
+            g = InstGroup(s.part, s.texture, s.unlit, s.doubleSided, s.alphaCut, s.reflect)
+            transSteps.add(g)
+        }
+        return g
+    }
+
+    /**
+     * The main pass for the see-through steps, far to near. An instanced step uses the instanced program and a step drawn one by one the plain one;
+     * the order of the steps is the order of the surfaces, so blending is unchanged. Leaves the plain program in use; returns whether culling is on.
+     */
+    private fun drawTransSteps(culling: Boolean, state: SceneState, frame: SceneFrame, fx: SceneRender, n: Int, sunMat: FloatArray?, sun: Int, shadowSize: Int): Boolean {
+        var c = culling
+        var inInst = false
+        for (i in 0 until transStepCount) {
+            val g = transSteps[i]
+            if (g.plain) {
+                if (inInst) {
+                    instEnd()
+                    GLES20.glUseProgram(program)
+                    cur = mainLocs
+                    resetDrawCache()
+                    inInst = false
+                }
+                val items = g.items
+                for (j in 0 until items.size) c = drawSurface(items[j], c)
+                continue
+            }
+            if (!inInst) {
+                GLES20.glUseProgram(instProgram)
+                cur = instLocs
+                setSceneUniforms(instLocs, state, frame, fx, n, sunMat, sun, shadowSize)
+                instBegin()
+                inInst = true
+            }
+            c = applyCull(g.doubleSided, c)
+            GLES20.glUniform1f(cur.uUnlit, if (g.unlit) 1f else 0f)
+            GLES20.glUniform1f(cur.uAlphaCut, g.alphaCut)
+            GLES20.glUniform1f(cur.uReflect, g.reflect)
+            val tex = g.texture
+            if (tex != null) {
+                GLES20.glUniform1f(cur.uHasTex, 1f)
+                bindTexture(tex, cur.uTex, 1)
+            } else {
+                GLES20.glUniform1f(cur.uHasTex, 0f)
+            }
+            drawGroup(g, g.seenCount)
+        }
+        if (inInst) {
+            instEnd()
+            GLES20.glUseProgram(program)
+            cur = mainLocs
+            resetDrawCache()
+        }
+        return c
     }
 
     /** One buffer for the instances of every group, made new each frame (the old contents are dropped, so the GPU never waits for the last frame's draw). */

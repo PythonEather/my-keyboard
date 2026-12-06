@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta14
+Fourteenth beta of the performance update. Full notes: `release-notes/12.1.0beta14.md`.
+- **See-through objects are drawn in instanced batches.** The 404 draws of the beta 13 "Heavy scene" were the cost (13.5 to 14.5 ms of `rest`, whatever the shadows, lights or resolution): the same scene without see-through objects had `rest` 2.6 ms. Now neighbours in the far-to-near order that share a model and settings are one instanced call. The instances of one call are blended in order, so the picture is the same as before.
+- **New switch** in Diagnostics -> Performance: "Instanced see-through objects" (on). Off = the beta 13 way, to compare on one build.
+
 ## 12.1.0beta13
 Thirteenth beta of the performance update. Full notes: `release-notes/12.1.0beta13.md`.
 - **Objects drawn one by one set only what changed.** Each such object (see-through ones, skinned ones, objects with a model of their own) used to send 21 GL calls: 8 uniforms, the texture and skin flags, two buffer binds, 8 attribute calls and the draw. Now the matrices and the colour are always sent, and a uniform, buffer or attribute setup is sent only when it differs from the object drawn just before. Objects that share a model and look cost about 6 calls instead of 21.

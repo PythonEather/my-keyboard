@@ -38,6 +38,7 @@ internal object BetaPrefs {
     const val SCENE_FAST = "scene_fast"
     const val SCENE_INSTANCED = "scene_instanced"
     const val SCENE_REUSE = "scene_reuse"
+    const val SCENE_INST_ALPHA = "scene_inst_alpha"
     const val GL_DATA_FEED = "gl_data_feed"
     const val LUA_PACKED = "lua_packed"
     const val LUA_GC_TIGHT = "lua_gc_tight"
@@ -144,6 +145,8 @@ internal object BetaPrefs {
     val sceneInstanced: Boolean get() = b(SCENE_INSTANCED, true)
     /** 12.1.0 beta 11: a change to a scene copies only the objects that changed (the others are reused), and an unchanged object keeps its matrices. Off = copy every object and compute every matrix each time, as in beta 10. */
     val sceneReuseOn: Boolean get() = sp?.getBoolean(SCENE_REUSE, true) ?: false
+    /** 12.1.0 beta 14: neighbouring see-through surfaces of one model are drawn in one instanced call, in the same order. Off = one call each, as in beta 13. Needs the instanced drawing above. */
+    val sceneInstAlpha: Boolean get() = b(SCENE_INST_ALPHA, true)
     /** For the object limit only: false until the preferences are read (a test on a computer has none), so tests keep the old limit. */
     val sceneInstancedOn: Boolean get() = sp?.getBoolean(SCENE_INSTANCED, true) ?: false
     /** 12.1.0 alpha 18: a GL shader may read the built-ins from the KbBuiltins uniform block and a list of numbers from the iData float texture (OpenGL ES 3.0). Off = neither is fed, as before alpha 18. Read when the shader is linked. */

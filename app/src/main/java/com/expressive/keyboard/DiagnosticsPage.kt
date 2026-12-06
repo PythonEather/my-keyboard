@@ -173,6 +173,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.SCENE_INSTANCED, true
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Instanced see-through objects",
+            "See-through objects are blended far to near. Neighbours in that order that share a model are now drawn in one call, so a scene with hundreds of see-through objects costs far less. The result is the same. Needs the instanced drawing above. Turn off if see-through objects look wrong",
+            BetaPrefs.SCENE_INST_ALPHA, true
+        )
+        BetaToggle(
             Icons.Rounded.Speed, "Reuse unchanged 3D scene objects",
             "When a plugin changes a 3D scene, only the objects it changed are copied for drawing, and an object that did not move keeps its matrices instead of working them out again every frame. Turn off if an object does not move, show or hide when it should",
             BetaPrefs.SCENE_REUSE, true
