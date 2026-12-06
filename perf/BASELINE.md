@@ -168,3 +168,9 @@ No switch changed the frames beyond the noise between runs, and the GL pass stay
 
 **A repeatable line (to take with beta 23 or later):** the same fight and route, once with "GL layers on a SurfaceView (test)" off and once on (close and open the keyboard
 after changing it). Compare the frame lines and the swap time in the slow-frame lines. The `GL layer view:` line says which view the run used.
+
+## Beta 23: the SurfaceView switch inside the keyboard window (Redmi 9C)
+
+With "GL layers on a SurfaceView (test)" on, the 3D world did not show in the game: the app behind the keyboard showed through, and only the HUD (minimap, skill buttons, quest text) was drawn, because that is normal keyboard drawing. A SurfaceView does not layer correctly inside an input-method window, so no frame comparison was possible. Beta 24 moves full-screen games to an Activity of their own, where a SurfaceView layers properly.
+
+**A repeatable line (to take with beta 24 or later):** the same fight and route, with "Full-screen games in their own screen (test)" off and on, then on together with the SurfaceView switch. The `Game screen:` and `GL layer view:` lines say what each run used.

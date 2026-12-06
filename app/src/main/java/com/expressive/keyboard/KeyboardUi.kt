@@ -181,7 +181,9 @@ fun KeyboardRoot(
     val configuration = LocalConfiguration.current
     val landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     // экран мода: плавающая панель не сочетается с плавающей клавиатурой, а на весь экран клавиатура не «плавает»
-    val screenMode = ScriptHost.screenMode?.takeUnless { it == "floating" && raw.floating }
+    // beta 24: a screen that runs in the game Activity is not drawn here (the keyboard window is hidden by Android while the game is up)
+    val inGame = ScriptHost.screenInActivity
+    val screenMode = ScriptHost.screenMode?.takeUnless { (it == "floating" && raw.floating) || inGame }
     val fullscreen = screenMode == "fullscreen"
     val floating = raw.floating && !fullscreen
     val fill = if (fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
@@ -682,7 +684,8 @@ internal fun KeyboardScreen(
     }
     val gap = if (settings.landscape) 4.dp else 8.dp
     // экран мода на весь экран: слой мода занимает окно, клавиши (если нужны) прижаты к низу
-    val fullscreen = ScriptHost.screenMode == "fullscreen"
+    val inGame = ScriptHost.screenInActivity
+    val fullscreen = ScriptHost.screenMode == "fullscreen" && !inGame
     val showKeys = !fullscreen || ScriptHost.screenKeys
     var keysPx by remember { mutableIntStateOf(0) }
 
@@ -706,8 +709,8 @@ internal fun KeyboardScreen(
                 }
             )
     ) {
-        // слой мода под клавишами — первым, чтобы клавиши легли поверх
-        ScriptBackgroundLayer()
+        // слой мода под клавишами — первым, чтобы клавиши легли поверх (beta 24: не пока игра в своём окне, иначе слои рисовались бы дважды)
+        if (!inGame) ScriptBackgroundLayer()
         GlassMergeLayer(
             settings.glassMerge && LocalSkin.current?.usesGlass == true,
             palette.background,
@@ -788,14 +791,16 @@ internal fun KeyboardScreen(
         val glowPanel = panel != ActivePanel.CLIPBOARD && panel != ActivePanel.EMOJI && panel != ActivePanel.GIF && panel != ActivePanel.TEXT_EDIT &&
             panel != ActivePanel.VOICE && panel != ActivePanel.PLUGINS
         if (glowPanel) TypingGlowLayer(settings, palette.accent)
-        ScriptOverlayLayer()
+        if (!inGame) ScriptOverlayLayer()
         if (fullscreen) {
             ScreenPanelLayer(if (showKeys) keysPx else 0, palette, font)
             ScreenExitButton()
         }
         PopupLayer(popup, palette, font, popupSpec.decor(settings), settings.animPopup, settings.animSpeed, settings.popupStyle)
-        ScriptFrameTicker()
-        ModFxTicker()
+        if (!inGame) {
+            ScriptFrameTicker()
+            ModFxTicker()
+        }
         SecurityIndicatorLayer(settings, palette)
     }
 }

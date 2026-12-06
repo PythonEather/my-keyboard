@@ -58,6 +58,7 @@ internal object BetaPrefs {
     const val SCENE_FAST_SHADOW = "scene_fast_shadow"
     const val SCENE_LIGHT_CAP = "scene_light_cap"
     const val GL_SURFACE_VIEW = "gl_surface_view"
+    const val GAME_ACTIVITY = "game_activity"
     const val FIELD_WAITS = "field_waits_off_main"
     const val SUBTYPE_OFF_THREAD = "subtype_off_thread"
     const val DICT_BINARY = "dict_binary"
@@ -234,6 +235,8 @@ internal object BetaPrefs {
     val sceneLightCap: Boolean get() = b(SCENE_LIGHT_CAP, false)
     /** 12.1.0 beta 23: GL layers are drawn on a SurfaceView (a layer of their own, no TextureView copy) instead of a TextureView. Read when a GL layer starts. Off by default. */
     val glSurfaceView: Boolean get() = b(GL_SURFACE_VIEW, false)
+    /** 12.1.0 beta 24: a full-screen plugin screen without keys runs in an Activity of its own (same process) instead of the keyboard window. Read when the screen opens. Off by default. */
+    val gameActivity: Boolean get() = b(GAME_ACTIVITY, false)
     /** 12.1.0 alpha 22: "is the field empty" is asked on the helper thread, and picking a suggestion does not ask the app what stands before the cursor when the keyboard already knows. Alpha 23: the word before the previous one is asked on the helper thread, and the shortcut check on a space waits at most 40 ms. Off = all of them ask on the main thread, as before. */
     val fieldWaitsOffMain: Boolean get() = b(FIELD_WAITS, true)
     /** 12.1.0 alpha 22: the check of the input-method subtype when a field opens (two calls to Android) runs on a background thread. Off = on the main thread, as before. */

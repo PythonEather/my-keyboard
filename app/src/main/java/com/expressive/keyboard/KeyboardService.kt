@@ -587,7 +587,8 @@ class ComposeKeyboardService : InputMethodService(),
         super.onComputeInsets(outInsets)
         val h = window?.window?.decorView?.height ?: return
         if (h <= 0) return
-        val mode = ScriptHost.screenMode
+        // beta 24: a screen in the game Activity leaves the keyboard window as it is
+        val mode = ScriptHost.screenMode?.takeUnless { ScriptHost.screenInActivity }
         // экран мода на весь экран: приложение не сжимается, касания ловит всё окно
         if (mode == "fullscreen") {
             outInsets.contentTopInsets = h
@@ -687,7 +688,7 @@ class ComposeKeyboardService : InputMethodService(),
         inputView = root
         applyWindowColors()
         serviceScope.launch(Dispatchers.Main) {
-            snapshotFlow { ScriptHost.screenMode == "fullscreen" }.collect { applyFullscreenWindow(it) }
+            snapshotFlow { ScriptHost.screenMode == "fullscreen" && !ScriptHost.screenInActivity }.collect { applyFullscreenWindow(it) }
         }
         return root
     }
@@ -829,6 +830,7 @@ class ComposeKeyboardService : InputMethodService(),
 
     override fun onWindowShown() {
         super.onWindowShown()
+        GameHost.keyboardWindowShown = true
         kb.showTick++
         Diag.firstShown()
         Diag.windowShown(this)
@@ -887,7 +889,11 @@ class ComposeKeyboardService : InputMethodService(),
 
     override fun onWindowHidden() {
         super.onWindowHidden()
-        Diag.windowHidden()
+        GameHost.keyboardWindowShown = false
+        // beta 24: Android hides the keyboard window when the game Activity starts. The game goes on: its screen stays open, the plugins keep
+        // their timers, sensors and frames, and the timings follow the game window. GameHost.ended() does the rest when the game ends.
+        val gameUp = ScriptHost.screenInActivity
+        if (!gameUp) Diag.windowHidden()
         IdleAudit.shown(false)
         KeyAccuracyStore.save(this)
         SafeMode.endedOnPurpose(this)
@@ -898,6 +904,7 @@ class ComposeKeyboardService : InputMethodService(),
         kb.toolbarOpen = false
         WordPredictorEngine.flush()
         moveLifecycle(Lifecycle.State.CREATED)
+        if (gameUp) return
         // экран мода не остаётся без клавиатуры: окно скрыто — экран закрыт
         ScriptHost.closeScreen()
         ScriptHost.emit("hide")

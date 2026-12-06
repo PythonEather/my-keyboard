@@ -230,6 +230,23 @@ internal object Diag {
         lastFrameNanos = 0L
     }
 
+    /**
+     * 12.1.0 beta 24: the game Activity is on screen. The keyboard window is hidden (and was not told to stop the timings), so the slow-frame log
+     * and the stall sampler move to the game window. Frame timings go on as they were.
+     */
+    fun gameWindowShown(context: Context, window: Window) {
+        BetaPrefs.init(context)
+        if (!timing) return
+        stopUiTrace()
+        if (!sampling) {
+            sampling = true
+            lastFrameNanos = 0L
+            beatMs = SystemClock.uptimeMillis()
+            Choreographer.getInstance().postFrameCallback(frameCallback)
+        }
+        if (BetaPrefs.slowFrameLog) startUiTrace(window)
+    }
+
     fun isRunning(): Boolean = sampling
 
     fun reset() {
@@ -320,6 +337,7 @@ internal object Diag {
             GlThreadPriority.line()?.let { append(it).append('\n') }
             SceneShaderApplied.line()?.let { append(it).append('\n') }
             GlViewKind.line()?.let { append(it).append('\n') }
+            GameHost.line()?.let { append(it).append('\n') }
             DictLoadStats.lines().takeIf { it.isNotEmpty() }?.let { l ->
                 append("Word lists (this run):\n")
                 for (x in l) append("  ").append(x).append('\n')

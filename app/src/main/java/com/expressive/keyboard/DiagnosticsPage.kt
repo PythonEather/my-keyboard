@@ -392,6 +392,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             "Draws GL layers and 3D scenes on a SurfaceView, a layer of the screen of their own, instead of a TextureView. This removes the extra copy the keyboard window makes of every frame. The picture is then drawn behind the keys and buttons, and what is behind the layer (the keyboard background or the app under it) is not shown through it. Takes effect when a GL layer starts (close and open the keyboard). Off by default, for testing whether the copy is what costs time in a heavy scene. Turn off if a layer is missing or flickers",
             BetaPrefs.GL_SURFACE_VIEW, false
         )
+        BetaToggle(
+            Icons.Rounded.Speed, "Full-screen games in their own screen (test)",
+            "A plugin screen that fills the screen and does not ask for keys opens in an Activity of its own, in the keyboard's own process, instead of the keyboard window. Android then sees a game in the foreground, not a keyboard window that gets hidden, and a SurfaceView layers properly. The game gets no copy of its data, so memory stays the same. Back, the cross or leaving the app closes the game. Typing games (screens with keys) stay in the keyboard window. Takes effect when the screen opens. If Android does not start the game screen within 1.5 s, the screen goes on in the keyboard window. The report says which one ran (Game screen line). Off by default",
+            BetaPrefs.GAME_ACTIVITY, false
+        )
     }
 
     // ---- slow frames

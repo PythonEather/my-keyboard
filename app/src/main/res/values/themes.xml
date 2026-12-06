@@ -3,4 +3,11 @@
     <style name="Theme.ExpressiveKeyboard" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@android:color/transparent</item>
     </style>
+    <!-- 12.1.0 beta 24: the game Activity: black from the first frame, no title -->
+    <style name="Theme.ExpressiveKeyboard.Game" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

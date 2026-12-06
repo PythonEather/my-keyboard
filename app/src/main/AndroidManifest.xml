@@ -55,6 +55,18 @@
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 12.1.0 beta 24: full-screen plugin screens (without keys) in an Activity of their own, in the keyboard's process (GameActivity.kt).
+             Own task and not in the recents, so the game does not sit among the apps; the screen turns are set in code from the plugin's display. -->
+        <activity
+            android:name=".GameActivity"
+            android:exported="false"
+            android:theme="@style/Theme.ExpressiveKeyboard.Game"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="stateAlwaysHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|density|uiMode|fontScale" />
+
         <!-- App icon choice (12.0.0 beta 4): one launcher entry per icon, exactly one is enabled. The default is Flower keys (12.1.0 beta 1); Rose and the others are
              switched on from Diagnostics -> App icon (AppIcons.kt). All of them open MainActivity. -->
         <activity-alias

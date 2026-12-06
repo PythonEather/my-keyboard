@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta24
+Twenty-fourth beta of the performance update. Full notes: `release-notes/12.1.0beta24.md`.
+- **Full-screen games in a screen (Activity) of their own** (Diagnostics -> Performance, "Full-screen games in their own screen (test)", off by default). A plugin screen that fills the screen and does not ask for keys opens in `GameActivity`, in the keyboard's own process, so nothing is copied and memory stays the same. Android sees a game in the foreground instead of a keyboard window that gets hidden, and a SurfaceView layers properly on a normal window. Back, the cross, Home or turning the screen off closes the game. A screen with keys stays in the keyboard window, and so does one that Android does not start within 1.5 s
+- **The report says where the game screen ran** (`Game screen:` line), and the slow-frame log follows the game window
+- **Beta 23 test result in `perf/BASELINE.md`:** with the SurfaceView switch on inside the keyboard window the 3D world did not show at all (the app behind the keyboard showed through; the HUD still drew)
+
 ## 12.1.0beta23
 Twenty-third beta of the performance update. Full notes: `release-notes/12.1.0beta23.md`.
 - **A switch to draw GL layers and 3D scenes on a SurfaceView** (Diagnostics -> Performance, "GL layers on a SurfaceView (test)", off by default). A SurfaceView goes to the screen compositor as a layer of its own, so the keyboard window no longer copies every frame the way it does for a TextureView. The picture is then behind the keys and buttons, and what is behind the layer is not shown through it. Read when a GL layer starts (close and open the keyboard)

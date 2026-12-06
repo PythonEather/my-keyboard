@@ -282,6 +282,9 @@ object ScriptHost {
     /** Полный экран: клавиши остаются внизу (true) или убраны совсем (false). */
     var screenKeys by mutableStateOf(true)
         private set
+    /** 12.1.0 beta 24: the full-screen screen is drawn by the game Activity (GameActivity), not by the keyboard window. */
+    var screenInActivity by mutableStateOf(false)
+        private set
     /** Панель мода (kb.addPanel), которую показывает экран; для плавающей панели обязательна. */
     var screenPanel by mutableStateOf<ScriptPanel?>(null)
         private set
@@ -549,6 +552,10 @@ object ScriptHost {
         screenTurn = 0
         screenPanel = null
         screenSize = null
+        if (screenInActivity) {
+            screenInActivity = false
+            GameHost.finish()
+        }
         ModFx.reset()
         val next = LinkedHashMap<String, Mod>()
         loadTimes.clear()
@@ -1169,9 +1176,27 @@ object ScriptHost {
         screenSize = size
         screenExit = exit
         screenTurn = turn
+        // 12.1.0 beta 24: a full-screen screen may run in an Activity of its own (switch in Diagnostics). Set before the Activity is asked for,
+        // because Android hides the keyboard window as the Activity starts, and the service must know that is not the end of the screen.
+        val ctx = appContext
+        val why = GameHost.whyNot(ctx != null && BetaPrefs.gameActivity, mode, keys, android.os.Build.VERSION.SDK_INT)
+        screenInActivity = false
+        if (mode == "fullscreen") GameHost.status = "keyboard window" + (why?.let { " ($it)" } ?: "")
+        if (why == null && ctx != null) {
+            screenInActivity = true
+            val id = GameHost.launch(ctx, turn)
+            if (id < 0) screenInActivity = false
+            else main.postDelayed({
+                // Android may drop a start from a service without saying so: then the screen goes on in the keyboard window
+                if (GameHost.launchIsCurrent(id) && screenInActivity && screenOwner === m && !GameHost.attached) {
+                    screenInActivity = false
+                    GameHost.status = "keyboard window (Android did not start the game screen within 1.5 s)"
+                }
+            }, 1500L)
+        }
         screenMode = mode
         // 12.1.0 beta 21: note that a plugin screen is open (a note that is still there at the next start means the process ended)
-        appContext?.let { RunMarker.opened(it, m.plugin.id, mode) }
+        appContext?.let { RunMarker.opened(it, m.plugin.id, if (screenInActivity) "$mode (own Activity)" else mode) }
         val hs = m.handlers["screen"] ?: return
         for (h in hs.toList()) exec(m, CALL_BUDGET_MS, "screen") {
             m.runtime.call(h, arrayOf(mapOf("open" to true, "mode" to mode)))
@@ -1186,6 +1211,10 @@ object ScriptHost {
         screenTurn = 0
         screenPanel = null
         screenSize = null
+        if (screenInActivity) {
+            screenInActivity = false
+            GameHost.finish()
+        }
         appContext?.let { RunMarker.closed(it) }
         val hs = m.handlers["screen"] ?: return
         for (h in hs.toList()) exec(m, CALL_BUDGET_MS, "screen") {
