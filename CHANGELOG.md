@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta17
+Seventeenth beta of the performance update. Full notes: `release-notes/12.1.0beta17.md`.
+- **The first key press after the keyboard starts no longer stalls for about 190 ms.** The first `toFloatOrNull` of a process compiles a large regular expression; it was reached from `KeyAccuracy.load` on the main thread. The keyboard now does it on another thread when it starts.
+- **The baseline profile covers the scene and Lua bridge classes** (`SceneParser`, `SceneObject`, `SceneStore`, `SceneFlatPatch`, `LuaPluginRuntime`, `FlatReader`, `PackedNumbers`). The old rule `Scene3d*` matched only the renderer, so these ran cold after every install.
+
 ## 12.1.0beta16
 Sixteenth beta of the performance update. Full notes: `release-notes/12.1.0beta16.md`.
 - **The copy of the scene for drawing is updated in place.** Every `kb.scene` change used to build a new map of all 2000 objects for the drawing thread, although only a quarter of them changed (the `snapshot` part of the scene frame, about 5 ms on the Redmi 9C in the beta 15 run). Now, when a patch only changes objects, the map of the last copy is kept and only the changed objects are put into it. A patch that adds, removes or replaces objects builds the map as before.

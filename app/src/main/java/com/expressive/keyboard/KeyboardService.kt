@@ -486,6 +486,9 @@ class ComposeKeyboardService : InputMethodService(),
         WordPredictorEngine.ensureInitialized(this)
         EmojiCatalog.warmUp(this)
         serviceScope.launch(Dispatchers.Default) { KeyVariantsCatalog.warmUp() }
+        // 12.1.0 beta 17: the first toFloatOrNull / toDoubleOrNull of a process compiles a large regular expression (about 190 ms on the Redmi 9C,
+        // seen on the main thread in KeyAccuracy.load at the first key press). Do it here, on another thread, long before a key is pressed.
+        serviceScope.launch(Dispatchers.Default) { "1.5".toFloatOrNull(); "1.5".toDoubleOrNull() }
         EmojiRecents.load(this)
         IconStore.ensureLoaded(this)
         ScriptHost.bridge = this

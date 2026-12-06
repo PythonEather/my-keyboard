@@ -18,6 +18,14 @@ Lcom/expressive/keyboard/OverlayKt*;
 HSPLcom/expressive/keyboard/OverlayKt*;->**(**)**
 Lcom/expressive/keyboard/Scene3d*;
 HSPLcom/expressive/keyboard/Scene3d*;->**(**)**
+Lcom/expressive/keyboard/Scene*;
+HSPLcom/expressive/keyboard/Scene*;->**(**)**
+Lcom/expressive/keyboard/LuaPluginRuntime*;
+HSPLcom/expressive/keyboard/LuaPluginRuntime*;->**(**)**
+Lcom/expressive/keyboard/FlatReader*;
+HSPLcom/expressive/keyboard/FlatReader*;->**(**)**
+Lcom/expressive/keyboard/PackedNumbers*;
+HSPLcom/expressive/keyboard/PackedNumbers*;->**(**)**
 Lcom/expressive/keyboard/Gl*;
 HSPLcom/expressive/keyboard/Gl*;->**(**)**
 Lcom/expressive/keyboard/Plugin*;
