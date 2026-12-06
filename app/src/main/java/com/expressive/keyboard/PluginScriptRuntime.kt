@@ -7,7 +7,20 @@ internal interface PluginScriptRuntime : AutoCloseable {
 }
 
 internal interface PluginScriptFunction
-internal class ScriptBinding(val name: String, val invoke: (Array<Any?>) -> Any?)
+internal class ScriptBinding(
+    val name: String,
+    /**
+     * 12.1.0 beta 15: a way for a Lua call to put its arguments straight into place, with the reader of the flat arguments (and the
+     * number of them). Returns [NOT_HANDLED] when the arguments are not of the shape it knows; the caller then reads them as before
+     * and calls [invoke]. It must change nothing before it knows it can handle the call.
+     */
+    val flat: ((FlatReader, Int) -> Any?)? = null,
+    val invoke: (Array<Any?>) -> Any?,
+) {
+    companion object {
+        val NOT_HANDLED = Any()
+    }
+}
 internal class ScriptJson(val source: String)
 
 /** JavaScript's `undefined` as the runtimes hand it to the keyboard (a call with no argument, a function with no result). */

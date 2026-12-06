@@ -144,7 +144,7 @@ class SceneObject(
     }
 
     /** `pose: { jointName: { rot, pos, scale, mode } }`: a joint with `null` is released, `pose: null` releases all of them. */
-    private fun applyPose(v: Any?) {
+    internal fun applyPose(v: Any?) {
         if (v == null) { pose.clear(); return }
         val m = v as? Map<*, *> ?: return
         for ((k, jv) in m) {
@@ -213,35 +213,68 @@ class SceneState(
 
     /** Changes only what the patch names. `objects` is a map id → fields (null removes one), or a list that replaces all of them. */
     fun apply(patch: Map<*, *>) {
+        applyScene(patch)
+        if (patch.containsKey("objects")) {
+            objRev++
+            applyObjectsValue(patch["objects"])
+        }
+    }
+
+    /** The part of a patch that is not about objects: the render settings, camera, ambient light, fog and lights. */
+    internal fun applyScene(patch: Map<*, *>) {
         render = render.apply(patch)
         (patch["camera"] as? Map<*, *>)?.let { camera.apply(it) }
         if (patch.containsKey("ambient")) ambient = SceneValues.color(patch["ambient"], ambient).copyOf(3)
         if (patch.containsKey("fog")) fog = SceneParser.fog(patch["fog"])
         if (patch.containsKey("lights")) lights = SceneParser.lights(patch["lights"])
-        if (patch.containsKey("objects")) objRev++
-        when (val o = patch["objects"]) {
+    }
+
+    /** The value of `objects` in a patch: a map id → fields (null removes one), or a list that replaces all of them. Anything else changes nothing. */
+    internal fun applyObjectsValue(o: Any?) {
+        when (o) {
             is Map<*, *> -> for ((k, v) in o) {
                 val id = k?.toString() ?: continue
-                if (v == null) { objects.remove(id); continue }
-                val fields = v as? Map<*, *> ?: continue
-                val existing = objects[id]
-                if (existing != null) existing.apply(fields)
-                else if (objects.size < SceneParser.limit() && fields["model"] is String) {
-                    objects[id] = SceneObject(id, fields["model"] as String).also { it.apply(fields) }
-                }
+                applyObjectEntry(id, v)
             }
             is List<*> -> {
                 objects.clear()
                 SceneParser.objects(o).forEach { objects[it.id] = it }
+                texList = null
             }
         }
     }
 
-    /** Every picture the objects name, so the host can make the files known to the GL thread. */
+    /** One entry of an `objects` map that is not an existing object with a map of fields (which SceneFlatPatch reads straight into place). */
+    internal fun applyObjectEntry(id: String, v: Any?) {
+        if (v == null) {
+            if (objects.remove(id) != null) texList = null
+            return
+        }
+        val fields = v as? Map<*, *> ?: return
+        val existing = objects[id]
+        if (existing != null) {
+            existing.apply(fields)
+            if ((fields["material"] as? Map<*, *>)?.containsKey("texture") == true) texList = null
+        } else if (objects.size < SceneParser.limit() && fields["model"] is String) {
+            objects[id] = SceneObject(id, fields["model"] as String).also { it.apply(fields) }
+            texList = null
+        }
+    }
+
+    /** 12.1.0 beta 15: the pictures the objects name, kept until a patch could change them (a new or removed object, or a `texture` in a material). */
+    private var texList: List<String>? = null
+
+    /** A patch put a `texture` into an object's material (SceneFlatPatch reads that straight into place). */
+    internal fun texturesChanged() {
+        texList = null
+    }
+
+    /** Every picture the objects name (in the order of the objects), so the host can make the files known to the GL thread. The same list comes back until a patch could change it. */
     fun textureSources(): List<String> {
+        texList?.let { return it }
         val out = LinkedHashSet<String>()
         for (o in objects.values) o.material.texture?.takeIf { it.isNotEmpty() }?.let { out.add(it) }
-        return out.toList()
+        return out.toList().also { texList = it }
     }
 }
 

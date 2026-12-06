@@ -2,7 +2,7 @@
 {
   "id": "bench.scene_lua",
   "name": "Benchmark: 3D scene (Lua)",
-  "version": "1.3",
+  "version": "1.4",
   "description": "A repeatable test for the 3D scene, written in Lua. The scene is updated 30 times a second from the keyboard's frame event (setInterval cannot do that: it waits at least 50 ms). By default the objects stand still and only the camera orbits, so the line shows what drawing costs without the script moving objects. Turn on \"Move a quarter of the objects\" to add the script's own cost. Turn on \"Heavy scene\" for the hard case: every object has its own colour, shadows and 8 lights are on, and every fifth object is see-through. Run it per object count (100, 500, 2000) before and after an update, and compare the saved lines in Diagnostics -> Share report.",
   "icon": "📐",
   "config": [
@@ -19,7 +19,7 @@
 }
 ]=]
 
--- How to use it (needs 12.1.0 beta 10 or newer; "Heavy scene" needs beta 12):
+-- How to use it (needs 12.1.0 beta 10 or newer; "Heavy scene" needs beta 12; version 1.4 counts updates fairly, so compare its runs with 1.4 runs only):
 --   1. Diagnostics -> turn on "Collect timings". Turn off safe mode.
 --   2. Here: pick the number of objects and turn "Run the test" on. Leave "Move a quarter" off to measure drawing alone.
 --   3. Close the keyboard and open it again. The scene plays for the chosen time, then a message says the line was saved.
@@ -145,12 +145,16 @@ local function start(allowMeasure)
   end, secs * 1000)
 end
 
--- one update every 33 ms, whatever the rate of the frame event (up to 60 a second): the same work on every run
+-- one update every 33 ms, whatever the rate of the frame event (up to 60 a second): the same work on every run.
+-- Version 1.4: the time over 33 ms is kept for the next update (version 1.3 threw it away with "acc % 33", so frames of 16 ms
+-- updated only every third frame, about 20 a second, and a run could never reach 30 updates a second). A long pause (the keyboard
+-- was hidden or the phone stalled) is not made up for: at most one update is owed.
 kb.on("frame", function(dt)
   if not animating then return end
   acc = acc + dt
   if acc < 33 then return end
-  acc = acc % 33
+  acc = acc - 33
+  if acc > 33 then acc = 0 end
   angle = angle + 0.02
   tick = tick + 1
   local patch = { camera = { pos = { math.sin(angle) * dist, dist * 0.55, math.cos(angle) * dist } } }

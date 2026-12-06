@@ -108,6 +108,7 @@ internal object Diag {
             lastFrameNanos = frameTimeNanos
             // 12.1.0 alpha 5: what was counted since the last frame, taken every frame so a slow frame only holds its own work
             FrameCost.on = BetaPrefs.slowFrameLog
+            SceneCallStats.on = true   // sampling means "Collect timings" is on and the keyboard is on screen
             val gapMs = if (last != 0L) (frameTimeNanos - last) / 1_000_000L else 0L
             // alpha 7: the Java collection count is read only for a frame that will be logged, not 60 times a second
             val spent = FrameCost.take(gapMs in 1..999 && gapMs >= BetaPrefs.slowFrameMs)
@@ -222,6 +223,7 @@ internal object Diag {
 
     fun windowHidden() {
         sampling = false
+        SceneCallStats.on = false
         beatMs = 0L
         stopUiTrace()
         Choreographer.getInstance().removeFrameCallback(frameCallback)
@@ -231,7 +233,7 @@ internal object Diag {
     fun isRunning(): Boolean = sampling
 
     fun reset() {
-        keyHandler.clear(); keyToFrame.clear(); suggestions.clear(); frames.clear(); slowFrames = 0; totalFrames = 0; FrameCost.resetSummary(); BridgeSplit.reset(); LuaHostStats.reset()
+        keyHandler.clear(); keyToFrame.clear(); suggestions.clear(); frames.clear(); slowFrames = 0; totalFrames = 0; FrameCost.resetSummary(); BridgeSplit.reset(); LuaHostStats.reset(); SceneCallStats.reset()
     }
 
     // ---- snapshot
@@ -307,6 +309,7 @@ internal object Diag {
             FrameCost.summary()?.let { append(it).append('\n') }
             BridgeSplit.line()?.let { append(it).append('\n') }
             LuaHostStats.line()?.let { append(it).append('\n') }
+            SceneCallStats.line().takeIf { it.isNotEmpty() }?.let { append(it).append('\n') }
             append(TextReads.summary()).append('\n')
             ScriptHost.loadTimesLine()?.let { append(it).append('\n') }
             append("Memory: heap ${s.heapUsedMb}/${s.heapMaxMb} MB, PSS ${s.pssMb} MB, native ${s.nativeMb} MB\n")

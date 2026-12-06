@@ -183,6 +183,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.SCENE_REUSE, true
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Direct 3D scene patches from Lua",
+            "A Lua plugin that changes its 3D scene with kb.scene has the numbers of each change put straight into the scene, instead of the keyboard first making a small map and list for every object (which the garbage collector then has to clear 30 times a second). The result is the same. Turn off if an object moves, shows or hides wrongly",
+            BetaPrefs.SCENE_FLAT, true
+        )
+        BetaToggle(
             Icons.Rounded.Speed, "Packed number lists for QuickJS plugins",
             "A long list of numbers (64 or more), or a Float32Array, Float64Array or Int32Array, goes between a QuickJS plugin and the keyboard as bytes instead of text. That is much cheaper for meshes, shader data (iData) and other big lists. Takes effect when a plugin loads. Turn off if a plugin gets wrong numbers",
             BetaPrefs.QJS_PACKED, true

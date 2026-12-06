@@ -19,6 +19,48 @@ object SceneHost {
 /** What the GL thread drew its last frame from: the same snapshot is reused until a patch arrives. */
 internal class SceneSnapshot(val owner: Any?, val version: Int, val state: SceneState)
 
+/**
+ * 12.1.0 beta 15: where the time of a kb.scene call goes, counted only while timings are on (the same switch as the rest of the host
+ * call numbers). Per call: waiting for the lock the GL thread also takes, applying the patch, working out the list of pictures, and
+ * (added by the host) making those pictures known. The main thread writes, the report is read from another thread.
+ */
+internal object SceneCallStats {
+    @Volatile @JvmField var on = false
+    private val lock = Any()
+    private var calls = 0L
+    private var directCalls = 0L
+    private var waitNs = 0L
+    private var applyNs = 0L
+    private var texNs = 0L
+    private var regNs = 0L
+    private var maxWaitNs = 0L
+
+    fun add(waitNs: Long, applyNs: Long, texNs: Long, direct: Boolean) {
+        synchronized(lock) {
+            calls++
+            if (direct) directCalls++
+            this.waitNs += waitNs; this.applyNs += applyNs; this.texNs += texNs
+            if (waitNs > maxWaitNs) maxWaitNs = waitNs
+        }
+    }
+
+    fun addRegister(ns: Long) {
+        synchronized(lock) { regNs += ns }
+    }
+
+    fun reset() {
+        synchronized(lock) { calls = 0; directCalls = 0; waitNs = 0; applyNs = 0; texNs = 0; regNs = 0; maxWaitNs = 0 }
+    }
+
+    private fun us(ns: Long, n: Long) = String.format(java.util.Locale.US, "%.1f", ns / 1000.0 / n)
+
+    /** One text for the report and the saved benchmark lines (averages per call, in microseconds), or an empty text when no kb.scene call was counted. */
+    fun line(): String = synchronized(lock) {
+        if (calls == 0L) return ""
+        "kb.scene calls $calls (${directCalls} read straight): per call lock wait ${us(waitNs, calls)} us (longest ${String.format(java.util.Locale.US, "%.1f", maxWaitNs / 1e6)} ms), apply ${us(applyNs, calls)} us, pictures ${us(texNs, calls)} us, registering ${us(regNs, calls)} us"
+    }
+}
+
 /** The live scenes, by `<plugin id>/<layer id>`. A new kb.overlay starts every scene again from its description. */
 internal object SceneStore {
     private class Live(val state: SceneState) {
@@ -39,10 +81,32 @@ internal object SceneStore {
      */
     fun patch(key: String, patch: Map<*, *>): List<String>? {
         val live = map[key] ?: return null
+        val timed = SceneCallStats.on
+        val t0 = if (timed) System.nanoTime() else 0L
         synchronized(live) {
+            val t1 = if (timed) System.nanoTime() else 0L
             live.state.apply(patch)
             live.version++
-            return live.state.textureSources()
+            val t2 = if (timed) System.nanoTime() else 0L
+            val tex = live.state.textureSources()
+            if (timed) SceneCallStats.add(t1 - t0, t2 - t1, System.nanoTime() - t2, direct = false)
+            return tex
+        }
+    }
+
+    /** 12.1.0 beta 15: like [patch], but the patch is read straight from the flat arguments of a Lua call (see SceneFlatPatch). The reader stands at the patch map. */
+    internal fun patchFlat(key: String, r: FlatReader): List<String>? {
+        val live = map[key] ?: return null
+        val timed = SceneCallStats.on
+        val t0 = if (timed) System.nanoTime() else 0L
+        synchronized(live) {
+            val t1 = if (timed) System.nanoTime() else 0L
+            SceneFlatPatch.apply(r, live.state)
+            live.version++
+            val t2 = if (timed) System.nanoTime() else 0L
+            val tex = live.state.textureSources()
+            if (timed) SceneCallStats.add(t1 - t0, t2 - t1, System.nanoTime() - t2, direct = true)
+            return tex
         }
     }
 

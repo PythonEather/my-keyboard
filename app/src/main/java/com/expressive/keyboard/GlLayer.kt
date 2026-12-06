@@ -100,6 +100,7 @@ object GlSupport {
 
     fun benchReset() {
         synchronized(benchLock) { benchFrames = 0L; benchNs = 0L; benchMaxNs = 0L; benchDraws = 0L; benchInst = 0L; benchCalls = 0L; benchObjs = 0L; benchCollectNs = 0L; benchGroupNs = 0L; benchSnapNs = 0L }
+        SceneCallStats.reset()
     }
 
     fun benchRecord(ns: Long, draws: Int, inst: Int, calls: Int, objs: Int, collectNs: Long, groupNs: Long, snapNs: Long) {
@@ -125,7 +126,7 @@ object GlSupport {
             java.util.Locale.US, "scene avg %.1f ms (collect %.1f, sort+groups %.1f, rest %.1f), snapshot %.1f ms, max %.1f ms, draws %d (inst %d), gl calls %d, objs %d per frame (%d scene frames)",
             benchNs / 1e6 / n, benchCollectNs / 1e6 / n, benchGroupNs / 1e6 / n, (benchNs - benchCollectNs - benchGroupNs) / 1e6 / n, benchSnapNs / 1e6 / n,
             benchMaxNs / 1e6, benchDraws / n, benchInst / n, benchCalls / n, benchObjs / n, n
-        )
+        ) + SceneCallStats.line().let { if (it.isEmpty()) "" else " | $it" }
     }
 
     /** 12.1.0 beta 8: plugin call time and count since the last kb.glDebug line (counted only while kb.glDebug is on, whole milliseconds per call). */
@@ -247,6 +248,13 @@ object GlSupport {
     /** kb.scene(id, patch): changes the live 3D scene of the gl layer with this key. Returns the pictures the objects now name, or null when there is no such scene. */
     fun patchScene(key: String, patch: Map<*, *>): List<String>? {
         val named = SceneStore.patch(key, patch) ?: return null
+        liveVersion++
+        return named
+    }
+
+    /** 12.1.0 beta 15: like [patchScene], with the patch read straight from the flat arguments of a Lua call. */
+    internal fun patchSceneFlat(key: String, r: FlatReader): List<String>? {
+        val named = SceneStore.patchFlat(key, r) ?: return null
         liveVersion++
         return named
     }

@@ -726,6 +726,14 @@ object ScriptHost {
         }
     }
 
+    /** [registerSceneTextures] with its time counted (only while timings are on) for the numbers of kb.scene calls. */
+    private fun registerSceneTexturesTimed(m: Mod, sources: Collection<String>) {
+        if (!SceneCallStats.on) { registerSceneTextures(m, sources); return }
+        val t = System.nanoTime()
+        registerSceneTextures(m, sources)
+        SceneCallStats.addRegister(System.nanoTime() - t)
+    }
+
     /** Pictures a scene's objects name (at the start and after every kb.scene): made known to the GL thread; a missing one is written to the log once. */
     private fun registerSceneTextures(m: Mod, sources: Collection<String>) {
         val ctx = appContext ?: return
@@ -1426,7 +1434,7 @@ object ScriptHost {
         val ctx = appContext!!
         val id = m.plugin.id
         fun def(obj: MutableMap<String, Any?>, name: String, body: (Array<Any?>) -> Any?) {
-            obj[name] = ScriptBinding(name, body)
+            obj[name] = ScriptBinding(name, invoke = body)
         }
         fun b() = bridge
 
@@ -1645,14 +1653,27 @@ object ScriptHost {
             GlSupport.tiles.info(GlSupport.liveKey(id, setId))?.let { (n, f) -> mapOf("tiles" to n, "numbers" to f.toDouble()) }
         }
         // changes the 3D scene of the gl layer with this id (scene: { ... } in the element), see PLUGINS.md "3D scenes": the renderer picks the change up on its next frame
-        def(kb, "scene") { a ->
+        val sceneCall = { a: Array<Any?> ->
             val gid = str(a, 0)
             val patch = fromJs(a.getOrNull(1)) as? Map<*, *>
-            if (gid.isEmpty() || patch == null) return@def false
-            val named = GlSupport.patchScene(GlSupport.liveKey(id, gid), patch) ?: return@def false
-            registerSceneTextures(m, named)
-            true
+            if (gid.isEmpty() || patch == null) false
+            else {
+                val named = GlSupport.patchScene(GlSupport.liveKey(id, gid), patch)
+                if (named == null) false else { registerSceneTexturesTimed(m, named); true }
+            }
         }
+        // 12.1.0 beta 15: from a Lua plugin the patch is read straight from the flat arguments into the scene (no map and list per object).
+        // Anything but (text, table) goes the old way, and so does a call with the switch off.
+        val sceneFlat = fun(r: FlatReader, argc: Int): Any? {
+            if (argc != 2 || r.peekTag() != FlatReader.W_STR) return ScriptBinding.NOT_HANDLED
+            r.readTag()
+            val gid = r.readText()
+            if (gid.isEmpty() || r.peekTag() != FlatReader.W_MAP) return ScriptBinding.NOT_HANDLED
+            val named = GlSupport.patchSceneFlat(GlSupport.liveKey(id, gid), r) ?: return false
+            registerSceneTexturesTimed(m, named)
+            return true
+        }
+        kb["scene"] = ScriptBinding("scene", sceneFlat) { a -> sceneCall(a) }
         // physics (Jolt): kb.physics.create / addBody / addCharacter / step ..., see PLUGINS.md "Physics". The library is loaded on the first call.
         kb["physics"] = PluginPhysics.api(id)
         // maps, entities and models as separate files of the mod: kb.loadMap("maps/valley.json"), kb.loadEntity("villager")

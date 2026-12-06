@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta15
+Fifteenth beta of the performance update. Full notes: `release-notes/12.1.0beta15.md`.
+- **A Lua `kb.scene` patch is read straight into the scene.** A patch that turns 500 objects used to make about 3000 small objects (a map and a list per object) that the garbage collector cleared 30 times a second, and then read them again. Now `pos`, `rot`, `scale` and `visible` go from the flat arguments to their place. A new object, a material, `anim`, `pose`, the camera, lights and every value of an unexpected shape go the old way, so the scene is the same. On a computer a call with 500 turned objects took 20 to 27 microseconds and 32 KB instead of 42 to 47 microseconds and 181 KB.
+- **The list of pictures is kept.** Every `kb.scene` call used to look through all 2000 objects for pictures. Now the list is made again only when a patch adds or removes an object or names a `texture`.
+- **New switch** in Diagnostics -> Performance: "Direct 3D scene patches from Lua" (on). Off = the beta 14 way, to compare on one build.
+- **Where a `kb.scene` call spends its time.** With "Collect timings" on, the report and the saved scene benchmark lines get one more part: per call, the wait for the lock the drawing thread also takes, applying the patch, working out the pictures, and registering them.
+- **Benchmark: 3D scene (Lua) 1.4** keeps the time over 33 ms for the next update. Version 1.3 threw it away, so on a 60 Hz screen it updated every third frame (about 20 a second) and could not reach 30. Compare 1.4 runs with 1.4 runs only.
+
 ## 12.1.0beta14
 Fourteenth beta of the performance update. Full notes: `release-notes/12.1.0beta14.md`.
 - **See-through objects are drawn in instanced batches.** The 404 draws of the beta 13 "Heavy scene" were the cost (13.5 to 14.5 ms of `rest`, whatever the shadows, lights or resolution): the same scene without see-through objects had `rest` 2.6 ms. Now neighbours in the far-to-near order that share a model and settings are one instanced call. The instances of one call are blended in order, so the picture is the same as before.
