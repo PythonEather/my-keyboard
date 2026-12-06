@@ -218,6 +218,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.LUA_FLAT, true
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Lua profiler (for finding slow plugin code)",
+            "Counts which Lua function is running and adds the slowest ones to the report, next to the host call times (turn on Collect timings too). The plugin runs a little slower while it is on, so turn it off after measuring. Needs the fast deadline check. Takes effect when a plugin loads. Off by default",
+            BetaPrefs.LUA_PROFILER, false
+        )
+        BetaToggle(
             Icons.Rounded.Speed, "Native JSON for Lua plugins",
             "kb.json.decode and the JSON a Lua plugin gets from the keyboard are read by C code instead of a Lua script. It gives the same result about ten times faster. Takes effect when a plugin loads. Turn off if a Lua plugin reads JSON differently than before",
             BetaPrefs.LUA_NATIVE_JSON, true

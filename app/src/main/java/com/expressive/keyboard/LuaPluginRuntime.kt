@@ -41,6 +41,8 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
         nativeSetNativeNoise(handle, BetaPrefs.nativeNoise)
         // 12.1.0 alpha 6: Lua 5.5 lets the heap grow to 2.5 times its live size before it collects. A 145 MB world then reaches the 256 MB limit, and Lua runs a full stop-the-world collection (172 ms on a PC). 130 keeps the peak near 1.45 times
         nativeSetGcPause(handle, if (BetaPrefs.luaGcTight) GC_PAUSE_TIGHT else GC_PAUSE_LUA55)
+        // 12.1.0 beta 18: the profiler (Diagnostics -> Performance). It does nothing unless the VM checks the deadline itself.
+        if (BetaPrefs.luaProfiler) nativeProfile(handle, 1, 0)
     }
 
     private inner class Callback(val id: Int) : PluginScriptFunction {
@@ -88,6 +90,17 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
      * while "Collect timings" is on. For the slow-frame log.
      */
     fun gcStats(): LongArray? = if (handle != 0L && !closePending) nativeGcStats(handle, true, true) else null
+
+    /**
+     * 12.1.0 beta 18: the slowest Lua functions of this runtime while the profiler is on: the first item is "total ns, other ns, functions",
+     * each other item is "ns, samples, name, file:line" (tab separated), slowest first. Null when the profiler is off or the runtime is closed.
+     */
+    fun profile(top: Int): Array<String>? = if (handle != 0L && !closePending) nativeProfile(handle, 2, top) else null
+
+    /** Starts counting again from zero (the report was reset). Does nothing while the profiler is off. */
+    fun profileReset() {
+        if (handle != 0L && !closePending && BetaPrefs.luaProfiler) nativeProfile(handle, 1, 0)
+    }
 
     override fun <T> execute(budgetMs: Long, block: () -> T): T {
         check(handle != 0L && !closePending) { "Lua runtime is closed" }
@@ -258,6 +271,7 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
     private external fun nativeSetNativeNoise(handle: Long, on: Boolean)
     private external fun nativeMemoryKb(handle: Long): Int
     private external fun nativeGcStats(handle: Long, enable: Boolean, reset: Boolean): LongArray?
+    private external fun nativeProfile(handle: Long, op: Int, top: Int): Array<String>?
     private external fun nativeSetGcPause(handle: Long, pause: Int)
     private external fun nativeClose(handle: Long)
 

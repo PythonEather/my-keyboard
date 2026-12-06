@@ -9,6 +9,7 @@
 #include "lua/lua.h"
 #include "lua/lauxlib.h"
 #include "lua/lualib.h"
+#include "lua_profile.h"   /* 12.1.0 beta 18: the sampling profiler (Diagnostics -> Performance -> Lua profiler) */
 
 /* lua_helpers.c (12.1.0 alpha 21) */
 int kbh_json_decode(lua_State *L);
@@ -95,6 +96,7 @@ typedef struct {
     jdoubleArray jnums;
     jcharArray jchars;
     jsize jbytes_cap, jnums_cap, jchars_cap;
+    LuaProf *prof;            /* 12.1.0 beta 18: the profiler, NULL while it is off */
 } PluginRuntime;
 
 /* ------------------------------------------------------------------ JNI lookups (once per process) */
@@ -311,6 +313,13 @@ static void stop_everything(PluginRuntime *plugin) {
     plugin->interrupted = 1;
     if (plugin->fast_deadline) lua_kbcheckdeadline(plugin->L);   /* the next call or jump back raises the error */
     else lua_sethook(plugin->L, deadline_hook, LUA_MASKCOUNT, 1);
+}
+
+/* 12.1.0 beta 18: the count hook of the Lua profiler (only set while the profiler is on, and only when the VM checks the deadline itself). */
+static void prof_hook(lua_State *L, lua_Debug *ar) {
+    PluginRuntime *plugin = NULL;
+    lua_getallocf(L, (void **)&plugin);
+    if (plugin && plugin->prof) luaprof_sample(plugin->prof, L, ar);
 }
 
 /* ------------------------------------------------------------------ text: Java UTF-16 <-> Lua UTF-8 */
@@ -1325,6 +1334,7 @@ static void enter_run(PluginRuntime *plugin, JNIEnv *env, jobject owner, jlong b
         plugin->owner = owner;
         plugin->interrupted = 0;
         deadline_normal(plugin);
+        luaprof_mark(plugin->prof);   /* the time before this call is not the plugin's */
     } else if (entry->previous_deadline < plugin->deadline) {
         plugin->deadline = entry->previous_deadline;
     }
@@ -1532,11 +1542,58 @@ Java_com_expressive_keyboard_LuaPluginRuntime_nativeSetFlat(JNIEnv *env, jobject
     if (plugin) plugin->wire = on ? 1 : 0;
 }
 
+/*
+ * 12.1.0 beta 18: the Lua profiler of one runtime (Diagnostics -> Performance -> "Lua profiler"; see lua_profile.h).
+ * op 0: stop and free. op 1: start, or start counting again; does nothing when the VM still uses the old count-hook deadline (that hook is taken).
+ * op 2: the slowest functions as ["total_ns<TAB>other_ns<TAB>functions", "ns<TAB>samples<TAB>name<TAB>src:line", ...]; null while it is off.
+ */
+JNIEXPORT jobjectArray JNICALL
+Java_com_expressive_keyboard_LuaPluginRuntime_nativeProfile(JNIEnv *env, jobject owner, jlong handle, jint op, jint top) {
+    (void)owner;
+    PluginRuntime *plugin = (PluginRuntime *)(intptr_t)handle;
+    if (!plugin || !plugin->L) return NULL;
+    if (op == 0) {
+        if (plugin->prof) {
+            lua_sethook(plugin->L, NULL, 0, 0);
+            luaprof_free(plugin->prof);
+            plugin->prof = NULL;
+        }
+        return NULL;
+    }
+    if (op == 1) {
+        if (!plugin->fast_deadline) return NULL;
+        if (!plugin->prof) plugin->prof = luaprof_new();
+        if (!plugin->prof) return NULL;
+        luaprof_reset(plugin->prof);
+        lua_sethook(plugin->L, prof_hook, LUA_MASKCOUNT, LUAPROF_EVERY);
+        return NULL;
+    }
+    if (op != 2 || !plugin->prof) return NULL;
+    if (top < 1) top = 1;
+    if (top > 32) top = 32;
+    int idx[32];
+    int n = luaprof_top(plugin->prof, top, idx);
+    jobjectArray result = (*env)->NewObjectArray(env, n + 1, J.string, NULL);
+    if (!result) return NULL;
+    char buf[200];
+    snprintf(buf, sizeof(buf), "%lld\t%lld\t%d", plugin->prof->total_ns, plugin->prof->other_ns, plugin->prof->count);
+    for (int i = -1; i < n; i++) {
+        if (i >= 0) luaprof_format(plugin->prof, idx[i], buf, sizeof(buf));
+        jstring text = (*env)->NewStringUTF(env, buf);
+        if (!text) return NULL;
+        (*env)->SetObjectArrayElement(env, result, i + 1, text);
+        (*env)->DeleteLocalRef(env, text);
+    }
+    return result;
+}
+
 JNIEXPORT void JNICALL
 Java_com_expressive_keyboard_LuaPluginRuntime_nativeClose(JNIEnv *env, jobject owner, jlong handle) {
     (void)owner;
     PluginRuntime *plugin = (PluginRuntime *)(intptr_t)handle;
     lua_close(plugin->L);
+    luaprof_free(plugin->prof);
+    plugin->prof = NULL;
     pool_release(plugin);
     if (plugin->jbytes) (*env)->DeleteGlobalRef(env, plugin->jbytes);
     if (plugin->jnums) (*env)->DeleteGlobalRef(env, plugin->jnums);

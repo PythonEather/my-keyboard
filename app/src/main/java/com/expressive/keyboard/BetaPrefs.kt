@@ -45,6 +45,7 @@ internal object BetaPrefs {
     const val LUA_PACKED = "lua_packed"
     const val LUA_GC_TIGHT = "lua_gc_tight"
     const val LUA_FLAT = "lua_flat"
+    const val LUA_PROFILER = "lua_profiler"
     const val LUA_NATIVE_JSON = "lua_native_json"
     const val FLAT_KEYS = "flat_keys"
     const val PREV_WORD_CACHE = "prev_word_cache"
@@ -163,6 +164,8 @@ internal object BetaPrefs {
     val luaGcTight: Boolean get() = b(LUA_GC_TIGHT, true)
     /** 12.1.0 alpha 7: what a Lua plugin sends to the keyboard (scene patches, overlays) crosses as three flat arrays in one call, not one JNI call per value. Off = the old way. Read when a plugin loads. */
     val luaFlat: Boolean get() = b(LUA_FLAT, true)
+    /** 12.1.0 beta 18: a Lua plugin is profiled (which Lua function was running when the time passed) and the report lists the slowest functions. The plugin runs a little slower while it is on. Off by default. Needs the fast deadline check. Read when a plugin loads. */
+    val luaProfiler: Boolean get() = b(LUA_PROFILER, false)
     /** 12.1.0 alpha 21: kb.json.decode of a Lua plugin (and the JSON values the keyboard hands to it) is parsed by C code, not by a Lua script. Off = the Lua parser, as before. Read when a plugin loads. */
     val luaNativeJson: Boolean get() = b(LUA_NATIVE_JSON, true)
     /** 12.1.0 alpha 27: kb.noise for Lua plugins (read when a plugin loads) and kb.noiseGrid for every plugin (read when called). Off = neither is available. */

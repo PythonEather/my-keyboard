@@ -904,6 +904,36 @@ object ScriptHost {
         return String.format(java.util.Locale.US, "%.1f ms in %d steps (longest %.1f ms)", nanos / 1.0e6, steps, longest / 1.0e6)
     }
 
+    /**
+     * 12.1.0 beta 18: the report lines of the Lua profiler (Diagnostics -> Performance): per Lua mod, the slowest functions by the time they
+     * were running (host calls they made included). Null while the profiler is off or nothing was sampled.
+     */
+    fun luaProfileReport(): String? {
+        if (!BetaPrefs.luaProfiler) return null
+        val out = StringBuilder()
+        for (m in mods.values) {
+            val rows = (m.runtime as? LuaPluginRuntime)?.profile(8) ?: continue
+            val total = rows.firstOrNull()?.split('\t')?.getOrNull(0)?.toLongOrNull() ?: continue
+            if (total <= 0L) continue
+            out.append("Lua profile of ").append(m.plugin.id).append(": ")
+                .append(String.format(java.util.Locale.US, "%.0f ms", total / 1.0e6))
+                .append(" sampled, slowest functions by their own time (a slow host call counts for the function around it):\n")
+            for (i in 1 until rows.size) {
+                val p = rows[i].split('\t')
+                if (p.size < 4) continue
+                val ns = p[0].toLongOrNull() ?: continue
+                out.append(String.format(java.util.Locale.US, "  %.0f ms (%.0f%%)  %s  %s\n", ns / 1.0e6, 100.0 * ns / total, p[2].ifEmpty { "(no name)" }, p[3]))
+            }
+        }
+        if (out.isEmpty() && !BetaPrefs.luaFastDeadline) return "Lua profiler: needs \"fast deadline check\" to be on (Diagnostics -> Performance)"
+        return out.toString().trimEnd('\n').ifEmpty { null }
+    }
+
+    /** 12.1.0 beta 18: starts the profiler of every Lua mod again from zero (the report was reset). */
+    fun luaProfileReset() {
+        for (m in mods.values) (m.runtime as? LuaPluginRuntime)?.profileReset()
+    }
+
     /** The Lua mod with the biggest heap, as "id KB" (for the slow-frame log), or an empty text. */
     fun luaMemoryTop(): String {
         var best = 0L
@@ -1528,8 +1558,15 @@ object ScriptHost {
 
         // --- слой поверх клавиатуры, клавиши и анимация
         def(kb, "overlay") { a ->
+            val timed = FrameCost.on
+            val t0 = if (timed) System.nanoTime() else 0L
             m.overlay = parseItems(m, fromJs(a.getOrNull(0)))
+            val t1 = if (timed) System.nanoTime() else 0L
             publishOverlay()
+            if (timed) {
+                LuaHostStats.part("overlay parse", t1 - t0)
+                LuaHostStats.part("overlay publish", System.nanoTime() - t1)
+            }
             Unit
         }
         def(kb, "clearOverlay") { _ -> m.overlay = emptyList(); publishOverlay(); Unit }

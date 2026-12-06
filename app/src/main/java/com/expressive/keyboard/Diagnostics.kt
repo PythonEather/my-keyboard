@@ -233,7 +233,7 @@ internal object Diag {
     fun isRunning(): Boolean = sampling
 
     fun reset() {
-        keyHandler.clear(); keyToFrame.clear(); suggestions.clear(); frames.clear(); slowFrames = 0; totalFrames = 0; FrameCost.resetSummary(); BridgeSplit.reset(); LuaHostStats.reset(); SceneCallStats.reset()
+        keyHandler.clear(); keyToFrame.clear(); suggestions.clear(); frames.clear(); slowFrames = 0; totalFrames = 0; FrameCost.resetSummary(); BridgeSplit.reset(); LuaHostStats.reset(); SceneCallStats.reset(); runCatching { ScriptHost.luaProfileReset() }
     }
 
     // ---- snapshot
@@ -309,6 +309,9 @@ internal object Diag {
             FrameCost.summary()?.let { append(it).append('\n') }
             BridgeSplit.line()?.let { append(it).append('\n') }
             LuaHostStats.line()?.let { append(it).append('\n') }
+            LuaHostStats.partsLine()?.let { append(it).append('\n') }
+            LuaHostStats.slowLine()?.let { append(it).append('\n') }
+            runCatching { ScriptHost.luaProfileReport() }.getOrNull()?.let { append(it).append('\n') }
             SceneCallStats.line().takeIf { it.isNotEmpty() }?.let { append(it).append('\n') }
             append(TextReads.summary()).append('\n')
             ScriptHost.loadTimesLine()?.let { append(it).append('\n') }

@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta18
+Eighteenth beta of the performance update. Full notes: `release-notes/12.1.0beta18.md`.
+- **A Lua profiler for plugin authors.** A new switch, "Lua profiler (for finding slow plugin code)" in Diagnostics -> Performance, samples which Lua function is running and adds the slowest ones to the share report, with their file and line. Off by default; takes effect when a plugin loads
+- **The report names slow host calls.** Any keyboard function a Lua plugin calls that takes 50 ms or more is listed with its name and the time of day (the last six)
+- **`kb.overlay` is timed in two parts** (reading the elements, then publishing the layer), so the next change can go where the time is. Behaviour is unchanged
+
 ## 12.1.0beta17
 Seventeenth beta of the performance update. Full notes: `release-notes/12.1.0beta17.md`.
 - **The first key press after the keyboard starts no longer stalls for about 190 ms.** The first `toFloatOrNull` of a process compiles a large regular expression; it was reached from `KeyAccuracy.load` on the main thread. The keyboard now does it on another thread when it starts.

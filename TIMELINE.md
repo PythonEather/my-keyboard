@@ -7,6 +7,20 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
+| 12.1.0beta18 | 2026-12-06 | _not committed yet_ | |
+| 12.1.0beta17 | 2026-12-06 | `f9f908f` | 12.1.0beta17: warm the float regex off the main thread, scene classes in the baseline profile |
+| 12.1.0beta16 | 2026-12-06 | `956e870` | 12.1.0beta16: update the 3D drawing copy in place, share material/anim/pose in copies, early inside answer in the view test |
+| 12.1.0beta15 | 2026-12-06 | `d4b768d` | 12.1.0beta15: read Lua kb.scene patches straight into the scene, kb.scene timers, benchmark 1.4 |
+| 12.1.0beta14 | 2026-12-06 | `1902c52` | 12.1.0beta14: draw see-through objects in instanced batches |
+| 12.1.0beta13 | 2026-12-06 | `8660dfd` | 12.1.0beta13: skip repeated GL state for objects drawn one by one |
+| 12.1.0beta12 | 2026-12-06 | `ced0d91` | 12.1.0beta12: reuse object map, direct matrix, fewer copies, heavy benchmark |
+| 12.1.0beta11 | 2026-12-06 | `ea091f5` | 12.1.0beta11: copy only changed scene objects, keep matrices |
+| 12.1.0beta10 | 2026-12-06 | `cba281e` | 12.1.0beta10: scene time split, Lua benchmark on the frame event |
+| 12.1.0beta9 | 2026-12-05 | `fdd8c26` | 12.1.0beta9: scene numbers in benchmark lines, Lua benchmark |
+| 12.1.0beta8 | 2026-12-05 | `8a51afd` | 12.1.0beta8: more numbers on the kb.glDebug line |
+| 12.1.0beta7 | 2026-12-05 | `f2ad11f` | 12.1.0beta7: shield no longer covers toolbar buttons, chip shows its full label |
+| 12.1.0beta6 | 2026-12-05 | `194cdbd` | 12.1.0beta6: plugin security shield and chip, internet ledger |
+| 12.1.0beta5 | 2026-12-05 | `e2668e2` | 12.1.0beta5: safe mode never resets settings, part guard, auto backup |
 | 12.1.0beta4 | 2026-12-05 | `7822a71` | 12.1.0beta4: shapes written with native JSON.stringify |
 | 12.1.0beta3 | 2026-12-05 | `f1030ae` | 12.1.0beta3: plugin calls read in one pass, colour cache |
 | 12.1.0beta2 | 2026-12-04 | `731e7d1` | 12.1.0beta2: audio thread, panel steps, helper report |
