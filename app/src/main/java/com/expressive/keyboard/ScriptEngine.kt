@@ -543,6 +543,7 @@ object ScriptHost {
         touchCapture = false
         ScriptView.reset()
         OverlayGroups.clear()
+        appContext?.let { RunMarker.closed(it) }
         screenOwner = null
         screenMode = null
         screenTurn = 0
@@ -1169,6 +1170,8 @@ object ScriptHost {
         screenExit = exit
         screenTurn = turn
         screenMode = mode
+        // 12.1.0 beta 21: note that a plugin screen is open (a note that is still there at the next start means the process ended)
+        appContext?.let { RunMarker.opened(it, m.plugin.id, mode) }
         val hs = m.handlers["screen"] ?: return
         for (h in hs.toList()) exec(m, CALL_BUDGET_MS, "screen") {
             m.runtime.call(h, arrayOf(mapOf("open" to true, "mode" to mode)))
@@ -1183,6 +1186,7 @@ object ScriptHost {
         screenTurn = 0
         screenPanel = null
         screenSize = null
+        appContext?.let { RunMarker.closed(it) }
         val hs = m.handlers["screen"] ?: return
         for (h in hs.toList()) exec(m, CALL_BUDGET_MS, "screen") {
             m.runtime.call(h, arrayOf(mapOf("open" to false, "mode" to "")))

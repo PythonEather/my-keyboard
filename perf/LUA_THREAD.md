@@ -1,6 +1,6 @@
 # Lua on its own thread (12.1.0 beta 20, read from the code, nothing built)
 
-**Why.** A Lua plugin runs on the keyboard's main thread. In the beta 19 report of alpine.quest.lua (Redmi 9C) the slow-frame log
+**Why.** A Lua plugin runs on the keyboard's main thread. In the beta 19 report of a heavy Lua game plugin (Redmi 9C) the slow-frame log
 shows ten stalls of 210 to 480 ms while the world loads, each with the main thread inside `LuaPluginRuntime.nativeCall` from a
 `timer` call, and frame calls of 33 to 150 ms while playing. The screen and the keys wait for the script, because both are the same
 thread.

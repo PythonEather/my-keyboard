@@ -597,6 +597,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
     }
 
     override fun run() {
+        GlThreadPriority.apply()
         try {
             GlSupport.lite = PartGuard.isLight(app, PartGuard.GL)
             if (!initEgl()) {

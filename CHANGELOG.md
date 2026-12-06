@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta21
+Twenty-first beta of the performance update. Full notes: `release-notes/12.1.0beta21.md`.
+- **The report says whether the app process ended while a plugin screen was open.** A note is written when a full-screen or floating plugin screen opens and wiped when it closes; a note still there at the next start means the process ended with the screen open. While a screen is open the app also notes a sign of life and its memory use (PSS) once a minute and every memory warning from Android. From Android 11 the report adds Android's own exit reason. Needs no setting
+- **The GL drawing thread runs at a higher priority.** New switch "Higher priority for the GL drawing thread" in Diagnostics -> Performance (on by default; read when a GL layer starts). The report says what was asked and what the thread reports back, because Android can refuse without an error
+- **Docs.** The beta 20 notes no longer name a plugin. `perf/BASELINE.md` has a section for a plugin game on the Redmi 9C with the first numbers and how to take a clean run
+
 ## 12.1.0beta20
 Twentieth beta of the performance update. Full notes: `release-notes/12.1.0beta20.md`.
 - **Lua plugins can cut a long job into pieces.** New for Lua mods: `kb.slice(fn, options)` runs a long loop in short pieces (6 ms of work by default, then a timer tick), `kb.pause()` marks where the loop may stop, `kb.over()` and `kb.budgetLeft()` ask how much of the piece is left, and `kb.clock()` reads the phone's clock in milliseconds. The screen and the keys get a frame between pieces, so a 300 ms world load stops freezing the keyboard. Check with `kb.supports("luaSlice")`

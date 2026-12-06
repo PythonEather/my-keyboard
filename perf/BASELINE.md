@@ -107,3 +107,28 @@ The alpha 22 start wait (Redmi 9C): 2790 ms until Android asked for the keyboard
 | scene 2000 heavy, moving a quarter, resolution 50%, see-through, shadows, 2 lights (scene avg 25.0: collect 7.2, sort+groups 3.3, rest 14.5, snapshot 4.2; 404 draws, 2044 gl calls; 342 scene frames in 15 s) | Redmi 9C | beta13 | 16.0 / 16 | 0.7% | n/a | 34 | 99 | 37%, 32.0 °C, heat 0 |
 | scene 2000 heavy, moving a quarter, resolution 50%, see-through, no shadows, 2 lights (scene avg 25.1: collect 7.7, sort+groups 3.3, rest 14.0, snapshot 4.7; 402 draws, 2004 gl calls; 332 scene frames in 15 s) | Redmi 9C | beta13 | 16.0 / 16 | 1.6% | n/a | 33 | 101 | 36%, 31.5 to 32.0 °C, heat 0 |
 | scene 2000 heavy, moving a quarter, resolution 50%, see-through, shadows, 8 lights (scene avg 22.8: collect 6.7, sort+groups 2.6, rest 13.5, snapshot 4.0; 404 draws, 2044 gl calls; 368 scene frames in 15 s) | Redmi 9C | beta13 | 16.0 / 16 | 0.6% | n/a | 36 | 94 | 36%, 31.9 °C, heat 0 |
+
+## Plugin game on the Redmi 9C (beta 20, first reading)
+
+The first real game used as the yardstick: a heavy Lua open-world game plugin (3D, `kb.physics`, streamed world tiles). These numbers
+come from one Diagnostics report taken after about 20 minutes of the same keyboard process, in which three versions of the plugin were
+loaded one after the other. The counters therefore mix those runs and include the world loads; read them as a first reading, not
+as a clean baseline.
+
+| Number | Value (Redmi 9C, Android 10, 12.1.0beta20, charging at 22%, 33.4 °C, heat 0) |
+|---|---|
+| Frames | avg 17.0 ms, p95 16 ms, slow (over 32 ms) 3.0% |
+| Slow frames by cause (719) | plugin call 80%, GL pass 14%, UI thread 72%, none 2% (a frame can have several) |
+| Key handling | avg 2.1 ms, p95 4.2 ms, max 12.4 ms (37 presses) |
+| Press to next frame | avg 31.3 ms, p95 43 ms, max 103 ms |
+| Lua host calls | 117031 calls, 41666 ms; `step` (the only host function of that name is `kb.physics.step`) 25149 ms in 10181 calls = 2.5 ms a call; `scene` 6038 ms in 20402 calls; `overlay` 3877 ms in 4100 calls |
+| Memory | heap 52 MB, PSS 181 MB, native 108 MB |
+
+What the slow-frame log of the same report shows: while the world loaded, ten calls of 139 to 257 ms (each one `timer` call, the main
+thread inside `LuaPluginRuntime.nativeCall`); after the load, the long frames listed had 0 to 1 ms of plugin time. The log keeps only
+the 10 longest and 10 newest, so it covers a few minutes of play at most. One Lua garbage-collection line: 52.2 ms in 116 steps, longest
+step 7.3 ms, in a 200 ms frame whose plugin time was 0 ms.
+
+**A clean line (to take with beta 21 or later):** force stop the app (Settings, Apps), open the keyboard, open the game, play 5 minutes
+without leaving it, then Diagnostics, Share report, so the counters hold one run of one plugin version. Do it on both phones when the
+second one is available. The new lines "Plugin screens" and "GL drawing thread priority" are in the same report.

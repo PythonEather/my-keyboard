@@ -372,6 +372,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             "The keyboard asks the app you type in for the text around the cursor: for the first capital letter, after the cursor moves, and for unit and calculator answers. That question blocks whoever asks, so it is asked on a helper thread and the keyboard never waits for it. Turn off if a capital letter or an answer chip is wrong",
             BetaPrefs.ASK_OFF_THREAD, true
         )
+        BetaToggle(
+            Icons.Rounded.Speed, "Higher priority for the GL drawing thread",
+            "The thread that draws GL layers and 3D scenes runs at a higher priority, so it waits less when the processor is busy. The report says what Android really gave it. Takes effect when a GL layer starts (close and open the keyboard). Turn off if typing feels slower while a 3D plugin runs",
+            BetaPrefs.GL_PRIORITY, true
+        )
     }
 
     // ---- slow frames

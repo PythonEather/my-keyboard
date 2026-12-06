@@ -316,6 +316,8 @@ internal object Diag {
             append(TextReads.summary()).append('\n')
             ScriptHost.loadTimesLine()?.let { append(it).append('\n') }
             append("Memory: heap ${s.heapUsedMb}/${s.heapMaxMb} MB, PSS ${s.pssMb} MB, native ${s.nativeMb} MB\n")
+            for (x in RunMarker.reportLines(context)) append(x).append('\n')
+            GlThreadPriority.line()?.let { append(it).append('\n') }
             DictLoadStats.lines().takeIf { it.isNotEmpty() }?.let { l ->
                 append("Word lists (this run):\n")
                 for (x in l) append("  ").append(x).append('\n')

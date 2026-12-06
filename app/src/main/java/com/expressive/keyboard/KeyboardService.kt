@@ -474,6 +474,7 @@ class ComposeKeyboardService : InputMethodService(),
         Diag.serviceCreated()
         StartProbe.begin(this)
         SafeMode.begin(this)
+        RunMarker.collectLeftover(this)
         PartGuard.attach(this)
         BackgroundBatch.attach(this)
         SlowFrameLog.attach(this)
@@ -905,6 +906,7 @@ class ComposeKeyboardService : InputMethodService(),
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        RunMarker.trim(this, level)
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND && !isInputViewShown) WordPredictorEngine.trimMemory(enabledDictCodes())
     }
 
@@ -915,6 +917,7 @@ class ComposeKeyboardService : InputMethodService(),
 
     override fun onDestroy() {
         SafeMode.endedOnPurpose(this)
+        RunMarker.closed(this, sync = true)
         BackgroundBatch.flush()
         SlowFrameLog.flush(this)
         if (ScriptHost.bridge === this) ScriptHost.bridge = null
