@@ -125,7 +125,10 @@ internal object SceneStore {
         }
         synchronized(live) {
             if (prev != null && prev.owner === live && prev.version == live.version) return prev
-            val state = if (prev != null && prev.owner === live && BetaPrefs.sceneReuseOn) live.state.copyReusing(prev.state) else live.state.copy()
+            val state = if (prev != null && prev.owner === live && BetaPrefs.sceneReuseOn) {
+                // 12.1.0 beta 16: prev is dropped by the caller as soon as it has this one, so its map may be updated in place
+                if (BetaPrefs.sceneInPlace) live.state.copyReusingInPlace(prev.state) else live.state.copyReusing(prev.state)
+            } else live.state.copy()
             return SceneSnapshot(live, live.version, state)
         }
     }

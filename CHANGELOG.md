@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta16
+Sixteenth beta of the performance update. Full notes: `release-notes/12.1.0beta16.md`.
+- **The copy of the scene for drawing is updated in place.** Every `kb.scene` change used to build a new map of all 2000 objects for the drawing thread, although only a quarter of them changed (the `snapshot` part of the scene frame, about 5 ms on the Redmi 9C in the beta 15 run). Now, when a patch only changes objects, the map of the last copy is kept and only the changed objects are put into it. A patch that adds, removes or replaces objects builds the map as before.
+- **A copy of an object shares its material, animation state and pose.** Copying a changed object made about five small objects; now it makes one. To make that safe, a patch puts a new material, animation state or pose into the live object before it changes anything, so a copy never changes under the drawing thread.
+- **The view test answers early for objects well inside the view.** The test used to run the full box test (a 4 by 4 matrix product and eight corners) for every object that was not clearly outside, which is most of them. An object whose bounding sphere is wholly inside all six sides of the view is now answered at once. The answer is always the one the box test gives.
+- **New switch** in Diagnostics -> Performance: "Update the 3D drawing copy in place" (on). Off = the beta 15 way of copying. Sharing the material, animation and pose of an object and the early view answer are not behind the switch (they give the same scene).
+- No change to the benchmark file (still 1.4), so beta 16 runs compare with the beta 15 runs.
+
 ## 12.1.0beta15
 Fifteenth beta of the performance update. Full notes: `release-notes/12.1.0beta15.md`.
 - **A Lua `kb.scene` patch is read straight into the scene.** A patch that turns 500 objects used to make about 3000 small objects (a map and a list per object) that the garbage collector cleared 30 times a second, and then read them again. Now `pos`, `rot`, `scale` and `visible` go from the flat arguments to their place. A new object, a material, `anim`, `pose`, the camera, lights and every value of an unexpected shape go the old way, so the scene is the same. On a computer a call with 500 turned objects took 20 to 27 microseconds and 32 KB instead of 42 to 47 microseconds and 181 KB.

@@ -40,6 +40,7 @@ internal object BetaPrefs {
     const val SCENE_REUSE = "scene_reuse"
     const val SCENE_INST_ALPHA = "scene_inst_alpha"
     const val SCENE_FLAT = "scene_flat"
+    const val SCENE_INPLACE = "scene_inplace"
     const val GL_DATA_FEED = "gl_data_feed"
     const val LUA_PACKED = "lua_packed"
     const val LUA_GC_TIGHT = "lua_gc_tight"
@@ -150,6 +151,8 @@ internal object BetaPrefs {
     val sceneInstAlpha: Boolean get() = b(SCENE_INST_ALPHA, true)
     /** 12.1.0 beta 15: a kb.scene patch of a Lua plugin is read straight from the flat arguments into the scene, without a map and a list for each object, and the list of pictures is kept until a patch could change it. Off = the beta 14 way. Read at every call. */
     val sceneFlat: Boolean get() = b(SCENE_FLAT, true)
+    /** 12.1.0 beta 16: the copy of the scene for drawing is updated in place when a patch only changes objects (no new map for every patch). Off = a new map each time, as in beta 15. Needs the reuse switch above. */
+    val sceneInPlace: Boolean get() = b(SCENE_INPLACE, true)
     /** For the object limit only: false until the preferences are read (a test on a computer has none), so tests keep the old limit. */
     val sceneInstancedOn: Boolean get() = sp?.getBoolean(SCENE_INSTANCED, true) ?: false
     /** 12.1.0 alpha 18: a GL shader may read the built-ins from the KbBuiltins uniform block and a list of numbers from the iData float texture (OpenGL ES 3.0). Off = neither is fed, as before alpha 18. Read when the shader is linked. */

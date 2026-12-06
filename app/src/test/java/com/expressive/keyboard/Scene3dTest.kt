@@ -646,20 +646,21 @@ class Scene3dTest {
     fun aMaterialPictureCanBeSetClearedAndReset() {
         val s = SceneState()
         s.apply(mapOf("objects" to mapOf("x" to mapOf("model" to "cube"))))
-        val m = s.objects["x"]!!.material
-        assertNull(m.texture)
+        // 12.1.0 beta 16: a patch puts a new material into the object, so it is read again each time
+        fun m() = s.objects["x"]!!.material
+        assertNull(m().texture)
         s.apply(mapOf("objects" to mapOf("x" to mapOf("material" to mapOf("texture" to "./a.png")))))
-        assertEquals("a.png", m.texture)
+        assertEquals("a.png", m().texture)
         s.apply(mapOf("objects" to mapOf("x" to mapOf("material" to mapOf("texture" to "")))))
-        assertEquals("", m.texture) // no picture at all
+        assertEquals("", m().texture) // no picture at all
         s.apply(mapOf("objects" to mapOf("x" to mapOf("material" to mapOf("texture" to "../a.png")))))
-        assertEquals("", m.texture) // refused path: no picture
+        assertEquals("", m().texture) // refused path: no picture
         s.apply(mapOf("objects" to mapOf("x" to mapOf("material" to mapOf("texture" to null)))))
-        assertNull(m.texture) // back to the model's own picture
+        assertNull(m().texture) // back to the model's own picture
         s.apply(mapOf("objects" to mapOf("x" to mapOf("material" to mapOf("color" to "#ff0000", "specular" to 99, "shininess" to 0, "alphaCut" to 2)))))
-        near(4f, m.specular!!)
-        near(1f, m.shininess!!)
-        near(1f, m.alphaCut!!)
+        near(4f, m().specular!!)
+        near(1f, m().shininess!!)
+        near(1f, m().alphaCut!!)
     }
 
     @Test

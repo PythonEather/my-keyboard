@@ -60,11 +60,11 @@ internal object SceneFlatPatch {
                 "material" -> {
                     val m = r.readValue() as? Map<*, *>
                     if (m != null) {
-                        o.material.apply(m)
+                        o.applyMaterial(m)
                         if (m.containsKey("texture")) s.texturesChanged()
                     }
                 }
-                "anim" -> o.anim.apply(r.readValue(), SceneClock.nowNs())
+                "anim" -> o.applyAnim(r.readValue())
                 "pose" -> o.applyPose(r.readValue())
                 else -> r.readValue()
             }

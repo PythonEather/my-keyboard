@@ -40,6 +40,19 @@ internal class Frustum {
     }
 
     /**
+     * 12.1.0 beta 16: true when the sphere lies wholly inside all six planes, by the same margin [sphereOutside] uses on the other side.
+     * Every point of the sphere then passes every plane, so every corner of the box inside it does too.
+     */
+    fun sphereInside(x: Float, y: Float, z: Float, r: Float): Boolean {
+        val rr = r * 1.002f + 1e-4f
+        for (p in 0 until 6) {
+            val o = p * 4
+            if (planes[o] * x + planes[o + 1] * y + planes[o + 2] * z + planes[o + 3] < rr) return false
+        }
+        return true
+    }
+
+    /**
      * False when the box [b] (min xyz, max xyz) of a model lies wholly outside one side of the view; the same answer as
      * SceneEffects.visible(viewProj, model, b, grow). [vp] is the matrix [set] was given.
      */
@@ -62,6 +75,8 @@ internal class Frustum {
         val wy = model[1] * lx + model[5] * ly + model[9] * lz + model[13]
         val wz = model[2] * lx + model[6] * ly + model[10] * lz + model[14]
         if (sphereOutside(wx, wy, wz, half * stretch)) return false
+        // 12.1.0 beta 16: an object well inside the view (most of them) needs no box test: no corner can be outside any side
+        if (sphereInside(wx, wy, wz, half * stretch)) return true
         // the box test of SceneEffects.visible, with the product kept in a reused array
         for (c in 0 until 4) for (r in 0 until 4) {
             var s = 0f

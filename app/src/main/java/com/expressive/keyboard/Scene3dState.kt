@@ -97,7 +97,9 @@ class SceneObject(
     var rot: FloatArray = floatArrayOf(0f, 0f, 0f),
     var scale: FloatArray = floatArrayOf(1f, 1f, 1f),
     var visible: Boolean = true,
-    var material: SceneMaterial = SceneMaterial()
+    var material: SceneMaterial = SceneMaterial(),
+    anim: AnimPlayState = AnimPlayState(),
+    pose: LinkedHashMap<String, JointPose> = LinkedHashMap()
 ) {
     /**
      * 12.1.0 beta 11: a number that is new every time the object is made or changed by a patch. A copy for drawing remembers the number of
@@ -109,22 +111,25 @@ class SceneObject(
     /** Only in objects made for drawing: pos, rot, scale (9 numbers), then the model matrix (16) and the normal matrix (9) worked out from them. */
     @JvmField var mCache: FloatArray? = null
 
-    /** The clip a skinned model plays (`anim` of the object). */
-    var anim: AnimPlayState = AnimPlayState()
+    /**
+     * The clip a skinned model plays (`anim` of the object).
+     * 12.1.0 beta 16: shared with the copies made for drawing. A patch puts a new state here and never writes into the old one.
+     */
+    var anim: AnimPlayState = anim
 
-    /** Joint poses set by the mod (`pose` of the object), by joint name. */
-    var pose: LinkedHashMap<String, JointPose> = LinkedHashMap()
+    /**
+     * Joint poses set by the mod (`pose` of the object), by joint name.
+     * 12.1.0 beta 16: shared with the copies made for drawing, like [anim]: a patch puts a new map (with a new entry for each joint it changes) here.
+     */
+    var pose: LinkedHashMap<String, JointPose> = pose
 
     /**
      * 12.1.0 beta 12: pos, rot and scale are shared, not copied. A patch puts a new array into them (it never writes into the old one),
-     * so a copy cannot be changed through the original. Only what a patch changes in place (material, anim, pose) is copied.
+     * so a copy cannot be changed through the original.
+     * 12.1.0 beta 16: material, anim and pose are shared the same way (a patch now puts a new material, animation state or pose map into
+     * the object before it changes anything, see [apply] and SceneFlatPatch), so a copy is one small object, not five.
      */
-    fun copy(): SceneObject {
-        val o = SceneObject(id, model, pos, rot, scale, visible, material.copy())
-        o.anim = anim.copy()
-        if (pose.isNotEmpty()) for ((k, v) in pose) o.pose[k] = v.copy()
-        return o
-    }
+    fun copy(): SceneObject = SceneObject(id, model, pos, rot, scale, visible, material, anim, pose)
 
     fun apply(m: Map<*, *>) {
         if (m["model"] is String) model = m["model"] as String
@@ -132,8 +137,8 @@ class SceneObject(
         if (m.containsKey("rot")) rot = SceneValues.vec3(m["rot"], rot)
         if (m.containsKey("scale")) scale = SceneValues.vec3(m["scale"], scale, spread = true)
         if (m.containsKey("visible")) visible = m["visible"] != false
-        (m["material"] as? Map<*, *>)?.let { material.apply(it) }
-        if (m.containsKey("anim")) anim.apply(m["anim"], SceneClock.nowNs())
+        (m["material"] as? Map<*, *>)?.let { applyMaterial(it) }
+        if (m.containsKey("anim")) applyAnim(m["anim"])
         if (m.containsKey("pose")) applyPose(m["pose"])
         rev = nextRev()
     }
@@ -143,20 +148,43 @@ class SceneObject(
         fun nextRev(): Int = revCounter.incrementAndGet()
     }
 
-    /** `pose: { jointName: { rot, pos, scale, mode } }`: a joint with `null` is released, `pose: null` releases all of them. */
+    /** 12.1.0 beta 16: a material patch changes a new material, because the old one may be shared with copies made for drawing. */
+    internal fun applyMaterial(m: Map<*, *>) {
+        material = material.copy().also { it.apply(m) }
+    }
+
+    /** 12.1.0 beta 16: an animation patch changes a new state, because the old one may be shared with copies made for drawing. */
+    internal fun applyAnim(v: Any?) {
+        anim = anim.copy().also { it.apply(v, SceneClock.nowNs()) }
+    }
+
+    /**
+     * `pose: { jointName: { rot, pos, scale, mode } }`: a joint with `null` is released, `pose: null` releases all of them.
+     * 12.1.0 beta 16: the map (and the pose of a joint) that copies for drawing share is never changed: the first change makes a new map.
+     */
     internal fun applyPose(v: Any?) {
-        if (v == null) { pose.clear(); return }
+        if (v == null) {
+            if (pose.isNotEmpty()) pose = LinkedHashMap()
+            return
+        }
         val m = v as? Map<*, *> ?: return
+        var next: LinkedHashMap<String, JointPose>? = null
         for ((k, jv) in m) {
             val name = k?.toString()?.take(80)?.takeIf { it.isNotEmpty() } ?: continue
-            if (jv == null) { pose.remove(name); continue }
+            val cur = next ?: pose
+            if (jv == null) {
+                if (cur.containsKey(name)) (next ?: LinkedHashMap(pose).also { next = it }).remove(name)
+                continue
+            }
             val fields = jv as? Map<*, *> ?: continue
-            val existing = pose[name]
-            if (existing == null && pose.size >= JointPose.MAX_POSES) continue
-            val jp = existing ?: JointPose().also { pose[name] = it }
+            val existing = cur[name]
+            if (existing == null && cur.size >= JointPose.MAX_POSES) continue
+            val target = next ?: LinkedHashMap(pose).also { next = it }
+            val jp = existing?.copy() ?: JointPose()
             jp.apply(fields)
-            if (jp.isEmpty) pose.remove(name)
+            if (jp.isEmpty) target.remove(name) else target[name] = jp
         }
+        next?.let { pose = it }
     }
 }
 
@@ -209,6 +237,31 @@ class SceneState(
             o[k] = if (p != null && p.srcRev == v.rev) p else v.copy().also { it.srcRev = v.rev }
         }
         return SceneState(camera.copy(), ambient.copyOf(), fog, lights, o).also { it.render = render; it.fromObjRev = objRev }
+    }
+
+    /**
+     * 12.1.0 beta 16: like [copyReusing], but when [prev] holds the same objects (the same ids in the same order: a patch that only
+     * moves, shows or changes objects) its map is updated in place, and only the objects that changed are put into it. That
+     * saves building a new map of thousands of entries for every patch. When objects were added, removed or replaced it works as
+     * [copyReusing] does.
+     *
+     * [prev] must not be used after this call (its map is the one the new state holds, and some of its objects are replaced). The
+     * GL thread, the only reader of the snapshots of its layer, drops [prev] as soon as it has the new one.
+     */
+    fun copyReusingInPlace(prev: SceneState): SceneState {
+        if (prev.fromObjRev != objRev && prev.objects.size == objects.size) {
+            val po = prev.objects
+            val it = po.entries.iterator()
+            var same = true
+            for ((k, v) in objects) {
+                val e = it.next()
+                if (e.key != k) { same = false; break }
+                if (e.value.srcRev != v.rev) e.setValue(v.copy().also { c -> c.srcRev = v.rev })
+            }
+            // an entry replaced above before a difference was seen is still right: it is a copy of the live object as it is now
+            if (same) return SceneState(camera.copy(), ambient.copyOf(), fog, lights, po).also { it.render = render; it.fromObjRev = objRev }
+        }
+        return copyReusing(prev)
     }
 
     /** Changes only what the patch names. `objects` is a map id → fields (null removes one), or a list that replaces all of them. */
