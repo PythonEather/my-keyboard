@@ -152,3 +152,19 @@ The same game while roaming and loading (beta 20 and 21 reports) had 80% to 90% 
 both new scene switches off, then with "Fast sun shadows in 3D scenes", then with "Four lights at most in 3D scenes", then with both on. Close and open the
 keyboard after changing a switch. Compare the frame lines, the GL pass and the swap time in the slow-frame lines, and the resolution shown there.
 
+## The same fight with beta 22's two scene switches (Redmi 9C)
+
+Four runs of the same game fight, about 1 minute each, one report each. The report line `3D scene shader:` shows what was on.
+
+| Run | Shadows | Lights | Resolution | Frames | Slow | Slow frames by cause (plugin / GL / UI) | In logged slow frames |
+|---|---|---|---|---|---|---|---|
+| 1 | nine reads | 8 | 50% | avg 29.3 ms, p95 66 ms | 11.8% | 23% / 46% / 88% | GL pass 27 to 35 ms, swap 71 to 100 ms |
+| 2 | one read | 8 | 50% | avg 26.2 ms, p95 66 ms | 15.1% | 38% / 44% / 88% | GL pass 30 to 36 ms, swap 61 to 96 ms |
+| 3 | nine reads | 4 | 70% | avg 26.0 ms, p95 66 ms | 15.6% | 22% / 61% / 89% | GL pass 22 to 38 ms, swap 64 to 105 ms |
+| 4 | one read | 4 | 70% | avg 29.3 ms, p95 83 ms | 13.9% | 26% / 54% / 89% | GL pass 19 to 36 ms, swap 55 to 103 ms |
+
+No switch changed the frames beyond the noise between runs, and the GL pass stayed near 30 ms at 50% and at 70% resolution. The cost is not the pixel shading
+(shadows, lights, resolution). Left: the TextureView copy in the keyboard window, and the amount of geometry. The runs were taken at 13% to 14% battery, charging.
+
+**A repeatable line (to take with beta 23 or later):** the same fight and route, once with "GL layers on a SurfaceView (test)" off and once on (close and open the keyboard
+after changing it). Compare the frame lines and the swap time in the slow-frame lines. The `GL layer view:` line says which view the run used.

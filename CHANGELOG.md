@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta23
+Twenty-third beta of the performance update. Full notes: `release-notes/12.1.0beta23.md`.
+- **A switch to draw GL layers and 3D scenes on a SurfaceView** (Diagnostics -> Performance, "GL layers on a SurfaceView (test)", off by default). A SurfaceView goes to the screen compositor as a layer of its own, so the keyboard window no longer copies every frame the way it does for a TextureView. The picture is then behind the keys and buttons, and what is behind the layer is not shown through it. Read when a GL layer starts (close and open the keyboard)
+- **The report says which view the GL layer really runs on** (`GL layer view:` line after the 3D scene shader line)
+- **Beta 22 test result in `perf/BASELINE.md`:** fast sun shadows and four lights at most did not change the frame times in the heavy fight scene, so the cost is not the shading. The two switches stay in the app, off by default
+
 ## 12.1.0beta22
 Twenty-second beta of the performance update. Full notes: `release-notes/12.1.0beta22.md`.
 - **Two switches to find out what a heavy 3D scene costs on the GPU.** Diagnostics -> Performance: "Fast sun shadows in 3D scenes" (the shadow picture is read once per pixel instead of nine times) and "Four lights at most in 3D scenes" (only the first four lights light the pixels). Both are off by default, so nothing changes until one is turned on; both are read when a 3D scene starts

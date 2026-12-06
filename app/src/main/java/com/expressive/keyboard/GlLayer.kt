@@ -1,6 +1,7 @@
 package com.expressive.keyboard
 
 import android.content.Context
+import android.graphics.PixelFormat
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -14,6 +15,8 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
 import androidx.compose.foundation.background
@@ -430,8 +433,13 @@ private class GlUniform(val name: String, val loc: Int, val type: Int, val size:
     var sent: FloatArray? = null
 }
 
-/** Один GL-контекст и поток отрисовки на один TextureView. Всё GL — только в этом потоке. */
-private class GlRenderer(private val st: SurfaceTexture, private val app: Context) : Thread("mod-gl") {
+/**
+ * Один GL-контекст и поток отрисовки на один TextureView. Всё GL — только в этом потоке.
+ * 12.1.0 beta 23: [drawTarget] is a SurfaceTexture (TextureView) or a Surface (SurfaceView). For a Surface the drawing resolution is set by [resize],
+ * which asks the view to fix its buffer size (a SurfaceTexture takes it from setDefaultBufferSize on this thread).
+ */
+private class GlRenderer(private val drawTarget: Any, private val app: Context, private val resize: ((Int, Int) -> Unit)? = null) : Thread("mod-gl") {
+    private var lastResizeAt = 0L
     @Volatile private var alive = true
     @Volatile var paused = false
     @Volatile private var prepared: GlPrepared? = null
@@ -589,7 +597,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
     private fun markRelease(bit: Int) {
         if (stRelease.addAndGet(bit) == 3) {
             try {
-                st.release()
+                (drawTarget as? SurfaceTexture)?.release()
             } catch (t: Throwable) {
                 Log.w(GlSupport.TAG, "surface texture release", t)
             }
@@ -651,7 +659,7 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         if (!EGL14.eglInitialize(display, ver, 0, ver, 1)) return false
         // сначала ES 3.0 (конфиг с битом ES3), иначе ES 2.0
         val cfg = tryContext(3, EGLExt.EGL_OPENGL_ES3_BIT_KHR) ?: tryContext(2, EGL14.EGL_OPENGL_ES2_BIT) ?: return false
-        surface = EGL14.eglCreateWindowSurface(display, cfg, st, intArrayOf(EGL14.EGL_NONE), 0)
+        surface = EGL14.eglCreateWindowSurface(display, cfg, drawTarget, intArrayOf(EGL14.EGL_NONE), 0)
         if (surface == EGL14.EGL_NO_SURFACE) return false
         if (!EGL14.eglMakeCurrent(display, surface, surface, context)) return false
         uintOk = glVersion >= 3 || (GLES20.glGetString(GLES20.GL_EXTENSIONS) ?: "").contains("GL_OES_element_index_uint")
@@ -1318,9 +1326,21 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
         val dw = max(2, (viewW * sc).toInt())
         val dh = max(2, (viewH * sc).toInt())
         if (dw != lastBufW || dh != lastBufH) {
-            st.setDefaultBufferSize(dw, dh)
-            lastBufW = dw
-            lastBufH = dh
+            val tex = drawTarget as? SurfaceTexture
+            if (tex != null) {
+                tex.setDefaultBufferSize(dw, dh)
+                lastBufW = dw
+                lastBufH = dh
+            } else if (resize != null) {
+                // a SurfaceView: changing its buffer size lays the view out again, so at most once in 1.5 s
+                val now = SystemClock.elapsedRealtime()
+                if (lastBufW == 0 || now - lastResizeAt >= 1500L) {
+                    resize.invoke(dw, dh)
+                    lastResizeAt = now
+                    lastBufW = dw
+                    lastBufH = dh
+                }
+            }
         }
         val sw = IntArray(1)
         val sh = IntArray(1)
@@ -1583,8 +1603,23 @@ private class GlRenderer(private val st: SurfaceTexture, private val app: Contex
     }
 }
 
+/** What both GL views offer to the layer that owns them. */
+internal interface GlItemTarget {
+    fun setItem(i: OverlayItem.Gl, d: Float)
+}
+
+/** 12.1.0 beta 23: which view the GL layer really runs on, for the report. */
+internal object GlViewKind {
+    @Volatile @JvmField var name: String? = null
+
+    fun line(): String? {
+        val n = name ?: return null
+        return "GL layer view: " + if (n == "SurfaceView") "SurfaceView (a layer of its own, no TextureView copy)" else n
+    }
+}
+
 /** Прозрачный TextureView с отдельным потоком OpenGL. Касания не перехватывает. */
-internal class GlTextureView(context: Context) : TextureView(context), TextureView.SurfaceTextureListener {
+internal class GlTextureView(context: Context) : TextureView(context), TextureView.SurfaceTextureListener, GlItemTarget {
     private var renderer: GlRenderer? = null
     private var item: OverlayItem.Gl? = null
     private var density = 1f
@@ -1596,7 +1631,7 @@ internal class GlTextureView(context: Context) : TextureView(context), TextureVi
         isFocusable = false
     }
 
-    fun setItem(i: OverlayItem.Gl, d: Float) {
+    override fun setItem(i: OverlayItem.Gl, d: Float) {
         item = i
         density = d
         renderer?.setItem(i, d)
@@ -1609,6 +1644,7 @@ internal class GlTextureView(context: Context) : TextureView(context), TextureVi
         item?.let { r.setItem(it, density) }
         r.paused = windowVisibility != View.VISIBLE
         renderer = r
+        GlViewKind.name = "TextureView"
         r.start()
     }
 
@@ -1639,17 +1675,74 @@ internal class GlTextureView(context: Context) : TextureView(context), TextureVi
     override fun onTouchEvent(event: MotionEvent?): Boolean = false
 }
 
+/**
+ * 12.1.0 beta 23: the same GL layer on a SurfaceView. Its picture goes to the screen compositor on its own, so the keyboard window does not copy
+ * every frame as a TextureView does. It is drawn behind the keys, and the view punches a hole in the window where it is. The drawing size comes
+ * from the layout of the view; the buffer size is fixed by the renderer, so the size of the surface is not the size of the view.
+ */
+internal class GlSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Callback, GlItemTarget {
+    private var renderer: GlRenderer? = null
+    private var item: OverlayItem.Gl? = null
+    private var density = 1f
+
+    init {
+        holder.addCallback(this)
+        holder.setFormat(PixelFormat.TRANSLUCENT)
+        isClickable = false
+        isFocusable = false
+    }
+
+    override fun setItem(i: OverlayItem.Gl, d: Float) {
+        item = i
+        density = d
+        renderer?.setItem(i, d)
+    }
+
+    override fun surfaceCreated(sh: SurfaceHolder) {}
+
+    override fun surfaceChanged(sh: SurfaceHolder, format: Int, w: Int, h: Int) {
+        // the size of the surface follows the buffer size the renderer asked for, so it is not used as the size of the view
+        if (renderer != null) return
+        val r = GlRenderer(sh.surface, context.applicationContext) { bw, bh -> post { sh.setFixedSize(bw, bh) } }
+        r.setSize(this.width, this.height)
+        item?.let { r.setItem(it, density) }
+        r.paused = windowVisibility != View.VISIBLE
+        renderer = r
+        GlViewKind.name = "SurfaceView"
+        r.start()
+    }
+
+    override fun surfaceDestroyed(sh: SurfaceHolder) {
+        // the Surface must not be used after this returns, so this one waits for the drawing thread (up to 0.8 s)
+        val r = renderer
+        renderer = null
+        r?.shutdown()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        renderer?.setSize(w, h)
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        renderer?.paused = visibility != View.VISIBLE
+    }
+
+    override fun onTouchEvent(event: MotionEvent?): Boolean = false
+}
+
 @Composable
 internal fun BoxScope.GlItemLayer(item: OverlayItem.Gl) {
     val d = LocalDensity.current.density
     val place = if (item.w > 0f && item.h > 0f) Modifier.offset(item.x.dp, item.y.dp).size(item.w.dp, item.h.dp) else Modifier.matchParentSize()
-    AndroidView(
-        factory = { GlTextureView(it) },
+    AndroidView<View>(
+        factory = { if (BetaPrefs.glSurfaceView) GlSurfaceView(it) else GlTextureView(it) },
         modifier = place.graphicsLayer {
             alpha = item.alpha
             rotationZ = item.rotation
         },
-        update = { it.setItem(item, d) }
+        update = { (it as GlItemTarget).setItem(item, d) }
     )
 }
 

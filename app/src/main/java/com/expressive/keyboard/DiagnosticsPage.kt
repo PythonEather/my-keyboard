@@ -387,6 +387,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             "Only the first four lights of a scene light the pixels, the others are ignored. Less work per pixel. Takes effect when a 3D scene starts (close and open the keyboard). Off by default, for testing whether lights cost time in a heavy scene",
             BetaPrefs.SCENE_LIGHT_CAP, false
         )
+        BetaToggle(
+            Icons.Rounded.Speed, "GL layers on a SurfaceView (test)",
+            "Draws GL layers and 3D scenes on a SurfaceView, a layer of the screen of their own, instead of a TextureView. This removes the extra copy the keyboard window makes of every frame. The picture is then drawn behind the keys and buttons, and what is behind the layer (the keyboard background or the app under it) is not shown through it. Takes effect when a GL layer starts (close and open the keyboard). Off by default, for testing whether the copy is what costs time in a heavy scene. Turn off if a layer is missing or flickers",
+            BetaPrefs.GL_SURFACE_VIEW, false
+        )
     }
 
     // ---- slow frames

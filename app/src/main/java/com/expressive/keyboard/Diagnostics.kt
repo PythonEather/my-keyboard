@@ -319,6 +319,7 @@ internal object Diag {
             for (x in RunMarker.reportLines(context)) append(x).append('\n')
             GlThreadPriority.line()?.let { append(it).append('\n') }
             SceneShaderApplied.line()?.let { append(it).append('\n') }
+            GlViewKind.line()?.let { append(it).append('\n') }
             DictLoadStats.lines().takeIf { it.isNotEmpty() }?.let { l ->
                 append("Word lists (this run):\n")
                 for (x in l) append("  ").append(x).append('\n')
