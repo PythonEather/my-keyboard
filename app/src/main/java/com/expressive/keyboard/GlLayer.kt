@@ -397,6 +397,25 @@ private val DYNAMIC_UNIFORMS = hashSetOf("iTime", "iFrame", "iTouch", "iTilt", "
 private const val VERT2 = "attribute vec2 aPos;\nvarying vec2 vUv;\nvoid main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }\n"
 private const val VERT3 = "#version 300 es\nin vec2 aPos;\nout vec2 vUv;\nvoid main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }\n"
 
+/**
+ * 12.1.0 beta 26: the last pass of smooth resolution scaling. uP = (frame width / buffer width, frame height / buffer height, 1 / buffer width, 1 / buffer height).
+ * The picture is read at the stretched position (the hardware does the bilinear stretch); with uK above 0 the four neighbours one texel away give an unsharp
+ * mask that is held between their smallest and largest value, so edges come back without halos. Reads never leave the frame's corner of the buffer.
+ */
+private const val SHARPNESS = 0.6f
+private const val UPSCALE3 = "#version 300 es\nprecision highp float;\nin vec2 vUv;\nuniform sampler2D uTex;\nuniform vec4 uP;\nuniform float uK;\nout vec4 o;\n" +
+            "void main() {\n  vec2 lo = uP.zw * 0.5;\n  vec2 hi = uP.xy - lo;\n  vec2 uv = clamp(vUv * uP.xy, lo, hi);\n  vec4 c = texture(uTex, uv);\n" +
+            "  if (uK > 0.0) {\n    vec4 n = texture(uTex, clamp(uv + vec2(0.0, uP.w), lo, hi));\n    vec4 s = texture(uTex, clamp(uv - vec2(0.0, uP.w), lo, hi));\n" +
+            "    vec4 e = texture(uTex, clamp(uv + vec2(uP.z, 0.0), lo, hi));\n    vec4 f = texture(uTex, clamp(uv - vec2(uP.z, 0.0), lo, hi));\n" +
+            "    vec4 mn = min(min(n, s), min(e, f));\n    vec4 mx = max(max(n, s), max(e, f));\n    vec4 sh = c + uK * (c * 4.0 - n - s - e - f) * 0.25;\n" +
+            "    c = clamp(sh, min(mn, c), max(mx, c));\n    c.rgb = min(c.rgb, vec3(c.a));\n  }\n  o = c;\n}\n"
+private const val UPSCALE2 = "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec2 vUv;\nuniform sampler2D uTex;\nuniform vec4 uP;\nuniform float uK;\n" +
+            "void main() {\n  vec2 lo = uP.zw * 0.5;\n  vec2 hi = uP.xy - lo;\n  vec2 uv = clamp(vUv * uP.xy, lo, hi);\n  vec4 c = texture2D(uTex, uv);\n" +
+            "  if (uK > 0.0) {\n    vec4 n = texture2D(uTex, clamp(uv + vec2(0.0, uP.w), lo, hi));\n    vec4 s = texture2D(uTex, clamp(uv - vec2(0.0, uP.w), lo, hi));\n" +
+            "    vec4 e = texture2D(uTex, clamp(uv + vec2(uP.z, 0.0), lo, hi));\n    vec4 f = texture2D(uTex, clamp(uv - vec2(uP.z, 0.0), lo, hi));\n" +
+            "    vec4 mn = min(min(n, s), min(e, f));\n    vec4 mx = max(max(n, s), max(e, f));\n    vec4 sh = c + uK * (c * 4.0 - n - s - e - f) * 0.25;\n" +
+            "    c = clamp(sh, min(mn, c), max(mx, c));\n    c.rgb = min(c.rgb, vec3(c.a));\n  }\n  gl_FragColor = c;\n}\n"
+
 private class GlPrepared(val item: OverlayItem.Gl, val floats: Map<String, FloatArray>)
 
 /** What a uniform is, decided once when the program is linked (before 12.1.0 its name was compared as a string on every frame). */
@@ -513,7 +532,20 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     private val sceneErrors = ArrayList<String>()
 
     // host quality: resolution governor + heat, and the debug line
-    private val governor = GlGovernor()
+    // 12.1.0 beta 26: read when the layer starts
+    private val smoothOn = BetaPrefs.also { it.init(app) }.glSmoothScale
+    private val sharpOn = BetaPrefs.glSharpen
+    private val rememberOn = BetaPrefs.glRememberLevel
+    private val governor = GlGovernor(if (smoothOn) 0.93f else 0.85f)
+    private var levelKey: String? = null
+    private var levelPlugin: String? = null
+    private var levelLayer: String? = null
+    private var levelSaved = 0
+    init {
+        GlViewKind.scaling = if (smoothOn) "smooth (fixed surface, smaller frame inside it, " + (if (sharpOn) "stretched with sharpening" else "plain stretch") + ")"
+        else "surface resized at each step (setFixedSize)"
+        GlViewKind.start = if (rememberOn) "start step remembered per layer" else "start at full resolution"
+    }
     @Volatile private var quality = 1f
     private val perfKey = "gl@" + System.identityHashCode(this)
     private var perfStart = 0L
@@ -543,6 +575,20 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     private var blitProg = 0
     private var blitTex = -1
     private var quadBuf: java.nio.FloatBuffer? = null
+
+    // smooth resolution scaling (beta 26): a surface-sized buffer, and the program of the last pass
+    private var smFbo = 0
+    private var smTex = 0
+    private var smRb = 0
+    private var smW = 0
+    private var smH = 0
+    private var smDepth = false
+    private var smReady = false
+    private var smFailed = false
+    private var upProg = 0
+    private var upTex = -1
+    private var upP = -1
+    private var upK = -1
 
     private val driver: String by lazy {
         Build.FINGERPRINT + "|" + GLES20.glGetString(GLES20.GL_VERSION) + "|" + GLES20.glGetString(GLES20.GL_RENDERER)
@@ -745,6 +791,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
                 LockSupport.parkNanos(30_000_000L)
                 continue
             }
+            if (rememberOn) rememberLevel(p.item)
             val live = GlSupport.liveVersion
             val changed = wasPaused || p !== lastPrepared || live != lastLive || viewW != lastW || viewH != lastH
             if (!changed && !animated && !sceneMoving && !tilesPending) {
@@ -798,12 +845,35 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     /** The mod's fps, lowered by the heat of the phone (unless the layer set autoQuality: false). */
     private fun effectiveFps(item: OverlayItem.Gl): Int = if (item.auto) min(item.fps, GlThermal.fpsCap()) else item.fps
 
+    /** 12.1.0 beta 26: a layer that starts (or a different one) takes the step it last settled on, not full resolution. */
+    private fun rememberLevel(item: OverlayItem.Gl) {
+        // compared without building a string, because this runs on every pass of the drawing loop
+        if (item.pluginId == levelPlugin && item.id == levelLayer) return
+        levelPlugin = item.pluginId
+        levelLayer = item.id
+        val key = item.pluginId + "/" + (item.id ?: "gl")
+        levelKey = key
+        levelSaved = GlLevelStore.load(app, key)
+        governor.restore(levelSaved)
+        if (item.auto) {
+            val grain = if (smoothOn) 50f else 20f
+            quality = ((governor.factor * grain).roundToInt() / grain).coerceIn(0.1f, 1f)
+        }
+        GlViewKind.start = "started at step $levelSaved (x" + String.format(java.util.Locale.US, "%.2f", quality) + ")"
+    }
+
     /** After every frame: update the resolution factor from the frame cost and the heat, and refresh the debug line. */
     private fun govern(item: OverlayItem.Gl, costNanos: Long) {
         if (item.auto) {
             GlThermal.poll(app)
             governor.frame(costNanos / 1_000_000.0, 1000.0 / effectiveFps(item), item.minScale)
-            quality = ((governor.factor * GlThermal.scaleFactor() * 20f).roundToInt() / 20f).coerceIn(0.1f, 1f)
+            val grain = if (smoothOn) 50f else 20f
+            quality = ((governor.factor * GlThermal.scaleFactor() * grain).roundToInt() / grain).coerceIn(0.1f, 1f)
+            // beta 26: a step that has held for four seconds or so is remembered for the next start of this layer
+            if (rememberOn && governor.stableFrames >= 240 && governor.currentLevel != levelSaved) {
+                levelSaved = governor.currentLevel
+                levelKey?.let { GlLevelStore.save(app, it, levelSaved) }
+            }
         } else {
             quality = 1f
         }
@@ -1091,6 +1161,125 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         }
     }
 
+    // ------------------------------------------------------------ smooth resolution scaling (beta 26)
+
+    private fun freeSmoothFbo() {
+        if (smReady) {
+            GLES20.glDeleteFramebuffers(1, intArrayOf(smFbo), 0)
+            GLES20.glDeleteTextures(1, intArrayOf(smTex), 0)
+            if (smRb != 0) GLES20.glDeleteRenderbuffers(1, intArrayOf(smRb), 0)
+        }
+        smReady = false
+        smRb = 0
+    }
+
+    /**
+     * 12.1.0 beta 26: the buffer that smooth scaling draws into: the size of the whole surface, one colour texture and a depth buffer. A frame at a
+     * lower resolution fills only the corner of it (viewport), so the resolution can change in small steps without resizing the surface.
+     * false: this device refused it, the layer then draws as before.
+     */
+    private fun ensureSmoothFbo(w: Int, h: Int, depth: Boolean, item: OverlayItem.Gl): Boolean {
+        if (smFailed) return false
+        if (smReady && w == smW && h == smH && depth == smDepth) return true
+        freeSmoothFbo()
+        val tex = IntArray(1)
+        val fb = IntArray(1)
+        GLES20.glGenTextures(1, tex, 0)
+        GLES20.glGenFramebuffers(1, fb, 0)
+        var rb = 0
+        if (depth) {
+            val r = IntArray(1)
+            GLES20.glGenRenderbuffers(1, r, 0)
+            rb = r[0]
+            GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER, rb)
+            GLES20.glRenderbufferStorage(GLES20.GL_RENDERBUFFER, if (glVersion >= 3) GLES30.GL_DEPTH_COMPONENT24 else GLES20.GL_DEPTH_COMPONENT16, w, h)
+        }
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[0])
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fb[0])
+        GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, tex[0], 0)
+        if (rb != 0) GLES20.glFramebufferRenderbuffer(GLES20.GL_FRAMEBUFFER, GLES20.GL_DEPTH_ATTACHMENT, GLES20.GL_RENDERBUFFER, rb)
+        val good = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER, 0)
+        smFbo = fb[0]
+        smTex = tex[0]
+        smRb = rb
+        smW = w
+        smH = h
+        smDepth = depth
+        smReady = true
+        if (!good) {
+            freeSmoothFbo()
+            smFailed = true
+            GlSupport.fail(item.frag, "GL: this device could not create the buffer for smooth resolution scaling, the layer scales as before")
+            return false
+        }
+        return true
+    }
+
+    private fun ensureUpscale(item: OverlayItem.Gl): Boolean {
+        if (upProg != 0) return true
+        if (smFailed) return false
+        val es3 = glVersion >= 3
+        val vsrc = if (es3) VERT3 else VERT2
+        val fsrc = if (es3) UPSCALE3 else UPSCALE2
+        val vs = compile(GLES20.GL_VERTEX_SHADER, vsrc, item.frag)
+        val fs = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, fsrc, item.frag) else 0
+        if (vs == 0 || fs == 0) {
+            smFailed = true
+            return false
+        }
+        val p = GLES20.glCreateProgram()
+        GLES20.glAttachShader(p, vs)
+        GLES20.glAttachShader(p, fs)
+        GLES20.glLinkProgram(p)
+        GLES20.glDeleteShader(vs)
+        GLES20.glDeleteShader(fs)
+        val ok = IntArray(1)
+        GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
+        if (ok[0] == 0) {
+            GLES20.glDeleteProgram(p)
+            smFailed = true
+            return false
+        }
+        upProg = p
+        upTex = GLES20.glGetUniformLocation(p, "uTex")
+        upP = GLES20.glGetUniformLocation(p, "uP")
+        upK = GLES20.glGetUniformLocation(p, "uK")
+        return true
+    }
+
+    /** The last pass of smooth scaling: the corner of the buffer that the frame filled (rw x rh of tw x th) is stretched over the whole surface (sw x sh), sharpened when asked. */
+    private fun upscale(sw: Int, sh: Int, rw: Int, rh: Int, tw: Int, th: Int) {
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        GLES20.glViewport(0, 0, sw, sh)
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+        GLES20.glClearColor(0f, 0f, 0f, 0f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        GLES20.glUseProgram(upProg)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, smTex)
+        GLES20.glUniform1i(upTex, 0)
+        GLES20.glUniform4f(upP, rw.toFloat() / tw, rh.toFloat() / th, 1f / tw, 1f / th)
+        GLES20.glUniform1f(upK, if (sharpOn) SHARPNESS else 0f)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        val q = quadBuf ?: floatBuf(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)).also { quadBuf = it }
+        val loc = GLES20.glGetAttribLocation(upProg, "aPos")
+        if (loc >= 0) {
+            GLES20.glEnableVertexAttribArray(loc)
+            GLES20.glVertexAttribPointer(loc, 2, GLES20.GL_FLOAT, false, 0, q)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            GLES20.glDisableVertexAttribArray(loc)
+        }
+    }
+
     private fun intBuf(a: IntArray) = ByteBuffer.allocateDirect(a.size * 4).order(ByteOrder.nativeOrder()).asIntBuffer().also {
         it.put(a)
         it.position(0)
@@ -1359,7 +1548,8 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     /** false — поверхность пропала, поток должен остановиться. */
     private fun draw(p: GlPrepared, t: Float, frame: Int): Boolean {
         val item = p.item
-        val sc = item.scale * quality
+        // beta 26: with smooth scaling the surface keeps one size and the frame is drawn smaller inside a buffer of that size
+        val sc = item.scale * (if (smoothOn && !smFailed && !item.feedback) 1f else quality)
         val dw = max(2, (viewW * sc).toInt())
         val dh = max(2, (viewH * sc).toInt())
         if (dw != lastBufW || dh != lastBufH) {
@@ -1383,12 +1573,15 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         val sh = IntArray(1)
         EGL14.eglQuerySurface(display, surface, EGL14.EGL_WIDTH, sw, 0)
         EGL14.eglQuerySurface(display, surface, EGL14.EGL_HEIGHT, sh, 0)
-        val w = max(1, sw[0])
-        val h = max(1, sh[0])
+        val surfW = max(1, sw[0])
+        val surfH = max(1, sh[0])
         val scene = item.scene
         val wantDepth = (item.depth || scene != null) && depthOk
+        val smoothTarget = smoothOn && !item.feedback && quality < 0.995f && ensureSmoothFbo(surfW, surfH, wantDepth, item) && ensureUpscale(item)
+        val w = if (smoothTarget) max(2, (surfW * quality).roundToInt()) else surfW
+        val h = if (smoothTarget) max(2, (surfH * quality).roundToInt()) else surfH
         val offscreen = item.feedback && ensureFbo(w, h, wantDepth, item)
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, if (offscreen) fbo[fbCur] else 0)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, if (offscreen) fbo[fbCur] else if (smoothTarget) smFbo else 0)
         GLES20.glViewport(0, 0, w, h)
         val a = item.clear.alpha
         GLES20.glClearColor(item.clear.red * a, item.clear.green * a, item.clear.blue * a, a)
@@ -1400,7 +1593,13 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         } else {
             GLES20.glDisable(GLES20.GL_BLEND)
         }
+        if (smoothTarget) {
+            // only the corner that this frame fills is cleared
+            GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
+            GLES20.glScissor(0, 0, w, h)
+        }
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or if (useDepth) GLES20.GL_DEPTH_BUFFER_BIT else 0)
+        if (smoothTarget) GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
 
         // the scene of this frame: the live state (patches of kb.scene) and what the camera sees; the background shader reads the camera too
         var sceneState: SceneState? = null
@@ -1431,6 +1630,8 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         if (offscreen) {
             blit(w, h, fboTex[fbCur], item)
             fbCur = 1 - fbCur
+        } else if (smoothTarget) {
+            upscale(surfW, surfH, w, h, smW, smH)
         }
 
         if (!EGL14.eglSwapBuffers(display, surface)) {
@@ -1649,9 +1850,15 @@ internal interface GlItemTarget {
 internal object GlViewKind {
     @Volatile @JvmField var name: String? = null
 
+    /** 12.1.0 beta 26: how the resolution is handled, and the step the layer started at. */
+    @Volatile @JvmField var scaling: String? = null
+    @Volatile @JvmField var start: String? = null
+
     fun line(): String? {
         val n = name ?: return null
-        return "GL layer view: " + if (n == "SurfaceView") "SurfaceView (a layer of its own, no TextureView copy)" else n
+        val view = "GL layer view: " + if (n == "SurfaceView") "SurfaceView (a layer of its own, no TextureView copy)" else n
+        val s = scaling ?: return view
+        return view + "\nGL resolution: " + s + (start?.let { ", $it" } ?: "")
     }
 }
 

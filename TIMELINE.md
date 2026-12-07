@@ -7,7 +7,8 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.1.0beta25 | 2026-12-07 | _not committed yet_ | |
+| 12.1.0beta26 | 2026-12-07 | _not committed yet_ | |
+| 12.1.0beta25 | 2026-12-07 | `f2562a3` | 12.1.0beta25: kb.keyboardSize measures the game screen in the game Activity, smoother close of a SurfaceView game, canvas size in the Game screen report line, beta 24 test result in the baseline notes |
 | 12.1.0beta24 | 2026-12-06 | `9e56820` | 12.1.0beta24: full-screen games in an Activity of their own (same process) behind a switch, Game screen report line, beta 23 test result in the baseline notes |
 | 12.1.0beta23 | 2026-12-06 | `4ae1b6b` | 12.1.0beta23: switch to draw GL layers on a SurfaceView, report line for the view in use, beta 22 test result in the baseline notes |
 | 12.1.0beta22 | 2026-12-06 | `f5add63` | 12.1.0beta22: switches for fast sun shadows and four lights at most in 3D scenes, resolution in the slow-frame log, fix of the beta 21 kill-test note |

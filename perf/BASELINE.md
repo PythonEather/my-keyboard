@@ -191,3 +191,21 @@ Caveats: the run is not known to include the golem fight, and both switches were
 **Faults seen:** controls and world markers laid out for the wrong shape, because `kb.keyboardSize()` still measured the keyboard window (fixed in beta 25).
 
 **To take next:** the same golem fight with the Activity switch on and the SurfaceView switch off, then both on, to split the two gains.
+
+## Beta 25: game Activity with the right screen size (Redmi 9C)
+
+Jade Peaks in its own Activity with the SurfaceView switch on (`Game screen: own Activity, canvas 772 x 360 dp`, `GL layer view: SurfaceView`), resolution locked at 100% by the author, battery 89%, 32.6 °C, heat level 0:
+
+| | Beta 24, own Activity | Beta 25, own Activity, 100% locked |
+|---|---|---|
+| Frames | avg 16.5 ms, p95 16 ms | avg 17.1 ms, p95 16 ms |
+| Slow frames (over 32 ms) | 2.5% | 5.4% (191 slow frames) |
+| GL pass 20 ms or more, in slow frames | 3% | 14% |
+| UI thread 20 ms or more, in slow frames | 60% | 57% |
+| Plugin call 10 ms or more, in slow frames | 50% | 90% |
+
+The controls and the Gate of Stars marker were right (confirmed by the author). The slowest GL draws (32-80 ms) were logged at 100% resolution. The two runs differ in more than the beta (the resolution was locked in this one; whether it was auto in beta 24 is not recorded), so the table does not show that beta 25 is slower.
+
+The close no longer waits in `GlRenderer.shutdown`, but the close still shows a 383 ms frame, inside a system call, and the launch a 183 ms frame. The reason is not known (a guess is the screen rotation of the Activity); not tested.
+
+**To take next (beta 26):** the same route with the resolution on auto, with "Start GL layers at the last resolution that held" on, then with "Smooth resolution scaling (test)" on and off.

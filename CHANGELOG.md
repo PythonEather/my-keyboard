@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta26
+Twenty-sixth beta of the performance update. Full notes: `release-notes/12.1.0beta26.md`.
+- **A GL layer starts at the resolution step it last settled on** (Diagnostics -> Performance, "Start GL layers at the last resolution that held", on by default). Every layer used to start at full resolution and spend its first seconds there before the governor stepped down. A step is saved per layer after it has held for about four seconds. A minimum that locks the resolution (`minScale` 1) still wins
+- **Smooth resolution scaling (test)** (off by default). The screen surface keeps one size; the frame is drawn smaller inside a buffer of that size and a last pass stretches it, in steps of 7% instead of 15%, with no surface resize. A second switch, "Sharpen when scaling smoothly" (on, used only with smooth scaling), makes that pass sharpen edges
+- **Report:** a `GL resolution:` line under `GL layer view:` says whether the surface is resized or scaled smoothly, and the step the layer started at
+- **Beta 25 test result in `perf/BASELINE.md`**
+
 ## 12.1.0beta25
 Twenty-fifth beta of the performance update. Full notes: `release-notes/12.1.0beta25.md`.
 - **`kb.keyboardSize()` measures the game screen while a game runs in its own Activity.** It measured the hidden keyboard window, so a plugin that sizes its screen from it (Jade Peaks does, at the start and once a second) laid out its controls, its projection and its world markers (the Gate of Stars) for the wrong shape. In the first moments, before the Activity has laid out, it answers with the size the canvas will have

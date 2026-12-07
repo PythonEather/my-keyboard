@@ -393,6 +393,21 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.GL_SURFACE_VIEW, false
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Start GL layers at the last resolution that held",
+            "A GL layer or 3D scene starts at the resolution step it last settled on, instead of at full resolution, so a phone that cannot hold full resolution does not struggle in the first seconds. A step is remembered after it has held for about four seconds. Takes effect when a GL layer starts (close and open the keyboard). On by default; turn off to start at full resolution every time",
+            BetaPrefs.GL_REMEMBER_LEVEL, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Smooth resolution scaling (test)",
+            "The resolution changes in small steps (7%) without resizing the screen surface: the picture is drawn smaller inside a buffer of the full size and stretched over the whole screen in a last pass. Android's own stretch of a resized surface is what makes the picture look blurred at each step. The extra pass costs time on a weak GPU, which is what the report should show. Takes effect when a GL layer starts (close and open the keyboard). Off by default",
+            BetaPrefs.GL_SMOOTH_SCALE, false
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Sharpen when scaling smoothly (test)",
+            "The last pass of smooth resolution scaling also sharpens edges (five reads per pixel instead of one). Only used while \"Smooth resolution scaling\" is on. Turn off to see what the plain stretch costs and looks like",
+            BetaPrefs.GL_SHARPEN, true
+        )
+        BetaToggle(
             Icons.Rounded.Speed, "Full-screen games in their own screen (test)",
             "A plugin screen that fills the screen and does not ask for keys opens in an Activity of its own, in the keyboard's own process, instead of the keyboard window. Android then sees a game in the foreground, not a keyboard window that gets hidden, and a SurfaceView layers properly. The game gets no copy of its data, so memory stays the same. Back, the cross or leaving the app closes the game. Typing games (screens with keys) stay in the keyboard window. Takes effect when the screen opens. If Android does not start the game screen within 1.5 s, the screen goes on in the keyboard window. The report says which one ran (Game screen line). Off by default",
             BetaPrefs.GAME_ACTIVITY, false

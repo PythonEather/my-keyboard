@@ -61,6 +61,66 @@ class GlQualityTest {
     }
 
     @Test
+    fun aRestoredStepStartsLowAndStillStepsBackUpWhenFramesAreFast() {
+        val g = GlGovernor()
+        g.restore(3)
+        assertEquals(3, g.currentLevel)
+        assertEquals(0.85f * 0.85f * 0.85f, g.factor, 0.0001f)
+        g.frame(20.0, 33.0, 0.4f)
+        assertEquals(3, g.currentLevel)
+        repeat(2000) { g.frame(4.0, 33.0, 0.4f) }
+        assertEquals(0, g.currentLevel)
+        assertEquals(1f, g.factor, 0.0001f)
+    }
+
+    @Test
+    fun aRestoredStepBelowTheMinimumIsRaisedToTheMinimum() {
+        val g = GlGovernor()
+        g.restore(12)
+        g.frame(20.0, 33.0, 0.7f)
+        assertTrue("factor ${g.factor}", g.factor >= 0.7f)
+        val locked = GlGovernor()
+        locked.restore(5)
+        locked.frame(20.0, 33.0, 1f)
+        assertEquals(0, locked.currentLevel)
+        assertEquals(1f, locked.factor, 0f)
+    }
+
+    @Test
+    fun aRestoredStepIsKeptInsideTheLadder() {
+        val g = GlGovernor()
+        g.restore(-4)
+        assertEquals(0, g.currentLevel)
+        g.restore(500)
+        assertTrue(g.currentLevel in 1..32)
+    }
+
+    @Test
+    fun theSmoothLadderTakesSmallerStepsThanTheDefaultOne() {
+        val fine = GlGovernor(0.93f)
+        val coarse = GlGovernor()
+        repeat(10) { fine.frame(40.0, 33.0, 0.4f); coarse.frame(40.0, 33.0, 0.4f) }
+        assertEquals(0.93f, fine.factor, 0.0001f)
+        assertEquals(0.85f, coarse.factor, 0.0001f)
+        repeat(4000) { fine.frame(60.0, 33.0, 0.4f) }
+        assertTrue("never below the minimum: ${fine.factor}", fine.factor >= 0.4f)
+    }
+
+    @Test
+    fun stableFramesCountsFramesSinceTheStepLastChanged() {
+        val g = GlGovernor()
+        repeat(5) { g.frame(20.0, 33.0, 0.4f) }
+        assertEquals(5, g.stableFrames)
+        var n = 0
+        while (g.currentLevel == 0 && n < 300) { g.frame(40.0, 33.0, 0.4f); n++ }
+        assertEquals(1, g.currentLevel)
+        assertEquals(0, g.stableFrames)
+        g.frame(20.0, 33.0, 0.4f)
+        g.frame(20.0, 33.0, 0.4f)
+        assertEquals(2, g.stableFrames)
+    }
+
+    @Test
     fun heatLowersFpsAndResolutionInSteps() {
         assertEquals(60, GlThermal.capFor(0))
         assertEquals(30, GlThermal.capFor(2))

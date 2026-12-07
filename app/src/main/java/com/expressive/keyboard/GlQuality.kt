@@ -61,10 +61,27 @@ object GlThermal {
  * eager, so the next step up waits twice as long (up to 1200 frames), and the wait resets after 3000 stable frames.
  * The minimum is a multiplier on the layer's scale; a minimum of 1 locks the resolution.
  */
-class GlGovernor {
+class GlGovernor(private val step: Float = 0.85f) {
     var factor = 1f
         private set
     private var level = 0
+
+    /** The ladder step now (0 = full resolution). */
+    val currentLevel: Int get() = level
+
+    /** Frames since the step last changed (or since restore). */
+    var stableFrames = 0
+        private set
+
+    /** Starts from a step that was remembered, not from full resolution. A minimum that is higher than the step allows still wins on the next frame. */
+    fun restore(l: Int) {
+        level = l.coerceIn(0, MAX_LEVEL)
+        avg = 0.0
+        slow = 0
+        fast = 0
+        stableFrames = 0
+        factor = factorAt(level, 0.1f)
+    }
     private var avg = 0.0
     private var slow = 0
     private var fast = 0
@@ -76,6 +93,7 @@ class GlGovernor {
         val last = lastLevel(floor)
         if (level > last) level = last
         if (sinceUp < NEVER) sinceUp++
+        stableFrames++
         if (sinceUp >= STABLE_FRAMES) upNeeded = UP_FRAMES
         avg = if (avg == 0.0) ms else avg * 0.9 + ms * 0.1
         when {
@@ -96,12 +114,14 @@ class GlGovernor {
             slow = 0
             if (level < last) {
                 level++
+                stableFrames = 0
                 avg = 0.0
                 if (sinceUp < FLIP_FRAMES) upNeeded = min(upNeeded * 2, MAX_UP_FRAMES)
             }
         } else if (fast >= upNeeded && level > 0) {
             fast = 0
             level--
+            stableFrames = 0
             sinceUp = 0
             avg = 0.0
         }
@@ -116,11 +136,12 @@ class GlGovernor {
         fast = 0
         upNeeded = UP_FRAMES
         sinceUp = NEVER
+        stableFrames = 0
     }
 
     private fun factorAt(level: Int, floor: Float): Float {
         var f = 1f
-        repeat(level) { f *= STEP }
+        repeat(level) { f *= step }
         return max(floor, f)
     }
 
@@ -129,20 +150,41 @@ class GlGovernor {
         var l = 0
         var f = 1f
         while (f > floor && l < MAX_LEVEL) {
-            f *= STEP
+            f *= step
             l++
         }
         return l
     }
 
     private companion object {
-        const val STEP = 0.85f
-        const val MAX_LEVEL = 16
+        const val MAX_LEVEL = 32
         const val UP_FRAMES = 150
         const val MAX_UP_FRAMES = 1200
         const val FLIP_FRAMES = 600
         const val STABLE_FRAMES = 3000
         const val NEVER = 1_000_000
+    }
+}
+
+/**
+ * 12.1.0 beta 26: the resolution step a GL layer last settled on, by layer ("plugin/id"). A layer that starts from it does not spend its first
+ * seconds at full resolution on a phone that cannot hold it. The step is saved after it has held for a few seconds, so a passing spike is not kept.
+ */
+object GlLevelStore {
+    private const val FILE = "gl_levels"
+
+    fun load(ctx: Context, key: String): Int = try {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getInt(key, 0)
+    } catch (t: Throwable) {
+        0
+    }
+
+    fun save(ctx: Context, key: String, level: Int) {
+        try {
+            ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putInt(key, level).apply()
+        } catch (t: Throwable) {
+            // only an optimisation
+        }
     }
 }
 
