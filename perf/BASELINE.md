@@ -277,3 +277,17 @@ The report was made after the restart, so `Plugin screens (this run)` is empty a
 Slow-frame log: world load timers of `alpine.quest.lua` took 212 ms and 421 ms on the main thread (in `LuaPluginRuntime.nativeCall`), with 20 to 70 ms timers before them; Lua memory 59 to 69 MB, Lua GC 40 ms in 75 steps in the 433 ms frame. The Lua profile shows `peakH` at 96% of the sampled time (terrain height). The 983 ms and 333 ms measure stalls (16:57) came right after the install, and the 383 ms measure stall (17:14:58) came during the memory test (`collectComponentCallbacks` in the stack), so neither is read as a game-close stall. `Updater.checkApk` stood 332 ms on the main thread (16:55); fixed in beta 34.
 
 **To take next (beta 35):** open a landscape game, close it, open it again, close it again, with no restart, no reinstall and no memory test in between. Send the report right after the second close.
+
+## Phase 1 baseline: beta 38 (Redmi 9C, Android 10, safe mode off, Jade Peaks, about 200 s open)
+
+The number to compare every Phase 1 step with. Use the `Play only` line (the first 30 s of each open are skipped).
+
+- Play only: 10,353 frames in 167.7 s, avg 16.2 ms, p95 16 ms, 0.8% over 32 ms, 11 frames over 50 ms, none over 100 ms, longest 83 ms.
+- Whole session: frames avg 16.8 ms, p95 16 ms, 2.0% over 32 ms. Slow frames by cause (119): plugin call 94%, GL pass 11%, UI thread 66%.
+- Lua host calls: 58,081 calls, 17,557 ms; most in step (10,300 ms in 5,164 calls), overlay 1,947 ms, scene 1,941 ms.
+- Memory: heap 50 MB, PSS 185 MB, native 116 MB, Lua 71 to 84 MB.
+- Shader builds: GL layer 1,013 ms, 3D scene 225 ms, 3D scene instanced 141 ms.
+- Physics: the 22,801-vertex mesh converted in native code, `addMesh` reading 4 ms and native call 7 ms in total.
+- Game screen: opens in 176 ms to `onCreate` (13 ms inside), the picture is turned in the GL pass, close takes about 1 s until the Activity is gone.
+- Caveats: one run; 168 s counted, not 5 minutes; loading is judged separately (Lua timer frames of 233 and 200 ms about 18 to 19 s in, a 716 ms keyboard stall before the game opens, a first GL layer shader build of about 1 s).
+- Beta 39 adds the `Lua collector` lines to the report, so the collector's time is not in this baseline; take a beta 39 run with the switch off as the collector baseline.

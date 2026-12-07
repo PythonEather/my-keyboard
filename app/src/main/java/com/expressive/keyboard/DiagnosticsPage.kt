@@ -39,6 +39,11 @@ internal val PERF_BETA_FLAGS: List<PerfFlag> = listOf(
         "When a plugin that uses physics starts, one physics world is made in the background, so the plugin's own create call does not wait about 300 ms for it on the script thread. Costs a little memory until the plugin takes it. Takes effect when the plugin starts. On by default; turn off to go back to making the world when the plugin asks",
         BetaPrefs.PHYSICS_SPARE_WORLD, true
     ),
+    PerfFlag(
+        Icons.Rounded.Speed, "Lua garbage collector: generational mode (test)",
+        "Lua plugins collect their garbage in generational mode: the objects made since the last collection are collected often and in small pieces, and the big old heap (a world of tables) is not walked again every cycle. In the incremental mode used so far, a game with 70 MB of live data is walked again and again. The report has a \"Lua collector\" line with the mode and the time the collector used, so a run with the switch on can be compared with one with it off. Takes effect when the plugin starts (close the game, force stop the keyboard and open it again). Off by default",
+        BetaPrefs.LUA_GC_GEN, false
+    ),
 )
 
 /** A toggle for a beta setting: its own preference file (BetaPrefs), so the big settings object does not grow. */

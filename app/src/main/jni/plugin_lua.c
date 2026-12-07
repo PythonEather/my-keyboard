@@ -1506,6 +1506,20 @@ Java_com_expressive_keyboard_LuaPluginRuntime_nativeSetGcPause(JNIEnv *env, jobj
     if (plugin && plugin->L && pause >= 100 && pause <= 1000) lua_gc(plugin->L, LUA_GCPARAM, LUA_GCPPAUSE, (int)pause);
 }
 
+/*
+ * 12.1.0 beta 39: the collector mode of one runtime (Diagnostics -> Performance (beta)). Generational: a young collection only walks
+ * the objects made since the last one, so a game with a big steady heap does not walk all of it again in every cycle. Returns what
+ * lua_gc returns, the mode before the call (LUA_GCINC or LUA_GCGEN), or -1 when Lua refused. Called once, before the plugin's code runs.
+ */
+JNIEXPORT jint JNICALL
+Java_com_expressive_keyboard_LuaPluginRuntime_nativeSetGcMode(JNIEnv *env, jobject owner, jlong handle, jboolean generational) {
+    (void)env;
+    (void)owner;
+    PluginRuntime *plugin = (PluginRuntime *)(intptr_t)handle;
+    if (!plugin || !plugin->L) return -1;
+    return (jint)lua_gc(plugin->L, generational ? LUA_GCGEN : LUA_GCINC);
+}
+
 /* Switches the packed number lists on or off for one runtime (Diagnostics -> Performance). */
 JNIEXPORT void JNICALL
 Java_com_expressive_keyboard_LuaPluginRuntime_nativeSetPacked(JNIEnv *env, jobject owner, jlong handle, jboolean on) {

@@ -20,6 +20,32 @@ internal class LuaFnRef(@JvmField val id: Int)
 internal class LuaJsonText(@JvmField val text: String)
 internal class LuaHostError(@JvmField val message: String)
 
+/** 12.1.0 beta 39: what the collectors of Lua runtimes that are already closed used, so the report's total does not lose a plugin that was unloaded. */
+internal object LuaGcClosed {
+    private val lock = Any()
+    private var nanos = 0L
+    private var steps = 0L
+    private var longest = 0L
+
+    fun add(s: LongArray) {
+        synchronized(lock) {
+            nanos += s[0]
+            steps += s[1]
+            if (s[2] > longest) longest = s[2]
+        }
+    }
+
+    fun get(): LongArray = synchronized(lock) { longArrayOf(nanos, steps, longest) }
+
+    fun reset() {
+        synchronized(lock) {
+            nanos = 0L
+            steps = 0L
+            longest = 0L
+        }
+    }
+}
+
 internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScriptRuntime {
     // 12.1.0 alpha 29: what the native runtime is made with is read once, here (Diagnostics -> Performance): bit 1 = the VM checks the time limit itself, bit 2 = pooled small blocks
     private var handle = nativeCreate(
@@ -33,6 +59,14 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
     private val callbacks = HashMap<Int, CallbackRef>()
     // 12.1.0 alpha 4: numbers cross as one double[] per list (Diagnostics -> Performance). Off = one boxed Double per number, as before.
     private val packed = BetaPrefs.luaPacked
+    // 12.1.0 beta 39: true when this runtime runs Lua's generational collector (the switch in Performance (beta)); read by the report
+    @Volatile var generational = false
+        private set
+    // 12.1.0 beta 39: what the collector used before the last read that reset the counters, so the report can show a total
+    private val gcLock = Any()
+    private var gcAccNanos = 0L
+    private var gcAccSteps = 0L
+    private var gcAccLongest = 0L
 
     init {
         nativeSetPacked(handle, packed)
@@ -41,6 +75,10 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
         nativeSetNativeNoise(handle, BetaPrefs.nativeNoise)
         // 12.1.0 alpha 6: Lua 5.5 lets the heap grow to 2.5 times its live size before it collects. A 145 MB world then reaches the 256 MB limit, and Lua runs a full stop-the-world collection (172 ms on a PC). 130 keeps the peak near 1.45 times
         nativeSetGcPause(handle, if (BetaPrefs.luaGcTight) GC_PAUSE_TIGHT else GC_PAUSE_LUA55)
+        // 12.1.0 beta 39: the generational collector, only when its switch is on (Performance (beta)). It runs before any plugin code, on an empty heap
+        if (BetaPrefs.luaGcGen) generational = nativeSetGcMode(handle, true) >= 0
+        // 12.1.0 beta 39: the collector is timed from the start (two clock reads per step), so the report has a total for the whole run
+        nativeGcStats(handle, true, true)
         // 12.1.0 beta 18: the profiler (Diagnostics -> Performance). It does nothing unless the VM checks the deadline itself.
         if (BetaPrefs.luaProfiler) nativeProfile(handle, 1, 0)
     }
@@ -89,7 +127,33 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
      * nanoseconds]; null once closed. The first call turns the timing on (two clock reads per collector step), so it is only called
      * while "Collect timings" is on. For the slow-frame log.
      */
-    fun gcStats(): LongArray? = if (handle != 0L && !closePending) nativeGcStats(handle, true, true) else null
+    fun gcStats(): LongArray? {
+        if (handle == 0L || closePending) return null
+        val s = nativeGcStats(handle, true, true) ?: return null
+        if (s.size >= 3) synchronized(gcLock) {
+            gcAccNanos += s[0]
+            gcAccSteps += s[1]
+            if (s[2] > gcAccLongest) gcAccLongest = s[2]
+        }
+        return s
+    }
+
+    /** 12.1.0 beta 39: everything the collector of this runtime used since the last [gcReset], as [nanoseconds, steps, longest step in nanoseconds]; reads without resetting. */
+    private fun gcNow(): LongArray? {
+        if (handle == 0L) return null
+        val s = nativeGcStats(handle, true, false) ?: return null
+        if (s.size < 3) return null
+        synchronized(gcLock) { return longArrayOf(gcAccNanos + s[0], gcAccSteps + s[1], maxOf(gcAccLongest, s[2])) }
+    }
+
+    fun gcTotals(): LongArray? = if (closePending) null else gcNow()
+
+    /** The report was reset: the totals start again from zero. */
+    fun gcReset() {
+        if (handle == 0L || closePending) return
+        nativeGcStats(handle, true, true)
+        synchronized(gcLock) { gcAccNanos = 0L; gcAccSteps = 0L; gcAccLongest = 0L }
+    }
 
     /**
      * 12.1.0 beta 18: the slowest Lua functions of this runtime while the profiler is on: the first item is "total ns, other ns, functions",
@@ -119,7 +183,10 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
             closePending = true
             return
         }
-        if (handle != 0L) nativeClose(handle)
+        if (handle != 0L) {
+            gcNow()?.let { LuaGcClosed.add(it) }
+            nativeClose(handle)
+        }
         handle = 0
         bindings.clear()
         callbacks.clear()
@@ -273,6 +340,7 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
     private external fun nativeGcStats(handle: Long, enable: Boolean, reset: Boolean): LongArray?
     private external fun nativeProfile(handle: Long, op: Int, top: Int): Array<String>?
     private external fun nativeSetGcPause(handle: Long, pause: Int)
+    private external fun nativeSetGcMode(handle: Long, generational: Boolean): Int
     private external fun nativeClose(handle: Long)
 
     private companion object {

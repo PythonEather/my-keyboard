@@ -2,6 +2,9 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta39
+Thirty-ninth beta of the performance update, the first of Phase 1. Full notes: `release-notes/12.1.0beta39.md`. A switch in Performance (beta) runs Lua plugins with the generational garbage collector (off by default), and the report gets a `Lua collector` line with the mode and the collector's time.
+
 ## 12.1.0beta38
 Thirty-eighth beta of the performance update. Full notes: `release-notes/12.1.0beta38.md`. This is a measuring build: it changes no behaviour.
 

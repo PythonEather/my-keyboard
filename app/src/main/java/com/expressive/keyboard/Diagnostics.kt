@@ -251,7 +251,7 @@ internal object Diag {
     fun isRunning(): Boolean = sampling
 
     fun reset() {
-        keyHandler.clear(); keyToFrame.clear(); suggestions.clear(); frames.clear(); slowFrames = 0; totalFrames = 0; PlayStats.reset(); FrameCost.resetSummary(); BridgeSplit.reset(); LuaHostStats.reset(); SceneCallStats.reset(); runCatching { ScriptHost.luaProfileReset() }
+        keyHandler.clear(); keyToFrame.clear(); suggestions.clear(); frames.clear(); slowFrames = 0; totalFrames = 0; PlayStats.reset(); FrameCost.resetSummary(); BridgeSplit.reset(); LuaHostStats.reset(); SceneCallStats.reset(); runCatching { ScriptHost.luaProfileReset() }; runCatching { ScriptHost.luaGcReset() }
     }
 
     // ---- snapshot
@@ -330,6 +330,7 @@ internal object Diag {
             LuaHostStats.line()?.let { append(it).append('\n') }
             LuaHostStats.partsLine()?.let { append(it).append('\n') }
             LuaHostStats.slowLine()?.let { append(it).append('\n') }
+            runCatching { luaCollectorLines() }.getOrNull()?.let { append(it).append('\n') }
             runCatching { ScriptHost.luaProfileReport() }.getOrNull()?.let { append(it).append('\n') }
             SceneCallStats.line().takeIf { it.isNotEmpty() }?.let { append(it).append('\n') }
             append(TextReads.summary()).append('\n')
@@ -633,6 +634,21 @@ internal object PlayStats {
     private var over100 = 0
     private var opens = 0
     private var lastLaunch = 0L
+    // 12.1.0 beta 39: the Lua collector's totals at the first counted frame and (read at most once a second) at the latest one, to say what the collector used during play
+    private var gcFirst: LongArray? = null
+    private var gcLast: LongArray? = null
+    private var gcFirstAt = 0L
+    private var gcLastAt = 0L
+
+    /** What the Lua collector used between the first and the latest counted play frame, as [nanoseconds, steps, milliseconds of wall time]; null when unknown. */
+    fun gcInPlay(): LongArray? = synchronized(lock) {
+        val a = gcFirst ?: return null
+        val b = gcLast ?: return null
+        val ns = b[0] - a[0]
+        val steps = b[1] - a[1]
+        if (ns < 0L || steps < 0L || gcLastAt <= gcFirstAt) return null
+        longArrayOf(ns, steps, gcLastAt - gcFirstAt)
+    }
 
     /** One frame gap in ms, from the main thread's frame callback. */
     fun frame(ms: Long) {
@@ -642,6 +658,14 @@ internal object PlayStats {
         synchronized(lock) {
             if (launch != lastLaunch) { lastLaunch = launch; opens++ }
             if (now - launch < SKIP_MS) return
+            if (gcFirst == null) {
+                gcFirst = runCatching { ScriptHost.luaGcTotals() }.getOrNull()
+                gcFirstAt = now
+                gcLast = gcFirst
+                gcLastAt = now
+            } else if (now - gcLastAt >= 1000L) {
+                runCatching { ScriptHost.luaGcTotals() }.getOrNull()?.let { gcLast = it; gcLastAt = now }
+            }
             count++
             sumMs += ms
             if (ms > maxMs) maxMs = ms
@@ -656,6 +680,7 @@ internal object PlayStats {
         synchronized(lock) {
             java.util.Arrays.fill(perMs, 0)
             count = 0; sumMs = 0L; maxMs = 0L; slow = 0; over50 = 0; over100 = 0; opens = 0; lastLaunch = 0L
+            gcFirst = null; gcLast = null; gcFirstAt = 0L; gcLastAt = 0L
         }
     }
 
@@ -674,4 +699,23 @@ internal object PlayStats {
             "avg ${f1(sumMs.toDouble() / count)} ms, p95 $p95 ms, slow (over 32 ms) ${f1(slow * 100.0 / count)}%, " +
             "over 50 ms $over50, over 100 ms $over100, longest $maxMs ms"
     }
+}
+
+/**
+ * 12.1.0 beta 39: the "Lua collector" lines of the report: the mode (incremental, or generational with the switch in Performance (beta)),
+ * what the collector used in the whole run, and what it used during play (from the first counted play frame to the latest one, read at
+ * most once a second). Null without a Lua plugin.
+ */
+internal fun luaCollectorLines(): String? {
+    val mode = ScriptHost.luaGcMode() ?: return null
+    val t = ScriptHost.luaGcTotals() ?: return null
+    fun ms(ns: Long) = String.format(java.util.Locale.US, "%.0f", ns / 1.0e6)
+    val sb = StringBuilder("Lua collector: ").append(mode).append(", whole run ").append(ms(t[0])).append(" ms in ").append(t[1])
+        .append(" steps (longest step ").append(String.format(java.util.Locale.US, "%.1f", t[2] / 1.0e6)).append(" ms)")
+    PlayStats.gcInPlay()?.let { p ->
+        sb.append("\nLua collector in play (first to latest counted play frame, ").append(String.format(java.util.Locale.US, "%.1f", p[2] / 1000.0))
+            .append(" s): ").append(ms(p[0])).append(" ms in ").append(p[1]).append(" steps, ")
+            .append(String.format(java.util.Locale.US, "%.1f", p[0] / 1.0e6 * 100.0 / p[2])).append("% of the time")
+    }
+    return sb.toString()
 }

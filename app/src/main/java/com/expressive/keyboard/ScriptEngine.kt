@@ -914,6 +914,41 @@ object ScriptHost {
         return String.format(java.util.Locale.US, "%.1f ms in %d steps (longest %.1f ms)", nanos / 1.0e6, steps, longest / 1.0e6)
     }
 
+    /** 12.1.0 beta 39: what the Lua collectors of all Lua plugins used (also those already closed), as [nanoseconds, steps, longest step in nanoseconds]; null without a Lua plugin. */
+    fun luaGcTotals(): LongArray? {
+        var any = false
+        val t = LuaGcClosed.get()
+        for (m in mods.values) {
+            val r = (m.runtime as? LuaPluginRuntime) ?: continue
+            any = true
+            val s = r.gcTotals() ?: continue
+            t[0] += s[0]; t[1] += s[1]; if (s[2] > t[2]) t[2] = s[2]
+        }
+        return if (any || t[1] > 0L) t else null
+    }
+
+    /** 12.1.0 beta 39: "generational", "incremental", "mixed" or null when no Lua plugin is loaded. */
+    fun luaGcMode(): String? {
+        var gen = 0
+        var inc = 0
+        for (m in mods.values) {
+            val r = (m.runtime as? LuaPluginRuntime) ?: continue
+            if (r.generational) gen++ else inc++
+        }
+        return when {
+            gen > 0 && inc > 0 -> "mixed (some plugins generational)"
+            gen > 0 -> "generational"
+            inc > 0 -> "incremental"
+            else -> null
+        }
+    }
+
+    /** 12.1.0 beta 39: the report was reset, so the collector totals start again. */
+    fun luaGcReset() {
+        LuaGcClosed.reset()
+        for (m in mods.values) (m.runtime as? LuaPluginRuntime)?.gcReset()
+    }
+
     /**
      * 12.1.0 beta 18: the report lines of the Lua profiler (Diagnostics -> Performance): per Lua mod, the slowest functions by the time they
      * were running (host calls they made included). Null while the profiler is off or nothing was sampled.
