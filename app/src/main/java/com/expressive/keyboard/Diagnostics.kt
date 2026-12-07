@@ -336,6 +336,8 @@ internal object Diag {
             for (x in RunMarker.reportLines(context)) append(x).append('\n')
             GlThreadPriority.line()?.let { append(it).append('\n') }
             SceneShaderApplied.line()?.let { append(it).append('\n') }
+            ShaderTimes.line()?.let { append(it).append('\n') }
+            PluginPhysics.line()?.let { append(it).append('\n') }
             GlViewKind.line()?.let { append(it).append('\n') }
             GameHost.line()?.let { append(it).append('\n') }
             DictLoadStats.lines().takeIf { it.isNotEmpty() }?.let { l ->

@@ -88,4 +88,51 @@ class GameHostTest {
         assertEquals("locked", GameHost.kindFor(GameHost.orientationFor(0, "portrait", false)))
         assertEquals("plain", GameHost.kindFor(GameHost.orientationFor(0, "any", false)))
     }
+
+    @Test
+    fun aLandscapeGameOnAnUprightPhoneIsTurnedByTheAppOnlyWhenTheSwitchIsOn() {
+        val land = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        val rev = ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+        assertEquals(90, GameHost.pictureTurnFor(land, false, true))
+        assertEquals(-90, GameHost.pictureTurnFor(rev, false, true))
+        // the switch is off: Android turns the screen, the app turns nothing
+        assertEquals(0, GameHost.pictureTurnFor(land, false, false))
+        // the phone is already held sideways: nothing to turn
+        assertEquals(0, GameHost.pictureTurnFor(land, true, true))
+        // a game that follows the phone, or wants an upright screen, is never turned
+        assertEquals(0, GameHost.pictureTurnFor(null, false, true))
+        assertEquals(0, GameHost.pictureTurnFor(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, false, true))
+        assertEquals(0, GameHost.pictureTurnFor(ActivityInfo.SCREEN_ORIENTATION_LOCKED, false, true))
+    }
+
+    @Test
+    fun theLaunchPairsGiveTheRightPictureTurn() {
+        assertEquals(90, GameHost.pictureTurnFor(GameHost.orientationFor(0, "landscape", false), false, true))
+        assertEquals(90, GameHost.pictureTurnFor(GameHost.orientationFor(90, null, false), false, true))
+        assertEquals(-90, GameHost.pictureTurnFor(GameHost.orientationFor(-90, null, false), false, true))
+        assertEquals(0, GameHost.pictureTurnFor(GameHost.orientationFor(0, "any", false), false, true))
+        assertEquals(0, GameHost.pictureTurnFor(GameHost.orientationFor(0, "portrait", false), false, true))
+    }
+
+    @Test
+    fun aStepOutsideAClosingGameIsNotTraced() {
+        // no close is being traced: the step just runs and its value comes back, and a mark does nothing
+        assertEquals(7, CloseTrace.timed("a step") { 7 })
+        CloseTrace.mark("nothing running")
+    }
+
+    @Test
+    fun theLineAddsTheCloseStallsOnTheirOwnLines() {
+        GameHost.status = "own Activity"
+        GameHost.closeTimes = "from the plugin closing its screen: finish() took 13 ms (ends +14 ms)"
+        GameHost.closeStalls = "  Close stall: main thread stood in one place about 220 ms from +40 ms: a < b"
+        assertEquals(
+            "Game screen: own Activity, close: from the plugin closing its screen: finish() took 13 ms (ends +14 ms)\n" +
+                "  Close stall: main thread stood in one place about 220 ms from +40 ms: a < b",
+            GameHost.line()
+        )
+        GameHost.closeStalls = null
+        GameHost.closeTimes = null
+        GameHost.status = null
+    }
 }

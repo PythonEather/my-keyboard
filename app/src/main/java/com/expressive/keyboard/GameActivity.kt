@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -37,6 +39,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 internal object GameHost {
     private const val EXTRA_TURN = "turn"
     private const val EXTRA_ORIENT = "orient"
+    private const val EXTRA_PICTURE = "picture"
 
     /** The game Activity is on screen (set in its onCreate). The service waits 1.5 s for this after it asked Android to start it. */
     @Volatile var attached = false
@@ -63,8 +66,15 @@ internal object GameHost {
     /** 12.1.0 beta 30: which Activity class the last launch used (it carries the screen direction in its manifest entry), and what the last close cost, for the report. */
     @Volatile var kind = "plain"
     @Volatile var closeTimes: String? = null
-    private var finishMs = -1L
-    private var finishAt = 0L
+
+    /** 12.1.0 beta 31: the turn (90 or -90) the app draws itself in the game screen that is up, 0 = none (the screen direction is Android's). Set when the Activity attaches. */
+    @Volatile var pictureTurn = 0
+
+    /** What the last launch asked for as a picture turn, for the report. */
+    @Volatile private var pictureAsked = 0
+
+    /** 12.1.0 beta 31: the stretches where the main thread stood still during the last close (names of the calls), one report line each. Null until a close was traced. */
+    @Volatile var closeStalls: String? = null
 
     private var current: Activity? = null
     private var launchId = 0
@@ -100,6 +110,21 @@ internal object GameHost {
         ActivityInfo.SCREEN_ORIENTATION_PORTRAIT -> "portrait"
         else -> "locked"
     }
+
+    /**
+     * 12.1.0 beta 31: the turn the app draws itself (90 or -90, 0 = none) when the test switch "turn the picture, not the screen" is on: a game that
+     * wants a landscape direction on a phone held upright is drawn turned inside an upright screen, so Android is never asked to turn the display.
+     * A phone already held sideways needs nothing. Pure, so it can be tested without a phone.
+     */
+    fun pictureTurnFor(ask: Int?, heldLandscape: Boolean, on: Boolean): Int = when {
+        !on || heldLandscape -> 0
+        ask == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE -> 90
+        ask == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE -> -90
+        else -> 0
+    }
+
+    /** What the report says about the Activity class and the picture turn of the last launch. */
+    fun kindText(): String = kind + if (pictureAsked != 0) ", picture turned $pictureAsked degrees by the app, the screen is not turned" else ""
 
     private fun classFor(kind: String): Class<out Activity> = when (kind) {
         "landscape" -> GameActivityLandscape::class.java
@@ -151,7 +176,7 @@ internal object GameHost {
     }
 
     /** The report line, or null when no full-screen screen was opened. */
-    fun line(): String? = status?.let { "Game screen: $it" + (canvas?.let { c -> ", canvas $c" } ?: "") + (openTimes?.let { t -> ", open: $t" } ?: "") + (closeTimes?.let { t -> ", close: $t" } ?: "") }
+    fun line(): String? = status?.let { "Game screen: $it" + (canvas?.let { c -> ", canvas $c" } ?: "") + (openTimes?.let { t -> ", open: $t" } ?: "") + (closeTimes?.let { t -> ", close: $t" } ?: "") + (closeStalls?.let { t -> "\n$t" } ?: "") }
 
     /** Asks Android to start the game Activity. Returns false when the call itself failed (a start that Android drops without saying is caught by the 1.5 s check). */
     fun launch(ctx: Context, turn: Int, orient: String? = null): Int {
@@ -164,20 +189,25 @@ internal object GameHost {
         }.getOrNull()
         launchId++
         val id = launchId
-        val chosen = runCatching {
+        val held = runCatching {
             val (w, h) = displayPx(ctx)
-            kindFor(orientationFor(turn, orient, w > h))
-        }.getOrElse { kindFor(orientationFor(turn, orient, false)) }
+            w > h
+        }.getOrDefault(false)
+        val ask = orientationFor(turn, orient, held)
+        // beta 31: with the test switch on, a landscape game on an upright phone opens in the upright "locked" class and draws itself turned
+        val picture = pictureTurnFor(ask, held, BetaPrefs.gameTurnPicture)
+        val chosen = if (picture != 0) "locked" else kindFor(ask)
         kind = chosen
+        pictureAsked = picture
         closeTimes = null
-        finishMs = -1L
-        finishAt = 0L
+        closeStalls = null
         val ok = runCatching {
             ctx.startActivity(
                 Intent(ctx, classFor(chosen))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
                     .putExtra(EXTRA_TURN, turn)
                     .putExtra(EXTRA_ORIENT, orient ?: "")
+                    .putExtra(EXTRA_PICTURE, picture)
             )
         }.isSuccess
         if (!ok) status = "keyboard window (Android refused to start the game screen)"
@@ -190,9 +220,13 @@ internal object GameHost {
 
     fun orientOf(i: Intent?): String? = i?.getStringExtra(EXTRA_ORIENT)?.takeIf { it.isNotEmpty() }
 
+    /** 12.1.0 beta 31: the picture turn this Activity was started with (90, -90 or 0). */
+    fun pictureOf(i: Intent?): Int = i?.getIntExtra(EXTRA_PICTURE, 0) ?: 0
+
     fun attach(a: Activity) {
         current = a
         attached = true
+        pictureTurn = pictureOf(a.intent)
         status = "own Activity"
     }
 
@@ -201,32 +235,7 @@ internal object GameHost {
         val a = current
         current = null
         attached = false
-        if (a != null) {
-            val t0 = SystemClock.elapsedRealtime()
-            runCatching { a.finish() }
-            finishAt = t0
-            finishMs = SystemClock.elapsedRealtime() - t0
-        }
-    }
-
-    /** 12.1.0 beta 30: after the game Activity is gone, how long the main thread went between frames, for the report (looks for the stall at close). */
-    private fun watchClose(t0: Long) {
-        val ch = runCatching { android.view.Choreographer.getInstance() }.getOrNull() ?: return
-        var last = t0
-        var worst = 0L
-        var frames = 0
-        val finished = finishMs
-        val afterFinish = if (finishAt > 0L) t0 - finishAt else -1L
-        ch.postFrameCallback(object : android.view.Choreographer.FrameCallback {
-            override fun doFrame(frameTimeNanos: Long) {
-                val now = SystemClock.elapsedRealtime()
-                worst = maxOf(worst, now - last)
-                last = now
-                frames++
-                if (frames < 15 && now - t0 < 2500L) ch.postFrameCallback(this)
-                else closeTimes = "finish() took ${if (finished >= 0) "$finished ms" else "no time (the plugin did not ask)"}, Activity gone ${if (afterFinish >= 0) "$afterFinish ms" else "-"} after it, longest gap between $frames frames after that $worst ms"
-            }
-        })
+        if (a != null) CloseTrace.timed("finish()") { runCatching { a.finish() } }
     }
 
     /**
@@ -234,17 +243,143 @@ internal object GameHost {
      * caused was not acted on while the game ran, so it is done now when the keyboard window is still hidden.
      */
     fun ended(a: Activity) {
-        watchClose(SystemClock.elapsedRealtime())
+        CloseTrace.mark("Activity destroyed")
+        if (current == null || current === a) pictureTurn = 0
         if (current === a) current = null
         attached = false
         layerReady = false
         expected = null
-        if (ScriptHost.screenInActivity) ScriptHost.closeScreen()
-        if (!keyboardWindowShown) {
-            Diag.windowHidden()
-            ScriptHost.emit("hide")
-            ScriptHost.setVisible(false)
+        CloseTrace.timed("work after the Activity") {
+            if (ScriptHost.screenInActivity) ScriptHost.closeScreen()
+            if (!keyboardWindowShown) {
+                Diag.windowHidden()
+                ScriptHost.emit("hide")
+                ScriptHost.setVisible(false)
+            }
         }
+    }
+}
+
+/**
+ * 12.1.0 beta 31: where the time goes when a game screen closes. The beta 30 report showed the Activity gone 446 ms after finish() and a close frame of
+ * 366 ms with a 220 ms system call in it, and the old timer started too late to see either. This starts when the plugin's screen is closed and
+ * watches 2.5 s: marks for the steps of the close (with how long the slow ones took), the longest gap between frames, and a look at the main
+ * thread's stack every 20 ms, so a stretch where it stood still in one place is named with the calls above it. Only runs while a close is traced.
+ */
+internal object CloseTrace {
+    private const val WINDOW_MS = 2500L
+    private const val LOOK_MS = 20L
+    private val lock = Any()
+    @Volatile private var startedAt = 0L
+    private val marks = ArrayList<String>()
+    private var frames = 0
+    private var worstGap = 0L
+    private var worstAt = 0L
+
+    /** Called by ScriptHost.closeScreen() for a screen that runs in the Activity. */
+    fun begin() {
+        val t0 = SystemClock.elapsedRealtime()
+        synchronized(lock) {
+            marks.clear()
+            frames = 0
+            worstGap = 0L
+            worstAt = 0L
+            startedAt = t0
+        }
+        GameHost.closeTimes = null
+        GameHost.closeStalls = null
+        runCatching { Handler(Looper.getMainLooper()).post { watchFrames(t0) } }
+        runCatching { lookAtMain(t0) }
+    }
+
+    fun mark(what: String) {
+        val t0 = startedAt
+        if (t0 == 0L) return
+        val at = SystemClock.elapsedRealtime() - t0
+        synchronized(lock) { if (startedAt == t0 && marks.size < 24) marks += "$what at +$at ms" }
+    }
+
+    /** Runs [block]; a step that took 5 ms or more is marked with its length and the time it ended. */
+    fun <T> timed(what: String, block: () -> T): T {
+        val t0 = startedAt
+        if (t0 == 0L) return block()
+        val s = SystemClock.elapsedRealtime()
+        try {
+            return block()
+        } finally {
+            val e = SystemClock.elapsedRealtime()
+            if (e - s >= 5L) synchronized(lock) { if (startedAt == t0 && marks.size < 24) marks += "$what took ${e - s} ms (ends +${e - t0} ms)" }
+        }
+    }
+
+    private fun watchFrames(t0: Long) {
+        val ch = runCatching { android.view.Choreographer.getInstance() }.getOrNull() ?: return
+        var last = t0
+        ch.postFrameCallback(object : android.view.Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                val now = SystemClock.elapsedRealtime()
+                synchronized(lock) {
+                    if (startedAt != t0) return
+                    val gap = now - last
+                    if (gap > worstGap) { worstGap = gap; worstAt = now - t0 }
+                    frames++
+                }
+                last = now
+                if (now - t0 < WINDOW_MS) ch.postFrameCallback(this)
+            }
+        })
+    }
+
+    /** The top frames of the main thread, framework frames included, or null while it waits for the next message. */
+    private fun stackKey(st: Array<StackTraceElement>): String? {
+        if (st.isEmpty()) return null
+        val top = st[0]
+        if (top.className == "android.os.MessageQueue" && top.methodName.startsWith("nativePollOnce")) return null
+        val b = StringBuilder()
+        for ((n, e) in st.withIndex()) {
+            if (n >= 9) break
+            if (n > 0) b.append(" < ")
+            b.append(e.className.substringAfterLast('.')).append('.').append(e.methodName)
+            if (e.lineNumber > 0) b.append(':').append(e.lineNumber)
+        }
+        return b.toString()
+    }
+
+    private fun lookAtMain(t0: Long) {
+        val main = Looper.getMainLooper().thread
+        Thread({
+            val stalls = ArrayList<String>()
+            var prev: String? = null
+            var since = 0L
+            var lastSeen = 0L
+            var n = 0
+            fun flush() {
+                val p = prev
+                if (p != null && n >= 3 && stalls.size < 5) stalls += "  Close stall: main thread stood in one place about ${lastSeen - since + LOOK_MS} ms from +${since - t0} ms: $p"
+            }
+            while (true) {
+                val now = SystemClock.elapsedRealtime()
+                if (now - t0 > WINDOW_MS || startedAt != t0) break
+                val key = stackKey(main.stackTrace)
+                if (key != prev) { flush(); prev = key; since = now; n = 0 }
+                if (key != null) { n++; lastSeen = now }
+                try { Thread.sleep(LOOK_MS) } catch (_: InterruptedException) { break }
+            }
+            flush()
+            finish(t0, stalls)
+        }, "game-close-trace").also { it.isDaemon = true; it.priority = Thread.MIN_PRIORITY; it.start() }
+    }
+
+    private fun finish(t0: Long, stalls: List<String>) {
+        val text = synchronized(lock) {
+            if (startedAt != t0) return
+            val b = StringBuilder(marks.joinToString(", ").ifEmpty { "no step took 5 ms or more" })
+            b.append("; $frames frames drawn in ${WINDOW_MS / 1000.0} s, longest gap between them $worstGap ms, ending +$worstAt ms")
+            startedAt = 0L
+            b.toString()
+        }
+        GameHost.closeTimes = "from the plugin closing its screen: $text"
+        GameHost.closeStalls = if (stalls.isEmpty()) null else stalls.joinToString("\n")
     }
 }
 
@@ -264,6 +399,8 @@ open class GameActivity : ComponentActivity() {
         }
         val tStart = SystemClock.elapsedRealtime()
         KeyboardPrefs.ensureInit(this)
+        // 12.1.0 beta 31: 90 or -90 when the app draws the landscape picture turned inside this upright screen (test switch), else 0
+        val picture = GameHost.pictureOf(intent)
         // 12.1.0 beta 30: the screen direction is in the manifest entry of this class (see GameHost.kindFor); nothing is asked of Android here
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -305,6 +442,7 @@ open class GameActivity : ComponentActivity() {
                         KeyboardGeometry.layer = gameLayer
                         KeyboardGeometry.density = gameDensity
                         onDispose {
+                            CloseTrace.mark("game layers disposed")
                             if (KeyboardGeometry.layer === gameLayer) {
                                 KeyboardGeometry.layer = prevLayer
                                 KeyboardGeometry.density = prevDensity
@@ -312,33 +450,43 @@ open class GameActivity : ComponentActivity() {
                         }
                     }
                     SideEffect { if (KeyboardGeometry.layer === gameLayer) KeyboardGeometry.density = gameDensity }
-                    Box(
-                        Modifier.fillMaxSize().background(Color.Black).onGloballyPositioned {
-                            gameLayer.coords = it
-                            GameHost.layerReady = true
-                            GameHost.canvas = "${(it.size.width / gameDensity.density).roundToInt()} x ${(it.size.height / gameDensity.density).roundToInt()} dp"
-                        }
-                    ) {
-                        if (ScriptHost.screenMode != null) {
-                            ScriptBackgroundLayer()
-                            ScriptOverlayLayer()
-                            ScreenPanelLayer(0, palette, font)
-                            ScreenExitButton()
-                            ScriptFrameTicker()
-                            ModFxTicker()
+                    val canvas: @Composable () -> Unit = {
+                        Box(
+                            Modifier.fillMaxSize().background(Color.Black).onGloballyPositioned {
+                                gameLayer.coords = it
+                                GameHost.layerReady = true
+                                GameHost.canvas = "${(it.size.width / gameDensity.density).roundToInt()} x ${(it.size.height / gameDensity.density).roundToInt()} dp"
+                            }
+                        ) {
+                            if (ScriptHost.screenMode != null) {
+                                ScriptBackgroundLayer()
+                                ScriptOverlayLayer()
+                                ScreenPanelLayer(0, palette, font)
+                                ScreenExitButton()
+                                ScriptFrameTicker()
+                                ModFxTicker()
+                            }
                         }
                     }
+                    // beta 31: the same turned canvas the keyboard window uses for a landscape screen (touches are mapped back through the layer)
+                    if (picture != 0) ScreenTurn(picture, canvas) else canvas()
                 }
             }
         }
         GameHost.attach(this)
         val now = SystemClock.elapsedRealtime()
-        GameHost.openTimes = "start to onCreate ${tStart - GameHost.launchAt} ms, onCreate ${now - tStart} ms, screen direction from the Activity class (${GameHost.kind})"
+        GameHost.openTimes = "start to onCreate ${tStart - GameHost.launchAt} ms, onCreate ${now - tStart} ms, screen direction from the Activity class (${GameHost.kindText()})"
         // the slow-frame log and the stall sampler follow the game window now, not the keyboard window
         window.decorView.post { Diag.gameWindowShown(applicationContext, window) }
     }
 
+    override fun onPause() {
+        CloseTrace.mark("onPause")
+        super.onPause()
+    }
+
     override fun onStop() {
+        CloseTrace.mark("onStop")
         super.onStop()
         // Home, another app or the screen turning off ends the game, as hiding the keyboard window did before
         if (!isChangingConfigurations && !isFinishing) {
@@ -348,6 +496,7 @@ open class GameActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        CloseTrace.mark("onDestroy")
         super.onDestroy()
         GameHost.ended(this)
     }

@@ -229,6 +229,13 @@ internal class Scene3dRenderer(
     private fun ensureProgram(): Boolean {
         if (program != 0) return true
         if (programFailed) return false
+        // 12.1.0 beta 31: the build time of the 3D shader goes into the report
+        return ShaderTimes.time("3D scene") { buildProgram() }
+    }
+
+    private fun buildProgram(): Boolean {
+        if (program != 0) return true
+        if (programFailed) return false
         fastShadow = BetaPrefs.sceneFastShadow
         lightCap = if (BetaPrefs.sceneLightCap) 4 else Scene3dShaders.MAX_LIGHTS
         SceneShaderApplied.fastShadow = fastShadow
@@ -265,6 +272,12 @@ internal class Scene3dRenderer(
     }
 
     private fun ensureDepthProgram(): Boolean {
+        if (depthProgram != 0) return true
+        if (depthFailed) return false
+        return ShaderTimes.time("3D scene shadows") { buildDepthProgram() }
+    }
+
+    private fun buildDepthProgram(): Boolean {
         if (depthProgram != 0) return true
         if (depthFailed) return false
         val vs = compile(GLES20.GL_VERTEX_SHADER, Scene3dShaders.vert(paletteCap()))
@@ -862,6 +875,11 @@ internal class Scene3dRenderer(
     }
 
     private fun ensureInstPrograms(): Boolean {
+        if (instProgram != 0 && instDepthProgram != 0) return true
+        return ShaderTimes.time("3D scene instanced") { buildInstPrograms() }
+    }
+
+    private fun buildInstPrograms(): Boolean {
         if (instProgram != 0 && instDepthProgram != 0) return true
         val vs = compile(GLES20.GL_VERTEX_SHADER, Scene3dShaders.instVert())
         val fs = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, Scene3dShaders.instFrag(fastShadow)) else 0

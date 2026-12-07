@@ -242,3 +242,14 @@ The logged slow frames from a heavy stretch show a UI swap of 46 to 98 ms with G
 
 **To take next (beta 30):** open the game once and close it, then send the report. The `open:` part should show a small `onCreate` and the class that set the direction. The new `close:` part says where the close stall is.
 
+## Beta 30 (Redmi 9C, benchmark game in its own Activity, landscape class with the direction in the manifest, smooth scaling on)
+
+Frames: avg 17.2 ms, p95 16 ms, slow (over 32 ms) 7.3% (479 slow frames). Slow frames by cause: UI thread 65%, plugin call 38%, GL pass 4%, none of these 12%. Key handling avg 2.4 ms, p95 6.1 ms, max 55.4 ms (138 presses). Press to next frame avg 41.3 ms, p95 74 ms, max 427 ms. Suggestions avg 24.8 ms, p95 58.7 ms, max 427.3 ms. Lua host calls: 22,532 calls, 8,938 ms, of which the physics step 5,277 ms in 1,996 calls (about 2.6 ms a call), overlay 854 ms, scene 739 ms. Heap 46 MB, PSS 166 MB, native 110 MB. Not a controlled comparison with beta 28 (one run, and it was the first game open of a fresh process; the beta 28 number came from a later open).
+
+`Game screen: ... open: start to onCreate 923 ms, onCreate 45 ms, screen direction from the Activity class (landscape)`, `close: finish() took 13 ms, Activity gone 446 ms after it, longest gap between 15 frames after that 49 ms`. The wait inside `onCreate` is gone (beta 28: 269 ms), but the screen turn is not: Android does it before `onCreate` now, and the time from the launch to `onCreate` is 923 ms (beta 28: 425 ms). The log shows a 516 ms frame with the main thread 436 ms in `onConfigurationChanged` and a 678 ms frame with 275 ms in a Binder call, which fit the turn in time; not proven.
+
+The close: the 366 ms close frame held a 220 ms Binder call and a 69 ms wait for the GL thread to let go of the surface. The old timer started when the Activity was gone, so it did not see either.
+
+The world load still shows `PhysicsNative.create` stuck 299 ms and `addMesh` 267 ms on the script thread. The first frame of the game had a GL draw of 148 ms, 133 ms of it in the 3D scene (not known whether shader work).
+
+**To take next (beta 31):** open a landscape game, close it with the cross, open it again, close it again, then send the report. Read `Game screen: ... close:` (the steps of the close with their time), the `Close stall:` lines, `Shader programs built` and `Physics:`. Then once more with "Landscape games: turn the picture, not the screen (test)" on, and say whether the picture shows, is upright when the phone is held sideways and takes touches in the right place.

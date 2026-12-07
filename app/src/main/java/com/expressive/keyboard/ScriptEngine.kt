@@ -1216,12 +1216,16 @@ object ScriptHost {
         screenSize = null
         if (screenInActivity) {
             screenInActivity = false
+            // 12.1.0 beta 31: from here the close of the game screen is traced (Game screen: close: in the report)
+            CloseTrace.begin()
             GameHost.finish()
         }
-        appContext?.let { RunMarker.closed(it) }
+        CloseTrace.timed("run marker") { appContext?.let { RunMarker.closed(it) } }
         val hs = m.handlers["screen"] ?: return
-        for (h in hs.toList()) exec(m, CALL_BUDGET_MS, "screen") {
-            m.runtime.call(h, arrayOf(mapOf("open" to false, "mode" to "")))
+        CloseTrace.timed("plugin screen handler") {
+            for (h in hs.toList()) exec(m, CALL_BUDGET_MS, "screen") {
+                m.runtime.call(h, arrayOf(mapOf("open" to false, "mode" to "")))
+            }
         }
     }
 

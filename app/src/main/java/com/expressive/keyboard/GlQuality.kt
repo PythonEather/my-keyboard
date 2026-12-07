@@ -193,6 +193,41 @@ object GlLevelStore {
  * launch instead of freezing the first frames. The key includes the driver, so an updated GPU driver never loads a stale binary.
  * File format: 4 bytes binaryFormat, then the binary.
  */
+/**
+ * 12.1.0 beta 31: how long building shader programs took (compiling, linking, and the check that it linked), for the report. The first frame of a
+ * game screen showed a GL draw of 148 ms, 133 ms of it in the 3D scene; this says whether that is the shaders. A program that came from the disk
+ * cache of a GL layer counts too, so a fast row there means the cache worked. Counted since the process started.
+ */
+object ShaderTimes {
+    private class Row { var n = 0; var totalMs = 0.0; var maxMs = 0.0 }
+    private val rows = LinkedHashMap<String, Row>()
+
+    @Synchronized fun add(what: String, ns: Long) {
+        val r = rows.getOrPut(what) { Row() }
+        val ms = ns / 1_000_000.0
+        r.n++
+        r.totalMs += ms
+        if (ms > r.maxMs) r.maxMs = ms
+    }
+
+    inline fun <T> time(what: String, block: () -> T): T {
+        val t0 = System.nanoTime()
+        try {
+            return block()
+        } finally {
+            add(what, System.nanoTime() - t0)
+        }
+    }
+
+    @Synchronized fun line(): String? {
+        if (rows.isEmpty()) return null
+        return "Shader programs built (since the process started): " + rows.entries.joinToString("; ") {
+            val r = it.value
+            it.key + " " + r.n + "x, total " + String.format(java.util.Locale.US, "%.0f", r.totalMs) + " ms, longest " + String.format(java.util.Locale.US, "%.0f", r.maxMs) + " ms"
+        }
+    }
+}
+
 object GlProgramCache {
     private const val MAX_FILES = 48
     val hits = AtomicInteger()

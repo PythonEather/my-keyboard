@@ -32,8 +32,14 @@ import kotlin.math.roundToInt
 /** One switch of the "Performance (beta)" section. */
 internal class PerfFlag(val icon: ImageVector, val title: String, val subtitle: String, val key: String, val def: Boolean)
 
-/** Switches being tested. Empty since 12.1.0 beta 29: all earlier ones became the default way. Add a [PerfFlag] here for the next test; its getter in BetaPrefs reads the key. */
-internal val PERF_BETA_FLAGS: List<PerfFlag> = emptyList()
+/** Switches being tested. Empty from 12.1.0 beta 29 (all earlier ones became the default way); beta 31 added the first new one. Add a [PerfFlag] here for the next test; its getter in BetaPrefs reads the key. When the list is empty the section is hidden. */
+internal val PERF_BETA_FLAGS: List<PerfFlag> = listOf(
+    PerfFlag(
+        Icons.Rounded.Speed, "Make a physics world ahead",
+        "When a plugin that uses physics starts, one physics world is made in the background, so the plugin's own create call does not wait about 300 ms for it on the script thread. Costs a little memory until the plugin takes it. Takes effect when the plugin starts. On by default; turn off to go back to making the world when the plugin asks",
+        BetaPrefs.PHYSICS_SPARE_WORLD, true
+    ),
+)
 
 /** A toggle for a beta setting: its own preference file (BetaPrefs), so the big settings object does not grow. */
 @Composable
@@ -189,6 +195,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             Icons.Rounded.Speed, "Full-screen games in the keyboard window (old way)",
             "Full-screen plugin screens open in the keyboard window again, not in a screen of their own, and GL layers there use the TextureView. Needed only for a game that uses typing inside the game, pointer events or the one-handed keyboard. Takes effect when the screen opens. Off by default",
             BetaPrefs.LEGACY_GAME_WINDOW, false
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Landscape games: turn the picture, not the screen (test)",
+            "A game that asks for landscape, on a phone held upright, opens in an upright game screen and the keyboard turns the picture itself. Android is never asked to turn the screen, so the wait while it turns (and the redraw of the keyboard when it turns back) goes away. Turn the phone sideways as before. GL layers in that screen use the TextureView, because a SurfaceView cannot be turned. Takes effect when the screen opens. Off by default",
+            BetaPrefs.GAME_TURN_PICTURE, false
         )
     }
 

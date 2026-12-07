@@ -1,6 +1,8 @@
 package com.expressive.keyboard
 
+import android.os.SystemClock
 import android.util.Log
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.asin
@@ -72,10 +74,51 @@ internal object PluginPhysics {
     fun warmUp() {
         if (warming) return
         warming = true
-        Thread({ runCatching { PhysicsNative.available } }, "physics-warmup").apply { isDaemon = true; start() }
+        Thread({
+            try {
+                val t0 = SystemClock.elapsedRealtime()
+                val ok = PhysicsNative.available
+                libMs = SystemClock.elapsedRealtime() - t0
+                // 12.1.0 beta 31: one world is made ahead here too (Jolt's one-time set-up and the world's own memory), so the game's own
+                // kb.physics.create() takes it instead of spending 299 ms on the script thread (beta 30 report)
+                if (ok && BetaPrefs.physicsSpareWorld && spare.get() == 0L && !PartGuard.isOffNow(PartGuard.PHYSICS)) {
+                    val t1 = SystemClock.elapsedRealtime()
+                    val h = PhysicsNative.create(SPARE_BODIES, 0f, -9.81f, 0f)
+                    spareMs = SystemClock.elapsedRealtime() - t1
+                    if (h != 0L && !spare.compareAndSet(0L, h)) PhysicsNative.destroy(h)
+                }
+            } catch (_: Throwable) {
+                // the game's own create() then does the work, as before
+            } finally {
+                warming = false
+            }
+        }, "physics-warmup").apply { isDaemon = true; start() }
     }
 
     @Volatile private var warming = false
+
+    /** 12.1.0 beta 31: a world made ahead on the warm-up thread (handle, 0 = none) with the default body limit; create() takes it when the mod asks for that limit. */
+    private const val SPARE_BODIES = 2048
+    private val spare = AtomicLong(0L)
+    @Volatile private var libMs = -1L
+    @Volatile private var spareMs = -1L
+    @Volatile private var spareTaken = 0
+    @Volatile private var createCalls = 0
+    @Volatile private var createTotalMs = 0L
+    @Volatile private var createMaxMs = 0L
+
+    private fun dropSpare() {
+        val h = spare.getAndSet(0L)
+        if (h != 0L && PhysicsNative.available) runCatching { PhysicsNative.destroy(h) }
+    }
+
+    /** The report line: what the warm-up thread did, and what the mods' create() calls cost on the script thread. Null until physics was asked for. */
+    fun line(): String? {
+        if (libMs < 0 && createCalls == 0) return null
+        return "Physics: library load " + (if (libMs >= 0) "$libMs ms" else "not measured") + " and a world made ahead " +
+            (if (spareMs >= 0) "$spareMs ms" else "not made") + " on the warm-up thread, " + createCalls + " world(s) created by mods, " +
+            "taking " + createTotalMs + " ms on the script thread (longest " + createMaxMs + " ms), " + spareTaken + " from the world made ahead"
+    }
 
     val available: Boolean get() = PhysicsNative.available
 
@@ -93,6 +136,7 @@ internal object PluginPhysics {
             if (PhysicsNative.available) runCatching { PhysicsNative.destroy(e.value.handle) }
         }
         worlds.clear()
+        dropSpare()
     }
 
     /** A mod stopped or was removed: its worlds go with it. */
@@ -104,6 +148,8 @@ internal object PluginPhysics {
             if (PhysicsNative.available) PhysicsNative.destroy(e.value.handle)
             worlds.remove(e.key)
         }
+        // nobody has a world any more: the one made ahead is let go too (the next game start makes another)
+        if (worlds.isEmpty()) dropSpare()
     }
 
     /** The `kb.physics` table of one mod. */
@@ -307,7 +353,16 @@ internal object PluginPhysics {
         if (worlds.values.count { it.owner == pluginId } >= MAX_WORLDS_PER_MOD) throw IllegalStateException("physics: at most $MAX_WORLDS_PER_MOD worlds per mod")
         val g = vec(o["gravity"]) ?: floatArrayOf(0f, -9.81f, 0f)
         val max = (o["maxBodies"] as? Number)?.toInt()?.coerceIn(16, MAX_BODIES) ?: 2048
-        val h = PhysicsNative.create(max, g[0], g[1], g[2])
+        val t0 = SystemClock.elapsedRealtime()
+        var h = if (max == SPARE_BODIES) spare.getAndSet(0L) else 0L
+        val fromSpare = h != 0L
+        if (fromSpare) PhysicsNative.setGravity(h, g[0], g[1], g[2])
+        else h = PhysicsNative.create(max, g[0], g[1], g[2])
+        val took = SystemClock.elapsedRealtime() - t0
+        createCalls++
+        createTotalMs += took
+        if (took > createMaxMs) createMaxMs = took
+        if (fromSpare) spareTaken++
         if (h == 0L) return null
         PhysicsNative.setBackground(h, BetaPrefs.physicsBgMesh)
         PhysicsNative.setSkipWait(h, BetaPrefs.physicsBgMesh && BetaPrefs.physicsStepNoWait)

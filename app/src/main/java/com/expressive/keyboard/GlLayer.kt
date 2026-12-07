@@ -931,6 +931,13 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     private fun ensureProgram(item: OverlayItem.Gl): Boolean {
         val key = item.frag + "\u0000" + item.vert
         if (key == programKey) return program != 0
+        // 12.1.0 beta 31: the time to build (or load from the disk cache) the program goes into the report
+        return ShaderTimes.time("GL layer") { buildProgram(item) }
+    }
+
+    private fun buildProgram(item: OverlayItem.Gl): Boolean {
+        val key = item.frag + "\u0000" + item.vert
+        if (key == programKey) return program != 0
         programKey = key
         attribLocs.clear()
         builtins?.release()
@@ -1961,7 +1968,8 @@ internal class GlSurfaceView(context: Context) : SurfaceView(context), SurfaceHo
         // beta 25: not for the whole clean-up of the scene, which goes on in the thread
         val r = renderer
         renderer = null
-        r?.shutdownSurface()
+        // 12.1.0 beta 31: the wait for the drawing thread is timed in the close trace of a game screen
+        CloseTrace.timed("GL surface wait") { r?.shutdownSurface() }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -1982,8 +1990,9 @@ internal fun BoxScope.GlItemLayer(item: OverlayItem.Gl) {
     val d = LocalDensity.current.density
     val place = if (item.w > 0f && item.h > 0f) Modifier.offset(item.x.dp, item.y.dp).size(item.w.dp, item.h.dp) else Modifier.matchParentSize()
     AndroidView<View>(
-        // 12.1.0 beta 28: a SurfaceView only in the game screen; in the keyboard window it does not show (beta 23), so layers there keep the TextureView
-        factory = { if (BetaPrefs.glSurfaceView && ScriptHost.screenInActivity) GlSurfaceView(it) else GlTextureView(it) },
+        // 12.1.0 beta 28: a SurfaceView only in the game screen; in the keyboard window it does not show (beta 23), so layers there keep the TextureView.
+        // Beta 31: not in a game screen whose picture the app turns itself (a SurfaceView cannot be turned)
+        factory = { if (BetaPrefs.glSurfaceView && ScriptHost.screenInActivity && GameHost.pictureTurn == 0) GlSurfaceView(it) else GlTextureView(it) },
         modifier = place.graphicsLayer {
             alpha = item.alpha
             rotationZ = item.rotation

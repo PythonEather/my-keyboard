@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta31
+Thirty-first beta of the performance update. Full notes: `release-notes/12.1.0beta31.md`.
+- **A test switch to turn the picture, not the screen** (Diagnostics -> Tests, off by default). A game that asks for landscape, on a phone held upright, opens in an upright game screen and the keyboard draws the picture turned itself, the same way the old keyboard window did. Android is never asked to turn the display, which is where the 900 ms start, the redraw of the keyboard when the screen turns and the 446 ms wait before the screen is gone came from in the beta 30 report. GL layers in such a screen use the TextureView, because a SurfaceView cannot be turned.
+- **A physics world is made ahead** (Diagnostics -> Performance (beta), on by default; the first switch in the list that beta 29 emptied). When a plugin that mentions `kb.physics` starts, one world is made on the warm-up thread, and its `create` takes it. In the beta 30 report `PhysicsNative.create` stood 299 ms on the script thread. Only a `create` with the default body limit takes it.
+- **The close of a game screen is traced** from the moment the plugin closes it: the steps with their length (plugin handler, `finish()`, `onPause`, `onStop`, the GL surface wait, `onDestroy`), the longest gap between frames, and every stretch where the main thread stood in one place for about 60 ms or more, with the calls above it. The `close:` part of the `Game screen:` line has the steps, and `Close stall:` lines follow it.
+- **Shader build times in the report.** `Shader programs built` lists, for the GL layer and the three 3D scene programs, how many were built, the total and the longest time (compile, link and the link check). It is there to show whether the 148 ms first frame of a game is shader work.
+- **Physics line in the report.** `Physics:` shows the library load and the world made ahead (on the warm-up thread), and how many worlds mods created, their time on the script thread and how many came from the world made ahead.
+- **What to send for beta 31 is in `perf/BASELINE.md`**
+
 ## 12.1.0beta30
 Thirtieth beta of the performance update. Full notes: `release-notes/12.1.0beta30.md`.
 - **The game screen no longer asks Android to turn the screen from `onCreate`.** The direction is in the manifest now: there is one Activity class for landscape, the other landscape, portrait and locked as held, and the launch picks the class from the plugin's `display` and `"orientation"`. In a beta 28 report the old call (`requestedOrientation`) was 261 of the 269 ms of `onCreate`, a blocking call to Android on the main thread.
