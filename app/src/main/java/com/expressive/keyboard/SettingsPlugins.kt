@@ -149,6 +149,7 @@ internal fun PluginsPage(settings: KeyboardSettings) {
     var confirmDelete by remember { mutableStateOf<KeyboardPlugin?>(null) }
     var studioId by remember { mutableStateOf<String?>(null) }
     var newPluginDialog by remember { mutableStateOf(false) }
+    var pocketLightOpen by remember { mutableStateOf(false) }
     var pendingNetwork by remember { mutableStateOf<KeyboardPlugin?>(null) }
 
     var linkDialog by remember { mutableStateOf(false) }
@@ -236,7 +237,8 @@ internal fun PluginsPage(settings: KeyboardSettings) {
             onImport = { importLauncher.launch(arrayOf("application/json", "application/javascript", "text/javascript", "application/zip", "text/plain", "application/octet-stream", "*/*")) },
             onLink = { linkDialog = true },
             onStudio = { newPluginDialog = true },
-            modifier = Modifier.introReveal(intro, 1)
+            modifier = Modifier.introReveal(intro, 1),
+            onPocketLight = { pocketLightOpen = true }
         )
         if (onPluginsTab) PluginMoreWays(
             buildList {
@@ -300,6 +302,7 @@ internal fun PluginsPage(settings: KeyboardSettings) {
         plugins.firstOrNull { it.id == sid }?.let { sp -> PluginStudioDialog(sp, onClose = { studioId = null }) }
     }
 
+    if (pocketLightOpen) PocketLightPage(onClose = { pocketLightOpen = false })
     if (newPluginDialog) {
         var newName by remember { mutableStateOf("") }
         var newLua by remember { mutableStateOf(true) }

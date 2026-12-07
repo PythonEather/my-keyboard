@@ -262,3 +262,8 @@ Switch off (screen turned by Android): frames avg 16.6 ms, p95 16 ms, 5.0% slow 
 
 **To take next (beta 32):** switch on "Landscape games: turn the picture in the GL pass", open and close the game twice, send the report. Say whether the picture is upright, not mirrored, and whether touches land right.
 
+## Beta 32 (Redmi 9C, Jade Peaks, first run after the install, GL-pass switch on)
+
+`GL layer view: SurfaceView, frame turned 90 degrees in the last GL pass (surface 720x1600, frame 1600x720)`, resolution started at step 10 (x0.48). `Game screen: ... open: start to onCreate 269 ms, onCreate 10 ms`; close: finish 8 ms, onPause +19, GL surface wait 37 ms, onStop +999, 144 frames in 2.5 s, longest gap 98 ms. Frames over the whole run: avg 18.8 ms, p95 33 ms, 10.5% slow (UI thread 89%, plugin call 35%, GL pass 0%). Shader builds: GL layer 1159 ms, 3D scene 283 and 157 ms (first run). Jit thread pool 8.2 s in the wait. Open and close looked smooth, controls fine.
+
+**To take next (beta 33):** open and close a landscape game twice without reinstalling, send the report, and read the second open (`Shader programs built`, `Game screen: ... open:`, frame line). Say whether the PocketLight button and page look right.

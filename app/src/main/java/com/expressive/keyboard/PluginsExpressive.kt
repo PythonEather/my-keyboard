@@ -179,7 +179,7 @@ internal fun PluginHowCard(text: String, modifier: Modifier = Modifier) {
 
 /** The three main ways to add a plugin as big tiles: from a file (wide), from a link, a new one in Studio. */
 @Composable
-internal fun PluginInstallTiles(onImport: () -> Unit, onLink: () -> Unit, onStudio: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PluginInstallTiles(onImport: () -> Unit, onLink: () -> Unit, onStudio: () -> Unit, modifier: Modifier = Modifier, onPocketLight: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         PluginTile(
@@ -195,6 +195,34 @@ internal fun PluginInstallTiles(onImport: () -> Unit, onLink: () -> Unit, onStud
                 Icons.Rounded.Add, uiL("New in Studio", "Новый в Studio"), "Lua · QuickJS", cs.secondaryContainer, cs.onSecondaryContainer, cs.secondary, cs.onSecondary,
                 1, Modifier.weight(1f).fillMaxHeight(), onStudio
             )
+        }
+        // 12.1.0 beta 33: the PocketLight button opens the "coming soon" page. Dark on purpose: the page behind it is pure black.
+        if (onPocketLight != null) PocketLightTile(onPocketLight)
+    }
+}
+
+/** The PocketLight button under the add tiles: a black pill with a blue blob, the same press feel as the tiles above it. */
+@Composable
+private fun PocketLightTile(onClick: () -> Unit) {
+    val ink = Color(0xFF0B0B0D)
+    val blue = Color(0xFF8CB4F0)
+    val spec = rememberBlobSpec(4, true)
+    ExpressivePress(ink, 40.dp, 20.dp, Modifier.fillMaxWidth(), onClick) { rot ->
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(Modifier.size(50.dp).wavyBackground(spec, blue, rot), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.ViewInAr, null, tint = ink, modifier = Modifier.size(26.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text("PocketLight", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+                Text(
+                    uiL("Game engine · Coming soon", "Игровой движок · Скоро"),
+                    style = MaterialTheme.typography.bodySmall, color = Color(0xFFA1A1AA), maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = blue, modifier = Modifier.size(22.dp))
         }
     }
 }

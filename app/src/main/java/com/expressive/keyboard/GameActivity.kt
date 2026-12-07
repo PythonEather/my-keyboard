@@ -118,7 +118,7 @@ internal object GameHost {
     }
 
     /**
-     * 12.1.0 beta 31: the turn the app draws itself (90 or -90, 0 = none) when the test switch "turn the picture, not the screen" is on: a game that
+     * 12.1.0 beta 31: the turn the app draws itself (90 or -90, 0 = none) when the switch "turn the picture in the GL pass" is on: a game that
      * wants a landscape direction on a phone held upright is drawn turned inside an upright screen, so Android is never asked to turn the display.
      * A phone already held sideways needs nothing. Pure, so it can be tested without a phone.
      */
@@ -207,10 +207,11 @@ internal object GameHost {
             w > h
         }.getOrDefault(false)
         val ask = orientationFor(turn, orient, held)
-        // beta 31: with the test switch on, a landscape game on an upright phone opens in the upright "locked" class and draws itself turned
-        // beta 32: the GL-pass switch needs the picture turn as well, so it counts for it
-        val glOn = BetaPrefs.gameTurnGl
-        val picture = pictureTurnFor(ask, held, BetaPrefs.gameTurnPicture || glOn)
+        // beta 32: with the GL-pass switch on, a landscape game on an upright phone opens in the upright "locked" class and draws itself turned
+        // beta 33: the switch is on by default and is the only way to turn the picture; the beta 31 way (TextureView for every layer) is gone.
+        // Without smooth scaling (which holds the turning pass) nothing is turned by the app and Android turns the screen as before.
+        val glOn = BetaPrefs.gameTurnGl && BetaPrefs.glSmoothScale
+        val picture = pictureTurnFor(ask, held, glOn)
         val glTurn = glTurnFor(picture, glOn, BetaPrefs.glSmoothScale)
         val chosen = if (picture != 0) "locked" else kindFor(ask)
         kind = chosen

@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta33
+Thirty-third beta of the performance update. Full notes: `release-notes/12.1.0beta33.md`.
+- **The beta 31 switch is gone** ("Landscape games: turn the picture, not the screen"). It put every GL layer on the TextureView, and its report showed 13.1% slow frames against 5.0%.
+- **"Landscape games: turn the picture in the GL pass" is on by default** (Diagnostics -> Tests keeps the switch; off means Android turns the screen as before). In the beta 32 report on the Redmi 9C the game screen opened in 269 ms to `onCreate` (beta 31, screen turned by Android: 993 ms), the layer was a SurfaceView with the frame turned in the last GL pass, and open and close looked smooth.
+- **A PocketLight button on Plugins and mods**, under the add tiles, opens a "coming soon" page: pure black, glowing white orbs behind the logo, and a full description of PocketLight as a game engine that runs in the keyboard and does not compile an APK. The Plugins and mods page is otherwise unchanged. The page is in English and Russian.
+- **Not changed, on purpose:** no shader warm-up (the 1.1 s GL layer build is a first-run cost, the program binary is already cached on disk) and no change to how the keyboard is measured when a game opens (the beta 32 report was the first run after an install, so the stalls in it are not proof).
+- **What to send for beta 33 is in `perf/BASELINE.md`**
+
 ## 12.1.0beta32
 Thirty-second beta of the performance update. Full notes: `release-notes/12.1.0beta32.md`.
 - **A second test switch: "Landscape games: turn the picture in the GL pass"** (Diagnostics -> Tests, off by default). Like the beta 31 switch, a landscape game on an upright phone opens in an upright game screen and Android never turns the display. A GL layer that fills the screen stays on the SurfaceView (beta 31 had to use the TextureView, and its report showed 21 to 34 ms swaps and 13.1% slow frames against 5.0%). The landscape frame is drawn at its own size into the smooth-scaling buffer and the last pass, which already stretches it to the surface, now reads it turned by 90 degrees. Controls and the HUD are turned by the app as in beta 31, and touches are mapped back as before.

@@ -38,9 +38,7 @@ internal object BetaPrefs {
     const val CLIP_OFFER_RESERVE = "clip_offer_reserve"
     /** 12.1.0 beta 29: full-screen games back in the keyboard window (the old way). Off by default. */
     const val LEGACY_GAME_WINDOW = "legacy_game_window"
-    /** 12.1.0 beta 31: a landscape game on a phone held portrait is drawn turned by the app, and Android never turns the screen. Off by default. */
-    const val GAME_TURN_PICTURE = "game_turn_picture"
-    /** 12.1.0 beta 32: the same, but the picture is turned in the last GL pass, so the layer keeps the SurfaceView. Off by default. */
+    /** 12.1.0 beta 32: a landscape game on a phone held portrait opens in an upright game screen and the picture is turned in the last GL pass, so the layer keeps the SurfaceView. On by default since beta 33 (the beta 31 switch with the TextureView was removed). */
     const val GAME_TURN_GL = "game_turn_gl"
     /** 12.1.0 beta 31: a physics world is made ahead on the warm-up thread. On by default; the switch is in Performance (beta). */
     const val PHYSICS_SPARE_WORLD = "physics_spare_world"
@@ -199,10 +197,8 @@ internal object BetaPrefs {
     val glSharpen: Boolean get() = true
     /** 12.1.0 beta 24: a full-screen plugin screen without keys runs in an Activity of its own (same process) instead of the keyboard window. Read when the screen opens. Always on since 12.1.0 beta 29. */
     val gameActivity: Boolean get() = !b(LEGACY_GAME_WINDOW, false)
-    /** 12.1.0 beta 31: a game that wants landscape, on a phone held portrait, opens in a portrait game screen and the app turns the picture itself (no screen turn by Android). Off by default. Read when the screen opens. */
-    val gameTurnPicture: Boolean get() = b(GAME_TURN_PICTURE, false)
-    /** 12.1.0 beta 32: like [gameTurnPicture], but a GL layer that fills the game screen is drawn on a SurfaceView and the last GL pass turns its frame (no TextureView copy). Off by default. Read when the screen opens. */
-    val gameTurnGl: Boolean get() = b(GAME_TURN_GL, false)
+    /** 12.1.0 beta 32: a game that wants landscape, on a phone held portrait, opens in an upright game screen (Android never turns the display); a GL layer that fills the screen is drawn on a SurfaceView and the last GL pass turns its frame (no TextureView copy). On by default since beta 33; off means Android turns the screen as before. Read when the screen opens. */
+    val gameTurnGl: Boolean get() = b(GAME_TURN_GL, true)
     /** 12.1.0 beta 31: when a mod's script mentions kb.physics, one physics world is made ahead on the warm-up thread and its create() takes it. On by default; the first switch of the new Performance (beta) list. */
     val physicsSpareWorld: Boolean get() = b(PHYSICS_SPARE_WORLD, true)
     /** 12.1.0 beta 27: every 3D scene that does not say anything about `culling` skips objects outside the view and draws opaque ones near to far. Off by default. Read every frame. */

@@ -197,14 +197,9 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.LEGACY_GAME_WINDOW, false
         )
         BetaToggle(
-            Icons.Rounded.Speed, "Landscape games: turn the picture, not the screen (test)",
-            "A game that asks for landscape, on a phone held upright, opens in an upright game screen and the keyboard turns the picture itself. Android is never asked to turn the screen, so the wait while it turns (and the redraw of the keyboard when it turns back) goes away. Turn the phone sideways as before. GL layers in that screen use the TextureView, because a SurfaceView cannot be turned. Takes effect when the screen opens. Off by default",
-            BetaPrefs.GAME_TURN_PICTURE, false
-        )
-        BetaToggle(
-            Icons.Rounded.Speed, "Landscape games: turn the picture in the GL pass (test)",
-            "Like the switch above, but a GL layer that fills the game screen stays on the SurfaceView, and the last pass of smooth scaling turns its frame by 90 degrees while it stretches it. Android never turns the screen and the picture is not copied through a TextureView. Controls and the HUD are turned by the app as in the switch above. Layers that do not fill the screen, or that use feedback or a transparent alpha, still use the TextureView. Takes effect when the screen opens. Off by default",
-            BetaPrefs.GAME_TURN_GL, false
+            Icons.Rounded.Speed, "Landscape games: turn the picture in the GL pass",
+            "A game that asks for landscape, on a phone held upright, opens in an upright game screen and Android is never asked to turn the display, so the wait while it turns (and the redraw of the keyboard when it turns back) goes away. A GL layer that fills the game screen stays on the SurfaceView, and the last pass of smooth scaling turns its frame by 90 degrees while it stretches it. Controls and the HUD are turned by the app. Layers that do not fill the screen, or that use feedback, rotation or a transparent alpha, use the TextureView. Turn the phone sideways as before. Takes effect when the screen opens. On by default; off means Android turns the screen as before",
+            BetaPrefs.GAME_TURN_GL, true
         )
     }
 
