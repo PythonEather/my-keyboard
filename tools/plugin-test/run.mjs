@@ -59,6 +59,8 @@ const knownApi = (() => {
     if (group === undefined) continue;
     (api[group] = api[group] || new Set()).add(m[2]);
   }
+  // a function bound straight on kb, not through def(...): kb["scene"] = ScriptBinding("scene", ...)
+  for (const m of engineSrc.matchAll(/kb\["(\w+)"\]\s*=\s*ScriptBinding\(/g)) (api.kb = api.kb || new Set()).add(m[1]);
   return api;
 })();
 const extraPrelude = fs.readFileSync(path.join(root, "app/src/main/assets/kb/prelude-extra.js"), "utf8");
