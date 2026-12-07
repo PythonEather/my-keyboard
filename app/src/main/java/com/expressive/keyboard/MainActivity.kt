@@ -406,7 +406,7 @@ internal fun SettingsPageScaffold(
     }
     val cardTint = remember(page) { readCardTint(appContext) }
     // 12.1.0 alpha 35: wavy sliders (Diagnostics), read when a page opens
-    val wavySliders = remember(page) { runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.WAVY_SLIDERS, true) }.getOrDefault(true) }
+    val wavySliders = BetaPrefs.wavySliders
     // 12.1.0 alpha 31: "Fading top bar" (Smart tools). The header floats over the page; a page with fixed parts above its scrolling part starts
     // below the header, a page without them (the main menu) scrolls under it.
     val fadeBar = remember(page) { runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.FADE_TOP_BAR, true) }.getOrDefault(true) }

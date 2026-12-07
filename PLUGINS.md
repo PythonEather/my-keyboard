@@ -62,8 +62,7 @@ Three things people often get wrong:
   drawing never runs inside the script: GL layers render on their own thread, particles, batches and retained groups are drawn by the
   keyboard, so a mod only sets parameters and the budget is almost never the limit.
   **From 12.1.0alpha1 the `frame` event has a shorter limit of its own: 50 ms** (a mod that sets `callBudgetMs` above 300 keeps the
-  value it asked for), and the keyboard rests after a frame that took more than 8 ms. Diagnostics → Performance (alpha) → *Short frame
-  limit* turns this off. Load, buttons, timers and all other events keep the 300 ms limit.
+  value it asked for), and the keyboard rests after a frame that took more than 8 ms. This is always on (12.1.0 beta 29; it used to be a switch). Load, buttons, timers and all other events keep the 300 ms limit.
 - **"It is the same as the official keyboard."** This is an independent fork with its own releases. It started from the original and adds
   landscape full screen for mods, retained groups, host-side pan/zoom, GL batches, a faster GL layer, dynamic shadow, static frosted glass,
   Lua mods, the built-in 3D scene engine, Jolt physics (`kb.physics`), GL textures and feedback, the `media`, `settings_layout` and `toolbar_layout` permissions, installing plugins from a link, music of up to 256 MB in a `.zip` and the security notice (the README has the full list).
@@ -236,7 +235,7 @@ A mod can take over the screen. Which kind is chosen by the author in the manife
 
 The `"screen"` permission is required in `permissions` (on import the keyboard shows it to the owner).
 
-**Game screen and `"orientation"`** (from 12.1.0 beta 28, `kb.supports("screenOrientation")`). A full-screen mod without keys opens in an Activity of its own (Diagnostics -> Performance, "Full-screen games in their own screen", on by default); with keys it stays in the keyboard window. For that game screen the manifest can say how it is held, with `"orientation"`:
+**Game screen and `"orientation"`** (from 12.1.0 beta 28, `kb.supports("screenOrientation")`). A full-screen mod without keys opens in an Activity of its own (always, since 12.1.0 beta 29; Diagnostics -> Tests has "Full-screen games in the keyboard window (old way)" for a game that needs typing inside the game or `pointer` events); with keys it stays in the keyboard window. For that game screen the manifest can say how it is held, with `"orientation"`:
 
 | `orientation` | What happens |
 |---|---|
@@ -456,8 +455,7 @@ kb.overlay([{ type: "gl", vert: V, frag: F, mesh: cube, depth: true,
 - A complete example (a textured cube) is [`gl_textures.js`](app/src/main/assets/examples/gl_textures.js).
 
 **Faster data for shaders (OpenGL ES 3.0, 12.1.0 alpha 18).** Check with `kb.supports("glData")`. Two optional ways to get data into a shader
-with fewer calls. A shader that uses neither works as before. Both need `#version 300 es` and Settings → Diagnostics → Performance (alpha) →
-"GL data feed" (on by default).
+with fewer calls. A shader that uses neither works as before. Both need `#version 300 es`. The data feed is always on (12.1.0 beta 29).
 
 *The built-ins in one block.* Instead of seven `uniform` lines, declare only the ones you read inside a block called `KbBuiltins`:
 
@@ -501,7 +499,7 @@ Without OpenGL ES 3.0, or with the switch off, `iData` is not fed and `kb.glErro
 passes to any `kb.*` function (mesh attributes, `iData`, big lists in `kb.scene`) crosses as bytes, not as text. Nothing has to change in the mod:
 a plain list still arrives as a list of numbers, exactly (8 bytes a number). A `Float32Array`, `Float64Array` or `Int32Array` also works and arrives
 as a float, double or int array; use a `Float32Array` for shader data, it is half the size. A short list, or a list that holds anything but numbers,
-is sent the old way. Switch: Settings → Diagnostics → Performance (alpha) → "Packed number lists for QuickJS plugins", read when a mod loads. Lua mods
+is sent the old way. This is always on (12.1.0 beta 29). Lua mods
 have their own packed path.
 
 **Pictures chosen by the user.** A setting of type `image` lets the person using your mod pick a picture from the gallery (a photo on the cube,
@@ -643,7 +641,7 @@ An object's rotation `[x, y, z]` is applied as Y · X · Z (yaw, pitch, roll). S
 | `ambient` | The light that is everywhere: a color (default `"#333333"`) |
 | `lights` | Up to 8. `{ type: "sun", dir, color, intensity }` (a directional light; `dir` is the way the rays travel) or `{ type: "point", pos, color, intensity, range }` (`range` 0 = fades with distance squared; otherwise reaches zero at that distance) |
 | `fog` | `{ color, density }` (exponential; `null` = none) |
-| `objects` | A list of up to 2048 (256 with Settings → Diagnostics → Performance → "Instanced 3D drawing" off, and on a phone without OpenGL ES 3.0 only the first 256 are drawn): `{ id, model, pos, rot, scale, visible, material, anim, pose }` (`anim` and `pose` are for models with a skeleton, see below). `scale` is `[x, y, z]` or one number. Without an `id` an object is called `o0`, `o1`, ... |
+| `objects` | A list of up to 2048 (on a phone without OpenGL ES 3.0 only the first 256 are drawn): `{ id, model, pos, rot, scale, visible, material, anim, pose }` (`anim` and `pose` are for models with a skeleton, see below). `scale` is `[x, y, z]` or one number. Without an `id` an object is called `o0`, `o1`, ... |
 
 `material` changes how an object looks; whatever it does not name comes from the model (an `.mtl` or glTF material, its color and picture):
 `color`, `emissive` (adds light-independent color), `specular` (0..4, the strength of the highlight) and `shininess` (1..512), `texture` (a picture of the
@@ -861,7 +859,7 @@ The `kb.*` functions, events, permissions and time limits are the same as for Ja
 - **Tables** are both objects and lists. A table with keys `1..n` and nothing else becomes a list, any other table an object (an empty table is a list). Lists start at 1.
 - **`nil`** is both `null` and `undefined`. Callbacks are plain functions: `kb.on("word", function(e) ... end)`.
 - **No promises.** `kb.fetch`, `kb.ask`, `kb.translateAsync`, `kb.input`, `kb.sleep` and `kb.saves` exist only for JavaScript. Use the callback forms: `kb.http(opts, function(err, res) ... end)`, `kb.ai`, `kb.translate`, `kb.prompt`, `setTimeout`.
-- **`kb.json.encode(value)` and `kb.json.decode(text)`** for JSON (`decode` is parsed in C since 12.1.0 alpha 21, with the same results as the Lua parser before; switch: Diagnostics → Performance → "Native JSON for Lua plugins"). `kb.storage.get(key, fallback)` and `kb.storage.set(key, value)` keep Lua values.
+- **`kb.json.encode(value)` and `kb.json.decode(text)`** for JSON (`decode` is parsed in C since 12.1.0 alpha 21, with the same results as the Lua parser before; always on since 12.1.0 beta 29). `kb.storage.get(key, fallback)` and `kb.storage.set(key, value)` keep Lua values.
 - **`print(...)`** and `console.log(...)` write to the Script log.
 - **Lua 5.5 differences from 5.4:** decimal numbers print with all the digits needed to read them back (`0.1 + 0.2` prints `0.30000000000000004`; use `string.format("%.1f", x)` or `math.floor` for text on screen, whole numbers print as before). A `for` loop variable is read only (copy it to a local before changing it). `global` is a keyword for declarations and still works as a variable name.
 - **`require("lib.maze")`** (or `require("lib/maze.lua")`) loads another `.lua` file from the mod's `.zip`; the result is cached.

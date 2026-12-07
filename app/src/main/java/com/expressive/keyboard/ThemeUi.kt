@@ -424,7 +424,7 @@ internal fun ThemesPage(settings: KeyboardSettings, onNavigate: (SettingsPage) -
             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val items = DesignStyle.entries.map { d -> Triple(d.title, d.subtitle, d.skin) } + extra.map { Triple(tr(it.name), if (it.builtIn) "" else tr("Своя тема"), it.id) }
                 val rows = items.chunked(2)
-                val stagger = remember { runCatching { BetaPrefs.prefs(context).getBoolean(BetaPrefs.THEMES_STAGGER, true) }.getOrDefault(true) }
+                val stagger = BetaPrefs.themesStagger
                 var shown by remember { mutableIntStateOf(if (stagger) 1 else rows.size) }
                 LaunchedEffect(rows.size) { while (shown < rows.size) { withFrameNanos { }; shown++ } }
                 rows.forEachIndexed { rowIndex, pair ->

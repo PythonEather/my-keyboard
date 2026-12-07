@@ -229,3 +229,14 @@ Frames: avg 16.2 ms, p95 16 ms, slow (over 32 ms) 2.4% (183 slow frames). Slow f
 The four slowest frames of the run (185 to 270 ms) are plugin `timer` calls during the world load, while the Lua heap grows from 11 to 68 MB. None during play. Not traced.
 
 **To take next (beta 28):** the same route again; the `Game screen:` line should now show the real `turning the screen` time for a game that asks for a turn, and 0 ms for a game with `"orientation": "any"`.
+
+## Beta 28 (Redmi 9C, benchmark game in its own Activity, smooth scaling on, remembered start at step 10, x0.48)
+
+Frames: avg 16.6 ms, p95 16 ms, slow (over 32 ms) 1.9% (535 slow frames). Slow frames by cause: UI thread 70%, plugin call 42%, GL pass 20%, none of these 7%. Key handling avg 1.7 ms, p95 2.5 ms (256 presses). Lua host calls: 46,634 calls, 20,282 ms, of which scene 7,292 ms in 13,858 calls, the physics step 6,949 ms in 2,521 calls (about 2.8 ms a call, longest 22.8 ms), overlay 3,137 ms in 3,038 calls (parse 1,070 ms, publish 764 ms). Heap 52 MB, PSS 181 MB, native 115 MB. GL thread priority raised 0 to -4.
+
+`Game screen: ... open: start to onCreate 425 ms, onCreate 269 ms, of which turning the screen 261 ms`, canvas 772 x 360 dp. The turn is the whole `onCreate` cost, as the beta 27 run suggested (16 ms with the turn skipped). Closing a game: a 317 ms main-thread stall in a system call, and 250 to 680 ms frames in text layout and system calls while the keyboard came back.
+
+The logged slow frames from a heavy stretch show a UI swap of 46 to 98 ms with GL draws of 13 to 31 ms at 50 to 56% resolution. Plugin timer calls of 335 to 446 ms during the world load (`addMesh` 170 ms and 102 ms, a 70 ms `background` call). Lua memory 61 to 74 MB.
+
+**To take next (beta 29):** the same route and the same heavy stretch, with the old-way switch off and then on, and the `Game screen:` line each time.
+

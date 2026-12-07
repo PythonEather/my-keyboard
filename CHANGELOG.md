@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta29
+Twenty-ninth beta of the performance update. Full notes: `release-notes/12.1.0beta29.md`.
+- **Every performance switch is the default way now, and the switch is gone.** The page Diagnostics -> Performance (beta) listed 48 switches (short frame limit, GL mesh feed, instanced and flat 3D scenes, packed and flat Lua data, native JSON and noise, background audio, physics and dictionary work, off-thread questions to the typing app, GL thread priority, SurfaceView in the game screen, remembered and smooth resolution, the game screen, and more). They were all on by default; none can be turned off any more, and their stored values are cleared once.
+- **The Performance (beta) section stays empty on purpose.** It shows only while the list `PERF_BETA_FLAGS` has an entry, so the next test switch is one line.
+- **Off by default and still switchable, now in Diagnostics -> Tests:** Lua profiler, flat keys, fast sun shadows, four lights at most, skip and sort objects in every 3D scene.
+- **New in Diagnostics -> Tests: "Full-screen games in the keyboard window (old way)"** (off by default). It replaces the old game-screen switch for a game that needs typing inside the game, `pointer` events or the one-handed keyboard.
+- **Beta 28 test result in `perf/BASELINE.md`**
+
 ## 12.1.0beta28
 Twenty-eighth beta of the performance update. Full notes: `release-notes/12.1.0beta28.md`.
 - **The tested rendering features are the default way now.** "Full-screen games in their own screen", "GL layers on a SurfaceView in the game screen" and "Smooth resolution scaling" are on by default, and a phone that still has them off from the test period starts on them once. Each can still be turned off in Diagnostics -> Performance.
