@@ -267,3 +267,13 @@ Switch off (screen turned by Android): frames avg 16.6 ms, p95 16 ms, 5.0% slow 
 `GL layer view: SurfaceView, frame turned 90 degrees in the last GL pass (surface 720x1600, frame 1600x720)`, resolution started at step 10 (x0.48). `Game screen: ... open: start to onCreate 269 ms, onCreate 10 ms`; close: finish 8 ms, onPause +19, GL surface wait 37 ms, onStop +999, 144 frames in 2.5 s, longest gap 98 ms. Frames over the whole run: avg 18.8 ms, p95 33 ms, 10.5% slow (UI thread 89%, plugin call 35%, GL pass 0%). Shader builds: GL layer 1159 ms, 3D scene 283 and 157 ms (first run). Jit thread pool 8.2 s in the wait. Open and close looked smooth, controls fine.
 
 **To take next (beta 33):** open and close a landscape game twice without reinstalling, send the report, and read the second open (`Shader programs built`, `Game screen: ... open:`, frame line). Say whether the PocketLight button and page look right.
+
+## Beta 33 (Redmi 9C, Jade Peaks, report sent after a kill test)
+
+The kill test is done: the phone was pushed out of memory with the game screen open. The report shows `App process ended with a plugin screen open: 1 time(s)`, `alpine.quest.lua (fullscreen (own Activity))`, PSS 97 MB at the last check, no memory warning before the end and no crash. The "keyboard was running" marker was found at the next start. Android sent no `onTrimMemory` before the process ended.
+
+The report was made after the restart, so `Plugin screens (this run)` is empty and the second-open lines (`Game screen:`, `Shader programs built`, `Physics:`) have no data. Cold start 6416 ms, of which 4840 ms before Android asked for the keyboard; `Keyboard ready` 76 ms. Frames avg 23.7 ms, p95 16 ms, 4.9% slow (3 slow frames).
+
+Slow-frame log: world load timers of `alpine.quest.lua` took 212 ms and 421 ms on the main thread (in `LuaPluginRuntime.nativeCall`), with 20 to 70 ms timers before them; Lua memory 59 to 69 MB, Lua GC 40 ms in 75 steps in the 433 ms frame. The Lua profile shows `peakH` at 96% of the sampled time (terrain height). The 983 ms and 333 ms measure stalls (16:57) came right after the install, and the 383 ms measure stall (17:14:58) came during the memory test (`collectComponentCallbacks` in the stack), so neither is read as a game-close stall. `Updater.checkApk` stood 332 ms on the main thread (16:55); fixed in beta 34.
+
+**To take next (beta 35):** open a landscape game, close it, open it again, close it again, with no restart, no reinstall and no memory test in between. Send the report right after the second close.

@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta34
+Thirty-fourth beta of the performance update. Full notes: `release-notes/12.1.0beta34.md`.
+- **The check of a downloaded update file runs off the main thread.** Reading the package info and the signatures of the downloaded APK stood 332 ms on the main thread in a slow-frame entry of the beta 33 report. It runs on the IO thread now.
+- **What to send for beta 34 is in `perf/BASELINE.md`**
+
 ## 12.1.0beta33
 Thirty-third beta of the performance update. Full notes: `release-notes/12.1.0beta33.md`.
 - **The beta 31 switch is gone** ("Landscape games: turn the picture, not the screen"). It put every GL layer on the TextureView, and its report showed 13.1% slow frames against 5.0%.

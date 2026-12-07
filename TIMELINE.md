@@ -7,7 +7,8 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.1.0beta33 | 2026-12-07 | _not committed yet_ | |
+| 12.1.0beta34 | 2026-12-07 | _not committed yet_ | |
+| 12.1.0beta33 | 2026-12-07 | `15208ad` | 12.1.0beta33: remove the beta 31 switch, GL-pass turn on by default, PocketLight page |
 | 12.1.0beta32 | 2026-12-07 | `d2db362` | 12.1.0beta32: turn the picture in the GL pass (test switch), no regex in two clipboard helpers |
 | 12.1.0beta31 | 2026-12-07 | `a28c793` | 12.1.0beta31: test switch to turn the picture not the screen, physics world made ahead, close trace, shader and physics report lines |
 | 12.1.0beta30 | 2026-12-07 | `da63810` | 12.1.0beta30: screen direction in the manifest instead of onCreate, close timing in the report |

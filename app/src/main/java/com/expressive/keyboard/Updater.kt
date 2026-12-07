@@ -332,7 +332,8 @@ object Updater {
             val kept = withContext(Dispatchers.IO) { downloaded(context, info) }
             val file = kept ?: withContext(Dispatchers.IO) { download(context, info) }
             // не тот пакет, не тот ключ или версия не новее: система только написала бы «приложение не установлено», без причины
-            val bad = checkApk(context, file)
+            // 12.1.0 beta 34: reading the downloaded file's package info and signatures takes up to 330 ms, so it runs off the main thread
+            val bad = withContext(Dispatchers.IO) { checkApk(context, file) }
             if (bad != null) {
                 file.delete()
                 error = bad
