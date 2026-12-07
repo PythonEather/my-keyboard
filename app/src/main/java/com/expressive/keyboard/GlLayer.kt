@@ -567,6 +567,26 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         LockSupport.unpark(this)
     }
 
+    // 12.1.0 beta 25: counted down when the EGL surface made from the window's Surface is gone (or the thread has ended)
+    private val surfaceGone = java.util.concurrent.CountDownLatch(1)
+
+    /**
+     * 12.1.0 beta 25: for a SurfaceView. The Surface must not be used once surfaceDestroyed() returns, but nothing else has to be finished by then:
+     * the thread lets go of the window surface first, and deleting textures, meshes and the context goes on in the background. The report of a
+     * closed game showed the main thread waiting about 300 ms in join() for exactly that clean-up. If the thread cannot work without the window
+     * surface (a driver without surfaceless contexts) it lets go of it at the end, as before.
+     */
+    fun shutdownSurface() {
+        alive = false
+        GlSupport.perfLines.remove(perfKey)
+        LockSupport.unpark(this)
+        try {
+            surfaceGone.await(800, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (e: InterruptedException) {
+            // the stop goes on anyway
+        }
+    }
+
     fun shutdown() {
         alive = false
         GlSupport.perfLines.remove(perfKey)
@@ -620,6 +640,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             if (alive) GlSupport.partFailed(app, "drawing thread failed: " + (t.message ?: t.javaClass.simpleName))
         } finally {
             releaseEgl()
+            surfaceGone.countDown()
             markRelease(1)
         }
     }
@@ -668,7 +689,23 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         return true
     }
 
+    private fun dropWindowSurface() {
+        if (drawTarget !is android.view.Surface) return
+        try {
+            if (display != EGL14.EGL_NO_DISPLAY && surface != EGL14.EGL_NO_SURFACE && context != EGL14.EGL_NO_CONTEXT &&
+                EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, context)
+            ) {
+                EGL14.eglDestroySurface(display, surface)
+                surface = EGL14.EGL_NO_SURFACE
+                surfaceGone.countDown()
+            }
+        } catch (t: Throwable) {
+            Log.w(GlSupport.TAG, "egl surface release", t)
+        }
+    }
+
     private fun releaseEgl() {
+        dropWindowSurface()
         tileGpu.clear()
         tilesVersion = -1
         scene3d?.release()
@@ -1713,10 +1750,11 @@ internal class GlSurfaceView(context: Context) : SurfaceView(context), SurfaceHo
     }
 
     override fun surfaceDestroyed(sh: SurfaceHolder) {
-        // the Surface must not be used after this returns, so this one waits for the drawing thread (up to 0.8 s)
+        // the Surface must not be used after this returns, so this one waits until the drawing thread has let go of it (up to 0.8 s);
+        // beta 25: not for the whole clean-up of the scene, which goes on in the thread
         val r = renderer
         renderer = null
-        r?.shutdown()
+        r?.shutdownSurface()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

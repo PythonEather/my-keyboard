@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta25
+Twenty-fifth beta of the performance update. Full notes: `release-notes/12.1.0beta25.md`.
+- **`kb.keyboardSize()` measures the game screen while a game runs in its own Activity.** It measured the hidden keyboard window, so a plugin that sizes its screen from it (Jade Peaks does, at the start and once a second) laid out its controls, its projection and its world markers (the Gate of Stars) for the wrong shape. In the first moments, before the Activity has laid out, it answers with the size the canvas will have
+- **Closing a SurfaceView game no longer waits for the whole clean-up.** The main thread waits only until the drawing thread has let go of the window surface (the old wait was about 300 ms in the beta 24 report); deleting textures, meshes and the context goes on in the background
+- **Report:** the `Game screen:` line adds the canvas size in dp, `Game screen: own Activity, canvas 800 x 360 dp`
+- **Beta 24 test result in `perf/BASELINE.md`**
+
 ## 12.1.0beta24
 Twenty-fourth beta of the performance update. Full notes: `release-notes/12.1.0beta24.md`.
 - **Full-screen games in a screen (Activity) of their own** (Diagnostics -> Performance, "Full-screen games in their own screen (test)", off by default). A plugin screen that fills the screen and does not ask for keys opens in `GameActivity`, in the keyboard's own process, so nothing is copied and memory stays the same. Android sees a game in the foreground instead of a keyboard window that gets hidden, and a SurfaceView layers properly on a normal window. Back, the cross, Home or turning the screen off closes the game. A screen with keys stays in the keyboard window, and so does one that Android does not start within 1.5 s

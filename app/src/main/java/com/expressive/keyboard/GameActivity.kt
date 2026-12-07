@@ -14,13 +14,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
+import kotlin.math.roundToInt
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
@@ -38,8 +42,17 @@ internal object GameHost {
     /** The keyboard window is on screen (set by the service). While a game Activity is up the window is hidden by Android, and that must not close the game. */
     @Volatile var keyboardWindowShown = false
 
+    /** The game screen has laid out its canvas, so KeyboardGeometry measures it (set by the Activity, cleared when it ends). */
+    @Volatile var layerReady = false
+
+    /** The size in dp the game canvas will have, for kb.keyboardSize() in the first moments, before the Activity has laid out (width, height). */
+    @Volatile var expected: FloatArray? = null
+
     /** What the last full-screen plugin screen ran on, for the report: null until a full-screen screen was opened. */
     @Volatile var status: String? = null
+
+    /** The last size of the game canvas, in dp, for the report ("800 x 360 dp"). Null until the Activity has laid out. */
+    @Volatile var canvas: String? = null
 
     private var current: Activity? = null
     private var launchId = 0
@@ -60,12 +73,41 @@ internal object GameHost {
         else -> ActivityInfo.SCREEN_ORIENTATION_LOCKED
     }
 
+    /**
+     * The canvas of the game screen in dp, from the display size in px: a screen that asked for a turn is landscape (long side wide), other
+     * screens keep the way the phone is held. Pure, so it can be tested without a phone.
+     */
+    fun expectedDp(widthPx: Int, heightPx: Int, turn: Int, density: Float): FloatArray {
+        val d = if (density > 0f) density else 1f
+        val long = maxOf(widthPx, heightPx).toFloat()
+        val short = minOf(widthPx, heightPx).toFloat()
+        return if (turn != 0) floatArrayOf(long / d, short / d) else floatArrayOf(widthPx / d, heightPx / d)
+    }
+
+    private fun displayPx(ctx: Context): Pair<Int, Int> {
+        val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager
+        return if (Build.VERSION.SDK_INT >= 30) {
+            val b = wm.maximumWindowMetrics.bounds
+            b.width() to b.height()
+        } else {
+            val dm = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(dm)
+            dm.widthPixels to dm.heightPixels
+        }
+    }
+
     /** The report line, or null when no full-screen screen was opened. */
-    fun line(): String? = status?.let { "Game screen: $it" }
+    fun line(): String? = status?.let { "Game screen: $it" + (canvas?.let { c -> ", canvas $c" } ?: "") }
 
     /** Asks Android to start the game Activity. Returns false when the call itself failed (a start that Android drops without saying is caught by the 1.5 s check). */
     fun launch(ctx: Context, turn: Int): Int {
         attached = false
+        layerReady = false
+        expected = runCatching {
+            val (w, h) = displayPx(ctx)
+            expectedDp(w, h, turn, KeyboardGeometry.density?.density ?: ctx.resources.displayMetrics.density)
+        }.getOrNull()
         launchId++
         val id = launchId
         val ok = runCatching {
@@ -104,6 +146,8 @@ internal object GameHost {
     fun ended(a: Activity) {
         if (current === a) current = null
         attached = false
+        layerReady = false
+        expected = null
         if (ScriptHost.screenInActivity) ScriptHost.closeScreen()
         if (!keyboardWindowShown) {
             Diag.windowHidden()
@@ -159,7 +203,30 @@ class GameActivity : ComponentActivity() {
                 ExpressiveTheme(raw) {
                     val palette = rememberKeyPalette(raw)
                     val font = LocalKeyFont.current
-                    Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    // beta 25: kb.keyboardSize() of the plugin measures this canvas while the game runs (it measured the hidden keyboard window, so a
+                    // plugin that sizes its screen from it, like Jade Peaks, laid out its controls and projection for the wrong shape)
+                    val gameLayer = remember { CoordsHolder() }
+                    val gameDensity = LocalDensity.current
+                    DisposableEffect(gameLayer) {
+                        val prevLayer = KeyboardGeometry.layer
+                        val prevDensity = KeyboardGeometry.density
+                        KeyboardGeometry.layer = gameLayer
+                        KeyboardGeometry.density = gameDensity
+                        onDispose {
+                            if (KeyboardGeometry.layer === gameLayer) {
+                                KeyboardGeometry.layer = prevLayer
+                                KeyboardGeometry.density = prevDensity
+                            }
+                        }
+                    }
+                    SideEffect { if (KeyboardGeometry.layer === gameLayer) KeyboardGeometry.density = gameDensity }
+                    Box(
+                        Modifier.fillMaxSize().background(Color.Black).onGloballyPositioned {
+                            gameLayer.coords = it
+                            GameHost.layerReady = true
+                            GameHost.canvas = "${(it.size.width / gameDensity.density).roundToInt()} x ${(it.size.height / gameDensity.density).roundToInt()} dp"
+                        }
+                    ) {
                         if (ScriptHost.screenMode != null) {
                             ScriptBackgroundLayer()
                             ScriptOverlayLayer()

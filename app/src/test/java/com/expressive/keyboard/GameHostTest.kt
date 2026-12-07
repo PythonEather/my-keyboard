@@ -24,6 +24,24 @@ class GameHostTest {
     }
 
     @Test
+    fun expectedCanvasIsLandscapeForATurnAndAsHeldOtherwise() {
+        // 720 x 1600 px at 2.0 density (360 x 800 dp): a turned screen is 800 x 360 dp, a plain full screen stays 360 x 800
+        assertEquals(listOf(800f, 360f), GameHost.expectedDp(720, 1600, 90, 2f).toList())
+        assertEquals(listOf(800f, 360f), GameHost.expectedDp(1600, 720, -90, 2f).toList())
+        assertEquals(listOf(360f, 800f), GameHost.expectedDp(720, 1600, 0, 2f).toList())
+        assertEquals(listOf(720f, 1600f), GameHost.expectedDp(720, 1600, 0, 0f).toList())
+    }
+
+    @Test
+    fun lineAddsTheCanvasWhenItIsKnown() {
+        GameHost.status = "own Activity"
+        GameHost.canvas = "800 x 360 dp"
+        assertEquals("Game screen: own Activity, canvas 800 x 360 dp", GameHost.line())
+        GameHost.canvas = null
+        GameHost.status = null
+    }
+
+    @Test
     fun lineSaysWhatTheGameScreenRanOn() {
         GameHost.status = null
         assertNull(GameHost.line())

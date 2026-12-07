@@ -1181,7 +1181,10 @@ object ScriptHost {
         val ctx = appContext
         val why = GameHost.whyNot(ctx != null && BetaPrefs.gameActivity, mode, keys, android.os.Build.VERSION.SDK_INT)
         screenInActivity = false
-        if (mode == "fullscreen") GameHost.status = "keyboard window" + (why?.let { " ($it)" } ?: "")
+        if (mode == "fullscreen") {
+            GameHost.status = "keyboard window" + (why?.let { " ($it)" } ?: "")
+            GameHost.canvas = null
+        }
         if (why == null && ctx != null) {
             screenInActivity = true
             val id = GameHost.launch(ctx, turn)
@@ -1861,8 +1864,13 @@ object ScriptHost {
         }
 
         def(kb, "keyboardSize") { _ ->
-            val sz = KeyboardGeometry.size()
-            mapOf("width" to (sz?.width ?: 0f), "height" to (sz?.height ?: 0f))
+            // beta 25: while the game screen has not laid out yet, the size it will have; later its own canvas (see GameActivity), never the hidden keyboard window
+            val ex = if (screenInActivity && !GameHost.layerReady) GameHost.expected else null
+            if (ex != null) mapOf("width" to ex[0], "height" to ex[1])
+            else {
+                val sz = KeyboardGeometry.size()
+                mapOf("width" to (sz?.width ?: 0f), "height" to (sz?.height ?: 0f))
+            }
         }
         def(kb, "keys") { _ ->
             KeyboardGeometry.visible().mapNotNull { (h, r) ->

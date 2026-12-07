@@ -174,3 +174,20 @@ after changing it). Compare the frame lines and the swap time in the slow-frame 
 With "GL layers on a SurfaceView (test)" on, the 3D world did not show in the game: the app behind the keyboard showed through, and only the HUD (minimap, skill buttons, quest text) was drawn, because that is normal keyboard drawing. A SurfaceView does not layer correctly inside an input-method window, so no frame comparison was possible. Beta 24 moves full-screen games to an Activity of their own, where a SurfaceView layers properly.
 
 **A repeatable line (to take with beta 24 or later):** the same fight and route, with "Full-screen games in their own screen (test)" off and on, then on together with the SurfaceView switch. The `Game screen:` and `GL layer view:` lines say what each run used.
+
+## Beta 24: full-screen game in its own Activity (Redmi 9C)
+
+Jade Peaks, about 3.5 minutes of play, "Full-screen games in their own screen" on together with "GL layers on a SurfaceView" on (`Game screen: own Activity`, `GL layer view: SurfaceView`), phone charging at 3%:
+
+| | Beta 22, keyboard window, golem fight | Beta 24, own Activity |
+|---|---|---|
+| Frames | avg 26-37 ms, p95 66-116 ms | avg 16.5 ms, p95 16 ms |
+| Slow frames (over 32 ms) | 10-16% | 2.5% |
+| GL pass in slow frames | about 50% | 3% |
+| UI thread in slow frames | about 84% | 60% |
+
+Caveats: the run is not known to include the golem fight, and both switches were on, so the share of each is not known. The remaining slow frames are the world loading (plugin timers of 130-460 ms, a file check on the main thread in `GlTextureFiles.register`) and plugin script time (plugin call over 10 ms in 50% of the slow frames; `ART_SPIRITS0` 15% and `terrainY` 9% of the sampled Lua time). Closing the game made the main thread wait about 300 ms in `GlRenderer.shutdown` (fixed in beta 25).
+
+**Faults seen:** controls and world markers laid out for the wrong shape, because `kb.keyboardSize()` still measured the keyboard window (fixed in beta 25).
+
+**To take next:** the same golem fight with the Activity switch on and the SurfaceView switch off, then both on, to split the two gains.

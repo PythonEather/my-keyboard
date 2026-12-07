@@ -674,8 +674,11 @@ internal fun KeyboardScreen(
     val density = LocalDensity.current
     val edgeContext = LocalContext.current
     SideEffect {
-        KeyboardGeometry.layer = layer
-        KeyboardGeometry.density = density
+        // beta 25: while the game screen runs in its Activity, its canvas is the geometry (GameActivity puts the keyboard's back when it ends)
+        if (!ScriptHost.screenInActivity) {
+            KeyboardGeometry.layer = layer
+            KeyboardGeometry.density = density
+        }
         KeyboardGeometry.actions = actions
         KeyboardGeometry.palette = palette
     }
