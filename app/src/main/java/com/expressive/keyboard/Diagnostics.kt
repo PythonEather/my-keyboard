@@ -114,6 +114,7 @@ internal object Diag {
             val spent = FrameCost.take(gapMs in 1..999 && gapMs >= BetaPrefs.slowFrameMs)
             if (last != 0L) {
                 val ms = gapMs
+                if (ms > 0) PlayStats.frame(ms)
                 // a gap of a second or more is the keyboard sitting idle, not a slow frame
                 if (ms in 1..999) {
                     frames.add(ms)
@@ -250,7 +251,7 @@ internal object Diag {
     fun isRunning(): Boolean = sampling
 
     fun reset() {
-        keyHandler.clear(); keyToFrame.clear(); suggestions.clear(); frames.clear(); slowFrames = 0; totalFrames = 0; FrameCost.resetSummary(); BridgeSplit.reset(); LuaHostStats.reset(); SceneCallStats.reset(); runCatching { ScriptHost.luaProfileReset() }
+        keyHandler.clear(); keyToFrame.clear(); suggestions.clear(); frames.clear(); slowFrames = 0; totalFrames = 0; PlayStats.reset(); FrameCost.resetSummary(); BridgeSplit.reset(); LuaHostStats.reset(); SceneCallStats.reset(); runCatching { ScriptHost.luaProfileReset() }
     }
 
     // ---- snapshot
@@ -323,6 +324,7 @@ internal object Diag {
             if (s.suggestionUs.count > 0) append("Suggestions (own thread): avg ${f1(s.suggestionUs.avg / 1000)} ms, p95 ${f1(s.suggestionUs.p95 / 1000.0)} ms, max ${f1(s.suggestionUs.max / 1000.0)} ms\n")
             if (s.keyToFrameMs.count > 0) append("Press to next frame: avg ${f1(s.keyToFrameMs.avg)} ms, p95 ${s.keyToFrameMs.p95} ms, max ${s.keyToFrameMs.max} ms\n")
             if (s.frameMs.count > 0) append("Frames: avg ${f1(s.frameMs.avg)} ms, p95 ${s.frameMs.p95} ms, slow (over 32 ms) ${f1(s.slowFramePercent)}%\n")
+            PlayStats.line()?.let { append(it).append('\n') }
             FrameCost.summary()?.let { append(it).append('\n') }
             BridgeSplit.line()?.let { append(it).append('\n') }
             LuaHostStats.line()?.let { append(it).append('\n') }
@@ -610,5 +612,66 @@ internal object SlowFrameLog {
     fun clear(ctx: Context) {
         synchronized(pending) { pending.clear() }
         runCatching { file(ctx).delete() }
+    }
+}
+
+/**
+ * 12.1.0 beta 38: the frames of the keyboard's main thread while a game screen is open, the first 30 seconds of each open skipped
+ * (the world loads then; Phase 0 of the PocketLight plan judges loading on its own). The "Frames:" line mixes typing, the keyboard's own
+ * screens, loading and play, so it cannot say whether play alone is smooth. Every gap between frames counts here, also one of a second
+ * or more. The 95th percentile comes from a count per millisecond, so nothing grows however long the game runs.
+ */
+internal object PlayStats {
+    private const val SKIP_MS = 30_000L
+    private val lock = Any()
+    private val perMs = IntArray(1000)   // frames per gap in ms; a longer gap goes into the last slot
+    private var count = 0
+    private var sumMs = 0L
+    private var maxMs = 0L
+    private var slow = 0
+    private var over50 = 0
+    private var over100 = 0
+    private var opens = 0
+    private var lastLaunch = 0L
+
+    /** One frame gap in ms, from the main thread's frame callback. */
+    fun frame(ms: Long) {
+        if (!GameHost.attached) return
+        val launch = GameHost.launchAt
+        val now = SystemClock.elapsedRealtime()
+        synchronized(lock) {
+            if (launch != lastLaunch) { lastLaunch = launch; opens++ }
+            if (now - launch < SKIP_MS) return
+            count++
+            sumMs += ms
+            if (ms > maxMs) maxMs = ms
+            perMs[if (ms > 999L) 999 else ms.toInt()]++
+            if (ms > 32) slow++
+            if (ms > 50) over50++
+            if (ms > 100) over100++
+        }
+    }
+
+    fun reset() {
+        synchronized(lock) {
+            java.util.Arrays.fill(perMs, 0)
+            count = 0; sumMs = 0L; maxMs = 0L; slow = 0; over50 = 0; over100 = 0; opens = 0; lastLaunch = 0L
+        }
+    }
+
+    /** The report line; null until a game screen has been open for more than 30 seconds. */
+    fun line(): String? = synchronized(lock) {
+        if (count == 0) return null
+        var p95 = 0
+        var seen = 0
+        val want = (count * 95L + 99L) / 100L
+        for (i in perMs.indices) {
+            seen += perMs[i]
+            if (seen >= want) { p95 = i; break }
+        }
+        fun f1(v: Double) = String.format(java.util.Locale.US, "%.1f", v)
+        "Play only (game screen open, first 30 s of each open skipped, $opens open(s)): $count frames in ${f1(sumMs / 1000.0)} s, " +
+            "avg ${f1(sumMs.toDouble() / count)} ms, p95 $p95 ms, slow (over 32 ms) ${f1(slow * 100.0 / count)}%, " +
+            "over 50 ms $over50, over 100 ms $over100, longest $maxMs ms"
     }
 }
