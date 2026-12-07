@@ -7,7 +7,7 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.1.0beta29 | 2026-12-07 | _not committed yet_ | |
+| 12.1.0beta30 | 2026-12-07 | _not committed yet_ | |
 | 12.1.0beta28 | 2026-12-07 | `cb5a331` | 12.1.0beta28: tested rendering features on by default, SurfaceView only in the game screen, orientation in the manifest, beta 27 test result in the baseline notes |
 <!-- timeline:end -->
 

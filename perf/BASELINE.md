@@ -240,3 +240,5 @@ The logged slow frames from a heavy stretch show a UI swap of 46 to 98 ms with G
 
 **To take next (beta 29):** the same route and the same heavy stretch, with the old-way switch off and then on, and the `Game screen:` line each time.
 
+**To take next (beta 30):** open the game once and close it, then send the report. The `open:` part should show a small `onCreate` and the class that set the direction. The new `close:` part says where the close stall is.
+

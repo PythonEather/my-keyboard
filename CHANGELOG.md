@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta30
+Thirtieth beta of the performance update. Full notes: `release-notes/12.1.0beta30.md`.
+- **The game screen no longer asks Android to turn the screen from `onCreate`.** The direction is in the manifest now: there is one Activity class for landscape, the other landscape, portrait and locked as held, and the launch picks the class from the plugin's `display` and `"orientation"`. In a beta 28 report the old call (`requestedOrientation`) was 261 of the 269 ms of `onCreate`, a blocking call to Android on the main thread.
+- **Close timing in the report.** The `Game screen:` line gets a `close:` part: how long `finish()` took, how long until the Activity was gone, and the longest gap between frames right after. It is there to find the 250 to 680 ms stall when a game closes.
+- **The `open:` part of the line changed.** It no longer says how long turning the screen took (it is no longer asked); it names the Activity class that set the direction.
+- **What to send for beta 30 is in `perf/BASELINE.md`**
+
 ## 12.1.0beta29
 Twenty-ninth beta of the performance update. Full notes: `release-notes/12.1.0beta29.md`.
 - **Every performance switch is the default way now, and the switch is gone.** The page Diagnostics -> Performance (beta) listed 48 switches (short frame limit, GL mesh feed, instanced and flat 3D scenes, packed and flat Lua data, native JSON and noise, background audio, physics and dictionary work, off-thread questions to the typing app, GL thread priority, SurfaceView in the game screen, remembered and smooth resolution, the game screen, and more). They were all on by default; none can be turned off any more, and their stored values are cleared once.

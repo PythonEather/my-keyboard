@@ -75,4 +75,17 @@ class GameHostTest {
         assertEquals("Game screen: own Activity", GameHost.line())
         GameHost.status = null
     }
+
+    @Test
+    fun theScreenDirectionPicksTheActivityClass() {
+        assertEquals("plain", GameHost.kindFor(null))
+        assertEquals("landscape", GameHost.kindFor(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE))
+        assertEquals("reverse landscape", GameHost.kindFor(ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE))
+        assertEquals("portrait", GameHost.kindFor(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT))
+        assertEquals("locked", GameHost.kindFor(ActivityInfo.SCREEN_ORIENTATION_LOCKED))
+        // the pairs the launch uses: a landscape game on a phone held portrait needs the landscape class, a portrait game held portrait only a lock
+        assertEquals("landscape", GameHost.kindFor(GameHost.orientationFor(0, "landscape", false)))
+        assertEquals("locked", GameHost.kindFor(GameHost.orientationFor(0, "portrait", false)))
+        assertEquals("plain", GameHost.kindFor(GameHost.orientationFor(0, "any", false)))
+    }
 }

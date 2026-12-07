@@ -56,10 +56,52 @@
             android:windowSoftInputMode="adjustResize" />
 
         <!-- 12.1.0 beta 24: full-screen plugin screens (without keys) in an Activity of their own, in the keyboard's process (GameActivity.kt).
-             Own task and not in the recents, so the game does not sit among the apps; the screen turns are set in code from the plugin's display. -->
+             Own task and not in the recents, so the game does not sit among the apps; the screen direction is set by the class that is started (GameHost.kindFor). -->
         <activity
             android:name=".GameActivity"
             android:exported="false"
+            android:theme="@style/Theme.ExpressiveKeyboard.Game"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="stateAlwaysHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|density|uiMode|fontScale" />
+
+        <!-- 12.1.0 beta 30: the same game screen, with the screen direction in the manifest instead of a call in onCreate (GameHost.kindFor). -->
+        <activity
+            android:name=".GameActivityLandscape"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.ExpressiveKeyboard.Game"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="stateAlwaysHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|density|uiMode|fontScale" />
+        <activity
+            android:name=".GameActivityReverseLandscape"
+            android:exported="false"
+            android:screenOrientation="reverseLandscape"
+            android:theme="@style/Theme.ExpressiveKeyboard.Game"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="stateAlwaysHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|density|uiMode|fontScale" />
+        <activity
+            android:name=".GameActivityPortrait"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.ExpressiveKeyboard.Game"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="stateAlwaysHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|density|uiMode|fontScale" />
+        <activity
+            android:name=".GameActivityLocked"
+            android:exported="false"
+            android:screenOrientation="locked"
             android:theme="@style/Theme.ExpressiveKeyboard.Game"
             android:taskAffinity=""
             android:excludeFromRecents="true"

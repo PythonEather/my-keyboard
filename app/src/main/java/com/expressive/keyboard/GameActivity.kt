@@ -60,6 +60,12 @@ internal object GameHost {
     @Volatile var launchAt = 0L
     @Volatile var openTimes: String? = null
 
+    /** 12.1.0 beta 30: which Activity class the last launch used (it carries the screen direction in its manifest entry), and what the last close cost, for the report. */
+    @Volatile var kind = "plain"
+    @Volatile var closeTimes: String? = null
+    private var finishMs = -1L
+    private var finishAt = 0L
+
     private var current: Activity? = null
     private var launchId = 0
 
@@ -80,6 +86,27 @@ internal object GameHost {
         "portrait" -> if (heldLandscape) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_LOCKED
         "landscape" -> if (heldLandscape) ActivityInfo.SCREEN_ORIENTATION_LOCKED else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         else -> orientationFor(turn)
+    }
+
+    /**
+     * 12.1.0 beta 30: the Activity class for a screen direction. The direction is in the manifest entry of the class, so Android turns the screen
+     * while it starts the Activity and the main thread never waits for it (requestedOrientation in onCreate was a blocking call to Android that
+     * took 261 ms in a beta 28 report). Pure, so it can be tested without a phone.
+     */
+    fun kindFor(ask: Int?): String = when (ask) {
+        null -> "plain"
+        ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE -> "landscape"
+        ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE -> "reverse landscape"
+        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT -> "portrait"
+        else -> "locked"
+    }
+
+    private fun classFor(kind: String): Class<out Activity> = when (kind) {
+        "landscape" -> GameActivityLandscape::class.java
+        "reverse landscape" -> GameActivityReverseLandscape::class.java
+        "portrait" -> GameActivityPortrait::class.java
+        "locked" -> GameActivityLocked::class.java
+        else -> GameActivity::class.java
     }
 
     fun orientationFor(turn: Int): Int = when {
@@ -124,7 +151,7 @@ internal object GameHost {
     }
 
     /** The report line, or null when no full-screen screen was opened. */
-    fun line(): String? = status?.let { "Game screen: $it" + (canvas?.let { c -> ", canvas $c" } ?: "") + (openTimes?.let { t -> ", open: $t" } ?: "") }
+    fun line(): String? = status?.let { "Game screen: $it" + (canvas?.let { c -> ", canvas $c" } ?: "") + (openTimes?.let { t -> ", open: $t" } ?: "") + (closeTimes?.let { t -> ", close: $t" } ?: "") }
 
     /** Asks Android to start the game Activity. Returns false when the call itself failed (a start that Android drops without saying is caught by the 1.5 s check). */
     fun launch(ctx: Context, turn: Int, orient: String? = null): Int {
@@ -137,9 +164,17 @@ internal object GameHost {
         }.getOrNull()
         launchId++
         val id = launchId
+        val chosen = runCatching {
+            val (w, h) = displayPx(ctx)
+            kindFor(orientationFor(turn, orient, w > h))
+        }.getOrElse { kindFor(orientationFor(turn, orient, false)) }
+        kind = chosen
+        closeTimes = null
+        finishMs = -1L
+        finishAt = 0L
         val ok = runCatching {
             ctx.startActivity(
-                Intent(ctx, GameActivity::class.java)
+                Intent(ctx, classFor(chosen))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
                     .putExtra(EXTRA_TURN, turn)
                     .putExtra(EXTRA_ORIENT, orient ?: "")
@@ -166,7 +201,32 @@ internal object GameHost {
         val a = current
         current = null
         attached = false
-        if (a != null) runCatching { a.finish() }
+        if (a != null) {
+            val t0 = SystemClock.elapsedRealtime()
+            runCatching { a.finish() }
+            finishAt = t0
+            finishMs = SystemClock.elapsedRealtime() - t0
+        }
+    }
+
+    /** 12.1.0 beta 30: after the game Activity is gone, how long the main thread went between frames, for the report (looks for the stall at close). */
+    private fun watchClose(t0: Long) {
+        val ch = runCatching { android.view.Choreographer.getInstance() }.getOrNull() ?: return
+        var last = t0
+        var worst = 0L
+        var frames = 0
+        val finished = finishMs
+        val afterFinish = if (finishAt > 0L) t0 - finishAt else -1L
+        ch.postFrameCallback(object : android.view.Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                val now = SystemClock.elapsedRealtime()
+                worst = maxOf(worst, now - last)
+                last = now
+                frames++
+                if (frames < 15 && now - t0 < 2500L) ch.postFrameCallback(this)
+                else closeTimes = "finish() took ${if (finished >= 0) "$finished ms" else "no time (the plugin did not ask)"}, Activity gone ${if (afterFinish >= 0) "$afterFinish ms" else "-"} after it, longest gap between $frames frames after that $worst ms"
+            }
+        })
     }
 
     /**
@@ -174,6 +234,7 @@ internal object GameHost {
      * caused was not acted on while the game ran, so it is done now when the keyboard window is still hidden.
      */
     fun ended(a: Activity) {
+        watchClose(SystemClock.elapsedRealtime())
         if (current === a) current = null
         attached = false
         layerReady = false
@@ -193,7 +254,7 @@ internal object GameHost {
  * overlay with its touches, the panel, the ✕), on a normal window, so a SurfaceView layers correctly and Android sees a game in the foreground
  * instead of a keyboard window that gets hidden. No keys: a screen that asked for keys stays in the keyboard window.
  */
-class GameActivity : ComponentActivity() {
+open class GameActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // the plugin closed the screen before the Activity got going
@@ -203,11 +264,7 @@ class GameActivity : ComponentActivity() {
         }
         val tStart = SystemClock.elapsedRealtime()
         KeyboardPrefs.ensureInit(this)
-        val tRot0 = SystemClock.elapsedRealtime()
-        val heldLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        val ask = GameHost.orientationFor(GameHost.turnOf(intent), GameHost.orientOf(intent), heldLandscape)
-        if (ask != null) requestedOrientation = ask
-        val rotMs = SystemClock.elapsedRealtime() - tRot0
+        // 12.1.0 beta 30: the screen direction is in the manifest entry of this class (see GameHost.kindFor); nothing is asked of Android here
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -276,8 +333,7 @@ class GameActivity : ComponentActivity() {
         }
         GameHost.attach(this)
         val now = SystemClock.elapsedRealtime()
-        GameHost.openTimes = "start to onCreate ${tStart - GameHost.launchAt} ms, onCreate ${now - tStart} ms, of which turning the screen $rotMs ms" +
-            (if (ask == null) " (the plugin follows the phone, no turn asked)" else "")
+        GameHost.openTimes = "start to onCreate ${tStart - GameHost.launchAt} ms, onCreate ${now - tStart} ms, screen direction from the Activity class (${GameHost.kind})"
         // the slow-frame log and the stall sampler follow the game window now, not the keyboard window
         window.decorView.post { Diag.gameWindowShown(applicationContext, window) }
     }
@@ -296,3 +352,9 @@ class GameActivity : ComponentActivity() {
         GameHost.ended(this)
     }
 }
+
+/** 12.1.0 beta 30: the same game screen with its direction set in the manifest (landscape, the other landscape, portrait, locked as held). See GameHost.kindFor. */
+class GameActivityLandscape : GameActivity()
+class GameActivityReverseLandscape : GameActivity()
+class GameActivityPortrait : GameActivity()
+class GameActivityLocked : GameActivity()
