@@ -89,7 +89,20 @@ object LongTexts {
 
     private fun previewOf(text: CharSequence): String {
         val head = text.subSequence(0, minOf(text.length, PREVIEW_CHARS * 2)).toString()
-        return head.replace(SEP, ' ').replace(Regex("\\s+"), " ").trim().take(PREVIEW_CHARS)
+        // 12.1.0 beta 32: runs of spaces and breaks become one space by hand (no regex on the main thread)
+        val sb = StringBuilder(PREVIEW_CHARS + 8)
+        var gap = false
+        for (ch in head) {
+            if (ch == SEP || ch.isWhitespace()) {
+                gap = true
+            } else {
+                if (gap && sb.isNotEmpty()) sb.append(' ')
+                gap = false
+                sb.append(ch)
+                if (sb.length >= PREVIEW_CHARS) break
+            }
+        }
+        return sb.toString().take(PREVIEW_CHARS)
     }
 
     // ------------------------------------------------------------------ saving

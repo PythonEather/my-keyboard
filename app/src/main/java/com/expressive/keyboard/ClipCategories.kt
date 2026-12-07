@@ -100,9 +100,21 @@ internal object ClipCategories {
 
     fun byId(id: String?): ClipCategory? = if (id == null) null else categories.firstOrNull { it.id == id }
 
-    private val link = Regex("""^\s*(?:https?://|www\.)\S+\s*$""", RegexOption.IGNORE_CASE)
+    private val LINK_PREFIXES = arrayOf("http://", "https://", "www.")
 
-    fun isLink(entry: String): Boolean = !ClipImages.isImage(entry) && !LongTexts.isLong(entry) && entry.length < 2000 && link.matches(entry)
+    /** 12.1.0 beta 32: no regex (beta 31 report: the main thread stood 314 ms in a regex search from the clipboard panel). One link, nothing else but spaces around it. */
+    fun isLink(entry: String): Boolean {
+        if (entry.length >= 2000 || ClipImages.isImage(entry) || LongTexts.isLong(entry)) return false
+        val t = entry.trim()
+        if (t.isEmpty()) return false
+        for (p in LINK_PREFIXES) {
+            if (t.length > p.length && t.startsWith(p, ignoreCase = true)) {
+                for (k in p.length until t.length) if (t[k].isWhitespace()) return false
+                return true
+            }
+        }
+        return false
+    }
 
     fun mask(text: String): String = "•".repeat(text.trim().length.coerceIn(4, 12))
 

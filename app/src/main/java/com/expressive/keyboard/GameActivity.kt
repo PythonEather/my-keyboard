@@ -41,6 +41,7 @@ internal object GameHost {
     private const val EXTRA_TURN = "turn"
     private const val EXTRA_ORIENT = "orient"
     private const val EXTRA_PICTURE = "picture"
+    private const val EXTRA_GLTURN = "gl_turn"
 
     /** The game Activity is on screen (set in its onCreate). The service waits 1.5 s for this after it asked Android to start it. */
     @Volatile var attached = false
@@ -71,8 +72,12 @@ internal object GameHost {
     /** 12.1.0 beta 31: the turn (90 or -90) the app draws itself in the game screen that is up, 0 = none (the screen direction is Android's). Set when the Activity attaches. */
     @Volatile var pictureTurn = 0
 
+    /** 12.1.0 beta 32: the same turn (90, -90) when the layers that fill the screen are drawn upright on a SurfaceView and turned by the last GL pass, else 0. */
+    @Volatile var glTurn = 0
+
     /** What the last launch asked for as a picture turn, for the report. */
     @Volatile private var pictureAsked = 0
+    @Volatile private var glAsked = 0
 
     /** 12.1.0 beta 31: the stretches where the main thread stood still during the last close (names of the calls), one report line each. Null until a close was traced. */
     @Volatile var closeStalls: String? = null
@@ -125,7 +130,14 @@ internal object GameHost {
     }
 
     /** What the report says about the Activity class and the picture turn of the last launch. */
-    fun kindText(): String = kind + if (pictureAsked != 0) ", picture turned $pictureAsked degrees by the app, the screen is not turned" else ""
+    fun kindText(): String = kind + if (pictureAsked != 0) ", picture turned $pictureAsked degrees by the app, the screen is not turned" +
+        (if (glAsked != 0) ", full-screen GL layers turned in the GL pass" else "") else ""
+
+    /**
+     * 12.1.0 beta 32: the turn for the GL pass: the picture turn of the screen when the test switch "turn the picture in the GL pass" is on and smooth
+     * resolution scaling (which holds the turning pass) is on, else 0. Pure, so it can be tested without a phone.
+     */
+    fun glTurnFor(picture: Int, on: Boolean, smooth: Boolean): Int = if (picture != 0 && on && smooth) picture else 0
 
     private fun classFor(kind: String): Class<out Activity> = when (kind) {
         "landscape" -> GameActivityLandscape::class.java
@@ -196,10 +208,14 @@ internal object GameHost {
         }.getOrDefault(false)
         val ask = orientationFor(turn, orient, held)
         // beta 31: with the test switch on, a landscape game on an upright phone opens in the upright "locked" class and draws itself turned
-        val picture = pictureTurnFor(ask, held, BetaPrefs.gameTurnPicture)
+        // beta 32: the GL-pass switch needs the picture turn as well, so it counts for it
+        val glOn = BetaPrefs.gameTurnGl
+        val picture = pictureTurnFor(ask, held, BetaPrefs.gameTurnPicture || glOn)
+        val glTurn = glTurnFor(picture, glOn, BetaPrefs.glSmoothScale)
         val chosen = if (picture != 0) "locked" else kindFor(ask)
         kind = chosen
         pictureAsked = picture
+        glAsked = glTurn
         closeTimes = null
         closeStalls = null
         val ok = runCatching {
@@ -209,6 +225,7 @@ internal object GameHost {
                     .putExtra(EXTRA_TURN, turn)
                     .putExtra(EXTRA_ORIENT, orient ?: "")
                     .putExtra(EXTRA_PICTURE, picture)
+                    .putExtra(EXTRA_GLTURN, glTurn)
             )
         }.isSuccess
         if (!ok) status = "keyboard window (Android refused to start the game screen)"
@@ -224,10 +241,14 @@ internal object GameHost {
     /** 12.1.0 beta 31: the picture turn this Activity was started with (90, -90 or 0). */
     fun pictureOf(i: Intent?): Int = i?.getIntExtra(EXTRA_PICTURE, 0) ?: 0
 
+    /** 12.1.0 beta 32: the turn this Activity's full-screen GL layers get in the GL pass (90, -90 or 0). */
+    fun glTurnOf(i: Intent?): Int = i?.getIntExtra(EXTRA_GLTURN, 0) ?: 0
+
     fun attach(a: Activity) {
         current = a
         attached = true
         pictureTurn = pictureOf(a.intent)
+        glTurn = glTurnOf(a.intent)
         status = "own Activity"
     }
 
@@ -245,7 +266,10 @@ internal object GameHost {
      */
     fun ended(a: Activity) {
         CloseTrace.mark("Activity destroyed")
-        if (current == null || current === a) pictureTurn = 0
+        if (current == null || current === a) {
+            pictureTurn = 0
+            glTurn = 0
+        }
         if (current === a) current = null
         attached = false
         layerReady = false
@@ -402,6 +426,9 @@ open class GameActivity : ComponentActivity() {
         KeyboardPrefs.ensureInit(this)
         // 12.1.0 beta 31: 90 or -90 when the app draws the landscape picture turned inside this upright screen (test switch), else 0
         val picture = GameHost.pictureOf(intent)
+        // beta 32: set now, so the first composition already knows which layers the upright SurfaceView host draws
+        val glTurn = GameHost.glTurnOf(intent)
+        GameHost.glTurn = glTurn
         // 12.1.0 beta 30: the screen direction is in the manifest entry of this class (see GameHost.kindFor); nothing is asked of Android here
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -453,7 +480,8 @@ open class GameActivity : ComponentActivity() {
                     SideEffect { if (KeyboardGeometry.layer === gameLayer) KeyboardGeometry.density = gameDensity }
                     val canvas: @Composable () -> Unit = {
                         Box(
-                            Modifier.fillMaxSize().background(Color.Black).onGloballyPositioned {
+                            // beta 32: with the GL turn the SurfaceView is under the canvas, so the canvas must not paint black over it
+                            Modifier.fillMaxSize().background(if (glTurn != 0) Color.Transparent else Color.Black).onGloballyPositioned {
                                 gameLayer.coords = it
                                 GameHost.layerReady = true
                                 GameHost.canvas = "${(it.size.width / gameDensity.density).roundToInt()} x ${(it.size.height / gameDensity.density).roundToInt()} dp"
@@ -470,7 +498,12 @@ open class GameActivity : ComponentActivity() {
                         }
                     }
                     // beta 31: the same turned canvas the keyboard window uses for a landscape screen (touches are mapped back through the layer)
-                    if (picture != 0) ScreenTurn(picture, canvas) else canvas()
+                    if (picture != 0 && glTurn != 0) {
+                        Box(Modifier.fillMaxSize()) {
+                            TurnedGlLayers(glTurn)
+                            ScreenTurn(picture, canvas)
+                        }
+                    } else if (picture != 0) ScreenTurn(picture, canvas) else canvas()
                 }
             }
         }

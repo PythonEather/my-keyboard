@@ -253,3 +253,12 @@ The close: the 366 ms close frame held a 220 ms Binder call and a 69 ms wait for
 The world load still shows `PhysicsNative.create` stuck 299 ms and `addMesh` 267 ms on the script thread. The first frame of the game had a GL draw of 148 ms, 133 ms of it in the 3D scene (not known whether shader work).
 
 **To take next (beta 31):** open a landscape game, close it with the cross, open it again, close it again, then send the report. Read `Game screen: ... close:` (the steps of the close with their time), the `Close stall:` lines, `Shader programs built` and `Physics:`. Then once more with "Landscape games: turn the picture, not the screen (test)" on, and say whether the picture shows, is upright when the phone is held sideways and takes touches in the right place.
+
+## Beta 31 (Redmi 9C, benchmark game in its own Activity)
+
+Switch off (screen turned by Android): frames avg 16.6 ms, p95 16 ms, 5.0% slow (161 slow frames, plugin call 94%). `Game screen: ... open: start to onCreate 993 ms, onCreate 8 ms`, close: Activity destroyed +408 ms with a 185 ms main-thread wait in `activityPaused`. `Physics:` create 1 ms on the script thread (beta 30: 299 ms). Shader builds on the first run after install: GL layer 1142 ms, 3D scene 255 ms and 155 ms.
+
+"Turn the picture, not the screen" on (TextureView): start to onCreate 148 ms, frames avg 17.9 ms, p95 33 ms, 13.1% slow, close +902 ms. Shader builds after a restart: 15, 3 and 4 ms.
+
+**To take next (beta 32):** switch on "Landscape games: turn the picture in the GL pass", open and close the game twice, send the report. Say whether the picture is upright, not mirrored, and whether touches land right.
+

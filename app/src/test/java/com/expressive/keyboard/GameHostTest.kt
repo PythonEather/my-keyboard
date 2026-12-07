@@ -135,4 +135,26 @@ class GameHostTest {
         GameHost.closeTimes = null
         GameHost.status = null
     }
+
+    private fun glItem(w: Float = 0f, h: Float = 0f, alpha: Float = 1f, rotation: Float = 0f, feedback: Boolean = false) = OverlayItem.Gl(
+        0f, 0f, w, h, "", "", emptyMap(), null, 1f, 0, false, androidx.compose.ui.graphics.Color.Black, alpha, rotation, feedback = feedback
+    )
+
+    @Test
+    fun theGlTurnNeedsThePictureTurnTheSwitchAndSmoothScaling() {
+        assertEquals(90, GameHost.glTurnFor(90, true, true))
+        assertEquals(-90, GameHost.glTurnFor(-90, true, true))
+        assertEquals(0, GameHost.glTurnFor(0, true, true))
+        assertEquals(0, GameHost.glTurnFor(90, false, true))
+        assertEquals(0, GameHost.glTurnFor(90, true, false))
+    }
+
+    @Test
+    fun onlyALayerThatFillsTheScreenGoesToTheTurnedHost() {
+        assertEquals(true, GlTurn.fits(glItem()))
+        assertEquals(false, GlTurn.fits(glItem(w = 100f, h = 50f)))
+        assertEquals(false, GlTurn.fits(glItem(alpha = 0.5f)))
+        assertEquals(false, GlTurn.fits(glItem(rotation = 10f)))
+        assertEquals(false, GlTurn.fits(glItem(feedback = true)))
+    }
 }

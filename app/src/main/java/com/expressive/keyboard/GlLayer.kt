@@ -401,16 +401,17 @@ private const val VERT3 = "#version 300 es\nin vec2 aPos;\nout vec2 vUv;\nvoid m
  * 12.1.0 beta 26: the last pass of smooth resolution scaling. uP = (frame width / buffer width, frame height / buffer height, 1 / buffer width, 1 / buffer height).
  * The picture is read at the stretched position (the hardware does the bilinear stretch); with uK above 0 the four neighbours one texel away give an unsharp
  * mask that is held between their smallest and largest value, so edges come back without halos. Reads never leave the frame's corner of the buffer.
+ * Beta 32: with uT = 1 or -1 the frame is read turned by 90 degrees (the surface is upright, the frame is landscape), see GlRenderer.turn.
  */
 private const val SHARPNESS = 0.6f
-private const val UPSCALE3 = "#version 300 es\nprecision highp float;\nin vec2 vUv;\nuniform sampler2D uTex;\nuniform vec4 uP;\nuniform float uK;\nout vec4 o;\n" +
-            "void main() {\n  vec2 lo = uP.zw * 0.5;\n  vec2 hi = uP.xy - lo;\n  vec2 uv = clamp(vUv * uP.xy, lo, hi);\n  vec4 c = texture(uTex, uv);\n" +
+private const val UPSCALE3 = "#version 300 es\nprecision highp float;\nin vec2 vUv;\nuniform sampler2D uTex;\nuniform vec4 uP;\nuniform float uK;\nuniform float uT;\nout vec4 o;\n" +
+            "void main() {\n  vec2 lo = uP.zw * 0.5;\n  vec2 hi = uP.xy - lo;\n  vec2 q = vUv;\n  if (uT > 0.5) q = vec2(1.0 - vUv.y, vUv.x);\n  else if (uT < -0.5) q = vec2(vUv.y, 1.0 - vUv.x);\n  vec2 uv = clamp(q * uP.xy, lo, hi);\n  vec4 c = texture(uTex, uv);\n" +
             "  if (uK > 0.0) {\n    vec4 n = texture(uTex, clamp(uv + vec2(0.0, uP.w), lo, hi));\n    vec4 s = texture(uTex, clamp(uv - vec2(0.0, uP.w), lo, hi));\n" +
             "    vec4 e = texture(uTex, clamp(uv + vec2(uP.z, 0.0), lo, hi));\n    vec4 f = texture(uTex, clamp(uv - vec2(uP.z, 0.0), lo, hi));\n" +
             "    vec4 mn = min(min(n, s), min(e, f));\n    vec4 mx = max(max(n, s), max(e, f));\n    vec4 sh = c + uK * (c * 4.0 - n - s - e - f) * 0.25;\n" +
             "    c = clamp(sh, min(mn, c), max(mx, c));\n    c.rgb = min(c.rgb, vec3(c.a));\n  }\n  o = c;\n}\n"
-private const val UPSCALE2 = "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec2 vUv;\nuniform sampler2D uTex;\nuniform vec4 uP;\nuniform float uK;\n" +
-            "void main() {\n  vec2 lo = uP.zw * 0.5;\n  vec2 hi = uP.xy - lo;\n  vec2 uv = clamp(vUv * uP.xy, lo, hi);\n  vec4 c = texture2D(uTex, uv);\n" +
+private const val UPSCALE2 = "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec2 vUv;\nuniform sampler2D uTex;\nuniform vec4 uP;\nuniform float uK;\nuniform float uT;\n" +
+            "void main() {\n  vec2 lo = uP.zw * 0.5;\n  vec2 hi = uP.xy - lo;\n  vec2 q = vUv;\n  if (uT > 0.5) q = vec2(1.0 - vUv.y, vUv.x);\n  else if (uT < -0.5) q = vec2(vUv.y, 1.0 - vUv.x);\n  vec2 uv = clamp(q * uP.xy, lo, hi);\n  vec4 c = texture2D(uTex, uv);\n" +
             "  if (uK > 0.0) {\n    vec4 n = texture2D(uTex, clamp(uv + vec2(0.0, uP.w), lo, hi));\n    vec4 s = texture2D(uTex, clamp(uv - vec2(0.0, uP.w), lo, hi));\n" +
             "    vec4 e = texture2D(uTex, clamp(uv + vec2(uP.z, 0.0), lo, hi));\n    vec4 f = texture2D(uTex, clamp(uv - vec2(uP.z, 0.0), lo, hi));\n" +
             "    vec4 mn = min(min(n, s), min(e, f));\n    vec4 mx = max(max(n, s), max(e, f));\n    vec4 sh = c + uK * (c * 4.0 - n - s - e - f) * 0.25;\n" +
@@ -465,6 +466,13 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     @Volatile private var density = 1f
     @Volatile private var viewW = 0
     @Volatile private var viewH = 0
+
+    /**
+     * 12.1.0 beta 32: 90 or -90 when the frame is landscape and the surface is upright: the frame is drawn at its own (landscape) size into the
+     * smooth-scaling buffer and the last pass turns it into the surface. [viewW] and [viewH] are then the size of the frame, not of the view.
+     * 0 = the frame has the shape of the surface. Set before the first [setSize].
+     */
+    @Volatile var turn = 0
 
     private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
     private var context: EGLContext = EGL14.EGL_NO_CONTEXT
@@ -589,6 +597,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     private var upTex = -1
     private var upP = -1
     private var upK = -1
+    private var upT = -1
 
     private val driver: String by lazy {
         Build.FINGERPRINT + "|" + GLES20.glGetString(GLES20.GL_VERSION) + "|" + GLES20.glGetString(GLES20.GL_RENDERER)
@@ -600,8 +609,14 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     }
 
     fun setSize(w: Int, h: Int) {
-        viewW = w
-        viewH = h
+        // beta 32: with a turn the view is upright and the frame is landscape
+        if (turn != 0) {
+            viewW = h
+            viewH = w
+        } else {
+            viewW = w
+            viewH = h
+        }
     }
 
     fun setItem(item: OverlayItem.Gl, d: Float) {
@@ -1258,11 +1273,12 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         upTex = GLES20.glGetUniformLocation(p, "uTex")
         upP = GLES20.glGetUniformLocation(p, "uP")
         upK = GLES20.glGetUniformLocation(p, "uK")
+        upT = GLES20.glGetUniformLocation(p, "uT")
         return true
     }
 
     /** The last pass of smooth scaling: the corner of the buffer that the frame filled (rw x rh of tw x th) is stretched over the whole surface (sw x sh), sharpened when asked. */
-    private fun upscale(sw: Int, sh: Int, rw: Int, rh: Int, tw: Int, th: Int) {
+    private fun upscale(sw: Int, sh: Int, rw: Int, rh: Int, tw: Int, th: Int, turned: Int = 0) {
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         GLES20.glViewport(0, 0, sw, sh)
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
@@ -1276,6 +1292,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         GLES20.glUniform1i(upTex, 0)
         GLES20.glUniform4f(upP, rw.toFloat() / tw, rh.toFloat() / th, 1f / tw, 1f / th)
         GLES20.glUniform1f(upK, if (sharpOn) SHARPNESS else 0f)
+        GLES20.glUniform1f(upT, turned.toFloat())
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         val q = quadBuf ?: floatBuf(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)).also { quadBuf = it }
         val loc = GLES20.glGetAttribLocation(upProg, "aPos")
@@ -1559,20 +1576,24 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         val sc = item.scale * (if (smoothOn && !smFailed && !item.feedback) 1f else quality)
         val dw = max(2, (viewW * sc).toInt())
         val dh = max(2, (viewH * sc).toInt())
-        if (dw != lastBufW || dh != lastBufH) {
+        // beta 32: with a turn the frame is landscape and the surface is upright, so the surface has the frame's sides swapped
+        val turnWanted = turn != 0 && smoothOn && !smFailed && !item.feedback
+        val reqW = if (turnWanted) dh else dw
+        val reqH = if (turnWanted) dw else dh
+        if (reqW != lastBufW || reqH != lastBufH) {
             val tex = drawTarget as? SurfaceTexture
             if (tex != null) {
-                tex.setDefaultBufferSize(dw, dh)
-                lastBufW = dw
-                lastBufH = dh
+                tex.setDefaultBufferSize(reqW, reqH)
+                lastBufW = reqW
+                lastBufH = reqH
             } else if (resize != null) {
                 // a SurfaceView: changing its buffer size lays the view out again, so at most once in 1.5 s
                 val now = SystemClock.elapsedRealtime()
                 if (lastBufW == 0 || now - lastResizeAt >= 1500L) {
-                    resize.invoke(dw, dh)
+                    resize.invoke(reqW, reqH)
                     lastResizeAt = now
-                    lastBufW = dw
-                    lastBufH = dh
+                    lastBufW = reqW
+                    lastBufH = reqH
                 }
             }
         }
@@ -1584,9 +1605,16 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         val surfH = max(1, sh[0])
         val scene = item.scene
         val wantDepth = (item.depth || scene != null) && depthOk
-        val smoothTarget = smoothOn && !item.feedback && quality < 0.995f && ensureSmoothFbo(surfW, surfH, wantDepth, item) && ensureUpscale(item)
-        val w = if (smoothTarget) max(2, (surfW * quality).roundToInt()) else surfW
-        val h = if (smoothTarget) max(2, (surfH * quality).roundToInt()) else surfH
+        // beta 32: a turned frame always goes through the smooth buffer (it has the frame's shape, the surface has the swapped one) and the last pass turns it
+        val frameW = if (turnWanted) surfH else surfW
+        val frameH = if (turnWanted) surfW else surfH
+        val smoothTarget = smoothOn && !item.feedback && (turnWanted || quality < 0.995f) && ensureSmoothFbo(frameW, frameH, wantDepth, item) && ensureUpscale(item)
+        val turnNow = turnWanted && smoothTarget
+        if (turn != 0) GlViewKind.turned = if (turnNow) "frame turned $turn degrees in the last GL pass (surface ${surfW}x$surfH, frame ${frameW}x$frameH)" else "NOT turned: the smooth buffer is not available, the picture is wrong"
+        val baseW = if (turnNow) frameW else surfW
+        val baseH = if (turnNow) frameH else surfH
+        val w = if (smoothTarget) max(2, (baseW * quality).roundToInt()) else surfW
+        val h = if (smoothTarget) max(2, (baseH * quality).roundToInt()) else surfH
         val offscreen = item.feedback && ensureFbo(w, h, wantDepth, item)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, if (offscreen) fbo[fbCur] else if (smoothTarget) smFbo else 0)
         GLES20.glViewport(0, 0, w, h)
@@ -1638,7 +1666,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             blit(w, h, fboTex[fbCur], item)
             fbCur = 1 - fbCur
         } else if (smoothTarget) {
-            upscale(surfW, surfH, w, h, smW, smH)
+            upscale(surfW, surfH, w, h, smW, smH, if (turnNow) turn else 0)
         }
 
         if (!EGL14.eglSwapBuffers(display, surface)) {
@@ -1861,9 +1889,12 @@ internal object GlViewKind {
     @Volatile @JvmField var scaling: String? = null
     @Volatile @JvmField var start: String? = null
 
+    /** 12.1.0 beta 32: what the last pass did with a landscape frame in an upright surface (null = no layer was turned). */
+    @Volatile @JvmField var turned: String? = null
+
     fun line(): String? {
         val n = name ?: return null
-        val view = "GL layer view: " + if (n == "SurfaceView") "SurfaceView (a layer of its own, no TextureView copy)" else n
+        val view = "GL layer view: " + (if (n == "SurfaceView") "SurfaceView (a layer of its own, no TextureView copy)" else n) + (turned?.let { ", $it" } ?: "")
         val s = scaling ?: return view
         return view + "\nGL resolution: " + s + (start?.let { ", $it" } ?: "")
     }
@@ -1936,6 +1967,9 @@ internal class GlSurfaceView(context: Context) : SurfaceView(context), SurfaceHo
     private var item: OverlayItem.Gl? = null
     private var density = 1f
 
+    /** 12.1.0 beta 32: 90 or -90 = this upright view shows a landscape frame, turned by the last GL pass (see GlRenderer.turn). Set before the surface exists. */
+    var turn = 0
+
     init {
         holder.addCallback(this)
         holder.setFormat(PixelFormat.TRANSLUCENT)
@@ -1955,6 +1989,7 @@ internal class GlSurfaceView(context: Context) : SurfaceView(context), SurfaceHo
         // the size of the surface follows the buffer size the renderer asked for, so it is not used as the size of the view
         if (renderer != null) return
         val r = GlRenderer(sh.surface, context.applicationContext) { bw, bh -> post { sh.setFixedSize(bw, bh) } }
+        r.turn = turn
         r.setSize(this.width, this.height)
         item?.let { r.setItem(it, density) }
         r.paused = windowVisibility != View.VISIBLE
@@ -1987,6 +2022,8 @@ internal class GlSurfaceView(context: Context) : SurfaceView(context), SurfaceHo
 
 @Composable
 internal fun BoxScope.GlItemLayer(item: OverlayItem.Gl) {
+    // beta 32: a layer that fills the game screen is drawn by TurnedGlLayers (upright, outside the turned canvas)
+    if (GlTurn.hosts(item)) return
     val d = LocalDensity.current.density
     val place = if (item.w > 0f && item.h > 0f) Modifier.offset(item.x.dp, item.y.dp).size(item.w.dp, item.h.dp) else Modifier.matchParentSize()
     AndroidView<View>(
@@ -1999,6 +2036,53 @@ internal fun BoxScope.GlItemLayer(item: OverlayItem.Gl) {
         },
         update = { (it as GlItemTarget).setItem(item, d) }
     )
+}
+
+/**
+ * 12.1.0 beta 32: the GL layers of a game screen whose picture the app turns (a landscape game on an upright phone) and whose test switch "turn the
+ * picture in the GL pass" is on. A layer that fills the screen is not drawn inside the turned canvas (a SurfaceView cannot be turned); an upright
+ * SurfaceView under the canvas shows it, and the last GL pass turns its landscape frame. Pure checks, so they can be tested without a phone.
+ */
+internal object GlTurn {
+    /** What the turned host may draw: a layer without its own place and size, opaque, not turned by the plugin, straight to the surface. */
+    fun fits(item: OverlayItem.Gl): Boolean = (item.w <= 0f || item.h <= 0f) && item.alpha >= 0.999f && item.rotation == 0f && !item.feedback
+
+    fun hosts(item: OverlayItem.Gl): Boolean = GameHost.glTurn != 0 && fits(item)
+}
+
+/** One upright SurfaceView for a layer that [GlTurn] hosts. It fills the whole window and takes no touches. */
+@Composable
+private fun BoxScope.TurnedGlView(item: OverlayItem.Gl, turn: Int, d: Float) {
+    AndroidView<View>(
+        factory = { GlSurfaceView(it).also { v -> v.turn = turn } },
+        modifier = Modifier.matchParentSize(),
+        update = { (it as GlItemTarget).setItem(item, d) }
+    )
+}
+
+/** 12.1.0 beta 32: the layers of the game screen that [GlTurn] hosts, under the turned canvas. Background layers first, then overlay layers, at most [GlSupport.MAX_LAYERS] each. */
+@Composable
+internal fun BoxScope.TurnedGlLayers(turn: Int) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    if (PartGuard.isOff(ctx, PartGuard.GL) || PartGuard.GL in PartGuard.offParts) return
+    val d = LocalDensity.current.density
+    val restart = GlSupport.restartTick.intValue
+    var n = 0
+    for (it in ScriptHost.backgroundItems) {
+        if (it is OverlayItem.Gl && GlTurn.fits(it) && n < GlSupport.MAX_LAYERS) {
+            val item = it
+            key("b", n, restart) { TurnedGlView(item, turn, d) }
+            n++
+        }
+    }
+    var m = 0
+    for (it in ScriptHost.overlayItems) {
+        if (it is OverlayItem.Gl && GlTurn.fits(it) && m < GlSupport.MAX_LAYERS) {
+            val item = it
+            key("o", m, restart) { TurnedGlView(item, turn, d) }
+            m++
+        }
+    }
 }
 
 /** kb.glDebug(true): the lines the GL threads write twice a second. Does not take touches. */

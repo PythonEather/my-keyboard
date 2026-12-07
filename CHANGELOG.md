@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta32
+Thirty-second beta of the performance update. Full notes: `release-notes/12.1.0beta32.md`.
+- **A second test switch: "Landscape games: turn the picture in the GL pass"** (Diagnostics -> Tests, off by default). Like the beta 31 switch, a landscape game on an upright phone opens in an upright game screen and Android never turns the display. A GL layer that fills the screen stays on the SurfaceView (beta 31 had to use the TextureView, and its report showed 21 to 34 ms swaps and 13.1% slow frames against 5.0%). The landscape frame is drawn at its own size into the smooth-scaling buffer and the last pass, which already stretches it to the surface, now reads it turned by 90 degrees. Controls and the HUD are turned by the app as in beta 31, and touches are mapped back as before.
+- **No regex in two clipboard helpers.** The Links filter test and the long-text preview are plain string code now. In the beta 31 report the main thread stood 314 ms in a regex search from the clipboard panel while a game closed; the exact caller is not proven, so this may not be all of it.
+- **The report says what the GL pass did** (`GL layer view: ... frame turned 90 degrees in the last GL pass`).
+- **What to send for beta 32 is in `perf/BASELINE.md`**
+
 ## 12.1.0beta31
 Thirty-first beta of the performance update. Full notes: `release-notes/12.1.0beta31.md`.
 - **A test switch to turn the picture, not the screen** (Diagnostics -> Tests, off by default). A game that asks for landscape, on a phone held upright, opens in an upright game screen and the keyboard draws the picture turned itself, the same way the old keyboard window did. Android is never asked to turn the display, which is where the 900 ms start, the redraw of the keyboard when the screen turns and the 446 ms wait before the screen is gone came from in the beta 30 report. GL layers in such a screen use the TextureView, because a SurfaceView cannot be turned.
