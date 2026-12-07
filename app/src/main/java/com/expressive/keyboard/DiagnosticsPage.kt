@@ -388,9 +388,9 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.SCENE_LIGHT_CAP, false
         )
         BetaToggle(
-            Icons.Rounded.Speed, "GL layers on a SurfaceView (test)",
-            "Draws GL layers and 3D scenes on a SurfaceView, a layer of the screen of their own, instead of a TextureView. This removes the extra copy the keyboard window makes of every frame. The picture is then drawn behind the keys and buttons, and what is behind the layer (the keyboard background or the app under it) is not shown through it. Takes effect when a GL layer starts (close and open the keyboard). Off by default, for testing whether the copy is what costs time in a heavy scene. Turn off if a layer is missing or flickers",
-            BetaPrefs.GL_SURFACE_VIEW, false
+            Icons.Rounded.Speed, "GL layers on a SurfaceView in the game screen",
+            "In the game screen, GL layers and 3D scenes are drawn on a SurfaceView, a layer of the screen of their own, instead of a TextureView. This removes the extra copy the keyboard window makes of every frame. Layers in the keyboard window always use the TextureView (a SurfaceView does not show there). Takes effect when a GL layer starts. On by default. Turn off if a game layer is missing or flickers",
+            BetaPrefs.GL_SURFACE_VIEW, true
         )
         BetaToggle(
             Icons.Rounded.Speed, "Start GL layers at the last resolution that held",
@@ -398,29 +398,24 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.GL_REMEMBER_LEVEL, true
         )
         BetaToggle(
-            Icons.Rounded.Speed, "Smooth resolution scaling (test)",
-            "The resolution changes in small steps (7%) without resizing the screen surface: the picture is drawn smaller inside a buffer of the full size and stretched over the whole screen in a last pass. Android's own stretch of a resized surface is what makes the picture look blurred at each step. The extra pass costs time on a weak GPU, which is what the report should show. Takes effect when a GL layer starts (close and open the keyboard). Off by default",
-            BetaPrefs.GL_SMOOTH_SCALE, false
+            Icons.Rounded.Speed, "Smooth resolution scaling",
+            "The resolution changes in small steps (7%) without resizing the screen surface: the picture is drawn smaller inside a buffer of the full size and stretched over the whole screen in a last pass. Android's own stretch of a resized surface is what makes the picture look blurred at each step. The extra pass costs a little time on a weak GPU. Takes effect when a GL layer starts (close and open the keyboard). On by default. Turn off to go back to resizing the surface",
+            BetaPrefs.GL_SMOOTH_SCALE, true
         )
         BetaToggle(
-            Icons.Rounded.Speed, "Sharpen when scaling smoothly (test)",
+            Icons.Rounded.Speed, "Sharpen when scaling smoothly",
             "The last pass of smooth resolution scaling also sharpens edges (five reads per pixel instead of one). Only used while \"Smooth resolution scaling\" is on. Turn off to see what the plain stretch costs and looks like",
             BetaPrefs.GL_SHARPEN, true
         )
         BetaToggle(
-            Icons.Rounded.Speed, "Full-screen games in their own screen (test)",
-            "A plugin screen that fills the screen and does not ask for keys opens in an Activity of its own, in the keyboard's own process, instead of the keyboard window. Android then sees a game in the foreground, not a keyboard window that gets hidden, and a SurfaceView layers properly. The game gets no copy of its data, so memory stays the same. Back, the cross or leaving the app closes the game. Typing games (screens with keys) stay in the keyboard window. Takes effect when the screen opens. If Android does not start the game screen within 1.5 s, the screen goes on in the keyboard window. The report says which one ran (Game screen line). Off by default",
-            BetaPrefs.GAME_ACTIVITY, false
+            Icons.Rounded.Speed, "Full-screen games in their own screen",
+            "A plugin screen that fills the screen and does not ask for keys opens in an Activity of its own, in the keyboard's own process, instead of the keyboard window. Android then sees a game in the foreground, not a keyboard window that gets hidden, and a SurfaceView layers properly. The game gets no copy of its data, so memory stays the same. Back, the cross or leaving the app closes the game. Typing games (screens with keys) stay in the keyboard window. Takes effect when the screen opens. If Android does not start the game screen within 1.5 s, the screen goes on in the keyboard window. The report says which one ran (Game screen line). On by default. Games that need typing or pointer events from the keyboard window keep working only in the keyboard window: turn this off for them",
+            BetaPrefs.GAME_ACTIVITY, true
         )
         BetaToggle(
             Icons.Rounded.Speed, "Skip and sort objects in every 3D scene (test)",
             "Every 3D scene that does not set culling itself skips objects outside the view and draws the solid ones from near to far, so the pixels behind a near object are not shaded. A scene that sets culling (true or false) keeps its own choice. Turn off if an object disappears at the edge of the screen",
             BetaPrefs.SCENE_AUTO_CULL, false
-        )
-        BetaToggle(
-            Icons.Rounded.Speed, "Game screen: do not turn the screen (test)",
-            "Only for finding the 240 to 330 ms stall when a game screen opens. The game screen no longer asks Android to turn the screen, so a landscape game shows sideways in a portrait window while this is on. Turn it on, open a game, send the report, turn it off",
-            BetaPrefs.GAME_SKIP_ROTATION, false
         )
     }
 

@@ -63,7 +63,6 @@ internal object BetaPrefs {
     const val GL_SHARPEN = "gl_sharpen"
     const val GAME_ACTIVITY = "game_activity"
     const val SCENE_AUTO_CULL = "scene_auto_cull"
-    const val GAME_SKIP_ROTATION = "game_skip_rotation"
     const val FIELD_WAITS = "field_waits_off_main"
     const val SUBTYPE_OFF_THREAD = "subtype_off_thread"
     const val DICT_BINARY = "dict_binary"
@@ -98,6 +97,12 @@ internal object BetaPrefs {
     /** Set once the performance switches of the alphas were put back to their defaults (12.1.0 beta 1). */
     private const val PERF_BETA1_DONE = "perf_defaults_beta1"
 
+    /** Set once the three rendering switches that were tests in betas 23 to 26 were put to their new defaults (12.1.0 beta 28). */
+    private const val PERF_BETA28_DONE = "perf_defaults_beta28"
+
+    /** Game screen in its own Activity, GL layers on a SurfaceView in that screen, smooth resolution scaling: the default way from beta 28. */
+    private val PERF_BETA28_ON = arrayOf(GAME_ACTIVITY, GL_SURFACE_VIEW, GL_SMOOTH_SCALE)
+
     /** The performance and rendering features of the alphas. In beta 1 they are the default way, so a phone that still has one of them switched off from the test period starts on them. */
     private val PERF_DEFAULT_ON = arrayOf(
         FRAME_BUDGET, GL_FEED, SCENE_FAST, GL_DATA_FEED, SCENE_INSTANCED, QJS_PACKED, QJS_RAW, DICT_BINARY, LUA_PACKED, LUA_FLAT,
@@ -115,6 +120,11 @@ internal object BetaPrefs {
                 val e = p.edit()
                 for (k in PERF_DEFAULT_ON) e.remove(k)
                 e.putBoolean(PERF_BETA1_DONE, true).apply()
+            }
+            if (!p.getBoolean(PERF_BETA28_DONE, false)) {
+                val e = p.edit()
+                for (k in PERF_BETA28_ON) e.remove(k)
+                e.putBoolean(PERF_BETA28_DONE, true).apply()
             }
             sp = p
         }
@@ -239,19 +249,17 @@ internal object BetaPrefs {
     /** 12.1.0 beta 22: only the first four lights of a 3D scene light the pixels. Read when the 3D program is built. Off by default. */
     val sceneLightCap: Boolean get() = b(SCENE_LIGHT_CAP, false)
     /** 12.1.0 beta 23: GL layers are drawn on a SurfaceView (a layer of their own, no TextureView copy) instead of a TextureView. Read when a GL layer starts. Off by default. */
-    val glSurfaceView: Boolean get() = b(GL_SURFACE_VIEW, false)
+    val glSurfaceView: Boolean get() = b(GL_SURFACE_VIEW, true)
     /** 12.1.0 beta 26: a GL layer starts at the resolution step it last settled on (per plugin layer) instead of at 100%. On by default. Read when a GL layer starts. */
     val glRememberLevel: Boolean get() = b(GL_REMEMBER_LEVEL, true)
     /** 12.1.0 beta 26: the resolution changes without resizing the surface: the layer draws into a fixed-size buffer at a smaller viewport and a last pass stretches it. Off by default. Read when a GL layer starts. */
-    val glSmoothScale: Boolean get() = b(GL_SMOOTH_SCALE, false)
+    val glSmoothScale: Boolean get() = b(GL_SMOOTH_SCALE, true)
     /** 12.1.0 beta 26: the last pass of smooth scaling also sharpens (five reads per pixel instead of one). On by default, only used with smooth scaling. */
     val glSharpen: Boolean get() = b(GL_SHARPEN, true)
     /** 12.1.0 beta 24: a full-screen plugin screen without keys runs in an Activity of its own (same process) instead of the keyboard window. Read when the screen opens. Off by default. */
-    val gameActivity: Boolean get() = b(GAME_ACTIVITY, false)
+    val gameActivity: Boolean get() = b(GAME_ACTIVITY, true)
     /** 12.1.0 beta 27: every 3D scene that does not say anything about `culling` skips objects outside the view and draws opaque ones near to far. Off by default. Read every frame. */
     val sceneAutoCull: Boolean get() = b(SCENE_AUTO_CULL, false)
-    /** 12.1.0 beta 27: test only. The game Activity does not ask Android to turn the screen. A landscape game then draws sideways in a portrait window; the report shows whether the open stall went. Off by default. Read when the game screen opens. */
-    val gameSkipRotation: Boolean get() = b(GAME_SKIP_ROTATION, false)
     /** 12.1.0 alpha 22: "is the field empty" is asked on the helper thread, and picking a suggestion does not ask the app what stands before the cursor when the keyboard already knows. Alpha 23: the word before the previous one is asked on the helper thread, and the shortcut check on a space waits at most 40 ms. Off = all of them ask on the main thread, as before. */
     val fieldWaitsOffMain: Boolean get() = b(FIELD_WAITS, true)
     /** 12.1.0 alpha 22: the check of the input-method subtype when a field opens (two calls to Android) runs on a background thread. Off = on the main thread, as before. */

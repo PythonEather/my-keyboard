@@ -1982,7 +1982,8 @@ internal fun BoxScope.GlItemLayer(item: OverlayItem.Gl) {
     val d = LocalDensity.current.density
     val place = if (item.w > 0f && item.h > 0f) Modifier.offset(item.x.dp, item.y.dp).size(item.w.dp, item.h.dp) else Modifier.matchParentSize()
     AndroidView<View>(
-        factory = { if (BetaPrefs.glSurfaceView) GlSurfaceView(it) else GlTextureView(it) },
+        // 12.1.0 beta 28: a SurfaceView only in the game screen; in the keyboard window it does not show (beta 23), so layers there keep the TextureView
+        factory = { if (BetaPrefs.glSurfaceView && ScriptHost.screenInActivity) GlSurfaceView(it) else GlTextureView(it) },
         modifier = place.graphicsLayer {
             alpha = item.alpha
             rotationZ = item.rotation

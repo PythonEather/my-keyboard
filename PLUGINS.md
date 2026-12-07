@@ -236,6 +236,17 @@ A mod can take over the screen. Which kind is chosen by the author in the manife
 
 The `"screen"` permission is required in `permissions` (on import the keyboard shows it to the owner).
 
+**Game screen and `"orientation"`** (from 12.1.0 beta 28, `kb.supports("screenOrientation")`). A full-screen mod without keys opens in an Activity of its own (Diagnostics -> Performance, "Full-screen games in their own screen", on by default); with keys it stays in the keyboard window. For that game screen the manifest can say how it is held, with `"orientation"`:
+
+| `orientation` | What happens |
+|---|---|
+| not set | As before: `fullscreen` keeps the phone as it is held, `landscape` and `landscape-right` ask Android to turn the screen |
+| `"portrait"` | The game screen is portrait. If the phone is held landscape, Android is asked to turn it; if it is held portrait, it is only locked there |
+| `"landscape"` | The game screen is landscape, the same way |
+| `"any"` | The game follows how the phone is held, and Android is not asked to turn anything. Use `kb.keyboardSize()` for the real size, and it changes if the phone turns |
+
+Asking Android to turn the screen costs the main thread 240 to 330 ms on a Redmi 9C, so a game that works in portrait should say `"portrait"` or `"any"`. `orientation` is ignored in the keyboard window (a screen with keys). A game that sizes its layout from `kb.keyboardSize()` needs no other change.
+
 ```js
 /* @plugin
 { "id": "my.screen", "name": "My screen", "scriptEngine": "quickjs",

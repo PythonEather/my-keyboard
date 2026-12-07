@@ -24,6 +24,32 @@ class GameHostTest {
     }
 
     @Test
+    fun theManifestOrientationAsksForATurnOnlyWhenThePhoneIsHeldTheOtherWay() {
+        // "any": nothing is asked
+        assertNull(GameHost.orientationFor(90, "any", false))
+        assertNull(GameHost.orientationFor(0, "any", true))
+        // portrait: a turn from landscape, a lock when it is held portrait already
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, GameHost.orientationFor(0, "portrait", true))
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_LOCKED, GameHost.orientationFor(0, "portrait", false))
+        // landscape: the other way round, and it wins over the turn of the display
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, GameHost.orientationFor(0, "landscape", false))
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_LOCKED, GameHost.orientationFor(90, "landscape", true))
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, GameHost.orientationFor(90, "portrait", true))
+        // not set: from the display, as before
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, GameHost.orientationFor(90, null, false))
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE, GameHost.orientationFor(-90, null, false))
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_LOCKED, GameHost.orientationFor(0, null, false))
+    }
+
+    @Test
+    fun theExpectedCanvasFollowsTheManifestOrientation() {
+        assertEquals(listOf(360f, 800f), GameHost.expectedDp(1600, 720, 90, 2f, "portrait").toList())
+        assertEquals(listOf(800f, 360f), GameHost.expectedDp(720, 1600, 0, 2f, "landscape").toList())
+        assertEquals(listOf(360f, 800f), GameHost.expectedDp(720, 1600, 90, 2f, "any").toList())
+        assertEquals(listOf(800f, 360f), GameHost.expectedDp(720, 1600, 90, 2f, null).toList())
+    }
+
+    @Test
     fun expectedCanvasIsLandscapeForATurnAndAsHeldOtherwise() {
         // 720 x 1600 px at 2.0 density (360 x 800 dp): a turned screen is 800 x 360 dp, a plain full screen stays 360 x 800
         assertEquals(listOf(800f, 360f), GameHost.expectedDp(720, 1600, 90, 2f).toList())

@@ -219,3 +219,13 @@ The author sees no blur at the resolution steps with smooth scaling on. Not a co
 The game Activity opened with the main thread stuck 239, 335 and 313 ms in a system (Binder) call inside `GameActivity.onCreate`; the close frame was 266 ms with 115 ms in a Binder call (beta 25: 383 ms). `configChanges` is already declared on the Activity, so it is not rebuilt on rotation. Which call it is is not known; beta 27 times the parts of `onCreate` and adds a test switch that skips the screen turn.
 
 **To take next (beta 27):** open the game once normally and send the `Game screen:` line (the new `open:` part); then once with "Game screen: do not turn the screen (test)" on and compare the two `onCreate` times. Separately, the same route with "Skip and sort objects in every 3D scene (test)" on and off, in a game with a real 3D scene.
+
+## Beta 27 (Redmi 9C, benchmark game in its own Activity, smooth scaling on, turn skipped by the test switch)
+
+Frames: avg 16.2 ms, p95 16 ms, slow (over 32 ms) 2.4% (183 slow frames). Slow frames by cause: plugin call 78%, UI thread 50%, GL pass 7%. Lua host calls: 18,023 calls, 6,703 ms, of which the physics step 3,974 ms in 1,500 calls (about 2.6 ms a call, longest 32.7 ms), scene 1,033 ms in 3,424 calls, overlay 651 ms in 684 calls (parse 216 ms, publish 161 ms). Heap 31 MB, PSS 118 MB. Not a controlled comparison with beta 26 (other route, a second game opened in the same run).
+
+`Game screen: ... open: start to onCreate 72 ms, onCreate 16 ms, of which turning the screen 0 ms (turn skipped by the test switch)`, canvas 360 x 772 dp. In beta 26 the main thread sat 239, 335 and 313 ms in a system call inside `onCreate`; with the turn skipped the whole `onCreate` is 16 ms and the slowest frames around the open are 83 and 50 ms (beta 26: 183 ms at launch). One run, and there is no run with the turn on and the new timing, so the turn being the stall is likely but not proven.
+
+The four slowest frames of the run (185 to 270 ms) are plugin `timer` calls during the world load, while the Lua heap grows from 11 to 68 MB. None during play. Not traced.
+
+**To take next (beta 28):** the same route again; the `Game screen:` line should now show the real `turning the screen` time for a game that asks for a turn, and 0 ms for a game with `"orientation": "any"`.

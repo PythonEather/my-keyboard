@@ -7,7 +7,8 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.1.0beta27 | 2026-12-07 | _not committed yet_ | |
+| 12.1.0beta28 | 2026-12-07 | _not committed yet_ | |
+| 12.1.0beta27 | 2026-12-07 | `c6e4fbe` | 12.1.0beta27: switch to skip and sort objects in every 3D scene, drawDistance for scenes, game screen open time in the report, test switch for the screen turn, beta 26 test result in the baseline notes |
 | 12.1.0beta26 | 2026-12-07 | `d801756` | 12.1.0beta26: GL layers start at the resolution step they last held, smooth resolution scaling test with sharpening, GL resolution report line, beta 25 test result in the baseline notes |
 | 12.1.0beta25 | 2026-12-07 | `f2562a3` | 12.1.0beta25: kb.keyboardSize measures the game screen in the game Activity, smoother close of a SurfaceView game, canvas size in the Game screen report line, beta 24 test result in the baseline notes |
 | 12.1.0beta24 | 2026-12-06 | `9e56820` | 12.1.0beta24: full-screen games in an Activity of their own (same process) behind a switch, Game screen report line, beta 23 test result in the baseline notes |

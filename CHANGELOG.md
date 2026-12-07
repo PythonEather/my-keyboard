@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta28
+Twenty-eighth beta of the performance update. Full notes: `release-notes/12.1.0beta28.md`.
+- **The tested rendering features are the default way now.** "Full-screen games in their own screen", "GL layers on a SurfaceView in the game screen" and "Smooth resolution scaling" are on by default, and a phone that still has them off from the test period starts on them once. Each can still be turned off in Diagnostics -> Performance.
+- **A SurfaceView is only used in the game screen.** Layers in the keyboard window keep the TextureView, because a SurfaceView does not show there.
+- **`"orientation"` in the manifest** (`portrait`, `landscape` or `any`, `kb.supports("screenOrientation")`) says how a game screen is held. A portrait game, such as a puzzle game, no longer asks Android to turn the screen.
+- **The test switch "Game screen: do not turn the screen" is gone**, replaced by `"orientation": "any"`.
+- **Beta 27 test result in `perf/BASELINE.md`**
+
 ## 12.1.0beta27
 Twenty-seventh beta of the performance update. Full notes: `release-notes/12.1.0beta27.md`.
 - **Skip and sort objects in every 3D scene (test)** (Diagnostics -> Performance, off by default). Culling (skip objects outside the view) and near-to-far drawing of solid objects were only on for a scene that set `culling: true`. With the switch on, every scene that says nothing about `culling` gets both; `culling: false` still wins.

@@ -36,6 +36,7 @@ import androidx.core.view.WindowInsetsControllerCompat
  */
 internal object GameHost {
     private const val EXTRA_TURN = "turn"
+    private const val EXTRA_ORIENT = "orient"
 
     /** The game Activity is on screen (set in its onCreate). The service waits 1.5 s for this after it asked Android to start it. */
     @Volatile var attached = false
@@ -72,6 +73,15 @@ internal object GameHost {
     }
 
     /** The screen direction of the Activity for the turn the plugin's display asked for (90: landscape, -90: the other landscape, 0: as the phone is held now). */
+    fun orientationFor(turn: Int, orient: String?, heldLandscape: Boolean): Int? = when (orient) {
+        // the game follows the phone: nothing is asked of Android, so nothing is turned
+        "any" -> null
+        // a request for the way the phone is held already is only a lock (no turn); the other way is a real turn
+        "portrait" -> if (heldLandscape) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_LOCKED
+        "landscape" -> if (heldLandscape) ActivityInfo.SCREEN_ORIENTATION_LOCKED else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        else -> orientationFor(turn)
+    }
+
     fun orientationFor(turn: Int): Int = when {
         turn > 0 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         turn < 0 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
@@ -82,11 +92,22 @@ internal object GameHost {
      * The canvas of the game screen in dp, from the display size in px: a screen that asked for a turn is landscape (long side wide), other
      * screens keep the way the phone is held. Pure, so it can be tested without a phone.
      */
-    fun expectedDp(widthPx: Int, heightPx: Int, turn: Int, density: Float): FloatArray {
+    fun expectedDp(widthPx: Int, heightPx: Int, turn: Int, density: Float, orient: String? = null): FloatArray {
         val d = if (density > 0f) density else 1f
         val long = maxOf(widthPx, heightPx).toFloat()
         val short = minOf(widthPx, heightPx).toFloat()
-        return if (turn != 0) floatArrayOf(long / d, short / d) else floatArrayOf(widthPx / d, heightPx / d)
+        // true: landscape canvas, false: portrait canvas, null: as the phone is held now
+        val landscape: Boolean? = when (orient) {
+            "landscape" -> true
+            "portrait" -> false
+            "any" -> null
+            else -> if (turn != 0) true else null
+        }
+        return when (landscape) {
+            true -> floatArrayOf(long / d, short / d)
+            false -> floatArrayOf(short / d, long / d)
+            null -> floatArrayOf(widthPx / d, heightPx / d)
+        }
     }
 
     private fun displayPx(ctx: Context): Pair<Int, Int> {
@@ -106,13 +127,13 @@ internal object GameHost {
     fun line(): String? = status?.let { "Game screen: $it" + (canvas?.let { c -> ", canvas $c" } ?: "") + (openTimes?.let { t -> ", open: $t" } ?: "") }
 
     /** Asks Android to start the game Activity. Returns false when the call itself failed (a start that Android drops without saying is caught by the 1.5 s check). */
-    fun launch(ctx: Context, turn: Int): Int {
+    fun launch(ctx: Context, turn: Int, orient: String? = null): Int {
         attached = false
         layerReady = false
         launchAt = SystemClock.elapsedRealtime()
         expected = runCatching {
             val (w, h) = displayPx(ctx)
-            expectedDp(w, h, turn, KeyboardGeometry.density?.density ?: ctx.resources.displayMetrics.density)
+            expectedDp(w, h, turn, KeyboardGeometry.density?.density ?: ctx.resources.displayMetrics.density, orient)
         }.getOrNull()
         launchId++
         val id = launchId
@@ -121,6 +142,7 @@ internal object GameHost {
                 Intent(ctx, GameActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
                     .putExtra(EXTRA_TURN, turn)
+                    .putExtra(EXTRA_ORIENT, orient ?: "")
             )
         }.isSuccess
         if (!ok) status = "keyboard window (Android refused to start the game screen)"
@@ -130,6 +152,8 @@ internal object GameHost {
     fun launchIsCurrent(id: Int): Boolean = id == launchId
 
     fun turnOf(i: Intent?): Int = i?.getIntExtra(EXTRA_TURN, 0) ?: 0
+
+    fun orientOf(i: Intent?): String? = i?.getStringExtra(EXTRA_ORIENT)?.takeIf { it.isNotEmpty() }
 
     fun attach(a: Activity) {
         current = a
@@ -180,8 +204,9 @@ class GameActivity : ComponentActivity() {
         val tStart = SystemClock.elapsedRealtime()
         KeyboardPrefs.ensureInit(this)
         val tRot0 = SystemClock.elapsedRealtime()
-        val skipRotation = BetaPrefs.gameSkipRotation
-        if (!skipRotation) requestedOrientation = GameHost.orientationFor(GameHost.turnOf(intent))
+        val heldLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val ask = GameHost.orientationFor(GameHost.turnOf(intent), GameHost.orientOf(intent), heldLandscape)
+        if (ask != null) requestedOrientation = ask
         val rotMs = SystemClock.elapsedRealtime() - tRot0
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -252,7 +277,7 @@ class GameActivity : ComponentActivity() {
         GameHost.attach(this)
         val now = SystemClock.elapsedRealtime()
         GameHost.openTimes = "start to onCreate ${tStart - GameHost.launchAt} ms, onCreate ${now - tStart} ms, of which turning the screen $rotMs ms" +
-            (if (skipRotation) " (turn skipped by the test switch)" else "")
+            (if (ask == null) " (the plugin follows the phone, no turn asked)" else "")
         // the slow-frame log and the stall sampler follow the game window now, not the keyboard window
         window.decorView.post { Diag.gameWindowShown(applicationContext, window) }
     }

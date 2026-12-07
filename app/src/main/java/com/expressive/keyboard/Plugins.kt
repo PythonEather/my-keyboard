@@ -341,6 +341,11 @@ data class KeyboardPlugin(
      * "landscape" / "landscape-right" — на весь экран в альбомной ориентации (на портретном экране картинка повёрнута на 90°).
      */
     val display: String? = null,
+    /**
+     * 12.1.0 beta 28 (manifest: "orientation"): how a full-screen screen in the game Activity is held: "portrait", "landscape" or "any" (the game
+     * follows how the phone is held, and Android is not asked to turn the screen). Not set: as before, from "display". Only used in the game Activity.
+     */
+    val orientation: String? = null,
     /** Arranges the Settings home screen (manifest "settingsLayout", needs the "settings_layout" permission). */
     val settingsLayout: SettingsLayoutSpec? = null,
     /** Arranges the keyboard toolbar (manifest "toolbarLayout", needs the "toolbar_layout" permission). */
@@ -561,6 +566,10 @@ object PluginParser {
         require(display.isEmpty() || display == "fullscreen" || display == "floating" || display == "landscape" || display == "landscape-right") {
             "display: expected fullscreen, landscape, landscape-right or floating"
         }
+        val orientation = o.optString("orientation", "").trim()
+        require(orientation.isEmpty() || orientation == "portrait" || orientation == "landscape" || orientation == "any") {
+            "orientation: expected portrait, landscape or any"
+        }
         return KeyboardPlugin(
             id = id,
             name = name.take(40),
@@ -582,6 +591,7 @@ object PluginParser {
             scriptEngine = scriptEngine,
             callBudgetMs = callBudget,
             display = display.ifEmpty { null },
+            orientation = orientation.ifEmpty { null },
             files = files,
             icons = icons,
             languages = languages,

@@ -1166,7 +1166,7 @@ object ScriptHost {
         closeScreen()
     }
 
-    private fun openScreen(m: Mod, mode: String, keys: Boolean, panel: ScriptPanel?, size: FloatArray?, exit: String, turn: Int = 0) {
+    private fun openScreen(m: Mod, mode: String, keys: Boolean, panel: ScriptPanel?, size: FloatArray?, exit: String, turn: Int = 0, orient: String? = null) {
         // мод могли выключить, пока вызов ждал очереди
         if (mods[m.plugin.id] !== m) return
         if (screenOwner != null && screenOwner !== m) closeScreen()
@@ -1187,7 +1187,7 @@ object ScriptHost {
         }
         if (why == null && ctx != null) {
             screenInActivity = true
-            val id = GameHost.launch(ctx, turn)
+            val id = GameHost.launch(ctx, turn, orient)
             if (id < 0) screenInActivity = false
             else main.postDelayed({
                 // Android may drop a start from a service without saying so: then the screen goes on in the keyboard window
@@ -1788,7 +1788,7 @@ object ScriptHost {
         def(kb, "supports") { a ->
             when (str(a, 0)) {
                 "shader", "postEffect" -> ModShaders.supported
-                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance" -> true
+                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "screenOrientation" -> true
                 "labelBlur" -> android.os.Build.VERSION.SDK_INT >= 31
                 "particles", "keyEffects", "pointer" -> true
                 "sensors" -> ModSensors.available(ctx)
@@ -2194,7 +2194,7 @@ object ScriptHost {
             val h = (o["height"] as? Number)?.toFloat()
             val size = if (w != null && h != null) floatArrayOf(w.coerceIn(160f, 600f), h.coerceIn(120f, 700f)) else null
             val exit = (o["exit"]?.toString() ?: "topEnd").takeIf { it in setOf("topEnd", "topStart", "bottomEnd", "bottomStart") } ?: "topEnd"
-            main.post { openScreen(m, mode, keys, panel, size, exit, turn) }
+            main.post { openScreen(m, mode, keys, panel, size, exit, turn, m.plugin.orientation) }
             true
         }
         def(kb, "screenClose") { _ ->
