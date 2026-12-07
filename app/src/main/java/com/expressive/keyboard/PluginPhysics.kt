@@ -115,17 +115,28 @@ internal object PluginPhysics {
     @Volatile private var meshNativeNs = 0L
     @Volatile private var meshNativeMaxNs = 0L
     @Volatile private var meshLast = ""
+    @Volatile private var meshSlowest = ""
     @Volatile private var lockWaitNs = 0L
     @Volatile private var lockWaitMaxNs = 0L
 
-    private fun noteMesh(readNs: Long, nativeNs: Long, verts: Int, tris: Int) {
+    private fun noteMesh(readNs: Long, nativeNs: Long, verts: Int, tris: Int, detail: String) {
         meshCalls++
         meshReadNs += readNs
-        if (readNs > meshReadMaxNs) meshReadMaxNs = readNs
+        if (readNs > meshReadMaxNs) {
+            meshReadMaxNs = readNs
+            meshSlowest = "$verts vertices, $tris triangles; $detail"
+        }
         meshNativeNs += nativeNs
         if (nativeNs > meshNativeMaxNs) meshNativeMaxNs = nativeNs
         meshLast = "$verts vertices, $tris triangles"
     }
+
+    /** Milliseconds with one decimal, from nanoseconds. */
+    private fun tenths(ns: Long): String = ((ns / 100_000) / 10.0).toString()
+
+    /** One of ART's runtime counters (Android 6+), 0 when the phone does not give it. */
+    private fun gcStat(name: String): Long =
+        try { android.os.Debug.getRuntimeStat(name)?.toLongOrNull() ?: 0L } catch (_: Throwable) { 0L }
 
     private fun noteLockWait(ns: Long) {
         lockWaitNs += ns
@@ -142,7 +153,8 @@ internal object PluginPhysics {
         if (libMs < 0 && createCalls == 0) return null
         val mesh = if (meshCalls == 0) "" else
             "; addMesh: $meshCalls calls (last $meshLast), reading the lists " + (meshReadNs / 1_000_000) + " ms in total (longest " + (meshReadMaxNs / 1_000_000) +
-            " ms), native call " + (meshNativeNs / 1_000_000) + " ms in total (longest " + (meshNativeMaxNs / 1_000_000) + " ms)"
+            " ms), native call " + (meshNativeNs / 1_000_000) + " ms in total (longest " + (meshNativeMaxNs / 1_000_000) + " ms)" +
+            (if (meshSlowest.isEmpty()) "" else "; slowest addMesh read: $meshSlowest")
         val lock = "; waiting for the physics lock " + (lockWaitNs / 1_000_000) + " ms in total (longest " + (lockWaitMaxNs / 1_000_000) + " ms)"
         return "Physics: library load " + (if (libMs >= 0) "$libMs ms" else "not measured") + " and a world made ahead " +
             (if (spareMs >= 0) "$spareMs ms" else "not made") + " on the warm-up thread, " + createCalls + " world(s) created by mods, " +
@@ -234,8 +246,13 @@ internal object PluginPhysics {
         def("addMesh") { a ->
             val w = world(pluginId, a) ?: return@def null
             val meshT0 = System.nanoTime()
+            val cpu0 = android.os.Debug.threadCpuTimeNanos()
+            val gcN0 = gcStat("art.gc.blocking-gc-count")
+            val gcMs0 = gcStat("art.gc.blocking-gc-time")
             val m = opts(a, 1)
+            val optsT = System.nanoTime()
             val v = numbers(m["vertices"]) ?: throw IllegalArgumentException("addMesh(world, { vertices, indices }): vertices is a flat list of numbers")
+            val vertT = System.nanoTime()
             val idx = if (BetaPrefs.physicsFastConvert) {
                 ints(m["indices"]) ?: throw IllegalArgumentException("addMesh(world, { vertices, indices }): indices is a flat list of numbers")
             } else {
@@ -245,8 +262,12 @@ internal object PluginPhysics {
             if (v.size < 9 || v.size % 3 != 0 || idx.size < 3 || idx.size % 3 != 0) throw IllegalArgumentException("addMesh: vertices and indices come in threes")
             val o = opts(a, 2)
             val meshT1 = System.nanoTime()
+            val cpuNs = android.os.Debug.threadCpuTimeNanos() - cpu0
+            val detail = "indices ${idx.size}; reading took options ${tenths(optsT - meshT0)} ms, vertices ${tenths(vertT - optsT)} ms, " +
+                "indices ${tenths(meshT1 - vertT)} ms; this thread used ${tenths(cpuNs)} ms of processor in ${tenths(meshT1 - meshT0)} ms; " +
+                "blocking GCs in the process meanwhile ${gcStat("art.gc.blocking-gc-count") - gcN0} (${gcStat("art.gc.blocking-gc-time") - gcMs0} ms)"
             val id = PhysicsNative.addMesh(w.handle, v, v.size / 3, idx, idx.size / 3, f(o["friction"], 0.6f), f(o["restitution"], 0f))
-            noteMesh(meshT1 - meshT0, System.nanoTime() - meshT1, v.size / 3, idx.size / 3)
+            noteMesh(meshT1 - meshT0, System.nanoTime() - meshT1, v.size / 3, idx.size / 3, detail)
             if (id < 0) null else id
         }
         def("addBody") { a ->

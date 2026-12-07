@@ -2,6 +2,9 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta36
+Thirty-sixth beta of the performance update. Full notes: `release-notes/12.1.0beta36.md`. This is a measuring build: it changes no behaviour.
+
 ## 12.1.0beta35
 Thirty-fifth beta of the performance update. Full notes: `release-notes/12.1.0beta35.md`. This is a measuring build: it changes no behaviour.
 - **The `Physics:` line of Diagnostics splits `kb.physics.addMesh`** into reading the script's lists, the native call and the wait for the physics lock. The beta 34 report had 270 ms and 132 ms in one call and could not say which part it was.
