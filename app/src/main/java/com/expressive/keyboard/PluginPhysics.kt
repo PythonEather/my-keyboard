@@ -107,6 +107,31 @@ internal object PluginPhysics {
     @Volatile private var createTotalMs = 0L
     @Volatile private var createMaxMs = 0L
 
+    // 12.1.0 beta 35: where the time of kb.physics.addMesh goes (the beta 34 report: 270 ms and 132 ms in one call). "Reading" is turning the
+    // script's lists into arrays, "native" is the call into Jolt, "lock" is the wait for another physics call that holds the lock.
+    @Volatile private var meshCalls = 0
+    @Volatile private var meshReadNs = 0L
+    @Volatile private var meshReadMaxNs = 0L
+    @Volatile private var meshNativeNs = 0L
+    @Volatile private var meshNativeMaxNs = 0L
+    @Volatile private var meshLast = ""
+    @Volatile private var lockWaitNs = 0L
+    @Volatile private var lockWaitMaxNs = 0L
+
+    private fun noteMesh(readNs: Long, nativeNs: Long, verts: Int, tris: Int) {
+        meshCalls++
+        meshReadNs += readNs
+        if (readNs > meshReadMaxNs) meshReadMaxNs = readNs
+        meshNativeNs += nativeNs
+        if (nativeNs > meshNativeMaxNs) meshNativeMaxNs = nativeNs
+        meshLast = "$verts vertices, $tris triangles"
+    }
+
+    private fun noteLockWait(ns: Long) {
+        lockWaitNs += ns
+        if (ns > lockWaitMaxNs) lockWaitMaxNs = ns
+    }
+
     private fun dropSpare() {
         val h = spare.getAndSet(0L)
         if (h != 0L && PhysicsNative.available) runCatching { PhysicsNative.destroy(h) }
@@ -115,9 +140,13 @@ internal object PluginPhysics {
     /** The report line: what the warm-up thread did, and what the mods' create() calls cost on the script thread. Null until physics was asked for. */
     fun line(): String? {
         if (libMs < 0 && createCalls == 0) return null
+        val mesh = if (meshCalls == 0) "" else
+            "; addMesh: $meshCalls calls (last $meshLast), reading the lists " + (meshReadNs / 1_000_000) + " ms in total (longest " + (meshReadMaxNs / 1_000_000) +
+            " ms), native call " + (meshNativeNs / 1_000_000) + " ms in total (longest " + (meshNativeMaxNs / 1_000_000) + " ms)"
+        val lock = "; waiting for the physics lock " + (lockWaitNs / 1_000_000) + " ms in total (longest " + (lockWaitMaxNs / 1_000_000) + " ms)"
         return "Physics: library load " + (if (libMs >= 0) "$libMs ms" else "not measured") + " and a world made ahead " +
             (if (spareMs >= 0) "$spareMs ms" else "not made") + " on the warm-up thread, " + createCalls + " world(s) created by mods, " +
-            "taking " + createTotalMs + " ms on the script thread (longest " + createMaxMs + " ms), " + spareTaken + " from the world made ahead"
+            "taking " + createTotalMs + " ms on the script thread (longest " + createMaxMs + " ms), " + spareTaken + " from the world made ahead" + mesh + lock
     }
 
     val available: Boolean get() = PhysicsNative.available
@@ -159,8 +188,9 @@ internal object PluginPhysics {
             p[name] = ScriptBinding(name) { a ->
                 if (!PhysicsNative.available) throw IllegalStateException("physics is not available on this build")
                 if (PartGuard.isOffNow(PartGuard.PHYSICS)) throw IllegalStateException("physics is switched off after repeated failures (Diagnostics, Parts)")
+                val lockAsked = System.nanoTime()
                 try {
-                    synchronized(this) { body(a) }
+                    synchronized(this) { noteLockWait(System.nanoTime() - lockAsked); body(a) }
                 } catch (e: Exception) {
                     // a mistake in the plugin's own call (a bad argument) is the plugin's business, not a failure of the physics part
                     throw e
@@ -203,6 +233,7 @@ internal object PluginPhysics {
         // a static triangle mesh (terrain, buildings): { vertices: [x, y, z, ...], indices: [a, b, c, ...] }
         def("addMesh") { a ->
             val w = world(pluginId, a) ?: return@def null
+            val meshT0 = System.nanoTime()
             val m = opts(a, 1)
             val v = numbers(m["vertices"]) ?: throw IllegalArgumentException("addMesh(world, { vertices, indices }): vertices is a flat list of numbers")
             val idx = if (BetaPrefs.physicsFastConvert) {
@@ -213,7 +244,9 @@ internal object PluginPhysics {
             }
             if (v.size < 9 || v.size % 3 != 0 || idx.size < 3 || idx.size % 3 != 0) throw IllegalArgumentException("addMesh: vertices and indices come in threes")
             val o = opts(a, 2)
+            val meshT1 = System.nanoTime()
             val id = PhysicsNative.addMesh(w.handle, v, v.size / 3, idx, idx.size / 3, f(o["friction"], 0.6f), f(o["restitution"], 0f))
+            noteMesh(meshT1 - meshT0, System.nanoTime() - meshT1, v.size / 3, idx.size / 3)
             if (id < 0) null else id
         }
         def("addBody") { a ->

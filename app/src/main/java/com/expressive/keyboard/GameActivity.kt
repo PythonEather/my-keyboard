@@ -65,6 +65,21 @@ internal object GameHost {
     @Volatile var launchAt = 0L
     @Volatile var openTimes: String? = null
 
+    /** 12.1.0 beta 35: when the last game Activity was destroyed (elapsedRealtime), for [phaseNote]. */
+    @Volatile var endedAt = 0L
+
+    /**
+     * 12.1.0 beta 35: a few words for a slow-frame line: the game screen is starting, is open, or was closed a moment ago. The beta 34 report had
+     * key grid stalls of 216 to 550 ms and could not say if they came at a game's start or its end. Empty when no game screen is near.
+     */
+    fun phaseNote(): String {
+        val now = SystemClock.elapsedRealtime()
+        if (attached) return "game screen open " + ((now - launchAt) / 100) / 10.0 + " s"
+        if (launchAt > endedAt && now - launchAt < 3000) return "game screen starting " + ((now - launchAt) / 100) / 10.0 + " s ago"
+        if (endedAt > 0 && now - endedAt < 15000) return "game screen closed " + ((now - endedAt) / 100) / 10.0 + " s ago"
+        return ""
+    }
+
     /** 12.1.0 beta 30: which Activity class the last launch used (it carries the screen direction in its manifest entry), and what the last close cost, for the report. */
     @Volatile var kind = "plain"
     @Volatile var closeTimes: String? = null
@@ -266,6 +281,7 @@ internal object GameHost {
      * caused was not acted on while the game ran, so it is done now when the keyboard window is still hidden.
      */
     fun ended(a: Activity) {
+        endedAt = SystemClock.elapsedRealtime()
         CloseTrace.mark("Activity destroyed")
         if (current == null || current === a) {
             pictureTurn = 0

@@ -478,7 +478,7 @@ class ComposeKeyboardService : InputMethodService(),
         PartGuard.attach(this)
         BackgroundBatch.attach(this)
         SlowFrameLog.attach(this)
-        Diag.describeWith { "panel=${kb.panel.name} language=${kb.language.id}" }
+        Diag.describeWith { "panel=${kb.panel.name} language=${kb.language.id}" + GameHost.phaseNote().let { if (it.isEmpty()) "" else " $it" } }
         IdleAudit.watch("motion sensors") { if (ModSensors.listening) 1 else 0 }
         IdleAudit.watch("timing sampler") { if (Diag.isRunning()) 1 else 0 }
         savedStateController.performRestore(null)

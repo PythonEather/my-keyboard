@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta35
+Thirty-fifth beta of the performance update. Full notes: `release-notes/12.1.0beta35.md`. This is a measuring build: it changes no behaviour.
+- **The `Physics:` line of Diagnostics splits `kb.physics.addMesh`** into reading the script's lists, the native call and the wait for the physics lock. The beta 34 report had 270 ms and 132 ms in one call and could not say which part it was.
+- **Slow-frame lines say where a game screen stood**: `game screen starting`, `game screen open` or `game screen closed 2.3 s ago`. The key grid stalls of 216 to 550 ms could not be placed at a game's start or its end.
+
 ## 12.1.0beta34
 Thirty-fourth beta of the performance update. Full notes: `release-notes/12.1.0beta34.md`.
 - **The check of a downloaded update file runs off the main thread.** Reading the package info and the signatures of the downloaded APK stood 332 ms on the main thread in a slow-frame entry of the beta 33 report. It runs on the IO thread now.
