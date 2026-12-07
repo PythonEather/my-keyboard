@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta27
+Twenty-seventh beta of the performance update. Full notes: `release-notes/12.1.0beta27.md`.
+- **Skip and sort objects in every 3D scene (test)** (Diagnostics -> Performance, off by default). Culling (skip objects outside the view) and near-to-far drawing of solid objects were only on for a scene that set `culling: true`. With the switch on, every scene that says nothing about `culling` gets both; `culling: false` still wins.
+- **`drawDistance` for 3D scenes** (`kb.supports("sceneDrawDistance")`). A scene can name a distance; objects further away than that, measured to the nearest edge of their box, are not drawn and cast no shadow.
+- **Game screen open time in the report.** The `Game screen:` line now says how long the Activity took to start, how long its `onCreate` took, and how much of that was asking Android to turn the screen.
+- **"Game screen: do not turn the screen (test)"** (off by default). Skips that request, to find out whether it causes the 240 to 330 ms stall when a game screen opens. A landscape game shows sideways while it is on.
+- **Beta 26 test result in `perf/BASELINE.md`**
+
 ## 12.1.0beta26
 Twenty-sixth beta of the performance update. Full notes: `release-notes/12.1.0beta26.md`.
 - **A GL layer starts at the resolution step it last settled on** (Diagnostics -> Performance, "Start GL layers at the last resolution that held", on by default). Every layer used to start at full resolution and spend its first seconds there before the governor stepped down. A step is saved per layer after it has held for about four seconds. A minimum that locks the resolution (`minScale` 1) still wins

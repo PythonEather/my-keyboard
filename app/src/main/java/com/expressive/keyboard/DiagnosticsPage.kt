@@ -412,6 +412,16 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             "A plugin screen that fills the screen and does not ask for keys opens in an Activity of its own, in the keyboard's own process, instead of the keyboard window. Android then sees a game in the foreground, not a keyboard window that gets hidden, and a SurfaceView layers properly. The game gets no copy of its data, so memory stays the same. Back, the cross or leaving the app closes the game. Typing games (screens with keys) stay in the keyboard window. Takes effect when the screen opens. If Android does not start the game screen within 1.5 s, the screen goes on in the keyboard window. The report says which one ran (Game screen line). Off by default",
             BetaPrefs.GAME_ACTIVITY, false
         )
+        BetaToggle(
+            Icons.Rounded.Speed, "Skip and sort objects in every 3D scene (test)",
+            "Every 3D scene that does not set culling itself skips objects outside the view and draws the solid ones from near to far, so the pixels behind a near object are not shaded. A scene that sets culling (true or false) keeps its own choice. Turn off if an object disappears at the edge of the screen",
+            BetaPrefs.SCENE_AUTO_CULL, false
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Game screen: do not turn the screen (test)",
+            "Only for finding the 240 to 330 ms stall when a game screen opens. The game screen no longer asks Android to turn the screen, so a landscape game shows sideways in a portrait window while this is on. Turn it on, open a game, send the report, turn it off",
+            BetaPrefs.GAME_SKIP_ROTATION, false
+        )
     }
 
     // ---- slow frames

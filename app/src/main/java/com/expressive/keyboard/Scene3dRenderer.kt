@@ -449,7 +449,7 @@ internal class Scene3dRenderer(
         if (opaque.isEmpty() && translucent.isEmpty()) return moving
         sortFarToNear(translucent)
         // near things first: the pixels behind them are then skipped (moved up from the main pass in alpha 17: the instances are packed in this order)
-        if (fx.culling) opaque.sortBy { it.distance }
+        if (cullOn(fx)) opaque.sortBy { it.distance }
         var useInst = false
         var useTransInst = false
         if (inst) {
@@ -649,7 +649,7 @@ internal class Scene3dRenderer(
             }
             val ov = o.material
             // animations move limbs outside the resting box, so skinned models get a wider one
-            val seen = !state.render.culling || SceneEffects.visible(frame.viewProj, model, gpu.bounds, if (sk != null) 0.6f else 0.02f)
+            val seen = !cullOn(state.render) || SceneEffects.visible(frame.viewProj, model, gpu.bounds, if (sk != null) 0.6f else 0.02f)
             for (p in gpu.parts) {
                 val m = p.material
                 val color = ov.color ?: m?.color ?: floatArrayOf(1f, 1f, 1f, 1f)
@@ -691,6 +691,12 @@ internal class Scene3dRenderer(
     }
 
     /**
+     * 12.1.0 beta 27: whether the view test and the near-to-far order are on for this scene: the scene asked for `culling: true`, or it said
+     * nothing about culling and the switch "Skip and sort objects in every 3D scene" is on. `culling: false` always wins.
+     */
+    private fun cullOn(fx: SceneRender): Boolean = fx.culling || (!fx.cullingSet && BetaPrefs.sceneAutoCull)
+
+    /**
      * The collection of the surfaces from 12.1.0. With culling on, the view test comes first: an object outside the view costs no
      * normal matrix, no joint palette and no surfaces. Its animation is still followed, so the layer keeps drawing while it plays.
      * An object outside the view is kept (as a surface that is not drawn) only while something can still use it: its shadow can fall
@@ -701,7 +707,8 @@ internal class Scene3dRenderer(
         translucent.clear()
         resolvedMap.clear()
         val fx = state.render
-        val cull = fx.culling
+        val cull = cullOn(fx)
+        val dd = fx.drawDistance
         var keepUnseen = false
         if (cull) {
             frustum.set(frame.viewProj)
@@ -721,6 +728,24 @@ internal class Scene3dRenderer(
             if (visited++ >= cap) break
             if (!o.visible) continue
             val gpu = resolvedMap.getOrPut(o.model) { gpuModel(o.model, spec) } ?: continue
+            // 12.1.0 beta 27: draw distance. The distance is taken to the nearest edge of the object's box (half the box's diagonal and the box's
+            // offset from the object's position, times the largest scale), so a big object such as a ground plane is not dropped while you stand on it
+            if (dd > 0f) {
+                val ex = o.pos[0] - cam[0]
+                val ey = o.pos[1] - cam[1]
+                val ez = o.pos[2] - cam[2]
+                val b = gpu.bounds
+                val hx = (b[3] - b[0]) * 0.5f
+                val hy = (b[4] - b[1]) * 0.5f
+                val hz = (b[5] - b[2]) * 0.5f
+                val cx = (b[3] + b[0]) * 0.5f
+                val cy = (b[4] + b[1]) * 0.5f
+                val cz = (b[5] + b[2]) * 0.5f
+                val sc = maxOf(kotlin.math.abs(o.scale[0]), maxOf(kotlin.math.abs(o.scale[1]), kotlin.math.abs(o.scale[2])))
+                val reach = (kotlin.math.sqrt(hx * hx + hy * hy + hz * hz) + kotlin.math.sqrt(cx * cx + cy * cy + cz * cz)) * sc
+                val lim = dd + reach
+                if (ex * ex + ey * ey + ez * ez > lim * lim) continue
+            }
             if (drawn == modelPool.size) { modelPool.add(FloatArray(16)); normalPool.add(FloatArray(9)) }
             val model = modelPool[drawn]
             // 12.1.0 beta 11: an object that did not move keeps the matrices of the last frame (they are also put in the normal matrix below)

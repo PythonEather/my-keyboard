@@ -209,3 +209,13 @@ The controls and the Gate of Stars marker were right (confirmed by the author). 
 The close no longer waits in `GlRenderer.shutdown`, but the close still shows a 383 ms frame, inside a system call, and the launch a 183 ms frame. The reason is not known (a guess is the screen rotation of the Activity); not tested.
 
 **To take next (beta 26):** the same route with the resolution on auto, with "Start GL layers at the last resolution that held" on, then with "Smooth resolution scaling (test)" on and off.
+
+## Beta 26 (Redmi 9C, benchmark game in its own Activity, smooth resolution scaling on, sharpening on, auto resolution)
+
+About 3.5 minutes. Frames: avg 16.8 ms, p95 16 ms, slow (over 32 ms) 3.4% (213 slow frames). Slow frames by cause: plugin call 10 ms or more 87%, UI thread 51%, GL pass 9%. The slowest logged GL draws were 8 to 23 ms at 50% resolution (beta 25 at 100%: 32 to 80 ms). Lua host calls: 32,935 calls, 11,592 ms, of which the physics step 6,927 ms in 3,121 calls (about 2.2 ms a call).
+
+The author sees no blur at the resolution steps with smooth scaling on. Not a controlled comparison: no run with smooth scaling off, and the first run starts at step 0 by design, so the remembered start step is not tested yet.
+
+The game Activity opened with the main thread stuck 239, 335 and 313 ms in a system (Binder) call inside `GameActivity.onCreate`; the close frame was 266 ms with 115 ms in a Binder call (beta 25: 383 ms). `configChanges` is already declared on the Activity, so it is not rebuilt on rotation. Which call it is is not known; beta 27 times the parts of `onCreate` and adds a test switch that skips the screen turn.
+
+**To take next (beta 27):** open the game once normally and send the `Game screen:` line (the new `open:` part); then once with "Game screen: do not turn the screen (test)" on and compare the two `onCreate` times. Separately, the same route with "Skip and sort objects in every 3D scene (test)" on and off, in a game with a real 3D scene.

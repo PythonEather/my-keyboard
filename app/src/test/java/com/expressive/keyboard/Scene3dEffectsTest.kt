@@ -42,6 +42,22 @@ class Scene3dEffectsTest {
     }
 
     @Test
+    fun cullingSaidEitherWayIsRememberedAndDrawDistanceIsClamped() {
+        assertFalse(SceneRender().cullingSet)
+        assertEquals(0f, SceneRender().drawDistance, 0f)
+        val off = SceneRender().apply(mapOf("culling" to false))
+        assertTrue(off.cullingSet && !off.culling)
+        val on = SceneRender().apply(mapOf("culling" to true))
+        assertTrue(on.cullingSet && on.culling)
+        assertEquals(120f, SceneRender().apply(mapOf("drawDistance" to 120)).drawDistance, 0f)
+        assertEquals(0f, SceneRender().apply(mapOf("drawDistance" to -5)).drawDistance, 0f)
+        assertEquals(100000f, SceneRender().apply(mapOf("drawDistance" to 1e9)).drawDistance, 0f)
+        // a patch that does not name the key keeps what was set
+        val kept = SceneRender().apply(mapOf("drawDistance" to 80, "culling" to false)).apply(mapOf("shadows" to true))
+        assertTrue(kept.drawDistance == 80f && kept.cullingSet)
+    }
+
+    @Test
     fun slowFramesLowerTheQualityAndPausesDoNot() {
         val q = AutoQuality()
         repeat(100) { q.frame(1000f, 33f) }

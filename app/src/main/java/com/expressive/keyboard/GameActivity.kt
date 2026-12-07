@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -54,6 +55,10 @@ internal object GameHost {
     /** The last size of the game canvas, in dp, for the report ("800 x 360 dp"). Null until the Activity has laid out. */
     @Volatile var canvas: String? = null
 
+    /** 12.1.0 beta 27: when launch() asked Android to start the Activity (elapsedRealtime), and what the last open cost, for the report. */
+    @Volatile var launchAt = 0L
+    @Volatile var openTimes: String? = null
+
     private var current: Activity? = null
     private var launchId = 0
 
@@ -98,12 +103,13 @@ internal object GameHost {
     }
 
     /** The report line, or null when no full-screen screen was opened. */
-    fun line(): String? = status?.let { "Game screen: $it" + (canvas?.let { c -> ", canvas $c" } ?: "") }
+    fun line(): String? = status?.let { "Game screen: $it" + (canvas?.let { c -> ", canvas $c" } ?: "") + (openTimes?.let { t -> ", open: $t" } ?: "") }
 
     /** Asks Android to start the game Activity. Returns false when the call itself failed (a start that Android drops without saying is caught by the 1.5 s check). */
     fun launch(ctx: Context, turn: Int): Int {
         attached = false
         layerReady = false
+        launchAt = SystemClock.elapsedRealtime()
         expected = runCatching {
             val (w, h) = displayPx(ctx)
             expectedDp(w, h, turn, KeyboardGeometry.density?.density ?: ctx.resources.displayMetrics.density)
@@ -171,8 +177,12 @@ class GameActivity : ComponentActivity() {
             finish()
             return
         }
+        val tStart = SystemClock.elapsedRealtime()
         KeyboardPrefs.ensureInit(this)
-        requestedOrientation = GameHost.orientationFor(GameHost.turnOf(intent))
+        val tRot0 = SystemClock.elapsedRealtime()
+        val skipRotation = BetaPrefs.gameSkipRotation
+        if (!skipRotation) requestedOrientation = GameHost.orientationFor(GameHost.turnOf(intent))
+        val rotMs = SystemClock.elapsedRealtime() - tRot0
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -240,6 +250,9 @@ class GameActivity : ComponentActivity() {
             }
         }
         GameHost.attach(this)
+        val now = SystemClock.elapsedRealtime()
+        GameHost.openTimes = "start to onCreate ${tStart - GameHost.launchAt} ms, onCreate ${now - tStart} ms, of which turning the screen $rotMs ms" +
+            (if (skipRotation) " (turn skipped by the test switch)" else "")
         // the slow-frame log and the stall sampler follow the game window now, not the keyboard window
         window.decorView.post { Diag.gameWindowShown(applicationContext, window) }
     }

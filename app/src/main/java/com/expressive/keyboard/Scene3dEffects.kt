@@ -10,7 +10,11 @@ data class SceneRender(
     val culling: Boolean = false,
     val shadowBaked: Boolean = false, val shadowCenter: List<Float> = listOf(0f, 0f, 0f),
     val ao: Boolean = false, val aoStrength: Float = 0.6f, val aoGround: Float = 0f, val aoHeight: Float = 1.5f,
-    val autoQuality: Boolean = false
+    val autoQuality: Boolean = false,
+    /** 12.1.0 beta 27: true once the plugin said anything about `culling` (true or false), so the "cull every scene" switch leaves that scene alone. */
+    val cullingSet: Boolean = false,
+    /** 12.1.0 beta 27: objects further than this from the camera (world units, measured to the nearest edge of the object's box) are not drawn. 0 = off. */
+    val drawDistance: Float = 0f
 ) {
     /** Only the keys [m] names are changed. `shadows` and `gi` take true, false or a table of settings. */
     fun apply(m: Map<*, *>): SceneRender {
@@ -46,7 +50,8 @@ data class SceneRender(
             )
         }
         if (m.containsKey("autoQuality")) r = r.copy(autoQuality = m["autoQuality"] == true)
-        if (m.containsKey("culling")) r = r.copy(culling = m["culling"] == true)
+        if (m.containsKey("culling")) r = r.copy(culling = m["culling"] == true, cullingSet = true)
+        if (m.containsKey("drawDistance")) r = r.copy(drawDistance = SceneValues.num(m["drawDistance"], 0f).coerceIn(0f, 100000f))
         return r
     }
 }

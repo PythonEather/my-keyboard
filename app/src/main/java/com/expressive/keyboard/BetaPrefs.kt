@@ -62,6 +62,8 @@ internal object BetaPrefs {
     const val GL_SMOOTH_SCALE = "gl_smooth_scale"
     const val GL_SHARPEN = "gl_sharpen"
     const val GAME_ACTIVITY = "game_activity"
+    const val SCENE_AUTO_CULL = "scene_auto_cull"
+    const val GAME_SKIP_ROTATION = "game_skip_rotation"
     const val FIELD_WAITS = "field_waits_off_main"
     const val SUBTYPE_OFF_THREAD = "subtype_off_thread"
     const val DICT_BINARY = "dict_binary"
@@ -246,6 +248,10 @@ internal object BetaPrefs {
     val glSharpen: Boolean get() = b(GL_SHARPEN, true)
     /** 12.1.0 beta 24: a full-screen plugin screen without keys runs in an Activity of its own (same process) instead of the keyboard window. Read when the screen opens. Off by default. */
     val gameActivity: Boolean get() = b(GAME_ACTIVITY, false)
+    /** 12.1.0 beta 27: every 3D scene that does not say anything about `culling` skips objects outside the view and draws opaque ones near to far. Off by default. Read every frame. */
+    val sceneAutoCull: Boolean get() = b(SCENE_AUTO_CULL, false)
+    /** 12.1.0 beta 27: test only. The game Activity does not ask Android to turn the screen. A landscape game then draws sideways in a portrait window; the report shows whether the open stall went. Off by default. Read when the game screen opens. */
+    val gameSkipRotation: Boolean get() = b(GAME_SKIP_ROTATION, false)
     /** 12.1.0 alpha 22: "is the field empty" is asked on the helper thread, and picking a suggestion does not ask the app what stands before the cursor when the keyboard already knows. Alpha 23: the word before the previous one is asked on the helper thread, and the shortcut check on a space waits at most 40 ms. Off = all of them ask on the main thread, as before. */
     val fieldWaitsOffMain: Boolean get() = b(FIELD_WAITS, true)
     /** 12.1.0 alpha 22: the check of the input-method subtype when a field opens (two calls to Android) runs on a background thread. Off = on the main thread, as before. */
