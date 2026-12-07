@@ -28,6 +28,7 @@ internal object PhysicsNative {
     @JvmStatic external fun setGravity(h: Long, x: Float, y: Float, z: Float)
     @JvmStatic external fun addBoxes(h: Long, data: FloatArray, count: Int, friction: Float, restitution: Float): Int
     @JvmStatic external fun addMesh(h: Long, verts: FloatArray, nVerts: Int, idx: IntArray, nTris: Int, friction: Float, restitution: Float): Int
+    @JvmStatic external fun addMeshD(h: Long, verts: DoubleArray, idx: DoubleArray, friction: Float, restitution: Float): Int
     @JvmStatic external fun addBody(h: Long, shape: Int, a: Float, b: Float, c: Float, motion: Int, pos: FloatArray, rot: FloatArray, params: FloatArray): Int
     @JvmStatic external fun addCharacter(h: Long, radius: Float, height: Float, pos: FloatArray, slopeDeg: Float, stepHeight: Float): Int
     @JvmStatic external fun remove(h: Long, id: Int): Boolean
@@ -250,6 +251,19 @@ internal object PluginPhysics {
             val gcN0 = gcStat("art.gc.blocking-gc-count")
             val gcMs0 = gcStat("art.gc.blocking-gc-time")
             val m = opts(a, 1)
+            // 12.1.0 beta 37: when both lists come packed from Lua (always, for a flat list of numbers), the native code converts and checks them
+            val packedV = packedData(m["vertices"])
+            val packedI = packedData(m["indices"])
+            if (packedV != null && packedI != null) {
+                if (packedV.size < 9 || packedV.size % 3 != 0 || packedI.size < 3 || packedI.size % 3 != 0) throw IllegalArgumentException("addMesh: vertices and indices come in threes")
+                val o = opts(a, 2)
+                val t1 = System.nanoTime()
+                val id = PhysicsNative.addMeshD(w.handle, packedV, packedI, f(o["friction"], 0.6f), f(o["restitution"], 0f))
+                if (id == -2) throw IllegalArgumentException("addMesh(world, { vertices, indices }): vertices and indices are flat lists of finite numbers")
+                noteMesh(t1 - meshT0, System.nanoTime() - t1, packedV.size / 3, packedI.size / 3,
+                    "converted in native code (${packedV.size} vertex numbers, ${packedI.size} indices; the native call includes the conversion)")
+                return@def if (id < 0) null else id
+            }
             val optsT = System.nanoTime()
             val v = numbers(m["vertices"]) ?: throw IllegalArgumentException("addMesh(world, { vertices, indices }): vertices is a flat list of numbers")
             val vertT = System.nanoTime()
@@ -496,6 +510,9 @@ internal object PluginPhysics {
         val x = (ScriptHost.fromJs(v) as? Number)?.toFloat() ?: return def
         return if (x.isFinite()) x else def
     }
+
+    /** 12.1.0 beta 37: the numbers of a packed list as they are (no copy), null when the value is not a packed list of numbers. */
+    private fun packedData(v: Any?): DoubleArray? = (ScriptHost.fromJs(v) as? PackedNumbers)?.data
 
     private fun numbers(v: Any?): FloatArray? {
         val list = ScriptHost.fromJs(v) as? List<*> ?: return null

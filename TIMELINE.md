@@ -7,7 +7,8 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.1.0beta36 | 2026-12-07 | _not committed yet_ | |
+| 12.1.0beta37 | 2026-12-07 | _not committed yet_ | |
+| 12.1.0beta36 | 2026-12-07 | `261e7e4` | 12.1.0beta36: addMesh read detail (sizes, processor time, GC) in the Physics line |
 | 12.1.0beta35 | 2026-12-07 | `53a82c2` | 12.1.0beta35: addMesh timing in the Physics line, game screen state in slow-frame lines |
 | 12.1.0beta34 | 2026-12-07 | `7db3dd8` | 12.1.0beta34: update file check off the main thread |
 | 12.1.0beta33 | 2026-12-07 | `15208ad` | 12.1.0beta33: remove the beta 31 switch, GL-pass turn on by default, PocketLight page |

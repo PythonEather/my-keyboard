@@ -2,6 +2,9 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta37
+Thirty-seventh beta of the performance update. Full notes: `release-notes/12.1.0beta37.md`. Plugins that build a physics mesh (`kb.physics.addMesh`) no longer wait for the slow conversion of big lists: the native code does it.
+
 ## 12.1.0beta36
 Thirty-sixth beta of the performance update. Full notes: `release-notes/12.1.0beta36.md`. This is a measuring build: it changes no behaviour.
 

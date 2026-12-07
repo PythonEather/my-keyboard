@@ -1,5 +1,7 @@
 // JNI side of kb_physics: com.expressive.keyboard.PhysicsNative. Arrays are copied in and out (no pinning, no raw pointers kept).
 #include <jni.h>
+#include <algorithm>
+#include <cmath>
 #include <vector>
 #include "kb_physics.h"
 
@@ -17,6 +19,37 @@ bool ints(JNIEnv* e, jintArray a, int need, std::vector<int>& out) {
     if (!a || e->GetArrayLength(a) < need) return false;
     out.resize(need);
     e->GetIntArrayRegion(a, 0, need, out.data());
+    return true;
+}
+
+// 12.1.0 beta 37: a list of script numbers (doubles) as floats, in chunks so that no second big copy is made. False when one is not finite.
+bool floatsFromDoubles(JNIEnv* e, jdoubleArray a, jsize n, std::vector<float>& out) {
+    out.resize(n);
+    double buf[4096];
+    for (jsize from = 0; from < n; from += 4096) {
+        const jsize len = std::min<jsize>(4096, n - from);
+        e->GetDoubleArrayRegion(a, from, len, buf);
+        for (jsize k = 0; k < len; k++) {
+            const float f = static_cast<float>(buf[k]);
+            if (!std::isfinite(f)) return false;
+            out[from + k] = f;
+        }
+    }
+    return true;
+}
+// the same for whole numbers (mesh indices); a number outside the int range is cut to it, as Kotlin's Double.toInt does
+bool intsFromDoubles(JNIEnv* e, jdoubleArray a, jsize n, std::vector<int>& out) {
+    out.resize(n);
+    double buf[4096];
+    for (jsize from = 0; from < n; from += 4096) {
+        const jsize len = std::min<jsize>(4096, n - from);
+        e->GetDoubleArrayRegion(a, from, len, buf);
+        for (jsize k = 0; k < len; k++) {
+            const double x = buf[k];
+            if (!std::isfinite(x)) return false;
+            out[from + k] = x >= 2147483647.0 ? 2147483647 : (x <= -2147483648.0 ? static_cast<int>(-2147483647 - 1) : static_cast<int>(x));
+        }
+    }
     return true;
 }
 }  // namespace
@@ -40,6 +73,22 @@ FN(jint, addMesh)(JNIEnv* e, jclass, jlong h, jfloatArray verts, jint nVerts, ji
     std::vector<float> v;
     std::vector<int> i;
     if (!floats(e, verts, nVerts * 3, v) || !ints(e, idx, nTris * 3, i)) return -1;
+    return kbp::addMesh(W(h), v.data(), nVerts, i.data(), nTris, friction, rest);
+}
+// 12.1.0 beta 37: addMesh that takes the script's lists as they are (doubles) and converts them here. The conversion of 22801 vertices and
+// 135000 indices took 251 ms in Kotlin on the Redmi 9C (cold code, 100% processor); here it is a few milliseconds.
+// Returns -2 when a number is not finite, -1 for any other failure (the same as addMesh), else the body id.
+FN(jint, addMeshD)(JNIEnv* e, jclass, jlong h, jdoubleArray verts, jdoubleArray idx, jfloat friction, jfloat rest) {
+    if (!verts || !idx) return -1;
+    const jsize nv3 = e->GetArrayLength(verts);
+    const jsize ni = e->GetArrayLength(idx);
+    if (nv3 % 3 != 0 || ni % 3 != 0) return -1;
+    const int nVerts = nv3 / 3;
+    const int nTris = ni / 3;
+    if (nVerts < 3 || nVerts > kbp::Limits::kMaxVerts || nTris < 1 || nTris > kbp::Limits::kMaxTris) return -1;
+    std::vector<float> v;
+    std::vector<int> i;
+    if (!floatsFromDoubles(e, verts, nv3, v) || !intsFromDoubles(e, idx, ni, i)) return -2;
     return kbp::addMesh(W(h), v.data(), nVerts, i.data(), nTris, friction, rest);
 }
 FN(jint, addBody)(JNIEnv* e, jclass, jlong h, jint shape, jfloat a, jfloat b, jfloat c, jint motion,
