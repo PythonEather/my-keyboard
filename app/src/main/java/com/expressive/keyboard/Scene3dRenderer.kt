@@ -229,6 +229,29 @@ internal class Scene3dRenderer(
         return palCap
     }
 
+    /** 12.1.0 beta 43: set when the phone refused a test variant of the fragment shader: the normal shader is used from then on. */
+    private var variantOff = false
+
+    private fun variantActive(): Boolean = !variantOff && (BetaPrefs.sceneFlat || BetaPrefs.sceneMediump || BetaPrefs.sceneNoDiscard)
+
+    /** 12.1.0 beta 43: the fragment shader text with the test switches of Diagnostics applied (plain or instanced). */
+    private fun testFrag(inst: Boolean): String {
+        if (!variantActive()) {
+            SceneShaderApplied.variant = if (variantOff) "refused by the phone, normal shader used" else ""
+            return if (inst) Scene3dShaders.instFrag(fastShadow) else Scene3dShaders.frag(fastShadow)
+        }
+        val noDiscard = BetaPrefs.sceneNoDiscard
+        val flat = BetaPrefs.sceneFlat
+        val mediump = BetaPrefs.sceneMediump && !flat
+        val names = ArrayList<String>()
+        if (noDiscard) names.add("no cut-outs")
+        if (flat) names.add("flat colour")
+        if (mediump) names.add("16 bit lighting")
+        SceneShaderApplied.variant = names.joinToString(" + ")
+        val src = if (inst) Scene3dShaders.instFrag(fastShadow, mediump) else Scene3dShaders.frag(fastShadow, mediump)
+        return Scene3dShaders.testVariant(src, noDiscard, flat)
+    }
+
     private fun ensureProgram(): Boolean {
         if (program != 0) return true
         if (programFailed) return false
@@ -244,13 +267,20 @@ internal class Scene3dRenderer(
         SceneShaderApplied.fastShadow = fastShadow
         SceneShaderApplied.lights = lightCap
         val vert = Scene3dShaders.vert(paletteCap())
-        val frag = Scene3dShaders.frag(fastShadow).let { if (BetaPrefs.sceneNoDiscard) it.replace("if (base.a < uAlphaCut) discard;", "") else it }
+        val frag = testFrag(false)
         val key = binaryKey(vert, frag)
         var p = fromCache(key, "3D scene")
         if (p == 0) {
             val vs = compile(GLES20.GL_VERTEX_SHADER, vert)
             val fs = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, frag) else 0
             if (vs == 0 || fs == 0) {
+                if (variantActive()) {
+                    if (vs != 0) GLES20.glDeleteShader(vs)
+                    if (fs != 0) GLES20.glDeleteShader(fs)
+                    variantOff = true
+                    say("scene: the test shader was refused, the normal one is used")
+                    return buildProgram()
+                }
                 programFailed = true
                 return false
             }
@@ -271,6 +301,11 @@ internal class Scene3dRenderer(
             if (ok[0] == 0) {
                 say("scene: the 3D shader did not link: " + GLES20.glGetProgramInfoLog(p).trim())
                 GLES20.glDeleteProgram(p)
+                if (variantActive()) {
+                    variantOff = true
+                    say("scene: the test shader was refused, the normal one is used")
+                    return buildProgram()
+                }
                 programFailed = true
                 return false
             }
@@ -913,7 +948,7 @@ internal class Scene3dRenderer(
         if (instProgram != 0 && instDepthProgram != 0) return true
         val what = "3D scene instanced"
         val vert = Scene3dShaders.instVert()
-        val frag = Scene3dShaders.instFrag(fastShadow).let { if (BetaPrefs.sceneNoDiscard) it.replace("if (base.a < uAlphaCut) discard;", "") else it }
+        val frag = testFrag(true)
         val depthFrag = Scene3dShaders.instDepthFrag()
         val keyA = binaryKey(vert, frag)
         val keyB = binaryKey(vert, depthFrag)
@@ -944,6 +979,11 @@ internal class Scene3dRenderer(
         if (a == 0 || b == 0) {
             if (a != 0) GLES20.glDeleteProgram(a)
             if (b != 0) GLES20.glDeleteProgram(b)
+            if (variantActive()) {
+                variantOff = true
+                say("scene: the test shader was refused, the normal one is used")
+                return buildInstPrograms()
+            }
             instFailed = true
             say("scene: the instanced programs did not build, the old drawing is used")
             return false
@@ -1401,9 +1441,10 @@ internal class Scene3dRenderer(
 internal object SceneShaderApplied {
     @Volatile @JvmField var fastShadow: Boolean? = null
     @Volatile @JvmField var lights = 0
+    @Volatile @JvmField var variant = ""
 
     fun line(): String? {
         val f = fastShadow ?: return null
-        return "3D scene shader: sun shadows ${if (f) "one read (fast)" else "nine reads"}, up to $lights lights"
+        return "3D scene shader: sun shadows ${if (f) "one read (fast)" else "nine reads"}, up to $lights lights" + (if (variant.isNotEmpty()) ", test variant: $variant" else "")
     }
 }

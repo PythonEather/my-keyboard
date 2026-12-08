@@ -161,12 +161,111 @@ void main() {
 }
 """
 
+    private val FLAT_END = Regex("(gl_FragColor|fragColor) = vec4\\(col \\* base\\.a, base\\.a\\);")
+
+    /**
+     * 12.1.0 beta 43: test changes of the fragment shader text (plain or instanced), chosen by switches in Diagnostics. [noDiscard] removes
+     * the alpha cut. [flat] writes the base colour with no lighting, shadow or fog (the compiler then drops that maths). For finding out
+     * where the time of a 3D frame goes.
+     */
+    fun testVariant(src: String, noDiscard: Boolean, flat: Boolean): String {
+        var s = src
+        if (noDiscard) s = s.replace("if (base.a < uAlphaCut) discard;", "")
+        if (flat) s = FLAT_END.replace(s, "\$1 = vec4(base.rgb * base.a, base.a);")
+        return s
+    }
+
+    /**
+     * 12.1.0 beta 43: [FRAG] with the lighting maths in `mediump` (16 bit) and `highp` kept where a mistake would show: positions, light
+     * distances and fall-off, the sun shadow lookup, the height maths and the fog distance. The declarations are the same as in [FRAG], so
+     * [instFrag] makes its text the same way. The first test makes the lighting and the highlight as light as possible; what glitches
+     * goes back to full precision.
+     */
+    val FRAG_MP: String = FRAG.substringBefore("void main() {") + """void main() {
+  mediump vec4 base = uColor;
+  if (uHasTex > 0.5) {
+    mediump vec4 t = texture2D(uTex, vUv);
+    if (t.a > 0.001) t.rgb = t.rgb / t.a;
+    base *= t;
+  }
+  if (base.a < uAlphaCut) discard;
+  vec3 Nh = normalize(vNormal);
+  if (!gl_FrontFacing) Nh = -Nh;
+  mediump vec3 N = Nh;
+  vec3 Vh = normalize(uCamPos - vWorld);
+  mediump vec3 V = Vh;
+  mediump vec3 col;
+  if (uUnlit > 0.5) {
+    col = base.rgb;
+  } else {
+    mediump vec3 gr = uGround;
+    mediump vec3 sk = uSky;
+    mediump vec2 sp = uSpec;
+    mediump vec3 lit = uAmbient;
+    if (uGi > 0.5) lit += mix(gr, sk, N.y * 0.5 + 0.5);
+    // ambient occlusion by height: less ambient light close to the ground (the height maths stays in full precision)
+    float aoHigh = 1.0 - uAo.x * (1.0 - clamp((vWorld.y - uAo.y) / uAo.z, 0.0, 1.0));
+    mediump float ao = aoHigh;
+    lit *= ao;
+    mediump vec3 spec = vec3(0.0);
+    for (int i = 0; i < MAXL; i++) {
+      if (float(i) >= uLightCount) break;
+      vec3 L;
+      float att = 1.0;
+      if (uLightPos[i].w < 0.5) {
+        L = normalize(uLightPos[i].xyz);
+      } else {
+        vec3 d = uLightPos[i].xyz - vWorld;
+        float dist = length(d);
+        L = d / max(dist, 0.0001);
+        float r = uLightCol[i].w;
+        if (r > 0.0) {
+          float x = clamp(1.0 - (dist * dist) / (r * r), 0.0, 1.0);
+          att = x * x;
+        } else {
+          att = 1.0 / (1.0 + dist * dist);
+        }
+      }
+      if (abs(float(i) - uShadow.z) < 0.5) att *= sunShadow(Nh);
+      mediump float am = att;
+      mediump vec3 Lm = L;
+      mediump vec3 lc = uLightCol[i].rgb;
+      mediump float nl = max(dot(N, Lm), 0.0);
+      lit += lc * (nl * am);
+      if (nl > 0.0) {
+        mediump vec3 H = normalize(Lm + V);
+        spec += lc * (pow(max(dot(N, H), 0.0), sp.y) * sp.x * am);
+      }
+    }
+    col = base.rgb * lit + spec;
+  }
+  if (uReflect > 0.0 && uUnlit < 0.5) {
+    mediump vec3 grE = uGround;
+    mediump vec3 skE = uSky;
+    mediump float rf = uReflect;
+    mediump vec3 env = mix(grE, skE, smoothstep(-0.2, 0.4, reflect(-V, N).y)) * 1.6;
+    mediump float edge = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+    col = mix(col, env, rf * (0.35 + 0.65 * edge));
+  }
+  mediump vec3 em = uEmissive;
+  col += em;
+  float camDist = length(uCamPos - vWorld);
+  float fogK = exp(-uFog.a * uFog.a * camDist * camDist);
+  mediump float fk = fogK;
+  mediump vec3 fogRgb = uFog.rgb;
+  col = mix(fogRgb, col, fk);
+  gl_FragColor = vec4(col * base.a, base.a);
+}
+"""
+
     /**
      * 12.1.0 beta 22: [FRAG] with the fast shadow switch applied. Fast shadows read the shadow picture once per pixel instead of nine times
      * (the 3x3 filter): harder edges, a ninth of the reads. The text is the same as [FRAG] unless [fastShadow] is true.
      */
-    fun frag(fastShadow: Boolean = false): String =
-        if (fastShadow) FRAG.replace("#define MAXL 8", "#define MAXL 8\n#define FAST_SHADOW") else FRAG
+    fun frag(fastShadow: Boolean = false, mediump: Boolean = false): String {
+        val src = if (mediump) FRAG_MP else FRAG
+        return if (fastShadow) src.replace("#define MAXL 8", "#define MAXL 8\n#define FAST_SHADOW") else src
+    }
 
     // ------------------------------------------------------------------ 12.1.0 alpha 17: the instanced programs (OpenGL ES 3.0)
 
@@ -213,7 +312,7 @@ void main() {
      * (`in`, `texture`, an output variable), with the colour, the emissive colour and the specular numbers read from the vertex shader
      * instead of from uniforms. The names are the same as in the plain shader, except those three, which start with `v`.
      */
-    fun instFrag(fastShadow: Boolean = false): String = "#version 300 es\n" + frag(fastShadow)
+    fun instFrag(fastShadow: Boolean = false, mediump: Boolean = false): String = "#version 300 es\n" + frag(fastShadow, mediump)
         .replace("varying vec3 vWorld;", "in vec3 vWorld;")
         .replace("varying vec3 vNormal;", "in vec3 vNormal;")
         .replace("varying vec2 vUv;", "in vec2 vUv;")

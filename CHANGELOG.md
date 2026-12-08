@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta43
+
+**This is beta 43 of 12.1.0.** A test build for the cost of a 3D frame.
+
+- The report has a new `3D pass split` part: how long the graphics chip needs for the background, the 3D scene and the last pass, by resolution.
+- Four test switches in Diagnostics, all off by default: 3D flat colour shader, 3D lighting in 16 bit maths, no sharpening in the last 3D pass, and the pass split itself. If the phone refuses the 16 bit shader, the normal one is used.
+
 ## 12.1.0beta42
 
 **This is beta 42 of 12.1.0.** A test build for 3D resolution.

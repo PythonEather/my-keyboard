@@ -542,7 +542,8 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     // host quality: resolution governor + heat, and the debug line
     // 12.1.0 beta 26: read when the layer starts
     private val smoothOn = BetaPrefs.also { it.init(app) }.glSmoothScale
-    private val sharpOn = BetaPrefs.glSharpen
+    private val sharpOn = BetaPrefs.glSharpen && !BetaPrefs.glNoSharpen
+    private val splitOn = BetaPrefs.glPassSplit
     private val rememberOn = BetaPrefs.glRememberLevel
     private val capHalf = BetaPrefs.glCapHalf
     private var lastShownNs = 0L
@@ -1584,6 +1585,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         val w = if (smoothTarget) max(2, (baseW * quality).roundToInt()) else surfW
         val h = if (smoothTarget) max(2, (baseH * quality).roundToInt()) else surfH
         val offscreen = item.feedback && ensureFbo(w, h, wantDepth, item)
+        val splitT0 = if (splitOn) { GLES20.glFinish(); System.nanoTime() } else 0L
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, if (offscreen) fbo[fbCur] else if (smoothTarget) smFbo else 0)
         GLES20.glViewport(0, 0, w, h)
         val a = item.clear.alpha
@@ -1629,18 +1631,22 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             }
             drawMesh(p, w, h, t, frame)
         }
+        val splitT1 = if (splitOn) { GLES20.glFinish(); System.nanoTime() } else 0L
         sceneMoving = if (scene != null && sceneState != null && camFrame != null) drawScene(item, scene, sceneState, camFrame, useDepth) else false
+        val splitT2 = if (splitOn) { GLES20.glFinish(); System.nanoTime() } else 0L
         if (offscreen) {
             blit(w, h, fboTex[fbCur], item)
             fbCur = 1 - fbCur
         } else if (smoothTarget) {
             upscale(surfW, surfH, w, h, smW, smH, if (turnNow) turn else 0)
         }
+        val splitT3 = if (splitOn) { GLES20.glFinish(); System.nanoTime() } else 0L
 
         if (!EGL14.eglSwapBuffers(display, surface)) {
             val err = EGL14.eglGetError()
             if (err == EGL14.EGL_BAD_SURFACE || err == EGL14.EGL_BAD_NATIVE_WINDOW || err == EGL14.EGL_CONTEXT_LOST) return false
         }
+        if (splitOn) GlPassSplit.frame((quality * 100).roundToInt(), splitT1 - splitT0, splitT2 - splitT1, splitT3 - splitT2, System.nanoTime() - splitT3)
         return true
     }
 

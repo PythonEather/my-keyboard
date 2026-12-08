@@ -207,6 +207,26 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.GL_PROBE_UP, false
         )
         BetaToggle(
+            Icons.Rounded.Speed, "3D pass split (test)",
+            "Waits for the graphics chip after each drawing step and adds a 3D pass split part to the report: background, 3D scene and last pass, each with its own time. Frames are slower while this is on. Close and open the game after changing it. Off by default",
+            BetaPrefs.GL_PASS_SPLIT, false
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "3D flat colour shader (test)",
+            "The 3D scene shows plain colours with no lighting, shadows or fog. Only for finding out how much the lighting costs. Close and open the game after changing it. Off by default",
+            BetaPrefs.SCENE_FLAT, false
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "3D lighting in 16 bit maths (test)",
+            "The lighting maths of the 3D scene runs in half precision where it is safe (positions, distances, shadows and fog distance stay in full precision). Colours may band or flicker a little. If the phone refuses the shader the normal one is used. Close and open the game after changing it. Off by default",
+            BetaPrefs.SCENE_MEDIUMP, false
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "No sharpening in the last 3D pass (test)",
+            "The last pass that stretches the 3D picture to the screen skips the sharpening. Cheaper at high resolution, the picture is a little softer. Close and open the game after changing it. Off by default",
+            BetaPrefs.GL_NO_SHARPEN, false
+        )
+        BetaToggle(
             Icons.Rounded.Speed, "Skip and sort objects in every 3D scene (test)",
             "Every 3D scene that does not set culling itself skips objects outside the view and draws the solid ones from near to far, so the pixels behind a near object are not shaded. A scene that sets culling (true or false) keeps its own choice. Turn off if an object disappears at the edge of the screen",
             BetaPrefs.SCENE_AUTO_CULL, false

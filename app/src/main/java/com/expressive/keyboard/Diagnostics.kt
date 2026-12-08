@@ -251,7 +251,7 @@ internal object Diag {
     fun isRunning(): Boolean = sampling
 
     fun reset() {
-        keyHandler.clear(); keyToFrame.clear(); suggestions.clear(); frames.clear(); slowFrames = 0; totalFrames = 0; PlayStats.reset(); GlPlayStats.reset(); FrameCost.resetSummary(); BridgeSplit.reset(); LuaHostStats.reset(); SceneCallStats.reset(); runCatching { ScriptHost.luaProfileReset() }; runCatching { ScriptHost.luaGcReset() }
+        keyHandler.clear(); keyToFrame.clear(); suggestions.clear(); frames.clear(); slowFrames = 0; totalFrames = 0; PlayStats.reset(); GlPlayStats.reset(); GlPassSplit.reset(); FrameCost.resetSummary(); BridgeSplit.reset(); LuaHostStats.reset(); SceneCallStats.reset(); runCatching { ScriptHost.luaProfileReset() }; runCatching { ScriptHost.luaGcReset() }
     }
 
     // ---- snapshot
@@ -340,7 +340,8 @@ internal object Diag {
             GlThreadPriority.line()?.let { append(it).append('\n') }
             SceneShaderApplied.line()?.let { append(it).append('\n') }
             GlPlayStats.line()?.let { append(it).append('\n') }
-            append("3D test switches: no cut-outs ${BetaPrefs.sceneNoDiscard}, cap 50% ${BetaPrefs.glCapHalf}, try higher ${BetaPrefs.glProbeUp}\n")
+            GlPassSplit.line()?.let { append(it).append('\n') }
+            append("3D test switches: no cut-outs ${BetaPrefs.sceneNoDiscard}, flat colour ${BetaPrefs.sceneFlat}, 16 bit lighting ${BetaPrefs.sceneMediump}, no sharpening ${BetaPrefs.glNoSharpen}, pass split ${BetaPrefs.glPassSplit}, cap 50% ${BetaPrefs.glCapHalf}, try higher ${BetaPrefs.glProbeUp}\n")
             ShaderTimes.line()?.let { append(it).append('\n') }
             PluginPhysics.line()?.let { append(it).append('\n') }
             GlViewKind.line()?.let { append(it).append('\n') }
