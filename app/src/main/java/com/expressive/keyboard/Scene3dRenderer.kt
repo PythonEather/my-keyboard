@@ -63,6 +63,9 @@ internal class Scene3dRenderer(
     private val report: (String) -> Unit,
     private val glVersion: () -> Int,
     private val uintOk: () -> Boolean,
+    /** 12.1.0 beta 41: where linked programs are kept, and what makes a kept one valid on this phone. */
+    private val cacheDir: java.io.File,
+    private val driver: () -> String,
     /** Binds the picture of a texture spec to [unit] and points the sampler at [loc] with it. */
     private val bindTexture: (GlTexSpec, Int, Int) -> Unit
 ) {
@@ -240,30 +243,38 @@ internal class Scene3dRenderer(
         lightCap = if (BetaPrefs.sceneLightCap) 4 else Scene3dShaders.MAX_LIGHTS
         SceneShaderApplied.fastShadow = fastShadow
         SceneShaderApplied.lights = lightCap
-        val vs = compile(GLES20.GL_VERTEX_SHADER, Scene3dShaders.vert(paletteCap()))
-        val fs = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, Scene3dShaders.frag(fastShadow)) else 0
-        if (vs == 0 || fs == 0) {
-            programFailed = true
-            return false
-        }
-        val p = GLES20.glCreateProgram()
-        GLES20.glAttachShader(p, vs)
-        GLES20.glAttachShader(p, fs)
-        GLES20.glBindAttribLocation(p, 0, "aPos")
-        GLES20.glBindAttribLocation(p, 1, "aNormal")
-        GLES20.glBindAttribLocation(p, 2, "aUv")
-        GLES20.glBindAttribLocation(p, 3, "aJoints")
-        GLES20.glBindAttribLocation(p, 4, "aWeights")
-        GLES20.glLinkProgram(p)
-        GLES20.glDeleteShader(vs)
-        GLES20.glDeleteShader(fs)
-        val ok = IntArray(1)
-        GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
-        if (ok[0] == 0) {
-            say("scene: the 3D shader did not link: " + GLES20.glGetProgramInfoLog(p).trim())
-            GLES20.glDeleteProgram(p)
-            programFailed = true
-            return false
+        val vert = Scene3dShaders.vert(paletteCap())
+        val frag = Scene3dShaders.frag(fastShadow)
+        val key = binaryKey(vert, frag)
+        var p = fromCache(key, "3D scene")
+        if (p == 0) {
+            val vs = compile(GLES20.GL_VERTEX_SHADER, vert)
+            val fs = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, frag) else 0
+            if (vs == 0 || fs == 0) {
+                programFailed = true
+                return false
+            }
+            p = GLES20.glCreateProgram()
+            GLES20.glAttachShader(p, vs)
+            GLES20.glAttachShader(p, fs)
+            GLES20.glBindAttribLocation(p, 0, "aPos")
+            GLES20.glBindAttribLocation(p, 1, "aNormal")
+            GLES20.glBindAttribLocation(p, 2, "aUv")
+            GLES20.glBindAttribLocation(p, 3, "aJoints")
+            GLES20.glBindAttribLocation(p, 4, "aWeights")
+            if (glVersion() >= 3) GlBinary.keep(p)
+            GLES20.glLinkProgram(p)
+            GLES20.glDeleteShader(vs)
+            GLES20.glDeleteShader(fs)
+            val ok = IntArray(1)
+            GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
+            if (ok[0] == 0) {
+                say("scene: the 3D shader did not link: " + GLES20.glGetProgramInfoLog(p).trim())
+                GLES20.glDeleteProgram(p)
+                programFailed = true
+                return false
+            }
+            built(p, key, "3D scene")
         }
         program = p
         mainLocs = Locs(p, false)
@@ -280,28 +291,46 @@ internal class Scene3dRenderer(
     private fun buildDepthProgram(): Boolean {
         if (depthProgram != 0) return true
         if (depthFailed) return false
-        val vs = compile(GLES20.GL_VERTEX_SHADER, Scene3dShaders.vert(paletteCap()))
-        val fs = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, Scene3dShaders.DEPTH_FRAG) else 0
-        val p = GLES20.glCreateProgram()
-        if (vs != 0 && fs != 0) {
-            GLES20.glAttachShader(p, vs)
-            GLES20.glAttachShader(p, fs)
-            for ((i, n) in listOf("aPos", "aNormal", "aUv", "aJoints", "aWeights").withIndex()) GLES20.glBindAttribLocation(p, i, n)
-            GLES20.glLinkProgram(p)
-        }
-        if (vs != 0) GLES20.glDeleteShader(vs)
-        if (fs != 0) GLES20.glDeleteShader(fs)
-        val ok = IntArray(1)
-        GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
-        if (ok[0] == 0) {
-            say("scene: shadows are off, their shader did not link")
-            GLES20.glDeleteProgram(p)
-            depthFailed = true
-            return false
+        val vert = Scene3dShaders.vert(paletteCap())
+        val key = binaryKey(vert, Scene3dShaders.DEPTH_FRAG)
+        var p = fromCache(key, "3D scene shadows")
+        if (p == 0) {
+            val vs = compile(GLES20.GL_VERTEX_SHADER, vert)
+            val fs = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, Scene3dShaders.DEPTH_FRAG) else 0
+            p = GLES20.glCreateProgram()
+            if (vs != 0 && fs != 0) {
+                GLES20.glAttachShader(p, vs)
+                GLES20.glAttachShader(p, fs)
+                for ((i, n) in listOf("aPos", "aNormal", "aUv", "aJoints", "aWeights").withIndex()) GLES20.glBindAttribLocation(p, i, n)
+                if (glVersion() >= 3) GlBinary.keep(p)
+                GLES20.glLinkProgram(p)
+            }
+            if (vs != 0) GLES20.glDeleteShader(vs)
+            if (fs != 0) GLES20.glDeleteShader(fs)
+            val ok = IntArray(1)
+            GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
+            if (ok[0] == 0) {
+                say("scene: shadows are off, their shader did not link")
+                GLES20.glDeleteProgram(p)
+                depthFailed = true
+                return false
+            }
+            built(p, key, "3D scene shadows")
         }
         depthProgram = p
         depthLocs = Locs(p, true)
         return true
+    }
+
+    // 12.1.0 beta 41: the scene programs are kept on disk like the GL layer's, so a new process does not compile them again.
+    // The attribute locations are part of the kept program; change "3d1" when they are bound differently.
+    private fun binaryKey(vert: String, frag: String): String = GlProgramCache.key(driver(), "3d1\n" + vert, frag)
+
+    private fun fromCache(key: String, what: String): Int = if (glVersion() >= 3) GlBinary.load(cacheDir, key, what) else 0
+
+    private fun built(program: Int, key: String, what: String) {
+        ShaderTimes.from(what, ShaderTimes.COMPILED)
+        if (glVersion() >= 3) GlBinary.save(cacheDir, key, program)
     }
 
     private fun compile(type: Int, src: String): Int {
@@ -863,6 +892,7 @@ internal class Scene3dRenderer(
         val p = GLES20.glCreateProgram()
         GLES20.glAttachShader(p, vs)
         GLES20.glAttachShader(p, fs)
+        GlBinary.keep(p)
         GLES20.glLinkProgram(p)
         val ok = IntArray(1)
         GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
@@ -881,14 +911,36 @@ internal class Scene3dRenderer(
 
     private fun buildInstPrograms(): Boolean {
         if (instProgram != 0 && instDepthProgram != 0) return true
-        val vs = compile(GLES20.GL_VERTEX_SHADER, Scene3dShaders.instVert())
-        val fs = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, Scene3dShaders.instFrag(fastShadow)) else 0
-        val ds = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, Scene3dShaders.instDepthFrag()) else 0
-        val a = if (vs != 0 && fs != 0) linkProgram(vs, fs, "3D") else 0
-        val b = if (vs != 0 && ds != 0) linkProgram(vs, ds, "shadow") else 0
-        if (vs != 0) GLES20.glDeleteShader(vs)
-        if (fs != 0) GLES20.glDeleteShader(fs)
-        if (ds != 0) GLES20.glDeleteShader(ds)
+        val what = "3D scene instanced"
+        val vert = Scene3dShaders.instVert()
+        val frag = Scene3dShaders.instFrag(fastShadow)
+        val depthFrag = Scene3dShaders.instDepthFrag()
+        val keyA = binaryKey(vert, frag)
+        val keyB = binaryKey(vert, depthFrag)
+        var a = fromCache(keyA, what)
+        var b = fromCache(keyB, what)
+        if (a == 0 || b == 0) {
+            val vs = compile(GLES20.GL_VERTEX_SHADER, vert)
+            if (vs != 0) {
+                if (a == 0) {
+                    val fs = compile(GLES20.GL_FRAGMENT_SHADER, frag)
+                    if (fs != 0) {
+                        a = linkProgram(vs, fs, "3D")
+                        GLES20.glDeleteShader(fs)
+                        if (a != 0) built(a, keyA, what)
+                    }
+                }
+                if (b == 0) {
+                    val ds = compile(GLES20.GL_FRAGMENT_SHADER, depthFrag)
+                    if (ds != 0) {
+                        b = linkProgram(vs, ds, "shadow")
+                        GLES20.glDeleteShader(ds)
+                        if (b != 0) built(b, keyB, what)
+                    }
+                }
+                GLES20.glDeleteShader(vs)
+            }
+        }
         if (a == 0 || b == 0) {
             if (a != 0) GLES20.glDeleteProgram(a)
             if (b != 0) GLES20.glDeleteProgram(b)

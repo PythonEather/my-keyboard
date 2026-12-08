@@ -199,15 +199,33 @@ object GlLevelStore {
  * cache of a GL layer counts too, so a fast row there means the cache worked. Counted since the process started.
  */
 object ShaderTimes {
-    private class Row { var n = 0; var totalMs = 0.0; var maxMs = 0.0 }
+    private class Row {
+        var n = 0; var totalMs = 0.0; var maxMs = 0.0
+        var cached = 0; var compiled = 0; var refused = 0
+        var now: String? = null      // where the programs of the build in progress came from
+        var maxFrom: String? = null  // the same for the longest build
+    }
     private val rows = LinkedHashMap<String, Row>()
+
+    const val CACHE = "from the cache"
+    const val COMPILED = "compiled"
+    const val REFUSED = "refused"
+
+    /** 12.1.0 beta 41: one program of the build in progress was loaded, compiled, or had its cache file refused. */
+    @Synchronized fun from(what: String, how: String) {
+        val r = rows.getOrPut(what) { Row() }
+        if (how == REFUSED) { r.refused++; return }
+        if (how == CACHE) r.cached++ else r.compiled++
+        r.now = if (r.now == null || r.now == how) how else "partly from the cache"
+    }
 
     @Synchronized fun add(what: String, ns: Long) {
         val r = rows.getOrPut(what) { Row() }
         val ms = ns / 1_000_000.0
         r.n++
         r.totalMs += ms
-        if (ms > r.maxMs) r.maxMs = ms
+        if (ms > r.maxMs) { r.maxMs = ms; r.maxFrom = r.now }
+        r.now = null
     }
 
     inline fun <T> time(what: String, block: () -> T): T {
@@ -223,7 +241,9 @@ object ShaderTimes {
         if (rows.isEmpty()) return null
         return "Shader programs built (since the process started): " + rows.entries.joinToString("; ") {
             val r = it.value
-            it.key + " " + r.n + "x, total " + String.format(java.util.Locale.US, "%.0f", r.totalMs) + " ms, longest " + String.format(java.util.Locale.US, "%.0f", r.maxMs) + " ms"
+            it.key + " " + r.n + "x, total " + String.format(java.util.Locale.US, "%.0f", r.totalMs) + " ms, longest " + String.format(java.util.Locale.US, "%.0f", r.maxMs) + " ms" +
+                (r.maxFrom?.let { f -> " ($f)" } ?: "") + ", programs: " + r.cached + " from the cache, " + r.compiled + " compiled" +
+                (if (r.refused > 0) ", " + r.refused + " cache file(s) refused" else "")
         }
     }
 }

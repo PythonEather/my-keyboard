@@ -2,6 +2,9 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta41
+Forty-first beta of the performance update. Full notes: `release-notes/12.1.0beta41.md`. The 3D scene shaders are kept on disk, and the report says whether each shader was loaded or compiled.
+
 ## 12.1.0beta40
 Fortieth beta of the performance update. Full notes: `release-notes/12.1.0beta40.md`. Emoji suggestions in the suggestion strip and faster glide start (both from the original 11.3.1), and a 3D scene binds a picture once for a run of objects that share it.
 

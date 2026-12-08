@@ -973,7 +973,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         val fragSrc = if (!es3 && !item.frag.contains("precision")) "precision mediump float;\n" + item.frag else item.frag
         val vertSrc = if (item.vert.isNotBlank()) item.vert else if (es3) VERT3 else VERT2
         val cacheKey = GlProgramCache.key(driver, vertSrc, fragSrc)
-        var p = if (glVersion >= 3) loadCached(cacheKey) else 0
+        var p = if (glVersion >= 3) GlBinary.load(app.cacheDir, cacheKey, "GL layer") else 0
         if (p == 0) {
             val vs = compile(GLES20.GL_VERTEX_SHADER, vertSrc, item.frag)
             if (vs == 0) return false
@@ -986,7 +986,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             GLES20.glAttachShader(p, vs)
             GLES20.glAttachShader(p, fs)
             // PROGRAM_BINARY_RETRIEVABLE_HINT: ask the driver to keep the binary so it can be saved to disk
-            if (glVersion >= 3) GLES30.glProgramParameteri(p, 0x8257, 1)
+            if (glVersion >= 3) GlBinary.keep(p)
             GLES20.glLinkProgram(p)
             GLES20.glDeleteShader(vs)
             GLES20.glDeleteShader(fs)
@@ -997,7 +997,8 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
                 GLES20.glDeleteProgram(p)
                 return false
             }
-            if (glVersion >= 3) saveCached(p, cacheKey)
+            ShaderTimes.from("GL layer", ShaderTimes.COMPILED)
+            if (glVersion >= 3) GlBinary.save(app.cacheDir, cacheKey, p)
         }
         program = p
         GlSupport.clear(item.frag)
@@ -1025,48 +1026,6 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         }
         animated = item.feedback || list.any { it.name in DYNAMIC_UNIFORMS } || (builtins?.block?.hasDynamic() == true)
         return true
-    }
-
-    /** A linked program from the disk cache, or 0 (then the shaders are compiled as usual). */
-    private fun loadCached(key: String): Int {
-        val hit = GlProgramCache.load(app.cacheDir, key) ?: return 0
-        return try {
-            val p = GLES20.glCreateProgram()
-            val buf = ByteBuffer.allocateDirect(hit.second.size).order(ByteOrder.nativeOrder())
-            buf.put(hit.second)
-            buf.position(0)
-            GLES30.glProgramBinary(p, hit.first, buf, hit.second.size)
-            val ok = IntArray(1)
-            GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
-            if (ok[0] == 0) {
-                GLES20.glDeleteProgram(p)
-                0
-            } else {
-                GlProgramCache.hits.incrementAndGet()
-                p
-            }
-        } catch (t: Throwable) {
-            0
-        }
-    }
-
-    private fun saveCached(p: Int, key: String) {
-        try {
-            val len = IntArray(1)
-            GLES20.glGetProgramiv(p, GLES30.GL_PROGRAM_BINARY_LENGTH, len, 0)
-            if (len[0] <= 0) return
-            val buf = ByteBuffer.allocateDirect(len[0]).order(ByteOrder.nativeOrder())
-            val n = IntArray(1)
-            val fmt = IntArray(1)
-            GLES30.glGetProgramBinary(p, len[0], n, 0, fmt, 0, buf)
-            if (n[0] <= 0) return
-            val arr = ByteArray(n[0])
-            buf.position(0)
-            buf.get(arr)
-            GlProgramCache.store(app.cacheDir, key, fmt[0], arr)
-        } catch (t: Throwable) {
-            // the cache is only an optimisation
-        }
     }
 
     // ------------------------------------------------------------ render-to-texture
@@ -1694,6 +1653,8 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             report = { msg -> sceneReport(msg) },
             glVersion = { glVersion },
             uintOk = { uintOk },
+            cacheDir = app.cacheDir,
+            driver = { driver },
             bindTexture = { tex, loc, unit -> prepared?.item?.let { texturePool.bindSpec(it, tex, loc, unit) } }
         ).also { scene3d = it }
         texturePool.sync(item)
