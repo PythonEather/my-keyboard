@@ -205,7 +205,8 @@ internal object BetaPrefs {
     val glCapHalf: Boolean get() = b(GL_CAP_HALF, false)
     val glProbeUp: Boolean get() = b(GL_PROBE_UP, false)
     val sceneFlatColor: Boolean get() = b(SCENE_FLAT_COLOR, false)
-    val sceneMediump: Boolean get() = b(SCENE_MEDIUMP, false)
+    /** 12.1.0 beta 46: the lighting maths of the 3D scene runs in 16 bit (half precision) where it is safe. On by default (in the beta 45 test on the 9C the world draw fell from 19.2 to 12.1 ms); if the phone refuses the shader the normal one is used. Read when the 3D program is built. */
+    val sceneMediump: Boolean get() = b(SCENE_MEDIUMP, true)
     val glNoSharpen: Boolean get() = b(GL_NO_SHARPEN, false)
     val glPassSplit: Boolean get() = b(GL_PASS_SPLIT, false)
     val glLockFull: Boolean get() = b(GL_LOCK_FULL, false)

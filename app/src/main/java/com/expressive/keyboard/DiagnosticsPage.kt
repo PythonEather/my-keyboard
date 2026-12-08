@@ -227,9 +227,9 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.SCENE_FLAT_COLOR, false
         )
         BetaToggle(
-            Icons.Rounded.Speed, "3D lighting in 16 bit maths (test)",
-            "The lighting maths of the 3D scene runs in half precision where it is safe (positions, distances, shadows and fog distance stay in full precision). Colours may band or flicker a little. If the phone refuses the shader the normal one is used. Close and open the game after changing it. Off by default",
-            BetaPrefs.SCENE_MEDIUMP, false
+            Icons.Rounded.Speed, "3D lighting in 16 bit maths",
+            "The lighting maths of the 3D scene runs in half precision where it is safe (positions, distances, shadows and fog distance stay in full precision). Faster on slow phones. Colours may band or flicker a little: turn it off if you see that. If the phone refuses the shader the normal one is used. Close and open the game after changing it. On by default",
+            BetaPrefs.SCENE_MEDIUMP, true
         )
         BetaToggle(
             Icons.Rounded.Speed, "No sharpening in the last 3D pass (test)",

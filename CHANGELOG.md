@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta46
+
+**This is beta 46 of 12.1.0.** 3D lighting in 16 bit maths is now on by default.
+
+- The lighting maths of the 3D scene runs in half precision where it is safe (positions, distances, shadows and fog distance stay in full precision). In the beta 45 test on the Redmi 9C the world layer's draw time fell from 19.2 ms to 12.1 ms.
+- The switch stays in Diagnostics. Turn it off if you see banding or flicker. If the phone refuses the shader, the normal one is used.
+- The 3D scene shader is compiled once more on the first start after this update.
+
 ## 12.1.0beta45
 
 **This is beta 45 of 12.1.0.** A test build for the cost of the last 3D pass.
