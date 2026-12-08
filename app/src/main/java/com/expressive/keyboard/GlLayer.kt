@@ -545,9 +545,9 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     private val sharpOn = BetaPrefs.glSharpen
     private val rememberOn = BetaPrefs.glRememberLevel
     private val capHalf = BetaPrefs.glCapHalf
-    private val probeOn = BetaPrefs.glProbeUp.also { governor.probe = it }
     private var lastShownNs = 0L
     private val governor = GlGovernor(if (smoothOn) 0.93f else 0.85f)
+    private val probeOn = BetaPrefs.glProbeUp.also { governor.probe = it }
     private var levelKey: String? = null
     private var levelPlugin: String? = null
     private var levelLayer: String? = null
