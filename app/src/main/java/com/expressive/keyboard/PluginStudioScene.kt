@@ -33,7 +33,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -108,7 +111,8 @@ internal fun StudioSceneTab(
     // what the plugin has drawn: read the two state lists so that this recomposes when the plugin publishes again
     val overlayNow = ScriptHost.overlayItems
     val backgroundNow = ScriptHost.backgroundItems
-    val all = remember(overlayNow, backgroundNow, plugin.id) { ScriptHost.overlayOf(plugin.id) + ScriptHost.backgroundOf(plugin.id) }
+    val studioNow = ScriptHost.studioTick
+    val all = remember(overlayNow, backgroundNow, studioNow, plugin.id) { ScriptHost.overlayOf(plugin.id) + ScriptHost.backgroundOf(plugin.id) }
     val running = remember(all) { all.filterIsInstance<OverlayItem.Gl>().filter { it.scene != null } }
     // a game that closed its screen has cleared its layers: show the scene it published last
     // beta 57: or the scene kept on disk, when the game has not opened its screen since the app started
@@ -163,6 +167,9 @@ internal fun StudioSceneTab(
     }
 }
 
+/** Fly speed levels 1 to 7, as parts of the old joystick speed. */
+private val FLY_SPEEDS = floatArrayOf(0.05f, 0.1f, 0.2f, 0.35f, 0.6f, 1f, 1.7f)
+
 @Composable
 private fun SceneViewport(
     plugin: KeyboardPlugin, source: String, lua: Boolean, editable: Boolean,
@@ -194,6 +201,9 @@ private fun SceneViewport(
     var updateCode by remember { mutableStateOf(true) }
     var note by remember(layerKey) { mutableStateOf<String?>(null) }
     var snapOn by remember { mutableStateOf(false) }
+    // beta 59: free fly is a camera mode of its own, with a speed level
+    var freeCam by remember(layerKey) { mutableStateOf(false) }
+    var speedLevel by remember { mutableIntStateOf(3) }
     // beta 58: the joystick and the up / down buttons fly the orbit camera
     var stickX by remember(layerKey) { mutableFloatStateOf(0f) }
     var stickY by remember(layerKey) { mutableFloatStateOf(0f) }
@@ -340,15 +350,15 @@ private fun SceneViewport(
 
     // flying: while the stick or a button is held the camera moves every frame
     val flying = stickX != 0f || stickY != 0f || stickUp != 0f
-    if (real) LaunchedEffect(flying, layerKey, useSceneCamera) {
-        if (!flying || useSceneCamera) return@LaunchedEffect
+    if (real) LaunchedEffect(flying, layerKey, useSceneCamera, freeCam) {
+        if (!flying || useSceneCamera || !freeCam) return@LaunchedEffect
         var last = withFrameMillis { it }
         while (true) {
             val now = withFrameMillis { it }
             val dt = ((now - last) / 1000f).coerceAtMost(0.1f)
             last = now
             val o = holder.orbit ?: ScenePreview.frameAll(shownNow, cache).also { holder.orbit = it }
-            o.fly(stickY, stickX, stickUp, dt)
+            o.fly(stickY, stickX, stickUp, dt * FLY_SPEEDS[speedLevel - 1])
             pushCamera()
             camTick++
         }
@@ -381,14 +391,36 @@ private fun SceneViewport(
         Box(
             mod.clip(RoundedCornerShape(if (docked) 0.dp else 14.dp)).background(Color(0xFF20242B))
                 .onSizeChanged { viewSize = it }
-                .pointerInput(layerKey, useSceneCamera) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        if (!useSceneCamera) {
-                            val o = holder.orbit ?: ScenePreview.frameAll(shown, cache).also { holder.orbit = it }
-                            o.turn(pan.x * 0.4f, pan.y * 0.4f)
-                            if (zoom != 1f) o.zoom(zoom)
-                            camTick++
-                            pushCamera()
+                .pointerInput(layerKey, useSceneCamera, freeCam) {
+                    if (useSceneCamera) return@pointerInput
+                    fun orbit() = holder.orbit ?: ScenePreview.frameAll(shownNow, cache).also { holder.orbit = it }
+                    if (!freeCam) detectTransformGestures { _, pan, zoom, _ ->
+                        val o = orbit()
+                        o.turn(pan.x * 0.4f, pan.y * 0.4f)
+                        if (zoom != 1f) o.zoom(zoom)
+                        camTick++
+                        pushCamera()
+                    } else awaitPointerEventScope {
+                        // free fly: its own finger looks around, whatever the finger on the joystick does
+                        var look: PointerId? = null
+                        var travelled = Offset.Zero
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            if (look == null) {
+                                look = ev.changes.firstOrNull { it.changedToDown() }?.id
+                                travelled = Offset.Zero
+                                continue
+                            }
+                            val ch = ev.changes.firstOrNull { it.id == look } ?: continue
+                            if (!ch.pressed) { look = null; continue }
+                            val delta = ch.positionChange()
+                            travelled += delta
+                            if (delta != Offset.Zero && travelled.getDistance() > viewConfiguration.touchSlop) {
+                                orbit().look(delta.x * 0.2f, delta.y * 0.2f)
+                                ch.consume()
+                                camTick++
+                                pushCamera()
+                            }
                         }
                     }
                 }
@@ -487,7 +519,7 @@ private fun SceneViewport(
                     drawRect(Color.White, Offset(cc.x - sq, cc.y - sq), Size(2f * sq, 2f * sq))
                 }
             }
-            if (real && !useSceneCamera) {
+            if (real && !useSceneCamera && freeCam) {
                 Row(Modifier.align(Alignment.BottomStart).padding(12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StudioJoystick(onStick = { x, y -> stickX = x; stickY = y })
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -602,7 +634,15 @@ private fun SceneViewport(
                         Modifier.fillMaxWidth().background(cs.surfaceContainerHigh).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        StudioDockTab(tr("Orbit view"), !useSceneCamera) { useSceneCamera = false; camTick++ }
+                        StudioDockTab(tr("Orbit view"), !useSceneCamera && !freeCam) {
+                            useSceneCamera = false; freeCam = false; stickX = 0f; stickY = 0f; stickUp = 0f; camTick++
+                        }
+                        if (real) StudioDockTab(tr("Free fly"), !useSceneCamera && freeCam) { useSceneCamera = false; freeCam = true; camTick++ }
+                        if (real && freeCam && !useSceneCamera) {
+                            StudioDockTab("−", false) { if (speedLevel > 1) speedLevel-- }
+                            Text(tr("Speed {0}", speedLevel), style = MaterialTheme.typography.labelSmall, color = cs.onSurface)
+                            StudioDockTab("+", false) { if (speedLevel < FLY_SPEEDS.size) speedLevel++ }
+                        }
                         StudioDockTab(tr("Plugin camera"), useSceneCamera) { useSceneCamera = true; camTick++ }
                         IconButton(onClick = {
                             holder.orbit = ScenePreview.frameAll(shown, cache, holder.orbit ?: ScenePreview.OrbitCamera())

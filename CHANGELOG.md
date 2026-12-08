@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta59
+
+Docked Studio: the scene loads without playing the game first, and a free fly camera with speed levels. Notes in `release-notes/12.1.0beta59.md`.
+
 ## 12.1.0beta58
 
 **This is beta 58 of 12.1.0.** The docked Studio keeps its Scene tab in memory and sends frames only while it is shown (less lag when switching tabs and typing), and gets a camera joystick and an X button to deselect. Full notes in `release-notes/12.1.0beta58.md`.

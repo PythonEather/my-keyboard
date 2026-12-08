@@ -99,6 +99,14 @@ object ScenePreview {
             pitch = (pitch + dyDeg).coerceIn(-85f, 85f)
         }
 
+        /** Looks around from where the camera stands: the point it looks at moves, the camera does not. */
+        fun look(dxDeg: Float, dyDeg: Float) {
+            val from = toCamera().pos
+            turn(dxDeg, dyDeg)
+            val now = toCamera().pos
+            for (a in 0 until 3) target[a] += from[a] - now[a]
+        }
+
         fun zoom(factor: Float) {
             distance = (distance / factor).coerceIn(0.05f, 100_000f)
         }

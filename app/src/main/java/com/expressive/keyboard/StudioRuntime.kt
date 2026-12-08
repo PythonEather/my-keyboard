@@ -66,13 +66,13 @@ internal fun StudioFrameDriver() {
             val dt = now - last
             if (dt >= 15L) {
                 last = now
-                if (ScriptHost.wantsFrames) ScriptHost.frame(dt.coerceAtMost(250L))
+                if (ScriptHost.wantsFrames) ScriptHost.studioFrame(dt.coerceAtMost(250L))
             }
         }
     }
     val step = StudioRuntime.stepTick
     LaunchedEffect(step) {
-        if (step > 0 && !StudioRuntime.playing && StudioRuntime.sceneVisible && ScriptHost.wantsFrames) ScriptHost.frame(16L)
+        if (step > 0 && !StudioRuntime.playing && StudioRuntime.sceneVisible && ScriptHost.wantsFrames) ScriptHost.studioFrame(16L)
     }
 }
 

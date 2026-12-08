@@ -538,6 +538,8 @@ object ScriptHost {
         PartGuard.attach(context)
         mods.values.forEach(::stop)
         mods = emptyMap()
+        studioOpened = null
+        studioTried = null
         stoppedMods.clear()
         if (prompt != null) {
             prompt = null
@@ -842,14 +844,89 @@ object ScriptHost {
     private val lastScenes = java.util.concurrent.ConcurrentHashMap<String, List<OverlayItem.Gl>>()
     fun lastScenesOf(pluginId: String): List<OverlayItem.Gl> = lastScenes[pluginId].orEmpty()
 
+    // 12.1.0 beta 59: the Studio opens a game's screen by itself, without a game window, so its scene loads without playing it first
+    private var studioPlugin: String? = null
+    private var studioTried: Mod? = null
+    private var studioOpened: Mod? = null
+    private var studioKeptOverlay: List<OverlayItem> = emptyList()
+    private var studioKeptBackground: List<OverlayItem> = emptyList()
+    private var studioFrameNow = false
+    /** Grows when the plugin the Studio opened publishes: its layers are not in [overlayItems], so the Studio watches this. */
+    var studioTick by mutableStateOf(0)
+        private set
+
+    /** Called by the open Studio a few times a second; it opens the screen only once for each load of the plugin. */
+    fun studioOpen(pluginId: String) {
+        studioPlugin = pluginId
+        val m = mods[pluginId] ?: return
+        if (StudioRuntime.sceneVisible && m.parked.isNotEmpty()) {
+            val waiting = m.parked.toList()
+            m.parked.clear()
+            for (r in waiting) if (m.timers.containsValue(r)) main.post(r)
+        }
+        if (studioTried === m || screenOwner === m) return
+        studioTried = m
+        if (m.plugin.display == null) return
+        // the plugin's own button is tried first; its kb.screenOpen comes here instead of opening a window
+        val button = m.buttons.entries.firstOrNull { it.value.first.toolbar } ?: m.buttons.entries.firstOrNull()
+        if (button != null) runButton(pluginId, button.key)
+        // queued after a kb.screenOpen of the button: without one, the "screen" handler is called directly
+        main.post { if (studioPlugin == pluginId && mods[pluginId] === m) studioScreen(m) }
+    }
+
+    private fun studioScreen(m: Mod) {
+        if (studioOpened === m) return
+        studioKeptOverlay = m.overlay
+        studioKeptBackground = m.background
+        studioOpened = m
+        publishOverlay()
+        studioScreenEvent(m, true)
+        publishTouches()
+    }
+
+    private fun studioScreenEvent(m: Mod, open: Boolean) {
+        val hs = m.handlers["screen"] ?: return
+        for (h in hs.toList()) exec(m, CALL_BUDGET_MS, "screen") {
+            m.runtime.call(h, arrayOf(mapOf("open" to open, "mode" to if (open) "fullscreen" else "")))
+        }
+    }
+
+    private fun studioClose() {
+        val m = studioOpened ?: return
+        if (mods[m.plugin.id] === m) {
+            studioScreenEvent(m, false)
+            m.touches = false
+            m.overlay = studioKeptOverlay
+            m.background = studioKeptBackground
+        }
+        studioOpened = null
+        publishTouches()
+        publishOverlay()
+    }
+
+    /** The Studio closed or left the screen: the game is told its screen is closed. */
+    fun studioEnd() {
+        studioClose()
+        studioPlugin = null
+        studioTried = null
+    }
+
+    /** A frame sent by the Studio. The keyboard's own frames skip the game the Studio opened, so typing code does not run it. */
+    fun studioFrame(dt: Long) {
+        studioFrameNow = true
+        try { frame(dt) } finally { studioFrameNow = false }
+    }
+
     private fun publishOverlay() {
         for ((id, m) in mods) {
             val scenes = (m.overlay + m.background).filterIsInstance<OverlayItem.Gl>().filter { it.scene != null }
             if (scenes.isNotEmpty()) lastScenes[id] = scenes
         }
-        val items = mods.values.flatMap { it.overlay }
+        // beta 59: what the Studio opened is drawn in the Studio only, not over the keys
+        if (studioOpened != null) studioTick++
+        val items = mods.values.filter { it !== studioOpened }.flatMap { it.overlay }
         if (items.isNotEmpty() || overlayItems.isNotEmpty()) overlayItems = items
-        val back = mods.values.flatMap { it.background }
+        val back = mods.values.filter { it !== studioOpened }.flatMap { it.background }
         if (back.isNotEmpty() || backgroundItems.isNotEmpty()) backgroundItems = back
         for ((label, list) in listOf("overlay" to items, "background" to back)) {
             var n = 0
@@ -1024,6 +1101,7 @@ object ScriptHost {
         val out = ArrayList<Any?>()
         try {
             for (m in mods.values) {
+                if (event == "frame" && m === studioOpened && !studioFrameNow) continue
                 val hs = m.handlers[event] ?: continue
                 val perm = EVENT_PERMS[event]
                 if (perm != null && (privateMode || !m.has(perm))) continue
@@ -1184,7 +1262,7 @@ object ScriptHost {
     }
 
     private fun publishTouches() {
-        val held = mods.values.filter { it.touches }
+        val held = mods.values.filter { it.touches && it !== studioOpened }
         touchCapture = held.isNotEmpty()
         // если хоть один мод ловит всю клавиатуру, зона не нужна
         touchZone = if (held.isEmpty() || held.any { it.touchZone == null }) null else held.first().touchZone
@@ -2119,7 +2197,9 @@ object ScriptHost {
             val r = object : Runnable {
                 override fun run() {
                     if (mods[id] !== m) return
-                    if (!visible) {
+                    // beta 59: a game the Studio opened runs its timers while the Scene tab is shown, keyboard up or not
+                    val allowed = if (id == studioPlugin) StudioRuntime.sceneVisible else visible
+                    if (!allowed) {
                         // клавиатура скрыта: не выполняем мод и не перезапускаем таймер — продолжит при показе
                         if (m.timers.containsKey(tid)) m.parked += this
                         return
@@ -2240,11 +2320,14 @@ object ScriptHost {
             val h = (o["height"] as? Number)?.toFloat()
             val size = if (w != null && h != null) floatArrayOf(w.coerceIn(160f, 600f), h.coerceIn(120f, 700f)) else null
             val exit = (o["exit"]?.toString() ?: "topEnd").takeIf { it in setOf("topEnd", "topStart", "bottomEnd", "bottomStart") } ?: "topEnd"
-            main.post { openScreen(m, mode, keys, panel, size, exit, turn, m.plugin.orientation) }
+            main.post {
+                if (studioPlugin == m.plugin.id) { if (mods[m.plugin.id] === m) studioScreen(m) }
+                else openScreen(m, mode, keys, panel, size, exit, turn, m.plugin.orientation)
+            }
             true
         }
         def(kb, "screenClose") { _ ->
-            main.post { if (screenOwner === m) closeScreen() }
+            main.post { if (studioOpened === m) studioClose() else if (screenOwner === m) closeScreen() }
             Unit
         }
 

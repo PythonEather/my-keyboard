@@ -1,0 +1,396 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8db7346..de9b780 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,10 @@
+ 
+ Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
+ 
++## 12.1.0beta59
++
++Docked Studio: the scene loads without playing the game first, and a free fly camera with speed levels. Notes in `release-notes/12.1.0beta59.md`.
++
+ ## 12.1.0beta58
+ 
+ **This is beta 58 of 12.1.0.** The docked Studio keeps its Scene tab in memory and sends frames only while it is shown (less lag when switching tabs and typing), and gets a camera joystick and an X button to deselect. Full notes in `release-notes/12.1.0beta58.md`.
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 0bc1302..dd24bd9 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -26,8 +26,8 @@ android {
+         applicationId = "com.pythoneather.expressivekeyboardpro"
+         minSdk = 26
+         targetSdk = 35
+-        versionCode = 177
+-        versionName = "12.1.0beta58"
++        versionCode = 178
++        versionName = "12.1.0beta59"
+         // QuickJS is compiled with optimizations in every build type: debug builds used -O0 and ran scripts several times slower
+         externalNativeBuild {
+             ndkBuild {
+diff --git a/app/src/main/java/com/expressive/keyboard/PluginStudio.kt b/app/src/main/java/com/expressive/keyboard/PluginStudio.kt
+index 737a2a8..dee2014 100644
+--- a/app/src/main/java/com/expressive/keyboard/PluginStudio.kt
++++ b/app/src/main/java/com/expressive/keyboard/PluginStudio.kt
+@@ -6,6 +6,7 @@ import android.content.Context
+ import android.net.Uri
+ import android.os.Build
+ import android.widget.Toast
++import androidx.lifecycle.repeatOnLifecycle
+ import androidx.activity.compose.rememberLauncherForActivityResult
+ import androidx.activity.result.contract.ActivityResultContracts
+ import androidx.compose.foundation.background
+@@ -444,6 +445,17 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false,
+             // beta 58: the plugin's frames are sent only while the scene is on screen, so typing in the Code tab is not slowed by the game
+             SideEffect { StudioRuntime.sceneVisible = tab == 1 }
+             StudioFrameDriver()
++            // beta 59: the game's screen is opened for the Studio while it is on screen, and closed when it leaves
++            val studioOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
++            LaunchedEffect(plugin.id, studioOwner) {
++                studioOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
++                    try {
++                        while (true) { ScriptHost.studioOpen(plugin.id); kotlinx.coroutines.delay(500) }
++                    } finally {
++                        ScriptHost.studioEnd()
++                    }
++                }
++            }
+             MaterialTheme(colorScheme = StudioDark) {
+                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                     Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+diff --git a/app/src/main/java/com/expressive/keyboard/PluginStudioScene.kt b/app/src/main/java/com/expressive/keyboard/PluginStudioScene.kt
+index ef8fd43..0f97825 100644
+--- a/app/src/main/java/com/expressive/keyboard/PluginStudioScene.kt
++++ b/app/src/main/java/com/expressive/keyboard/PluginStudioScene.kt
+@@ -33,7 +33,10 @@ import androidx.compose.ui.graphics.Path
+ import androidx.compose.ui.graphics.StrokeCap
+ import androidx.compose.ui.graphics.asImageBitmap
+ import androidx.compose.ui.graphics.drawscope.scale
++import androidx.compose.ui.input.pointer.PointerId
++import androidx.compose.ui.input.pointer.changedToDown
+ import androidx.compose.ui.input.pointer.pointerInput
++import androidx.compose.ui.input.pointer.positionChange
+ import androidx.compose.ui.layout.ContentScale
+ import androidx.compose.ui.layout.onSizeChanged
+ import androidx.compose.ui.platform.LocalContext
+@@ -108,7 +111,8 @@ internal fun StudioSceneTab(
+     // what the plugin has drawn: read the two state lists so that this recomposes when the plugin publishes again
+     val overlayNow = ScriptHost.overlayItems
+     val backgroundNow = ScriptHost.backgroundItems
+-    val all = remember(overlayNow, backgroundNow, plugin.id) { ScriptHost.overlayOf(plugin.id) + ScriptHost.backgroundOf(plugin.id) }
++    val studioNow = ScriptHost.studioTick
++    val all = remember(overlayNow, backgroundNow, studioNow, plugin.id) { ScriptHost.overlayOf(plugin.id) + ScriptHost.backgroundOf(plugin.id) }
+     val running = remember(all) { all.filterIsInstance<OverlayItem.Gl>().filter { it.scene != null } }
+     // a game that closed its screen has cleared its layers: show the scene it published last
+     // beta 57: or the scene kept on disk, when the game has not opened its screen since the app started
+@@ -163,6 +167,9 @@ internal fun StudioSceneTab(
+     }
+ }
+ 
++/** Fly speed levels 1 to 7, as parts of the old joystick speed. */
++private val FLY_SPEEDS = floatArrayOf(0.05f, 0.1f, 0.2f, 0.35f, 0.6f, 1f, 1.7f)
++
+ @Composable
+ private fun SceneViewport(
+     plugin: KeyboardPlugin, source: String, lua: Boolean, editable: Boolean,
+@@ -194,6 +201,9 @@ private fun SceneViewport(
+     var updateCode by remember { mutableStateOf(true) }
+     var note by remember(layerKey) { mutableStateOf<String?>(null) }
+     var snapOn by remember { mutableStateOf(false) }
++    // beta 59: free fly is a camera mode of its own, with a speed level
++    var freeCam by remember(layerKey) { mutableStateOf(false) }
++    var speedLevel by remember { mutableIntStateOf(3) }
+     // beta 58: the joystick and the up / down buttons fly the orbit camera
+     var stickX by remember(layerKey) { mutableFloatStateOf(0f) }
+     var stickY by remember(layerKey) { mutableFloatStateOf(0f) }
+@@ -340,15 +350,15 @@ private fun SceneViewport(
+ 
+     // flying: while the stick or a button is held the camera moves every frame
+     val flying = stickX != 0f || stickY != 0f || stickUp != 0f
+-    if (real) LaunchedEffect(flying, layerKey, useSceneCamera) {
+-        if (!flying || useSceneCamera) return@LaunchedEffect
++    if (real) LaunchedEffect(flying, layerKey, useSceneCamera, freeCam) {
++        if (!flying || useSceneCamera || !freeCam) return@LaunchedEffect
+         var last = withFrameMillis { it }
+         while (true) {
+             val now = withFrameMillis { it }
+             val dt = ((now - last) / 1000f).coerceAtMost(0.1f)
+             last = now
+             val o = holder.orbit ?: ScenePreview.frameAll(shownNow, cache).also { holder.orbit = it }
+-            o.fly(stickY, stickX, stickUp, dt)
++            o.fly(stickY, stickX, stickUp, dt * FLY_SPEEDS[speedLevel - 1])
+             pushCamera()
+             camTick++
+         }
+@@ -381,14 +391,36 @@ private fun SceneViewport(
+         Box(
+             mod.clip(RoundedCornerShape(if (docked) 0.dp else 14.dp)).background(Color(0xFF20242B))
+                 .onSizeChanged { viewSize = it }
+-                .pointerInput(layerKey, useSceneCamera) {
+-                    detectTransformGestures { _, pan, zoom, _ ->
+-                        if (!useSceneCamera) {
+-                            val o = holder.orbit ?: ScenePreview.frameAll(shown, cache).also { holder.orbit = it }
+-                            o.turn(pan.x * 0.4f, pan.y * 0.4f)
+-                            if (zoom != 1f) o.zoom(zoom)
+-                            camTick++
+-                            pushCamera()
++                .pointerInput(layerKey, useSceneCamera, freeCam) {
++                    if (useSceneCamera) return@pointerInput
++                    fun orbit() = holder.orbit ?: ScenePreview.frameAll(shownNow, cache).also { holder.orbit = it }
++                    if (!freeCam) detectTransformGestures { _, pan, zoom, _ ->
++                        val o = orbit()
++                        o.turn(pan.x * 0.4f, pan.y * 0.4f)
++                        if (zoom != 1f) o.zoom(zoom)
++                        camTick++
++                        pushCamera()
++                    } else awaitPointerEventScope {
++                        // free fly: its own finger looks around, whatever the finger on the joystick does
++                        var look: PointerId? = null
++                        var travelled = Offset.Zero
++                        while (true) {
++                            val ev = awaitPointerEvent()
++                            if (look == null) {
++                                look = ev.changes.firstOrNull { it.changedToDown() }?.id
++                                travelled = Offset.Zero
++                                continue
++                            }
++                            val ch = ev.changes.firstOrNull { it.id == look } ?: continue
++                            if (!ch.pressed) { look = null; continue }
++                            val delta = ch.positionChange()
++                            travelled += delta
++                            if (delta != Offset.Zero && travelled.getDistance() > viewConfiguration.touchSlop) {
++                                orbit().look(delta.x * 0.2f, delta.y * 0.2f)
++                                ch.consume()
++                                camTick++
++                                pushCamera()
++                            }
+                         }
+                     }
+                 }
+@@ -487,7 +519,7 @@ private fun SceneViewport(
+                     drawRect(Color.White, Offset(cc.x - sq, cc.y - sq), Size(2f * sq, 2f * sq))
+                 }
+             }
+-            if (real && !useSceneCamera) {
++            if (real && !useSceneCamera && freeCam) {
+                 Row(Modifier.align(Alignment.BottomStart).padding(12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                     StudioJoystick(onStick = { x, y -> stickX = x; stickY = y })
+                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+@@ -602,7 +634,15 @@ private fun SceneViewport(
+                         Modifier.fillMaxWidth().background(cs.surfaceContainerHigh).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
+                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)
+                     ) {
+-                        StudioDockTab(tr("Orbit view"), !useSceneCamera) { useSceneCamera = false; camTick++ }
++                        StudioDockTab(tr("Orbit view"), !useSceneCamera && !freeCam) {
++                            useSceneCamera = false; freeCam = false; stickX = 0f; stickY = 0f; stickUp = 0f; camTick++
++                        }
++                        if (real) StudioDockTab(tr("Free fly"), !useSceneCamera && freeCam) { useSceneCamera = false; freeCam = true; camTick++ }
++                        if (real && freeCam && !useSceneCamera) {
++                            StudioDockTab("−", false) { if (speedLevel > 1) speedLevel-- }
++                            Text(tr("Speed {0}", speedLevel), style = MaterialTheme.typography.labelSmall, color = cs.onSurface)
++                            StudioDockTab("+", false) { if (speedLevel < FLY_SPEEDS.size) speedLevel++ }
++                        }
+                         StudioDockTab(tr("Plugin camera"), useSceneCamera) { useSceneCamera = true; camTick++ }
+                         IconButton(onClick = {
+                             holder.orbit = ScenePreview.frameAll(shown, cache, holder.orbit ?: ScenePreview.OrbitCamera())
+diff --git a/app/src/main/java/com/expressive/keyboard/ScenePreview.kt b/app/src/main/java/com/expressive/keyboard/ScenePreview.kt
+index 0eaf2c3..6ea0213 100644
+--- a/app/src/main/java/com/expressive/keyboard/ScenePreview.kt
++++ b/app/src/main/java/com/expressive/keyboard/ScenePreview.kt
+@@ -99,6 +99,14 @@ object ScenePreview {
+             pitch = (pitch + dyDeg).coerceIn(-85f, 85f)
+         }
+ 
++        /** Looks around from where the camera stands: the point it looks at moves, the camera does not. */
++        fun look(dxDeg: Float, dyDeg: Float) {
++            val from = toCamera().pos
++            turn(dxDeg, dyDeg)
++            val now = toCamera().pos
++            for (a in 0 until 3) target[a] += from[a] - now[a]
++        }
++
+         fun zoom(factor: Float) {
+             distance = (distance / factor).coerceIn(0.05f, 100_000f)
+         }
+diff --git a/app/src/main/java/com/expressive/keyboard/ScriptEngine.kt b/app/src/main/java/com/expressive/keyboard/ScriptEngine.kt
+index c155856..53a628b 100644
+--- a/app/src/main/java/com/expressive/keyboard/ScriptEngine.kt
++++ b/app/src/main/java/com/expressive/keyboard/ScriptEngine.kt
+@@ -538,6 +538,8 @@ object ScriptHost {
+         PartGuard.attach(context)
+         mods.values.forEach(::stop)
+         mods = emptyMap()
++        studioOpened = null
++        studioTried = null
+         stoppedMods.clear()
+         if (prompt != null) {
+             prompt = null
+@@ -842,14 +844,89 @@ object ScriptHost {
+     private val lastScenes = java.util.concurrent.ConcurrentHashMap<String, List<OverlayItem.Gl>>()
+     fun lastScenesOf(pluginId: String): List<OverlayItem.Gl> = lastScenes[pluginId].orEmpty()
+ 
++    // 12.1.0 beta 59: the Studio opens a game's screen by itself, without a game window, so its scene loads without playing it first
++    private var studioPlugin: String? = null
++    private var studioTried: Mod? = null
++    private var studioOpened: Mod? = null
++    private var studioKeptOverlay: List<OverlayItem> = emptyList()
++    private var studioKeptBackground: List<OverlayItem> = emptyList()
++    private var studioFrameNow = false
++    /** Grows when the plugin the Studio opened publishes: its layers are not in [overlayItems], so the Studio watches this. */
++    var studioTick by mutableStateOf(0)
++        private set
++
++    /** Called by the open Studio a few times a second; it opens the screen only once for each load of the plugin. */
++    fun studioOpen(pluginId: String) {
++        studioPlugin = pluginId
++        val m = mods[pluginId] ?: return
++        if (StudioRuntime.sceneVisible && m.parked.isNotEmpty()) {
++            val waiting = m.parked.toList()
++            m.parked.clear()
++            for (r in waiting) if (m.timers.containsValue(r)) main.post(r)
++        }
++        if (studioTried === m || screenOwner === m) return
++        studioTried = m
++        if (m.plugin.display == null) return
++        // the plugin's own button is tried first; its kb.screenOpen comes here instead of opening a window
++        val button = m.buttons.entries.firstOrNull { it.value.first.toolbar } ?: m.buttons.entries.firstOrNull()
++        if (button != null) runButton(pluginId, button.key)
++        // queued after a kb.screenOpen of the button: without one, the "screen" handler is called directly
++        main.post { if (studioPlugin == pluginId && mods[pluginId] === m) studioScreen(m) }
++    }
++
++    private fun studioScreen(m: Mod) {
++        if (studioOpened === m) return
++        studioKeptOverlay = m.overlay
++        studioKeptBackground = m.background
++        studioOpened = m
++        publishOverlay()
++        studioScreenEvent(m, true)
++        publishTouches()
++    }
++
++    private fun studioScreenEvent(m: Mod, open: Boolean) {
++        val hs = m.handlers["screen"] ?: return
++        for (h in hs.toList()) exec(m, CALL_BUDGET_MS, "screen") {
++            m.runtime.call(h, arrayOf(mapOf("open" to open, "mode" to if (open) "fullscreen" else "")))
++        }
++    }
++
++    private fun studioClose() {
++        val m = studioOpened ?: return
++        if (mods[m.plugin.id] === m) {
++            studioScreenEvent(m, false)
++            m.touches = false
++            m.overlay = studioKeptOverlay
++            m.background = studioKeptBackground
++        }
++        studioOpened = null
++        publishTouches()
++        publishOverlay()
++    }
++
++    /** The Studio closed or left the screen: the game is told its screen is closed. */
++    fun studioEnd() {
++        studioClose()
++        studioPlugin = null
++        studioTried = null
++    }
++
++    /** A frame sent by the Studio. The keyboard's own frames skip the game the Studio opened, so typing code does not run it. */
++    fun studioFrame(dt: Long) {
++        studioFrameNow = true
++        try { frame(dt) } finally { studioFrameNow = false }
++    }
++
+     private fun publishOverlay() {
+         for ((id, m) in mods) {
+             val scenes = (m.overlay + m.background).filterIsInstance<OverlayItem.Gl>().filter { it.scene != null }
+             if (scenes.isNotEmpty()) lastScenes[id] = scenes
+         }
+-        val items = mods.values.flatMap { it.overlay }
++        // beta 59: what the Studio opened is drawn in the Studio only, not over the keys
++        if (studioOpened != null) studioTick++
++        val items = mods.values.filter { it !== studioOpened }.flatMap { it.overlay }
+         if (items.isNotEmpty() || overlayItems.isNotEmpty()) overlayItems = items
+-        val back = mods.values.flatMap { it.background }
++        val back = mods.values.filter { it !== studioOpened }.flatMap { it.background }
+         if (back.isNotEmpty() || backgroundItems.isNotEmpty()) backgroundItems = back
+         for ((label, list) in listOf("overlay" to items, "background" to back)) {
+             var n = 0
+@@ -1024,6 +1101,7 @@ object ScriptHost {
+         val out = ArrayList<Any?>()
+         try {
+             for (m in mods.values) {
++                if (event == "frame" && m === studioOpened && !studioFrameNow) continue
+                 val hs = m.handlers[event] ?: continue
+                 val perm = EVENT_PERMS[event]
+                 if (perm != null && (privateMode || !m.has(perm))) continue
+@@ -1184,7 +1262,7 @@ object ScriptHost {
+     }
+ 
+     private fun publishTouches() {
+-        val held = mods.values.filter { it.touches }
++        val held = mods.values.filter { it.touches && it !== studioOpened }
+         touchCapture = held.isNotEmpty()
+         // если хоть один мод ловит всю клавиатуру, зона не нужна
+         touchZone = if (held.isEmpty() || held.any { it.touchZone == null }) null else held.first().touchZone
+@@ -2119,7 +2197,9 @@ object ScriptHost {
+             val r = object : Runnable {
+                 override fun run() {
+                     if (mods[id] !== m) return
+-                    if (!visible) {
++                    // beta 59: a game the Studio opened runs its timers while the Scene tab is shown, keyboard up or not
++                    val allowed = if (id == studioPlugin) StudioRuntime.sceneVisible else visible
++                    if (!allowed) {
+                         // клавиатура скрыта: не выполняем мод и не перезапускаем таймер — продолжит при показе
+                         if (m.timers.containsKey(tid)) m.parked += this
+                         return
+@@ -2240,11 +2320,14 @@ object ScriptHost {
+             val h = (o["height"] as? Number)?.toFloat()
+             val size = if (w != null && h != null) floatArrayOf(w.coerceIn(160f, 600f), h.coerceIn(120f, 700f)) else null
+             val exit = (o["exit"]?.toString() ?: "topEnd").takeIf { it in setOf("topEnd", "topStart", "bottomEnd", "bottomStart") } ?: "topEnd"
+-            main.post { openScreen(m, mode, keys, panel, size, exit, turn, m.plugin.orientation) }
++            main.post {
++                if (studioPlugin == m.plugin.id) { if (mods[m.plugin.id] === m) studioScreen(m) }
++                else openScreen(m, mode, keys, panel, size, exit, turn, m.plugin.orientation)
++            }
+             true
+         }
+         def(kb, "screenClose") { _ ->
+-            main.post { if (screenOwner === m) closeScreen() }
++            main.post { if (studioOpened === m) studioClose() else if (screenOwner === m) closeScreen() }
+             Unit
+         }
+ 
+diff --git a/app/src/main/java/com/expressive/keyboard/StudioRuntime.kt b/app/src/main/java/com/expressive/keyboard/StudioRuntime.kt
+index 3d8d4c7..38618ee 100644
+--- a/app/src/main/java/com/expressive/keyboard/StudioRuntime.kt
++++ b/app/src/main/java/com/expressive/keyboard/StudioRuntime.kt
+@@ -66,13 +66,13 @@ internal fun StudioFrameDriver() {
+             val dt = now - last
+             if (dt >= 15L) {
+                 last = now
+-                if (ScriptHost.wantsFrames) ScriptHost.frame(dt.coerceAtMost(250L))
++                if (ScriptHost.wantsFrames) ScriptHost.studioFrame(dt.coerceAtMost(250L))
+             }
+         }
+     }
+     val step = StudioRuntime.stepTick
+     LaunchedEffect(step) {
+-        if (step > 0 && !StudioRuntime.playing && StudioRuntime.sceneVisible && ScriptHost.wantsFrames) ScriptHost.frame(16L)
++        if (step > 0 && !StudioRuntime.playing && StudioRuntime.sceneVisible && ScriptHost.wantsFrames) ScriptHost.studioFrame(16L)
+     }
+ }
+ 
+diff --git a/release-notes/12.1.0beta59.md b/release-notes/12.1.0beta59.md
+new file mode 100644
+index 0000000..b541ddc
+--- /dev/null
++++ b/release-notes/12.1.0beta59.md
+@@ -0,0 +1,6 @@
++**This is beta 59 of 12.1.0.** Docked Studio: the scene loads by itself, and a free fly camera.
++
++- The Studio opens the game's screen for itself, without a game window: it presses the plugin's button, or calls its `screen` handler. The game's sounds may play.
++- New "Free fly" mode: the joystick moves, another finger looks around, both at once. Speed 1 to 7 in the toolbar. "Orbit view" has no joystick now.
++
++**Not built or run on a phone when this was written.** CI shows any compile error.

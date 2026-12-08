@@ -6,6 +6,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -444,6 +445,17 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             // beta 58: the plugin's frames are sent only while the scene is on screen, so typing in the Code tab is not slowed by the game
             SideEffect { StudioRuntime.sceneVisible = tab == 1 }
             StudioFrameDriver()
+            // beta 59: the game's screen is opened for the Studio while it is on screen, and closed when it leaves
+            val studioOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            LaunchedEffect(plugin.id, studioOwner) {
+                studioOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                    try {
+                        while (true) { ScriptHost.studioOpen(plugin.id); kotlinx.coroutines.delay(500) }
+                    } finally {
+                        ScriptHost.studioEnd()
+                    }
+                }
+            }
             MaterialTheme(colorScheme = StudioDark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
