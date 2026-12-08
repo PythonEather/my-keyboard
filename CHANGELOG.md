@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta51
+
+**This is beta 51 of 12.1.0.** PocketLight Phase 2: .obj models can be packed.
+
+- "Pack models" now packs .obj models too. If the model or a .mtl file it names changes, it is loaded the old way.
+- The report's "3D model loads" line keeps up to 48 loads, so a run before packing and a run after both fit.
+
 ## 12.1.0beta50
 
 **This is beta 50 of 12.1.0.** PocketLight Phase 2: games can load models from a pack.

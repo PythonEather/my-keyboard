@@ -308,8 +308,20 @@ class ModelPackTest {
         val dir = java.io.File(System.getProperty("java.io.tmpdir"), "plpack-test-" + System.nanoTime())
         val out = PackStore.file(dir, "user.a/b")
         assertEquals(1 to 0, PackStore.build(out, listOf("models/arm.gltf", "main.lua")) { file })
-        assertSameModel(GltfParser.parse(file) { null }, PackStore.model(dir, "user.a/b", "models/arm.gltf", file)!!)
-        assertNull(PackStore.model(dir, "user.a/b", "models/arm.gltf", source))
+        assertSameModel(GltfParser.parse(file) { null }, PackStore.model(dir, "user.a/b", "models/arm.gltf", file) { null }!!)
+        assertNull(PackStore.model(dir, "user.a/b", "models/arm.gltf", source) { null })
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun anObjIsPackedAndAnEditedMtlIsNoticed() {
+        val obj = "mtllib t.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl red\nf 1 2 3\n".toByteArray()
+        val files = hashMapOf("m/t.obj" to obj, "m/t.mtl" to "newmtl red\nKd 1 0 0\n".toByteArray())
+        val dir = java.io.File(System.getProperty("java.io.tmpdir"), "plpack-obj-" + System.nanoTime())
+        assertEquals(1 to 0, PackStore.build(PackStore.file(dir, "p"), files.keys) { files[it] })
+        assertSameModel(ModelLoader.load("m/t.obj") { files[it] }, PackStore.model(dir, "p", "m/t.obj", obj) { files[it] }!!)
+        files["m/t.mtl"] = "newmtl red\nKd 0 1 0\n".toByteArray()
+        assertNull(PackStore.model(dir, "p", "m/t.obj", obj) { files[it] })
         dir.deleteRecursively()
     }
 }

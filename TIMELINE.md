@@ -7,7 +7,8 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.1.0beta50 | 2026-12-08 | _not committed yet_ | |
+| 12.1.0beta51 | 2026-12-08 | _not committed yet_ | |
+| 12.1.0beta50 | 2026-12-08 | `7a488ff` | 12.1.0beta50: load models from a pack |
 | 12.1.0beta49 | 2026-12-08 | `592a576` | 12.1.0beta49: model pack file format |
 | 12.1.0beta48 | 2026-12-08 | `2939f74` | 12.1.0beta48: Plugin Studio from PocketLight in landscape, alpha warning |
 | 12.1.0beta47 | 2026-12-08 | `e539559` | 12.1.0beta47: 60 fps test switch for 3D layers |
