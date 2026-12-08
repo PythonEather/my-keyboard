@@ -1,0 +1,137 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 82a9332..0e75e5b 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,10 @@
+ 
+ Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
+ 
++## 12.1.0beta57
++
++**This is beta 57 of 12.1.0.** The Studio keeps the first 3D scene a plugin sends on disk and shows it without starting the game. Full notes in `release-notes/12.1.0beta57.md`.
++
+ ## 12.1.0beta56
+ 
+ **This is beta 56 of 12.1.0.** PocketLight Phase 4, step 2: the docked Studio draws its scene view with the real renderer, with an orbit camera of its own, tap-to-select with an outline, play / pause / step in the top bar (the Studio sends the plugin's frame events), and Unity-style number fields in the Inspector. Full notes in `release-notes/12.1.0beta56.md`.
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index e7e9c7a..ff2b62d 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -26,8 +26,8 @@ android {
+         applicationId = "com.pythoneather.expressivekeyboardpro"
+         minSdk = 26
+         targetSdk = 35
+-        versionCode = 175
+-        versionName = "12.1.0beta56"
++        versionCode = 176
++        versionName = "12.1.0beta57"
+         // QuickJS is compiled with optimizations in every build type: debug builds used -O0 and ran scripts several times slower
+         externalNativeBuild {
+             ndkBuild {
+diff --git a/app/src/main/java/com/expressive/keyboard/PluginStudioScene.kt b/app/src/main/java/com/expressive/keyboard/PluginStudioScene.kt
+index c099204..cb66782 100644
+--- a/app/src/main/java/com/expressive/keyboard/PluginStudioScene.kt
++++ b/app/src/main/java/com/expressive/keyboard/PluginStudioScene.kt
+@@ -111,7 +111,9 @@ internal fun StudioSceneTab(
+     val all = remember(overlayNow, backgroundNow, plugin.id) { ScriptHost.overlayOf(plugin.id) + ScriptHost.backgroundOf(plugin.id) }
+     val running = remember(all) { all.filterIsInstance<OverlayItem.Gl>().filter { it.scene != null } }
+     // a game that closed its screen has cleared its layers: show the scene it published last
+-    val sceneLayers = running.ifEmpty { ScriptHost.lastScenesOf(plugin.id) }
++    // beta 57: or the scene kept on disk, when the game has not opened its screen since the app started
++    val keptScenes = remember(plugin.id) { StudioSceneCache.load(context.applicationContext, plugin.id) }
++    val sceneLayers = running.ifEmpty { ScriptHost.lastScenesOf(plugin.id) }.ifEmpty { keptScenes }
+     val shaderLayers = remember(all) { all.filterIsInstance<OverlayItem.Gl>().filter { it.scene == null } }
+     val flat = remember(all) { all.filter { it !is OverlayItem.Gl } }
+     var layerId by remember(plugin.id) { mutableStateOf<String?>(null) }
+diff --git a/app/src/main/java/com/expressive/keyboard/ScriptEngine.kt b/app/src/main/java/com/expressive/keyboard/ScriptEngine.kt
+index 49417f2..c155856 100644
+--- a/app/src/main/java/com/expressive/keyboard/ScriptEngine.kt
++++ b/app/src/main/java/com/expressive/keyboard/ScriptEngine.kt
+@@ -788,6 +788,8 @@ object ScriptHost {
+                     watchGl(m.plugin.id, g.frag)
+                     registerGlTextures(m, g)
+                     if (scene != null) registerScene(m, g, scene)
++                    // beta 57: the first scene layer of this load is kept on disk, so the Studio can show it after a restart
++                    if (scene != null && v is Map<*, *> && sceneKept.add(m)) appContext?.let { StudioSceneCache.save(it, m.plugin.id, v) }
+                     g
+                 } else if (parsed is OverlayItem.Group) parsed.copy(pluginId = m.plugin.id) else parsed
+             } ?: null.also {
+@@ -833,6 +835,9 @@ object ScriptHost {
+ 
+     private val glCapWarned = HashSet<String>()
+ 
++    /** The loads (one per start of a plugin) whose first scene layer was already kept for the Studio. */
++    private val sceneKept: MutableSet<Mod> = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Mod, Boolean>())
++
+     /** The 3D scene layers each plugin published last, kept after it clears them so that the Studio can still show them. */
+     private val lastScenes = java.util.concurrent.ConcurrentHashMap<String, List<OverlayItem.Gl>>()
+     fun lastScenesOf(pluginId: String): List<OverlayItem.Gl> = lastScenes[pluginId].orEmpty()
+diff --git a/app/src/main/java/com/expressive/keyboard/StudioSceneCache.kt b/app/src/main/java/com/expressive/keyboard/StudioSceneCache.kt
+new file mode 100644
+index 0000000..7424a5a
+--- /dev/null
++++ b/app/src/main/java/com/expressive/keyboard/StudioSceneCache.kt
+@@ -0,0 +1,50 @@
++package com.expressive.keyboard
++
++import android.content.Context
++import org.json.JSONArray
++import org.json.JSONObject
++import java.io.File
++
++/**
++ * 12.1.0 beta 57: the Studio needs a 3D scene to show, and a game makes its scene only when its screen opens. This keeps the first scene
++ * layer a plugin sent on disk, so the Studio can show it after the app was restarted, without starting the game. It is the plugin's own
++ * kb.overlay item, written as JSON and read back through the same parser the keyboard uses.
++ */
++internal object StudioSceneCache {
++    private fun file(ctx: Context, pluginId: String) =
++        File(File(ctx.applicationContext.cacheDir, "studio-scenes"), pluginId.replace(Regex("[^A-Za-z0-9_.-]"), "_") + ".json")
++
++    /** Writes the layer's raw item (the map a script passed in kb.overlay). Never throws: a scene that cannot be written is just not kept. */
++    fun save(ctx: Context, pluginId: String, raw: Map<*, *>) {
++        try {
++            val f = file(ctx, pluginId)
++            f.parentFile?.mkdirs()
++            f.writeText(JSONObject(raw).toString())
++        } catch (_: Throwable) {
++        }
++    }
++
++    /** The kept scene layer of a plugin, or an empty list. */
++    fun load(ctx: Context, pluginId: String): List<OverlayItem.Gl> {
++        return try {
++            val f = file(ctx, pluginId)
++            if (!f.exists() || f.length() > 8L * 1024 * 1024) return emptyList()
++            val raw = toKotlin(JSONObject(f.readText())) as? Map<*, *> ?: return emptyList()
++            val gl = (OverlayItem.parse(raw) as? OverlayItem.Gl)?.takeIf { it.scene != null } ?: return emptyList()
++            val withPlugin = gl.copy(pluginId = pluginId)
++            val g = if (SceneHost.isDefaultBackground(withPlugin.frag)) {
++                withPlugin.copy(frag = SceneHost.BACKGROUND_FRAG + "// " + pluginId + "/" + (withPlugin.id ?: "") + "\n")
++            } else withPlugin
++            listOf(g)
++        } catch (_: Throwable) {
++            emptyList()
++        }
++    }
++
++    private fun toKotlin(v: Any?): Any? = when (v) {
++        JSONObject.NULL -> null
++        is JSONObject -> LinkedHashMap<String, Any?>().also { m -> for (k in v.keys()) m[k] = toKotlin(v.opt(k)) }
++        is JSONArray -> (0 until v.length()).map { toKotlin(v.opt(it)) }
++        else -> v
++    }
++}
+diff --git a/release-notes/12.1.0beta57.md b/release-notes/12.1.0beta57.md
+new file mode 100644
+index 0000000..6dcea6f
+--- /dev/null
++++ b/release-notes/12.1.0beta57.md
+@@ -0,0 +1,7 @@
++**This is beta 57 of 12.1.0.** A fix for the Studio scene view of beta 56.
++
++- **The Studio showed "No 3D scene is running" for a game that was not started.** A game makes its 3D scene only when its screen opens, so after a restart of the app the Studio had nothing to draw. The first scene layer a plugin sends is now kept on disk, and the Studio shows it in edit mode without starting the game.
++- The scene is kept the first time a game opens its screen after this update, once per start of the plugin. Open the game once, close it, then open the Studio. After that the Studio shows it even after the app was restarted.
++- A scene that is running, or that the game published since the app started, is still used first.
++
++**Not built or run on a phone when this was written.** CI shows any compile error.

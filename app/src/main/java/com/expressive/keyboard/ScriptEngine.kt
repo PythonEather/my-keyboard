@@ -788,6 +788,8 @@ object ScriptHost {
                     watchGl(m.plugin.id, g.frag)
                     registerGlTextures(m, g)
                     if (scene != null) registerScene(m, g, scene)
+                    // beta 57: the first scene layer of this load is kept on disk, so the Studio can show it after a restart
+                    if (scene != null && v is Map<*, *> && sceneKept.add(m)) appContext?.let { StudioSceneCache.save(it, m.plugin.id, v) }
                     g
                 } else if (parsed is OverlayItem.Group) parsed.copy(pluginId = m.plugin.id) else parsed
             } ?: null.also {
@@ -832,6 +834,9 @@ object ScriptHost {
         mapOf("package" to pkg, "name" to ModApps.label(ctx, pkg), "color" to ModApps.color(ctx, pkg))
 
     private val glCapWarned = HashSet<String>()
+
+    /** The loads (one per start of a plugin) whose first scene layer was already kept for the Studio. */
+    private val sceneKept: MutableSet<Mod> = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Mod, Boolean>())
 
     /** The 3D scene layers each plugin published last, kept after it clears them so that the Studio can still show them. */
     private val lastScenes = java.util.concurrent.ConcurrentHashMap<String, List<OverlayItem.Gl>>()

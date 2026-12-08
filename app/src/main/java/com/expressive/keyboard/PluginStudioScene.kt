@@ -111,7 +111,9 @@ internal fun StudioSceneTab(
     val all = remember(overlayNow, backgroundNow, plugin.id) { ScriptHost.overlayOf(plugin.id) + ScriptHost.backgroundOf(plugin.id) }
     val running = remember(all) { all.filterIsInstance<OverlayItem.Gl>().filter { it.scene != null } }
     // a game that closed its screen has cleared its layers: show the scene it published last
-    val sceneLayers = running.ifEmpty { ScriptHost.lastScenesOf(plugin.id) }
+    // beta 57: or the scene kept on disk, when the game has not opened its screen since the app started
+    val keptScenes = remember(plugin.id) { StudioSceneCache.load(context.applicationContext, plugin.id) }
+    val sceneLayers = running.ifEmpty { ScriptHost.lastScenesOf(plugin.id) }.ifEmpty { keptScenes }
     val shaderLayers = remember(all) { all.filterIsInstance<OverlayItem.Gl>().filter { it.scene == null } }
     val flat = remember(all) { all.filter { it !is OverlayItem.Gl } }
     var layerId by remember(plugin.id) { mutableStateOf<String?>(null) }
