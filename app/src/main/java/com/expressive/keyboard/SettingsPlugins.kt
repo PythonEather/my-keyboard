@@ -150,6 +150,10 @@ internal fun PluginsPage(settings: KeyboardSettings) {
     var studioId by remember { mutableStateOf<String?>(null) }
     var newPluginDialog by remember { mutableStateOf(false) }
     var pocketLightOpen by remember { mutableStateOf(false) }
+    // 12.1.0 beta 47: Plugin Studio from PocketLight: alpha warning, then a pick, then Studio in landscape
+    var alphaWarning by remember { mutableStateOf(false) }
+    var studioPick by remember { mutableStateOf(false) }
+    var studioLandscape by remember { mutableStateOf(false) }
     var pendingNetwork by remember { mutableStateOf<KeyboardPlugin?>(null) }
 
     var linkDialog by remember { mutableStateOf(false) }
@@ -236,7 +240,7 @@ internal fun PluginsPage(settings: KeyboardSettings) {
         if (onPluginsTab) PluginInstallTiles(
             onImport = { importLauncher.launch(arrayOf("application/json", "application/javascript", "text/javascript", "application/zip", "text/plain", "application/octet-stream", "*/*")) },
             onLink = { linkDialog = true },
-            onStudio = { newPluginDialog = true },
+            onStudio = { studioLandscape = false; newPluginDialog = true },
             modifier = Modifier.introReveal(intro, 1),
             onPocketLight = { pocketLightOpen = true }
         )
@@ -299,15 +303,56 @@ internal fun PluginsPage(settings: KeyboardSettings) {
     }
 
     studioId?.let { sid ->
-        plugins.firstOrNull { it.id == sid }?.let { sp -> PluginStudioDialog(sp, onClose = { studioId = null }) }
+        plugins.firstOrNull { it.id == sid }?.let { sp ->
+            if (studioLandscape) LandscapeWhileOpen()
+            PluginStudioDialog(sp, onClose = { studioId = null; studioLandscape = false })
+        }
     }
 
-    if (pocketLightOpen) PocketLightPage(onClose = { pocketLightOpen = false })
+    if (pocketLightOpen) PocketLightPage(onClose = { pocketLightOpen = false }, onOpenStudio = { alphaWarning = true })
+    if (alphaWarning) {
+        AlertDialog(
+            onDismissRequest = { alphaWarning = false },
+            icon = { Icon(Icons.Rounded.Warning, null) },
+            title = { Text(uiL("Studio is in alpha", "Studio в альфе")) },
+            text = {
+                Text(
+                    uiL(
+                        "This part of PocketLight is early and unfinished. Things can be missing or break, and it can change between versions. It opens in landscape. Back up your plugin before you edit it.",
+                        "Эта часть PocketLight ранняя и не закончена. Чего-то может не хватать, что-то может ломаться, а между версиями всё может меняться. Она открывается в ландшафте. Сделайте резервную копию плагина перед правкой."
+                    )
+                )
+            },
+            confirmButton = { TextButton(onClick = { alphaWarning = false; studioPick = true }) { Text(uiL("Continue", "Продолжить")) } },
+            dismissButton = { TextButton(onClick = { alphaWarning = false }) { Text(tr("Cancel")) } }
+        )
+    }
+    if (studioPick) {
+        AlertDialog(
+            onDismissRequest = { studioPick = false },
+            title = { Text(uiL("Open in Studio", "Открыть в Studio")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { studioPick = false; pocketLightOpen = false; studioLandscape = true; newPluginDialog = true }) {
+                        Text(uiL("+ New game", "+ Новая игра"))
+                    }
+                    user.forEach { p ->
+                        TextButton(onClick = { studioPick = false; pocketLightOpen = false; studioLandscape = true; studioId = p.id }) {
+                            Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (user.isEmpty()) Text(uiL("You have no plugins of your own yet.", "У вас пока нет своих плагинов."), style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { studioPick = false }) { Text(tr("Cancel")) } }
+        )
+    }
     if (newPluginDialog) {
         var newName by remember { mutableStateOf("") }
         var newLua by remember { mutableStateOf(true) }
         AlertDialog(
-            onDismissRequest = { newPluginDialog = false },
+            onDismissRequest = { newPluginDialog = false; if (studioId == null) studioLandscape = false },
             title = { Text(tr("New plugin in Studio")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -329,7 +374,7 @@ internal fun PluginsPage(settings: KeyboardSettings) {
                     newPluginDialog = false
                 }) { Text(tr("Create")) }
             },
-            dismissButton = { TextButton(onClick = { newPluginDialog = false }) { Text(tr("Cancel")) } }
+            dismissButton = { TextButton(onClick = { newPluginDialog = false; if (studioId == null) studioLandscape = false }) { Text(tr("Cancel")) } }
         )
     }
 

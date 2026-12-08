@@ -53,6 +53,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:windowSoftInputMode="adjustResize" />
 
         <!-- 12.1.0 beta 24: full-screen plugin screens (without keys) in an Activity of their own, in the keyboard's process (GameActivity.kt).

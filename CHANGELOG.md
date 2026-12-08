@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta48
+
+**This is beta 48 of 12.1.0.** Plugin Studio from the PocketLight page, in landscape, behind an alpha warning.
+
+- The PocketLight page has a new button, "Open Studio (alpha)". It first shows a warning that this part is early and unfinished, then lets you pick one of your own plugins or start a new game, and opens Plugin Studio in landscape.
+- The screen goes back to its old direction when Studio closes. Opening Studio from a plugin card or from "New in Studio" works as before, in portrait.
+- The main settings screen now handles a screen turn itself instead of being rebuilt by it, so Studio stays open when the phone turns.
+- Studio is still the old portrait layout, only turned. A real landscape Studio is later work.
+
 ## 12.1.0beta47
 
 **This is beta 47 of 12.1.0.** A test switch for 60 fps in the 3D layers.

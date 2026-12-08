@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,6 +38,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -85,7 +87,7 @@ private class PlCard(val title: String, val body: String)
 private class PlGroup(val label: String, val cards: List<PlCard>)
 
 @Composable
-internal fun PocketLightPage(onClose: () -> Unit) {
+internal fun PocketLightPage(onClose: () -> Unit, onOpenStudio: () -> Unit) {
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
@@ -108,14 +110,14 @@ internal fun PocketLightPage(onClose: () -> Unit) {
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, uiL("Back", "Назад"), tint = Color.White)
                 }
-                PocketLightBody(onClose, Modifier.weight(1f))
+                PocketLightBody(onClose, onOpenStudio, Modifier.weight(1f))
             }
         }
     }
 }
 
 @Composable
-private fun PocketLightBody(onClose: () -> Unit, modifier: Modifier) {
+private fun PocketLightBody(onClose: () -> Unit, onOpenStudio: () -> Unit, modifier: Modifier) {
     val steps = listOf(
         uiL("Write the game in Lua or in JavaScript (QuickJS).", "Напишите игру на Lua или на JavaScript (QuickJS)."),
         uiL("Put 3D models (.glb), GLSL shaders and sounds into the plugin zip as separate files.", "Положите 3D-модели (.glb), GLSL-шейдеры и звуки в zip плагина отдельными файлами."),
@@ -209,6 +211,15 @@ private fun PocketLightBody(onClose: () -> Unit, modifier: Modifier) {
                 uiL("Early parts of PocketLight are already in the beta builds. This page is where PocketLight will open once it is ready.", "Первые части PocketLight уже есть в бета-сборках. Здесь будет открываться PocketLight, когда он будет готов.")
             )
         )
+        // 12.1.0 beta 47: Plugin Studio from PocketLight, in landscape, behind an alpha warning (PluginsPage shows the warning)
+        Button(
+            onClick = onOpenStudio,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(26.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = PL_BLUE, contentColor = Color.Black)
+        ) {
+            Text(uiL("Open Studio (alpha)", "Открыть Studio (альфа)"), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        }
         OutlinedButton(
             onClick = onClose,
             modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -278,5 +289,22 @@ private fun PlInfo(card: PlCard) {
     ) {
         Text(card.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         Text(card.body, color = PL_MUTED, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/**
+ * 12.1.0 beta 47: keeps the screen in landscape while this is in the composition and puts the old direction back when it leaves. Used for
+ * Plugin Studio opened from PocketLight. MainActivity handles the turn itself (configChanges), so the open Studio is not rebuilt by it.
+ */
+@Composable
+internal fun LandscapeWhileOpen() {
+    val context = LocalContext.current
+    DisposableEffect(Unit) {
+        var c: android.content.Context? = context
+        while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+        val act = c as? android.app.Activity
+        val before = act?.requestedOrientation
+        act?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose { if (act != null && before != null) act.requestedOrientation = before }
     }
 }
