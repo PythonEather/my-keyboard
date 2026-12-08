@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta50
+
+**This is beta 50 of 12.1.0.** PocketLight Phase 2: games can load models from a pack.
+
+- Studio's Files tab has "Pack models" and "Remove pack" when the plugin has .glb or .gltf models. The pack is kept inside the app, not in the plugin.
+- A model that reads another file is skipped. A model that changed since packing is loaded the old way.
+- The report has a new line, "3D model loads", saying for each model whether it came from the pack or was parsed, and the time.
+
 ## 12.1.0beta49
 
 **This is beta 49 of 12.1.0.** PocketLight Phase 2, step 1: the pack file format. Nothing in the app uses it yet, so this build behaves like beta 48.

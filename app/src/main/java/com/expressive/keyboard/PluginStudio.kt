@@ -390,7 +390,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
                             if (isPkg) StudioSceneOrMaps(pkg, mapRequest, { mapRequest = null }, sceneTab) else sceneTab()
                         }
                         tab == 5 -> StudioFilesTab(
-                            pkg = pkg, editable = editable,
+                            pkg = pkg, editable = editable, plugin = plugin,
                             onChange = { pkg = it },
                             onOpenMain = { tab = 0 },
                             onPreviewMap = { mapRequest = it; tab = 1 },

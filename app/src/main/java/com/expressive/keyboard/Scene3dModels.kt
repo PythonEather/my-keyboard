@@ -938,18 +938,27 @@ object ModelLoader {
     fun isFile(src: String): Boolean = !Primitives.NAMES.contains(src)
 
     /** A model as a scene declares it: loaded, the clips of its `anims` files added, then rotate / center / fit / scale applied. */
-    fun loadSpec(ms: SceneModelSpec, readBytes: (String) -> ByteArray?): ModelData =
-        AnimRetarget.attach(load(ms.src, readBytes), ms.anims, readBytes).baked(ms.rotate, ms.center, ms.fit, ms.scale)
+    fun loadSpec(ms: SceneModelSpec, readBytes: (String) -> ByteArray?): ModelData = loadSpec(ms, null, readBytes)
 
-    fun load(src: String, readBytes: (String) -> ByteArray?): ModelData {
+    fun loadSpec(ms: SceneModelSpec, fromPack: ((String, ByteArray) -> ModelData?)?, readBytes: (String) -> ByteArray?): ModelData =
+        AnimRetarget.attach(load(ms.src, fromPack, readBytes), ms.anims, readBytes).baked(ms.rotate, ms.center, ms.fit, ms.scale)
+
+    fun load(src: String, readBytes: (String) -> ByteArray?): ModelData = load(src, null, readBytes)
+
+    /** [fromPack] gives the already converted model of a file (see PackStore), or null. */
+    fun load(src: String, fromPack: ((String, ByteArray) -> ModelData?)?, readBytes: (String) -> ByteArray?): ModelData {
         if (src in Primitives.NAMES) return Primitives.byName(src)!!
         val bytes = readBytes(src) ?: throw IllegalArgumentException("no file \"$src\" in the plugin")
         require(bytes.size <= GlTextures.MAX_FILE_BYTES) { "file \"$src\" is larger than 16 MB" }
         val dir = src.substringBeforeLast('/', "")
-        return when (src.substringAfterLast('.', "").lowercase()) {
+        val t0 = System.nanoTime()
+        fromPack?.invoke(src, bytes)?.let { PackStore.note(src, true, System.nanoTime() - t0); return it }
+        val parsed = when (src.substringAfterLast('.', "").lowercase()) {
             "obj" -> ObjParser.parse(String(bytes, Charsets.UTF_8), dir) { path -> readBytes(path)?.let { String(it, Charsets.UTF_8) } }
             "glb", "gltf" -> GltfParser.parse(bytes) { uri -> readBytes(joinPath(dir, uri.replace("%20", " "))) }
             else -> throw IllegalArgumentException("\"$src\" is not a .obj, .glb or .gltf model")
         }
+        PackStore.note(src, false, System.nanoTime() - t0)
+        return parsed
     }
 }

@@ -301,4 +301,15 @@ class ModelPackTest {
         val bytes = ModelPack.write(listOf(ModelPack.Entry("arm.gltf", file, parsed)))
         assertSameModel(parsed, ModelPack.read(bytes)!!.model("arm.gltf", file)!!)
     }
+
+    @Test
+    fun theStorePacksAModelAndGivesItBack() {
+        val file = armGltf()
+        val dir = java.io.File(System.getProperty("java.io.tmpdir"), "plpack-test-" + System.nanoTime())
+        val out = PackStore.file(dir, "user.a/b")
+        assertEquals(1 to 0, PackStore.build(out, listOf("models/arm.gltf", "main.lua")) { file })
+        assertSameModel(GltfParser.parse(file) { null }, PackStore.model(dir, "user.a/b", "models/arm.gltf", file)!!)
+        assertNull(PackStore.model(dir, "user.a/b", "models/arm.gltf", source))
+        dir.deleteRecursively()
+    }
 }

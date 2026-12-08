@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // Plugin Studio for plugins with several files (a zip, or a plugin made in Studio): the file list, the file editor,
@@ -55,7 +56,8 @@ internal fun StudioFilesTab(
     onChange: (String) -> Unit,
     onOpenMain: () -> Unit,
     onPreviewMap: (String) -> Unit,
-    onBuildZip: () -> Unit
+    onBuildZip: () -> Unit,
+    plugin: KeyboardPlugin
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -76,6 +78,8 @@ internal fun StudioFilesTab(
     viewing?.let { ModelViewDialog(it, pkg) { viewing = null } }
     var adding by remember { mutableStateOf<NewKind?>(null) }
     var removing by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    var packing by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
@@ -89,6 +93,34 @@ internal fun StudioFilesTab(
                 FilledTonalButton(onClick = { adding = NewKind.FILE }) { Icon(Icons.Rounded.Description, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("New file")) }
             }
             OutlinedButton(onClick = onBuildZip) { Icon(Icons.Rounded.Archive, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("Build .zip")) }
+        }
+        // 12.1.0 beta 50: packs the models of the installed plugin (what a game start reads), not unsaved Studio edits
+        if (plugin.files.keys.any { PackStore.isModel(it) }) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilledTonalButton(enabled = !packing, onClick = {
+                    packing = true
+                    val app = context.applicationContext
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                PackStore.build(PackStore.file(app.filesDir, plugin.id), plugin.files.keys) { path ->
+                                    if (GlTextureFiles.register(app, plugin, path)) GlTextureFiles.get(plugin.id, path)?.load?.invoke() else null
+                                }
+                            }
+                        }
+                        packing = false
+                        val msg = result.fold(
+                            { uiL("Packed ${it.first}, skipped ${it.second}", "Упаковано ${it.first}, пропущено ${it.second}") },
+                            { uiL("Packing failed", "Не удалось упаковать") + ": " + it.javaClass.simpleName }
+                        )
+                        Toast.makeText(app, msg, Toast.LENGTH_LONG).show()
+                    }
+                }) { Text(uiL("Pack models", "Упаковать модели")) }
+                OutlinedButton(enabled = !packing, onClick = {
+                    PackStore.file(context.applicationContext.filesDir, plugin.id).delete()
+                    Toast.makeText(context, uiL("Pack removed", "Пакет удалён"), Toast.LENGTH_SHORT).show()
+                }) { Text(uiL("Remove pack", "Удалить пакет")) }
+            }
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHigh)) {
             entries.forEach { e ->

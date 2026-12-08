@@ -66,6 +66,7 @@ internal class Scene3dRenderer(
     /** 12.1.0 beta 41: where linked programs are kept, and what makes a kept one valid on this phone. */
     private val cacheDir: java.io.File,
     private val driver: () -> String,
+    private val fromPack: (String, ByteArray) -> ModelData?,
     /** Binds the picture of a texture spec to [unit] and points the sampler at [loc] with it. */
     private val bindTexture: (GlTexSpec, Int, Int) -> Unit
 ) {
@@ -408,7 +409,7 @@ internal class Scene3dRenderer(
         models[name]?.let { if (it.key == key) return it else { free(it); models.remove(name) } }
         if (key in failed) return null
         return try {
-            val data = if (ms != null) ModelLoader.loadSpec(ms, readFile) else ModelLoader.load(src, readFile)
+            val data = if (ms != null) ModelLoader.loadSpec(ms, fromPack, readFile) else ModelLoader.load(src, fromPack, readFile)
             val gpu = upload(key, data)
             models[name] = gpu
             gpu
