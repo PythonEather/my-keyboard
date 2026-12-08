@@ -26,8 +26,8 @@ android {
         applicationId = "com.pythoneather.expressivekeyboardpro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 172
-        versionName = "12.1.0beta53"
+        versionCode = 173
+        versionName = "12.1.0beta54"
         // QuickJS is compiled with optimizations in every build type: debug builds used -O0 and ran scripts several times slower
         externalNativeBuild {
             ndkBuild {
@@ -299,5 +299,7 @@ dependencies {
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
 
     testImplementation("junit:junit:4.13.2")
+    // the real org.json, so unit tests can run the plugin manifest parser (the Android one is only a stub on a plain JVM)
+    testImplementation("org.json:json:20240303")
 }
 // release 12.0.0beta11

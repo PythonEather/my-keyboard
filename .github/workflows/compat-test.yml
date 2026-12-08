@@ -1,0 +1,17 @@
+name: Old plugins still load
+# PocketLight Phase 3 (12.1.0 beta 54): fails when an update stops an old plugin, map or entity file from loading.
+# The files are in app/src/test/resources/compat (see its README.md). It does not stop the APK build; look for a red cross here.
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/android-setup
+      - run: ./gradlew testDebugUnitTest --tests '*PluginCompatTest' --tests '*WorldCompatTest' --tests '*PocketLightContractTest' --tests '*WorldFilesTest' --stacktrace

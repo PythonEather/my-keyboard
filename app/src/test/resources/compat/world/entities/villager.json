@@ -1,0 +1,1 @@
+{ "name": "villager", "model": "models/villager.glb", "scale": 1.2, "anim": "idle", "hp": 30 }

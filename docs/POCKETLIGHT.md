@@ -150,6 +150,7 @@ scenes/house.json
 **Proposal for stable (engine 1):**
 
 - Header fields in section 2.
+- Everything the app shipped at beta 53 and the old-format map and entity files: they are kept in `app/src/test/resources/compat` and a test loads them on every push (beta 54).
 - Scene fields, world rules and `kb.scene` rules in section 4 (not the options below).
 - Map and entity files in section 5, and the scene file in section 5a once it is built.
 - `kb.supports`, `kb.loadMap`, `kb.loadEntity`.

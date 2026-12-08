@@ -7,7 +7,8 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.1.0beta53 | 2026-12-08 | _not committed yet_ | |
+| 12.1.0beta54 | 2026-12-08 | _not committed yet_ | |
+| 12.1.0beta53 | 2026-12-08 | `5805d8a` | 12.1.0beta53: engine number and file versions |
 | 12.1.0beta52 | 2026-12-08 | `fbdcdb0` | 12.1.0beta52: compressed textures in the pack |
 | 12.1.0beta51 | 2026-12-08 | `35232df` | 12.1.0beta51: pack .obj models |
 | 12.1.0beta50 | 2026-12-08 | `7a488ff` | 12.1.0beta50: load models from a pack |

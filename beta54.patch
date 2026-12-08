@@ -1,0 +1,3688 @@
+diff --git a/.github/workflows/compat-test.yml b/.github/workflows/compat-test.yml
+new file mode 100644
+index 0000000..8bba0d1
+--- /dev/null
++++ b/.github/workflows/compat-test.yml
+@@ -0,0 +1,17 @@
++name: Old plugins still load
++# PocketLight Phase 3 (12.1.0 beta 54): fails when an update stops an old plugin, map or entity file from loading.
++# The files are in app/src/test/resources/compat (see its README.md). It does not stop the APK build; look for a red cross here.
++on:
++  push:
++    branches: [ "main", "master" ]
++  pull_request:
++  workflow_dispatch:
++permissions:
++  contents: read
++jobs:
++  test:
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - uses: ./.github/actions/android-setup
++      - run: ./gradlew testDebugUnitTest --tests '*PluginCompatTest' --tests '*WorldCompatTest' --tests '*PocketLightContractTest' --tests '*WorldFilesTest' --stacktrace
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index fd0670e..c5a7576 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,14 @@
+ 
+ Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
+ 
++## 12.1.0beta54
++
++**This is beta 54 of 12.1.0.** PocketLight Phase 3, step 2: tests that fail when an update breaks an old plugin. The app itself does not change.
++
++- `app/src/test/resources/compat` holds a frozen set: the 17 plugins and 14 examples the app shipped at beta 53, and a map and an entity file written before the `version` number existed.
++- `PluginCompatTest` and `WorldCompatTest` load all of them with the app's own parsers, and also the plugins the app ships now. One that stops loading fails the test.
++- A new GitHub workflow, "Old plugins still load", runs them on every push. It does not stop the APK build.
++
+ ## 12.1.0beta53
+ 
+ **This is beta 53 of 12.1.0.** PocketLight Phase 3, step 1: the contract numbers. Plugins and files that have no number work exactly as before.
+diff --git a/TIMELINE.md b/TIMELINE.md
+index 5188f79..d7802db 100644
+--- a/TIMELINE.md
++++ b/TIMELINE.md
+@@ -7,7 +7,8 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
+ <!-- timeline:start -->
+ | Version | Date | Commit | Commit message |
+ |---|---|---|---|
+-| 12.1.0beta53 | 2026-12-08 | _not committed yet_ | |
++| 12.1.0beta54 | 2026-12-08 | _not committed yet_ | |
++| 12.1.0beta53 | 2026-12-08 | `5805d8a` | 12.1.0beta53: engine number and file versions |
+ | 12.1.0beta52 | 2026-12-08 | `fbdcdb0` | 12.1.0beta52: compressed textures in the pack |
+ | 12.1.0beta51 | 2026-12-08 | `35232df` | 12.1.0beta51: pack .obj models |
+ | 12.1.0beta50 | 2026-12-08 | `7a488ff` | 12.1.0beta50: load models from a pack |
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 8e42bc2..4246007 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -26,8 +26,8 @@ android {
+         applicationId = "com.pythoneather.expressivekeyboardpro"
+         minSdk = 26
+         targetSdk = 35
+-        versionCode = 172
+-        versionName = "12.1.0beta53"
++        versionCode = 173
++        versionName = "12.1.0beta54"
+         // QuickJS is compiled with optimizations in every build type: debug builds used -O0 and ran scripts several times slower
+         externalNativeBuild {
+             ndkBuild {
+@@ -299,5 +299,7 @@ dependencies {
+     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
+ 
+     testImplementation("junit:junit:4.13.2")
++    // the real org.json, so unit tests can run the plugin manifest parser (the Android one is only a stub on a plain JVM)
++    testImplementation("org.json:json:20240303")
+ }
+ // release 12.0.0beta11
+diff --git a/app/src/test/java/com/expressive/keyboard/PluginCompatTest.kt b/app/src/test/java/com/expressive/keyboard/PluginCompatTest.kt
+new file mode 100644
+index 0000000..281d4d8
+--- /dev/null
++++ b/app/src/test/java/com/expressive/keyboard/PluginCompatTest.kt
+@@ -0,0 +1,58 @@
++package com.expressive.keyboard
++
++import java.io.File
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/**
++ * 12.1.0 beta 54, PocketLight Phase 3: tests that fail when an update breaks an old plugin.
++ * Every plugin of the frozen set (src/test/resources/compat, copied at beta 53) and every plugin the app ships now goes through the
++ * app's own manifest parser. None of them says `engine`, so each must load as engine 1.
++ */
++class PluginCompatTest {
++    private val frozen = File("src/test/resources/compat")
++    private val assets = File("src/main/assets")
++
++    private fun files(dir: File): List<File> =
++        (dir.listFiles() ?: emptyArray()).filter { it.isFile && (it.name.endsWith(".json") || it.name.endsWith(".js") || it.name.endsWith(".lua")) }.sortedBy { it.name }
++
++    /** Parses every file and returns the ones that do not load, with the message the user would see. */
++    private fun failures(dir: File, builtIn: Boolean): List<String> = files(dir).mapNotNull { f ->
++        val raw = f.readText()
++        try {
++            PluginParser.parse(if (f.name.endsWith(".json")) raw else PluginParser.jsToJson(raw), builtIn)
++            null
++        } catch (e: Exception) {
++            "${f.name}: ${e.message}"
++        }
++    }
++
++    @Test fun theFrozenSetIsThere() {
++        assertTrue("compat/plugins", files(File(frozen, "plugins")).size >= 15)
++        assertTrue("compat/examples", files(File(frozen, "examples")).size >= 10)
++    }
++
++    @Test fun frozenPluginsStillLoad() {
++        assertEquals(emptyList<String>(), failures(File(frozen, "plugins"), true))
++    }
++
++    @Test fun frozenExamplesStillLoad() {
++        assertEquals(emptyList<String>(), failures(File(frozen, "examples"), false))
++    }
++
++    @Test fun shippedPluginsStillLoad() {
++        assertTrue(files(File(assets, "plugins")).isNotEmpty())
++        assertEquals(emptyList<String>(), failures(File(assets, "plugins"), true))
++        assertEquals(emptyList<String>(), failures(File(assets, "examples"), false))
++    }
++
++    @Test fun aHeaderWithoutEngineLoadsAndANewerEngineIsRefused() {
++        val base = """{ "id": "compat.test", "name": "Compat", "script": "kb.on('word', function(e){})" """
++        PluginParser.parse("$base }", false)
++        PluginParser.parse("$base, \"engine\": 1 }", false)
++        val e = runCatching { PluginParser.parse("$base, \"engine\": 2 }", false) }.exceptionOrNull()
++        assertTrue(e is IllegalArgumentException)
++        assertTrue(e?.message, e?.message?.contains("needs a newer Expressive Keyboard Pro") == true)
++    }
++}
+diff --git a/app/src/test/java/com/expressive/keyboard/WorldCompatTest.kt b/app/src/test/java/com/expressive/keyboard/WorldCompatTest.kt
+new file mode 100644
+index 0000000..92efb02
+--- /dev/null
++++ b/app/src/test/java/com/expressive/keyboard/WorldCompatTest.kt
+@@ -0,0 +1,48 @@
++package com.expressive.keyboard
++
++import java.io.File
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/** 12.1.0 beta 54: map and entity files written before the `version` number existed still load, with no problems. */
++class WorldCompatTest {
++    private val dir = File("src/test/resources/compat/world")
++
++    private fun read(path: String): String? = File(dir, path).takeIf { it.isFile }?.readText()
++
++    @Test fun theOldFixturesAreThere() {
++        assertTrue(File(dir, "maps/valley.json").isFile)
++        assertTrue(File(dir, "entities/villager.json").isFile)
++    }
++
++    @Test fun anOldMapAndEntityStillLoadWithoutProblems() {
++        val map = WorldFiles.parseMap("maps/valley.json", read("maps/valley.json")!!)
++        assertEquals("Valley", map.name)
++        assertEquals(listOf("elder", "rock1"), map.objects.map { it.id })
++        assertTrue(map.problems.toString(), map.problems.isEmpty())
++
++        val resolved = WorldFiles.resolve(map) { p -> read(p) }
++        assertTrue(resolved.problems.toString(), resolved.problems.isEmpty())
++        assertEquals(listOf("elder", "rock1"), resolved.objects.map { it.id })
++        val elder = resolved.objects.first { it.id == "elder" }
++        assertEquals("models/villager.glb", elder.model)
++        assertEquals("Welcome", elder.data["dialog"])
++        assertEquals(30.0, (elder.data["hp"] as Number).toDouble(), 0.0)
++        assertEquals(1.2f, elder.scale[0], 0.0001f)
++        assertEquals("models/rock.glb", resolved.objects.first { it.id == "rock1" }.model)
++    }
++
++    @Test fun theOldEntityHandsItsOwnNumbersToTheScript() {
++        val e = WorldFiles.parseEntity("entities/villager.json", read("entities/villager.json")!!)
++        assertNotNull(e)
++        assertEquals("villager", e!!.name)
++        assertEquals(setOf("hp"), e.data.keys)
++    }
++
++    @Test fun theStudioCheckFindsNothingWrong() {
++        assertTrue(WorldFiles.check("maps/valley.json", read("maps/valley.json")!!).isEmpty())
++        assertTrue(WorldFiles.check("entities/villager.json", read("entities/villager.json")!!).isEmpty())
++    }
++}
+diff --git a/app/src/test/resources/compat/README.md b/app/src/test/resources/compat/README.md
+new file mode 100644
+index 0000000..5a7c8bc
+--- /dev/null
++++ b/app/src/test/resources/compat/README.md
+@@ -0,0 +1,12 @@
++# Compatibility set (PocketLight Phase 3, beta 54)
++
++Frozen copies of what the app shipped at beta 53, plus map and entity files written the way `PLUGINS.md` showed them
++before the `engine` and `version` numbers existed. The tests in `PluginCompatTest` and `WorldCompatTest` load every file here
++with the app's own parser. If an update makes one of them stop loading, the test fails.
++
++Rules:
++
++- Never edit a file here to make a test pass. A file that stops loading means an update broke an old plugin: fix the app, or
++  (for a deliberate break) wait for engine 2 (see `docs/POCKETLIGHT.md`).
++- Add files, do not replace them. When a plugin that real people use turns up, copy it in as it is.
++- `plugins/` and `examples/` are copies of `app/src/main/assets/plugins` and `.../examples` at beta 53. `world/` has no `version` and no `engine` on purpose.
+diff --git a/app/src/test/resources/compat/examples/bench_gl_data.js b/app/src/test/resources/compat/examples/bench_gl_data.js
+new file mode 100644
+index 0000000..cb490f0
+--- /dev/null
++++ b/app/src/test/resources/compat/examples/bench_gl_data.js
+@@ -0,0 +1,110 @@
++/* @plugin
++{
++  "id": "bench.gldata",
++  "name": "Benchmark: GL data feed",
++  "version": "1.0",
++  "description": "A repeatable test for the GL data feed: a row of coloured bars read from the float texture iData, with the built-ins read from the KbBuiltins block. The script changes a share of the numbers every frame. Run it before and after an update and compare the saved lines in Diagnostics → Share report.",
++  "icon": "📊",
++  "scriptEngine": "quickjs",
++  "config": [
++    { "id": "bars", "title": "Bars (4 numbers each)", "type": "slider", "min": 256, "max": 8192, "step": 256, "default": 2048 },
++    { "id": "share", "title": "Share of the numbers that change each frame (%)", "type": "slider", "min": 5, "max": 100, "step": 5, "default": 25 },
++    { "id": "seconds", "title": "Test length (seconds)", "type": "slider", "min": 10, "max": 60, "step": 5, "default": 20 },
++    { "id": "run", "title": "Run the test when the keyboard opens", "type": "toggle", "default": false }
++  ]
++}
++*/
++
++// How to use it (needs 12.1.0 alpha 18 or newer, and a phone with OpenGL ES 3.0):
++//   1. Diagnostics → turn on "Collect timings".
++//   2. Here: pick the number of bars and the share that changes, and turn "Run the test" on.
++//   3. Close the keyboard and open it again. The bars move for the chosen time, then a message says the line was saved.
++//   4. Turn "Run the test" off, change the numbers, repeat, then Diagnostics → Share report.
++// What it shows: with "GL data feed" on, only the rows of iData that changed go to the GPU (a share of 25% that sits in the first
++// quarter of the list is one quarter of the rows), and the built-ins cost one upload. With the switch off the bars stay empty.
++// The script's own cost (turning thousands of numbers into text and back) is in the "plugin call" part of the report's slow frame causes.
++
++var LAYER = "benchdata";
++var timer = null;
++var endTimer = null;
++var finished = false;
++var running = false;
++
++var FRAG = [
++  "#version 300 es",
++  "precision mediump float;",
++  "in vec2 vUv;",
++  "out vec4 fragColor;",
++  "layout(std140) uniform KbBuiltins {",
++  "  float iTime;",
++  "  vec3 iResolution;",
++  "};",
++  "uniform sampler2D iData;",
++  "uniform vec2 iDataSize;",
++  "uniform float uBars;",
++  "void main() {",
++  "  float x = vUv.x * uBars;",
++  "  int i = int(floor(x));",
++  "  vec4 d = texelFetch(iData, ivec2(i % int(iDataSize.x), i / int(iDataSize.x)), 0);",
++  "  float bar = step(vUv.y, d.x) * step(0.1, fract(x));",
++  "  vec3 col = 0.55 + 0.45 * cos(vec3(0.0, 2.1, 4.2) + d.y * 6.2832 + iTime);",
++  "  fragColor = vec4(col * bar, bar);",
++  "}"
++].join("\n");
++
++function stop() {
++  if (timer) { clearInterval(timer); timer = null; }
++  if (endTimer) { clearTimeout(endTimer); endTimer = null; }
++  if (running) { running = false; kb.bench("cancel"); }
++}
++
++function numbers(bars, tick, share) {
++  var n = bars * 4;
++  var a = new Array(n);
++  var changing = Math.max(4, Math.floor(n * share / 100));
++  for (var i = 0; i < n; i++) {
++    var k = i >> 2;
++    var c = i & 3;
++    var v = c === 0 ? 0.2 + 0.7 * Math.abs(Math.sin(k * 0.013)) : (c === 1 ? (k % 97) / 97 : 0);
++    // the first `changing` numbers move with the frame, the rest stay as they are
++    if (i < changing) v = c === 0 ? 0.2 + 0.7 * Math.abs(Math.sin(k * 0.013 + tick * 0.05)) : (c === 1 ? ((k + tick) % 97) / 97 : 0);
++    a[i] = v;
++  }
++  return a;
++}
++
++function start(allowMeasure) {
++  var c = kb.config();
++  var bars = Math.max(256, Math.min(8192, c.bars || 2048));
++  var share = Math.max(5, Math.min(100, c.share || 25));
++  var secs = Math.max(5, Math.min(120, c.seconds || 20));
++  stop();
++  if (!kb.supports("glData")) { kb.toast("This keyboard version has no GL data feed"); return; }
++  var measure = allowMeasure === true && c.run === true && !finished && kb.supports("bench");
++  kb.overlay([{
++    type: "gl", id: LAYER, frag: FRAG, fps: 30, scale: 0.75,
++    uniforms: { uBars: bars, iData: numbers(bars, 0, share) }
++  }]);
++  if (!measure) return;
++
++  var err = kb.bench("begin", "gl data feed", bars * 4);
++  if (err) { kb.toast(String(err)); return; }
++  running = true;
++  var tick = 0;
++  timer = setInterval(function () {
++    tick++;
++    kb.glUniforms(LAYER, { iData: numbers(bars, tick, share) });
++  }, 33);
++  endTimer = setTimeout(function () {
++    if (timer) { clearInterval(timer); timer = null; }
++    running = false;
++    finished = true;
++    var line = kb.bench("end", share + "% of the numbers change each frame");
++    kb.toast(line ? "Benchmark saved. Turn the test off, or pick other numbers." : "Benchmark did not finish");
++  }, secs * 1000);
++}
++
++setTimeout(function () { start(false); }, 600);
++kb.on("show", function () { start(true); });
++kb.on("hide", stop);
++kb.on("option", function () { finished = false; start(false); });
+diff --git a/app/src/test/resources/compat/examples/bench_lua_helpers.lua b/app/src/test/resources/compat/examples/bench_lua_helpers.lua
+new file mode 100644
+index 0000000..0bbddff
+--- /dev/null
++++ b/app/src/test/resources/compat/examples/bench_lua_helpers.lua
+@@ -0,0 +1,140 @@
++--[=[ @plugin
++{
++  "id": "bench.luahelpers",
++  "name": "Benchmark: Lua JSON and math",
++  "version": "1.0",
++  "description": "A repeatable test for the native helpers of Lua mods (12.1.0 alpha 21): it parses the same JSON text many times with kb.json.decode and shows the average time, and builds a few thousand transforms with kb.mat4. Run it with Diagnostics → Performance → \"Native JSON for Lua plugins\" on, close the keyboard, run it with the switch off, and compare.",
++  "icon": "🧮",
++  "config": [
++    { "id": "objects", "title": "Objects in the JSON text", "type": "slider", "min": 100, "max": 1000, "step": 100, "default": 500 },
++    { "id": "rounds", "title": "Parses", "type": "slider", "min": 10, "max": 100, "step": 10, "default": 30 },
++    { "id": "run", "title": "Run the JSON test", "type": "button" },
++    { "id": "runmath", "title": "Run the matrix test", "type": "button" }
++  ]
++}
++]=]
++
++-- How to use it (needs 12.1.0 alpha 21 or newer; 12.1.0 alpha 22 or newer also saves each result as a line in Diagnostics → Share report,
++-- if "Collect timings" is on):
++--   1. Here: pick the size of the text and press "Run the JSON test". The text is parsed once per timer tick, so the time limit
++--      of a script call is never reached; the toast shows the average time of one parse and which parser was used.
++--   2. Diagnostics -> Performance (beta): turn "Native JSON for Lua plugins" off, close the keyboard, open it, run the test again.
++--   3. "Run the matrix test" builds 2000 world matrices a round (fromTRS, multiply, invert) with and without reusing tables.
++-- A phone shows other numbers than a computer: the Lua parser is slower there, the C one much less so.
++
++local function now() return kb.util.now() end
++
++local function makeText(objects)
++  local parts = {}
++  for i = 1, objects do
++    parts[#parts + 1] = string.format(
++      '{"id":%d,"name":"item %d","pos":[%d.5,%d,%d],"tags":["a","b\\n","c\\u00e9"],"on":true,"x":null,"w":1.25e2}',
++      i, i, i, i * 2, i * 3)
++  end
++  return "[" .. table.concat(parts, ",") .. "]"
++end
++
++local running = false
++
++-- A measured run (alpha 22): "begin" starts the report line, "end" saves it with the note. Without "Collect timings" there is no line, only the message.
++local function beginLine(name, count)
++  if not (kb.supports("bench") and kb.bench) then return false end
++  local err = kb.bench("begin", name, count)
++  return err == nil or err == ""
++end
++
++local function endLine(note)
++  local line = kb.bench("end", note)
++  return line ~= nil and line ~= ""
++end
++
++local function runJson()
++  if running then return end
++  local c = kb.config()
++  local objects = math.max(100, math.min(1000, c.objects or 500))
++  local rounds = math.max(10, math.min(100, c.rounds or 30))
++  local text = makeText(objects)
++  local native = kb.supports("luaNativeJson")
++  local total, done, count = 0, 0, 0
++  running = true
++  local measuring = beginLine("lua json parse: " .. objects .. " objects", objects)
++
++  local function step()
++    local t0 = now()
++    local ok, value = pcall(kb.json.decode, text)
++    total = total + (now() - t0)
++    if not ok then
++      running = false
++      if measuring then kb.bench("cancel") end
++      kb.toast("JSON test failed: " .. tostring(value))
++      return
++    end
++    count = #value
++    done = done + 1
++    if done < rounds then
++      setTimeout(step, 5)
++      return
++    end
++    running = false
++    local message = string.format("%s: %d objects (%d characters), %.1f ms for one parse (%d parses)",
++      native and "C parser" or "Lua parser", count, #text, total / rounds, rounds)
++    -- the note of a report line is cut at 60 characters, so it is a short one
++    if measuring and endLine(string.format("%s, %.1f ms a parse, %d parses", native and "C parser" or "Lua parser", total / rounds, rounds)) then
++      message = message .. " (saved in the report)"
++    end
++    kb.toast(message)
++  end
++  setTimeout(step, 50)
++end
++
++local function runMath()
++  if running then return end
++  running = true
++  local n, rounds = 2000, 20
++  local pos, scl = { 1, 2, 3 }, { 1, 1, 1 }
++  local q = kb.quat.fromAxisAngle({ 0, 1, 0 }, 0.5)
++  local parent = kb.mat4.fromTRS({ 0, 1, 0 }, q, { 2, 2, 2 })
++  local totalNew, totalReuse = 0, 0
++  local round = 0
++  local measuring = beginLine("lua matrices: " .. n .. " a round", n)
++
++  local function step()
++    round = round + 1
++    -- a new table for every result
++    local t0 = now()
++    for i = 1, n do
++      pos[1] = i
++      local local_m = kb.mat4.fromTRS(pos, q, scl)
++      local world = kb.mat4.multiply(parent, local_m)
++      kb.mat4.invert(world)
++    end
++    totalNew = totalNew + (now() - t0)
++    -- the same three tables every time
++    local a, b, c = {}, {}, {}
++    t0 = now()
++    for i = 1, n do
++      pos[1] = i
++      kb.mat4.fromTRS(pos, q, scl, a)
++      kb.mat4.multiply(parent, a, b)
++      kb.mat4.invert(b, c)
++    end
++    totalReuse = totalReuse + (now() - t0)
++    if round < rounds then
++      setTimeout(step, 5)
++      return
++    end
++    running = false
++    local message = string.format("%d matrices a round: %.1f ms with new tables, %.1f ms reusing tables (average of %d rounds)",
++      n, totalNew / rounds, totalReuse / rounds, rounds)
++    if measuring and endLine(string.format("new %.1f ms, reused %.1f ms, %d rounds", totalNew / rounds, totalReuse / rounds, rounds)) then
++      message = message .. " (saved in the report)"
++    end
++    kb.toast(message)
++  end
++  setTimeout(step, 50)
++end
++
++kb.on("option", function(e)
++  if e.id == "run" then runJson()
++  elseif e.id == "runmath" then runMath() end
++end)
+diff --git a/app/src/test/resources/compat/examples/bench_lua_noise.lua b/app/src/test/resources/compat/examples/bench_lua_noise.lua
+new file mode 100644
+index 0000000..520962a
+--- /dev/null
++++ b/app/src/test/resources/compat/examples/bench_lua_noise.lua
+@@ -0,0 +1,128 @@
++--[=[ @plugin
++{
++  "id": "bench.luanoise",
++  "name": "Benchmark: Lua noise",
++  "version": "1.0",
++  "description": "A repeatable test for the native noise functions (12.1.0 alpha 27): it makes the same grid of fractal noise three ways, with the Lua code that is in PLUGINS.md, with kb.noise.fbm (C code, one call a point) and with kb.noiseGrid (one call for the whole grid), compares the numbers and shows how long each took.",
++  "icon": "🌄",
++  "config": [
++    { "id": "side", "title": "Grid side (points = side x side)", "type": "slider", "min": 20, "max": 140, "step": 10, "default": 70 },
++    { "id": "rounds", "title": "Rounds", "type": "slider", "min": 5, "max": 50, "step": 5, "default": 10 },
++    { "id": "run", "title": "Run the noise test", "type": "button" }
++  ]
++}
++]=]
++
++-- How to use it (needs 12.1.0 alpha 27 or newer; with "Collect timings" on, the result is also saved as a line in Diagnostics -> Share report):
++--   1. Pick the size of the grid and press "Run the noise test". Each round makes the grid three ways, one round per timer tick,
++--      so the time limit of a script call is never reached.
++--   2. The toast shows the time of one round for each way, and whether the numbers were the same (they must be).
++--   3. Diagnostics -> Performance (beta): turn "Native noise functions" off, close the keyboard, open it, run again: the test then
++--      says that kb.noise is not available.
++
++local floor, abs = math.floor, math.abs
++
++-- the Lua code of PLUGINS.md
++local function ihash(x, z)
++  local h = (x * 374761393 + z * 668265263) & 0xFFFFFFFF
++  h = ((h ~ (h >> 13)) * 1274126177) & 0xFFFFFFFF
++  h = h ~ (h >> 16)
++  return h / 4294967296.0
++end
++
++local function vnoise(x, z)
++  local xi, zi = floor(x), floor(z)
++  local xf, zf = x - xi, z - zi
++  local u, v = xf * xf * (3 - 2 * xf), zf * zf * (3 - 2 * zf)
++  local a, b = ihash(xi, zi), ihash(xi + 1, zi)
++  local c, d = ihash(xi, zi + 1), ihash(xi + 1, zi + 1)
++  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v
++end
++
++local function fbm(x, z, oct)
++  local s, a, f, n = 0, 0.5, 1, 0
++  for i = 0, oct - 1 do
++    s = s + a * vnoise(x * f + i * 17.3, z * f + i * 9.1)
++    n = n + a; a = a * 0.5; f = f * 2.0
++  end
++  return s / n
++end
++
++local OCTAVES = 6
++local X0, Z0, DX, DZ = -25.0, 10.0, 0.37, 0.41
++local running = false
++
++local function now() return kb.util.now() end
++
++local function beginLine(name, count)
++  if not (kb.supports("bench") and kb.bench) then return false end
++  local err = kb.bench("begin", name, count)
++  return err == nil or err == ""
++end
++
++local function run()
++  if running then return end
++  if not (kb.supports("luaNoise") and kb.noise) then
++    kb.toast("kb.noise is not available (needs 12.1.0 alpha 27 and \"Native noise functions\" on)")
++    return
++  end
++  local c = kb.config()
++  local side = math.max(20, math.min(140, c.side or 70))
++  local rounds = math.max(5, math.min(50, c.rounds or 10))
++  local hasGrid = kb.supports("noiseGrid")
++  local nfbm = kb.noise.fbm
++  local tLua, tC, tGrid, done = 0, 0, 0, 0
++  local same = true
++  running = true
++  local measuring = beginLine("noise: " .. side .. " x " .. side .. " points", side * side)
++
++  local function step()
++    local a, b = {}, {}
++    local t0 = now()
++    local k = 0
++    for j = 0, side - 1 do
++      local z = Z0 + j * DZ
++      for i = 0, side - 1 do k = k + 1; a[k] = fbm(X0 + i * DX, z, OCTAVES) end
++    end
++    tLua = tLua + (now() - t0)
++    t0 = now()
++    k = 0
++    for j = 0, side - 1 do
++      local z = Z0 + j * DZ
++      for i = 0, side - 1 do k = k + 1; b[k] = nfbm(X0 + i * DX, z, OCTAVES, 2.0, 0.5, 17.3, 9.1) end
++    end
++    tC = tC + (now() - t0)
++    local g
++    if hasGrid then
++      t0 = now()
++      g = kb.noiseGrid({ kind = "fbm", x = X0, z = Z0, dx = DX, dz = DZ, nx = side, nz = side, octaves = OCTAVES })
++      tGrid = tGrid + (now() - t0)
++    end
++    if done == 0 then
++      for q = 1, side * side do
++        if a[q] ~= b[q] or (g and a[q] ~= g[q]) then same = false; break end
++      end
++    end
++    done = done + 1
++    if done < rounds then
++      setTimeout(step, 5)
++      return
++    end
++    running = false
++    local lua, cc, gg = tLua / rounds, tC / rounds, tGrid / rounds
++    local message = string.format("%d points a round (%d octaves): Lua code %.1f ms, kb.noise %.1f ms (%.1f times faster)",
++      side * side, OCTAVES, lua, cc, lua / math.max(cc, 0.001))
++    if hasGrid then message = message .. string.format(", kb.noiseGrid %.1f ms", gg) end
++    message = message .. (same and ", numbers identical" or ", NUMBERS DIFFER") .. string.format(" (average of %d rounds)", rounds)
++    -- the note of a report line is cut at 60 characters, so it is a short one
++    if measuring and kb.bench("end", string.format("Lua %.1f, C %.1f, grid %.1f ms, %d rounds", lua, cc, gg, rounds)) ~= "" then
++      message = message .. " (saved in the report)"
++    end
++    kb.toast(message)
++  end
++  setTimeout(step, 50)
++end
++
++kb.on("option", function(e)
++  if e.id == "run" then run() end
++end)
+diff --git a/app/src/test/resources/compat/examples/bench_noise_grid.js b/app/src/test/resources/compat/examples/bench_noise_grid.js
+new file mode 100644
+index 0000000..0343015
+--- /dev/null
++++ b/app/src/test/resources/compat/examples/bench_noise_grid.js
+@@ -0,0 +1,100 @@
++/* @plugin
++{
++  "id": "bench.noisegrid",
++  "name": "Benchmark: noise grid",
++  "version": "1.0",
++  "description": "A repeatable test for kb.noiseGrid (12.1.0 alpha 27): it makes the same grid of fractal noise with the JavaScript code that is in PLUGINS.md and with one call of kb.noiseGrid, compares the numbers and shows how long each took.",
++  "icon": "🌄",
++  "scriptEngine": "quickjs",
++  "config": [
++    { "id": "side", "title": "Grid side (points = side x side)", "type": "slider", "min": 20, "max": 140, "step": 10, "default": 70 },
++    { "id": "rounds", "title": "Rounds", "type": "slider", "min": 5, "max": 50, "step": 5, "default": 10 },
++    { "id": "run", "title": "Run the noise test", "type": "button" }
++  ]
++}
++*/
++
++// How to use it (needs 12.1.0 alpha 27 or newer; with "Collect timings" on, the result is also saved as a line in Diagnostics -> Share report):
++//   1. Pick the size of the grid and press "Run the noise test". Each round makes the grid in JavaScript, then with one kb.noiseGrid call,
++//      one round per timer tick so the time limit of a script call is never reached.
++//   2. The toast shows the time of one round for each way and whether the numbers were the same (they must be).
++//   3. Diagnostics -> Performance (beta): turn "Native noise functions" off, close the keyboard, open it, run again: the test then
++//      says that kb.noiseGrid is not available.
++
++// the JavaScript code of PLUGINS.md (Math.imul keeps the integers at 32 bits, as the Lua "& 0xFFFFFFFF" does)
++function ihash(x, z) {
++  var h = (Math.imul(x, 374761393) + Math.imul(z, 668265263)) >>> 0;
++  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
++  h = (h ^ (h >>> 16)) >>> 0;
++  return h / 4294967296;
++}
++function vnoise(x, z) {
++  var xi = Math.floor(x), zi = Math.floor(z);
++  var xf = x - xi, zf = z - zi;
++  var u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
++  var a = ihash(xi, zi), b = ihash(xi + 1, zi), c = ihash(xi, zi + 1), d = ihash(xi + 1, zi + 1);
++  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
++}
++function fbm(x, z, oct) {
++  var s = 0, a = 0.5, f = 1, n = 0;
++  for (var i = 0; i < oct; i++) {
++    s = s + a * vnoise(x * f + i * 17.3, z * f + i * 9.1);
++    n = n + a; a = a * 0.5; f = f * 2.0;
++  }
++  return s / n;
++}
++
++var OCTAVES = 6, X0 = -25.0, Z0 = 10.0, DX = 0.37, DZ = 0.41;
++var running = false;
++
++function run() {
++  if (running) return;
++  if (!(kb.supports("noiseGrid") && kb.noiseGrid)) {
++    kb.toast("kb.noiseGrid is not available (needs 12.1.0 alpha 27 and \"Native noise functions\" on)");
++    return;
++  }
++  var c = kb.config();
++  var side = Math.max(20, Math.min(140, c.side || 70));
++  var rounds = Math.max(5, Math.min(50, c.rounds || 10));
++  var tJs = 0, tGrid = 0, done = 0, same = true;
++  running = true;
++  var measuring = false;
++  if (kb.supports("bench") && kb.bench) {
++    var err = kb.bench("begin", "noise grid: " + side + " x " + side + " points", side * side);
++    measuring = !err;
++  }
++
++  function step() {
++    var a = new Array(side * side);
++    var t0 = Date.now();
++    var k = 0;
++    for (var j = 0; j < side; j++) {
++      var z = Z0 + j * DZ;
++      for (var i = 0; i < side; i++) a[k++] = fbm(X0 + i * DX, z, OCTAVES);
++    }
++    tJs += Date.now() - t0;
++    t0 = Date.now();
++    var g = kb.noiseGrid({ kind: "fbm", x: X0, z: Z0, dx: DX, dz: DZ, nx: side, nz: side, octaves: OCTAVES });
++    tGrid += Date.now() - t0;
++    if (done === 0) {
++      if (g.length !== a.length) same = false;
++      for (var q = 0; q < a.length && same; q++) if (a[q] !== g[q]) same = false;
++    }
++    done++;
++    if (done < rounds) { setTimeout(step, 5); return; }
++    running = false;
++    var js = tJs / rounds, gr = tGrid / rounds;
++    var message = side * side + " points a round (" + OCTAVES + " octaves): JavaScript " + js.toFixed(1) + " ms, kb.noiseGrid " +
++      gr.toFixed(1) + " ms (" + (js / Math.max(gr, 0.001)).toFixed(1) + " times faster), " +
++      (same ? "numbers identical" : "NUMBERS DIFFER") + " (average of " + rounds + " rounds)";
++    if (measuring) {
++      // the note of a report line is cut at 60 characters, so it is a short one
++      var line = kb.bench("end", "JS " + js.toFixed(1) + ", grid " + gr.toFixed(1) + " ms, " + rounds + " rounds");
++      if (line) message += " (saved in the report)";
++    }
++    kb.toast(message);
++  }
++  setTimeout(step, 50);
++}
++
++kb.on("option", function (e) { if (e.id === "run") run(); });
+diff --git a/app/src/test/resources/compat/examples/bench_scene.js b/app/src/test/resources/compat/examples/bench_scene.js
+new file mode 100644
+index 0000000..f2e390a
+--- /dev/null
++++ b/app/src/test/resources/compat/examples/bench_scene.js
+@@ -0,0 +1,109 @@
++/* @plugin
++{
++  "id": "bench.scene",
++  "name": "Benchmark: 3D scene",
++  "version": "1.0",
++  "description": "A repeatable test for the 3D scene: a grid of lit cubes, a quarter of them turning every frame, and the camera orbiting. Run it once per object count (100, 500, 2000) before and after an update, and compare the saved lines in Diagnostics → Share report.",
++  "icon": "📏",
++  "scriptEngine": "quickjs",
++  "config": [
++    { "id": "objects", "title": "Objects", "type": "slider", "min": 100, "max": 2000, "step": 100, "default": 500 },
++    { "id": "seconds", "title": "Test length (seconds)", "type": "slider", "min": 10, "max": 60, "step": 5, "default": 20 },
++    { "id": "run", "title": "Run the test when the keyboard opens", "type": "toggle", "default": false }
++  ]
++}
++*/
++
++// How to use it (needs 12.1.0 alpha 15 or newer):
++//   1. Diagnostics → turn on "Collect timings".
++//   2. Here: pick the number of objects (100, 500 or 2000) and turn "Run the test" on.
++//   3. Close the keyboard and open it again. The scene plays for the chosen time, then a message says the line was saved.
++//   4. Turn "Run the test" off, repeat for the other counts, then Diagnostics → Share report.
++// The built-in scene holds up to 2048 objects since alpha 17 (256 before, and still 256 with "Instanced 3D drawing" off or on a phone
++// without OpenGL ES 3.0). A run draws what fits and sends all of the changes every frame. The saved line says how many were drawn.
++// The same numbers of objects and the same movements are used on every run, so lines can be compared.
++
++var LAYER = "bench";
++var timer = null;
++var endTimer = null;
++var finished = false;   // one run per switch-on: the next opening of the keyboard does not start it again
++var running = false;
++
++function cols(n) { return Math.ceil(Math.sqrt(n)); }
++
++function objectList(n) {
++  var c = cols(n);
++  var list = [{ id: "floor", model: "plane", scale: [c * 1.2 + 4, 1, c * 1.2 + 4], material: { color: "#2a2f3a", specular: 0.1 } }];
++  var half = (c - 1) * 0.6;
++  for (var i = 0; i < n; i++) {
++    var x = (i % c) * 1.2 - half;
++    var z = Math.floor(i / c) * 1.2 - half;
++    list.push({
++      id: "o" + i, model: "cube", pos: [x, 0.3, z], scale: [0.6, 0.6, 0.6],
++      material: { color: (i % 3 === 0) ? "#00e5ff" : ((i % 3 === 1) ? "#ff3d7f" : "#b6ff3d"), specular: 0.4, shininess: 32 }
++    });
++  }
++  return list;
++}
++
++function describe(n) {
++  var c = cols(n);
++  var d = c * 1.2 + 3;
++  return {
++    camera: { pos: [0, d * 0.55, d], target: [0, 0, 0], fov: 55 },
++    ambient: "#2a2e40",
++    lights: [
++      { type: "sun", dir: [-0.4, -1, -0.3], color: "#fff4e0", intensity: 0.8 },
++      { type: "point", pos: [0, 3, 0], color: "#ff6a3d", intensity: 2.5, range: 12 }
++    ],
++    objects: objectList(n)
++  };
++}
++
++function stop() {
++  if (timer) { clearInterval(timer); timer = null; }
++  if (endTimer) { clearTimeout(endTimer); endTimer = null; }
++  if (running) { running = false; kb.bench("cancel"); }
++}
++
++// allowMeasure: only a real opening of the keyboard starts a measured run (a change of an option while Settings is open does not)
++function start(allowMeasure) {
++  var c = kb.config();
++  var n = Math.max(1, Math.min(2000, c.objects || 500));
++  var secs = Math.max(5, Math.min(120, c.seconds || 20));
++  stop();
++  if (!kb.supports("scene3d")) { kb.toast("This keyboard version has no 3D scenes"); return; }
++  var measure = allowMeasure === true && c.run === true && !finished && kb.supports("bench");
++  kb.overlay([{ type: "gl", id: LAYER, fps: 30, scale: 0.75, scene: describe(n) }]);
++  if (!measure) return;
++
++  var err = kb.bench("begin", "scene", n);
++  if (err) { kb.toast(String(err)); return; }
++  running = true;
++  var angle = 0;
++  var tick = 0;
++  var dist = cols(n) * 1.2 + 3;
++  timer = setInterval(function () {
++    angle += 0.02;
++    tick++;
++    var patch = {};
++    // every fourth object turns: n / 4 changes cross from the script to the keyboard in each frame
++    for (var i = tick % 4; i < n; i += 4) patch["o" + i] = { rot: [0, (angle * 60 + i * 7) % 360, 0] };
++    kb.scene(LAYER, {
++      camera: { pos: [Math.sin(angle) * dist, dist * 0.55, Math.cos(angle) * dist] },
++      objects: patch
++    });
++  }, 33);
++  endTimer = setTimeout(function () {
++    if (timer) { clearInterval(timer); timer = null; }
++    running = false;
++    finished = true;
++    var line = kb.bench("end", "moving a quarter of the objects each frame");
++    kb.toast(line ? "Benchmark saved. Turn the test off, or pick another object count." : "Benchmark did not finish");
++  }, secs * 1000);
++}
++
++setTimeout(function () { start(false); }, 600);
++kb.on("show", function () { start(true); });
++kb.on("hide", stop);
++kb.on("option", function () { finished = false; start(false); });
+diff --git a/app/src/test/resources/compat/examples/bench_scene_lua.lua b/app/src/test/resources/compat/examples/bench_scene_lua.lua
+new file mode 100644
+index 0000000..dd2a78d
+--- /dev/null
++++ b/app/src/test/resources/compat/examples/bench_scene_lua.lua
+@@ -0,0 +1,173 @@
++--[=[ @plugin
++{
++  "id": "bench.scene_lua",
++  "name": "Benchmark: 3D scene (Lua)",
++  "version": "1.4",
++  "description": "A repeatable test for the 3D scene, written in Lua. The scene is updated 30 times a second from the keyboard's frame event (setInterval cannot do that: it waits at least 50 ms). By default the objects stand still and only the camera orbits, so the line shows what drawing costs without the script moving objects. Turn on \"Move a quarter of the objects\" to add the script's own cost. Turn on \"Heavy scene\" for the hard case: every object has its own colour, shadows and 8 lights are on, and every fifth object is see-through. Run it per object count (100, 500, 2000) before and after an update, and compare the saved lines in Diagnostics -> Share report.",
++  "icon": "📐",
++  "config": [
++    { "id": "objects", "title": "Objects", "type": "slider", "min": 100, "max": 2000, "step": 100, "default": 500 },
++    { "id": "seconds", "title": "Test length (seconds)", "type": "slider", "min": 10, "max": 60, "step": 5, "default": 20 },
++    { "id": "moving", "title": "Move a quarter of the objects each frame", "type": "toggle", "default": false },
++    { "id": "heavy", "title": "Heavy scene: own colour per object, shadows, 8 lights, see-through objects", "type": "toggle", "default": false },
++    { "id": "hshadows", "title": "Heavy scene: shadows", "type": "toggle", "default": true },
++    { "id": "hlights", "title": "Heavy scene: number of lights", "type": "slider", "min": 1, "max": 8, "step": 1, "default": 8 },
++    { "id": "halpha", "title": "Heavy scene: every fifth object see-through", "type": "toggle", "default": true },
++    { "id": "scalepct", "title": "Resolution of the 3D layer (percent)", "type": "slider", "min": 40, "max": 100, "step": 5, "default": 75 },
++    { "id": "run", "title": "Run the test when the keyboard opens", "type": "toggle", "default": false }
++  ]
++}
++]=]
++
++-- How to use it (needs 12.1.0 beta 10 or newer; "Heavy scene" needs beta 12; version 1.4 counts updates fairly, so compare its runs with 1.4 runs only):
++--   1. Diagnostics -> turn on "Collect timings". Turn off safe mode.
++--   2. Here: pick the number of objects and turn "Run the test" on. Leave "Move a quarter" off to measure drawing alone.
++--   3. Close the keyboard and open it again. The scene plays for the chosen time, then a message says the line was saved.
++--   4. Turn "Run the test" off, repeat for the other counts (and once with "Move a quarter" on), then Diagnostics -> Share report.
++-- "Heavy scene" is the hard case: one colour per object (so objects cannot be drawn together), shadows, 8 lights and every fifth object
++-- see-through. Run it at 500 objects first. Its saved line says "heavy scene".
++-- The camera always orbits, because a still scene is not redrawn and would cost nothing. The scene is updated 30 times a second from the
++-- "frame" event (version 1.1; version 1.0 used setInterval, which cannot go faster than every 50 ms, so it updated only about 18 times a second).
++-- The same objects and the same movements are used on every run, so lines can be compared with each other and with the JavaScript
++-- version (Benchmark: 3D scene), which always moves a quarter of the objects.
++
++local LAYER = "bench"
++local endTimer = nil
++local animating = false
++local acc, angle, tick, dist, count, moving, heavy = 0, 0, 0, 0, 0, false, false
++local hShadows, hLights, hAlpha, scalePct = true, 8, true, 75   -- options of the heavy scene (version 1.3), to find what costs the most
++local finished = false   -- one run per switch-on: the next opening of the keyboard does not start it again
++local running = false
++
++local function cols(n) return math.ceil(math.sqrt(n)) end
++
++local function objectList(n)
++  local c = cols(n)
++  local list = {
++    { id = "floor", model = "plane", scale = { c * 1.2 + 4, 1, c * 1.2 + 4 }, material = { color = "#2a2f3a", specular = 0.1 } },
++  }
++  local half = (c - 1) * 0.6
++  local colors = { "#00e5ff", "#ff3d7f", "#b6ff3d" }
++  for i = 0, n - 1 do
++    local x = (i % c) * 1.2 - half
++    local z = (i // c) * 1.2 - half
++    local material = { color = colors[(i % 3) + 1], specular = 0.4, shininess = 32 }
++    if heavy then
++      -- a colour of its own for every object (a different material cannot share an instanced call); every fifth object is see-through
++      local r = 0.25 + ((i * 37) % 100) / 133
++      local g = 0.25 + ((i * 59) % 100) / 133
++      local b = 0.25 + ((i * 83) % 100) / 133
++      material = { color = { r, g, b, (hAlpha and i % 5 == 0) and 0.55 or 1 }, specular = 0.5, shininess = 16 + (i % 7) * 8 }
++    end
++    list[#list + 1] = {
++      id = "o" .. i, model = "cube", pos = { x, 0.3, z }, scale = { 0.6, 0.6, 0.6 },
++      material = material,
++    }
++  end
++  return list
++end
++
++local function lightList(n)
++  local lights = {
++    { type = "sun", dir = { -0.4, -1, -0.3 }, color = "#fff4e0", intensity = 0.8 },
++    { type = "point", pos = { 0, 3, 0 }, color = "#ff6a3d", intensity = 2.5, range = 12 },
++  }
++  if heavy then
++    local c = cols(n)
++    local half = (c - 1) * 0.6
++    local tints = { "#3d9bff", "#ff3d7f", "#b6ff3d", "#ffd23d", "#a03dff", "#3dffd2" }
++    for k = 1, 6 do
++      lights[#lights + 1] = {
++        type = "point", color = tints[k], intensity = 1.5, range = 10,
++        pos = { ((k % 3) - 1) * half * 0.6, 2.5, ((k // 3) - 0.5) * half * 1.2 },
++      }
++    end
++  end
++  if heavy then
++    while #lights > hLights do lights[#lights] = nil end
++  end
++  return lights
++end
++
++local function describe(n)
++  local c = cols(n)
++  local d = c * 1.2 + 3
++  local scene = {
++    camera = { pos = { 0, d * 0.55, d }, target = { 0, 0, 0 }, fov = 55 },
++    ambient = "#2a2e40",
++    lights = lightList(n),
++    objects = objectList(n),
++  }
++  -- the shadow follows the first sun light around the camera; "area" is half of the width it covers
++  if heavy and hShadows then scene.shadows = { strength = 0.6, size = 1024, area = math.max(20, c * 0.7) } end
++  return scene
++end
++
++local function stop()
++  animating = false
++  if endTimer then clearTimeout(endTimer); endTimer = nil end
++  if running then running = false; kb.bench("cancel") end
++end
++
++-- allowMeasure: only a real opening of the keyboard starts a measured run (a change of an option while Settings is open does not)
++local function start(allowMeasure)
++  local c = kb.config()
++  local n = math.max(1, math.min(2000, c.objects or 500))
++  local secs = math.max(5, math.min(120, c.seconds or 20))
++  moving = c.moving == true
++  heavy = c.heavy == true
++  hShadows = c.hshadows ~= false
++  hLights = math.max(1, math.min(8, c.hlights or 8))
++  hAlpha = c.halpha ~= false
++  scalePct = math.max(40, math.min(100, c.scalepct or 75))
++  stop()
++  if not kb.supports("scene3d") then kb.toast("This keyboard version has no 3D scenes"); return end
++  local measure = allowMeasure == true and c.run == true and not finished and kb.supports("bench")
++  local layer = { type = "gl", id = LAYER, fps = 30, scale = scalePct / 100, scene = describe(n) }
++  if heavy and hShadows then layer.depth = true end   -- shadows need the depth buffer
++  kb.overlay({ layer })
++  if not measure then return end
++
++  local err = kb.bench("begin", "scene lua", n)
++  if err ~= nil and err ~= "" then kb.toast(tostring(err)); return end
++  running = true
++  count = n
++  acc, angle, tick = 0, 0, 0
++  dist = cols(n) * 1.2 + 3
++  animating = true
++  endTimer = setTimeout(function()
++    animating = false
++    running = false
++    finished = true
++    local label = (heavy and ("heavy " .. (hShadows and "sh" or "nosh") .. " L" .. hLights .. (hAlpha and " a" or " noa") .. ", ") or "") .. "scale " .. scalePct .. ", " .. (moving and "moving" or "static")
++    local line = kb.bench("end", label)
++    kb.toast((line ~= nil and line ~= "") and "Benchmark saved. Turn the test off, or pick another object count." or "Benchmark did not finish")
++  end, secs * 1000)
++end
++
++-- one update every 33 ms, whatever the rate of the frame event (up to 60 a second): the same work on every run.
++-- Version 1.4: the time over 33 ms is kept for the next update (version 1.3 threw it away with "acc % 33", so frames of 16 ms
++-- updated only every third frame, about 20 a second, and a run could never reach 30 updates a second). A long pause (the keyboard
++-- was hidden or the phone stalled) is not made up for: at most one update is owed.
++kb.on("frame", function(dt)
++  if not animating then return end
++  acc = acc + dt
++  if acc < 33 then return end
++  acc = acc - 33
++  if acc > 33 then acc = 0 end
++  angle = angle + 0.02
++  tick = tick + 1
++  local patch = { camera = { pos = { math.sin(angle) * dist, dist * 0.55, math.cos(angle) * dist } } }
++  if moving then
++    local objs = {}
++    -- every fourth object turns: count / 4 changes cross from the script to the keyboard in each update
++    for i = tick % 4, count - 1, 4 do objs["o" .. i] = { rot = { 0, (angle * 60 + i * 7) % 360, 0 } } end
++    patch.objects = objs
++  end
++  kb.scene(LAYER, patch)
++end)
++
++setTimeout(function() start(false) end, 600)
++kb.on("show", function() start(true) end)
++kb.on("hide", stop)
++kb.on("option", function() finished = false; start(false) end)
+diff --git a/app/src/test/resources/compat/examples/gl_feedback.js b/app/src/test/resources/compat/examples/gl_feedback.js
+new file mode 100644
+index 0000000..1ce165e
+--- /dev/null
++++ b/app/src/test/resources/compat/examples/gl_feedback.js
+@@ -0,0 +1,99 @@
++/* @plugin
++{
++  "id": "gl.feedback",
++  "name": "GLSL: Feedback trails + instanced stars",
++  "version": "1.0",
++  "description": "Render-to-texture (the shader reads the previous frame as iPrev) and instancing (many copies of one mesh in one draw call)",
++  "icon": "🌀",
++  "scriptEngine": "quickjs",
++  "config": [
++    { "id": "trails", "title": "Finger trails (feedback)", "type": "toggle", "default": true },
++    { "id": "stars", "title": "Twinkling stars (instancing, needs OpenGL ES 3)", "type": "toggle", "default": true },
++    { "id": "debug", "title": "Show the GL performance line", "type": "toggle", "default": false }
++  ]
++}
++*/
++
++// Trails: every frame the old picture fades a little (iPrev * 0.94) and a soft dot is added under the finger.
++var TRAIL = [
++  "precision mediump float;",
++  "varying vec2 vUv;",
++  "uniform sampler2D iPrev;",
++  "uniform vec3 iResolution;",
++  "uniform vec3 iTouch;",
++  "uniform float iTime;",
++  "void main() {",
++  "  vec4 old = texture2D(iPrev, vUv) * 0.94;",
++  "  vec2 p = vUv * iResolution.xy;",
++  "  vec2 t = vec2(iTouch.x, iResolution.y - iTouch.y);",   // iTouch has its origin at the top-left corner
++  "  float a = iTouch.z * smoothstep(36.0, 0.0, distance(p, t));",
++  "  vec3 col = 0.5 + 0.5 * vec3(sin(iTime * 2.0), sin(iTime * 2.0 + 2.1), sin(iTime * 2.0 + 4.2));",
++  "  gl_FragColor = old + vec4(col * a, a);",   // premultiplied alpha
++  "}"
++].join("\n");
++
++// Stars: one quad, STAR_COUNT copies. aOff is per copy (divisor 1): x, y in -1..1 and the size.
++var STAR_V = [
++  "#version 300 es",
++  "in vec2 aPos;",
++  "in vec3 aOff;",
++  "uniform vec3 iResolution;",
++  "uniform float iTime;",
++  "out vec2 vUv;",
++  "out float vTw;",
++  "void main() {",
++  "  vUv = aPos * 0.5 + 0.5;",
++  "  vTw = 0.5 + 0.5 * sin(iTime * 2.0 + float(gl_InstanceID) * 1.7);",
++  "  vec2 p = aOff.xy + aPos * aOff.z * (0.6 + 0.4 * vTw) * vec2(iResolution.y / iResolution.x, 1.0);",
++  "  gl_Position = vec4(p, 0.0, 1.0);",
++  "}"
++].join("\n");
++
++var STAR_F = [
++  "#version 300 es",
++  "precision mediump float;",
++  "in vec2 vUv;",
++  "in float vTw;",
++  "out vec4 o;",
++  "void main() {",
++  "  float d = length(vUv * 2.0 - 1.0);",
++  "  float a = smoothstep(1.0, 0.1, d) * (0.35 + 0.65 * vTw);",
++  "  o = vec4(vec3(1.0, 0.92, 0.65) * a, a);",
++  "}"
++].join("\n");
++
++var STAR_COUNT = 40;
++
++function starMesh() {
++  var seed = 12345, off = [];
++  function rnd() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
++  for (var i = 0; i < STAR_COUNT; i++) off.push(rnd() * 2 - 1, rnd() * 2 - 1, 0.02 + rnd() * 0.05);
++  return {
++    key: "stars", mode: "strip", instances: STAR_COUNT,
++    attribs: {
++      aPos: { size: 2, data: [-1, -1, 1, -1, -1, 1, 1, 1] },
++      aOff: { size: 3, divisor: 1, data: off }
++    }
++  };
++}
++
++function apply() {
++  var c = kb.config();
++  if (!kb.supports("gl")) { kb.toast("GLSL is not supported on this phone"); return; }
++  if (c.trails) {
++    // scale 0.5 is plenty for a soft trail; the host may lower it further when the phone is slow or hot
++    kb.background([{ type: "gl", id: "trails", frag: TRAIL, feedback: true, fps: 30, scale: 0.5 }]);
++  } else kb.clearBackground();
++  if (c.stars) {
++    kb.overlay([{ type: "gl", id: "stars", vert: STAR_V, frag: STAR_F, mesh: starMesh(), fps: 24, scale: 0.75 }]);
++  } else kb.clearOverlay();
++  kb.glDebug(!!c.debug);
++  setTimeout(function () {
++    var e = kb.glError(TRAIL) || kb.glError(STAR_F);
++    if (e) kb.toast("GL: " + e);
++  }, 1500);
++}
++
++apply();
++kb.on("show", apply);
++kb.on("option", apply);
+diff --git a/app/src/test/resources/compat/examples/gl_neon3d.js b/app/src/test/resources/compat/examples/gl_neon3d.js
+new file mode 100644
+index 0000000..719eca6
+--- /dev/null
++++ b/app/src/test/resources/compat/examples/gl_neon3d.js
+@@ -0,0 +1,144 @@
++/* @plugin
++{
++  "id": "gl.neon3d",
++  "name": "GLSL: Neon strip + 3D cube",
++  "version": "1.0",
++  "description": "Test for real GLSL (OpenGL ES, Android 8+): neon RGB strip under the keys and a spinning 3D cube",
++  "icon": "🧊",
++  "scriptEngine": "quickjs",
++  "config": [
++    { "id": "strip", "title": "Neon strip", "type": "toggle", "default": true },
++    { "id": "rgb", "title": "Cycle colours (RGB)", "type": "toggle", "default": true, "showIf": "strip" },
++    { "id": "color", "title": "Strip colour (when RGB is off)", "type": "color", "default": "#00E5FF", "showIf": "strip" },
++    { "id": "height", "title": "Glow height (dp)", "type": "slider", "min": 4, "max": 40, "step": 1, "default": 14, "showIf": "strip" },
++    { "id": "cube", "title": "3D cube", "type": "toggle", "default": true }
++  ]
++}
++*/
++
++// ---------------------------------------------------------------------------
++// GL item (kb.overlay / kb.background):
++//   { type: "gl", frag, vert?, uniforms?, mesh?, x, y, w, h, scale, fps, depth, clear, alpha, rotation }
++//   - frag: GLSL ES 1.00, or GLSL ES 3.00 if it starts with "#version 300 es"
++//   - no w/h: covers the whole drawing area; x, y, w, h are dp
++//   - scale 0.1..1: render resolution (lower = faster), fps 1..60 (default 30)
++//   - depth: true turns on the depth buffer; clear: background colour (default transparent)
++//   - output PREMULTIPLIED alpha: gl_FragColor = vec4(rgb * a, a)
++//   - built-in uniforms (declare to receive): float iTime, float iFrame, vec3 iResolution (px),
++//     float iDensity, vec3 iTouch (x, y px from top-left, pressed 0/1), vec3 iTilt, float iAudio
++//   - your own uniforms: number, array of numbers (vec2..vec4, mat2..mat4) or "#RRGGBB" (vec4)
++//   - mesh: { key, mode: "triangles"|"strip"|"fan"|"lines"|"lineStrip"|"points",
++//             attribs: { aPos: { size: 3, data: [...] }, ... }, indices: [...] }
++//     Without a mesh a fullscreen quad with attribute vec2 aPos is used.
++//     Send the mesh once; to reuse it afterwards send { key } only.
++//   - gl_FragCoord origin is the BOTTOM-left; iTouch origin is the TOP-left
++// kb.glError(frag) returns the last compile/link error. Errors also go to the mod log.
++// ---------------------------------------------------------------------------
++
++var STRIP = [
++  "precision mediump float;",
++  "uniform float iTime;",
++  "uniform vec3 iResolution;",
++  "uniform float iDensity;",
++  "uniform vec4 uColor;",
++  "uniform float uRgb;",
++  "uniform float uHeight;",
++  "vec3 hue(float h) {",
++  "  return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);",
++  "}",
++  "void main() {",
++  "  float dp = gl_FragCoord.y / iDensity;",          // dp above the bottom edge
++  "  float x = gl_FragCoord.x / iResolution.x;",
++  "  vec3 c = uRgb > 0.5 ? hue(fract(x * 0.8 - iTime * 0.12)) : uColor.rgb;",
++  "  float core = smoothstep(2.5, 0.0, abs(dp - 3.0));",
++  "  float glow = exp(-max(dp - 3.0, 0.0) / (uHeight * 0.35));",
++  "  glow *= 1.0 - smoothstep(uHeight, uHeight * 2.0, dp);",
++  "  float pulse = 0.85 + 0.15 * sin(iTime * 2.0 + x * 6.0);",
++  "  float a = clamp(core + glow * 0.75 * pulse, 0.0, 1.0);",
++  "  vec3 col = mix(c, vec3(1.0), core * 0.6);",
++  "  gl_FragColor = vec4(col * a, a);",
++  "}"
++].join("\n");
++
++var CUBE_V = [
++  "attribute vec3 aPos;",
++  "attribute vec3 aCol;",
++  "uniform float iTime;",
++  "varying vec3 vCol;",
++  "varying float vShade;",
++  "void main() {",
++  "  float a = iTime * 0.9;",
++  "  float b = iTime * 0.6;",
++  "  mat3 ry = mat3(cos(a), 0.0, -sin(a), 0.0, 1.0, 0.0, sin(a), 0.0, cos(a));",
++  "  mat3 rx = mat3(1.0, 0.0, 0.0, 0.0, cos(b), sin(b), 0.0, -sin(b), cos(b));",
++  "  vec3 p = rx * ry * aPos;",
++  "  vCol = aCol;",
++  "  vShade = 0.6 - p.z * 0.6;",
++  "  gl_Position = vec4(p.x * 2.6, p.y * 2.6, p.z * 0.5, p.z + 3.2);",
++  "}"
++].join("\n");
++
++var CUBE_F = [
++  "precision mediump float;",
++  "varying vec3 vCol;",
++  "varying float vShade;",
++  "void main() {",
++  "  gl_FragColor = vec4(vCol * clamp(vShade, 0.25, 1.0), 1.0);",
++  "}"
++].join("\n");
++
++function cubeMesh() {
++  var faces = [
++    { n: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0], c: [0.0, 0.9, 1.0] },
++    { n: [0, 0, -1], u: [-1, 0, 0], v: [0, 1, 0], c: [1.0, 0.2, 0.8] },
++    { n: [1, 0, 0], u: [0, 0, -1], v: [0, 1, 0], c: [0.6, 1.0, 0.2] },
++    { n: [-1, 0, 0], u: [0, 0, 1], v: [0, 1, 0], c: [1.0, 0.7, 0.1] },
++    { n: [0, 1, 0], u: [1, 0, 0], v: [0, 0, -1], c: [0.5, 0.4, 1.0] },
++    { n: [0, -1, 0], u: [1, 0, 0], v: [0, 0, 1], c: [1.0, 0.3, 0.3] }
++  ];
++  var corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
++  var pos = [], col = [], idx = [];
++  faces.forEach(function (f, i) {
++    corners.forEach(function (q) {
++      for (var k = 0; k < 3; k++) pos.push((f.n[k] + f.u[k] * q[0] + f.v[k] * q[1]) * 0.5);
++      col.push(f.c[0], f.c[1], f.c[2]);
++    });
++    var b = i * 4;
++    idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
++  });
++  return { key: "cube", mode: "triangles", attribs: { aPos: { size: 3, data: pos }, aCol: { size: 3, data: col } }, indices: idx };
++}
++
++function apply() {
++  if (!kb.supports("gl")) { kb.toast("GLSL is not supported in this build"); return; }
++  var c = kb.config();
++  var size = kb.keyboardSize();
++  var haveSize = size.width > 0 && size.height > 0;
++
++  if (c.strip) {
++    var h = Math.round(c.height * 2.2 + 8);
++    var item = {
++      type: "gl", frag: STRIP, fps: 30,
++      uniforms: { uColor: c.color, uRgb: c.rgb ? 1 : 0, uHeight: c.height }
++    };
++    // a strip sized to the bottom of the keyboard is much cheaper than a full-size layer
++    if (haveSize) { item.x = 0; item.y = size.height - h; item.w = size.width; item.h = h; }
++    kb.background([item]);
++  } else kb.clearBackground();
++
++  if (c.cube && haveSize) {
++    kb.overlay([{ type: "gl", vert: CUBE_V, frag: CUBE_F, mesh: cubeMesh(), depth: true, fps: 30,
++      x: size.width - 84, y: 6, w: 72, h: 72 }]);
++  } else kb.clearOverlay();
++
++  setTimeout(function () {
++    var e = kb.glError(STRIP) || kb.glError(CUBE_F);
++    if (e) kb.toast("GL: " + e);
++  }, 1500);
++}
++
++apply();
++setTimeout(apply, 600);            // the keyboard size may still be 0 at load
++kb.on("show", apply);
++kb.on("device", apply);
++kb.on("option", apply);
+diff --git a/app/src/test/resources/compat/examples/gl_photo.js b/app/src/test/resources/compat/examples/gl_photo.js
+new file mode 100644
+index 0000000..8e5ff19
+--- /dev/null
++++ b/app/src/test/resources/compat/examples/gl_photo.js
+@@ -0,0 +1,106 @@
++/* @plugin
++{
++  "id": "gl.photo",
++  "name": "GLSL: Cube with your photo",
++  "version": "1.0",
++  "description": "A spinning cube that wears a picture the user chooses in the plugin's settings (an image setting used as a GL texture)",
++  "icon": "🖼️",
++  "scriptEngine": "quickjs",
++  "config": [
++    { "id": "cube", "title": "Show the cube", "type": "toggle", "default": true },
++    { "id": "photo", "title": "Photo on the cube", "type": "image", "description": "Choose a picture from the gallery. It is copied into the app (at most 2048 px) and only this plugin can read it.", "showIf": "cube" }
++  ]
++}
++*/
++
++// ---------------------------------------------------------------------------
++// Pictures chosen by the user (kb.supports("imageSettings")):
++//   1. Declare a setting of type "image" in the manifest: { "id": "photo", "type": "image", ... }.
++//      The settings card shows the picture, a "Choose picture" button and a "Remove" button.
++//   2. kb.config().photo is a short text ("user:photo:<stamp>") while a picture is chosen, and "" while there is none.
++//      The text changes with every new picture. It is not a file name or a data: URI: pass it as it is.
++//   3. Give it to a GL layer as a texture source: textures: { iTex0: kb.config().photo }.
++//      An empty text is an empty slot: the shader gets a 1x1 transparent pixel (iTex0Size is 1 x 1), so no error is logged.
++//   4. kb.on("option", ...) fires when the user chooses or removes the picture: draw again there.
++// A plugin can only read pictures chosen in its own image settings, never other files of the phone.
++// ---------------------------------------------------------------------------
++
++var CUBE_V = [
++  "attribute vec3 aPos;",
++  "attribute vec2 aUv;",
++  "uniform float iTime;",
++  "varying vec2 vTex;",
++  "varying float vShade;",
++  "void main() {",
++  "  float a = iTime * 0.9;",
++  "  float b = iTime * 0.6;",
++  "  mat3 ry = mat3(cos(a), 0.0, -sin(a), 0.0, 1.0, 0.0, sin(a), 0.0, cos(a));",
++  "  mat3 rx = mat3(1.0, 0.0, 0.0, 0.0, cos(b), sin(b), 0.0, -sin(b), cos(b));",
++  "  vec3 p = rx * ry * aPos;",
++  "  vTex = aUv;",
++  "  vShade = 0.6 - p.z * 0.6;",
++  "  gl_Position = vec4(p.x * 2.6, p.y * 2.6, p.z * 0.5, p.z + 3.2);",
++  "}"
++].join("\n");
++
++var CUBE_F = [
++  "precision mediump float;",
++  "uniform sampler2D iTex0;",
++  "uniform vec2 iTex0Size;",
++  "varying vec2 vTex;",
++  "varying float vShade;",
++  "void main() {",
++  "  vec4 t = texture2D(iTex0, vTex);",
++  "  if (iTex0Size.x < 2.0) {",                                // no picture chosen yet: a grey checkerboard
++  "    float c = mod(floor(vTex.x * 4.0) + floor(vTex.y * 4.0), 2.0);",
++  "    t = vec4(vec3(0.25 + 0.15 * c), 1.0);",
++  "  }",
++  "  gl_FragColor = vec4(t.rgb * clamp(vShade, 0.3, 1.0), t.a);",
++  "}"
++].join("\n");
++
++function cubeMesh() {
++  var faces = [
++    { n: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0] },
++    { n: [0, 0, -1], u: [-1, 0, 0], v: [0, 1, 0] },
++    { n: [1, 0, 0], u: [0, 0, -1], v: [0, 1, 0] },
++    { n: [-1, 0, 0], u: [0, 0, 1], v: [0, 1, 0] },
++    { n: [0, 1, 0], u: [1, 0, 0], v: [0, 0, -1] },
++    { n: [0, -1, 0], u: [1, 0, 0], v: [0, 0, 1] }
++  ];
++  var corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
++  var pos = [], uv = [], idx = [];
++  faces.forEach(function (f, i) {
++    corners.forEach(function (q) {
++      for (var k = 0; k < 3; k++) pos.push((f.n[k] + f.u[k] * q[0] + f.v[k] * q[1]) * 0.5);
++      uv.push((q[0] + 1) / 2, (q[1] + 1) / 2);
++    });
++    var b = i * 4;
++    idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
++  });
++  return { key: "photo-cube", mode: "triangles", attribs: { aPos: { size: 3, data: pos }, aUv: { size: 2, data: uv } }, indices: idx };
++}
++
++function apply() {
++  if (!kb.supports("imageSettings")) { kb.toast("This keyboard version has no image settings (11.2.16 or newer)"); return; }
++  var c = kb.config();
++  var size = kb.keyboardSize();
++  if (c.cube && size.width > 0 && size.height > 0) {
++    kb.overlay([{
++      type: "gl", vert: CUBE_V, frag: CUBE_F, mesh: cubeMesh(), depth: true, fps: 30,
++      textures: { iTex0: { src: c.photo || "", mipmap: true } },
++      x: size.width - 100, y: 6, w: 92, h: 92
++    }]);
++  } else kb.clearOverlay();
++
++  setTimeout(function () {
++    var e = kb.glError(CUBE_F);
++    if (e) kb.toast("GL: " + e);
++  }, 1500);
++}
++
++apply();
++setTimeout(apply, 600);            // the keyboard size may still be 0 at load
++kb.on("show", apply);
++kb.on("device", apply);
++kb.on("option", apply);
+diff --git a/app/src/test/resources/compat/examples/gl_scene.js b/app/src/test/resources/compat/examples/gl_scene.js
+new file mode 100644
+index 0000000..d5e7c38
+--- /dev/null
++++ b/app/src/test/resources/compat/examples/gl_scene.js
+@@ -0,0 +1,66 @@
++/* @plugin
++{
++  "id": "gl.scene3d",
++  "name": "3D scene: lit shapes",
++  "version": "1.0",
++  "description": "Test of the built-in 3D engine: a cube, a ball and a cylinder on a floor with a sun, a point light, fog and an orbiting camera. No shader, no model files.",
++  "icon": "🎲",
++  "scriptEngine": "quickjs",
++  "config": [
++    { "id": "orbit", "title": "Camera orbit", "type": "toggle", "default": true },
++    { "id": "fog", "title": "Fog", "type": "toggle", "default": true }
++  ]
++}
++*/
++
++// A gl element with a `scene` and no `frag` is a pure 3D layer: the keyboard draws the objects (lit, with depth) and nothing else.
++// Shapes are built in: "cube", "plane", "sphere", "cylinder", "quad". A model from the .zip works the same way:
++//   models: { ship: { src: "ship.glb", fit: 1.5, center: "base" } }, objects: [{ id: "s", model: "ship" }]
++// kb.scene(id, patch) changes only what the patch names, so moving the camera is cheap.
++
++var LAYER = "demo";
++var timer = null;
++var angle = 0;
++
++function describe(withFog) {
++  return {
++    camera: { pos: [0, 1.8, 4.5], target: [0, 0.4, 0], fov: 55 },
++    ambient: "#2a2e40",
++    fog: withFog ? { color: "#0b0b14", density: 0.07 } : null,
++    lights: [
++      { type: "sun", dir: [-0.4, -1, -0.3], color: "#fff4e0", intensity: 0.8 },
++      { type: "point", pos: [1.2, 1.6, 1.4], color: "#ff6a3d", intensity: 2.5, range: 7 }
++    ],
++    objects: [
++      { id: "floor", model: "plane", scale: [12, 1, 12], material: { color: "#2a2f3a", specular: 0.1 } },
++      { id: "cube", model: "cube", pos: [-1.2, 0.5, 0], material: { color: "#00e5ff", specular: 0.6, shininess: 48 } },
++      { id: "ball", model: "sphere", pos: [0, 0.5, 0.2], material: { color: "#ff3d7f", specular: 1.2, shininess: 96 } },
++      { id: "post", model: "cylinder", pos: [1.2, 0.75, 0], scale: [0.6, 1.5, 0.6], material: { color: "#b6ff3d", specular: 0.3 } }
++    ]
++  };
++}
++
++function stop() {
++  if (timer) { clearInterval(timer); timer = null; }
++}
++
++function apply() {
++  var c = kb.config();
++  stop();
++  if (!kb.supports("scene3d")) { kb.toast("This keyboard version has no 3D scenes (11.2.20 or newer)"); return; }
++  kb.overlay([{ type: "gl", id: LAYER, fps: 30, scale: 0.75, scene: describe(c.fog !== false) }]);
++  if (c.orbit !== false) {
++    timer = setInterval(function () {
++      angle += 0.025;
++      kb.scene(LAYER, {
++        camera: { pos: [Math.sin(angle) * 4.5, 1.8, Math.cos(angle) * 4.5] },
++        objects: { cube: { rot: [0, angle * 40, 0] } }
++      });
++    }, 50);
++  }
++}
++
++setTimeout(apply, 600);
++kb.on("show", apply);
++kb.on("hide", stop);
++kb.on("option", apply);
+diff --git a/app/src/test/resources/compat/examples/gl_textures.js b/app/src/test/resources/compat/examples/gl_textures.js
+new file mode 100644
+index 0000000..e109f83
+--- /dev/null
++++ b/app/src/test/resources/compat/examples/gl_textures.js
+@@ -0,0 +1,104 @@
++/* @plugin
++{
++  "id": "gl.textures",
++  "name": "GLSL: Textured 3D cube",
++  "version": "1.0",
++  "description": "Image textures in a GLSL layer: a spinning cube covered with a brick picture (textures: { iTex0: ... }, wrap repeat, nearest filter)",
++  "icon": "🧱",
++  "scriptEngine": "quickjs",
++  "config": [
++    { "id": "cube", "title": "Textured cube", "type": "toggle", "default": true },
++    { "id": "tiles", "title": "Bricks per face", "type": "slider", "min": 1, "max": 6, "step": 1, "default": 2, "showIf": "cube" }
++  ]
++}
++*/
++
++// ---------------------------------------------------------------------------
++// Textures in a GL layer (kb.supports("glTextures")):
++//   { type: "gl", frag, textures: { iTex0: "brick.png" } }          file of the plugin's .zip
++//   { type: "gl", frag, textures: { iTex0: "data:image/png;base64,..." } }   or a data: URI, as below
++//   { type: "gl", frag, textures: { iTex0: { src, wrap: "clamp" | "repeat" | "mirror", filter: "linear" | "nearest", mipmap: true } } }
++// The shader declares `uniform sampler2D iTex0;` and, if it wants the size in pixels, `uniform vec2 iTex0Size;`.
++// Up to 4 textures per layer. Pixel (0,0) is the bottom-left corner, like vUv; colours are premultiplied by alpha.
++// In a .zip mod write the file name (textures: { iTex0: "img/brick.png" }): the file is read once, not sent again with every kb.overlay.
++// ---------------------------------------------------------------------------
++
++// A 16x16 brick picture, made small enough to live in the script. A real mod would ship brick.png in its .zip.
++var BRICK = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABUUlEQVR42q3SR1YEMQwE0L4QOcOCnOGGQA859MCQYcGSBbcy/qb1Xu+HhcY9klyqKqu62phMvdWxdLM5lR5359Lx8kg6WRlN7weL6ef7K91vz6Q6/7/OfQ87s6Xez7mztfFSr+LCbQYQvs9z0RkA8vqAAqnbngJgqgh0p8BIg5xmJ7CPDILx5frEH4CfYaJCDyJ0CfQwMEEO7afM8DT3dOsC84oZDKo7mp/35osHIWuQzzCt2ZougOFN9bq/kLzEXS5ocMk3UCzof8s9wQC4O2H08B6EXm+L3ufhUmH0kidpwEadDBNJ7bf0CwBqIYOZQOLdNdDroh66DSTJoALAZZcFfbSb1nQ8cQGT2FDnxb/tgUkmoyoBHX0eyNMfmxqSsAhvKk3WNjRpIOMog8Rz8mnQAjDRUEPsRtkDSL32nU32xkCF3W9a/erAAKsxdWgPfgGfTYXbhEEMEAAAAABJRU5ErkJggg==";
++
++var CUBE_V = [
++  "attribute vec3 aPos;",
++  "attribute vec2 aUv;",
++  "uniform float iTime;",
++  "uniform float uTiles;",
++  "varying vec2 vTex;",
++  "varying float vShade;",
++  "void main() {",
++  "  float a = iTime * 0.9;",
++  "  float b = iTime * 0.6;",
++  "  mat3 ry = mat3(cos(a), 0.0, -sin(a), 0.0, 1.0, 0.0, sin(a), 0.0, cos(a));",
++  "  mat3 rx = mat3(1.0, 0.0, 0.0, 0.0, cos(b), sin(b), 0.0, -sin(b), cos(b));",
++  "  vec3 p = rx * ry * aPos;",
++  "  vTex = aUv * uTiles;",                                  // uv above 1 repeats the picture because of wrap: "repeat"
++  "  vShade = 0.6 - p.z * 0.6;",
++  "  gl_Position = vec4(p.x * 2.6, p.y * 2.6, p.z * 0.5, p.z + 3.2);",
++  "}"
++].join("\n");
++
++var CUBE_F = [
++  "precision mediump float;",
++  "uniform sampler2D iTex0;",
++  "varying vec2 vTex;",
++  "varying float vShade;",
++  "void main() {",
++  "  vec4 t = texture2D(iTex0, vTex);",                      // premultiplied, so it can be returned as it is once shaded
++  "  gl_FragColor = vec4(t.rgb * clamp(vShade, 0.3, 1.0), t.a);",
++  "}"
++].join("\n");
++
++function cubeMesh() {
++  var faces = [
++    { n: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0] },
++    { n: [0, 0, -1], u: [-1, 0, 0], v: [0, 1, 0] },
++    { n: [1, 0, 0], u: [0, 0, -1], v: [0, 1, 0] },
++    { n: [-1, 0, 0], u: [0, 0, 1], v: [0, 1, 0] },
++    { n: [0, 1, 0], u: [1, 0, 0], v: [0, 0, -1] },
++    { n: [0, -1, 0], u: [1, 0, 0], v: [0, 0, 1] }
++  ];
++  var corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
++  var pos = [], uv = [], idx = [];
++  faces.forEach(function (f, i) {
++    corners.forEach(function (q) {
++      for (var k = 0; k < 3; k++) pos.push((f.n[k] + f.u[k] * q[0] + f.v[k] * q[1]) * 0.5);
++      uv.push((q[0] + 1) / 2, (q[1] + 1) / 2);
++    });
++    var b = i * 4;
++    idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
++  });
++  return { key: "tex-cube", mode: "triangles", attribs: { aPos: { size: 3, data: pos }, aUv: { size: 2, data: uv } }, indices: idx };
++}
++
++function apply() {
++  if (!kb.supports("glTextures")) { kb.toast("This keyboard version has no GL textures"); return; }
++  var c = kb.config();
++  var size = kb.keyboardSize();
++  if (c.cube && size.width > 0 && size.height > 0) {
++    kb.overlay([{
++      type: "gl", vert: CUBE_V, frag: CUBE_F, mesh: cubeMesh(), depth: true, fps: 30,
++      uniforms: { uTiles: c.tiles },
++      textures: { iTex0: { src: BRICK, wrap: "repeat", filter: "nearest" } },
++      x: size.width - 100, y: 6, w: 92, h: 92
++    }]);
++  } else kb.clearOverlay();
++
++  setTimeout(function () {
++    var e = kb.glError(CUBE_F);
++    if (e) kb.toast("GL: " + e);
++  }, 1500);
++}
++
++apply();
++setTimeout(apply, 600);            // the keyboard size may still be 0 at load
++kb.on("show", apply);
++kb.on("device", apply);
++kb.on("option", apply);
+diff --git a/app/src/test/resources/compat/examples/hello.lua b/app/src/test/resources/compat/examples/hello.lua
+new file mode 100644
+index 0000000..65aefc3
+--- /dev/null
++++ b/app/src/test/resources/compat/examples/hello.lua
+@@ -0,0 +1,38 @@
++--[=[ @plugin
++{
++  "id": "example.hello_lua",
++  "name": "Hello Lua",
++  "version": "1.0",
++  "description": "Example mod written in Lua 5.5: a toolbar button, a counter kept between runs, a word event",
++  "icon": "🌙",
++  "permissions": ["read_text"]
++}
++]=]
++
++-- The manifest above is the same plugin JSON as in a .js mod, written inside a Lua long comment.
++-- The engine is chosen by the comment itself ("--[=[ @plugin"), so "scriptEngine" is not needed.
++-- The script has the same kb.* functions as a JavaScript mod: tables stand for objects and lists,
++-- functions are passed as callbacks. Lua lists start at 1.
++
++-- Stored values are Lua tables / numbers / strings, kept between runs
++local state = kb.storage.get("state", { taps = 0, words = 0 })
++
++kb.addButton({
++  title = "Hello Lua",
++  icon = "🌙",
++  toolbar = true,
++  onClick = function()
++    state.taps = state.taps + 1
++    kb.storage.set("state", state)
++    kb.toast(string.format("%s: tap #%d, %d words typed", _VERSION, state.taps, state.words))
++  end,
++})
++
++-- An event after every typed word (needs the read_text permission)
++kb.on("word", function(e)
++  state.words = state.words + 1
++  if state.words % 10 == 0 then kb.storage.set("state", state) end
++end)
++
++-- print() and console.log() write to the Script log (Plugins & mods, below the mod's settings)
++print("Hello Lua loaded, " .. state.taps .. " taps so far")
+diff --git a/app/src/test/resources/compat/examples/my-mod.js b/app/src/test/resources/compat/examples/my-mod.js
+new file mode 100644
+index 0000000..d9dd62e
+--- /dev/null
++++ b/app/src/test/resources/compat/examples/my-mod.js
+@@ -0,0 +1,70 @@
++/* @plugin
++{
++  "id": "my.first.mod",
++  "name": "My first mod",
++  "version": "1.0",
++  "author": "Me",
++  "description": "Example mod: its own panel, reacting to words, custom suggestions and storage",
++  "icon": "🚀",
++  "permissions": ["read_text"],
++  "layouts": {
++    "symbols2": [
++      ["~", "`", "|", "•", "√", "π", "÷", "×", "¶", "∆"],
++      ["£", "€", "$", "¥", "^", "°", "=", "{", "}", "\\"],
++      ["{page}", "%", "©", "®", "™", { "label": "λ", "action": "lambda" }, "[", "]", "{backspace}"]
++    ]
++  }
++}
++*/
++
++// The manifest above is a normal plugin JSON: you can use everything described in PLUGINS.md
++// (actions, shortcuts, symbols, theme, skin, settings, layouts, icons, languages…).
++// The script is below. It runs in a sandbox with the kb object, console and setTimeout/setInterval.
++
++// The typed word counter is kept between runs
++var stats = kb.storage.get("stats", { words: 0 });
++
++// 1. An event after every typed word (needs the read_text permission)
++kb.on("word", function (e) {
++  stats.words++;
++  if (stats.words % 10 === 0) kb.storage.set("stats", stats);
++});
++
++// 2. Custom suggestions: while you type "ty", extra options appear on the sides of the suggestion bar
++kb.on("suggest", function (e) {
++  if (e.word.toLowerCase() === "ty") return ["thank you so much", "much appreciated"];
++});
++
++// 3. Replace while typing: two dots in a row turn into an ellipsis
++kb.on("key", function (e) {
++  if (e.text === "." && kb.textBefore(1) === ".") {
++    kb.deleteBefore(1);
++    return "…";            // return a string to type it instead of the key; return false to cancel the press
++  }
++});
++
++// 4. Your own panel: render() returns a list of elements, kb.refresh() redraws it
++kb.addPanel({
++  id: "main",
++  title: "My mod",
++  icon: "🚀",
++  render: function () {
++    return [
++      { type: "text", text: "Words typed: " + stats.words, size: 18, bold: true },
++      { type: "row", children: [
++        { type: "button", text: "Date", icon: "@date", onClick: function () { kb.commit(new Date().toLocaleDateString()); } },
++        { type: "button", text: "Reset", icon: "@refresh", onClick: function () {
++          stats.words = 0;
++          kb.storage.set("stats", stats);
++          kb.refresh();
++        } }
++      ] },
++      { type: "grid", items: ["😀", "🔥", "👍", "❤️", "🎉", "🤔"], onClick: function (item) { kb.commit(item); } }
++    ];
++  }
++});
++
++// 5. A command for your own key: the λ key in the layout above calls it
++kb.addCommand("lambda", function () { kb.commit("λ"); });
++
++console.log("My mod loaded");
+diff --git a/app/src/test/resources/compat/examples/physics_demo.lua b/app/src/test/resources/compat/examples/physics_demo.lua
+new file mode 100644
+index 0000000..12cedc7
+--- /dev/null
++++ b/app/src/test/resources/compat/examples/physics_demo.lua
+@@ -0,0 +1,85 @@
++--[=[ @plugin
++{
++  "id": "example.physics_demo",
++  "name": "Physics demo",
++  "version": "1.0",
++  "description": "kb.physics (Jolt): a character walks and jumps on boxes, crates fall and pile up, a raycast shows what is ahead",
++  "icon": "🧱",
++  "permissions": []
++}
++]=]
++
++-- Needs 12.0.0 or newer. Everything is in one world; scene objects follow the bodies (bind).
++
++local LAYER = "phys"
++local world, hero, timer
++local dir = 1
++local t = 0
++
++local function build()
++  world = kb.physics.create({ gravity = { 0, -9.81, 0 } })
++  -- scenery: a floor and two steps, ONE static body
++  kb.physics.addBoxes(world, {
++    { pos = { 0, -0.5, 0 },   size = { 8, 0.5, 8 } },
++    { pos = { 2.5, 0.15, 0 }, size = { 0.8, 0.15, 1 } },
++    { pos = { 3.3, 0.3, 0 },  size = { 0.8, 0.3, 1 } },
++  })
++  hero = kb.physics.addCharacter(world, { pos = { -3, 0, 0 }, radius = 0.3, height = 1.2,
++    bind = { layer = LAYER, object = "hero", offset = { 0, 0.6, 0 } } })
++  -- a few crates dropped from above: they fall, bounce, pile up, and go to sleep
++  for i = 1, 6 do
++    kb.physics.addBody(world, { shape = "box", size = { 0.25, 0.25, 0.25 }, mass = 2,
++      pos = { 0.3 * (i % 3) - 0.3, 1 + 0.6 * i, -0.4 + 0.2 * (i % 2) },
++      rot = { 0, 17 * i, 0 },
++      bind = { layer = LAYER, object = "crate" .. i } })
++  end
++end
++
++local function describe()
++  local objects = {
++    { id = "floor", model = "plane", scale = { 16, 1, 16 }, material = { color = "#2a2f3a" } },
++    { id = "step1", model = "cube", pos = { 2.5, 0.15, 0 }, scale = { 1.6, 0.3, 2 },  material = { color = "#4a5268" } },
++    { id = "step2", model = "cube", pos = { 3.3, 0.3, 0 },  scale = { 1.6, 0.6, 2 },  material = { color = "#5a6380" } },
++    { id = "hero", model = "cylinder", scale = { 0.6, 1.2, 0.6 }, material = { color = "#00e5ff" } },
++  }
++  for i = 1, 6 do
++    objects[#objects + 1] = { id = "crate" .. i, model = "cube", scale = { 0.5, 0.5, 0.5 },
++      material = { color = (i % 2 == 0) and "#ff3d7f" or "#b6ff3d" } }
++  end
++  return {
++    camera = { pos = { 0, 3, 7 }, target = { 0, 0.6, 0 }, fov = 55 },
++    ambient = "#2a2e40",
++    lights = { { type = "sun", dir = { -0.4, -1, -0.3 }, intensity = 0.9 } },
++    objects = objects,
++  }
++end
++
++local function stop()
++  if timer then clearInterval(timer); timer = nil end
++  if world then kb.physics.destroy(world); world = nil end
++end
++
++local function start()
++  stop()
++  if not kb.supports("physics") then
++    kb.toast("This keyboard version has no physics (12.0.0 or newer)")
++    return
++  end
++  kb.overlay({ { type = "gl", id = LAYER, fps = 30, scale = 0.75, scene = describe() } })
++  build()
++  timer = setInterval(function()
++    t = t + 1
++    local st = kb.physics.state(world, hero)
++    -- walk right and left over the steps; jump when something is in the way
++    if st and st.pos[1] > 4.5 then dir = -1 elseif st and st.pos[1] < -3.5 then dir = 1 end
++    local jump = 0
++    local hit = kb.physics.raycast(world, { st.pos[1], st.pos[2] + 0.2, st.pos[3] }, { dir, 0, 0 }, 0.6)
++    if hit and st.onGround then jump = 4 end
++    kb.physics.move(world, hero, dir * 1.6, 0, jump)
++    kb.physics.step(world, 1 / 30)
++  end, 33)
++end
++
++setTimeout(start, 600)
++kb.on("show", start)
++kb.on("hide", stop)
+diff --git a/app/src/test/resources/compat/plugins/calculator.js b/app/src/test/resources/compat/plugins/calculator.js
+new file mode 100644
+index 0000000..2713a38
+--- /dev/null
++++ b/app/src/test/resources/compat/plugins/calculator.js
+@@ -0,0 +1,120 @@
++/* @plugin
++{
++  "id": "builtin.calculator",
++  "name": "Калькулятор",
++  "version": "1.0",
++  "author": "Expressive Keyboard",
++  "description": "Мод: калькулятор прямо в клавиатуре. Результат вставляется в поле одной кнопкой.",
++  "icon": "@calc",
++  "scriptEngine": "quickjs"
++}
++*/
++
++var expr = "";
++var result = "";
++
++// Small recursive-descent parser instead of Function("return …"): no script compiling on every key press, and nothing is evaluated.
++// Grammar: sum = product { (+|-) product } ; product = unary { (*|/) unary } ; unary = [+|-] unary | atom ; atom = number | "(" sum ")" , then any number of "%".
++function calc(s) {
++  var t = s.replace(/×/g, "*").replace(/÷/g, "/").replace(/,/g, ".").replace(/−/g, "-");
++  var n = t.length, i = 0;
++  if (!n) return null;
++
++  function space() { while (i < n && /\s/.test(t.charAt(i))) i++; }
++  function fail() { throw 0; }
++
++  function number() {
++    var j = i;
++    while (j < n && t.charAt(j) >= "0" && t.charAt(j) <= "9") j++;
++    if (t.charAt(j) === ".") { j++; while (j < n && t.charAt(j) >= "0" && t.charAt(j) <= "9") j++; }
++    if (j === i || (j === i + 1 && t.charAt(i) === ".")) fail();
++    var v = parseFloat(t.substring(i, j));
++    i = j;
++    return v;
++  }
++
++  function atom() {
++    space();
++    var v;
++    if (t.charAt(i) === "(") { i++; v = sum(); space(); if (t.charAt(i) !== ")") fail(); i++; }
++    else v = number();
++    space();
++    while (t.charAt(i) === "%") { v /= 100; i++; space(); }
++    return v;
++  }
++
++  function unary() {
++    space();
++    var c = t.charAt(i);
++    if (c === "-") { i++; return -unary(); }
++    if (c === "+") { i++; return unary(); }
++    return atom();
++  }
++
++  function product() {
++    var v = unary();
++    for (;;) {
++      space();
++      var c = t.charAt(i);
++      if (c === "*") { i++; v *= unary(); }
++      else if (c === "/") { i++; v /= unary(); }
++      else return v;
++    }
++  }
++
++  function sum() {
++    var v = product();
++    for (;;) {
++      space();
++      var c = t.charAt(i);
++      if (c === "+") { i++; v += product(); }
++      else if (c === "-") { i++; v -= product(); }
++      else return v;
++    }
++  }
++
++  try {
++    var v = sum();
++    space();
++    if (i < n || !isFinite(v)) return null;
++    return String(Math.round(v * 1e10) / 1e10);
++  } catch (e) {
++    return null;
++  }
++}
++
++function press(k) {
++  if (k === "C") { expr = ""; result = ""; }
++  else if (k === "⌫") expr = expr.slice(0, -1);
++  else if (k === "=") { var r = calc(expr); if (r !== null) { expr = r; result = ""; } }
++  else expr += k;
++  if (k !== "=") { var p = calc(expr); result = p === null || p === expr ? "" : p; }
++  kb.refresh();
++}
++
++kb.addPanel({
++  id: "calc",
++  title: "Калькулятор",
++  icon: "@calc",
++  render: function () {
++    return [
++      { type: "text", text: expr || "0", size: 26, bold: true },
++      { type: "text", text: result ? "= " + result : " ", size: 15 },
++      // ровно 4 колонки: иначе на другом dpi в ряд помещается 5 кнопок и раскладка «прыгает»
++      { type: "grid", columns: 4, height: 42,
++        items: ["7", "8", "9", "÷", "4", "5", "6", "×", "1", "2", "3", "-", "0", ".", "%", "+", "(", ")", "C", "⌫"],
++        onClick: function (k) { press(k); } },
++      { type: "row", children: [
++        { type: "button", text: "=", accent: true, onClick: function () { press("="); } },
++        { type: "button", text: "Вставить", icon: "@send", onClick: function () {
++          var r = calc(expr);
++          if (r !== null) kb.commit(r);
++        } },
++        { type: "button", text: "Вставить с примером", onClick: function () {
++          var r = calc(expr);
++          if (r !== null) kb.commit(expr + " = " + r);
++        } }
++      ] }
++    ];
++  }
++});
+diff --git a/app/src/test/resources/compat/plugins/classic.json b/app/src/test/resources/compat/plugins/classic.json
+new file mode 100644
+index 0000000..3a0a82a
+--- /dev/null
++++ b/app/src/test/resources/compat/plugins/classic.json
+@@ -0,0 +1,106 @@
++{
++  "id": "builtin.classic",
++  "name": "Классика",
++  "version": "2.1",
++  "author": "Expressive Keyboard",
++  "description": "Привычная нейтральная клавиатура: белые клавиши на сером фоне, синий Enter, лёгкая тень. Без цветов Material You, в светлой и тёмной теме.",
++  "icon": "⌨️",
++  "enabledByDefault": true,
++  "skin": {
++    "keyboard": {
++      "corner": 16,
++      "font": "sans"
++    },
++    "colors": {
++      "background": "#D1D4DA",
++      "key": "#FFFFFF",
++      "keyText": "#1C1C1E",
++      "func": "#ACB1BB",
++      "funcText": "#1C1C1E",
++      "accent": "#0A7AFF",
++      "accentText": "#FFFFFF"
++    },
++    "keys": {
++      "*": {
++        "radius": 6,
++        "pressedRadius": 6,
++        "shadow": 0.6,
++        "shadowY": 1,
++        "shadowColor": "#59000000",
++        "pressedBackground": "#E6E8EC",
++        "press": "none",
++        "hideHint": true,
++        "fontWeight": 400,
++        "fontScale": 1.08
++      },
++      "func": {
++        "background": "#ACB1BB",
++        "pressedBackground": "#FFFFFF"
++      },
++      "space": {
++        "background": "#FFFFFF",
++        "text": "#1C1C1E"
++      },
++      "enter": {
++        "pressedBackground": "#3B95FF"
++      },
++      "mode": {
++        "fontWeight": 500,
++        "fontScale": 0.9
++      }
++    },
++    "popup": {
++      "radius": 8,
++      "background": "#FFFFFF",
++      "text": "#1C1C1E",
++      "pressedBackground": "#0A7AFF",
++      "pressedText": "#FFFFFF"
++    },
++    "chips": {
++      "material": "none",
++      "text": "#1C1C1E"
++    },
++    "buttons": {
++      "material": "none",
++      "text": "#4A4C52"
++    },
++    "dark": {
++      "colors": {
++        "background": "#1C1C1E",
++        "key": "#4A4A4E",
++        "keyText": "#F2F2F7",
++        "func": "#2E2E31",
++        "funcText": "#F2F2F7",
++        "accent": "#0A84FF",
++        "accentText": "#FFFFFF"
++      },
++      "keys": {
++        "*": {
++          "shadowColor": "#99000000",
++          "pressedBackground": "#636366"
++        },
++        "func": {
++          "background": "#2E2E31",
++          "pressedBackground": "#4A4A4E"
++        },
++        "space": {
++          "background": "#4A4A4E",
++          "text": "#F2F2F7"
++        }
++      },
++      "popup": {
++        "background": "#5A5A5E",
++        "text": "#F2F2F7"
++      },
++      "chips": {
++        "text": "#F2F2F7"
++      },
++      "buttons": {
++        "text": "#AEAEB2"
++      }
++    },
++    "panel": {
++      "radius": 10
++    }
++  }
++}
+diff --git a/app/src/test/resources/compat/plugins/datetime.json b/app/src/test/resources/compat/plugins/datetime.json
+new file mode 100644
+index 0000000..bbb4482
+--- /dev/null
++++ b/app/src/test/resources/compat/plugins/datetime.json
+@@ -0,0 +1,20 @@
++{
++  "id": "builtin.datetime",
++  "name": "Дата и время",
++  "version": "1.0",
++  "author": "Expressive Keyboard",
++  "description": "Вставка даты и времени, сокращения :date, :time, :now",
++  "icon": "📅",
++  "actions": [
++    { "title": "Сегодня", "icon": "📅", "type": "insert", "text": "{date}" },
++    { "title": "Сейчас", "icon": "🕒", "type": "insert", "text": "{time}" },
++    { "title": "Дата и время", "icon": "🗓️", "type": "insert", "text": "{datetime}" },
++    { "title": "ISO-дата", "icon": "#", "type": "insert", "text": "{date:yyyy-MM-dd}" },
++    { "title": "День недели", "icon": "📆", "type": "insert", "text": "{date:EEEE}" }
++  ],
++  "shortcuts": {
++    ":date": "{date}",
++    ":time": "{time}",
++    ":now": "{datetime}"
++  }
++}
+diff --git a/app/src/test/resources/compat/plugins/effects.js b/app/src/test/resources/compat/plugins/effects.js
+new file mode 100644
+index 0000000..95eccb2
+--- /dev/null
++++ b/app/src/test/resources/compat/plugins/effects.js
+@@ -0,0 +1,105 @@
++/* @plugin
++{
++  "id": "builtin.effects",
++  "name": "Эффекты",
++  "version": "1.1",
++  "author": "Expressive Keyboard",
++  "description": "Пример мода на API 4: искры и жидкость отскакивают от клавиш и реагируют на палец, шейдер, наклон клавиатуры. Настройки разбиты на вкладки, есть пресеты.",
++  "icon": "@magic",
++  "scriptEngine": "quickjs",
++  "enabledByDefault": false,
++  "permissions": ["sensors"],
++  "config": [
++    { "type": "tab", "title": "Частицы" },
++    { "id": "sparks", "title": "Искры под пальцем", "type": "toggle", "default": false },
++    { "id": "spark_color", "title": "Цвет искр", "type": "color", "default": "#FFB74D", "showIf": "sparks" },
++    { "id": "liquid", "title": "Жидкость", "type": "toggle", "default": false, "description": "Течёт вслед за наклоном телефона и обтекает клавиши" },
++    { "type": "section", "title": "Настройка жидкости", "collapsed": true },
++    { "id": "liquid_count", "title": "Количество", "type": "slider", "min": 200, "max": 3000, "step": 100, "default": 1000, "showIf": "liquid" },
++    { "id": "liquid_color", "title": "Цвет", "type": "color", "default": "#664FC3F7", "showIf": "liquid" },
++    { "type": "section", "title": "Настройка искр", "collapsed": true },
++    { "id": "spark_color2", "title": "Второй цвет искр", "type": "color", "default": "#FFFFFF", "showIf": "sparks" },
++    { "id": "spark_amount", "title": "Количество при касании", "type": "slider", "min": 1, "max": 30, "step": 1, "default": 8, "showIf": "sparks" },
++    { "id": "spark_size", "title": "Размер искры", "type": "slider", "min": 1, "max": 10, "step": 1, "default": 3, "showIf": "sparks" },
++    { "id": "spark_gravity", "title": "Падение (минус — вверх)", "type": "slider", "min": -300, "max": 1500, "step": 50, "default": 500, "showIf": "sparks" },
++    { "id": "spark_life", "title": "Время жизни искры, мс", "type": "slider", "min": 200, "max": 3000, "step": 100, "default": 900, "showIf": "sparks" },
++    { "id": "spark_speed", "title": "Скорость вылета", "type": "slider", "min": 20, "max": 600, "step": 10, "default": 220, "showIf": "sparks" },
++    { "id": "spark_keys", "title": "Отскакивают от клавиш", "type": "toggle", "default": true, "showIf": "sparks" },
++
++    { "type": "tab", "title": "Шейдер" },
++    { "id": "wave", "title": "Волна по клавиатуре", "type": "toggle", "default": false, "description": "Android 13 и новее" },
++    { "id": "wave_power", "title": "Сила волны", "type": "slider", "min": 1, "max": 16, "step": 1, "default": 4, "showIf": "wave" },
++
++    { "type": "tab", "title": "Наклон" },
++    { "id": "parallax", "title": "Наклон за телефоном", "type": "toggle", "default": false },
++    { "id": "parallax_power", "title": "Сила наклона", "type": "slider", "min": 2, "max": 30, "step": 1, "default": 10, "showIf": "parallax" },
++
++    { "type": "tab", "title": "Пресеты" },
++    { "id": "preset_calm", "type": "preset", "title": "Спокойный", "values": { "sparks": false, "liquid": false, "wave": false, "parallax": false } },
++    { "id": "preset_sparks", "type": "preset", "title": "Искры", "values": { "sparks": true, "spark_color": "#FFB74D", "spark_color2": "#FFFFFF", "spark_size": 3, "spark_amount": 8, "spark_gravity": 500, "spark_life": 900, "spark_speed": 220, "spark_keys": true } },
++    { "id": "preset_sand", "type": "preset", "title": "Песок", "values": { "sparks": true, "spark_color": "#D9B779", "spark_color2": "#B8935A", "spark_size": 2, "spark_amount": 14, "spark_gravity": 900, "spark_life": 1400, "spark_speed": 150, "spark_keys": true } },
++    { "id": "preset_snow", "type": "preset", "title": "Снег", "values": { "sparks": true, "spark_color": "#FFFFFF", "spark_color2": "#CFE8FF", "spark_size": 4, "spark_amount": 4, "spark_gravity": 120, "spark_life": 2500, "spark_speed": 60, "spark_keys": false } },
++    { "id": "preset_dev", "type": "preset", "title": "Всё сразу", "values": { "sparks": true, "liquid": true, "wave": true, "parallax": true, "wave_power": 6 } },
++    { "id": "import", "title": "Свой пресет (JSON)", "type": "textarea", "hint": "{ \"sparks\": true, \"liquid\": false }",
++      "description": "Вставьте текст и нажмите галочку" }
++  ]
++}
++*/
++
++var WAVE = [
++  "uniform shader content; uniform float iTime; uniform float power;",
++  "half4 main(float2 p) {",
++  "  p.x += sin(p.y * 0.035 + iTime * 2.5) * power;",
++  "  return content.eval(p);",
++  "}"
++].join("\n");
++
++function apply() {
++  var c = kb.config();
++  var size = kb.keyboardSize();
++
++  if (c.sparks) {
++    kb.particles.set("sparks", {
++      max: 4000, size: c.spark_size, colors: [c.spark_color, c.spark_color2], gravity: c.spark_gravity, drag: 0.6,
++      life: c.spark_life / 1000, bounds: "kill", collideKeys: c.spark_keys, emitOnTouch: c.spark_amount,
++      speed: c.spark_speed, layer: "overlay"
++    });
++  } else kb.particles.remove("sparks");
++
++  var wasLiquid = kb.particles.count("liquid") > 0;
++  if (c.liquid) {
++    kb.particles.set("liquid", {
++      max: c.liquid_count, liquid: true, size: 7, color: c.liquid_color, gravity: 350, tilt: 900,
++      bounce: 0.2, drag: 0.4, collideKeys: true, touchForce: 6000, touchRadius: 70
++    });
++    if (!wasLiquid && size.width > 0) kb.particles.emit("liquid", { count: c.liquid_count, x: 0, y: 0, w: size.width, h: size.height / 3 });
++  } else kb.particles.remove("liquid");
++
++  if (c.wave && kb.supports("postEffect")) kb.postEffect({ src: WAVE, uniforms: { power: c.wave_power } });
++  else kb.postEffect(null);
++
++  if (!c.parallax) kb.keyboardEffect(null);
++}
++
++kb.on("tilt", function (t) {
++  if (!kb.config("parallax")) return;
++  var k = kb.config("parallax_power");
++  kb.keyboardEffect({ rotationY: t.x * k, rotationX: -t.y * k, camera: 20 });
++});
++
++kb.on("option", function (e) {
++  if (e.id === "import") {
++    if (!e.value) return;
++    try {
++      kb.setConfigs(JSON.parse(e.value));
++    } catch (err) {
++      kb.toast("Пресет: это не JSON");
++    }
++    return;
++  }
++  apply();
++});
++
++// при загрузке клавиатура может быть ещё без размеров: жидкость заполнит её при показе
++kb.on("show", apply);
++apply();
+diff --git a/app/src/test/resources/compat/plugins/liquid_glass.json b/app/src/test/resources/compat/plugins/liquid_glass.json
+new file mode 100644
+index 0000000..565dff1
+--- /dev/null
++++ b/app/src/test/resources/compat/plugins/liquid_glass.json
+@@ -0,0 +1,330 @@
++{
++  "id": "builtin.liquid-glass",
++  "name": "Жидкое стекло",
++  "version": "4.1",
++  "author": "Expressive Keyboard",
++  "description": "Клавиатура из жидкого стекла: на Android 12+ размывает приложение под собой, клавиши — матовое стекло с зерном, бликом и ободком; блик перетекает под палец, нажатие пружинит как желе, а подсказка вытекает из клавиши каплей. В настройках темы — размытие клавиш, зерно, преломление, блик.",
++  "icon": "🫧",
++  "skin": {
++    "keyboard": {
++      "background": {
++        "colors": [
++          "#F1F3F8",
++          "#E3E7EF"
++        ],
++        "angle": 90
++      },
++      "windowBlur": 36,
++      "blurTint": "#99EEF1F6",
++      "edge": "#668A93A8",
++      "trail": "#992F6BFF",
++      "corner": 28,
++      "orbs": [
++        {
++          "color": "#59B4C6FF",
++          "x": 0.12,
++          "y": 0.15,
++          "r": 0.55
++        },
++        {
++          "color": "#4DFFC9DE",
++          "x": 0.9,
++          "y": 0.45,
++          "r": 0.5
++        }
++      ]
++    },
++    "colors": {
++      "background": "#E6EAF2",
++      "key": "#FFFFFF",
++      "keyText": "#15171C",
++      "func": "#FFFFFF",
++      "funcText": "#15171C",
++      "accent": "#2F6BFF",
++      "accentText": "#FFFFFF"
++    },
++    "keys": {
++      "*": {
++        "material": "glass",
++        "glass": {
++          "blur": 16,
++          "refraction": 0.5,
++          "dispersion": 0.08,
++          "highlight": 0.75,
++          "rim": 0.8,
++          "tint": "#8CFFFFFF",
++          "grain": 0.06,
++          "frost": 0.2
++        },
++        "pressedBackground": "#FFFFFF",
++        "shadow": 5,
++        "shadowY": 2,
++        "shadowColor": "#1A1B2A4A",
++        "press": "jelly",
++        "radius": 14,
++        "pressedRadius": 22
++      },
++      "func": {
++        "glass": {
++          "blur": 16,
++          "refraction": 0.5,
++          "dispersion": 0.08,
++          "highlight": 0.6,
++          "rim": 0.7,
++          "frost": 0.2,
++          "tint": "#59FFFFFF",
++          "grain": 0.06
++        }
++      },
++      "enter": {
++        "background": {
++          "colors": [
++            "#E63D7BFF",
++            "#E62F5BFF"
++          ],
++          "angle": 90
++        },
++        "pressedBackground": "#5C8DFF",
++        "text": "#FFFFFF"
++      }
++    },
++    "popup": {
++      "material": "glass",
++      "radius": 14,
++      "background": "#E6FFFFFF",
++      "text": "#15171C",
++      "pressedBackground": "#2F6BFF",
++      "pressedText": "#FFFFFF"
++    },
++    "chips": {
++      "material": "none",
++      "text": "#15171C"
++    },
++    "buttons": {
++      "material": "glass",
++      "glass": {
++        "blur": 16,
++        "refraction": 0.5,
++        "dispersion": 0.08,
++        "highlight": 0.75,
++        "rim": 0.8,
++        "tint": "#8CFFFFFF"
++      },
++      "text": "#2A2D35"
++    },
++    "panel": {
++      "material": "glass",
++      "glass": {
++        "blur": 16,
++        "refraction": 0.15,
++        "dispersion": 0.0,
++        "highlight": 0.45,
++        "rim": 0.7,
++        "tint": "#66FFFFFF"
++      },
++      "radius": 22
++    },
++    "dark": {
++      "keyboard": {
++        "background": {
++          "colors": [
++            "#151925",
++            "#0E111A"
++          ],
++          "angle": 90
++        },
++        "blurTint": "#8C10131C",
++        "edge": "#66FFFFFF",
++        "trail": "#CCFFFFFF",
++        "orbs": [
++          {
++            "color": "#472E5BFF",
++            "x": 0.15,
++            "y": 0.2,
++            "r": 0.55
++          },
++          {
++            "color": "#388E4DFF",
++            "x": 0.85,
++            "y": 0.4,
++            "r": 0.5
++          }
++        ]
++      },
++      "colors": {
++        "background": "#12151F",
++        "key": "#2A2E3A",
++        "keyText": "#F4F6FB",
++        "func": "#2A2E3A",
++        "funcText": "#F4F6FB",
++        "accent": "#5C8DFF",
++        "accentText": "#FFFFFF"
++      },
++      "keys": {
++        "*": {
++          "glass": {
++            "blur": 16,
++            "refraction": 0.55,
++            "dispersion": 0.1,
++            "highlight": 0.55,
++            "rim": 0.65,
++            "tint": "#24FFFFFF",
++            "grain": 0.22,
++            "frost": 0.3
++          },
++          "pressedBackground": "#73FFFFFF",
++          "shadowColor": "#59000000"
++        },
++        "func": {
++          "glass": {
++            "blur": 16,
++            "refraction": 0.55,
++            "dispersion": 0.1,
++            "highlight": 0.45,
++            "rim": 0.55,
++            "frost": 0.3,
++            "tint": "#14FFFFFF",
++            "grain": 0.22
++          }
++        }
++      },
++      "popup": {
++        "background": "#B32A2E3A",
++        "text": "#FFFFFF",
++        "pressedBackground": "#5C8DFF"
++      },
++      "chips": {
++        "text": "#F4F6FB"
++      },
++      "buttons": {
++        "glass": {
++          "blur": 16,
++          "refraction": 0.55,
++          "dispersion": 0.1,
++          "highlight": 0.55,
++          "rim": 0.65,
++          "tint": "#24FFFFFF"
++        },
++        "text": "#E6E9F2"
++      },
++      "panel": {
++        "glass": {
++          "blur": 16,
++          "refraction": 0.15,
++          "dispersion": 0.0,
++          "highlight": 0.35,
++          "rim": 0.5,
++          "tint": "#14FFFFFF"
++        }
++      }
++    },
++    "options": [
++      {
++        "id": "orbs",
++        "title": "Цветные пятна под стеклом",
++        "type": "toggle",
++        "default": true,
++        "off": {
++          "keyboard": {
++            "orbs": []
++          },
++          "dark": {
++            "keyboard": {
++              "orbs": []
++            }
++          }
++        }
++      },
++      {
++        "id": "tint",
++        "title": "Оттенок стекла",
++        "type": "choice",
++        "default": "clear",
++        "choices": [
++          {
++            "id": "clear",
++            "title": "Прозрачное"
++          },
++          {
++            "id": "milk",
++            "title": "Молочное",
++            "patch": {
++              "keys": {
++                "*": {
++                  "glass": {
++                    "tint": "#B3FFFFFF",
++                    "frost": 0.6
++                  }
++                }
++              },
++              "dark": {
++                "keys": {
++                  "*": {
++                    "glass": {
++                      "tint": "#40FFFFFF",
++                      "frost": 0.45
++                    }
++                  }
++                }
++              }
++            }
++          },
++          {
++            "id": "smoke",
++            "title": "Дымчатое",
++            "patch": {
++              "keys": {
++                "*": {
++                  "glass": {
++                    "tint": "#33101828"
++                  }
++                },
++                "func": {
++                  "glass": {
++                    "tint": "#40101828"
++                  }
++                }
++              },
++              "dark": {
++                "keys": {
++                  "*": {
++                    "glass": {
++                      "tint": "#59000000"
++                    }
++                  },
++                  "func": {
++                    "glass": {
++                      "tint": "#66000000"
++                    }
++                  }
++                }
++              }
++            }
++          },
++          {
++            "id": "accent",
++            "title": "Цвета акцента",
++            "patch": {
++              "keys": {
++                "*": {
++                  "glass": {
++                    "tint": "#402F6BFF"
++                  }
++                }
++              },
++              "dark": {
++                "keys": {
++                  "*": {
++                    "glass": {
++                      "tint": "#405C8DFF"
++                    }
++                  }
++                }
++              }
++            }
++          }
++        ]
++      }
++    ]
++  }
++}
+diff --git a/app/src/test/resources/compat/plugins/material.json b/app/src/test/resources/compat/plugins/material.json
+new file mode 100644
+index 0000000..8297125
+--- /dev/null
++++ b/app/src/test/resources/compat/plugins/material.json
+@@ -0,0 +1,48 @@
++{
++  "id": "builtin.material",
++  "name": "Material 3 · Google",
++  "version": "2.1",
++  "author": "Expressive Keyboard",
++  "description": "Клавиатура по гайдлайнам Material 3 от Google, как в Gboard: цвета Material You, клавиши-прямоугольники со скруглением, тональные служебные клавиши, подсказки текстом.",
++  "icon": "🟣",
++  "enabledByDefault": true,
++  "skin": {
++    "keyboard": {
++      "corner": 20,
++      "font": "sans"
++    },
++    "keys": {
++      "*": {
++        "radius": 8,
++        "pressedRadius": 8,
++        "press": "scale",
++        "pressScale": 0.97,
++        "fontWeight": 400,
++        "fontScale": 1.05,
++        "hideHint": true
++      },
++      "space": {
++        "radius": 8
++      },
++      "enter": {
++        "shape": "pill"
++      },
++      "mode": {
++        "fontWeight": 500,
++        "fontScale": 0.9
++      }
++    },
++    "popup": {
++      "radius": 12
++    },
++    "chips": {
++      "material": "none"
++    },
++    "buttons": {
++      "material": "none"
++    },
++    "panel": {
++      "radius": 18
++    }
++  }
++}
+diff --git a/app/src/test/resources/compat/plugins/minecraft.json b/app/src/test/resources/compat/plugins/minecraft.json
+new file mode 100644
+index 0000000..d084b70
+--- /dev/null
++++ b/app/src/test/resources/compat/plugins/minecraft.json
+@@ -0,0 +1,117 @@
++{
++  "id": "builtin.minecraft",
++  "name": "Minecraft",
++  "version": "1.0",
++  "author": "Expressive Keyboard",
++  "description": "Каменные кнопки из пикселей с объёмной кромкой на фоне из земли, пиксельный шрифт с тенью, зелёный Enter. В настройках темы — доски, глубинный сланец и незер.",
++  "icon": "⛏️",
++  "skin": {
++    "keyboard": {
++      "background": { "pattern": "pixels", "colors": ["#3B2819", "#4A3324", "#2E1F14", "#55402E"], "cell": 3, "seed": 3 },
++      "trail": "#FFFF55",
++      "corner": 4,
++      "font": "pixel"
++    },
++    "colors": {
++      "background": "#3B2819", "key": "#6F6F6F", "keyText": "#FFFFFF",
++      "func": "#555555", "funcText": "#FFFFFF", "accent": "#5B8C32", "accentText": "#FFFFFF"
++    },
++    "keys": {
++      "*": {
++        "material": "bevel",
++        "background": { "pattern": "pixels", "colors": ["#6F6F6F", "#7A7A7A", "#646464", "#6A6A6A"], "cell": 3, "seed": 5 },
++        "pressedBackground": { "pattern": "pixels", "colors": ["#7C86C2", "#8790CC", "#717BB5"], "cell": 3, "seed": 5 },
++        "text": "#FFFFFF",
++        "textShadow": "#3F3F3F",
++        "bevel": 3,
++        "radius": 0,
++        "pressedRadius": 0,
++        "inset": 0.5,
++        "press": "sink",
++        "fontWeight": 500
++      },
++      "func": {
++        "background": { "pattern": "pixels", "colors": ["#555555", "#5E5E5E", "#4A4A4A", "#515151"], "cell": 3, "seed": 9 }
++      },
++      "enter": {
++        "background": { "pattern": "pixels", "colors": ["#5B8C32", "#679C3A", "#4F7A2B", "#47702A"], "cell": 3, "seed": 2 },
++        "pressedBackground": { "pattern": "pixels", "colors": ["#7DBA44", "#88C64E", "#6FA83C"], "cell": 3, "seed": 2 }
++      },
++      "shift": { "text": "#FFFF55" }
++    },
++    "popup": {
++      "radius": 0,
++      "background": "#F0100010",
++      "border": "#5000FF",
++      "text": "#FFFFFF",
++      "pressedBackground": "#5B8C32",
++      "pressedText": "#FFFFFF"
++    },
++    "chips": { "material": "none", "text": "#FFFFFF" },
++    "buttons": {
++      "material": "bevel",
++      "background": { "pattern": "pixels", "colors": ["#6F6F6F", "#7A7A7A", "#646464"], "cell": 3, "seed": 5 },
++      "bevel": 3, "radius": 0, "text": "#FFFFFF"
++    },
++    "panel": {
++      "material": "bevel",
++      "background": { "pattern": "pixels", "colors": ["#2B2B2B", "#303030", "#262626"], "cell": 3, "seed": 4 },
++      "bevel": 3, "radius": 0
++    },
++    "options": [
++      {
++        "id": "texture", "title": "Текстура", "type": "choice", "default": "stone",
++        "choices": [
++          { "id": "stone", "title": "Камень" },
++          {
++            "id": "oak", "title": "Доски",
++            "patch": {
++              "colors": { "key": "#A2834F", "func": "#6B4E2B" },
++              "keys": {
++                "*": { "background": { "pattern": "planks", "colors": ["#A2834F", "#B8945F", "#9C7F4E", "#AD8A54"], "cell": 3, "seed": 0 } },
++                "func": { "background": { "pattern": "planks", "colors": ["#6B4E2B", "#7A5A33", "#5E4426"], "cell": 3, "seed": 1 } }
++              },
++              "buttons": { "background": { "pattern": "planks", "colors": ["#A2834F", "#B8945F", "#9C7F4E"], "cell": 3, "seed": 0 } }
++            }
++          },
++          {
++            "id": "deepslate", "title": "Глубинный сланец",
++            "patch": {
++              "keyboard": { "background": { "pattern": "pixels", "colors": ["#1D1D21", "#25252A", "#18181B", "#2C2C31"], "cell": 3, "seed": 8 }, "trail": "#55FFFF" },
++              "colors": { "background": "#1D1D21", "key": "#4D4D50", "func": "#36363A" },
++              "keys": {
++                "*": { "background": { "pattern": "pixels", "colors": ["#4D4D50", "#545458", "#46464A", "#3E3E42"], "cell": 3, "seed": 6 } },
++                "func": { "background": { "pattern": "pixels", "colors": ["#36363A", "#3B3B3F", "#2F2F33"], "cell": 3, "seed": 6 } },
++                "enter": { "background": { "pattern": "pixels", "colors": ["#2BA6A0", "#35B8B1", "#23908B"], "cell": 3, "seed": 2 } }
++              }
++            }
++          },
++          {
++            "id": "nether", "title": "Незер",
++            "patch": {
++              "keyboard": { "background": { "pattern": "pixels", "colors": ["#2A0F10", "#341314", "#220B0C", "#3D1718"], "cell": 3, "seed": 8 }, "trail": "#FFAA00" },
++              "colors": { "background": "#2A0F10", "key": "#6F3534", "func": "#552828", "accent": "#E36C12" },
++              "keys": {
++                "*": { "background": { "pattern": "pixels", "colors": ["#6F3534", "#7A3A39", "#612E2E", "#552828"], "cell": 3, "seed": 6 } },
++                "func": { "background": { "pattern": "pixels", "colors": ["#4A2222", "#552828", "#3F1C1C"], "cell": 3, "seed": 6 } },
++                "enter": { "background": { "pattern": "pixels", "colors": ["#E36C12", "#F09126", "#CF5509", "#FFB13B"], "cell": 3, "seed": 2 } }
++              }
++            }
++          }
++        ]
++      },
++      {
++        "id": "pixelFont", "title": "Пиксельный шрифт", "type": "toggle", "default": true,
++        "off": { "keyboard": { "font": "" } }
++      },
++      {
++        "id": "outline", "title": "Чёрная обводка кнопок", "type": "toggle", "default": false,
++        "on": { "keys": { "*": { "border": "#000000", "borderWidth": 1 } }, "buttons": { "border": "#000000", "borderWidth": 1 } }
++      },
++      {
++        "id": "shadowText", "title": "Тень у букв", "type": "toggle", "default": true,
++        "off": { "keys": { "*": { "textShadow": "#00000000" } } }
++      }
++    ]
++  }
++}
+diff --git a/app/src/test/resources/compat/plugins/navigation.json b/app/src/test/resources/compat/plugins/navigation.json
+new file mode 100644
+index 0000000..0a1d855
+--- /dev/null
++++ b/app/src/test/resources/compat/plugins/navigation.json
+@@ -0,0 +1,20 @@
++{
++  "id": "builtin.navigation",
++  "name": "Правка",
++  "version": "1.0",
++  "author": "Expressive Keyboard",
++  "description": "Выделение, копирование, вставка, отмена и перемещение курсора",
++  "icon": "✂️",
++  "actions": [
++    { "title": "Выделить всё", "icon": "▣", "type": "key", "key": "select_all" },
++    { "title": "Копировать", "icon": "📋", "type": "key", "key": "copy" },
++    { "title": "Вырезать", "icon": "✂️", "type": "key", "key": "cut" },
++    { "title": "Вставить", "icon": "📥", "type": "key", "key": "paste" },
++    { "title": "Отменить", "icon": "↶", "type": "key", "key": "undo" },
++    { "title": "Повторить", "icon": "↷", "type": "key", "key": "redo" },
++    { "title": "В начало", "icon": "⇤", "type": "key", "key": "home" },
++    { "title": "В конец", "icon": "⇥", "type": "key", "key": "end" },
++    { "title": "Удалить слово", "icon": "⌫", "type": "key", "key": "delete_word" },
++    { "title": "Tab", "icon": "↹", "type": "key", "key": "tab" }
++  ]
++}
+diff --git a/app/src/test/resources/compat/plugins/neon.json b/app/src/test/resources/compat/plugins/neon.json
+new file mode 100644
+index 0000000..df0bd34
+--- /dev/null
++++ b/app/src/test/resources/compat/plugins/neon.json
+@@ -0,0 +1,115 @@
++{
++  "id": "builtin.neon",
++  "name": "Неон",
++  "version": "3.1",
++  "author": "Expressive Keyboard",
++  "description": "Глубокий тёмно-фиолетовый фон, тонкие бирюзовые контуры и чёткие буквы. Клавиша загорается только под пальцем, Enter — переливается бирюзовым в сиреневый.",
++  "icon": "🌃",
++  "skin": {
++    "keyboard": {
++      "background": {
++        "colors": [
++          "#0C0A17",
++          "#120E22"
++        ],
++        "angle": 90
++      },
++      "orbs": [
++        {
++          "color": "#26A78BFA",
++          "x": 0.85,
++          "y": 1.1,
++          "r": 0.6
++        },
++        {
++          "color": "#1422D3EE",
++          "x": 0.1,
++          "y": -0.1,
++          "r": 0.5
++        }
++      ],
++      "trail": "#22D3EE",
++      "corner": 24
++    },
++    "colors": {
++      "background": "#0E0B1B",
++      "key": "#161229",
++      "keyText": "#E6FBFF",
++      "func": "#161229",
++      "funcText": "#E9E1FF",
++      "accent": "#22D3EE",
++      "accentText": "#08131A"
++    },
++    "keys": {
++      "*": {
++        "material": "outline",
++        "background": "#0DFFFFFF",
++        "border": "#5922D3EE",
++        "borderWidth": 1,
++        "glow": "#1F22D3EE",
++        "text": "#E6FBFF",
++        "pressedBackground": "#22D3EE",
++        "pressedText": "#08131A",
++        "press": "bounce",
++        "pressScale": 1.04,
++        "radius": 11,
++        "inset": 1.5,
++        "hideHint": true
++      },
++      "func": {
++        "border": "#59A78BFA",
++        "glow": "#1FA78BFA",
++        "text": "#E9E1FF",
++        "pressedBackground": "#A78BFA",
++        "pressedText": "#120E22"
++      },
++      "space": {
++        "border": "#4022D3EE",
++        "text": "#9CEFFF",
++        "fontScale": 0.9
++      },
++      "enter": {
++        "material": "solid",
++        "background": {
++          "colors": [
++            "#22D3EE",
++            "#A78BFA"
++          ],
++          "angle": 0
++        },
++        "text": "#08131A",
++        "glow": "#6622D3EE",
++        "pressedBackground": "#E6FBFF"
++      }
++    },
++    "popup": {
++      "radius": 12,
++      "background": "#1B1633",
++      "border": "#22D3EE",
++      "text": "#E6FBFF",
++      "pressedBackground": "#22D3EE",
++      "pressedText": "#08131A"
++    },
++    "chips": {
++      "material": "none",
++      "text": "#C9F6FF"
++    },
++    "buttons": {
++      "material": "outline",
++      "background": "#0DFFFFFF",
++      "border": "#6622D3EE",
++      "borderWidth": 1.1,
++      "glow": "#2622D3EE",
++      "text": "#9CEFFF",
++      "pressedBackground": "#22D3EE"
++    },
++    "panel": {
++      "material": "outline",
++      "background": "#B3141026",
++      "border": "#4022D3EE",
++      "borderWidth": 1,
++      "glow": "#00000000",
++      "radius": 20
++    }
++  }
++}
+diff --git a/app/src/test/resources/compat/plugins/neumorph.json b/app/src/test/resources/compat/plugins/neumorph.json
+new file mode 100644
+index 0000000..2f8fbf8
+--- /dev/null
++++ b/app/src/test/resources/compat/plugins/neumorph.json
+@@ -0,0 +1,69 @@
++{
++  "id": "builtin.neumorph",
++  "name": "Неоморфизм",
++  "version": "3.0",
++  "author": "Expressive Keyboard",
++  "description": "Мягкие выпуклые клавиши из того же материала, что и фон: свет сверху слева, тень снизу справа, при нажатии клавиша вдавливается. Светлый и тёмный вариант.",
++  "icon": "☁️",
++  "skin": {
++    "keyboard": { "corner": 28 },
++    "colors": {
++      "background": "#E6EAF1", "key": "#E6EAF1", "keyText": "#39404F",
++      "func": "#E6EAF1", "funcText": "#68718A", "accent": "#6B7FF0", "accentText": "#FFFFFF"
++    },
++    "keys": {
++      "*": {
++        "material": "neumorph",
++        "background": { "colors": ["#EEF1F7", "#DFE4EC"], "angle": 135 },
++        "pressedBackground": { "colors": ["#D9DEE7", "#E9EDF3"], "angle": 135 },
++        "shadow": 8,
++        "shadowY": 4,
++        "shadowColor": "#73A6B3C9",
++        "press": "sink",
++        "radius": 16,
++        "pressedRadius": 16,
++        "inset": 3.5,
++        "hideHint": true
++      },
++      "shift": { "text": "#6B7FF0" },
++      "enter": {
++        "background": { "colors": ["#8396FF", "#5F73EA"], "angle": 135 },
++        "pressedBackground": "#5367DD",
++        "text": "#FFFFFF",
++        "shadowColor": "#596B7FF0"
++      }
++    },
++    "popup": { "radius": 16, "background": "#F1F3F8", "text": "#39404F", "pressedBackground": "#6B7FF0", "pressedText": "#FFFFFF" },
++    "chips": { "material": "none", "text": "#39404F" },
++    "buttons": {
++      "material": "neumorph",
++      "background": { "colors": ["#EEF1F7", "#DFE4EC"], "angle": 135 },
++      "shadow": 6, "shadowY": 3, "shadowColor": "#73A6B3C9", "text": "#68718A"
++    },
++    "panel": {
++      "material": "neumorph",
++      "background": "#E6EAF1",
++      "shadow": 10, "shadowY": 5, "shadowColor": "#66A6B3C9",
++      "radius": 24, "inset": 4
++    },
++    "dark": {
++      "colors": {
++        "background": "#262A32", "key": "#262A32", "keyText": "#DDE2EC",
++        "func": "#262A32", "funcText": "#A0A8BA", "accent": "#7C8EFF", "accentText": "#FFFFFF"
++      },
++      "keys": {
++        "*": {
++          "background": { "colors": ["#2C3039", "#22262D"], "angle": 135 },
++          "pressedBackground": { "colors": ["#1F2329", "#2A2E36"], "angle": 135 },
++          "shadowColor": "#E6131519"
++        },
++        "shift": { "text": "#7C8EFF" },
++        "enter": { "background": { "colors": ["#8B9BFF", "#6576F0"], "angle": 135 }, "shadowColor": "#661C1F26" }
++      },
++      "popup": { "background": "#30353F", "text": "#E6E9F0", "pressedBackground": "#7C8EFF" },
++      "chips": { "text": "#DDE2EC" },
++      "buttons": { "background": { "colors": ["#2C3039", "#22262D"], "angle": 135 }, "shadowColor": "#E6131519", "text": "#A0A8BA" },
++      "panel": { "background": "#262A32", "shadowColor": "#CC131519" }
++    }
++  }
++}
+diff --git a/app/src/test/resources/compat/plugins/notes.js b/app/src/test/resources/compat/plugins/notes.js
+new file mode 100644
+index 0000000..cf1e61b
+--- /dev/null
++++ b/app/src/test/resources/compat/plugins/notes.js
+@@ -0,0 +1,56 @@
++/* @plugin
++{
++  "id": "builtin.notes",
++  "name": "Заметки",
++  "version": "1.0",
++  "author": "Expressive Keyboard",
++  "description": "Мод: сохраняйте выделенный или скопированный текст и вставляйте его одним касанием. Заметки хранятся только на телефоне.",
++  "icon": "@note",
++  "scriptEngine": "quickjs",
++  "permissions": ["read_text", "clipboard"]
++}
++*/
++
++var notes = kb.storage.get("notes", []);
++
++function save() {
++  kb.storage.set("notes", notes);
++  kb.refresh();
++}
++
++function addNote(text) {
++  text = (text || "").trim();
++  if (!text) {
++    kb.status("Нечего сохранить: выделите текст или скопируйте его");
++    return;
++  }
++  notes = notes.filter(function (n) { return n !== text; });
++  notes.unshift(text);
++  if (notes.length > 50) notes.length = 50;
++  save();
++  kb.status("Сохранено в заметки");
++}
++
++kb.addPanel({
++  id: "notes",
++  title: "Заметки",
++  icon: "@note",
++  render: function () {
++    var ui = [
++      { type: "row", children: [
++        { type: "button", text: "Из выделения", icon: "@select_all", onClick: function () { addNote(kb.selectedText()); } },
++        { type: "button", text: "Из буфера", icon: "@clipboard", onClick: function () { addNote(kb.clipboard()[0]); } }
++      ] }
++    ];
++    if (notes.length === 0) {
++      ui.push({ type: "text", text: "Пока пусто. Выделите текст в поле и нажмите «Из выделения».", center: true });
++    }
++    notes.forEach(function (n, i) {
++      ui.push({ type: "row", children: [
++        { type: "button", text: n.length > 38 ? n.slice(0, 38) + "…" : n, onClick: function () { kb.commit(n); } },
++        { type: "button", icon: "@delete", onClick: function () { notes.splice(i, 1); save(); } }
++      ] });
++    });
++    return ui;
++  }
++});
+diff --git a/app/src/test/resources/compat/plugins/nothing.json b/app/src/test/resources/compat/plugins/nothing.json
+new file mode 100644
+index 0000000..dc44a9d
+--- /dev/null
++++ b/app/src/test/resources/compat/plugins/nothing.json
+@@ -0,0 +1,236 @@
++{
++  "id": "builtin.nothing",
++  "name": "Nothing",
++  "version": "2.0",
++  "author": "Expressive Keyboard",
++  "description": "В стиле Nothing: чистый монохром, буквы из точек как на точечной матрице, едва заметная точечная сетка и красный Enter. Тёмная и светлая версия; контуры из точек — в настройках темы.",
++  "icon": "⚪",
++  "skin": {
++    "keyboard": {
++      "background": {
++        "pattern": "dots",
++        "colors": [
++          "#F2F2F2",
++          "#E0E0E0"
++        ],
++        "cell": 10
++      },
++      "trail": "#D71921",
++      "corner": 26
++    },
++    "colors": {
++      "background": "#F2F2F2",
++      "key": "#FFFFFF",
++      "keyText": "#000000",
++      "func": "#E4E4E4",
++      "funcText": "#000000",
++      "accent": "#D71921",
++      "accentText": "#FFFFFF"
++    },
++    "keys": {
++      "*": {
++        "material": "solid",
++        "background": "#FFFFFF",
++        "pressedBackground": "#000000",
++        "text": "#000000",
++        "pressedText": "#FFFFFF",
++        "labelEffect": "dots",
++        "fontWeight": 700,
++        "fontScale": 1.2,
++        "radius": 12,
++        "pressedRadius": 16,
++        "press": "scale",
++        "pressScale": 0.95,
++        "inset": 1.5,
++        "hideHint": true
++      },
++      "func": {
++        "background": "#E4E4E4",
++        "labelEffect": "none",
++        "fontWeight": 600,
++        "fontScale": 0.95
++      },
++      "enter": {
++        "background": "#D71921",
++        "pressedBackground": "#FF3B30",
++        "text": "#FFFFFF",
++        "labelEffect": "none"
++      },
++      "space": {
++        "labelEffect": "none",
++        "fontScale": 0.85,
++        "fontWeight": 500,
++        "text": "#8A8A8A"
++      }
++    },
++    "popup": {
++      "radius": 14,
++      "background": "#000000",
++      "text": "#FFFFFF",
++      "pressedBackground": "#D71921",
++      "pressedText": "#FFFFFF"
++    },
++    "chips": {
++      "material": "none",
++      "text": "#000000"
++    },
++    "buttons": {
++      "material": "none",
++      "text": "#000000"
++    },
++    "panel": {
++      "material": "solid",
++      "background": "#FFFFFF",
++      "radius": 22
++    },
++    "dark": {
++      "keyboard": {
++        "background": {
++          "pattern": "dots",
++          "colors": [
++            "#000000",
++            "#161616"
++          ],
++          "cell": 10
++        }
++      },
++      "colors": {
++        "background": "#000000",
++        "key": "#121212",
++        "keyText": "#FFFFFF",
++        "func": "#1D1D1D",
++        "funcText": "#FFFFFF",
++        "accent": "#D71921",
++        "accentText": "#FFFFFF"
++      },
++      "keys": {
++        "*": {
++          "background": "#121212",
++          "pressedBackground": "#FFFFFF",
++          "text": "#FFFFFF",
++          "pressedText": "#000000"
++        },
++        "func": {
++          "background": "#1C1C1C"
++        },
++        "enter": {
++          "background": "#D71921",
++          "pressedBackground": "#FF3B30",
++          "text": "#FFFFFF"
++        },
++        "space": {
++          "text": "#8A8A8A"
++        }
++      },
++      "popup": {
++        "background": "#FFFFFF",
++        "text": "#000000"
++      },
++      "chips": {
++        "text": "#FFFFFF"
++      },
++      "buttons": {
++        "text": "#FFFFFF"
++      },
++      "panel": {
++        "background": "#111111"
++      }
++    },
++    "options": [
++      {
++        "id": "dotLabels",
++        "title": "Буквы из точек",
++        "type": "toggle",
++        "default": true,
++        "off": {
++          "keys": {
++            "*": {
++              "labelEffect": "none",
++              "fontWeight": 600,
++              "fontScale": 1.0
++            }
++          }
++        }
++      },
++      {
++        "id": "dotBorders",
++        "title": "Контуры из точек",
++        "type": "toggle",
++        "default": false,
++        "on": {
++          "keys": {
++            "*": {
++              "border": "#9A9A9A",
++              "borderWidth": 1.2,
++              "borderStyle": "dots"
++            },
++            "func": {
++              "border": "#8A8A8A"
++            }
++          },
++          "dark": {
++            "keys": {
++              "*": {
++                "border": "#4A4A4A"
++              },
++              "func": {
++                "border": "#5A5A5A"
++              }
++            }
++          }
++        }
++      },
++      {
++        "id": "redEnter",
++        "title": "Красный Enter",
++        "type": "toggle",
++        "default": true,
++        "off": {
++          "keys": {
++            "enter": {
++              "background": "#E3E3E3",
++              "pressedBackground": "#000000",
++              "text": "#000000",
++              "labelEffect": "dots"
++            }
++          },
++          "dark": {
++            "keys": {
++              "enter": {
++                "background": "#1D1D1D",
++                "pressedBackground": "#FFFFFF",
++                "text": "#FFFFFF"
++              }
++            }
++          }
++        }
++      },
++      {
++        "id": "grid",
++        "title": "Фон",
++        "type": "choice",
++        "default": "dots",
++        "choices": [
++          {
++            "id": "dots",
++            "title": "Точечная сетка"
++          },
++          {
++            "id": "plain",
++            "title": "Однотонный",
++            "patch": {
++              "keyboard": {
++                "background": "#F2F2F2"
++              },
++              "dark": {
++                "keyboard": {
++                  "background": "#000000"
++                }
++              }
++            }
++          }
++        ]
++      }
++    ]
++  }
++}
+diff --git a/app/src/test/resources/compat/plugins/samsung.json b/app/src/test/resources/compat/plugins/samsung.json
+new file mode 100644
+index 0000000..6f19722
+--- /dev/null
++++ b/app/src/test/resources/compat/plugins/samsung.json
+@@ -0,0 +1,211 @@
++{
++  "id": "builtin.samsung",
++  "name": "Samsung One UI",
++  "version": "2.0",
++  "author": "Expressive Keyboard",
++  "description": "Как клавиатура Samsung: светлые плоские клавиши со скруглением, серые служебные, синий акцент One UI. Светлый и тёмный вариант, в настройках — синий Enter и контуры.",
++  "icon": "📱",
++  "skin": {
++    "keyboard": {
++      "corner": 22,
++      "font": "sans"
++    },
++    "colors": {
++      "background": "#ECECEF",
++      "key": "#FFFFFF",
++      "keyText": "#111111",
++      "func": "#DCDCE2",
++      "funcText": "#1A1A1A",
++      "accent": "#3E91FF",
++      "accentText": "#FFFFFF"
++    },
++    "keys": {
++      "*": {
++        "material": "solid",
++        "background": "#FFFFFF",
++        "pressedBackground": "#D5D6DB",
++        "text": "#111111",
++        "radius": 9,
++        "pressedRadius": 9,
++        "press": "none",
++        "fontWeight": 400,
++        "fontScale": 1.06,
++        "inset": 1,
++        "shadow": 1.5,
++        "shadowY": 1,
++        "shadowColor": "#1F000000"
++      },
++      "func": {
++        "background": "#DCDCE2",
++        "pressedBackground": "#C7C8CE",
++        "text": "#1A1A1A"
++      },
++      "mode": {
++        "fontWeight": 500,
++        "fontScale": 0.95
++      },
++      "space": {
++        "background": "#FFFFFF"
++      },
++      "enter": {
++        "background": "#DCDCE2",
++        "pressedBackground": "#C7C8CE",
++        "text": "#1A1A1A"
++      },
++      "shift": {
++        "text": "#1A1A1A"
++      }
++    },
++    "popup": {
++      "radius": 10,
++      "background": "#FFFFFF",
++      "text": "#111111",
++      "pressedBackground": "#3E91FF",
++      "pressedText": "#FFFFFF"
++    },
++    "chips": {
++      "material": "none",
++      "text": "#1A1A1A"
++    },
++    "buttons": {
++      "material": "none",
++      "text": "#55565C"
++    },
++    "panel": {
++      "background": "#FFFFFF",
++      "radius": 18
++    },
++    "dark": {
++      "colors": {
++        "background": "#101012",
++        "key": "#2B2B2E",
++        "keyText": "#F2F2F2",
++        "func": "#202022",
++        "funcText": "#E6E6E6",
++        "accent": "#3E91FF",
++        "accentText": "#FFFFFF"
++      },
++      "keys": {
++        "*": {
++          "background": "#2B2B2E",
++          "pressedBackground": "#46464B",
++          "text": "#F2F2F2",
++          "shadowColor": "#66000000"
++        },
++        "func": {
++          "background": "#202022",
++          "pressedBackground": "#3A3A3E",
++          "text": "#E6E6E6"
++        },
++        "space": {
++          "background": "#2B2B2E"
++        },
++        "enter": {
++          "background": "#202022",
++          "pressedBackground": "#3A3A3E",
++          "text": "#E6E6E6"
++        },
++        "shift": {
++          "text": "#E6E6E6"
++        }
++      },
++      "popup": {
++        "background": "#3A3A3E",
++        "text": "#FFFFFF"
++      },
++      "chips": {
++        "text": "#EDEDED"
++      },
++      "buttons": {
++        "text": "#C2C3C8"
++      },
++      "panel": {
++        "background": "#1F1F21"
++      }
++    },
++    "options": [
++      {
++        "id": "blueEnter",
++        "title": "Синий Enter",
++        "type": "toggle",
++        "default": false,
++        "on": {
++          "keys": {
++            "enter": {
++              "background": "#3E91FF",
++              "pressedBackground": "#2F7BE6",
++              "text": "#FFFFFF"
++            }
++          },
++          "dark": {
++            "keys": {
++              "enter": {
++                "background": "#3E91FF",
++                "pressedBackground": "#2F7BE6",
++                "text": "#FFFFFF"
++              }
++            }
++          }
++        }
++      },
++      {
++        "id": "outlines",
++        "title": "Контуры клавиш",
++        "type": "toggle",
++        "default": false,
++        "on": {
++          "keys": {
++            "*": {
++              "border": "#CFCFD5",
++              "borderWidth": 1
++            }
++          },
++          "dark": {
++            "keys": {
++              "*": {
++                "border": "#3E3E43",
++                "borderWidth": 1
++              }
++            }
++          }
++        }
++      },
++      {
++        "id": "style",
++        "title": "Стиль клавиш",
++        "type": "choice",
++        "default": "raised",
++        "choices": [
++          {
++            "id": "flat",
++            "title": "Плоские",
++            "patch": {
++              "keys": {
++                "*": {
++                  "shadow": 0,
++                  "shadowY": 0
++                }
++              }
++            }
++          },
++          {
++            "id": "raised",
++            "title": "С тенью"
++          },
++          {
++            "id": "round",
++            "title": "Круглее",
++            "patch": {
++              "keys": {
++                "*": {
++                  "radius": 14,
++                  "pressedRadius": 14
++                }
++              }
++            }
++          }
++        ]
++      }
++    ]
++  }
++}
+diff --git a/app/src/test/resources/compat/plugins/smart_quotes.js b/app/src/test/resources/compat/plugins/smart_quotes.js
+new file mode 100644
+index 0000000..d253e44
+--- /dev/null
++++ b/app/src/test/resources/compat/plugins/smart_quotes.js
+@@ -0,0 +1,24 @@
++/* @plugin
++{
++  "id": "builtin.smart-quotes",
++  "name": "Ёлочки «»",
++  "version": "1.1",
++  "author": "Expressive Keyboard",
++  "description": "Мод: кавычка \" сама становится « или » — в зависимости от того, открываете вы цитату или закрываете. Пример события key.",
++  "icon": "«»",
++  "scriptEngine": "quickjs",
++  "permissions": ["read_text"],
++  "enabledByDefault": false
++}
++*/
++
++kb.on("key", function (e) {
++  if (e.text !== "\"") return;
++  var before = kb.textBefore(1);
++  // Закрывающая — после буквы, цифры, конца фразы или уже открытой кавычки:
++  // «слово" → «слово», «" → «», (текст)" → (текст)». Иначе открывающая.
++  // Раньше « и „ считались началом фразы, и две кавычки подряд давали «« вместо «».
++  var letter = before !== "" && before.toLowerCase() !== before.toUpperCase();
++  var closing = letter || /[0-9.,!?;:…)\]]$/.test(before) || before === "«" || before === "„" || before === "“";
++  return closing ? "»" : "«";
++});
+diff --git a/app/src/test/resources/compat/plugins/studio.js b/app/src/test/resources/compat/plugins/studio.js
+new file mode 100644
+index 0000000..737aef5
+--- /dev/null
++++ b/app/src/test/resources/compat/plugins/studio.js
+@@ -0,0 +1,142 @@
++/* @plugin
++{
++  "id": "builtin.studio",
++  "name": "Студия",
++  "version": "1.0",
++  "author": "Expressive Keyboard",
++  "description": "Пример мода на API 3: пианино из синтезатора, рисование пальцем по клавиатуре, быстрые фразы с вводом прямо в моде, озвучка текста и свои настройки. Откройте его код, чтобы сделать свой мод.",
++  "icon": "@music",
++  "scriptEngine": "quickjs",
++  "enabledByDefault": false,
++  "config": [
++    { "id": "wave", "title": "Звук пианино", "type": "choice", "default": "triangle",
++      "choices": [{ "id": "sine", "title": "Мягкий" }, { "id": "triangle", "title": "Флейта" }, { "id": "square", "title": "8 бит" }, { "id": "saw", "title": "Синт" }] },
++    { "id": "volume", "title": "Громкость", "type": "slider", "min": 0.1, "max": 1, "step": 0.1, "default": 0.5 },
++    { "id": "brush", "title": "Толщина кисти", "type": "slider", "min": 2, "max": 16, "step": 1, "default": 6 },
++    { "id": "vibrate", "title": "Вибрация при нажатии", "type": "toggle", "default": true }
++  ]
++}
++*/
++
++var tab = "piano";
++var phrases = kb.storage.get("phrases", ["Скоро буду!", "Перезвоню позже", "Спасибо 🙏"]);
++var strokes = [];
++var current = null;
++var drawing = false;
++var COLORS = ["#FF5F6D", "#FFC371", "#47E891", "#4FACFE", "#B388FF", "#FFFFFF"];
++var color = COLORS[0];
++
++// --- пианино: две октавы, частоты по равномерной темперации
++var NOTES = ["До", "Ре", "Ми", "Фа", "Соль", "Ля", "Си"];
++var STEPS = [0, 2, 4, 5, 7, 9, 11];
++
++function play(i) {
++  var octave = Math.floor(i / 7);
++  var semis = STEPS[i % 7] + 12 * octave;
++  var hz = 261.63 * Math.pow(2, semis / 12);
++  kb.tone(hz, 260, { wave: kb.config("wave"), volume: kb.config("volume") });
++  if (kb.config("vibrate")) kb.haptic("tick");
++}
++
++// --- рисование пальцем прямо по клавишам
++function redraw() {
++  var items = [];
++  var all = current ? strokes.concat([current]) : strokes;
++  for (var i = 0; i < all.length; i++) {
++    items.push({ type: "path", points: all[i].points, color: all[i].color, width: all[i].width });
++  }
++  if (drawing) items.push({ type: "text", x: 12, y: 8, text: "Рисуйте пальцем. Закончить — ✕ справа вверху", size: 11, color: "#CCFFFFFF" });
++  kb.overlay(items);
++}
++
++kb.on("touch", function (e) {
++  // ✕ в углу клавиатуры снимает перехват касаний — рисование заканчивается
++  if (e.type === "cancel") { drawing = false; current = null; redraw(); return; }
++  if (!drawing) return;
++  if (e.type === "down") current = { points: [[e.x, e.y]], color: color, width: kb.config("brush") };
++  else if (e.type === "move" && current) current.points.push([e.x, e.y]);
++  else if (e.type === "up" && current) { strokes.push(current); current = null; }
++  redraw();
++});
++
++function startDrawing() {
++  drawing = true;
++  kb.captureTouches(true);
++  kb.closePanel();
++  redraw();
++}
++
++function stopDrawing() {
++  drawing = false;
++  kb.captureTouches(false);
++  redraw();
++}
++
++// --- быстрые фразы: добавляются через поле ввода мода
++function addPhrase() {
++  kb.input({ title: "Новая фраза", hint: "Например: Уже выхожу" }).then(function (t) {
++    if (!t) return;
++    phrases.unshift(t);
++    kb.storage.set("phrases", phrases);
++    kb.refresh();
++  });
++}
++
++kb.on("option", function () { kb.refresh(); });
++
++kb.addPanel({
++  id: "studio",
++  title: "Студия",
++  icon: "@music",
++  render: function () {
++    var ui = [{
++      type: "tabs", selected: tab,
++      items: [{ text: "Пианино", icon: "🎹", value: "piano" }, { text: "Рисунок", icon: "🎨", value: "draw" },
++        { text: "Фразы", icon: "💬", value: "phrases" }, { text: "Голос", icon: "🔊", value: "voice" }],
++      onClick: function (v) { tab = v; }
++    }];
++    if (tab === "piano") {
++      var keys = [];
++      for (var i = 0; i < 14; i++) keys.push({ text: NOTES[i % 7], value: i });
++      ui.push({ type: "grid", items: keys, minWidth: 40, height: 64, onClick: play });
++      ui.push({ type: "text", text: "Звук и громкость — в настройках мода", size: 12, align: "center", color: "#99888888" });
++    } else if (tab === "draw") {
++      ui.push({
++        type: "tabs", selected: color,
++        items: COLORS.map(function (c) { return { text: "●", value: c }; }),
++        onClick: function (c) { color = c; }
++      });
++      ui.push({ type: "row", children: [
++        drawing
++          ? { type: "button", text: "Готово", icon: "@check", accent: true, onClick: stopDrawing }
++          : { type: "button", text: "Рисовать по клавиатуре", icon: "@edit", accent: true, onClick: startDrawing },
++        { type: "button", text: "Стереть", icon: "@delete", onClick: function () { strokes = []; redraw(); } }
++      ] });
++      ui.push({ type: "canvas", height: 90, items: strokes.map(function (s) {
++        return { type: "path", points: s.points.map(function (p) { return [p[0] / 4, p[1] / 4]; }), color: s.color, width: Math.max(1, s.width / 3) };
++      }) });
++    } else if (tab === "phrases") {
++      ui.push({ type: "button", text: "Добавить фразу", icon: "@add", wide: true, accent: true, onClick: addPhrase });
++      for (var j = 0; j < phrases.length; j++) {
++        (function (idx) {
++          ui.push({ type: "box", padding: 12, onClick: function () { kb.commit(phrases[idx]); }, children: [
++            { type: "text", text: phrases[idx], bold: true, maxLines: 2 }
++          ] });
++        })(j);
++      }
++      if (phrases.length) ui.push({ type: "text", text: "Нажмите — вставить. Удалить: удержите «Очистить»", size: 11, color: "#99888888" });
++      ui.push({ type: "button", text: "Очистить", icon: "@delete", onLongClick: function () {
++        phrases = []; kb.storage.set("phrases", phrases);
++      } });
++    } else {
++      ui.push({ type: "input", title: "Что прочитать вслух", hint: "Нажмите и наберите текст", value: kb.storage.get("say", ""),
++        onChange: function (t) { kb.storage.set("say", t); },
++        onSubmit: function (t) { kb.speak(t); } });
++      ui.push({ type: "row", children: [
++        { type: "button", text: "Прочитать", icon: "▶", accent: true, onClick: function () { kb.speak(kb.storage.get("say", "") || "Привет!"); } },
++        { type: "button", text: "Стоп", icon: "■", onClick: function () { kb.stopSpeaking(); } }
++      ] });
++    }
++    return ui;
++  }
++});
+diff --git a/app/src/test/resources/compat/plugins/symbols.json b/app/src/test/resources/compat/plugins/symbols.json
+new file mode 100644
+index 0000000..a32ddab
+--- /dev/null
++++ b/app/src/test/resources/compat/plugins/symbols.json
+@@ -0,0 +1,26 @@
++{
++  "id": "builtin.symbols",
++  "name": "Символы",
++  "version": "1.0",
++  "author": "Expressive Keyboard",
++  "description": "Каомодзи, стрелки, математика и типографика",
++  "icon": "(◕‿◕)",
++  "symbols": [
++    {
++      "title": "Каомодзи", "icon": "ツ",
++      "items": ["(◕‿◕)", "¯\\_(ツ)_/¯", "(╯°□°)╯︵ ┻━┻", "┬─┬ノ( º _ ºノ)", "(ง •̀_•́)ง", "(｡•́︿•̀｡)", "ʕ•ᴥ•ʔ", "(づ｡◕‿‿◕｡)づ", "(☞ﾟヮﾟ)☞", "(¬‿¬)", "ಠ_ಠ", "(✿◠‿◠)", "(⌐■_■)", "(•_•)", "( ˘▽˘)っ♨", "(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧", "♡(˃͈ દ ˂͈ ༶ )", "(＾▽＾)", "(T_T)", "(°ロ°) !"]
++    },
++    {
++      "title": "Стрелки", "icon": "→",
++      "items": ["←", "↑", "→", "↓", "↔", "↕", "↖", "↗", "↘", "↙", "⇐", "⇑", "⇒", "⇓", "⇔", "↩", "↪", "⟵", "⟶", "➜", "➤", "⤴", "⤵", "↻"]
++    },
++    {
++      "title": "Математика", "icon": "∑",
++      "items": ["±", "×", "÷", "≈", "≠", "≤", "≥", "∞", "√", "∛", "∑", "∏", "∫", "∂", "∆", "∇", "π", "°", "‰", "½", "⅓", "¼", "¾", "²", "³", "ⁿ", "∈", "∉", "∩", "∪", "⊂", "∀", "∃", "∅"]
++    },
++    {
++      "title": "Типографика", "icon": "§",
++      "items": ["—", "–", "«", "»", "„", "“", "”", "‘", "’", "…", "•", "·", "§", "¶", "†", "‡", "№", "©", "®", "™", "℃", "€", "₽", "$", "£", "¥", "₿", "★", "☆", "✓", "✗", "♥", "♦", "♣", "♠"]
++    }
++  ]
++}
+diff --git a/app/src/test/resources/compat/plugins/text_tools.json b/app/src/test/resources/compat/plugins/text_tools.json
+new file mode 100644
+index 0000000..89b4abe
+--- /dev/null
++++ b/app/src/test/resources/compat/plugins/text_tools.json
+@@ -0,0 +1,26 @@
++{
++  "id": "builtin.text-tools",
++  "name": "Текст",
++  "version": "1.0",
++  "author": "Expressive Keyboard",
++  "description": "Преобразования выделенного текста или последнего слова: регистр, раскладка, транслит, кавычки",
++  "icon": "✨",
++  "actions": [
++    { "title": "Исправить раскладку", "icon": "@layout_swap", "type": "transform", "transform": "layout_swap", "pinned": true },
++    { "title": "Посчитать", "icon": "🧮", "type": "transform", "transform": "calc" },
++    { "title": "camelCase", "icon": "🐫", "type": "transform", "transform": "camel" },
++    { "title": "snake_case", "icon": "🐍", "type": "transform", "transform": "snake" },
++    { "title": "𝗕𝗼𝗹𝗱 (латиница)", "icon": "𝗕", "type": "transform", "transform": "bold" },
++    { "title": "x²", "icon": "²", "type": "transform", "transform": "superscript" },
++    { "title": "ВЕРХНИЙ", "icon": "🔠", "type": "transform", "transform": "upper" },
++    { "title": "нижний", "icon": "🔡", "type": "transform", "transform": "lower" },
++    { "title": "Каждое С Большой", "icon": "Aa", "type": "transform", "transform": "title" },
++    { "title": "Транслит", "icon": "🔤", "type": "transform", "transform": "translit" },
++    { "title": "«Ёлочки»", "icon": "«»", "type": "transform", "transform": "wrap", "prefix": "«", "suffix": "»" },
++    { "title": "(Скобки)", "icon": "()", "type": "transform", "transform": "wrap", "prefix": "(", "suffix": ")" },
++    { "title": "З̶а̶ч̶е̶р̶к̶н̶у̶т̶ь̶", "icon": "S̶", "type": "transform", "transform": "strike" },
++    { "title": "сАрКаЗм", "icon": "🧽", "type": "transform", "transform": "mock" },
++    { "title": "Убрать лишние пробелы", "icon": "␣", "type": "transform", "transform": "trim", "scope": "text" },
++    { "title": "Сортировать строки", "icon": "↕️", "type": "transform", "transform": "sort_lines", "scope": "text" }
++  ]
++}
+diff --git a/app/src/test/resources/compat/world/entities/villager.json b/app/src/test/resources/compat/world/entities/villager.json
+new file mode 100644
+index 0000000..ab202a2
+--- /dev/null
++++ b/app/src/test/resources/compat/world/entities/villager.json
+@@ -0,0 +1 @@
++{ "name": "villager", "model": "models/villager.glb", "scale": 1.2, "anim": "idle", "hp": 30 }
+diff --git a/app/src/test/resources/compat/world/maps/valley.json b/app/src/test/resources/compat/world/maps/valley.json
+new file mode 100644
+index 0000000..4fd6028
+--- /dev/null
++++ b/app/src/test/resources/compat/world/maps/valley.json
+@@ -0,0 +1,8 @@
++{
++  "format": "kb-map", "name": "Valley", "size": [200, 200], "ground": { "color": [0.25, 0.45, 0.22] },
++  "camera": { "pos": [0, 30, 60], "target": [0, 0, 0] },
++  "objects": [
++    { "id": "elder", "entity": "villager", "pos": [4, 0, 9], "rot": [0, 90, 0], "dialog": "Welcome" },
++    { "id": "rock1", "model": "models/rock.glb", "pos": [12, 0, -3], "scale": 2 }
++  ]
++}
+diff --git a/docs/POCKETLIGHT.md b/docs/POCKETLIGHT.md
+index 756e126..301ddc5 100644
+--- a/docs/POCKETLIGHT.md
++++ b/docs/POCKETLIGHT.md
+@@ -150,6 +150,7 @@ scenes/house.json
+ **Proposal for stable (engine 1):**
+ 
+ - Header fields in section 2.
++- Everything the app shipped at beta 53 and the old-format map and entity files: they are kept in `app/src/test/resources/compat` and a test loads them on every push (beta 54).
+ - Scene fields, world rules and `kb.scene` rules in section 4 (not the options below).
+ - Map and entity files in section 5, and the scene file in section 5a once it is built.
+ - `kb.supports`, `kb.loadMap`, `kb.loadEntity`.
+diff --git a/release-notes/12.1.0beta54.md b/release-notes/12.1.0beta54.md
+new file mode 100644
+index 0000000..2dae94a
+--- /dev/null
++++ b/release-notes/12.1.0beta54.md
+@@ -0,0 +1,5 @@
++**This is beta 54 of 12.1.0.** PocketLight Phase 3, step 2: tests that fail when an update breaks an old plugin. The app itself does not change.
++
++- `app/src/test/resources/compat` holds a frozen set: the 17 plugins and 14 examples the app shipped at beta 53, and a map and an entity file written before the `version` number existed.
++- `PluginCompatTest` and `WorldCompatTest` load all of them with the app's own parsers, and also the plugins the app ships now. One that stops loading fails the test.
++- A new GitHub workflow, "Old plugins still load", runs them on every push. It does not stop the APK build.
