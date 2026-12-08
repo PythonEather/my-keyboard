@@ -10,9 +10,9 @@ internal object GlPassSplit {
     private class Row { var n = 0; var bg = 0.0; var scene = 0.0; var last = 0.0; var swap = 0.0 }
     private val rows = LinkedHashMap<String, Row>()
 
-    @Synchronized fun frame(percent: Int, bgNs: Long, sceneNs: Long, lastNs: Long, swapNs: Long) {
+    @Synchronized fun frame(layer: String, percent: Int, scalePct: Int, bgNs: Long, sceneNs: Long, lastNs: Long, swapNs: Long) {
         if (!GameHost.attached || SystemClock.elapsedRealtime() - GameHost.launchAt < 30_000L) return
-        val key = "at $percent%"
+        val key = "$layer at $percent% (layer scale $scalePct%)"
         val r = rows[key] ?: if (rows.size < 12) Row().also { rows[key] = it } else return
         r.n++
         r.bg += bgNs / 1e6

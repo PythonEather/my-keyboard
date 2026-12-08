@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta44
+
+**This is beta 44 of 12.1.0.** A test build for clean 3D resolution runs.
+
+- New test switch in Diagnostics, off by default: Lock 3D resolution step at 100%. The resolution never drops by itself (no automatic step, no heat step, no remembered step), so a run measures one resolution only. It can lag.
+- New test switch in Diagnostics, off by default: Draw 3D layers at full screen size. It ignores the scale a plugin asks for. Heavy on slow phones, for finding the real cost.
+- The `3D frames` and `3D pass split` rows now say the scale the layer's plugin asked for, for example `world at 100% (layer scale 50%)`, and the pass split rows now name the layer. Before, the 100% only meant the host step, and a plugin scale was hidden.
+
 ## 12.1.0beta43
 
 **This is beta 43 of 12.1.0.** A test build for the cost of a 3D frame.

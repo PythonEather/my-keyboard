@@ -7,11 +7,11 @@ internal object GlPlayStats {
     private class Row { val ms = IntArray(1000); var n = 0; var sum = 0.0; var draw = 0.0; var over34 = 0; var over50 = 0; var max = 0.0 }
     private val rows = LinkedHashMap<String, Row>()
 
-    @Synchronized fun frame(layer: String, percent: Int, gapNs: Long, drawNs: Long) {
+    @Synchronized fun frame(layer: String, percent: Int, scalePct: Int, gapNs: Long, drawNs: Long) {
         if (!GameHost.attached || SystemClock.elapsedRealtime() - GameHost.launchAt < 30_000L) return
         val gap = gapNs / 1e6
         if (gap >= 1000.0) return
-        val key = "$layer at $percent%"
+        val key = "$layer at $percent% (layer scale $scalePct%)"
         val r = rows[key] ?: if (rows.size < 24) Row().also { rows[key] = it } else return
         r.n++; r.sum += gap; r.draw += drawNs / 1e6; r.ms[gap.toInt()]++
         if (gap > 34) r.over34++

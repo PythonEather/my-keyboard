@@ -546,6 +546,11 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     private val splitOn = BetaPrefs.glPassSplit
     private val rememberOn = BetaPrefs.glRememberLevel
     private val capHalf = BetaPrefs.glCapHalf
+    // 12.1.0 beta 44: test switches, read when the layer starts. lockFull: the resolution step stays at 100% (no governor, no heat step, no remembered step).
+    // fullScreen: the layer is drawn at the full size of its view, whatever scale the plugin asked for.
+    private val lockFull = BetaPrefs.glLockFull
+    private val fullScreen = BetaPrefs.glFullScreen
+    private fun scaleOf(item: OverlayItem.Gl): Float = if (fullScreen) 1f else item.scale
     private var lastShownNs = 0L
     private val governor = GlGovernor(if (smoothOn) 0.93f else 0.85f)
     private val probeOn = BetaPrefs.glProbeUp.also { governor.probe = it }
@@ -811,7 +816,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
                 LockSupport.parkNanos(30_000_000L)
                 continue
             }
-            if (rememberOn) rememberLevel(p.item)
+            if (rememberOn && !lockFull) rememberLevel(p.item)
             val live = GlSupport.liveVersion
             val changed = wasPaused || p !== lastPrepared || live != lastLive || viewW != lastW || viewH != lastH
             if (!changed && !animated && !sceneMoving && !tilesPending) {
@@ -832,7 +837,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             val cost = System.nanoTime() - startNs
             GlSupport.recordDraw(cost)
             val shown = startNs + cost
-            if (lastShownNs != 0L) GlPlayStats.frame(p.item.id ?: "gl", (quality * 100).roundToInt(), shown - lastShownNs, cost)
+            if (lastShownNs != 0L) GlPlayStats.frame(p.item.id ?: "gl", (quality * 100).roundToInt(), (scaleOf(p.item) * 100).roundToInt(), shown - lastShownNs, cost)
             lastShownNs = shown
             if (FrameCost.on) FrameCost.gl(cost)
             govern(p.item, cost)
@@ -889,7 +894,9 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
 
     /** After every frame: update the resolution factor from the frame cost and the heat, and refresh the debug line. */
     private fun govern(item: OverlayItem.Gl, costNanos: Long) {
-        if (item.auto) {
+        if (lockFull) {
+            quality = 1f
+        } else if (item.auto) {
             GlThermal.poll(app)
             governor.frame(costNanos / 1_000_000.0, 1000.0 / effectiveFps(item), item.minScale)
             val grain = if (smoothOn) 50f else 20f
@@ -902,8 +909,8 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         } else {
             quality = 1f
         }
-        if (GlSupport.lite || (capHalf && item.auto)) quality = min(quality, 0.5f)
-        if (FrameCost.on) FrameCost.glScale(item.scale * quality)
+        if (!lockFull && (GlSupport.lite || (capHalf && item.auto))) quality = min(quality, 0.5f)
+        if (FrameCost.on) FrameCost.glScale(scaleOf(item) * quality)
         if (!GlSupport.perfVisible.value) return
         perfDraws++
         perfNanos += costNanos
@@ -922,7 +929,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         val sCalls = GlSupport.statScriptCalls.getAndSet(0L)
         val scriptText = if (sCalls > 0L) String.format(java.util.Locale.US, "  | script %.0f ms/s in %.0f calls/s", sMs / sec, sCalls / sec) else ""
         GlSupport.perfLines[perfKey] = (item.id ?: "gl") + ": " +
-            String.format(java.util.Locale.US, "%.0f fps  %.1f ms  x%.2f  heat %d", perfDraws / sec, perfNanos / 1e6 / perfDraws, item.scale * quality, GlThermal.status) + sceneText + scriptText + err
+            String.format(java.util.Locale.US, "%.0f fps  %.1f ms  x%.2f  heat %d", perfDraws / sec, perfNanos / 1e6 / perfDraws, scaleOf(item) * quality, GlThermal.status) + sceneText + scriptText + err
         perfSceneNs = 0L
         perfSceneFrames = 0
         perfSceneDraws = 0L
@@ -1542,7 +1549,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     private fun draw(p: GlPrepared, t: Float, frame: Int): Boolean {
         val item = p.item
         // beta 26: with smooth scaling the surface keeps one size and the frame is drawn smaller inside a buffer of that size
-        val sc = item.scale * (if (smoothOn && !smFailed && !item.feedback) 1f else quality)
+        val sc = scaleOf(item) * (if (smoothOn && !smFailed && !item.feedback) 1f else quality)
         val dw = max(2, (viewW * sc).toInt())
         val dh = max(2, (viewH * sc).toInt())
         // beta 32: with a turn the frame is landscape and the surface is upright, so the surface has the frame's sides swapped
@@ -1646,7 +1653,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             val err = EGL14.eglGetError()
             if (err == EGL14.EGL_BAD_SURFACE || err == EGL14.EGL_BAD_NATIVE_WINDOW || err == EGL14.EGL_CONTEXT_LOST) return false
         }
-        if (splitOn) GlPassSplit.frame((quality * 100).roundToInt(), splitT1 - splitT0, splitT2 - splitT1, splitT3 - splitT2, System.nanoTime() - splitT3)
+        if (splitOn) GlPassSplit.frame(item.id ?: "gl", (quality * 100).roundToInt(), (scaleOf(item) * 100).roundToInt(), splitT1 - splitT0, splitT2 - splitT1, splitT3 - splitT2, System.nanoTime() - splitT3)
         return true
     }
 

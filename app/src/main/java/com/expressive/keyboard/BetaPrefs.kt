@@ -55,6 +55,8 @@ internal object BetaPrefs {
     const val SCENE_MEDIUMP = "scene_mediump"
     const val GL_NO_SHARPEN = "gl_no_sharpen"
     const val GL_PASS_SPLIT = "gl_pass_split"
+    const val GL_LOCK_FULL = "gl_lock_full"
+    const val GL_FULL_SCREEN = "gl_full_screen"
     const val SCENE_AUTO_CULL = "scene_auto_cull"
     /** 12.1.0 beta 1: the outline of the cards on the main menu (off = flat), and how strong it is (10..100). Read when the menu opens. */
     const val MENU_OUTLINE = "menu_card_outline"
@@ -206,6 +208,8 @@ internal object BetaPrefs {
     val sceneMediump: Boolean get() = b(SCENE_MEDIUMP, false)
     val glNoSharpen: Boolean get() = b(GL_NO_SHARPEN, false)
     val glPassSplit: Boolean get() = b(GL_PASS_SPLIT, false)
+    val glLockFull: Boolean get() = b(GL_LOCK_FULL, false)
+    val glFullScreen: Boolean get() = b(GL_FULL_SCREEN, false)
     /** 12.1.0 beta 23: GL layers are drawn on a SurfaceView (a layer of their own, no TextureView copy) instead of a TextureView. Read when a GL layer starts. Always on since 12.1.0 beta 29. */
     val glSurfaceView: Boolean get() = true
     /** 12.1.0 beta 26: a GL layer starts at the resolution step it last settled on (per plugin layer) instead of at 100%. On by default. Read when a GL layer starts. Always on since 12.1.0 beta 29. */

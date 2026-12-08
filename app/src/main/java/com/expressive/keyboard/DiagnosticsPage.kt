@@ -207,6 +207,16 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.GL_PROBE_UP, false
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Lock 3D resolution step at 100% (test)",
+            "The resolution never drops by itself: no automatic step down, no heat step, no remembered step. The layer still uses the scale its plugin asked for. For clean test runs only, it can lag. Close and open the game after changing it. Off by default",
+            BetaPrefs.GL_LOCK_FULL, false
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Draw 3D layers at full screen size (test)",
+            "Ignores the scale a plugin asks for and draws its 3D layers at the full size of the screen. Heavy on slow phones, for finding the real cost only. Close and open the game after changing it. Off by default",
+            BetaPrefs.GL_FULL_SCREEN, false
+        )
+        BetaToggle(
             Icons.Rounded.Speed, "3D pass split (test)",
             "Waits for the graphics chip after each drawing step and adds a 3D pass split part to the report: background, 3D scene and last pass, each with its own time. Frames are slower while this is on. Close and open the game after changing it. Off by default",
             BetaPrefs.GL_PASS_SPLIT, false
