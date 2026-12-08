@@ -194,6 +194,10 @@ private fun SceneViewport(
     var updateCode by remember { mutableStateOf(true) }
     var note by remember(layerKey) { mutableStateOf<String?>(null) }
     var snapOn by remember { mutableStateOf(false) }
+    // beta 58: the joystick and the up / down buttons fly the orbit camera
+    var stickX by remember(layerKey) { mutableFloatStateOf(0f) }
+    var stickY by remember(layerKey) { mutableFloatStateOf(0f) }
+    var stickUp by remember(layerKey) { mutableFloatStateOf(0f) }
     // the docked editor: the move handles can be hidden, and each panel can be folded away
     var gizmosOn by remember { mutableStateOf(true) }
     var hierOpen by remember { mutableStateOf(true) }
@@ -334,6 +338,21 @@ private fun SceneViewport(
         if (real && !useSceneCamera && k != null && o != null) StudioView.set(k, o.toCamera())
     }
 
+    // flying: while the stick or a button is held the camera moves every frame
+    val flying = stickX != 0f || stickY != 0f || stickUp != 0f
+    if (real) LaunchedEffect(flying, layerKey, useSceneCamera) {
+        if (!flying || useSceneCamera) return@LaunchedEffect
+        var last = withFrameMillis { it }
+        while (true) {
+            val now = withFrameMillis { it }
+            val dt = ((now - last) / 1000f).coerceAtMost(0.1f)
+            last = now
+            val o = holder.orbit ?: ScenePreview.frameAll(shownNow, cache).also { holder.orbit = it }
+            o.fly(stickY, stickX, stickUp, dt)
+            pushCamera()
+            camTick++
+        }
+    }
     // ---- the parts of the screen: the portrait tab stacks them, the docked editor puts them around the scene
     val cameraUi: @Composable () -> Unit = {
         // ---- layer chooser and camera
@@ -468,11 +487,28 @@ private fun SceneViewport(
                     drawRect(Color.White, Offset(cc.x - sq, cc.y - sq), Size(2f * sq, 2f * sq))
                 }
             }
+            if (real && !useSceneCamera) {
+                Row(Modifier.align(Alignment.BottomStart).padding(12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StudioJoystick(onStick = { x, y -> stickX = x; stickY = y })
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StudioHoldButton(up = true) { on -> stickUp = if (on) 1f else 0f }
+                        StudioHoldButton(up = false) { on -> stickUp = if (on) -1f else 0f }
+                    }
+                }
+            }
+            // the X: lets go of the selected object
+            if (selected != null) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(10.dp).size(36.dp).clip(CircleShape).background(Color(0x99000000))
+                        .clickable { selected = null; note = null },
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Rounded.Close, tr("Deselect"), Modifier.size(20.dp), tint = Color.White) }
+            }
             val f = frame
             Text(
                 (if (real && StudioRuntime.playing) tr("playing") else if (real && studioOwned) tr("edit mode") else if (isLive()) tr("live") else tr("not running: first state")) + " · " + shown.objects.size + " " + tr("objects") +
                     (if (!real && f != null && f.drawn >= 0 && f.triangles > 45_000) " · " + tr("thinned out for speed") else ""),
-                Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color(0x66000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color(0x66000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                 color = Color.White, style = MaterialTheme.typography.labelSmall
             )
         }

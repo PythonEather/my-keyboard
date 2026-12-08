@@ -23,6 +23,8 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -338,6 +340,19 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             Text("⏸ " + it, Modifier.padding(horizontal = 16.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
     }
+    // the Scene tab (with the map preview of a package), also used by the docked editor, which keeps it composed under the other tabs
+    val sceneContent: @Composable () -> Unit = {
+        val sceneTab: @Composable () -> Unit = {
+            StudioSceneTab(
+                plugin = plugin, source = tfv.text, lua = lua, editable = editable,
+                selectRequest = sceneSelect, onSelectRequestHandled = { sceneSelect = null },
+                onSourceEdit = { edit(TextFieldValue(it, tfv.selection)) },
+                onGoToLine = { jumpToLine(it) },
+                docked = unity, projectFiles = projectFiles, onOpenFile = { openProjectFile(it) }
+            )
+        }
+        if (isPkg) StudioSceneOrMaps(pkg, mapRequest, { mapRequest = null }, sceneTab) else sceneTab()
+    }
     val tabContent: @Composable () -> Unit = {
         when {
             !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -346,18 +361,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 vScroll = vScroll, plugin = plugin,
                 onShowInScene = { sceneSelect = it; tab = 1 }
             )
-            tab == 1 -> {
-                val sceneTab: @Composable () -> Unit = {
-                    StudioSceneTab(
-                        plugin = plugin, source = tfv.text, lua = lua, editable = editable,
-                        selectRequest = sceneSelect, onSelectRequestHandled = { sceneSelect = null },
-                        onSourceEdit = { edit(TextFieldValue(it, tfv.selection)) },
-                        onGoToLine = { jumpToLine(it) },
-                        docked = unity, projectFiles = projectFiles, onOpenFile = { openProjectFile(it) }
-                    )
-                }
-                if (isPkg) StudioSceneOrMaps(pkg, mapRequest, { mapRequest = null }, sceneTab) else sceneTab()
-            }
+            tab == 1 -> sceneContent()
             tab == 5 -> StudioFilesTab(
                 pkg = pkg, editable = editable, plugin = plugin,
                 onChange = { pkg = it },
@@ -437,6 +441,8 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
         if (unity) {
             // beta 56: the Studio sends the plugin's frame events itself while it is playing, and stops when it closes
             DisposableEffect(Unit) { onDispose { StudioRuntime.reset() } }
+            // beta 58: the plugin's frames are sent only while the scene is on screen, so typing in the Code tab is not slowed by the game
+            SideEffect { StudioRuntime.sceneVisible = tab == 1 }
             StudioFrameDriver()
             MaterialTheme(colorScheme = StudioDark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -444,9 +450,16 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                         unityTopBar()
                         statusBlock(true)
                         Box(Modifier.weight(1f).fillMaxWidth()) {
-                            when {
-                                !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                                else -> tabContent()
+                            if (!loaded) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                            else {
+                                // beta 58: the scene stays composed when another tab is open (only hidden), so its 3D view is not torn down and
+                                // built again at every switch; the other tabs cover it and take its touches
+                                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (tab == 1) 1f else 0f }) { sceneContent() }
+                                if (tab != 1) Box(
+                                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) {
+                                        awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+                                    }
+                                ) { tabContent() }
                             }
                         }
                     }

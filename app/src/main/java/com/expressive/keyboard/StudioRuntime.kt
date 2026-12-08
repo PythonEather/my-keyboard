@@ -2,12 +2,19 @@ package com.expressive.keyboard
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -15,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
@@ -23,9 +31,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
 
 // 12.1.0 beta 56, PocketLight Phase 4: what the docked Studio needs to run a plugin and to draw it with the real renderer.
 
@@ -38,13 +48,16 @@ internal object StudioRuntime {
     var playing by mutableStateOf(false)
     var stepTick by mutableIntStateOf(0)
 
-    fun reset() { playing = false; stepTick = 0 }
+    /** The Scene tab is the one on screen. The frames are sent only then: with the Code tab open the game would only slow the typing. */
+    var sceneVisible by mutableStateOf(true)
+
+    fun reset() { playing = false; stepTick = 0; sceneVisible = true }
 }
 
 /** Sends `frame` events to the plugin while [StudioRuntime.playing] is on, about 60 a second, and one more for each step. */
 @Composable
 internal fun StudioFrameDriver() {
-    val playing = StudioRuntime.playing
+    val playing = StudioRuntime.playing && StudioRuntime.sceneVisible
     LaunchedEffect(playing) {
         if (!playing) return@LaunchedEffect
         var last = withFrameMillis { it }
@@ -59,7 +72,7 @@ internal fun StudioFrameDriver() {
     }
     val step = StudioRuntime.stepTick
     LaunchedEffect(step) {
-        if (step > 0 && !StudioRuntime.playing && ScriptHost.wantsFrames) ScriptHost.frame(16L)
+        if (step > 0 && !StudioRuntime.playing && StudioRuntime.sceneVisible && ScriptHost.wantsFrames) ScriptHost.frame(16L)
     }
 }
 
@@ -133,4 +146,66 @@ internal fun StudioNumberField(
             }
         )
     }
+}
+
+/**
+ * A round joystick for flying the camera of the scene view. Reports the stick as x (right is +1) and y (up is +1), both -1..1, as soon as a
+ * finger is down, and 0, 0 when it lets go.
+ */
+@Composable
+internal fun StudioJoystick(onStick: (Float, Float) -> Unit, modifier: Modifier = Modifier) {
+    var knob by remember { mutableStateOf(Offset.Zero) }
+    Box(
+        modifier.size(104.dp).clip(CircleShape).background(Color(0x55000000)).border(1.dp, Color(0x88FFFFFF), CircleShape)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    val radius = size.width / 2f
+                    fun update(p: Offset) {
+                        var d = p - Offset(radius, radius)
+                        val len = d.getDistance()
+                        if (len > radius) d = d * (radius / len)
+                        knob = d
+                        onStick(d.x / radius, -d.y / radius)
+                    }
+                    update(down.position)
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        ch.consume()
+                        if (!ch.pressed) break
+                        update(ch.position)
+                    }
+                    knob = Offset.Zero
+                    onStick(0f, 0f)
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(Modifier.offset { IntOffset(knob.x.roundToInt(), knob.y.roundToInt()) }.size(42.dp).clip(CircleShape).background(Color(0xCCFFFFFF)))
+    }
+}
+
+/** A round button that is "on" for as long as a finger is down (the camera goes up or down while it is held). */
+@Composable
+internal fun StudioHoldButton(up: Boolean, onHold: (Boolean) -> Unit) {
+    Box(
+        Modifier.size(46.dp).clip(CircleShape).background(Color(0x55000000)).border(1.dp, Color(0x88FFFFFF), CircleShape)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    onHold(true)
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        ch.consume()
+                        if (!ch.pressed) break
+                    }
+                    onHold(false)
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) { Icon(if (up) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null, Modifier.size(28.dp), tint = Color.White) }
 }

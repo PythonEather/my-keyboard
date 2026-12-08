@@ -102,6 +102,24 @@ object ScenePreview {
         fun zoom(factor: Float) {
             distance = (distance / factor).coerceIn(0.05f, 100_000f)
         }
+
+        /**
+         * Flies: the camera and the point it looks at move together. [forward] goes along the view, [right] sideways, [up] straight up (each
+         * -1..1); [dt] is the time in seconds. The speed follows the distance to the target, so it suits a small scene and a big one.
+         */
+        fun fly(forward: Float, right: Float, up: Float, dt: Float) {
+            val y = Math.toRadians(yaw.toDouble())
+            val p = Math.toRadians(pitch.toDouble())
+            val fx = (-sin(y) * cos(p)).toFloat()
+            val fy = (-sin(p)).toFloat()
+            val fz = (-cos(y) * cos(p)).toFloat()
+            val rx = cos(y).toFloat()
+            val rz = (-sin(y)).toFloat()
+            val speed = distance * 0.9f * dt
+            target[0] += (fx * forward + rx * right) * speed
+            target[1] += (fy * forward + up) * speed
+            target[2] += (fz * forward + rz * right) * speed
+        }
     }
 
     /** minX, minY, minZ, maxX, maxY, maxZ of one object in the world (the box of its model, turned and scaled). */
