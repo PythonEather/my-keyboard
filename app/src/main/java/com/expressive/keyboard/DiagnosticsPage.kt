@@ -214,7 +214,7 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
         BetaToggle(
             Icons.Rounded.Speed, "3D flat colour shader (test)",
             "The 3D scene shows plain colours with no lighting, shadows or fog. Only for finding out how much the lighting costs. Close and open the game after changing it. Off by default",
-            BetaPrefs.SCENE_FLAT, false
+            BetaPrefs.SCENE_FLAT_COLOR, false
         )
         BetaToggle(
             Icons.Rounded.Speed, "3D lighting in 16 bit maths (test)",

@@ -232,7 +232,7 @@ internal class Scene3dRenderer(
     /** 12.1.0 beta 43: set when the phone refused a test variant of the fragment shader: the normal shader is used from then on. */
     private var variantOff = false
 
-    private fun variantActive(): Boolean = !variantOff && (BetaPrefs.sceneFlat || BetaPrefs.sceneMediump || BetaPrefs.sceneNoDiscard)
+    private fun variantActive(): Boolean = !variantOff && (BetaPrefs.sceneFlatColor || BetaPrefs.sceneMediump || BetaPrefs.sceneNoDiscard)
 
     /** 12.1.0 beta 43: the fragment shader text with the test switches of Diagnostics applied (plain or instanced). */
     private fun testFrag(inst: Boolean): String {
@@ -241,7 +241,7 @@ internal class Scene3dRenderer(
             return if (inst) Scene3dShaders.instFrag(fastShadow) else Scene3dShaders.frag(fastShadow)
         }
         val noDiscard = BetaPrefs.sceneNoDiscard
-        val flat = BetaPrefs.sceneFlat
+        val flat = BetaPrefs.sceneFlatColor
         val mediump = BetaPrefs.sceneMediump && !flat
         val names = ArrayList<String>()
         if (noDiscard) names.add("no cut-outs")

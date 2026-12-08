@@ -51,7 +51,7 @@ internal object BetaPrefs {
     const val SCENE_NO_DISCARD = "scene_no_discard"
     const val GL_CAP_HALF = "gl_cap_half"
     const val GL_PROBE_UP = "gl_probe_up"
-    const val SCENE_FLAT = "scene_flat"
+    const val SCENE_FLAT_COLOR = "scene_flat_color"
     const val SCENE_MEDIUMP = "scene_mediump"
     const val GL_NO_SHARPEN = "gl_no_sharpen"
     const val GL_PASS_SPLIT = "gl_pass_split"
@@ -202,7 +202,7 @@ internal object BetaPrefs {
     val sceneNoDiscard: Boolean get() = b(SCENE_NO_DISCARD, false)
     val glCapHalf: Boolean get() = b(GL_CAP_HALF, false)
     val glProbeUp: Boolean get() = b(GL_PROBE_UP, false)
-    val sceneFlat: Boolean get() = b(SCENE_FLAT, false)
+    val sceneFlatColor: Boolean get() = b(SCENE_FLAT_COLOR, false)
     val sceneMediump: Boolean get() = b(SCENE_MEDIUMP, false)
     val glNoSharpen: Boolean get() = b(GL_NO_SHARPEN, false)
     val glPassSplit: Boolean get() = b(GL_PASS_SPLIT, false)
