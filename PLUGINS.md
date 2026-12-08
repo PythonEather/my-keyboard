@@ -79,6 +79,7 @@ Three things people often get wrong:
 | `config` | no | The mod's own settings — they appear in its card (see "Mod settings") |
 | `script` | no | The mod's JavaScript (a string or an array of strings) |
 | `scriptEngine` | no | `quickjs` (default) or `lua`. `rhino` is no longer supported: such a mod is refused with a message that says so |
+| `engine` | no | A whole number, the PocketLight engine the plugin was made for (12.1.0 beta 53). Missing means 1, which is what this app has. A higher number is refused with a message to update the app. `kb.engine()` returns the number the app has. PocketLight is Lua-first: new features are made for Lua. The contract is in [`docs/POCKETLIGHT.md`](docs/POCKETLIGHT.md) |
 | `callBudgetMs` | no | How many ms one script call gets: 300 (default) … 10000. Needed by heavy mods (3D, big meshes). Time spent inside `kb.*` functions (for example parsing a mesh in `kb.overlay`) does not count toward the limit |
 | `display` | no | The mod's own screen: `fullscreen`, `landscape`, `landscape-right` or `floating` (see "The mod's own screen") |
 | `enabledByDefault` | no | `false` — a built-in plugin appears turned off |
@@ -719,6 +720,7 @@ An entity (`"format": "kb-entity"`): `{ "name": "villager", "model": "models/vil
 - `kb.loadMap("maps/valley.json")` returns `{ name, path, size, ground, camera, lights, ambient, fog, objects, problems }`; each object is
   `{ id, model, entity, pos, rot, scale, anim, data }`. Problems (a missing entity, a bad object) are in `problems` and in the log, the rest of
   the map still loads. `kb.loadEntity("villager")` returns `{ name, path, model, scale, anim, data }` or `nil`.
+- A map or an entity may have `"version": 1` (12.1.0 beta 53). Missing means 1. A higher number is refused: nothing is read from that file and `problems` says it needs a newer app. The `version` of an entity is not handed to the script in `data`.
 - Files are text (up to 4 MB each); models are read by the scene as usual. Check `kb.supports("worldFiles")`.
 - The files are not merged into one mesh: the script decides what to draw and when, so a big map can be drawn from several smaller meshes.
   The keyboard does not load map tiles by itself yet (planned for 11.2.46).

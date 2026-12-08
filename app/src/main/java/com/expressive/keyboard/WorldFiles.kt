@@ -88,7 +88,7 @@ object WorldFiles {
     )
 
     private val OBJ_KEYS = setOf("id", "model", "entity", "pos", "rot", "scale", "anim")
-    private val ENTITY_KEYS = setOf("format", "name", "model", "scale", "anim")
+    private val ENTITY_KEYS = setOf("format", "version", "name", "model", "scale", "anim")
 
     private fun vec3(v: Any?, fallback: FloatArray, spread: Boolean): FloatArray = SceneValues.vec3(v, fallback, spread)
 
@@ -97,6 +97,10 @@ object WorldFiles {
         val root = parseObject(path, text, problems)
         if (root == null) return MapFile(path, baseName(path), null, null, null, null, null, emptyList(), emptyList(), problems)
         (root["format"] as? String)?.let { if (it != MAP_FORMAT) problems += "$path: \"format\" is \"$it\", a map says \"$MAP_FORMAT\"" }
+        // 12.1.0 beta 53: a map of a newer version is refused (nothing is read from it), the problem says which file
+        if (!PocketLightContract.checkFileVersion(path, root["version"], problems)) {
+            return MapFile(path, baseName(path), null, null, null, null, null, emptyList(), emptyList(), problems)
+        }
         val name = (root["name"] as? String)?.take(60)?.takeIf { it.isNotBlank() } ?: baseName(path)
         val size = (root["size"] as? List<*>)?.takeIf { it.size >= 2 }?.let {
             floatArrayOf(SceneValues.num(it[0], 0f).coerceIn(1f, 100_000f), SceneValues.num(it[1], 0f).coerceIn(1f, 100_000f))
@@ -141,6 +145,7 @@ object WorldFiles {
     fun parseEntity(path: String, text: String, problems: MutableList<String> = ArrayList()): Entity? {
         val root = parseObject(path, text, problems) ?: return null
         (root["format"] as? String)?.let { if (it != ENTITY_FORMAT) problems += "$path: \"format\" is \"$it\", an entity says \"$ENTITY_FORMAT\"" }
+        if (!PocketLightContract.checkFileVersion(path, root["version"], problems)) return null
         val data = LinkedHashMap<String, Any?>()
         for ((k, v) in root) if (k is String && k !in ENTITY_KEYS) data[k] = v
         return Entity(

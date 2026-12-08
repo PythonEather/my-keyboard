@@ -1,0 +1,181 @@
+# PocketLight contract, version 1
+
+Status: approved by the author on 2026-12-08. Beta 53 builds the `engine` header field, `kb.engine()` and the `version` field of map and entity files (marked **Built in beta 53**). Everything else here describes what the app already does, or is a proposal until built. Decisions made by the author are marked **Decided**.
+
+It describes what the engine does today (read from `PLUGINS.md` and the source at beta 52) and calls that **engine 1**. Lines marked **Proposal** are new ideas, not facts. Lines marked **Open** need a decision from the author.
+
+## 1. What a contract means here
+
+- A thing marked **stable** keeps working the same way in every later version of engine 1. It is never removed and never changes meaning.
+- The app may add new things to engine 1. A plugin that does not use them is not affected.
+- A change that would break a stable thing waits for engine 2.
+- A thing marked **experimental** may change in any beta. Authors use it at their own risk.
+
+## 2. The plugin header
+
+Fields the app reads today (`Plugins.kt`):
+
+| Field | Meaning |
+|---|---|
+| `id` | 2 to 64 characters: letters, digits, `. _ -`. Installing the same `id` again updates the plugin |
+| `name` | Name shown in the list |
+| `version`, `author`, `description` | Shown in the list |
+| `permissions` | What the plugin may do (`screen`, `network`, `sensors` and others, see `PLUGINS.md`) |
+| `scriptEngine` | `quickjs` (default) or `lua` |
+| `callBudgetMs` | Time one script call gets: 300 (default) to 10000 |
+| `display` | `fullscreen`, `landscape`, `landscape-right` or `floating` |
+| `orientation` | `portrait`, `landscape` or `any` (game screens only) |
+
+The header has no engine version today. `kb.supports(name)` checks single features one by one.
+
+**Built in beta 53: the `engine` field.**
+
+- `"engine": 1` is a whole number in the header.
+- A missing field means 1, so every old plugin keeps running as it does today.
+- **Decided:** an app that knows only engine 1 and meets `"engine": 2` refuses the plugin with a clear message telling the user to update the app ("this plugin needs a newer Expressive Keyboard Pro"). It does not run it.
+- Old app versions read only the fields they know, so they should ignore a new `engine` field. This is read from the code and not tested on an old build.
+- `kb.engine()` returns the number the app supports, so a script can check it.
+- The field is checked before anything else in the header, so a plugin made for a newer engine gets the update message and not a complaint about its new fields.
+- A value that is not a whole number of 1 or more (`0`, `1.5`, `"1"`, `true`) is refused with `engine: expected a whole number, 1 or more`.
+
+## 3. Script languages
+
+Decided by the author:
+
+- Lua is the main language of PocketLight.
+- QuickJS keeps everything it has now and keeps getting bug fixes. PocketLight features made for Lua do not come to QuickJS.
+- No existing plugin is removed or broken.
+
+**Proposal:** a QuickJS plugin that calls a Lua-only function gets a clear "Lua-only" message in the Script log, and `kb.supports(...)` returns `false` for it. Names that already work this way: `luaMath`, `luaSlice` (Lua only) and `packedLists` (QuickJS only).
+
+**Decided:** 12.1.0 is the "current" QuickJS line. QuickJS keeps what it has in 12.1.0 and gets bug fixes. New PocketLight features are Lua only.
+
+## 4. The scene (stable in engine 1, proposal)
+
+A scene is a description of a 3D world drawn by the built-in engine. A plugin gives it to a `gl` layer as `scene: { ... }` in `kb.overlay`, and changes it later with `kb.scene(id, patch)`.
+
+### World rules
+
+- Right-handed, **+Y is up**.
+- A camera with yaw 0 and pitch 0 looks toward **-Z**. Positive yaw turns it to the left.
+- Angles are in degrees.
+- An object's rotation `[x, y, z]` is applied as Y, then X, then Z (yaw, pitch, roll).
+- Sizes are in the author's own units.
+
+### Scene fields
+
+| Field | Contents | Limits and defaults |
+|---|---|---|
+| `models` | `{ name: "cube" }` or `{ name: { src, rotate, center, fit, scale, anims } }` | Up to 16 models |
+| `camera` | `pos`, `yaw`, `pitch`, `roll`, `fov`, `near`, `far`, `target` | `fov` 5 to 170 (default 60), `pitch` -89.9 to 89.9, `near` 0.05, `far` 200. `target` makes `yaw` and `pitch` ignored |
+| `ambient` | A colour | Default `#333333` |
+| `lights` | `{ type: "sun", dir, color, intensity }` or `{ type: "point", pos, color, intensity, range }` | Up to 8 lights. `range` 0 fades with distance squared |
+| `fog` | `{ color, density }` | Exponential. `null` means none |
+| `objects` | `{ id, model, pos, rot, scale, visible, material, anim, pose }` | Up to 2048 (256 on a phone without OpenGL ES 3.0). No `id` means `o0`, `o1` and so on |
+
+Model sources: a built-in shape (`cube`, `plane`, `sphere`, `cylinder`, `quad`), or a file of the plugin: `.obj` (with its `.mtl`) or `.glb` / `.gltf` (with its `.bin` and pictures).
+
+### Material fields
+
+`color`, `emissive`, `specular` (0 to 4), `shininess` (1 to 512), `texture`, `unlit`, `doubleSided`, `alphaCut` (0 to 1). Whatever a material does not name comes from the model. Lighting is per pixel (Blinn-Phong).
+
+### Changing a scene: `kb.scene(id, patch)`
+
+- Returns `true`, or `false` for an unknown layer.
+- `camera` fields are merged one by one.
+- `ambient`, `fog` and `lights` are replaced.
+- `objects` is either a map `id -> fields` (an unknown id with a `model` adds an object, `null` removes one) or a list that replaces all objects.
+- A new `kb.overlay` starts the scene again from its description.
+
+### Animation
+
+`anim` and `pose` work on `.glb` / `.gltf` models with a skin. Up to 64 bones per skin, 4 bones per vertex, 64 clips per file. Not in engine 1: morph targets, normal maps, bloom and other post effects.
+
+## 5. Map and entity files (stable in engine 1, proposal)
+
+A plugin with files can keep worlds in separate JSON files. This exists today (11.2.45, `WorldFiles.kt`).
+
+```
+plugin.json   main.lua (or main.js)
+maps/valley.json         where things stand, plus an optional camera, lights, fog and ground
+entities/villager.json   a thing that is placed many times: model, size, clip, any numbers the game wants
+models/villager.glb      the models (.glb, .gltf, .obj)
+```
+
+- A map has `"format": "kb-map"`. An entity has `"format": "kb-entity"`.
+- A map object names an `entity` or a `model`, with `pos`, `rot`, `scale`, `anim`. Every other key is handed to the script untouched in `data`. The object's value wins over the entity's.
+- Limits: 4,000,000 characters per file, up to 100,000 objects per map, `id` unique inside a map.
+- Reading: `kb.loadMap(path)` and `kb.loadEntity(name)`. A problem (missing entity, bad object) goes into `problems` and the log, and the rest of the map still loads.
+- Check with `kb.supports("worldFiles")`.
+
+**Gap found:** neither file type has a version number.
+
+**Decided, built in beta 53:** add `"version": 1` to both `kb-map` and `kb-entity`. A missing one means 1, so every existing file keeps working. The `version` of an entity is no longer handed to the script in `data`.
+
+**Built in beta 53:** a file with a higher `version` than the app knows follows the same rule as the header: nothing is read from it, and the `problems` list says which file needs a newer app (a map gives no objects; an entity is `nil` and its objects are left out). A `version` that is not a whole number is a problem in the list, but the file is still read as version 1, so a file that already used the word for something else keeps working. Only a whole number above 1 is refused.
+
+`kb-map` stays what it is: where things stand on a map. The Phase 4 editor does not save into it (see the next section).
+
+## 5a. The scene file (new, Phase 4 editor saves here)
+
+**Decided:** the Phase 4 editor saves into a separate scene file, not into `kb-map`.
+
+**Proposal for the shape** (nothing is built):
+
+```
+scenes/house.json
+{
+  "format": "kb-scene", "version": 1, "name": "House",
+  "models": { ... }, "camera": { ... }, "ambient": "#222233",
+  "lights": [ ... ], "fog": { ... },
+  "objects": [ ... ]
+}
+```
+
+- The fields are exactly the scene fields in section 4, so one description works in code and in a file. A plugin loads it with a proposed `kb.loadScene(path)` and passes the result to `kb.overlay` as `scene`.
+- Same file rules as the world files: text, up to 4,000,000 characters, path letters, digits and `_ . / -`.
+- Check with a proposed `kb.supports("sceneFiles")`.
+- An object may name an `entity` as in a map, so entities are shared between maps and scenes.
+
+**Decided:** a scene file may have an optional `"map": "maps/valley.json"` link. The scene places the camera, lights and fog, and the map places the many small things. A scene without the link works alone.
+
+## 6. Capability checks
+
+`kb.supports(name)` is the way to ask "does this phone and this app have it". Names that belong to the scene and games today: `scene3d`, `scene3dSkin`, `sceneDrawDistance`, `glInstancing`, `glTextures`, `glCull`, `glBigMesh`, `glTiles`, `worldFiles`, `physics`, `screenOrientation`.
+
+**Proposal:** keep `kb.supports` for single features and `engine` for the contract as a whole. A name never changes meaning once it is stable.
+
+## 7. Stable, experimental and outside the contract
+
+**Proposal for stable (engine 1):**
+
+- Header fields in section 2.
+- Scene fields, world rules and `kb.scene` rules in section 4 (not the options below).
+- Map and entity files in section 5, and the scene file in section 5a once it is built.
+- `kb.supports`, `kb.loadMap`, `kb.loadEntity`.
+
+**Proposal for experimental:**
+
+- Scene options `shadows`, `gi`, `culling`, `drawDistance`, `ao`, `autoQuality`, and the material fields `reflect` and `mirror`.
+- Sharing depth with a shader (the `uViewProj` family of uniforms).
+- `kb.physics` (Jolt). **Decided:** experimental for now.
+- Tile sets for big meshes (`glTiles`).
+
+**Outside the contract (the app's own business):**
+
+- The `.plpack` model packs and ETC1 copies. They live inside the app, authors never see them, and a plugin works the same with or without a pack.
+- The report text, Diagnostics test switches and benchmark lines.
+- Plugin Studio screens.
+
+## 8. Decisions for the author
+
+- [x] `engine` field: whole number, missing means 1 (section 2)
+- [x] An app that meets a higher `engine`: refuse with a message telling the user to update the app (decided)
+- [x] Add `"version": 1` to `kb-map` and `kb-entity` (decided)
+- [x] A file with a higher `version`: refuse it and say which file needs a newer app (built in beta 53)
+- [x] The editor saves into a separate scene file, not `kb-map` (decided)
+- [x] A scene file may link to a map with an optional `"map"` field (decided). The rest of the shape in section 5a is a proposal until built
+- [x] 12.1.0 is the QuickJS "current" line (decided)
+- [x] The stable and experimental lists in section 7, with `kb.physics` experimental for now (decided)
+- [x] This file lives at `docs/POCKETLIGHT.md` in the fork (decided)
+- [x] `PLUGINS.md` points to `docs/POCKETLIGHT.md` (built in beta 53, in the `engine` row of Common fields)

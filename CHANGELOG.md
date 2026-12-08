@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta53
+
+**This is beta 53 of 12.1.0.** PocketLight Phase 3, step 1: the contract numbers. Plugins and files that have no number work exactly as before.
+
+- A plugin can say `"engine": 1` in its header. A missing field means 1. A higher number is refused with a message to update the app, before anything else in the header is read.
+- `kb.engine()` returns the engine number of the app.
+- Map and entity files can say `"version": 1`. A missing one means 1. A file with a higher version is refused and the `problems` list says which file needs a newer app. The `version` of an entity is no longer passed to the script in `data`.
+- The contract is written down in `docs/POCKETLIGHT.md`, and `PLUGINS.md` points to it.
+
 ## 12.1.0beta52
 
 **This is beta 52 of 12.1.0.** PocketLight Phase 2: the pack can hold compressed pictures.

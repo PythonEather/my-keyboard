@@ -406,6 +406,8 @@ object PluginParser {
 
     fun parse(raw: String, builtIn: Boolean): KeyboardPlugin {
         val o = JSONObject(raw)
+        // PocketLight contract (12.1.0 beta 53): checked first, so a plugin for a newer engine is refused with the update message, not with a complaint about its new fields
+        PocketLightContract.checkEngine(if (o.isNull("engine")) null else o.opt("engine"))
         val id = o.optString("id").trim()
         require(ID.matches(id)) { "Field id: 2–64 characters from A-Z, a-z, 0-9, . _ -" }
         val name = o.optString("name").trim()

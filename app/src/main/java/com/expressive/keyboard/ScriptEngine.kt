@@ -1824,6 +1824,8 @@ object ScriptHost {
             for (p in problems.take(8)) log(id, "⚠ " + p)
             e?.let { WorldFiles.entityToScript(it) }
         }
+        // 12.1.0 beta 53: the PocketLight engine number of this app (docs/POCKETLIGHT.md). A plugin that needs more asks for it in "engine".
+        def(kb, "engine") { PocketLightContract.ENGINE }
         def(kb, "supports") { a ->
             when (str(a, 0)) {
                 "shader", "postEffect" -> ModShaders.supported
