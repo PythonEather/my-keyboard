@@ -2,6 +2,17 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta49
+
+**This is beta 49 of 12.1.0.** PocketLight Phase 2, step 1: the pack file format. Nothing in the app uses it yet, so this build behaves like beta 48.
+
+- New `ModelPack.kt`: the `.plpack` format. A pack holds models already converted to the engine's own form (parts, materials, skeleton, animation clips), so a game start can read numbers instead of parsing a .glb. It is written and read in plain Kotlin with no Android classes.
+- A pack item remembers the size and CRC32 of the file it was made from. If that file changed, the item is not used, so editing a model in Studio never shows an old copy.
+- A reader refuses a pack with a major version it does not know and skips item types it does not know. Damaged data gives "no model" instead of a crash, and the caller loads the original file as before.
+- Parts that share a material still share it after reading. Textures keep their original PNG or JPEG bytes.
+- New `ModelPackTest.kt` (16 tests): a model comes back unchanged, including one made by the real glTF reader with a skin and two clips; changed source, damaged and cut packs, a newer version and an unknown item type are all handled.
+- Next steps: load models from a pack, then a Studio button that makes the pack.
+
 ## 12.1.0beta48
 
 **This is beta 48 of 12.1.0.** Plugin Studio from the PocketLight page, in landscape, behind an alpha warning.

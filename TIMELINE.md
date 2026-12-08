@@ -7,7 +7,8 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.1.0beta48 | 2026-12-08 | _not committed yet_ | |
+| 12.1.0beta49 | 2026-12-08 | _not committed yet_ | |
+| 12.1.0beta48 | 2026-12-08 | `2939f74` | 12.1.0beta48: Plugin Studio from PocketLight in landscape, alpha warning |
 | 12.1.0beta47 | 2026-12-08 | `e539559` | 12.1.0beta47: 60 fps test switch for 3D layers |
 | 12.1.0beta46 | 2026-12-08 | `da40766` | 12.1.0beta46: 3D lighting in 16 bit maths on by default |
 | 12.1.0beta45 | 2026-12-08 | `7ce864d` | 12.1.0beta45: sharpening in the last 3D pass follows the stretch |
