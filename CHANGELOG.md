@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta42
+
+**This is beta 42 of 12.1.0.** A test build for 3D resolution.
+
+- The report has a new `3D frames` part: frame rate and frame times of each 3D layer, by resolution (the older `Play only` line times the main thread only).
+- Three test switches in Diagnostics, all off by default: 3D shader without cut-outs, cap 3D resolution at 50%, try a higher resolution when stable.
+
 ## 12.1.0beta41
 Forty-first beta of the performance update. Full notes: `release-notes/12.1.0beta41.md`. The 3D scene shaders are kept on disk, and the report says whether each shader was loaded or compiled.
 

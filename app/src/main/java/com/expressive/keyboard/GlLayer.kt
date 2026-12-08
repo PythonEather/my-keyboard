@@ -544,6 +544,9 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     private val smoothOn = BetaPrefs.also { it.init(app) }.glSmoothScale
     private val sharpOn = BetaPrefs.glSharpen
     private val rememberOn = BetaPrefs.glRememberLevel
+    private val capHalf = BetaPrefs.glCapHalf
+    private val probeOn = BetaPrefs.glProbeUp.also { governor.probe = it }
+    private var lastShownNs = 0L
     private val governor = GlGovernor(if (smoothOn) 0.93f else 0.85f)
     private var levelKey: String? = null
     private var levelPlugin: String? = null
@@ -802,6 +805,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             val p = prepared
             if (paused || p == null || viewW <= 0 || viewH <= 0) {
                 wasPaused = true
+                lastShownNs = 0L
                 due = 0L
                 LockSupport.parkNanos(30_000_000L)
                 continue
@@ -812,6 +816,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             if (!changed && !animated && !sceneMoving && !tilesPending) {
                 // nothing moved and the shader does not animate: the last frame stays on the screen
                 GlSupport.recordSkip()
+                lastShownNs = 0L
                 LockSupport.parkNanos(16_000_000L)
                 continue
             }
@@ -825,6 +830,9 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             if (!draw(p, t, n++)) break
             val cost = System.nanoTime() - startNs
             GlSupport.recordDraw(cost)
+            val shown = startNs + cost
+            if (lastShownNs != 0L) GlPlayStats.frame(p.item.id ?: "gl", (quality * 100).roundToInt(), shown - lastShownNs, cost)
+            lastShownNs = shown
             if (FrameCost.on) FrameCost.gl(cost)
             govern(p.item, cost)
             pace(effectiveFps(p.item))
@@ -874,6 +882,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             val grain = if (smoothOn) 50f else 20f
             quality = ((governor.factor * grain).roundToInt() / grain).coerceIn(0.1f, 1f)
         }
+        if (capHalf && item.auto) quality = min(quality, 0.5f)
         GlViewKind.start = "started at step $levelSaved (x" + String.format(java.util.Locale.US, "%.2f", quality) + ")"
     }
 
@@ -885,14 +894,14 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             val grain = if (smoothOn) 50f else 20f
             quality = ((governor.factor * GlThermal.scaleFactor() * grain).roundToInt() / grain).coerceIn(0.1f, 1f)
             // beta 26: a step that has held for four seconds or so is remembered for the next start of this layer
-            if (rememberOn && governor.stableFrames >= 240 && governor.currentLevel != levelSaved) {
+            if (rememberOn && governor.stableFrames >= (if (probeOn) 600 else 240) && governor.currentLevel != levelSaved) {
                 levelSaved = governor.currentLevel
                 levelKey?.let { GlLevelStore.save(app, it, levelSaved) }
             }
         } else {
             quality = 1f
         }
-        if (GlSupport.lite) quality = min(quality, 0.5f)
+        if (GlSupport.lite || (capHalf && item.auto)) quality = min(quality, 0.5f)
         if (FrameCost.on) FrameCost.glScale(item.scale * quality)
         if (!GlSupport.perfVisible.value) return
         perfDraws++

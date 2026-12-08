@@ -48,6 +48,9 @@ internal object BetaPrefs {
     const val LUA_GC_GEN = "lua_gc_gen"
     const val SCENE_FAST_SHADOW = "scene_fast_shadow"
     const val SCENE_LIGHT_CAP = "scene_light_cap"
+    const val SCENE_NO_DISCARD = "scene_no_discard"
+    const val GL_CAP_HALF = "gl_cap_half"
+    const val GL_PROBE_UP = "gl_probe_up"
     const val SCENE_AUTO_CULL = "scene_auto_cull"
     /** 12.1.0 beta 1: the outline of the cards on the main menu (off = flat), and how strong it is (10..100). Read when the menu opens. */
     const val MENU_OUTLINE = "menu_card_outline"
@@ -192,6 +195,9 @@ internal object BetaPrefs {
     val sceneFastShadow: Boolean get() = b(SCENE_FAST_SHADOW, false)
     /** 12.1.0 beta 22: only the first four lights of a 3D scene light the pixels. Read when the 3D program is built. Off by default. */
     val sceneLightCap: Boolean get() = b(SCENE_LIGHT_CAP, false)
+    val sceneNoDiscard: Boolean get() = b(SCENE_NO_DISCARD, false)
+    val glCapHalf: Boolean get() = b(GL_CAP_HALF, false)
+    val glProbeUp: Boolean get() = b(GL_PROBE_UP, false)
     /** 12.1.0 beta 23: GL layers are drawn on a SurfaceView (a layer of their own, no TextureView copy) instead of a TextureView. Read when a GL layer starts. Always on since 12.1.0 beta 29. */
     val glSurfaceView: Boolean get() = true
     /** 12.1.0 beta 26: a GL layer starts at the resolution step it last settled on (per plugin layer) instead of at 100%. On by default. Read when a GL layer starts. Always on since 12.1.0 beta 29. */

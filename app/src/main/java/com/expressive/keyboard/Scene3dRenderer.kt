@@ -244,7 +244,7 @@ internal class Scene3dRenderer(
         SceneShaderApplied.fastShadow = fastShadow
         SceneShaderApplied.lights = lightCap
         val vert = Scene3dShaders.vert(paletteCap())
-        val frag = Scene3dShaders.frag(fastShadow)
+        val frag = Scene3dShaders.frag(fastShadow).let { if (BetaPrefs.sceneNoDiscard) it.replace("if (base.a < uAlphaCut) discard;", "") else it }
         val key = binaryKey(vert, frag)
         var p = fromCache(key, "3D scene")
         if (p == 0) {
@@ -913,7 +913,7 @@ internal class Scene3dRenderer(
         if (instProgram != 0 && instDepthProgram != 0) return true
         val what = "3D scene instanced"
         val vert = Scene3dShaders.instVert()
-        val frag = Scene3dShaders.instFrag(fastShadow)
+        val frag = Scene3dShaders.instFrag(fastShadow).let { if (BetaPrefs.sceneNoDiscard) it.replace("if (base.a < uAlphaCut) discard;", "") else it }
         val depthFrag = Scene3dShaders.instDepthFrag()
         val keyA = binaryKey(vert, frag)
         val keyB = binaryKey(vert, depthFrag)

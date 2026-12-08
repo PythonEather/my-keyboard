@@ -192,6 +192,21 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.SCENE_LIGHT_CAP, false
         )
         BetaToggle(
+            Icons.Rounded.Speed, "3D shader without cut-outs (test)",
+            "Removes discard from the 3D scene shader. Objects with transparent holes (leaves, fences) will look solid while this is on. Close and open the game after changing it. Off by default",
+            BetaPrefs.SCENE_NO_DISCARD, false
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Cap 3D resolution at 50% (test)",
+            "Auto-quality 3D layers never draw above 50%. Close and open the game after changing it. Off by default",
+            BetaPrefs.GL_CAP_HALF, false
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Try a higher 3D resolution when stable (test)",
+            "After about 10 seconds without slow frames the resolution goes up one step; a failed try waits longer. Close and open the game after changing it. Off by default",
+            BetaPrefs.GL_PROBE_UP, false
+        )
+        BetaToggle(
             Icons.Rounded.Speed, "Skip and sort objects in every 3D scene (test)",
             "Every 3D scene that does not set culling itself skips objects outside the view and draws the solid ones from near to far, so the pixels behind a near object are not shaded. A scene that sets culling (true or false) keeps its own choice. Turn off if an object disappears at the edge of the screen",
             BetaPrefs.SCENE_AUTO_CULL, false
