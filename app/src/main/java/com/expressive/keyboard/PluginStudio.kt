@@ -407,12 +407,19 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 IconButton(onClick = {
                     if (history.isNotEmpty()) { tfv = TextFieldValue(history.removeAt(history.lastIndex)); lastPush = 0L }
                 }, enabled = history.isNotEmpty(), modifier = Modifier.size(36.dp)) { Icon(Icons.AutoMirrored.Rounded.Undo, tr("Undo"), Modifier.size(20.dp)) }
-                // the play button of the editor is Save & Run: the plugin is saved, reloaded and started
+                // beta 56: Save & Run saves, reloads and starts the plugin; play / pause sends or stops its frame events; step sends one
+                IconButton(onClick = { saveAndRun(); StudioRuntime.playing = true }, enabled = loaded, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.Replay, tr("Save & Run"), Modifier.size(20.dp))
+                }
+                val playingNow = StudioRuntime.playing
                 Box(
                     Modifier.height(30.dp).width(48.dp).clip(RoundedCornerShape(15.dp))
-                        .background(if (loaded) ucs.primary else ucs.surfaceVariant).clickable(enabled = loaded) { saveAndRun() },
+                        .background(if (playingNow) ucs.primary else ucs.surfaceVariant).clickable(enabled = loaded) { StudioRuntime.playing = !playingNow },
                     contentAlignment = Alignment.Center
-                ) { Icon(Icons.Rounded.PlayArrow, tr("Save & Run"), Modifier.size(22.dp), tint = ucs.onPrimary) }
+                ) { Icon(if (playingNow) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, tr(if (playingNow) "Pause" else "Play"), Modifier.size(22.dp), tint = if (playingNow) ucs.onPrimary else ucs.onSurface) }
+                IconButton(onClick = { StudioRuntime.stepTick++ }, enabled = loaded && !playingNow, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.SkipNext, tr("Step one frame"), Modifier.size(20.dp))
+                }
                 IconButton(onClick = { versionsOpen = true }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.History, tr("Versions"), Modifier.size(20.dp)) }
             }
             Spacer(Modifier.width(6.dp))
@@ -428,6 +435,9 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
         if (unity) {
+            // beta 56: the Studio sends the plugin's frame events itself while it is playing, and stops when it closes
+            DisposableEffect(Unit) { onDispose { StudioRuntime.reset() } }
+            StudioFrameDriver()
             MaterialTheme(colorScheme = StudioDark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {

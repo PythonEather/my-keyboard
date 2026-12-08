@@ -1631,7 +1631,8 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             snapNs = if (timedSnap) System.nanoTime() - tSnap else 0L
             sceneSnap = snap
             sceneState = snap.state
-            camFrame = SceneFrame.of(snap.state.camera, w.toFloat() / h)
+            // 12.1.0 beta 56: the docked Studio draws its scene view with its own orbit camera (StudioView), whatever the plugin sets
+            camFrame = SceneFrame.of(StudioView.cameraFor(item.liveKey) ?: snap.state.camera, w.toFloat() / h)
         }
         sceneFrame = camFrame
 

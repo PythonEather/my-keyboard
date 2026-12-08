@@ -209,12 +209,37 @@ private fun SceneViewport(
     val snapNow by rememberUpdatedState(snapOn)
     val viewSizeNow by rememberUpdatedState(viewSize)
     // the picture is VIEW_W × VIEW_H in the portrait tab; docked, it takes the shape of the scene view so that nothing is stretched
-    val vh = VIEW_H
-    val vw = if (docked && viewSize.width > 1 && viewSize.height > 1) (VIEW_H * viewSize.width.toFloat() / viewSize.height).toInt().coerceIn(240, 640) else VIEW_W
+    // beta 56: the docked editor shows the scene with the real renderer (the GL layer of the game, with its own orbit camera), so its
+    // pictures are in view pixels; the portrait tab keeps the quick preview
+    val real = docked && layer.liveKey != null
+    val vh = if (real) max(1, viewSize.height) else VIEW_H
+    val vw = if (real) max(1, viewSize.width) else if (docked && viewSize.width > 1 && viewSize.height > 1) (VIEW_H * viewSize.width.toFloat() / viewSize.height).toInt().coerceIn(240, 640) else VIEW_W
     val vwNow by rememberUpdatedState(vw)
+    val vhNow by rememberUpdatedState(vh)
     val gizmosNow by rememberUpdatedState(gizmosOn)
 
     fun isLive(): Boolean { val k = currentLayer.liveKey; return k != null && SceneStore.has(k) }
+
+    // beta 56: the real renderer reads the scene from the live store. When the plugin is not running the Studio makes the scene
+    // itself (from its first state) and drops it again when it closes, unless the plugin has taken it over by then
+    var studioOwned by remember(layerKey) { mutableStateOf(false) }
+    if (real) {
+        DisposableEffect(layerKey) {
+            val k = currentLayer.liveKey
+            val app = context.applicationContext
+            for (f in SceneFiles.readable(plugin.files.keys)) GlTextureFiles.register(app, plugin, f)
+            for (src in SceneFiles.named(spec.initial.textureSources())) GlTextureFiles.register(app, plugin, src)
+            var owned = false
+            if (k != null && !SceneStore.has(k)) { GlSupport.resetScene(k, currentSpec); owned = true; studioOwned = true }
+            onDispose {
+                if (k != null) {
+                    StudioView.clear(k)
+                    val runs = (ScriptHost.overlayOf(plugin.id) + ScriptHost.backgroundOf(plugin.id)).any { it is OverlayItem.Gl && it.liveKey == k }
+                    if (owned && !runs) GlSupport.dropScene(k)
+                }
+            }
+        }
+    }
 
     /** The camera the picture is drawn with: the orbit camera, or the plugin's own. */
     fun cameraNow(): SceneCamera =
@@ -269,8 +294,15 @@ private fun SceneViewport(
     LaunchedEffect(selectRequest) {
         if (selectRequest != null) { selected = selectRequest; onSelectRequestHandled() }
     }
+    // the orbit camera of the real renderer (the plugin's own camera is used when "Plugin camera" is on)
+    if (real) LaunchedEffect(layerKey, camTick, useSceneCamera) {
+        val k = currentLayer.liveKey ?: return@LaunchedEffect
+        if (useSceneCamera) StudioView.clear(k)
+        else StudioView.set(k, withContext(Dispatchers.Default) { cameraNow() })
+    }
     // draw
     LaunchedEffect(layerKey, tick, camTick, animTick, selected, useSceneCamera, vw) {
+        if (real) return@LaunchedEffect
         val st = shown
         val result = withContext(Dispatchers.Default) {
             val cam = if (useSceneCamera) st.camera else {
@@ -283,6 +315,22 @@ private fun SceneViewport(
         bitmap = Bitmap.createBitmap(result.pixels, vw, vh, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
     LaunchedEffect(tick) { if (selected != null && shown.objects[selected!!] == null) selected = null }
+
+    /** The object under a finger on the real picture: a ray from the camera through the point against the boxes of the visible objects. */
+    fun pickReal(x: Float, y: Float): String? {
+        val w = vwNow
+        val h = vhNow
+        val ray = StudioGizmo.ray(SceneFrame.of(cameraNow(), w.toFloat() / h), w, h, x, y)
+        val boxes = shownNow.objects.values.filter { it.visible }.map { it.id to ScenePreview.objectBox(it, cache) }
+        return StudioGizmo.pickBoxes(ray, boxes)
+    }
+
+    /** The orbit camera moved: the GL thread gets the new one at once, without waiting for the effect. */
+    fun pushCamera() {
+        val k = currentLayer.liveKey
+        val o = holder.orbit
+        if (real && !useSceneCamera && k != null && o != null) StudioView.set(k, o.toCamera())
+    }
 
     // ---- the parts of the screen: the portrait tab stacks them, the docked editor puts them around the scene
     val cameraUi: @Composable () -> Unit = {
@@ -319,11 +367,13 @@ private fun SceneViewport(
                             o.turn(pan.x * 0.4f, pan.y * 0.4f)
                             if (zoom != 1f) o.zoom(zoom)
                             camTick++
+                            pushCamera()
                         }
                     }
                 }
                 .pointerInput(layerKey) {
                     detectTapGestures { off ->
+                        if (real) { selected = pickReal(off.x, off.y); note = null; return@detectTapGestures }
                         val f = frame ?: return@detectTapGestures
                         val x = (off.x / viewSize.width * f.w).toInt()
                         val y = (off.y / viewSize.height * f.h).toInt()
@@ -343,12 +393,13 @@ private fun SceneViewport(
                         val vs = viewSizeNow
                         if (vs.width <= 1 || vs.height <= 1) return@awaitEachGesture
                         val w = vwNow
+                        val h = vhNow
                         val kx = w.toFloat() / vs.width
-                        val ky = VIEW_H.toFloat() / vs.height
-                        val fr = SceneFrame.of(cameraNow(), w.toFloat() / VIEW_H)
+                        val ky = h.toFloat() / vs.height
+                        val fr = SceneFrame.of(cameraNow(), w.toFloat() / h)
                         val fromX = down.position.x * kx
                         val fromY = down.position.y * ky
-                        val handle = StudioGizmo.hit(StudioGizmo.layout(fr, w, VIEW_H, obj.pos), fromX, fromY)
+                        val handle = StudioGizmo.hit(StudioGizmo.layout(fr, w, h, obj.pos), fromX, fromY)
                         if (handle == StudioGizmo.NONE) return@awaitEachGesture
                         down.consume()
                         val start = obj.pos.copyOf()
@@ -362,7 +413,7 @@ private fun SceneViewport(
                                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                                 ch.consume()
                                 if (!ch.pressed) break
-                                val np = StudioGizmo.moved(fr, w, VIEW_H, start, handle, fromX, fromY, ch.position.x * kx, ch.position.y * ky, step)
+                                val np = StudioGizmo.moved(fr, w, h, start, handle, fromX, fromY, ch.position.x * kx, ch.position.y * ky, step)
                                 if (np != null && !np.contentEquals(last)) {
                                     last = np
                                     patch(mapOf("objects" to mapOf(id to mapOf("pos" to np.toList()))))
@@ -375,7 +426,23 @@ private fun SceneViewport(
                     }
                 }
         ) {
-            bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Low) }
+            if (real) {
+                // the game's own GL layer, filling the view; the layer id and plugin id stay, so models, pictures and the live scene are the game's
+                val glItem = remember(layer) { layer.copy(x = 0f, y = 0f, w = 0f, h = 0f, alpha = 1f, rotation = 0f) }
+                GlItemLayer(glItem)
+                // the outline of the selected object: its box in the world, drawn over the picture
+                val outlined = selected?.let { shown.objects[it] }?.takeIf { it.visible }
+                if (outlined != null) Canvas(Modifier.fillMaxSize()) {
+                    @Suppress("UNUSED_VARIABLE") val redraw = camTick + tick + dragging
+                    val fr = SceneFrame.of(cameraNow(), vw.toFloat() / vh)
+                    val corners = StudioGizmo.boxCorners(ScenePreview.objectBox(outlined, cache)).map { StudioGizmo.project(fr, vw, vh, it) }
+                    for (e in StudioGizmo.BOX_EDGES) {
+                        val a = corners[e[0]] ?: continue
+                        val b = corners[e[1]] ?: continue
+                        drawLine(Color(0xFFF2A33A), Offset(a[0], a[1]), Offset(b[0], b[1]), strokeWidth = 1.5.dp.toPx())
+                    }
+                }
+            } else bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Low) }
             val handlesOf = selected?.let { shown.objects[it] }?.takeIf { it.visible && gizmosOn }
             if (handlesOf != null) {
                 Canvas(Modifier.fillMaxSize()) {
@@ -401,8 +468,8 @@ private fun SceneViewport(
             }
             val f = frame
             Text(
-                (if (isLive()) tr("live") else tr("not running: first state")) + " · " + shown.objects.size + " " + tr("objects") +
-                    (if (f != null && f.drawn >= 0 && f.triangles > 45_000) " · " + tr("thinned out for speed") else ""),
+                (if (real && StudioRuntime.playing) tr("playing") else if (real && studioOwned) tr("edit mode") else if (isLive()) tr("live") else tr("not running: first state")) + " · " + shown.objects.size + " " + tr("objects") +
+                    (if (!real && f != null && f.drawn >= 0 && f.triangles > 45_000) " · " + tr("thinned out for speed") else ""),
                 Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color(0x66000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                 color = Color.White, style = MaterialTheme.typography.labelSmall
             )
@@ -424,6 +491,7 @@ private fun SceneViewport(
                 extent = ScenePreview.bounds(shown, cache)?.let { b -> max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])) } ?: 10f,
                 onPatch = { p -> patch(p) },
                 onWrite = { edit -> reportWrite(edit, sel.id) },
+                docked = docked,
                 animFiles = animFiles,
                 onAddAnim = { f ->
                     val e = SceneSource.addAnim(sourceNow, sel.model, f, lua)
@@ -552,7 +620,7 @@ private fun PropertiesPanel(
     obj: SceneObject, source: String, lua: Boolean, editable: Boolean, updateCode: Boolean, onUpdateCode: (Boolean) -> Unit,
     note: String?, clips: List<String>, extent: Float,
     onPatch: (Map<String, Any?>) -> Unit, onWrite: (SceneSource.Edit?) -> Unit, onGoToLine: () -> Unit,
-    animFiles: List<String> = emptyList(), onAddAnim: (String) -> Unit = {}
+    animFiles: List<String> = emptyList(), onAddAnim: (String) -> Unit = {}, docked: Boolean = false
 ) {
     val cs = MaterialTheme.colorScheme
     val id = obj.id
@@ -571,9 +639,16 @@ private fun PropertiesPanel(
                 Icon(Icons.Rounded.Code, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(tr("Go to code"))
             }
         }
-        VecRows(tr("Position"), obj.pos, -range, range, { setVec("pos", it) }, { writeVec("pos", it) })
-        VecRows(tr("Rotation"), obj.rot, -180f, 180f, { setVec("rot", it) }, { writeVec("rot", it) })
-        VecRows(tr("Scale"), obj.scale, 0.01f, max(5f, (obj.scale.maxOrNull() ?: 1f) * 2f), { setVec("scale", it) }, { writeVec("scale", it) })
+        if (docked) {
+            // beta 56: number fields like the Unity Inspector (tap to type, drag the letter to scrub)
+            NumberRows(tr("Position"), obj.pos, max(0.01f, range / 400f), { setVec("pos", it) }, { writeVec("pos", it) })
+            NumberRows(tr("Rotation"), obj.rot, 0.5f, { setVec("rot", it) }, { writeVec("rot", it) })
+            NumberRows(tr("Scale"), obj.scale, 0.01f, { setVec("scale", it) }, { writeVec("scale", it) })
+        } else {
+            VecRows(tr("Position"), obj.pos, -range, range, { setVec("pos", it) }, { writeVec("pos", it) })
+            VecRows(tr("Rotation"), obj.rot, -180f, 180f, { setVec("rot", it) }, { writeVec("rot", it) })
+            VecRows(tr("Scale"), obj.scale, 0.01f, max(5f, (obj.scale.maxOrNull() ?: 1f) * 2f), { setVec("scale", it) }, { writeVec("scale", it) })
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Visible"), Modifier.weight(1f))
             Switch(checked = obj.visible, onCheckedChange = {
@@ -642,6 +717,23 @@ private fun PropertiesPanel(
             }
         }
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.primary) }
+    }
+}
+
+/** A row of three number fields, X Y Z in the axis colours of the move handles. */
+@Composable
+private fun NumberRows(label: String, v: FloatArray, step: Float, onChange: (FloatArray) -> Unit, onFinish: (FloatArray) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Text(label, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        listOf("X", "Y", "Z").forEachIndexed { axis, name ->
+            StudioNumberField(
+                name, AXIS_COLORS[axis], v[axis], step,
+                onChange = { nv -> onChange(v.copyOf().also { it[axis] = nv }) },
+                onFinish = { nv -> onFinish(v.copyOf().also { it[axis] = nv }) },
+                modifier = Modifier.weight(1f)
+            )
+        }
     }
 }
 

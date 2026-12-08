@@ -104,6 +104,19 @@ object ScenePreview {
         }
     }
 
+    /** minX, minY, minZ, maxX, maxY, maxZ of one object in the world (the box of its model, turned and scaled). */
+    fun objectBox(o: SceneObject, cache: ModelCache): FloatArray {
+        val b = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
+        val tmp = FloatArray(3)
+        val mb = (cache.get(o.model) ?: cache.placeholder()).bounds()
+        val m = Mat4.trs(o.pos, o.rot, o.scale)
+        for (i in 0 until 8) {
+            Mat4.transformPoint(m, if (i and 1 == 0) mb[0] else mb[3], if (i and 2 == 0) mb[1] else mb[4], if (i and 4 == 0) mb[2] else mb[5], tmp, 0)
+            for (a in 0 until 3) { b[a] = min(b[a], tmp[a]); b[3 + a] = max(b[3 + a], tmp[a]) }
+        }
+        return b
+    }
+
     /** minX, minY, minZ, maxX, maxY, maxZ of everything visible, or null for an empty scene. */
     fun bounds(state: SceneState, cache: ModelCache): FloatArray? {
         val b = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)

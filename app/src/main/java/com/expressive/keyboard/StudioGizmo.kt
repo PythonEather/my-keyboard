@@ -170,4 +170,48 @@ object StudioGizmo {
         }
         return min(1e6f, base * m)
     }
+
+    /** The distance along a ray at which it enters the box [b] (minX, minY, minZ, maxX, maxY, maxZ), or null when it misses. */
+    fun rayBox(o: FloatArray, d: FloatArray, b: FloatArray): Float? {
+        var tMin = 0f
+        var tMax = Float.MAX_VALUE
+        for (a in 0 until 3) {
+            if (abs(d[a]) < 1e-9f) {
+                if (o[a] < b[a] || o[a] > b[3 + a]) return null
+            } else {
+                var t1 = (b[a] - o[a]) / d[a]
+                var t2 = (b[3 + a] - o[a]) / d[a]
+                if (t1 > t2) { val s = t1; t1 = t2; t2 = s }
+                if (t1 > tMin) tMin = t1
+                if (t2 < tMax) tMax = t2
+                if (tMin > tMax) return null
+            }
+        }
+        return tMin
+    }
+
+    /** The id of the nearest box a [ray] (origin and direction) hits, or null. Used by the real renderer, which has no picture to read an id from. */
+    fun pickBoxes(ray: Array<FloatArray>, boxes: List<Pair<String, FloatArray>>): String? {
+        var best: String? = null
+        var bestT = Float.MAX_VALUE
+        for ((id, b) in boxes) {
+            val t = rayBox(ray[0], ray[1], b) ?: continue
+            if (t < bestT) { bestT = t; best = id }
+        }
+        return best
+    }
+
+    /** The 8 corners of a box; bit 0 of the index is x, bit 1 is y, bit 2 is z (0 = the minimum). */
+    fun boxCorners(b: FloatArray): Array<FloatArray> = Array(8) { i ->
+        floatArrayOf(if (i and 1 == 0) b[0] else b[3], if (i and 2 == 0) b[1] else b[4], if (i and 4 == 0) b[2] else b[5])
+    }
+
+    /** The 12 edges of a box as pairs of corner indexes: two corners that differ in one bit. */
+    val BOX_EDGES: Array<IntArray> = Array(12) { n ->
+        val bit = n / 4
+        val k = n % 4
+        // the four corners with that bit off, in order
+        val low = (0 until 8).filter { it and (1 shl bit) == 0 }[k]
+        intArrayOf(low, low or (1 shl bit))
+    }
 }

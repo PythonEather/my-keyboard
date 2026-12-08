@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta56
+
+**This is beta 56 of 12.1.0.** PocketLight Phase 4, step 2: the docked Studio draws its scene view with the real renderer, with an orbit camera of its own, tap-to-select with an outline, play / pause / step in the top bar (the Studio sends the plugin's frame events), and Unity-style number fields in the Inspector. Full notes in `release-notes/12.1.0beta56.md`.
+
 ## 12.1.0beta55
 
 **This is beta 55 of 12.1.0.** PocketLight Phase 4, step 1: the docked, Unity-style Plugin Studio, opened from PocketLight's "Open Studio (alpha)".
