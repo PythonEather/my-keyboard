@@ -1,0 +1,24 @@
+diff --git a/app/src/test/java/com/expressive/keyboard/WorldFilesTest.kt b/app/src/test/java/com/expressive/keyboard/WorldFilesTest.kt
+index 5628b84..a4f85aa 100644
+--- a/app/src/test/java/com/expressive/keyboard/WorldFilesTest.kt
++++ b/app/src/test/java/com/expressive/keyboard/WorldFilesTest.kt
+@@ -95,13 +95,15 @@ class WorldFilesTest {
+     }
+ 
+     @Test fun previewDrawsOnlyWhatTheSceneCanHold() {
++        // the limit is SceneParser.limit() (it was 256, and is 2048 since instancing), so the file gets more objects than that
++        val total = SceneParser.limit() + 300
+         val sb = StringBuilder("""{ "objects": [""")
+-        for (i in 1..400) { if (i > 1) sb.append(','); sb.append("""{ "id": "o$i", "model": "cube", "pos": [$i, 0, 0] }""") }
++        for (i in 1..total) { if (i > 1) sb.append(','); sb.append("""{ "id": "o$i", "model": "cube", "pos": [$i, 0, 0] }""") }
+         sb.append("]}")
+         val r = WorldFiles.resolve(WorldFiles.parseMap("maps/big.json", sb.toString())) { null }
+-        assertEquals(400, r.objects.size)            // the file itself has no such limit
++        assertEquals(total, r.objects.size)            // the file itself has no such limit
+         val p = WorldFiles.preview(r)
+-        assertEquals(SceneParser.MAX_OBJECTS, (p.scene["objects"] as List<*>).size)
+-        assertTrue(p.notes.any { it.contains("400") })
++        assertEquals(SceneParser.limit(), (p.scene["objects"] as List<*>).size)
++        assertTrue(p.notes.any { it.contains("the file has $total") })
+     }
+ }
