@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta45
+
+**This is beta 45 of 12.1.0.** A test build for the cost of the last 3D pass.
+
+- The last 3D pass now scales its sharpening with how much the frame is stretched. At 100% (no stretch) it is off, so the pass reads the picture once instead of five times per pixel. From about 80% down it is at full strength, as before.
+- To check: compare `last pass` in the `3D pass split` rows at 100% with beta 44 (world at 100% was 12.4 ms).
+
 ## 12.1.0beta44
 
 **This is beta 44 of 12.1.0.** A test build for clean 3D resolution runs.

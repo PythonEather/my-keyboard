@@ -7,7 +7,11 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.1.0beta41 | 2026-12-08 | _not committed yet_ | |
+| 12.1.0beta45 | 2026-12-08 | _not committed yet_ | |
+| 12.1.0beta44 | 2026-12-08 | `d50ac7e` | 12.1.0beta44: lock 3D resolution and full screen test switches |
+| 12.1.0beta43 | 2026-12-08 | `f5913c2` | 12.1.0beta43: 3D pass split, flat/16-bit/no-sharpen test switches |
+| 12.1.0beta42 | 2026-12-08 | `5808091` | 12.1.0beta42: 3D frames report, resolution test switches |
+| 12.1.0beta41 | 2026-12-08 | `5df96e3` | 12.1.0beta41: 3D scene shader cache, shader source in report |
 | 12.1.0beta40 | 2026-12-08 | `9267763` | 12.1.0beta40: emoji suggestions, faster glide start, texture bind skip |
 | 12.1.0beta39 | 2026-12-08 | `6c4e16f` | 12.1.0beta39: Lua GC generational switch and Lua collector report lines |
 | 12.1.0beta38 | 2026-12-07 | `f34daf6` | 12.1.0beta38: Play only line in the report (frames while a game screen is open) |

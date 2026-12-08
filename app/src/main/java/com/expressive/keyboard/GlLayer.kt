@@ -1267,7 +1267,9 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, smTex)
         GLES20.glUniform1i(upTex, 0)
         GLES20.glUniform4f(upP, rw.toFloat() / tw, rh.toFloat() / th, 1f / tw, 1f / th)
-        GLES20.glUniform1f(upK, if (sharpOn) SHARPNESS else 0f)
+        // the unsharp mask only makes sense when the frame is stretched up: at (almost) 1:1 it costs 4 extra reads per pixel for nothing
+        val stretch = (if (turned != 0) sh else sw).toFloat() / max(1, rw)
+        GLES20.glUniform1f(upK, if (sharpOn) SHARPNESS * ((stretch - 1f) / 0.25f).coerceIn(0f, 1f) else 0f)
         GLES20.glUniform1f(upT, turned.toFloat())
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         val q = quadBuf ?: floatBuf(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)).also { quadBuf = it }
