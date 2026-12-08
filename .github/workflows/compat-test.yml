@@ -14,4 +14,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/android-setup
-      - run: ./gradlew testDebugUnitTest --tests '*PluginCompatTest' --tests '*WorldCompatTest' --tests '*PocketLightContractTest' --tests '*WorldFilesTest' --stacktrace
+      - run: ./gradlew testDebugUnitTest --tests '*PluginCompatTest' --tests '*WorldCompatTest' --tests '*PocketLightContractTest' --tests '*WorldFilesTest' --tests '*StudioFileKindTest' --stacktrace

@@ -161,7 +161,7 @@ private class ConsoleLine(val text: String, val kind: Int) // 0 output, 1 comman
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
+internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, onClose: () -> Unit) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -214,7 +214,8 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
         tfv = v
     }
 
-    var tab by remember { mutableIntStateOf(0) }
+    // unity: the docked, Unity-style editor of PocketLight (beta 55); it opens on the Scene
+    var tab by remember { mutableIntStateOf(if (unity) 1 else 0) }
     var sceneSelect by remember { mutableStateOf<String?>(null) }
     var runAt by remember(id) { mutableLongStateOf(0L) }
     var status by remember(id) { mutableStateOf<String?>(null) }
@@ -300,11 +301,148 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
 
     fun requestClose() { if (dirty) confirmClose = true else onClose() }
 
+    // tab codes: 0 Code, 1 Scene, 2 Log, 3 Patch, 4 Shell, 5 Files (plugins with files only, after Code)
+    val tabCodes = if (isPkg) listOf(0, 5, 1, 2, 3, 4) else listOf(0, 1, 2, 3, 4)
+    val tabNames = mapOf(0 to tr("Code"), 1 to tr("Scene"), 2 to tr("Log"), 3 to tr("Patch"), 4 to tr("Shell"), 5 to tr("Files"))
+    // the files of the plugin for the Project panel of the docked editor
+    val projectFiles = remember(pkg, isPkg) { if (isPkg) runCatching { PluginPackage.list(pkg) }.getOrDefault(emptyList()).map { it.path }.sorted() else emptyList() }
+    fun openProjectFile(path: String) {
+        when (StudioFileKind.of(path)) {
+            StudioFileKind.MAP -> { mapRequest = path; tab = 1 }
+            StudioFileKind.SCRIPT -> if (path == runCatching { PluginPackage.mainPath(pkg) }.getOrNull()) tab = 0 else tab = 5
+            else -> tab = 5
+        }
+    }
+
+    val statusBlock: @Composable (Boolean) -> Unit = { compact ->
+        // ---------- result of the last run
+        val lastError = ScriptHost.logs[id].orEmpty().lastOrNull { it.level >= 3 && it.at >= runAt && runAt > 0L }
+        val banner = status ?: lastError?.text
+        if (banner != null) {
+            val n = errorLine(banner)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.errorContainer)
+                    .clickable { if (n != null) jumpToLine(n) else tab = 2 }.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Rounded.ErrorOutline, null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(18.dp))
+                Text(
+                    banner.take(if (compact) 160 else 220) + if (n != null) "  → " + tr("tap to go to line {0}", n) else "",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.onErrorContainer, maxLines = if (compact) 2 else 4
+                )
+            }
+        } else if (!compact && runAt > 0L && ScriptHost.stoppedMods[id] == null) {
+            Text("✓ " + tr("Running the saved version"), Modifier.padding(horizontal = 16.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        }
+        ScriptHost.stoppedMods[id]?.let {
+            Text("⏸ " + it, Modifier.padding(horizontal = 16.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+    }
+    val tabContent: @Composable () -> Unit = {
+        when {
+            !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            tab == 0 -> StudioCodeTab(
+                tfv = tfv, onChange = { edit(it) }, editable = editable, tooBig = tooBig, lua = lua,
+                vScroll = vScroll, plugin = plugin,
+                onShowInScene = { sceneSelect = it; tab = 1 }
+            )
+            tab == 1 -> {
+                val sceneTab: @Composable () -> Unit = {
+                    StudioSceneTab(
+                        plugin = plugin, source = tfv.text, lua = lua, editable = editable,
+                        selectRequest = sceneSelect, onSelectRequestHandled = { sceneSelect = null },
+                        onSourceEdit = { edit(TextFieldValue(it, tfv.selection)) },
+                        onGoToLine = { jumpToLine(it) },
+                        docked = unity, projectFiles = projectFiles, onOpenFile = { openProjectFile(it) }
+                    )
+                }
+                if (isPkg) StudioSceneOrMaps(pkg, mapRequest, { mapRequest = null }, sceneTab) else sceneTab()
+            }
+            tab == 5 -> StudioFilesTab(
+                pkg = pkg, editable = editable, plugin = plugin,
+                onChange = { pkg = it },
+                onOpenMain = { tab = 0 },
+                onPreviewMap = { mapRequest = it; tab = 1 },
+                onBuildZip = {
+                    val stem = id.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "plugin" }
+                    zipLauncher.launch("$stem.zip")
+                }
+            )
+            tab == 2 -> StudioLogTab(plugin, tfv.text, onJump = { jumpToLine(it) })
+            tab == 3 -> StudioPatchTab(
+                editable = editable,
+                current = tfv.text,
+                onApplied = { text, run ->
+                    history += tfv.text
+                    tfv = TextFieldValue(text)
+                    if (run) saveAndRun(text) else tab = 0
+                }
+            )
+            else -> StudioShellTab(
+                plugin = plugin, source = tfv.text,
+                onUndo = {
+                    val last = snaps.list(id).firstOrNull()
+                    if (last == null) "no saved versions yet" else { restore(snaps.read(last)); "restored the version from " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(last.at)) }
+                },
+                onVersions = { snaps.list(id).size }
+            )
+        }
+    }
+    val unityTopBar: @Composable () -> Unit = {
+        val ucs = MaterialTheme.colorScheme
+        Row(
+            Modifier.fillMaxWidth().height(40.dp).background(ucs.surfaceContainerHigh).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            IconButton(onClick = { requestClose() }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, tr("Close"), Modifier.size(20.dp)) }
+            Column(Modifier.weight(1f)) {
+                Text(tr(plugin.name), fontSize = 14.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(
+                    (if (!editable) tr("read only") else if (dirty) tr("not saved") else tr("saved")) + " · " + (if (lua) "Lua" else "JavaScript") + (if (isPkg) " · " + tr("package") else ""),
+                    fontSize = 11.sp, color = if (dirty) ucs.tertiary else ucs.onSurfaceVariant, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+            }
+            if (editable) {
+                IconButton(onClick = {
+                    if (history.isNotEmpty()) { tfv = TextFieldValue(history.removeAt(history.lastIndex)); lastPush = 0L }
+                }, enabled = history.isNotEmpty(), modifier = Modifier.size(36.dp)) { Icon(Icons.AutoMirrored.Rounded.Undo, tr("Undo"), Modifier.size(20.dp)) }
+                // the play button of the editor is Save & Run: the plugin is saved, reloaded and started
+                Box(
+                    Modifier.height(30.dp).width(48.dp).clip(RoundedCornerShape(15.dp))
+                        .background(if (loaded) ucs.primary else ucs.surfaceVariant).clickable(enabled = loaded) { saveAndRun() },
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Rounded.PlayArrow, tr("Save & Run"), Modifier.size(22.dp), tint = ucs.onPrimary) }
+                IconButton(onClick = { versionsOpen = true }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.History, tr("Versions"), Modifier.size(20.dp)) }
+            }
+            Spacer(Modifier.width(6.dp))
+            val dockCodes = if (isPkg) listOf(1, 5, 0, 2, 3, 4) else listOf(1, 0, 2, 3, 4)
+            Row(Modifier.widthIn(max = 330.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                dockCodes.forEach { code -> StudioDockTab(tabNames[code].orEmpty(), tab == code) { tab = code } }
+            }
+        }
+    }
+
     Dialog(
         onDismissRequest = { requestClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
-        Surface(Modifier.fillMaxSize(), color = cs.surface) {
+        if (unity) {
+            MaterialTheme(colorScheme = StudioDark) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+                        unityTopBar()
+                        statusBlock(true)
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            when {
+                                !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                                else -> tabContent()
+                            }
+                        }
+                    }
+                }
+            }
+        } else Surface(Modifier.fillMaxSize(), color = cs.surface) {
             Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                 // ---------- top bar
                 Row(
@@ -338,32 +476,8 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
                         Text(if (isPkg) tr("Update plugin") else tr("Save & Run"), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
                 }
-                // ---------- result of the last run
-                val lastError = ScriptHost.logs[id].orEmpty().lastOrNull { it.level >= 3 && it.at >= runAt && runAt > 0L }
-                val banner = status ?: lastError?.text
-                if (banner != null) {
-                    val n = errorLine(banner)
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(12.dp)).background(cs.errorContainer)
-                            .clickable { if (n != null) jumpToLine(n) else tab = 2 }.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Rounded.ErrorOutline, null, tint = cs.onErrorContainer, modifier = Modifier.size(18.dp))
-                        Text(
-                            banner.take(220) + if (n != null) "  → " + tr("tap to go to line {0}", n) else "",
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = cs.onErrorContainer, maxLines = 4
-                        )
-                    }
-                } else if (runAt > 0L && ScriptHost.stoppedMods[id] == null) {
-                    Text("✓ " + tr("Running the saved version"), Modifier.padding(horizontal = 16.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = cs.primary)
-                }
-                ScriptHost.stoppedMods[id]?.let {
-                    Text("⏸ " + it, Modifier.padding(horizontal = 16.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = cs.error)
-                }
+                statusBlock(false)
                 // ---------- tabs
-                // tab codes: 0 Code, 1 Scene, 2 Log, 3 Patch, 4 Shell, 5 Files (plugins with files only, after Code)
-                val tabCodes = if (isPkg) listOf(0, 5, 1, 2, 3, 4) else listOf(0, 1, 2, 3, 4)
-                val tabNames = mapOf(0 to tr("Code"), 1 to tr("Scene"), 2 to tr("Log"), 3 to tr("Patch"), 4 to tr("Shell"), 5 to tr("Files"))
                 // scrollable: six equal tabs broke the words ("Cod/e") on a narrow screen or with a large font
                 ScrollableTabRow(selectedTabIndex = tabCodes.indexOf(tab).coerceAtLeast(0), edgePadding = 0.dp) {
                     tabCodes.forEach { code ->
@@ -371,53 +485,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, onClose: () -> Unit) {
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    when {
-                        !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                        tab == 0 -> StudioCodeTab(
-                            tfv = tfv, onChange = { edit(it) }, editable = editable, tooBig = tooBig, lua = lua,
-                            vScroll = vScroll, plugin = plugin,
-                            onShowInScene = { sceneSelect = it; tab = 1 }
-                        )
-                        tab == 1 -> {
-                            val sceneTab: @Composable () -> Unit = {
-                                StudioSceneTab(
-                                    plugin = plugin, source = tfv.text, lua = lua, editable = editable,
-                                    selectRequest = sceneSelect, onSelectRequestHandled = { sceneSelect = null },
-                                    onSourceEdit = { edit(TextFieldValue(it, tfv.selection)) },
-                                    onGoToLine = { jumpToLine(it) }
-                                )
-                            }
-                            if (isPkg) StudioSceneOrMaps(pkg, mapRequest, { mapRequest = null }, sceneTab) else sceneTab()
-                        }
-                        tab == 5 -> StudioFilesTab(
-                            pkg = pkg, editable = editable, plugin = plugin,
-                            onChange = { pkg = it },
-                            onOpenMain = { tab = 0 },
-                            onPreviewMap = { mapRequest = it; tab = 1 },
-                            onBuildZip = {
-                                val stem = id.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "plugin" }
-                                zipLauncher.launch("$stem.zip")
-                            }
-                        )
-                        tab == 2 -> StudioLogTab(plugin, tfv.text, onJump = { jumpToLine(it) })
-                        tab == 3 -> StudioPatchTab(
-                            editable = editable,
-                            current = tfv.text,
-                            onApplied = { text, run ->
-                                history += tfv.text
-                                tfv = TextFieldValue(text)
-                                if (run) saveAndRun(text) else tab = 0
-                            }
-                        )
-                        else -> StudioShellTab(
-                            plugin = plugin, source = tfv.text,
-                            onUndo = {
-                                val last = snaps.list(id).firstOrNull()
-                                if (last == null) "no saved versions yet" else { restore(snaps.read(last)); "restored the version from " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(last.at)) }
-                            },
-                            onVersions = { snaps.list(id).size }
-                        )
-                    }
+                    tabContent()
                 }
             }
         }

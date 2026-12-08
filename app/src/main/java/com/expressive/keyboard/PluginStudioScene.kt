@@ -96,7 +96,10 @@ internal fun StudioSceneTab(
     selectRequest: String?,
     onSelectRequestHandled: () -> Unit,
     onSourceEdit: (String) -> Unit,
-    onGoToLine: (Int) -> Unit
+    onGoToLine: (Int) -> Unit,
+    docked: Boolean = false,
+    projectFiles: List<String> = emptyList(),
+    onOpenFile: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -114,6 +117,28 @@ internal fun StudioSceneTab(
     var layerId by remember(plugin.id) { mutableStateOf<String?>(null) }
     val layer = sceneLayers.firstOrNull { it.id == layerId } ?: sceneLayers.firstOrNull()
 
+    if (docked) {
+        // the docked editor (beta 55): panels around the scene, no scrolling page
+        Column(Modifier.fillMaxSize()) {
+            if (layer == null) {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                    Text(
+                        tr("No 3D scene is running for this plugin. A scene appears when the plugin sends kb.overlay([...]) with a gl element that has scene: { … }. Turn the plugin on and open the keyboard once, then come back."),
+                        style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant
+                    )
+                }
+                StudioProjectPanel(plugin, projectFiles, onOpenFile)
+            } else {
+                SceneViewport(
+                    plugin = plugin, source = source, lua = lua, editable = editable, layer = layer, layers = sceneLayers,
+                    onPickLayer = { layerId = it }, selectRequest = selectRequest, onSelectRequestHandled = onSelectRequestHandled,
+                    onSourceEdit = onSourceEdit, onGoToLine = onGoToLine,
+                    docked = true, projectFiles = projectFiles, onOpenFile = onOpenFile
+                )
+            }
+        }
+        return
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (layer == null) {
             Text(
@@ -141,7 +166,8 @@ private fun SceneViewport(
     plugin: KeyboardPlugin, source: String, lua: Boolean, editable: Boolean,
     layer: OverlayItem.Gl, layers: List<OverlayItem.Gl>, onPickLayer: (String?) -> Unit,
     selectRequest: String?, onSelectRequestHandled: () -> Unit,
-    onSourceEdit: (String) -> Unit, onGoToLine: (Int) -> Unit
+    onSourceEdit: (String) -> Unit, onGoToLine: (Int) -> Unit,
+    docked: Boolean = false, projectFiles: List<String> = emptyList(), onOpenFile: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -166,6 +192,11 @@ private fun SceneViewport(
     var updateCode by remember { mutableStateOf(true) }
     var note by remember(layerKey) { mutableStateOf<String?>(null) }
     var snapOn by remember { mutableStateOf(false) }
+    // the docked editor: the move handles can be hidden, and each panel can be folded away
+    var gizmosOn by remember { mutableStateOf(true) }
+    var hierOpen by remember { mutableStateOf(true) }
+    var inspOpen by remember { mutableStateOf(true) }
+    var projOpen by remember { mutableStateOf(true) }
     // which move handle a finger holds now (StudioGizmo.NONE when none): the handle is drawn bigger
     var dragging by remember(layerKey) { mutableIntStateOf(StudioGizmo.NONE) }
     // the finger handler below lives as long as the layer, so it reads the current values through these
@@ -177,6 +208,11 @@ private fun SceneViewport(
     val editableNow by rememberUpdatedState(editable)
     val snapNow by rememberUpdatedState(snapOn)
     val viewSizeNow by rememberUpdatedState(viewSize)
+    // the picture is VIEW_W × VIEW_H in the portrait tab; docked, it takes the shape of the scene view so that nothing is stretched
+    val vh = VIEW_H
+    val vw = if (docked && viewSize.width > 1 && viewSize.height > 1) (VIEW_H * viewSize.width.toFloat() / viewSize.height).toInt().coerceIn(240, 640) else VIEW_W
+    val vwNow by rememberUpdatedState(vw)
+    val gizmosNow by rememberUpdatedState(gizmosOn)
 
     fun isLive(): Boolean { val k = currentLayer.liveKey; return k != null && SceneStore.has(k) }
 
@@ -234,219 +270,275 @@ private fun SceneViewport(
         if (selectRequest != null) { selected = selectRequest; onSelectRequestHandled() }
     }
     // draw
-    LaunchedEffect(layerKey, tick, camTick, animTick, selected, useSceneCamera) {
+    LaunchedEffect(layerKey, tick, camTick, animTick, selected, useSceneCamera, vw) {
         val st = shown
         val result = withContext(Dispatchers.Default) {
             val cam = if (useSceneCamera) st.camera else {
                 val o = holder.orbit ?: ScenePreview.frameAll(st, cache).also { holder.orbit = it }
                 o.toCamera()
             }
-            ScenePreview.render(st, cache, cam, VIEW_W, VIEW_H, selected)
+            ScenePreview.render(st, cache, cam, vw, vh, selected)
         }
         frame = result
-        bitmap = Bitmap.createBitmap(result.pixels, VIEW_W, VIEW_H, Bitmap.Config.ARGB_8888).asImageBitmap()
+        bitmap = Bitmap.createBitmap(result.pixels, vw, vh, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
     LaunchedEffect(tick) { if (selected != null && shown.objects[selected!!] == null) selected = null }
 
-    // ---- layer chooser and camera
-    if (layers.size > 1) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            layers.forEach { l ->
-                FilterChip(selected = l.id == layer.id, onClick = { onPickLayer(l.id) }, label = { Text(l.id ?: "layer") })
+    // ---- the parts of the screen: the portrait tab stacks them, the docked editor puts them around the scene
+    val cameraUi: @Composable () -> Unit = {
+        // ---- layer chooser and camera
+        if (layers.size > 1) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                layers.forEach { l ->
+                    FilterChip(selected = l.id == layer.id, onClick = { onPickLayer(l.id) }, label = { Text(l.id ?: "layer") })
+                }
             }
         }
-    }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        FilterChip(selected = !useSceneCamera, onClick = { useSceneCamera = false; camTick++ }, label = { Text(tr("Orbit view")) },
-            leadingIcon = { Icon(Icons.Rounded.ViewInAr, null, Modifier.size(16.dp)) })
-        FilterChip(selected = useSceneCamera, onClick = { useSceneCamera = true; camTick++ }, label = { Text(tr("Plugin camera")) },
-            leadingIcon = { Icon(Icons.Rounded.Videocam, null, Modifier.size(16.dp)) })
-        Spacer(Modifier.weight(1f))
-        IconButton(onClick = {
-            holder.orbit = ScenePreview.frameAll(shown, cache, holder.orbit ?: ScenePreview.OrbitCamera())
-            useSceneCamera = false; camTick++
-        }) { Icon(Icons.Rounded.CenterFocusStrong, tr("Frame all")) }
-    }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected = !useSceneCamera, onClick = { useSceneCamera = false; camTick++ }, label = { Text(tr("Orbit view")) },
+                leadingIcon = { Icon(Icons.Rounded.ViewInAr, null, Modifier.size(16.dp)) })
+            FilterChip(selected = useSceneCamera, onClick = { useSceneCamera = true; camTick++ }, label = { Text(tr("Plugin camera")) },
+                leadingIcon = { Icon(Icons.Rounded.Videocam, null, Modifier.size(16.dp)) })
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = {
+                holder.orbit = ScenePreview.frameAll(shown, cache, holder.orbit ?: ScenePreview.OrbitCamera())
+                useSceneCamera = false; camTick++
+            }) { Icon(Icons.Rounded.CenterFocusStrong, tr("Frame all")) }
+        }
 
-    // ---- viewport
-    Box(
-        Modifier.fillMaxWidth().aspectRatio(VIEW_W.toFloat() / VIEW_H).clip(RoundedCornerShape(14.dp)).background(Color(0xFF20242B))
-            .onSizeChanged { viewSize = it }
-            .pointerInput(layerKey, useSceneCamera) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    if (!useSceneCamera) {
-                        val o = holder.orbit ?: ScenePreview.frameAll(shown, cache).also { holder.orbit = it }
-                        o.turn(pan.x * 0.4f, pan.y * 0.4f)
-                        if (zoom != 1f) o.zoom(zoom)
-                        camTick++
-                    }
-                }
-            }
-            .pointerInput(layerKey) {
-                detectTapGestures { off ->
-                    val f = frame ?: return@detectTapGestures
-                    val x = (off.x / viewSize.width * f.w).toInt()
-                    val y = (off.y / viewSize.height * f.h).toInt()
-                    selected = f.pick(x, y)
-                    note = null
-                }
-            }
-            // the move handles: a finger that goes down on an arrow of the selected object drags the object. This is the inner
-            // modifier, so it sees the touch first; when it takes it, turning and tapping above do not start.
-            .pointerInput(layerKey) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    val id = selectedNow ?: return@awaitEachGesture
-                    val obj = shownNow.objects[id] ?: return@awaitEachGesture
-                    if (!obj.visible) return@awaitEachGesture
-                    val vs = viewSizeNow
-                    if (vs.width <= 1 || vs.height <= 1) return@awaitEachGesture
-                    val kx = VIEW_W.toFloat() / vs.width
-                    val ky = VIEW_H.toFloat() / vs.height
-                    val fr = SceneFrame.of(cameraNow(), VIEW_W.toFloat() / VIEW_H)
-                    val fromX = down.position.x * kx
-                    val fromY = down.position.y * ky
-                    val handle = StudioGizmo.hit(StudioGizmo.layout(fr, VIEW_W, VIEW_H, obj.pos), fromX, fromY)
-                    if (handle == StudioGizmo.NONE) return@awaitEachGesture
-                    down.consume()
-                    val start = obj.pos.copyOf()
-                    var last = start
-                    val extent = ScenePreview.bounds(shownNow, cache)?.let { b -> max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])) } ?: 10f
-                    val step = if (snapNow) StudioGizmo.niceStep(extent) else 0f
-                    dragging = handle
-                    try {
-                        while (true) {
-                            val ev = awaitPointerEvent()
-                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                            ch.consume()
-                            if (!ch.pressed) break
-                            val np = StudioGizmo.moved(fr, VIEW_W, VIEW_H, start, handle, fromX, fromY, ch.position.x * kx, ch.position.y * ky, step)
-                            if (np != null && !np.contentEquals(last)) {
-                                last = np
-                                patch(mapOf("objects" to mapOf(id to mapOf("pos" to np.toList()))))
-                            }
+    }
+    val viewportUi: @Composable (Modifier) -> Unit = { mod ->
+        // ---- viewport
+        Box(
+            mod.clip(RoundedCornerShape(if (docked) 0.dp else 14.dp)).background(Color(0xFF20242B))
+                .onSizeChanged { viewSize = it }
+                .pointerInput(layerKey, useSceneCamera) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        if (!useSceneCamera) {
+                            val o = holder.orbit ?: ScenePreview.frameAll(shown, cache).also { holder.orbit = it }
+                            o.turn(pan.x * 0.4f, pan.y * 0.4f)
+                            if (zoom != 1f) o.zoom(zoom)
+                            camTick++
                         }
-                    } finally {
-                        dragging = StudioGizmo.NONE
                     }
-                    if (!last.contentEquals(start)) finishDrag(id, last)
+                }
+                .pointerInput(layerKey) {
+                    detectTapGestures { off ->
+                        val f = frame ?: return@detectTapGestures
+                        val x = (off.x / viewSize.width * f.w).toInt()
+                        val y = (off.y / viewSize.height * f.h).toInt()
+                        selected = f.pick(x, y)
+                        note = null
+                    }
+                }
+                // the move handles: a finger that goes down on an arrow of the selected object drags the object. This is the inner
+                // modifier, so it sees the touch first; when it takes it, turning and tapping above do not start.
+                .pointerInput(layerKey) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (!gizmosNow) return@awaitEachGesture
+                        val id = selectedNow ?: return@awaitEachGesture
+                        val obj = shownNow.objects[id] ?: return@awaitEachGesture
+                        if (!obj.visible) return@awaitEachGesture
+                        val vs = viewSizeNow
+                        if (vs.width <= 1 || vs.height <= 1) return@awaitEachGesture
+                        val w = vwNow
+                        val kx = w.toFloat() / vs.width
+                        val ky = VIEW_H.toFloat() / vs.height
+                        val fr = SceneFrame.of(cameraNow(), w.toFloat() / VIEW_H)
+                        val fromX = down.position.x * kx
+                        val fromY = down.position.y * ky
+                        val handle = StudioGizmo.hit(StudioGizmo.layout(fr, w, VIEW_H, obj.pos), fromX, fromY)
+                        if (handle == StudioGizmo.NONE) return@awaitEachGesture
+                        down.consume()
+                        val start = obj.pos.copyOf()
+                        var last = start
+                        val extent = ScenePreview.bounds(shownNow, cache)?.let { b -> max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])) } ?: 10f
+                        val step = if (snapNow) StudioGizmo.niceStep(extent) else 0f
+                        dragging = handle
+                        try {
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                ch.consume()
+                                if (!ch.pressed) break
+                                val np = StudioGizmo.moved(fr, w, VIEW_H, start, handle, fromX, fromY, ch.position.x * kx, ch.position.y * ky, step)
+                                if (np != null && !np.contentEquals(last)) {
+                                    last = np
+                                    patch(mapOf("objects" to mapOf(id to mapOf("pos" to np.toList()))))
+                                }
+                            }
+                        } finally {
+                            dragging = StudioGizmo.NONE
+                        }
+                        if (!last.contentEquals(start)) finishDrag(id, last)
+                    }
+                }
+        ) {
+            bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Low) }
+            val handlesOf = selected?.let { shown.objects[it] }?.takeIf { it.visible && gizmosOn }
+            if (handlesOf != null) {
+                Canvas(Modifier.fillMaxSize()) {
+                    @Suppress("UNUSED_VARIABLE") val redraw = camTick + tick + dragging   // read here so that the handles are drawn again when the picture changes
+                    val lay = StudioGizmo.layout(SceneFrame.of(cameraNow(), vw.toFloat() / vh), vw, vh, handlesOf.pos)
+                    val c = lay.centre ?: return@Canvas
+                    val k = size.width / vw
+                    val cc = Offset(c[0] * k, c[1] * k)
+                    val shade = Color(0xAA000000)
+                    for (a in 0 until 3) {
+                        val t = lay.tips[a] ?: continue
+                        val tp = Offset(t[0] * k, t[1] * k)
+                        val on = dragging == a
+                        drawLine(shade, cc, tp, strokeWidth = (if (on) 7.dp else 5.dp).toPx(), cap = StrokeCap.Round)
+                        drawLine(AXIS_COLORS[a], cc, tp, strokeWidth = (if (on) 4.dp else 3.dp).toPx(), cap = StrokeCap.Round)
+                        drawCircle(shade, (if (on) 11.dp else 9.dp).toPx(), tp)
+                        drawCircle(AXIS_COLORS[a], (if (on) 9.dp else 7.dp).toPx(), tp)
+                    }
+                    val sq = (if (dragging == StudioGizmo.FLOOR) 11.dp else 9.dp).toPx()
+                    drawRect(shade, Offset(cc.x - sq - 1.5f, cc.y - sq - 1.5f), Size(2f * sq + 3f, 2f * sq + 3f))
+                    drawRect(Color.White, Offset(cc.x - sq, cc.y - sq), Size(2f * sq, 2f * sq))
                 }
             }
-    ) {
-        bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Low) }
-        val handlesOf = selected?.let { shown.objects[it] }?.takeIf { it.visible }
-        if (handlesOf != null) {
-            Canvas(Modifier.fillMaxSize()) {
-                @Suppress("UNUSED_VARIABLE") val redraw = camTick + tick + dragging   // read here so that the handles are drawn again when the picture changes
-                val lay = StudioGizmo.layout(SceneFrame.of(cameraNow(), VIEW_W.toFloat() / VIEW_H), VIEW_W, VIEW_H, handlesOf.pos)
-                val c = lay.centre ?: return@Canvas
-                val k = size.width / VIEW_W
-                val cc = Offset(c[0] * k, c[1] * k)
-                val shade = Color(0xAA000000)
-                for (a in 0 until 3) {
-                    val t = lay.tips[a] ?: continue
-                    val tp = Offset(t[0] * k, t[1] * k)
-                    val on = dragging == a
-                    drawLine(shade, cc, tp, strokeWidth = (if (on) 7.dp else 5.dp).toPx(), cap = StrokeCap.Round)
-                    drawLine(AXIS_COLORS[a], cc, tp, strokeWidth = (if (on) 4.dp else 3.dp).toPx(), cap = StrokeCap.Round)
-                    drawCircle(shade, (if (on) 11.dp else 9.dp).toPx(), tp)
-                    drawCircle(AXIS_COLORS[a], (if (on) 9.dp else 7.dp).toPx(), tp)
-                }
-                val sq = (if (dragging == StudioGizmo.FLOOR) 11.dp else 9.dp).toPx()
-                drawRect(shade, Offset(cc.x - sq - 1.5f, cc.y - sq - 1.5f), Size(2f * sq + 3f, 2f * sq + 3f))
-                drawRect(Color.White, Offset(cc.x - sq, cc.y - sq), Size(2f * sq, 2f * sq))
-            }
+            val f = frame
+            Text(
+                (if (isLive()) tr("live") else tr("not running: first state")) + " · " + shown.objects.size + " " + tr("objects") +
+                    (if (f != null && f.drawn >= 0 && f.triangles > 45_000) " · " + tr("thinned out for speed") else ""),
+                Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color(0x66000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                color = Color.White, style = MaterialTheme.typography.labelSmall
+            )
         }
-        val f = frame
-        Text(
-            (if (isLive()) tr("live") else tr("not running: first state")) + " · " + shown.objects.size + " " + tr("objects") +
-                (if (f != null && f.drawn >= 0 && f.triangles > 45_000) " · " + tr("thinned out for speed") else ""),
-            Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color(0x66000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
-            color = Color.White, style = MaterialTheme.typography.labelSmall
-        )
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = snapOn, onClick = { snapOn = !snapOn }, label = { Text(tr("Snap to grid")) })
-        Text(
-            tr("Select an object, then drag an arrow to move it along one axis or the white square to slide it over the floor. The code is updated when you let go."),
-            Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
-        )
+    val inspectorUi: @Composable () -> Unit = {
+        // ---- properties of the selected object
+        val sel = selected?.let { shown.objects[it] }
+        // animation files this model could take clips from: the plugin's other .glb / .gltf files
+        val selModel = sel?.let { spec.models[it.model] }
+        val animFiles = if (sel != null && selModel != null && editable && isGltfName(selModel.src))
+            plugin.files.keys.filter { f -> isGltfName(f) && f != selModel.src && f !in selModel.anims }.sorted().take(40)
+        else emptyList()
+        if (sel != null) {
+            PropertiesPanel(
+                obj = sel, source = source, lua = lua, editable = editable, updateCode = updateCode,
+                onUpdateCode = { updateCode = it }, note = note,
+                clips = remember(tick, frame) { cache.clipsOf(sel.model).keys.toList() },
+                extent = ScenePreview.bounds(shown, cache)?.let { b -> max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])) } ?: 10f,
+                onPatch = { p -> patch(p) },
+                onWrite = { edit -> reportWrite(edit, sel.id) },
+                animFiles = animFiles,
+                onAddAnim = { f ->
+                    val e = SceneSource.addAnim(sourceNow, sel.model, f, lua)
+                    if (e != null) { onSourceEdit(e.source); note = tr("Added to models in the code (line {0}). Save & Run loads it, and its clips appear above.", e.line) }
+                    else note = tr("The model «{0}» is not written as a plain entry of models: { … } in the code, so add anims: [\"{1}\"] to it yourself", sel.model, f)
+                },
+                onGoToLine = {
+                    val ln = SceneSource.lineOf(source, sel.id, lua)
+                    if (ln != null) onGoToLine(ln) else Toast.makeText(context, tr("«{0}» is not declared in the code as a plain object", sel.id), Toast.LENGTH_SHORT).show()
+                }
+            )
+        } else {
+            Text(tr("Nothing selected."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+
     }
-    Text(
-        tr("Drag to turn, pinch to zoom, tap an object to select it. Pictures and shaders are not drawn here; this is a quick look at shapes, places and colours."),
-        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
-    )
+    val explorerUi: @Composable (Boolean) -> Unit = { compact ->
+        // ---- explorer: the objects, lights and camera of the scene
+        if (!compact) Text(tr("Explorer"), style = MaterialTheme.typography.titleSmall)
+        Column(if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHigh)) {
+            ExplorerHeader(tr("Objects") + " (" + shown.objects.size + ")")
+            shown.objects.values.take(80).forEach { o ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { selected = o.id; note = null }.background(if (o.id == selected) cs.primaryContainer else Color.Transparent).padding(horizontal = 12.dp, vertical = if (compact) 6.dp else 9.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val c = o.material.color
+                    Box(Modifier.size(14.dp).clip(RoundedCornerShape(4.dp)).background(if (c != null) Color(c[0], c[1], c[2]) else cs.outline))
+                    Text(o.id, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                    if (!compact) Text(o.model, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                    IconButton(onClick = { patch(mapOf("objects" to mapOf(o.id to mapOf("visible" to !o.visible)))) }, modifier = Modifier.size(28.dp)) {
+                        Icon(if (o.visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, tr("Show or hide"), Modifier.size(18.dp), tint = if (o.visible) cs.onSurface else cs.outline)
+                    }
+                }
+            }
+            if (shown.objects.size > 80) Text("… " + (shown.objects.size - 80) + " " + tr("more"), Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            if (!compact) {
+            ExplorerHeader(tr("Camera"))
+            val cam = shown.camera
+            Text(
+                "pos " + cam.pos.joinToString(", ") { SceneSource.fmt(it) } + (cam.target?.let { "  →  " + it.joinToString(", ") { v -> SceneSource.fmt(v) } } ?: "  yaw ${SceneSource.fmt(cam.yaw)} pitch ${SceneSource.fmt(cam.pitch)}") + "  fov ${SceneSource.fmt(cam.fov)}",
+                Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+            )
+            ExplorerHeader(tr("Lights") + " (" + shown.lights.size + ")")
+            if (shown.lights.isEmpty()) Text(tr("none: the preview uses its own light"), Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            shown.lights.forEach { l ->
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.LightMode, null, Modifier.size(16.dp), tint = cs.tertiary)
+                    Text((if (l.directional) "sun" else "point") + "  " + l.vector.joinToString(", ") { SceneSource.fmt(it) }, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                }
+            }
+            if (spec.models.isNotEmpty()) {
+                ExplorerHeader(tr("Models") + " (" + spec.models.size + ")")
+                spec.models.forEach { (n, m) -> Text("$n  ←  ${m.src}", Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)) }
+            }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
     val problems = remember(tick, frame) { cache.problemList() }
-    problems.forEach { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
-
-    // ---- properties of the selected object
-    val sel = selected?.let { shown.objects[it] }
-    // animation files this model could take clips from: the plugin's other .glb / .gltf files
-    val selModel = sel?.let { spec.models[it.model] }
-    val animFiles = if (sel != null && selModel != null && editable && isGltfName(selModel.src))
-        plugin.files.keys.filter { f -> isGltfName(f) && f != selModel.src && f !in selModel.anims }.sorted().take(40)
-    else emptyList()
-    if (sel != null) {
-        PropertiesPanel(
-            obj = sel, source = source, lua = lua, editable = editable, updateCode = updateCode,
-            onUpdateCode = { updateCode = it }, note = note,
-            clips = remember(tick, frame) { cache.clipsOf(sel.model).keys.toList() },
-            extent = ScenePreview.bounds(shown, cache)?.let { b -> max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])) } ?: 10f,
-            onPatch = { p -> patch(p) },
-            onWrite = { edit -> reportWrite(edit, sel.id) },
-            animFiles = animFiles,
-            onAddAnim = { f ->
-                val e = SceneSource.addAnim(sourceNow, sel.model, f, lua)
-                if (e != null) { onSourceEdit(e.source); note = tr("Added to models in the code (line {0}). Save & Run loads it, and its clips appear above.", e.line) }
-                else note = tr("The model «{0}» is not written as a plain entry of models: { … } in the code, so add anims: [\"{1}\"] to it yourself", sel.model, f)
-            },
-            onGoToLine = {
-                val ln = SceneSource.lineOf(source, sel.id, lua)
-                if (ln != null) onGoToLine(ln) else Toast.makeText(context, tr("«{0}» is not declared in the code as a plain object", sel.id), Toast.LENGTH_SHORT).show()
-            }
-        )
-    } else {
-        Text(tr("Nothing selected."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-    }
-
-    // ---- explorer: the objects, lights and camera of the scene
-    Text(tr("Explorer"), style = MaterialTheme.typography.titleSmall)
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHigh)) {
-        ExplorerHeader(tr("Objects") + " (" + shown.objects.size + ")")
-        shown.objects.values.take(80).forEach { o ->
-            Row(
-                Modifier.fillMaxWidth().clickable { selected = o.id; note = null }.background(if (o.id == selected) cs.primaryContainer else Color.Transparent).padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val c = o.material.color
-                Box(Modifier.size(14.dp).clip(RoundedCornerShape(4.dp)).background(if (c != null) Color(c[0], c[1], c[2]) else cs.outline))
-                Text(o.id, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                Text(o.model, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-                IconButton(onClick = { patch(mapOf("objects" to mapOf(o.id to mapOf("visible" to !o.visible)))) }, modifier = Modifier.size(28.dp)) {
-                    Icon(if (o.visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, tr("Show or hide"), Modifier.size(18.dp), tint = if (o.visible) cs.onSurface else cs.outline)
+    if (docked) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                if (hierOpen) Column(Modifier.width(150.dp).fillMaxHeight().background(cs.surface)) {
+                    StudioPanelTitle(tr("Hierarchy"))
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { explorerUi(true) }
+                }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    Row(
+                        Modifier.fillMaxWidth().background(cs.surfaceContainerHigh).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        StudioDockTab(tr("Orbit view"), !useSceneCamera) { useSceneCamera = false; camTick++ }
+                        StudioDockTab(tr("Plugin camera"), useSceneCamera) { useSceneCamera = true; camTick++ }
+                        IconButton(onClick = {
+                            holder.orbit = ScenePreview.frameAll(shown, cache, holder.orbit ?: ScenePreview.OrbitCamera())
+                            useSceneCamera = false; camTick++
+                        }, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.CenterFocusStrong, tr("Frame all"), Modifier.size(18.dp)) }
+                        StudioDockTab(tr("Gizmos"), gizmosOn) { gizmosOn = !gizmosOn }
+                        StudioDockTab(tr("Snap to grid"), snapOn) { snapOn = !snapOn }
+                        if (layers.size > 1) layers.forEach { l -> StudioDockTab(l.id ?: "layer", l.id == layer.id) { onPickLayer(l.id) } }
+                        Spacer(Modifier.width(12.dp))
+                        StudioDockTab(tr("Hierarchy"), hierOpen) { hierOpen = !hierOpen }
+                        StudioDockTab(tr("Inspector"), inspOpen) { inspOpen = !inspOpen }
+                        StudioDockTab(tr("Project"), projOpen) { projOpen = !projOpen }
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth()) { viewportUi(Modifier.fillMaxSize()) }
+                }
+                if (inspOpen) Column(Modifier.width(230.dp).fillMaxHeight().background(cs.surface)) {
+                    StudioPanelTitle(tr("Inspector"))
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        inspectorUi()
+                        problems.forEach { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
+                    }
                 }
             }
+            if (projOpen) StudioProjectPanel(plugin, projectFiles, onOpenFile)
         }
-        if (shown.objects.size > 80) Text("… " + (shown.objects.size - 80) + " " + tr("more"), Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-        ExplorerHeader(tr("Camera"))
-        val cam = shown.camera
+    } else {
+        cameraUi()
+        viewportUi(Modifier.fillMaxWidth().aspectRatio(VIEW_W.toFloat() / VIEW_H))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = snapOn, onClick = { snapOn = !snapOn }, label = { Text(tr("Snap to grid")) })
+            Text(
+                tr("Select an object, then drag an arrow to move it along one axis or the white square to slide it over the floor. The code is updated when you let go."),
+                Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+            )
+        }
         Text(
-            "pos " + cam.pos.joinToString(", ") { SceneSource.fmt(it) } + (cam.target?.let { "  →  " + it.joinToString(", ") { v -> SceneSource.fmt(v) } } ?: "  yaw ${SceneSource.fmt(cam.yaw)} pitch ${SceneSource.fmt(cam.pitch)}") + "  fov ${SceneSource.fmt(cam.fov)}",
-            Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+            tr("Drag to turn, pinch to zoom, tap an object to select it. Pictures and shaders are not drawn here; this is a quick look at shapes, places and colours."),
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
         )
-        ExplorerHeader(tr("Lights") + " (" + shown.lights.size + ")")
-        if (shown.lights.isEmpty()) Text(tr("none: the preview uses its own light"), Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-        shown.lights.forEach { l ->
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.LightMode, null, Modifier.size(16.dp), tint = cs.tertiary)
-                Text((if (l.directional) "sun" else "point") + "  " + l.vector.joinToString(", ") { SceneSource.fmt(it) }, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
-            }
-        }
-        if (spec.models.isNotEmpty()) {
-            ExplorerHeader(tr("Models") + " (" + spec.models.size + ")")
-            spec.models.forEach { (n, m) -> Text("$n  ←  ${m.src}", Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)) }
-        }
-        Spacer(Modifier.height(8.dp))
+        problems.forEach { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
+        inspectorUi()
+        explorerUi(false)
     }
 }
 

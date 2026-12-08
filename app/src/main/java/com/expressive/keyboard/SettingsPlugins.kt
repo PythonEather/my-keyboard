@@ -305,7 +305,7 @@ internal fun PluginsPage(settings: KeyboardSettings) {
     studioId?.let { sid ->
         plugins.firstOrNull { it.id == sid }?.let { sp ->
             if (studioLandscape) LandscapeWhileOpen()
-            PluginStudioDialog(sp, onClose = { studioId = null; studioLandscape = false })
+            PluginStudioDialog(sp, unity = studioLandscape, onClose = { studioId = null; studioLandscape = false })
         }
     }
 

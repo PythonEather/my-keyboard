@@ -26,3 +26,26 @@ fun singleModelScene(path: String): SceneSpec? = SceneParser.parse(
         "objects" to listOf(mapOf("id" to "model", "model" to "m"))
     )
 )
+
+/** What a project file is, for the icon of the Project panel. Pure, so it is tested on a plain JVM. */
+object StudioFileKind {
+    const val MODEL = 0
+    const val PICTURE = 1
+    const val MAP = 2
+    const val SCRIPT = 3
+    const val OTHER = 4
+
+    fun of(path: String): Int {
+        val p = path.lowercase()
+        return when {
+            WorldFiles.isMapPath(path) -> MAP
+            p.endsWith(".glb") || p.endsWith(".gltf") || p.endsWith(".obj") -> MODEL
+            p.endsWith(".png") || p.endsWith(".jpg") || p.endsWith(".jpeg") || p.endsWith(".webp") -> PICTURE
+            p.endsWith(".lua") || p.endsWith(".js") -> SCRIPT
+            else -> OTHER
+        }
+    }
+
+    /** The name under an icon: the file name without its folder. */
+    fun label(path: String): String = path.substringAfterLast('/')
+}
