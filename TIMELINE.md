@@ -7,7 +7,8 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.1.0beta46 | 2026-12-08 | _not committed yet_ | |
+| 12.1.0beta47 | 2026-12-08 | _not committed yet_ | |
+| 12.1.0beta46 | 2026-12-08 | `da40766` | 12.1.0beta46: 3D lighting in 16 bit maths on by default |
 | 12.1.0beta45 | 2026-12-08 | `7ce864d` | 12.1.0beta45: sharpening in the last 3D pass follows the stretch |
 | 12.1.0beta44 | 2026-12-08 | `d50ac7e` | 12.1.0beta44: lock 3D resolution and full screen test switches |
 | 12.1.0beta43 | 2026-12-08 | `f5913c2` | 12.1.0beta43: 3D pass split, flat/16-bit/no-sharpen test switches |

@@ -57,6 +57,7 @@ internal object BetaPrefs {
     const val GL_PASS_SPLIT = "gl_pass_split"
     const val GL_LOCK_FULL = "gl_lock_full"
     const val GL_FULL_SCREEN = "gl_full_screen"
+    const val GL_FPS60 = "gl_fps60"
     const val SCENE_AUTO_CULL = "scene_auto_cull"
     /** 12.1.0 beta 1: the outline of the cards on the main menu (off = flat), and how strong it is (10..100). Read when the menu opens. */
     const val MENU_OUTLINE = "menu_card_outline"
@@ -211,6 +212,8 @@ internal object BetaPrefs {
     val glPassSplit: Boolean get() = b(GL_PASS_SPLIT, false)
     val glLockFull: Boolean get() = b(GL_LOCK_FULL, false)
     val glFullScreen: Boolean get() = b(GL_FULL_SCREEN, false)
+    /** 12.1.0 beta 47: test switch. Every 3D layer asks for 60 fps instead of the fps its plugin set (still lowered by the phone's heat). Read when a GL layer starts. Off by default. */
+    val glFps60: Boolean get() = b(GL_FPS60, false)
     /** 12.1.0 beta 23: GL layers are drawn on a SurfaceView (a layer of their own, no TextureView copy) instead of a TextureView. Read when a GL layer starts. Always on since 12.1.0 beta 29. */
     val glSurfaceView: Boolean get() = true
     /** 12.1.0 beta 26: a GL layer starts at the resolution step it last settled on (per plugin layer) instead of at 100%. On by default. Read when a GL layer starts. Always on since 12.1.0 beta 29. */

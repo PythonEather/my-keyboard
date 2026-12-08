@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta47
+
+**This is beta 47 of 12.1.0.** A test switch for 60 fps in the 3D layers.
+
+- New switch in Diagnostics: "Draw 3D layers at 60 fps (test)". It ignores the frame rate a plugin asks for (30 fps for most) and tries 60 fps on every 3D layer. Off by default. Close and open the game after changing it.
+- The resolution governor judges frames against the 60 fps budget (16.7 ms) while the switch is on, so it will lower the resolution to chase it. The phone's heat still lowers the frame rate as before.
+- The report's `3D test switches` line now shows `60 fps true` or `60 fps false`.
+
 ## 12.1.0beta46
 
 **This is beta 46 of 12.1.0.** 3D lighting in 16 bit maths is now on by default.

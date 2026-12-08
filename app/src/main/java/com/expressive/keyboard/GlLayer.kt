@@ -550,6 +550,8 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     // fullScreen: the layer is drawn at the full size of its view, whatever scale the plugin asked for.
     private val lockFull = BetaPrefs.glLockFull
     private val fullScreen = BetaPrefs.glFullScreen
+    /** beta 47 test: draw at 60 fps whatever the plugin asked for. */
+    private val fps60 = BetaPrefs.glFps60
     private fun scaleOf(item: OverlayItem.Gl): Float = if (fullScreen) 1f else item.scale
     private var lastShownNs = 0L
     private val governor = GlGovernor(if (smoothOn) 0.93f else 0.85f)
@@ -872,7 +874,10 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     }
 
     /** The mod's fps, lowered by the heat of the phone (unless the layer set autoQuality: false). */
-    private fun effectiveFps(item: OverlayItem.Gl): Int = if (item.auto) min(item.fps, GlThermal.fpsCap()) else item.fps
+    private fun effectiveFps(item: OverlayItem.Gl): Int {
+        val asked = if (fps60) 60 else item.fps
+        return if (item.auto) min(asked, GlThermal.fpsCap()) else asked
+    }
 
     /** 12.1.0 beta 26: a layer that starts (or a different one) takes the step it last settled on, not full resolution. */
     private fun rememberLevel(item: OverlayItem.Gl) {
@@ -1686,7 +1691,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         val bench = GlSupport.benchOn
         val timed = FrameCost.on || perf || bench
         val t0 = if (timed) System.nanoTime() else 0L
-        val moving = r.draw(spec, state, cam, depth, item.blend, 1000f / item.fps.coerceAtLeast(1))
+        val moving = r.draw(spec, state, cam, depth, item.blend, 1000f / effectiveFps(item).coerceAtLeast(1))
         if (timed) {
             val dt = System.nanoTime() - t0
             if (FrameCost.on) FrameCost.scene(dt)

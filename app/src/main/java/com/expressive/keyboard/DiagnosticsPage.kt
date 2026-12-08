@@ -217,6 +217,11 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.GL_FULL_SCREEN, false
         )
         BetaToggle(
+            Icons.Rounded.Speed, "Draw 3D layers at 60 fps (test)",
+            "Ignores the frame rate a plugin asks for (30 fps for most) and tries 60 fps on every 3D layer. The resolution governor will lower the resolution to chase it, and the phone's heat still lowers it. Close and open the game after changing it. Off by default",
+            BetaPrefs.GL_FPS60, false
+        )
+        BetaToggle(
             Icons.Rounded.Speed, "3D pass split (test)",
             "Waits for the graphics chip after each drawing step and adds a 3D pass split part to the report: background, 3D scene and last pass, each with its own time. Frames are slower while this is on. Close and open the game after changing it. Off by default",
             BetaPrefs.GL_PASS_SPLIT, false
