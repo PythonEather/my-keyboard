@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta52
+
+**This is beta 52 of 12.1.0.** PocketLight Phase 2: the pack can hold compressed pictures.
+
+- "Pack models" also makes ETC1 copies of pictures without transparency. 3D scenes use them on OpenGL ES 3.0 and newer. "Remove pack" goes back.
+- Checking that a packed .obj model has not changed no longer reads the whole file as text.
+- The report has a new "3D pictures" line, and packed model loads show the time of that check.
+
 ## 12.1.0beta51
 
 **This is beta 51 of 12.1.0.** PocketLight Phase 2: .obj models can be packed.

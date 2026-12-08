@@ -103,14 +103,17 @@ internal fun StudioFilesTab(
                     scope.launch {
                         val result = withContext(Dispatchers.IO) {
                             runCatching {
-                                PackStore.build(PackStore.file(app.filesDir, plugin.id), plugin.files.keys) { path ->
+                                var pictures = 0
+                                val encode = { b: ByteArray -> TextureEncoder.encode(b).also { if (it != null) pictures++ } }
+                                val models = PackStore.build(PackStore.file(app.filesDir, plugin.id), plugin.files.keys, encode) { path ->
                                     if (GlTextureFiles.register(app, plugin, path)) GlTextureFiles.get(plugin.id, path)?.load?.invoke() else null
                                 }
+                                models to pictures
                             }
                         }
                         packing = false
                         val msg = result.fold(
-                            { uiL("Packed ${it.first}, skipped ${it.second}", "Упаковано ${it.first}, пропущено ${it.second}") },
+                            { uiL("Packed ${it.first.first}, skipped ${it.first.second}, pictures ${it.second}", "Упаковано ${it.first.first}, пропущено ${it.first.second}, картинок ${it.second}") },
                             { uiL("Packing failed", "Не удалось упаковать") + ": " + it.javaClass.simpleName }
                         )
                         Toast.makeText(app, msg, Toast.LENGTH_LONG).show()

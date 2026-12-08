@@ -342,6 +342,7 @@ internal object Diag {
             GlPlayStats.line()?.let { append(it).append('\n') }
             GlPassSplit.line()?.let { append(it).append('\n') }
             PackStore.line()?.let { append(it).append('\n') }
+            PackStore.pictureLine()?.let { append(it).append('\n') }
             append("3D test switches: no cut-outs ${BetaPrefs.sceneNoDiscard}, flat colour ${BetaPrefs.sceneFlatColor}, 16 bit lighting ${BetaPrefs.sceneMediump}, no sharpening ${BetaPrefs.glNoSharpen}, pass split ${BetaPrefs.glPassSplit}, cap 50% ${BetaPrefs.glCapHalf}, try higher ${BetaPrefs.glProbeUp}, lock 100% ${BetaPrefs.glLockFull}, full screen ${BetaPrefs.glFullScreen}, 60 fps ${BetaPrefs.glFps60}\n")
             ShaderTimes.line()?.let { append(it).append('\n') }
             PluginPhysics.line()?.let { append(it).append('\n') }

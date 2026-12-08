@@ -617,6 +617,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     init {
         isDaemon = true
         texturePool.extraKeep = { scene3d?.textureSpecs() ?: emptyList() }
+        texturePool.packed = { id, path, bytes -> PackStore.picture(app.filesDir, id, path, bytes) }
     }
 
     fun setSize(w: Int, h: Int) {

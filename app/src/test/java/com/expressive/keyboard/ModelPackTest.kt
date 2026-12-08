@@ -324,4 +324,23 @@ class ModelPackTest {
         assertNull(PackStore.model(dir, "p", "m/t.obj", obj) { files[it] })
         dir.deleteRecursively()
     }
+
+    @Test
+    fun materialFileNamesAreFound() {
+        val obj = "# mtllib no.mtl\r\n  mtllib a b.mtl \r\nv 0 0 0\nmtllibx c.mtl\n\tmtllib\td.mtl".toByteArray()
+        assertEquals(listOf("a b.mtl", "d.mtl"), PackStore.materialFiles(obj))
+    }
+
+    @Test
+    fun pictureGoesThroughThePack() {
+        val levels = (0 until TexturePack.levelCount(8, 4)).map { i -> ByteArray(TexturePack.levelBytes(TexturePack.side(8, i), TexturePack.side(4, i))) { it.toByte() } }
+        val dir = java.io.File(System.getProperty("java.io.tmpdir"), "plpack-pic-" + System.nanoTime())
+        assertEquals(0 to 0, PackStore.build(PackStore.file(dir, "p"), listOf("a.png"), { TexturePack.Image(8, 4, levels) }) { source })
+        val got = PackStore.picture(dir, "p", "a.png", source)!!
+        assertEquals(8, got.width)
+        assertEquals(levels.size, got.levels.size)
+        for (i in levels.indices) assertArrayEquals(levels[i], got.levels[i])
+        assertNull(PackStore.picture(dir, "p", "a.png", byteArrayOf(1)))
+        dir.deleteRecursively()
+    }
 }

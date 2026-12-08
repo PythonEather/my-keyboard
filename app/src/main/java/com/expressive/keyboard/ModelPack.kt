@@ -33,7 +33,7 @@ object ModelPack {
     /** An item that is a [ModelData]. */
     const val TYPE_MODEL = 1
 
-    /** Reserved for textures stored on their own. Version 1 does not write it. */
+    /** 12.1.0 beta 52: a compressed picture (see TexturePack). */
     const val TYPE_TEXTURE = 2
 
     private const val HEADER = 16
@@ -45,12 +45,24 @@ object ModelPack {
     /** A model to put in a pack: [name] is the path inside the plugin, [source] the bytes of that file, [model] what the loader made of it. */
     class Entry(val name: String, val source: ByteArray, val model: ModelData)
 
+    /** A compressed picture to put in a pack: [source] is the picture file, [data] what TexturePack wrote. */
+    class Picture(val name: String, val source: ByteArray, val data: ByteArray)
+
     /** The checksum of a source file as the pack stores it. */
     fun crcOf(bytes: ByteArray): Int = CRC32().also { it.update(bytes) }.value.toInt()
 
     /** A pack that was read: the items by name. */
     class Pack internal constructor(private val bytes: ByteArray, val items: Map<String, Item>) {
         fun has(name: String): Boolean = items[name]?.type == TYPE_MODEL
+
+        fun hasPicture(name: String): Boolean = items[name]?.type == TYPE_TEXTURE
+
+        /** The data of the picture [name], or null when there is none or [source] is not the file it was made from. */
+        fun picture(name: String, source: ByteArray): ByteArray? {
+            val it = items[name] ?: return null
+            if (it.type != TYPE_TEXTURE || it.sourceSize != source.size || it.sourceCrc != crcOf(source)) return null
+            return bytes.copyOfRange(it.offset, it.offset + it.length)
+        }
 
         /**
          * The model stored for [name], or null when the pack has none, when [source] is not the file it was made from, or when the
@@ -100,14 +112,18 @@ object ModelPack {
     }
 
     /** Makes a pack of [entries]. Names must be different from each other. */
-    fun write(entries: List<Entry>): ByteArray {
-        require(entries.map { it.name }.toSet().size == entries.size) { "pack: the same name twice" }
+    fun write(entries: List<Entry>, pictures: List<Picture> = emptyList()): ByteArray {
+        require((entries.map { it.name } + pictures.map { it.name }).toSet().size == entries.size + pictures.size) { "pack: the same name twice" }
         val data = Out()
         val placed = ArrayList<Item>()
         for (e in entries) {
             val start = HEADER + data.size
             ModelWriter(data).model(e.model)
             placed += Item(e.name, TYPE_MODEL, e.source.size, crcOf(e.source), start, HEADER + data.size - start)
+        }
+        for (t in pictures) {
+            placed += Item(t.name, TYPE_TEXTURE, t.source.size, crcOf(t.source), HEADER + data.size, t.data.size)
+            data.raw(t.data)
         }
         val toc = Out()
         for (it in placed) {

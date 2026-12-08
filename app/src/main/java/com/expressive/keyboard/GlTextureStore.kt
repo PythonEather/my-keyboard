@@ -99,6 +99,9 @@ internal class GlTexturePool(private val glVersion: () -> Int) {
     /** Pictures that are not in the layer's `textures` but are still in use: the ones of the 3D scene's models and objects. */
     var extraKeep: () -> Collection<GlTexSpec> = { emptyList() }
 
+    /** 12.1.0 beta 52: the compressed copy of a plugin picture from its pack (plugin id, path, file bytes), or null. */
+    var packed: (String, String, ByteArray) -> TexturePack.Image? = { _, _, _ -> null }
+
     /** Call at the start of every frame: cheap unless the layer item changed. */
     fun sync(item: OverlayItem.Gl) {
         if (item === synced) return
@@ -133,7 +136,7 @@ internal class GlTexturePool(private val glVersion: () -> Int) {
 
     /** Binds the picture of [spec] (a model's or an object's, not one of the layer's `textures`) to texture [unit] and points sampler [loc] at it. */
     fun bindSpec(item: OverlayItem.Gl, spec: GlTexSpec, loc: Int, unit: Int) {
-        val tex = texture(item, spec)
+        val tex = texture(item, spec, true)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + unit)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex.id)
         GLES20.glUniform1i(loc, unit)
@@ -162,12 +165,12 @@ internal class GlTexturePool(private val glVersion: () -> Int) {
         if (!t.shared && t.id != 0) GLES20.glDeleteTextures(1, intArrayOf(t.id), 0)
     }
 
-    private fun texture(item: OverlayItem.Gl, spec: GlTexSpec): Tex {
+    private fun texture(item: OverlayItem.Gl, spec: GlTexSpec, scene: Boolean = false): Tex {
         cache[spec.key]?.let { return it }
         if (spec.isEmpty) return Tex(blankId(), 1, 1, 0, true).also { cache[spec.key] = it }
         val stamp = stampOf(item, spec)
         val tex = try {
-            upload(item, spec, stamp)
+            upload(item, spec, stamp, scene)
         } catch (t: Throwable) {
             // a broken image is reported once and replaced by a 1x1 magenta pixel; it is not decoded again every frame
             errors[spec.name] = "texture ${spec.name}: ${t.message ?: t.javaClass.simpleName}"
@@ -225,8 +228,44 @@ internal class GlTexturePool(private val glVersion: () -> Int) {
         return bytes
     }
 
-    private fun upload(item: OverlayItem.Gl, spec: GlTexSpec, stamp: Int): Tex {
+    /** null when the phone did not take the compressed picture: the file is then decoded as before. */
+    private fun uploadPacked(img: TexturePack.Image, spec: GlTexSpec, stamp: Int): Tex? {
+        if (img.width > limit() || img.height > limit()) return null
+        val id = IntArray(1)
+        GLES20.glGetError()
+        GLES20.glGenTextures(1, id, 0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id[0])
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, spec.minFilter)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, spec.magFilter)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, spec.wrap.gl)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, spec.wrap.gl)
+        for (i in 0 until (if (spec.mipmap) img.levels.size else 1)) {
+            val data = img.levels[i]
+            val buf = java.nio.ByteBuffer.allocateDirect(data.size).put(data)
+            buf.position(0)
+            // GL_COMPRESSED_RGB8_ETC2: part of every OpenGL ES 3.0, and it reads ETC1 data
+            GLES20.glCompressedTexImage2D(GLES20.GL_TEXTURE_2D, i, 0x9274, TexturePack.side(img.width, i), TexturePack.side(img.height, i), 0, data.size, buf)
+        }
+        if (GLES20.glGetError() != GLES20.GL_NO_ERROR) {
+            GLES20.glDeleteTextures(1, id, 0)
+            return null
+        }
+        return Tex(id[0], img.width, img.height, stamp, false)
+    }
+
+    private fun upload(item: OverlayItem.Gl, spec: GlTexSpec, stamp: Int, scene: Boolean): Tex {
         val bytes = bytesOf(item, spec)
+        val t0 = System.nanoTime()
+        // only pictures of the 3D scene: a shader's own textures may hold exact numbers, and "nearest" pixel art must stay exact
+        if (scene && glVersion() >= 3 && !spec.nearest && !spec.src.startsWith("data:")) {
+            val img = packed(item.pluginId, spec.src, bytes)
+            val tex = img?.let { uploadPacked(it, spec, stamp) }
+            if (img != null && tex != null) {
+                val size = img.levels.take(if (spec.mipmap) img.levels.size else 1).sumOf { it.size.toLong() }
+                PackStore.notePicture(spec.src, true, System.nanoTime() - t0, size)
+                return tex
+            }
+        }
         val bmp = decode(bytes, spec)
         try {
             val id = IntArray(1)
@@ -243,6 +282,10 @@ internal class GlTexturePool(private val glVersion: () -> Int) {
             if (err != GLES20.GL_NO_ERROR) {
                 GLES20.glDeleteTextures(1, id, 0)
                 throw IllegalStateException("OpenGL error 0x" + Integer.toHexString(err) + " while uploading the image")
+            }
+            if (scene) {
+                val base = bmp.width.toLong() * bmp.height * 4
+                PackStore.notePicture(if (spec.src.startsWith("data:")) "inside model" else spec.src, false, System.nanoTime() - t0, if (spec.mipmap) base * 4 / 3 else base)
             }
             return Tex(id[0], bmp.width, bmp.height, stamp, false)
         } finally {
