@@ -2,6 +2,9 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta40
+Fortieth beta of the performance update. Full notes: `release-notes/12.1.0beta40.md`. Emoji suggestions in the suggestion strip and faster glide start (both from the original 11.3.1), and a 3D scene binds a picture once for a run of objects that share it.
+
 ## 12.1.0beta39
 Thirty-ninth beta of the performance update, the first of Phase 1. Full notes: `release-notes/12.1.0beta39.md`. A switch in Performance (beta) runs Lua plugins with the generational garbage collector (off by default), and the report gets a `Lua collector` line with the mode and the collector's time.
 

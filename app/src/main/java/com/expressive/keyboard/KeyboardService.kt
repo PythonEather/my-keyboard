@@ -1713,6 +1713,16 @@ class ComposeKeyboardService : InputMethodService(),
             } else if (personalShortcut != null) {
                 // сокращение из личного словаря Android
                 chips[1] = SuggestionChipModel("→ " + personalShortcut.take(24), personalShortcut, isPrimary = true, isKeepExact = true)
+            } else if (BetaPrefs.emojiSuggestions && extra.isEmpty() && !flags.isPassword) {
+                // 12.1.0 beta 40 (from the original 11.3.1): an emoji for the word being typed, or the one just typed before a space
+                val emojiQuery = when {
+                    word.isNotEmpty() -> word
+                    lastActionWasSpace && prev.isNotEmpty() -> prev
+                    else -> ""
+                }
+                if (emojiQuery.isNotEmpty()) {
+                    EmojiCatalog.suggestForWord(emojiQuery)?.let { em -> chips[2] = SuggestionChipModel(em, em, isEmoji = true) }
+                }
             }
             kb.suggestions = chips
             precomputed = snap.autoCorrection
@@ -2998,6 +3008,18 @@ class ComposeKeyboardService : InputMethodService(),
         }
         val ic = currentInputConnection ?: return
         glideWord = false
+        if (chip.isEmoji) {
+            // 12.1.0 beta 40: the emoji goes after the word, it does not replace it
+            EmojiRecents.add(this, chip.commitWord)
+            val glue = composing.isEmpty() && ic.getTextBeforeCursor(1, 0)?.lastOrNull()?.let { isWordLetter(it) || it.isDigit() } == true
+            icCommit(ic, (if (glue) " " else "") + chip.commitWord + " ")
+            undo = null
+            autoSpace = true
+            lastActionWasSpace = false
+            if (kb.shift == ShiftState.SINGLE) kb.shift = ShiftState.OFF
+            schedulePredictions()
+            return
+        }
         val tw = tapWord
         if (tw != null && composing.isEmpty() && !chip.isUndo) {
             replaceTapWord(ic, tw, chip)

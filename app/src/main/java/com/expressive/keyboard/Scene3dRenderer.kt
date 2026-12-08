@@ -1253,6 +1253,8 @@ internal class Scene3dRenderer(
     private var dsStride = -1
     private var dsAttrSkin = -1
     private var dsIbo = -1
+    // 12.1.0 beta 40: the picture bound to unit 1 by the last surface of this run (the same one is not bound again)
+    private var dsTex: GlTexSpec? = null
 
     /** Call before a run of drawSurface calls, and after anything else touched the program, buffers or attributes. */
     private fun resetDrawCache() {
@@ -1266,7 +1268,7 @@ internal class Scene3dRenderer(
             dsEm0 = Float.NaN; dsEm1 = Float.NaN; dsEm2 = Float.NaN
             dsSpec0 = Float.NaN; dsSpec1 = Float.NaN
             dsUnlit = Float.NaN; dsAlphaCut = Float.NaN; dsReflect = Float.NaN; dsHasTex = Float.NaN; dsSkin = Float.NaN
-            dsVbo = -1; dsStride = -1; dsAttrSkin = -1; dsIbo = -1
+            dsVbo = -1; dsStride = -1; dsAttrSkin = -1; dsIbo = -1; dsTex = null
         }
         var calls = 1   // the draw itself
         // the matrices and the colour differ for almost every surface: always sent
@@ -1292,8 +1294,9 @@ internal class Scene3dRenderer(
         val tex = s.texture
         val hasTex = if (tex != null) 1f else 0f
         if (hasTex != dsHasTex) { GLES20.glUniform1f(cur.uHasTex, hasTex); dsHasTex = hasTex; calls++ }
-        if (tex != null) {
+        if (tex != null && (tex !== dsTex || !dsOn)) {
             bindTexture(tex, cur.uTex, 1)
+            dsTex = tex
             calls++
         }
         val p = s.part

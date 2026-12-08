@@ -44,6 +44,7 @@ internal fun SmartToolsPage(settings: KeyboardSettings) {
         BetaToggle(Icons.Rounded.Link, "Clean links when pasting", "Removes utm_*, fbclid, gclid and similar. Search words, video ids and page numbers are never touched", BetaPrefs.LINK_CLEANER, true)
         BetaToggle(Icons.Rounded.ContentPaste, "Paste as plain text", "Drops invisible characters (zero-width spaces, soft hyphens) and turns no-break spaces into spaces", BetaPrefs.PLAIN_PASTE, false)
         BetaToggle(Icons.Rounded.Calculate, "Unit converter in the suggestion strip", "Type 5 km in miles and the answer appears next to the calculator's. Works offline; money is not converted", BetaPrefs.UNIT_CONVERT, true)
+        BetaToggle(Icons.Rounded.EmojiEmotions, "Emoji suggestions", "While you type a word (or right after it), the suggestion strip offers one emoji for it, like love, pizza or привет. Tap it to add the emoji after the word. Needs the suggestion strip. On by default", BetaPrefs.EMOJI_SUGGESTIONS, true)
         BetaToggle(Icons.Rounded.Lock, "One-time codes leave the clipboard", "SMS and e-mail codes are removed from the clipboard history after the time below", BetaPrefs.CODE_EXPIRY, true)
         var sec by remember { mutableFloatStateOf(BetaPrefs.codeExpirySec.toFloat()) }
         SliderItem(

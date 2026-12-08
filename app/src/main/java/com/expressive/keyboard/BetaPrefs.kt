@@ -14,6 +14,8 @@ internal object BetaPrefs {
     const val LINK_CLEANER = "link_cleaner"
     const val PLAIN_PASTE = "plain_paste"
     const val UNIT_CONVERT = "unit_convert"
+    /** 12.1.0 beta 40: one emoji for the word being typed (or just typed) as a chip in the suggestion strip. On by default. */
+    const val EMOJI_SUGGESTIONS = "emoji_suggestions"
     const val CODE_EXPIRY = "code_expiry"
     const val CODE_EXPIRY_SEC = "code_expiry_sec"
     const val KEY_HEATMAP = "key_heatmap"
@@ -82,6 +84,7 @@ internal object BetaPrefs {
     val linkCleaner: Boolean get() = b(LINK_CLEANER, true)
     val plainPaste: Boolean get() = b(PLAIN_PASTE, false)
     val unitConvert: Boolean get() = b(UNIT_CONVERT, true)
+    val emojiSuggestions: Boolean get() = b(EMOJI_SUGGESTIONS, true)
     val codeExpiry: Boolean get() = b(CODE_EXPIRY, true)
     val codeExpirySec: Int get() = i(CODE_EXPIRY_SEC, 120).coerceIn(30, 900)
     val keyHeatmap: Boolean get() = b(KEY_HEATMAP, false)

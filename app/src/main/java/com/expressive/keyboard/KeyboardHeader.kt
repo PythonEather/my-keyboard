@@ -353,7 +353,7 @@ internal fun SuggestionStrip(chips: List<SuggestionChipModel>, actions: Keyboard
                         indication = null,
                         enabled = !chip.isEmpty,
                         // долгое нажатие — забыть выученное слово
-                        onLongClick = { actions.forgetSuggestion(chip.commitWord) }
+                        onLongClick = { if (!chip.isEmoji) actions.forgetSuggestion(chip.commitWord) }
                     ) { actions.pickSuggestion(chip) }
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center
@@ -362,7 +362,7 @@ internal fun SuggestionStrip(chips: List<SuggestionChipModel>, actions: Keyboard
                     text = if (chip.isEmpty) "…" else chip.displayText,
                     color = if (chip.isEmpty) fg.copy(alpha = 0.5f) else fg,
                     font = font,
-                    maxSize = 15f,
+                    maxSize = if (chip.isEmoji) 21f else 15f,
                     weight = if (primary) FontWeight.ExtraBold else FontWeight.SemiBold
                 )
             }
@@ -643,7 +643,7 @@ internal fun PlainSuggestionStrip(chips: List<SuggestionChipModel>, actions: Key
                         interactionSource = interaction,
                         indication = null,
                         enabled = !chip.isEmpty,
-                        onLongClick = { actions.forgetSuggestion(chip.commitWord) }
+                        onLongClick = { if (!chip.isEmoji) actions.forgetSuggestion(chip.commitWord) }
                     ) { actions.pickSuggestion(chip) }
                     .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.Center
