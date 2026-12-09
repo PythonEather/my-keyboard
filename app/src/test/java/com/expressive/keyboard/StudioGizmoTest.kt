@@ -370,4 +370,85 @@ class StudioGizmoTest {
         // a models-like word in a string or a comment is not the declaration
         assertNull(SceneSource.addAnim("// models: { hero: \"a.glb\" }\nconst y = 2;", "hero", "w.glb", false))
     }
+
+    // ------------------------------------------------------------------ rotate and scale handles (beta 61)
+
+    private fun axisRotation(n: FloatArray, deg: Float): FloatArray {
+        val t = Math.toRadians(deg.toDouble())
+        val c = Math.cos(t).toFloat()
+        val s = Math.sin(t).toFloat()
+        val x = n[0]; val y = n[1]; val z = n[2]; val k = 1 - c
+        return floatArrayOf(
+            c + x * x * k, y * x * k + z * s, z * x * k - y * s, 0f,
+            x * y * k - z * s, c + y * y * k, z * y * k + x * s, 0f,
+            x * z * k + y * s, y * z * k - x * s, c + z * z * k, 0f,
+            0f, 0f, 0f, 1f
+        )
+    }
+
+    @Test
+    fun eachRotationRingTurnsExactlyOneEulerAngle() {
+        val rot = floatArrayOf(30f, 50f, -20f)
+        for (a in 0 until 3) {
+            val want = Mat4.multiply(axisRotation(StudioGizmo.ringAxes(rot)[a], 25f), Mat4.rotation(rot[0], rot[1], rot[2]))
+            val turned = rot.copyOf().also { it[a] += 25f }
+            val got = Mat4.rotation(turned[0], turned[1], turned[2])
+            for (i in 0 until 16) near(want[i], got[i], 1e-4f)
+        }
+    }
+
+    @Test
+    fun aFingerGoingRoundARingTurnsThatAngle() {
+        val f = frame(yaw = 35f, pitch = 30f)
+        val origin = floatArrayOf(0.5f, 0f, -1f)
+        val rot = floatArrayOf(30f, 50f, -20f)
+        val ring = StudioGizmo.ringLayout(f, W, H, origin, rot)
+        val p0 = ring.rings[1][5]!!
+        val p1 = ring.rings[1][11]!!
+        assertEquals(1, StudioGizmo.hitRing(ring, p0[0], p0[1]))
+        val r = StudioGizmo.rotated(f, W, H, origin, rot, 1, p0[0], p0[1], p1[0], p1[1])
+        assertNotNull(r)
+        near(45f, Math.abs(r!![1] - rot[1]), 1.5f)
+        near(rot[0], r[0], 1e-4f)
+        near(rot[2], r[2], 1e-4f)
+        val snapped = StudioGizmo.rotated(f, W, H, origin, rot, 1, p0[0], p0[1], p1[0], p1[1], 15f)!!
+        near(0f, (snapped[1] / 15f) - Math.round(snapped[1] / 15f), 1e-3f)
+    }
+
+    @Test
+    fun aRingSeenEdgeOnTurnsNothing() {
+        // looking along the floor, the Y ring is a line: a finger on it says nothing about the angle
+        val f = frame(yaw = 0f, pitch = 0f)
+        assertNull(StudioGizmo.rotated(f, W, H, floatArrayOf(0f, 0f, 0f), floatArrayOf(0f, 0f, 0f), 1, 100f, 135f, 140f, 135f))
+    }
+
+    @Test
+    fun anArrowDraggedByItsOwnLengthDoublesThatScale() {
+        val f = frame(yaw = 35f, pitch = 30f)
+        val origin = floatArrayOf(0.5f, 0f, -1f)
+        val rot = floatArrayOf(30f, 50f, -20f)
+        val axes = StudioGizmo.localAxes(rot)
+        val lay = StudioGizmo.layout(f, W, H, origin, 52f, axes)
+        val tip = lay.tips[0]!!
+        assertEquals(0, StudioGizmo.hit(lay, tip[0], tip[1]))
+        val far = px(f, origin[0] + axes[0][0] * lay.worldLength * 2, origin[1] + axes[0][1] * lay.worldLength * 2, origin[2] + axes[0][2] * lay.worldLength * 2)
+        val s = StudioGizmo.scaled(f, W, H, origin, rot, floatArrayOf(1f, 2f, 1f), 0, lay.worldLength, tip[0], tip[1], far[0], far[1])
+        assertNotNull(s)
+        near(2f, s!![0], 0.1f)
+        near(2f, s[1], 1e-4f)
+        near(1f, s[2], 1e-4f)
+    }
+
+    @Test
+    fun theMiddleSquareScalesAllThreeAndNeverToZero() {
+        val f = frame()
+        val origin = floatArrayOf(0f, 0f, 0f)
+        val lay = StudioGizmo.layout(f, W, H, origin)
+        val c = lay.centre!!
+        val up = StudioGizmo.scaled(f, W, H, origin, floatArrayOf(0f, 0f, 0f), floatArrayOf(1f, 2f, 1f), StudioGizmo.FLOOR, lay.worldLength, c[0], c[1], c[0], c[1] - 100f)!!
+        near(2f, up[0], 1e-3f)
+        near(4f, up[1], 1e-3f)
+        val down = StudioGizmo.scaled(f, W, H, origin, floatArrayOf(0f, 0f, 0f), floatArrayOf(1f, 1f, 1f), StudioGizmo.FLOOR, lay.worldLength, c[0], c[1], c[0], c[1] + 500f)!!
+        assertTrue(down.all { it >= 0.01f })
+    }
 }

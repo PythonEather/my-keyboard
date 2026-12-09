@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta61
+
+Docked Studio: rotate and scale handles with a Move / Rotate / Scale switch. Notes in `release-notes/12.1.0beta61.md`.
+
 ## 12.1.0beta60
 
 Docked Studio: edit mode and play mode with a Stop button. Notes in `release-notes/12.1.0beta60.md`.

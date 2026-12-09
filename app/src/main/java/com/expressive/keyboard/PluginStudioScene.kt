@@ -210,6 +210,8 @@ private fun SceneViewport(
     var stickUp by remember(layerKey) { mutableFloatStateOf(0f) }
     // the docked editor: the move handles can be hidden, and each panel can be folded away
     var gizmosOn by remember { mutableStateOf(true) }
+    // beta 61: what the handles do (Move, Rotate or Scale)
+    var gizmoMode by remember { mutableIntStateOf(StudioGizmo.MODE_MOVE) }
     var hierOpen by remember { mutableStateOf(true) }
     var inspOpen by remember { mutableStateOf(true) }
     var projOpen by remember { mutableStateOf(true) }
@@ -233,6 +235,7 @@ private fun SceneViewport(
     val vwNow by rememberUpdatedState(vw)
     val vhNow by rememberUpdatedState(vh)
     val gizmosNow by rememberUpdatedState(gizmosOn)
+    val modeNow by rememberUpdatedState(gizmoMode)
 
     fun isLive(): Boolean { val k = currentLayer.liveKey; return k != null && SceneStore.has(k) }
 
@@ -271,8 +274,8 @@ private fun SceneViewport(
     }
 
     /** A finger let go of a move handle: the new position goes into the code, like a slider's does. */
-    fun finishDrag(id: String, pos: FloatArray) {
-        if (updateCodeNow && editableNow) reportWrite(SceneSource.setVec3(sourceNow, id, "pos", pos, lua), id) else note = null
+    fun finishDrag(id: String, field: String, v: FloatArray) {
+        if (updateCodeNow && editableNow) reportWrite(SceneSource.setVec3(sourceNow, id, field, v, lua), id) else note = null
     }
 
     fun refresh() {
@@ -452,13 +455,23 @@ private fun SceneViewport(
                         val fr = SceneFrame.of(cameraNow(), w.toFloat() / h)
                         val fromX = down.position.x * kx
                         val fromY = down.position.y * ky
-                        val handle = StudioGizmo.hit(StudioGizmo.layout(fr, w, h, obj.pos), fromX, fromY)
+                        val mode = modeNow
+                        val axes = StudioGizmo.localAxes(obj.rot)
+                        val handle = when (mode) {
+                            StudioGizmo.MODE_ROTATE -> StudioGizmo.hitRing(StudioGizmo.ringLayout(fr, w, h, obj.pos, obj.rot), fromX, fromY)
+                            StudioGizmo.MODE_SCALE -> StudioGizmo.hit(StudioGizmo.layout(fr, w, h, obj.pos, axes = axes), fromX, fromY)
+                            else -> StudioGizmo.hit(StudioGizmo.layout(fr, w, h, obj.pos), fromX, fromY)
+                        }
                         if (handle == StudioGizmo.NONE) return@awaitEachGesture
                         down.consume()
-                        val start = obj.pos.copyOf()
+                        val field = when (mode) { StudioGizmo.MODE_ROTATE -> "rot"; StudioGizmo.MODE_SCALE -> "scale"; else -> "pos" }
+                        val start = when (mode) { StudioGizmo.MODE_ROTATE -> obj.rot; StudioGizmo.MODE_SCALE -> obj.scale; else -> obj.pos }.copyOf()
+                        val armLen = StudioGizmo.layout(fr, w, h, obj.pos, axes = axes).worldLength
+                        val origin = obj.pos.copyOf()
+                        val rotNow = obj.rot.copyOf()
                         var last = start
                         val extent = ScenePreview.bounds(shownNow, cache)?.let { b -> max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])) } ?: 10f
-                        val step = if (snapNow) StudioGizmo.niceStep(extent) else 0f
+                        val step = if (!snapNow) 0f else when (mode) { StudioGizmo.MODE_ROTATE -> 15f; StudioGizmo.MODE_SCALE -> 0.1f; else -> StudioGizmo.niceStep(extent) }
                         dragging = handle
                         try {
                             while (true) {
@@ -466,16 +479,22 @@ private fun SceneViewport(
                                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                                 ch.consume()
                                 if (!ch.pressed) break
-                                val np = StudioGizmo.moved(fr, w, h, start, handle, fromX, fromY, ch.position.x * kx, ch.position.y * ky, step)
+                                val tx = ch.position.x * kx
+                                val ty = ch.position.y * ky
+                                val np = when (mode) {
+                                    StudioGizmo.MODE_ROTATE -> StudioGizmo.rotated(fr, w, h, origin, start, handle, fromX, fromY, tx, ty, step)
+                                    StudioGizmo.MODE_SCALE -> StudioGizmo.scaled(fr, w, h, origin, rotNow, start, handle, armLen, fromX, fromY, tx, ty, step)
+                                    else -> StudioGizmo.moved(fr, w, h, start, handle, fromX, fromY, tx, ty, step)
+                                }
                                 if (np != null && !np.contentEquals(last)) {
                                     last = np
-                                    patch(mapOf("objects" to mapOf(id to mapOf("pos" to np.toList()))))
+                                    patch(mapOf("objects" to mapOf(id to mapOf(field to np.toList()))))
                                 }
                             }
                         } finally {
                             dragging = StudioGizmo.NONE
                         }
-                        if (!last.contentEquals(start)) finishDrag(id, last)
+                        if (!last.contentEquals(start)) finishDrag(id, field, last)
                     }
                 }
         ) {
@@ -500,19 +519,48 @@ private fun SceneViewport(
             if (handlesOf != null) {
                 Canvas(Modifier.fillMaxSize()) {
                     @Suppress("UNUSED_VARIABLE") val redraw = camTick + tick + dragging   // read here so that the handles are drawn again when the picture changes
-                    val lay = StudioGizmo.layout(SceneFrame.of(cameraNow(), vw.toFloat() / vh), vw, vh, handlesOf.pos)
-                    val c = lay.centre ?: return@Canvas
+                    val frame = SceneFrame.of(cameraNow(), vw.toFloat() / vh)
                     val k = size.width / vw
-                    val cc = Offset(c[0] * k, c[1] * k)
                     val shade = Color(0xAA000000)
+                    if (gizmoMode == StudioGizmo.MODE_ROTATE) {
+                        // beta 61: three rings, one for each Euler angle
+                        val rl = StudioGizmo.ringLayout(frame, vw, vh, handlesOf.pos, handlesOf.rot)
+                        for (a in 0 until 3) {
+                            val on = dragging == a
+                            val pts = rl.rings[a]
+                            for (i in 0 until pts.size - 1) {
+                                val p = pts[i] ?: continue
+                                val q = pts[i + 1] ?: continue
+                                drawLine(shade, Offset(p[0] * k, p[1] * k), Offset(q[0] * k, q[1] * k), strokeWidth = (if (on) 6.dp else 4.5.dp).toPx(), cap = StrokeCap.Round)
+                            }
+                            for (i in 0 until pts.size - 1) {
+                                val p = pts[i] ?: continue
+                                val q = pts[i + 1] ?: continue
+                                drawLine(AXIS_COLORS[a], Offset(p[0] * k, p[1] * k), Offset(q[0] * k, q[1] * k), strokeWidth = (if (on) 3.5.dp else 2.5.dp).toPx(), cap = StrokeCap.Round)
+                            }
+                        }
+                        return@Canvas
+                    }
+                    val scaleMode = gizmoMode == StudioGizmo.MODE_SCALE
+                    val lay = if (scaleMode) StudioGizmo.layout(frame, vw, vh, handlesOf.pos, axes = StudioGizmo.localAxes(handlesOf.rot))
+                              else StudioGizmo.layout(frame, vw, vh, handlesOf.pos)
+                    val c = lay.centre ?: return@Canvas
+                    val cc = Offset(c[0] * k, c[1] * k)
                     for (a in 0 until 3) {
                         val t = lay.tips[a] ?: continue
                         val tp = Offset(t[0] * k, t[1] * k)
                         val on = dragging == a
                         drawLine(shade, cc, tp, strokeWidth = (if (on) 7.dp else 5.dp).toPx(), cap = StrokeCap.Round)
                         drawLine(AXIS_COLORS[a], cc, tp, strokeWidth = (if (on) 4.dp else 3.dp).toPx(), cap = StrokeCap.Round)
-                        drawCircle(shade, (if (on) 11.dp else 9.dp).toPx(), tp)
-                        drawCircle(AXIS_COLORS[a], (if (on) 9.dp else 7.dp).toPx(), tp)
+                        if (scaleMode) {
+                            // a square at the end of the arrow, like Unity's scale handle
+                            val hs = (if (on) 9.dp else 7.dp).toPx()
+                            drawRect(shade, Offset(tp.x - hs - 1.5f, tp.y - hs - 1.5f), Size(2f * hs + 3f, 2f * hs + 3f))
+                            drawRect(AXIS_COLORS[a], Offset(tp.x - hs, tp.y - hs), Size(2f * hs, 2f * hs))
+                        } else {
+                            drawCircle(shade, (if (on) 11.dp else 9.dp).toPx(), tp)
+                            drawCircle(AXIS_COLORS[a], (if (on) 9.dp else 7.dp).toPx(), tp)
+                        }
                     }
                     val sq = (if (dragging == StudioGizmo.FLOOR) 11.dp else 9.dp).toPx()
                     drawRect(shade, Offset(cc.x - sq - 1.5f, cc.y - sq - 1.5f), Size(2f * sq + 3f, 2f * sq + 3f))
@@ -648,6 +696,9 @@ private fun SceneViewport(
                             holder.orbit = ScenePreview.frameAll(shown, cache, holder.orbit ?: ScenePreview.OrbitCamera())
                             useSceneCamera = false; camTick++
                         }, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.CenterFocusStrong, tr("Frame all"), Modifier.size(18.dp)) }
+                        StudioDockTab(tr("Move"), gizmoMode == StudioGizmo.MODE_MOVE) { gizmoMode = StudioGizmo.MODE_MOVE }
+                        StudioDockTab(tr("Rotate"), gizmoMode == StudioGizmo.MODE_ROTATE) { gizmoMode = StudioGizmo.MODE_ROTATE }
+                        StudioDockTab(tr("Scale"), gizmoMode == StudioGizmo.MODE_SCALE) { gizmoMode = StudioGizmo.MODE_SCALE }
                         StudioDockTab(tr("Gizmos"), gizmosOn) { gizmosOn = !gizmosOn }
                         StudioDockTab(tr("Snap to grid"), snapOn) { snapOn = !snapOn }
                         if (layers.size > 1) layers.forEach { l -> StudioDockTab(l.id ?: "layer", l.id == layer.id) { onPickLayer(l.id) } }

@@ -1,6 +1,9 @@
 package com.expressive.keyboard
 
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -18,6 +21,11 @@ object StudioGizmo {
     const val AXIS_Y = 1
     const val AXIS_Z = 2
     const val FLOOR = 3
+
+    /** What the handles do: move (arrows), rotate (three rings) or scale (arrows with squares). Like W, E and R in Unity. */
+    const val MODE_MOVE = 0
+    const val MODE_ROTATE = 1
+    const val MODE_SCALE = 2
 
     /** Where the handles are on the picture. [centre] and the [tips] are pixels; a tip is null when it is behind the camera. */
     class Layout(val centre: FloatArray?, val tips: Array<FloatArray?>, val worldLength: Float)
@@ -49,7 +57,7 @@ object StudioGizmo {
     }
 
     /** The handles of an object at [origin]: arrows about [armPx] pixels long, whatever the distance. */
-    fun layout(frame: SceneFrame, w: Int, h: Int, origin: FloatArray, armPx: Float = 52f): Layout {
+    fun layout(frame: SceneFrame, w: Int, h: Int, origin: FloatArray, armPx: Float = 52f, axes: Array<FloatArray> = AXES): Layout {
         val dx = origin[0] - frame.pos[0]
         val dy = origin[1] - frame.pos[1]
         val dz = origin[2] - frame.pos[2]
@@ -59,7 +67,7 @@ object StudioGizmo {
         val len = max(1e-4f, armPx * perPixel)
         val centre = project(frame, w, h, origin)
         val tips = Array(3) { a ->
-            project(frame, w, h, floatArrayOf(origin[0] + AXES[a][0] * len, origin[1] + AXES[a][1] * len, origin[2] + AXES[a][2] * len))
+            project(frame, w, h, floatArrayOf(origin[0] + axes[a][0] * len, origin[1] + axes[a][1] * len, origin[2] + axes[a][2] * len))
         }
         return Layout(centre, tips, len)
     }
@@ -93,8 +101,11 @@ object StudioGizmo {
      * How far along [axis] a finger moved the object, in world units: the axis line of the object is compared with the rays
      * through the pixel where the finger went down and the pixel where it is now. Null when the axis points at the camera.
      */
-    fun dragAxis(frame: SceneFrame, w: Int, h: Int, origin: FloatArray, axis: Int, fromX: Float, fromY: Float, toX: Float, toY: Float): Float? {
-        val a = AXES[axis]
+    fun dragAxis(
+        frame: SceneFrame, w: Int, h: Int, origin: FloatArray, axis: Int, fromX: Float, fromY: Float, toX: Float, toY: Float,
+        axes: Array<FloatArray> = AXES
+    ): Float? {
+        val a = axes[axis]
         val t0 = alongAxis(frame, w, h, origin, a, fromX, fromY) ?: return null
         val t1 = alongAxis(frame, w, h, origin, a, toX, toY) ?: return null
         return t1 - t0
@@ -151,6 +162,130 @@ object StudioGizmo {
             else -> return null
         }
         for (i in 0 until 3) if (out[i].isNaN() || out[i].isInfinite()) return null
+        return out
+    }
+
+    // ------------------------------------------------------------------ scale and rotate (beta 61)
+
+    /** Where the object's own X, Y and Z point in the world: the columns of its rotation. */
+    fun localAxes(rotDeg: FloatArray): Array<FloatArray> {
+        val m = Mat4.rotation(rotDeg[0], rotDeg[1], rotDeg[2])
+        return arrayOf(floatArrayOf(m[0], m[1], m[2]), floatArrayOf(m[4], m[5], m[6]), floatArrayOf(m[8], m[9], m[10]))
+    }
+
+    /**
+     * The new scale of an object that had [start] when the finger went down on [handle] of its scale handles (arrows along its own
+     * axes). Dragging an arrow by its own length doubles that axis; the square in the middle scales all three, up when the finger
+     * goes up the screen. [armLen] is the world length of an arrow ([Layout.worldLength]). [step] > 0 rounds the result.
+     */
+    fun scaled(
+        frame: SceneFrame, w: Int, h: Int, origin: FloatArray, rotDeg: FloatArray, start: FloatArray, handle: Int, armLen: Float,
+        fromX: Float, fromY: Float, toX: Float, toY: Float, step: Float = 0f
+    ): FloatArray? {
+        val out = start.copyOf()
+        when (handle) {
+            AXIS_X, AXIS_Y, AXIS_Z -> {
+                val amount = dragAxis(frame, w, h, origin, handle, fromX, fromY, toX, toY, localAxes(rotDeg)) ?: return null
+                out[handle] = max(0.01f, snap(start[handle] * (armLen + amount) / armLen, step))
+            }
+            FLOOR -> {
+                val f = max(0.05f, 1f + (fromY - toY) / 100f)
+                for (i in 0 until 3) out[i] = max(0.01f, snap(start[i] * f, step))
+            }
+            else -> return null
+        }
+        for (i in 0 until 3) if (out[i].isNaN() || out[i].isInfinite()) return null
+        return out
+    }
+
+    /**
+     * The axes the three rotation rings turn about, for the angles x, y, z (degrees). A ring turns exactly one Euler angle, so the
+     * rings are the Euler angles' own axes: Y is the world's up; X is the world's X turned by the yaw; Z is the object's front
+     * after yaw and pitch. (The engine's rotation is R = Ry · Rx · Rz.)
+     */
+    fun ringAxes(rotDeg: FloatArray): Array<FloatArray> {
+        val ry = Mat4.rotation(0f, rotDeg[1], 0f)
+        val ryx = Mat4.rotation(rotDeg[0], rotDeg[1], 0f)
+        return arrayOf(floatArrayOf(ry[0], ry[1], ry[2]), floatArrayOf(0f, 1f, 0f), floatArrayOf(ryx[8], ryx[9], ryx[10]))
+    }
+
+    private const val RING_POINTS = 48
+
+    /** Two unit vectors u, v that lie in the plane of a ring with normal [n], with u × v = n. */
+    private fun planeBasis(n: FloatArray): Array<FloatArray> {
+        val helper = if (abs(n[1]) < 0.9f) floatArrayOf(0f, 1f, 0f) else floatArrayOf(1f, 0f, 0f)
+        val u = Mat4.normalize(cross(n, helper))
+        val v = cross(n, u)
+        return arrayOf(u, v)
+    }
+
+    private fun cross(a: FloatArray, b: FloatArray) =
+        floatArrayOf(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+    /** The three rotation rings as pixel polylines (a point is null when it is behind the camera). */
+    class RingLayout(val rings: Array<Array<FloatArray?>>, val worldRadius: Float)
+
+    fun ringLayout(frame: SceneFrame, w: Int, h: Int, origin: FloatArray, rotDeg: FloatArray, armPx: Float = 64f): RingLayout {
+        val radius = layout(frame, w, h, origin, armPx).worldLength
+        val axes = ringAxes(rotDeg)
+        val rings = Array(3) { a ->
+            val (u, v) = planeBasis(axes[a])
+            Array(RING_POINTS + 1) { i ->
+                val t = (i % RING_POINTS) * (2.0 * Math.PI / RING_POINTS)
+                val c = cos(t).toFloat() * radius
+                val s = sin(t).toFloat() * radius
+                project(frame, w, h, floatArrayOf(origin[0] + u[0] * c + v[0] * s, origin[1] + u[1] * c + v[1] * s, origin[2] + u[2] * c + v[2] * s))
+            }
+        }
+        return RingLayout(rings, radius)
+    }
+
+    /** Which ring (0 = X, 1 = Y, 2 = Z) a touch at pixel (px, py) is on, or [NONE]. */
+    fun hitRing(l: RingLayout, px: Float, py: Float, reachPx: Float = 22f): Int {
+        var best = NONE
+        var bestD = reachPx
+        for (a in 0 until 3) {
+            val pts = l.rings[a]
+            for (i in 0 until pts.size - 1) {
+                val p = pts[i] ?: continue
+                val q = pts[i + 1] ?: continue
+                val d = distToSegment(px, py, p, q)
+                if (d <= bestD) { bestD = d; best = a }
+            }
+        }
+        return best
+    }
+
+    /** The angle (radians) of the point where the ray through the pixel meets the ring's plane, seen from [origin]. Null when the plane is edge-on. */
+    private fun ringAngle(frame: SceneFrame, w: Int, h: Int, origin: FloatArray, n: FloatArray, px: Float, py: Float): Float? {
+        val r = ray(frame, w, h, px, py)
+        val denom = Mat4.dot(r[1], n)
+        if (abs(denom) < 0.12f) return null
+        val t = Mat4.dot(floatArrayOf(origin[0] - r[0][0], origin[1] - r[0][1], origin[2] - r[0][2]), n) / denom
+        if (t <= 0f) return null
+        val p = floatArrayOf(r[0][0] + r[1][0] * t - origin[0], r[0][1] + r[1][1] * t - origin[1], r[0][2] + r[1][2] * t - origin[2])
+        val (u, v) = planeBasis(n)
+        return atan2(Mat4.dot(p, v), Mat4.dot(p, u))
+    }
+
+    /**
+     * The new rotation (degrees) of an object that had [start] when the finger went down on ring [handle] at (fromX, fromY) and is
+     * now at (toX, toY): the angle the finger went round the ring is added to that one Euler angle. [step] > 0 rounds the angle.
+     */
+    fun rotated(
+        frame: SceneFrame, w: Int, h: Int, origin: FloatArray, start: FloatArray, handle: Int,
+        fromX: Float, fromY: Float, toX: Float, toY: Float, step: Float = 0f
+    ): FloatArray? {
+        if (handle !in 0..2) return null
+        val n = ringAxes(start)[handle]
+        val a0 = ringAngle(frame, w, h, origin, n, fromX, fromY) ?: return null
+        val a1 = ringAngle(frame, w, h, origin, n, toX, toY) ?: return null
+        var d = a1 - a0
+        while (d > Math.PI) d -= (2 * Math.PI).toFloat()
+        while (d < -Math.PI) d += (2 * Math.PI).toFloat()
+        val out = start.copyOf()
+        out[handle] = snap(start[handle] + Math.toDegrees(d.toDouble()).toFloat(), step)
+        if (out[handle].isNaN() || out[handle].isInfinite()) return null
         return out
     }
 
