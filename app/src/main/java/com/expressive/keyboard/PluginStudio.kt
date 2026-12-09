@@ -309,8 +309,30 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     val tabNames = mapOf(0 to tr("Code"), 1 to tr("Scene"), 2 to tr("Log"), 3 to tr("Patch"), 4 to tr("Shell"), 5 to tr("Files"))
     // the files of the plugin for the Project panel of the docked editor
     val projectFiles = remember(pkg, isPkg) { if (isPkg) runCatching { PluginPackage.list(pkg) }.getOrDefault(emptyList()).map { it.path }.sorted() else emptyList() }
+    // beta 63: the scene file open in the Scene tab (no code runs), its text, and a number that goes up when the text is replaced
+    var sceneFilePath by remember(id) { mutableStateOf<String?>(null) }
+    var sceneFileText by remember(id) { mutableStateOf("") }
+    var sceneFileRev by remember(id) { mutableIntStateOf(0) }
+    fun openSceneFile(path: String) {
+        val text = runCatching { PluginPackage.read(pkg, path) }.getOrNull()
+        if (text == null) { Toast.makeText(context, tr("This file is not text: it cannot be edited here"), Toast.LENGTH_SHORT).show(); return }
+        sceneFilePath = path; sceneFileText = text; sceneFileRev++
+        mapRequest = null; tab = 1
+    }
+    /** Writes a scene file into the plugin's files (made new, or replaced). The plugin changes when Update plugin is pressed. */
+    fun saveSceneFile(path: String, text: String): String {
+        return try {
+            val exists = PluginPackage.list(pkg).any { it.path == path }
+            pkg = if (exists) PluginPackage.write(pkg, path, text) else PluginPackage.add(pkg, path, text)
+            if (sceneFilePath == path) sceneFileText = text
+            tr("Saved to {0}. Update plugin keeps it, and kb.loadScene(\"{0}\") reads it.", path)
+        } catch (e: Exception) {
+            tr("Could not save the scene: {0}", e.message ?: "")
+        }
+    }
     fun openProjectFile(path: String) {
         when (StudioFileKind.of(path)) {
+            StudioFileKind.SCENE -> openSceneFile(path)
             StudioFileKind.MAP -> { mapRequest = path; tab = 1 }
             StudioFileKind.SCRIPT -> if (path == runCatching { PluginPackage.mainPath(pkg) }.getOrNull()) tab = 0 else tab = 5
             else -> tab = 5
@@ -349,7 +371,12 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 selectRequest = sceneSelect, onSelectRequestHandled = { sceneSelect = null },
                 onSourceEdit = { edit(TextFieldValue(it, tfv.selection)) },
                 onGoToLine = { jumpToLine(it) },
-                docked = unity, projectFiles = projectFiles, onOpenFile = { openProjectFile(it) }
+                docked = unity, projectFiles = projectFiles, onOpenFile = { openProjectFile(it) },
+                sceneFile = sceneFilePath?.let { StudioSceneFile(it, sceneFileText, sceneFileRev) },
+                onSceneFileText = { sceneFileText = it; sceneFileRev++ },
+                onSaveSceneFile = { p, t -> saveSceneFile(p, t) },
+                onCloseSceneFile = { sceneFilePath = null },
+                canSaveScene = isPkg && editable
             )
         }
         if (isPkg) StudioSceneOrMaps(pkg, mapRequest, { mapRequest = null }, sceneTab) else sceneTab()
@@ -368,6 +395,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 onChange = { pkg = it },
                 onOpenMain = { tab = 0 },
                 onPreviewMap = { mapRequest = it; tab = 1 },
+                onOpenScene = { openSceneFile(it) },
                 onBuildZip = {
                     val stem = id.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "plugin" }
                     zipLauncher.launch("$stem.zip")

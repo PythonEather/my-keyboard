@@ -23,6 +23,12 @@ class StudioFileKindTest {
         assertEquals(StudioFileKind.OTHER, StudioFileKind.of("house.mtl"))
     }
 
+    @Test fun aSceneFileIsAScene() {
+        assertEquals(StudioFileKind.SCENE, StudioFileKind.of("scenes/house.json"))
+        assertEquals(StudioFileKind.OTHER, StudioFileKind.of("scenes/house.txt"))
+        assertEquals(StudioFileKind.OTHER, StudioFileKind.of("data/scenes/house.json"))
+    }
+
     @Test fun theLabelIsTheFileNameWithoutItsFolder() {
         assertEquals("lamp.glb", StudioFileKind.label("models/lamp.glb"))
         assertEquals("main.lua", StudioFileKind.label("main.lua"))

@@ -30,15 +30,22 @@ internal object StudioSceneCache {
             val f = file(ctx, pluginId)
             if (!f.exists() || f.length() > 8L * 1024 * 1024) return emptyList()
             val raw = toKotlin(JSONObject(f.readText())) as? Map<*, *> ?: return emptyList()
-            val gl = (OverlayItem.parse(raw) as? OverlayItem.Gl)?.takeIf { it.scene != null } ?: return emptyList()
-            val withPlugin = gl.copy(pluginId = pluginId)
-            val g = if (SceneHost.isDefaultBackground(withPlugin.frag)) {
-                withPlugin.copy(frag = SceneHost.BACKGROUND_FRAG + "// " + pluginId + "/" + (withPlugin.id ?: "") + "\n")
-            } else withPlugin
-            listOf(g)
+            listOfNotNull(layerFrom(pluginId, raw))
         } catch (_: Throwable) {
             emptyList()
         }
+    }
+
+    /**
+     * The scene layer of a plugin made from a kb.overlay item (a map with `type: "gl"` and a `scene`), or null when it is none.
+     * 12.1.0 beta 63: also used to open a scene file without running the plugin.
+     */
+    fun layerFrom(pluginId: String, raw: Map<*, *>): OverlayItem.Gl? {
+        val gl = (OverlayItem.parse(raw) as? OverlayItem.Gl)?.takeIf { it.scene != null } ?: return null
+        val withPlugin = gl.copy(pluginId = pluginId)
+        return if (SceneHost.isDefaultBackground(withPlugin.frag)) {
+            withPlugin.copy(frag = SceneHost.BACKGROUND_FRAG + "// " + pluginId + "/" + (withPlugin.id ?: "") + "\n")
+        } else withPlugin
     }
 
     private fun toKotlin(v: Any?): Any? = when (v) {

@@ -120,7 +120,7 @@ models/villager.glb      the models (.glb, .gltf, .obj)
 
 **Decided:** the Phase 4 editor saves into a separate scene file, not into `kb-map`.
 
-**Proposal for the shape** (nothing is built):
+**Built in beta 63** (the shape below is what the Studio writes):
 
 ```
 scenes/house.json
@@ -132,16 +132,17 @@ scenes/house.json
 }
 ```
 
-- The fields are exactly the scene fields in section 4, so one description works in code and in a file. A plugin loads it with a proposed `kb.loadScene(path)` and passes the result to `kb.overlay` as `scene`.
+- The fields are exactly the scene fields in section 4, so one description works in code and in a file. A plugin loads it with `kb.loadScene(path)` and passes the result to `kb.overlay` as `scene`. `format`, `version` and `name` are not handed to the script. A problem goes to the log; a file that is not a scene (or has a newer `version`) throws a message the log shows.
 - Same file rules as the world files: text, up to 4,000,000 characters, path letters, digits and `_ . / -`.
-- Check with a proposed `kb.supports("sceneFiles")`.
+- Check with `kb.supports("sceneFiles")`.
+- In the docked Studio, **Save scene** (toolbar) writes the scene as it stands now into `scenes/<name>.json` of a plugin with files; a second press writes the same file. Tap a scene file in the Project panel (or the eye in the Files tab) to show it with the real renderer without running the plugin. Drag a model into an open scene file and it is added to the file. Changes in a scene file are kept with **Save scene**, and the plugin keeps the file with **Update plugin**.
 - An object may name an `entity` as in a map, so entities are shared between maps and scenes.
 
 **Decided:** a scene file may have an optional `"map": "maps/valley.json"` link. The scene places the camera, lights and fog, and the map places the many small things. A scene without the link works alone.
 
 ## 6. Capability checks
 
-`kb.supports(name)` is the way to ask "does this phone and this app have it". Names that belong to the scene and games today: `scene3d`, `scene3dSkin`, `sceneDrawDistance`, `glInstancing`, `glTextures`, `glCull`, `glBigMesh`, `glTiles`, `worldFiles`, `physics`, `screenOrientation`.
+`kb.supports(name)` is the way to ask "does this phone and this app have it". Names that belong to the scene and games today: `scene3d`, `scene3dSkin`, `sceneDrawDistance`, `glInstancing`, `glTextures`, `glCull`, `glBigMesh`, `glTiles`, `worldFiles`, `sceneFiles`, `physics`, `screenOrientation`.
 
 **Proposal:** keep `kb.supports` for single features and `engine` for the contract as a whole. A name never changes meaning once it is stable.
 
@@ -153,7 +154,7 @@ scenes/house.json
 - Everything the app shipped at beta 53 and the old-format map and entity files: they are kept in `app/src/test/resources/compat` and a test loads them on every push (beta 54).
 - Scene fields, world rules and `kb.scene` rules in section 4 (not the options below).
 - Map and entity files in section 5, and the scene file in section 5a once it is built.
-- `kb.supports`, `kb.loadMap`, `kb.loadEntity`.
+- `kb.supports`, `kb.loadMap`, `kb.loadEntity`, `kb.loadScene`.
 
 **Proposal for experimental:**
 

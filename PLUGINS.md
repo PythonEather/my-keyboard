@@ -722,6 +722,7 @@ An entity (`"format": "kb-entity"`): `{ "name": "villager", "model": "models/vil
   the map still loads. `kb.loadEntity("villager")` returns `{ name, path, model, scale, anim, data }` or `nil`.
 - A map or an entity may have `"version": 1` (12.1.0 beta 53). Missing means 1. A higher number is refused: nothing is read from that file and `problems` says it needs a newer app. The `version` of an entity is not handed to the script in `data`.
 - Files are text (up to 4 MB each); models are read by the scene as usual. Check `kb.supports("worldFiles")`.
+- `kb.loadScene("scenes/house.json")` (12.1.0 beta 63) reads a scene file saved by the Plugin Studio (`"format": "kb-scene"`, `"version": 1`) and returns the scene fields (`models`, `camera`, `ambient`, `lights`, `fog`, `objects`, …), ready to pass as `scene` of a `gl` element in `kb.overlay`. Check `kb.supports("sceneFiles")`. In the Studio, **Save scene** writes the scene you see into `scenes/<name>.json`.
 - The files are not merged into one mesh: the script decides what to draw and when, so a big map can be drawn from several smaller meshes.
   The keyboard does not load map tiles by itself yet (planned for 11.2.46).
 

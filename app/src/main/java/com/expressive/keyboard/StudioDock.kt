@@ -135,6 +135,7 @@ internal fun StudioProjectPanel(
                                         StudioFileKind.MODEL -> Icons.Rounded.ViewInAr
                                         StudioFileKind.PICTURE -> Icons.Rounded.Image
                                         StudioFileKind.MAP -> Icons.Rounded.Map
+                                        StudioFileKind.SCENE -> Icons.Rounded.Layers
                                         StudioFileKind.SCRIPT -> Icons.Rounded.Code
                                         else -> Icons.Rounded.Description
                                     },

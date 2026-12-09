@@ -56,17 +56,19 @@ internal fun StudioFilesTab(
     onChange: (String) -> Unit,
     onOpenMain: () -> Unit,
     onPreviewMap: (String) -> Unit,
+    /** beta 63: opens a scene file (scenes/<name>.json) in the Scene tab. */
+    onOpenScene: (String) -> Unit = {},
     onBuildZip: () -> Unit,
     plugin: KeyboardPlugin
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val entries = remember(pkg) { runCatching { PluginPackage.list(pkg) }.getOrDefault(emptyList()) }
-    // problems of the map and entity files, found when the list is built
+    // problems of the map, entity and scene files, found when the list is built
     val problems = remember(pkg) {
         val out = HashMap<String, List<String>>()
         for (e in entries) {
-            if (!WorldFiles.isWorldPath(e.path)) continue
+            if (!WorldFiles.isWorldPath(e.path) && !SceneFile.isScenePath(e.path)) continue
             val text = runCatching { PluginPackage.read(pkg, e.path) }.getOrNull() ?: continue
             val list = runCatching { WorldFiles.check(e.path, text) }.getOrDefault(emptyList())
             if (list.isNotEmpty()) out[e.path] = list
@@ -141,7 +143,7 @@ internal fun StudioFilesTab(
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        if (WorldFiles.isMapPath(e.path)) Icons.Rounded.Map else Icons.Rounded.Description, null,
+                        if (WorldFiles.isMapPath(e.path)) Icons.Rounded.Map else if (SceneFile.isScenePath(e.path)) Icons.Rounded.Layers else Icons.Rounded.Description, null,
                         Modifier.size(18.dp), tint = if (list.isNotEmpty()) cs.error else cs.onSurfaceVariant
                     )
                     Column(Modifier.weight(1f)) {
@@ -162,6 +164,9 @@ internal fun StudioFilesTab(
                     }
                     if (WorldFiles.isMapPath(e.path)) {
                         IconButton(onClick = { onPreviewMap(e.path) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Visibility, tr("Preview"), Modifier.size(20.dp)) }
+                    }
+                    if (SceneFile.isScenePath(e.path) && e.kind == PluginPackage.Kind.TEXT && !e.big) {
+                        IconButton(onClick = { onOpenScene(e.path) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Visibility, tr("Open in Scene"), Modifier.size(20.dp)) }
                     }
                     if (editable && e.kind != PluginPackage.Kind.MANIFEST && e.kind != PluginPackage.Kind.MAIN) {
                         IconButton(onClick = { removing = e.path }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Delete, tr("Remove"), Modifier.size(20.dp)) }

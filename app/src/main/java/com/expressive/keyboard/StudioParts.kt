@@ -34,11 +34,14 @@ object StudioFileKind {
     const val MAP = 2
     const val SCRIPT = 3
     const val OTHER = 4
+    /** 12.1.0 beta 63: a scene file (scenes/<name>.json), opened in the Scene tab without running the plugin. */
+    const val SCENE = 5
 
     fun of(path: String): Int {
         val p = path.lowercase()
         return when {
             WorldFiles.isMapPath(path) -> MAP
+            SceneFile.isScenePath(path) -> SCENE
             p.endsWith(".glb") || p.endsWith(".gltf") || p.endsWith(".obj") -> MODEL
             p.endsWith(".png") || p.endsWith(".jpg") || p.endsWith(".jpeg") || p.endsWith(".webp") -> PICTURE
             p.endsWith(".lua") || p.endsWith(".js") -> SCRIPT

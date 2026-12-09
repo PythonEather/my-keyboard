@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta63
+
+Scene files: Save scene, open a scene file without running the plugin, `kb.loadScene`; the paste chip no longer shows a game's text through it. Notes in `release-notes/12.1.0beta63.md`.
+
 ## 12.1.0beta62
 
 Docked Studio: drag a model from the Project panel into the scene. Notes in `release-notes/12.1.0beta62.md`.

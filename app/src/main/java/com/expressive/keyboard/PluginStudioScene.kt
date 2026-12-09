@@ -93,6 +93,9 @@ private class SceneHolder {
     var orbit: ScenePreview.OrbitCamera? = null
 }
 
+/** 12.1.0 beta 63: a scene file (scenes/<name>.json) open in the Scene tab: its path, its text and a number that goes up whenever the text is replaced. */
+internal class StudioSceneFile(val path: String, val text: String, val rev: Int)
+
 @Composable
 internal fun StudioSceneTab(
     plugin: KeyboardPlugin,
@@ -105,7 +108,13 @@ internal fun StudioSceneTab(
     onGoToLine: (Int) -> Unit,
     docked: Boolean = false,
     projectFiles: List<String> = emptyList(),
-    onOpenFile: (String) -> Unit = {}
+    onOpenFile: (String) -> Unit = {},
+    /** beta 63: the scene file the Studio shows instead of the plugin's own scene (no code runs), and what the Save scene button does with it. */
+    sceneFile: StudioSceneFile? = null,
+    onSceneFileText: (String) -> Unit = {},
+    onSaveSceneFile: (String, String) -> String = { _, _ -> "" },
+    onCloseSceneFile: () -> Unit = {},
+    canSaveScene: Boolean = true
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -120,7 +129,19 @@ internal fun StudioSceneTab(
     // a game that closed its screen has cleared its layers: show the scene it published last
     // beta 57: or the scene kept on disk, when the game has not opened its screen since the app started
     val keptScenes = remember(plugin.id) { StudioSceneCache.load(context.applicationContext, plugin.id) }
-    val sceneLayers = running.ifEmpty { ScriptHost.lastScenesOf(plugin.id) }.ifEmpty { keptScenes }
+    // beta 63: a scene file that is open is shown instead, made from the file alone
+    val fileView = remember(plugin.id, sceneFile?.path, sceneFile?.rev) {
+        sceneFile?.let { f ->
+            val problems = ArrayList<String>()
+            val scene = SceneFile.parse(f.path, f.text, problems)
+            val made = scene?.let { StudioSceneCache.layerFrom(plugin.id, mapOf("type" to "gl", "id" to "scene-file-" + f.rev, "scene" to it)) }
+            if (scene != null && made == null) problems += f.path + ": no scene to show"
+            made to problems
+        }
+    }
+    val sceneLayers = fileView?.first?.let { listOf(it) } ?: running.ifEmpty { ScriptHost.lastScenesOf(plugin.id) }.ifEmpty { keptScenes }
+    val fileProblems = fileView?.second.orEmpty()
+    val viewEditable = editable && sceneFile == null
     val shaderLayers = remember(all) { all.filterIsInstance<OverlayItem.Gl>().filter { it.scene == null } }
     val flat = remember(all) { all.filter { it !is OverlayItem.Gl } }
     var layerId by remember(plugin.id) { mutableStateOf<String?>(null) }
@@ -131,7 +152,11 @@ internal fun StudioSceneTab(
         Column(Modifier.fillMaxSize()) {
             if (layer == null) {
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp)) {
-                    Text(
+                    if (sceneFile != null) {
+                        Text(sceneFile.path, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+                        fileProblems.forEach { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
+                        TextButton(onClick = onCloseSceneFile) { Text(tr("Close the scene file")) }
+                    } else Text(
                         tr("No 3D scene is running for this plugin. A scene appears when the plugin sends kb.overlay([...]) with a gl element that has scene: { … }. Turn the plugin on and open the keyboard once, then come back."),
                         style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant
                     )
@@ -139,10 +164,12 @@ internal fun StudioSceneTab(
                 StudioProjectPanel(plugin, projectFiles, onOpenFile)
             } else {
                 SceneViewport(
-                    plugin = plugin, source = source, lua = lua, editable = editable, layer = layer, layers = sceneLayers,
+                    plugin = plugin, source = source, lua = lua, editable = viewEditable, layer = layer, layers = sceneLayers,
                     onPickLayer = { layerId = it }, selectRequest = selectRequest, onSelectRequestHandled = onSelectRequestHandled,
                     onSourceEdit = onSourceEdit, onGoToLine = onGoToLine,
-                    docked = true, projectFiles = projectFiles, onOpenFile = onOpenFile
+                    docked = true, projectFiles = projectFiles, onOpenFile = onOpenFile,
+                    sceneFile = sceneFile, onSceneFileText = onSceneFileText, onSaveSceneFile = onSaveSceneFile,
+                    onCloseSceneFile = onCloseSceneFile, canSaveScene = canSaveScene
                 )
             }
         }
@@ -150,19 +177,28 @@ internal fun StudioSceneTab(
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (layer == null) {
-            Text(
+            if (sceneFile != null) {
+                Text(sceneFile.path, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+                fileProblems.forEach { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
+                TextButton(onClick = onCloseSceneFile) { Text(tr("Close the scene file")) }
+            } else Text(
                 tr("No 3D scene is running for this plugin. A scene appears when the plugin sends kb.overlay([...]) with a gl element that has scene: { … }. Turn the plugin on and open the keyboard once, then come back."),
                 style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant
             )
         } else {
-            if (running.isEmpty()) Text(
+            if (sceneFile != null) Text(
+                tr("Scene file {0}: nothing runs. Move, rotate and scale, then press Save scene.", sceneFile.path),
+                style = MaterialTheme.typography.bodySmall, color = cs.primary
+            ) else if (running.isEmpty()) Text(
                 tr("Not running now: this is the last scene the plugin made, in its first state. Use the eye in the Explorer to show hidden objects."),
                 style = MaterialTheme.typography.bodySmall, color = cs.primary
             )
             SceneViewport(
-                plugin = plugin, source = source, lua = lua, editable = editable, layer = layer, layers = sceneLayers,
+                plugin = plugin, source = source, lua = lua, editable = viewEditable, layer = layer, layers = sceneLayers,
                 onPickLayer = { layerId = it }, selectRequest = selectRequest, onSelectRequestHandled = onSelectRequestHandled,
-                onSourceEdit = onSourceEdit, onGoToLine = onGoToLine
+                onSourceEdit = onSourceEdit, onGoToLine = onGoToLine,
+                sceneFile = sceneFile, onSceneFileText = onSceneFileText, onSaveSceneFile = onSaveSceneFile,
+                onCloseSceneFile = onCloseSceneFile, canSaveScene = canSaveScene
             )
         }
         FlatPreview(flat)
@@ -179,7 +215,9 @@ private fun SceneViewport(
     layer: OverlayItem.Gl, layers: List<OverlayItem.Gl>, onPickLayer: (String?) -> Unit,
     selectRequest: String?, onSelectRequestHandled: () -> Unit,
     onSourceEdit: (String) -> Unit, onGoToLine: (Int) -> Unit,
-    docked: Boolean = false, projectFiles: List<String> = emptyList(), onOpenFile: (String) -> Unit = {}
+    docked: Boolean = false, projectFiles: List<String> = emptyList(), onOpenFile: (String) -> Unit = {},
+    sceneFile: StudioSceneFile? = null, onSceneFileText: (String) -> Unit = {}, onSaveSceneFile: (String, String) -> String = { _, _ -> "" },
+    onCloseSceneFile: () -> Unit = {}, canSaveScene: Boolean = true
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -206,6 +244,8 @@ private fun SceneViewport(
     var viewBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var modelDrag by remember { mutableStateOf<Pair<String, Offset>?>(null) }
     var pendingSelect by remember(layerKey) { mutableStateOf<String?>(null) }
+    // beta 63: the scene file this plugin scene was saved to (so a second Save scene writes the same file)
+    var savedAs by remember(layerKey) { mutableStateOf<String?>(null) }
     var updateCode by remember { mutableStateOf(true) }
     var note by remember(layerKey) { mutableStateOf<String?>(null) }
     var snapOn by remember { mutableStateOf(false) }
@@ -338,10 +378,23 @@ private fun SceneViewport(
         if (known != null) {
             patch(mapOf("objects" to mapOf(id to mapOf("model" to known, "pos" to pos.toList()))))
             pendingSelect = id
-            if (!writeCode) { note = tr("Added «{0}» to the scene (live only).", id); return }
+            if (!writeCode) { note = if (sceneFile != null) tr("Added «{0}». Save scene keeps it.", id) else tr("Added «{0}» to the scene (live only).", id); return }
             val e = SceneSource.addObject(sourceNow, id, known, pos, lua)
             if (e != null) { onSourceEditNow(e.source); note = tr("Added «{0}» to the scene and to the code (line {1}). Save & Run keeps it.", id, e.line) }
             else note = tr("Added «{0}» to the scene (live only): the code has no plain list of objects to put it in.", id)
+            return
+        }
+        // beta 63: in a scene file the model and the object are written into the file's text, and the Studio opens that text again
+        if (sceneFile != null) {
+            if (currentSpec.models.size >= SceneParser.MAX_MODELS) { note = tr("A scene holds at most {0} models.", SceneParser.MAX_MODELS); return }
+            var fileKey = name
+            var fk = 2
+            while (currentSpec.models.containsKey(fileKey)) { fileKey = name + fk; fk++ }
+            val models = LinkedHashMap(currentSpec.models)
+            models[fileKey] = SceneModelSpec(path, null, "none", 0f, 1f)
+            val st = shownNow.copy()
+            st.objects[id] = SceneObject(id, fileKey).also { it.pos = pos }
+            onSceneFileText(SceneFile.toText(SceneFile.toMap(SceneFile.nameOf(sceneFile.path), models, st)))
             return
         }
         // a model the scene does not have yet: it has to go into the code, and Save & Run loads it
@@ -398,6 +451,18 @@ private fun SceneViewport(
         frame = result
         bitmap = Bitmap.createBitmap(result.pixels, vw, vh, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
+    /**
+     * beta 63: writes the scene as it is now (every object where it stands, the camera, lights, fog and effects) into a scene file of the
+     * plugin: the open file, or scenes/<name>.json for the plugin's own scene. Save & Run keeps it.
+     */
+    fun saveScene() {
+        if (!canSaveScene) { note = tr("A scene file needs a plugin with files (a .zip, or one made in the Studio)."); return }
+        val target = sceneFile?.path ?: savedAs ?: SceneFile.freePath(currentLayer.id ?: "scene", projectFiles)
+        val text = SceneFile.toText(SceneFile.toMap(SceneFile.nameOf(target), currentSpec.models, shownNow))
+        note = onSaveSceneFile(target, text)
+        if (sceneFile == null) savedAs = target
+    }
+
     LaunchedEffect(tick) {
         val p = pendingSelect
         if (p != null && shown.objects[p] != null) { selected = p; pendingSelect = null }
@@ -783,6 +848,11 @@ private fun SceneViewport(
                         StudioDockTab(tr("Scale"), gizmoMode == StudioGizmo.MODE_SCALE) { gizmoMode = StudioGizmo.MODE_SCALE }
                         StudioDockTab(tr("Gizmos"), gizmosOn) { gizmosOn = !gizmosOn }
                         StudioDockTab(tr("Snap to grid"), snapOn) { snapOn = !snapOn }
+                        StudioDockTab(tr("Save scene"), false) { saveScene() }
+                        if (sceneFile != null) {
+                            Text(sceneFile.path, style = MaterialTheme.typography.labelSmall, color = cs.tertiary, maxLines = 1)
+                            StudioDockTab(tr("Close file"), false) { onCloseSceneFile() }
+                        }
                         if (layers.size > 1) layers.forEach { l -> StudioDockTab(l.id ?: "layer", l.id == layer.id) { onPickLayer(l.id) } }
                         Spacer(Modifier.width(12.dp))
                         StudioDockTab(tr("Hierarchy"), hierOpen) { hierOpen = !hierOpen }

@@ -1960,12 +1960,21 @@ object ScriptHost {
             for (p in problems.take(8)) log(id, "⚠ " + p)
             e?.let { WorldFiles.entityToScript(it) }
         }
+        // 12.1.0 beta 63: a scene saved by the Plugin Studio (scenes/<name>.json): the scene fields, ready for the `scene` of a gl element
+        def(kb, "loadScene") { a ->
+            val path = WorldFiles.cleanPath(str(a, 0)) ?: throw IllegalArgumentException("loadScene: \"${str(a, 0)}\" is not a valid file name")
+            val text = pluginText(ctx, m, path) ?: throw IllegalArgumentException("loadScene: the mod has no file \"$path\"")
+            val problems = ArrayList<String>()
+            val scene = SceneFile.parse(path, text, problems)
+            for (p in problems.take(8)) log(id, "⚠ " + p)
+            scene ?: throw IllegalArgumentException("loadScene: " + (problems.firstOrNull() ?: "\"$path\" is not a scene file"))
+        }
         // 12.1.0 beta 53: the PocketLight engine number of this app (docs/POCKETLIGHT.md). A plugin that needs more asks for it in "engine".
         def(kb, "engine") { PocketLightContract.ENGINE }
         def(kb, "supports") { a ->
             when (str(a, 0)) {
                 "shader", "postEffect" -> ModShaders.supported
-                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "screenOrientation" -> true
+                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "screenOrientation" -> true
                 "labelBlur" -> android.os.Build.VERSION.SDK_INT >= 31
                 "particles", "keyEffects", "pointer" -> true
                 "sensors" -> ModSensors.available(ctx)

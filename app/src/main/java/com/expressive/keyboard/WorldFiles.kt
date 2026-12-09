@@ -162,10 +162,11 @@ object WorldFiles {
         return v
     }
 
-    /** Problems a file has, for the Studio file list. Empty for a file that is not a map or an entity. */
+    /** Problems a file has, for the Studio file list. Empty for a file that is not a map, an entity or a scene file. */
     fun check(path: String, text: String): List<String> = when {
         isMapPath(path) -> parseMap(path, text).problems
         isEntityPath(path) -> ArrayList<String>().also { parseEntity(path, text, it) }
+        SceneFile.isScenePath(path) -> SceneFile.check(path, text)
         else -> emptyList()
     }
 
