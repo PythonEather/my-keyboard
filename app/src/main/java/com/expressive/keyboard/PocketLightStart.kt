@@ -317,7 +317,8 @@ private fun StartBody(plugins: List<KeyboardPlugin>, onClose: () -> Unit, onOpen
                 }
             }
             made.onSuccess { (stored, scene) ->
-                PluginRepository.importText(context, stored)
+                // off until Play: a new project is edited in the Studio, it does not draw on the keyboard by itself
+                PluginRepository.importText(context, stored, startOn = false)
                     .onSuccess { pick = null; onOpenProject(it.id, scene) }
                     .onFailure { Toast.makeText(context, it.message ?: "", Toast.LENGTH_LONG).show() }
             }.onFailure { Toast.makeText(context, it.message ?: "", Toast.LENGTH_LONG).show() }
@@ -768,7 +769,7 @@ private fun ProjectPage(
                 val taken = PluginRepository.plugins.map { it.id }.toSet()
                 val newName = p.name + " " + uiL("copy", "копия")
                 val id = PluginPackage.idFromName(newName, taken)
-                runCatching { PluginRepository.importText(context, PocketLightTemplates.retarget(stored, id, newName)).getOrThrow() }
+                runCatching { PluginRepository.importText(context, PocketLightTemplates.retarget(stored, id, newName), startOn = false).getOrThrow() }
                     .onSuccess { Toast.makeText(context, uiL("Made \"$newName\"", "Создан «$newName»"), Toast.LENGTH_SHORT).show() }
                     .onFailure { Toast.makeText(context, it.message ?: "", Toast.LENGTH_LONG).show() }
             }

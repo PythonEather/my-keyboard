@@ -1320,7 +1320,7 @@ object PluginRepository {
     }
 
     /** JSON плагина или исходник мода .js с манифестом в комментарии /* @plugin {…} */. */
-    fun importText(context: Context, raw: String): Result<KeyboardPlugin> = runCatching {
+    fun importText(context: Context, raw: String, startOn: Boolean? = null): Result<KeyboardPlugin> = runCatching {
         val app = context.applicationContext
         val clean = raw.removePrefix("﻿").trim()
         val json = if (clean.startsWith("{")) clean else PluginParser.jsToJson(clean)
@@ -1328,7 +1328,14 @@ object PluginRepository {
         require(plugins.none { it.builtIn && it.id == plugin.id }) { "id \"${plugin.id}\" is taken by a built-in plugin" }
         val dir = File(app.filesDir, DIR).apply { mkdirs() }
         File(dir, "${plugin.id}.json").writeText(json)
-        if (plugin.id in disabled) setEnabled(app, plugin.id, true)
+        // 12.1.0 beta 65: startOn = false keeps the plugin off (a project made in the PocketLight start screen must not draw on the keyboard
+        // until Play is pressed). null is the old rule: installing a plugin that was off turns it on.
+        if (startOn == false) {
+            if (plugin.id !in disabled) {
+                disabled = disabled + plugin.id
+                app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putStringSet("disabled", disabled).apply()
+            }
+        } else if (plugin.id in disabled) setEnabled(app, plugin.id, true)
         reload(app)
         plugin
     }

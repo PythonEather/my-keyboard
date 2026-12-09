@@ -245,7 +245,8 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 runCatching {
                     val full = if (isPkg) PluginPackage.write(pkg, PluginPackage.mainPath(pkg), text) else text
                     snaps.save(id, previous)
-                    PluginRepository.importText(context, full).getOrThrow() to full
+                    // the docked PocketLight Studio keeps a project that is off, off: Play (project page) is what turns it on
+                    PluginRepository.importText(context, full, startOn = if (unity && !PluginRepository.isEnabled(id)) false else null).getOrThrow() to full
                 }
             }
             r.onSuccess { (p, full) ->

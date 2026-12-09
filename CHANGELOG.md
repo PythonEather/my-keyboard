@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta65
+
+A project made in the PocketLight start screen no longer draws on the keyboard until you press Play. Notes in `release-notes/12.1.0beta65.md`.
+
 ## 12.1.0beta64
 
 PocketLight start screen: 17 built-in templates (Baseplate, Flat terrain, Village, Castle, Suburban, Racing, Pirate island, Western, City, Obby, Starting place, Capture the flag, Arena, Combat, Room, Empty map, Starter game), a page for each of your projects, your own templates and a template importer. Notes in `release-notes/12.1.0beta64.md`.
