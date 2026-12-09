@@ -7,7 +7,15 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.1.0beta54 | 2026-12-08 | _not committed yet_ | |
+| 12.1.0beta62 | 2026-12-09 | `09c09bc` | 12.1.0beta62: version bump |
+| 12.1.0beta61 | 2026-12-09 | `09ccb36` | 12.1.0beta61: rotate and scale handles |
+| 12.1.0beta60 | 2026-12-09 | `c7bdb9b` | 12.1.0beta60: edit mode and play mode |
+| 12.1.0beta59 | 2026-12-09 | `c4e6b13` | 12.1.0beta59: Studio loads scene itself, free fly |
+| 12.1.0beta58 | 2026-12-09 | `2495d5f` | 12.1.0beta58: keep scene alive, joystick, deselect |
+| 12.1.0beta57 | 2026-12-09 | `c6d471a` | 12.1.0beta57: Studio keeps the last scene on disk |
+| 12.1.0beta56 | 2026-12-09 | `448c330` | 12.1.0beta56: real renderer in the Studio scene view |
+| 12.1.0beta55 | 2026-12-08 | `5cbd637` | 12.1.0beta55: docked Unity-style Studio |
+| 12.1.0beta54 | 2026-12-08 | `2794b47` | 12.1.0beta54: old plugins still load tests |
 | 12.1.0beta53 | 2026-12-08 | `5805d8a` | 12.1.0beta53: engine number and file versions |
 | 12.1.0beta52 | 2026-12-08 | `fbdcdb0` | 12.1.0beta52: compressed textures in the pack |
 | 12.1.0beta51 | 2026-12-08 | `35232df` | 12.1.0beta51: pack .obj models |

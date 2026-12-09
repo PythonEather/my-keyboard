@@ -1,0 +1,29 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 0217bf8..cbae8be 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,10 @@
+ 
+ Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
+ 
++## 12.1.0beta62
++
++Docked Studio: drag a model from the Project panel into the scene. Notes in `release-notes/12.1.0beta62.md`.
++
+ ## 12.1.0beta61
+ 
+ Docked Studio: rotate and scale handles with a Move / Rotate / Scale switch. Notes in `release-notes/12.1.0beta61.md`.
+diff --git a/release-notes/12.1.0beta62.md b/release-notes/12.1.0beta62.md
+new file mode 100644
+index 0000000..af17337
+--- /dev/null
++++ b/release-notes/12.1.0beta62.md
+@@ -0,0 +1,8 @@
++**This is beta 62 of 12.1.0.** Docked Studio: drag a model from the Project panel into the scene.
++
++- Press and hold a model file (.obj, .glb, .gltf) in the **Project** panel, then drag it into the scene view. A marker and the file name follow your finger, and the model lands on the floor under it (on the grid when **Snap to grid** is on).
++- A model the scene already uses appears at once as a new object, is selected, and is written into the plugin's `objects` list in the code.
++- A model the scene does not have yet is written into the code (`models` and `objects`), and **Save & Run** loads it.
++- When the code has no plain `models` block or `objects` list (a loop or a formula makes them), the Studio says so and writes nothing it cannot place.
++
++**Not run on a phone when this was written.** The code edits (`SceneSource.addModel` and `addObject`) were checked with 11 tests on a plain JVM, and tests were added in `SceneSourceAddTest`. CI shows any compile error.
