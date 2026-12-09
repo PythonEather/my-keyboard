@@ -138,6 +138,9 @@ object StudioGizmo {
         return floatArrayOf(o[0] + d[0] * s, y, o[2] + d[2] * s)
     }
 
+    /** 12.1.0 beta 62: where the ray through the pixel meets the floor y = [y] (null looking along it or up): where a dropped model lands. */
+    fun floorPoint(frame: SceneFrame, w: Int, h: Int, y: Float, px: Float, py: Float): FloatArray? = onFloor(frame, w, h, y, px, py)
+
     /**
      * The new position of an object that was at [start] when the finger went down at (fromX, fromY) and is now at (toX, toY),
      * dragging [handle]. [step] > 0 rounds the moved numbers to a multiple of it. Null when this finger position says nothing

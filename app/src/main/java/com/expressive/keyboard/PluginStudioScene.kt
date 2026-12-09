@@ -38,11 +38,14 @@ import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -198,6 +201,11 @@ private fun SceneViewport(
     var frame by remember(layerKey) { mutableStateOf<ScenePreview.Frame?>(null) }
     var bitmap by remember(layerKey) { mutableStateOf<ImageBitmap?>(null) }
     var viewSize by remember { mutableStateOf(IntSize(1, 1)) }
+    // beta 62: where the scene view is in the window, a model being dragged out of the Project panel (file, finger position), and an
+    // object that was just added and gets selected as soon as the scene shows it
+    var viewBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var modelDrag by remember { mutableStateOf<Pair<String, Offset>?>(null) }
+    var pendingSelect by remember(layerKey) { mutableStateOf<String?>(null) }
     var updateCode by remember { mutableStateOf(true) }
     var note by remember(layerKey) { mutableStateOf<String?>(null) }
     var snapOn by remember { mutableStateOf(false) }
@@ -296,6 +304,63 @@ private fun SceneViewport(
         refresh()
     }
 
+    /**
+     * beta 62: a model was dropped from the Project panel at [root] (a position in the window): it lands on the floor under the finger.
+     * A model the scene already has appears at once; any other is written into the code (its models and its objects) and Save & Run
+     * loads it.
+     */
+    fun dropModel(path: String, root: Offset) {
+        val b = viewBounds ?: return
+        if (b.width < 1f || b.height < 1f || !b.contains(root)) return
+        val w = vwNow
+        val h = vhNow
+        val fr = SceneFrame.of(cameraNow(), w.toFloat() / h)
+        val box = ScenePreview.bounds(shownNow, cache)
+        val floorY = box?.get(1) ?: 0f
+        val extent = box?.let { bb -> max(bb[3] - bb[0], max(bb[4] - bb[1], bb[5] - bb[2])) } ?: 10f
+        val cx = box?.let { (it[0] + it[3]) / 2f } ?: 0f
+        val cz = box?.let { (it[2] + it[5]) / 2f } ?: 0f
+        val reach = extent * 3f + 20f
+        val hit = StudioGizmo.floorPoint(fr, w, h, floorY, (root.x - b.left) * w / b.width, (root.y - b.top) * h / b.height)
+            ?: floatArrayOf(cx, floorY, cz)
+        val step = if (snapNow) StudioGizmo.niceStep(extent) else 0f
+        val pos = floatArrayOf(
+            StudioGizmo.snap(hit[0].coerceIn(cx - reach, cx + reach), step), floorY,
+            StudioGizmo.snap(hit[2].coerceIn(cz - reach, cz + reach), step)
+        )
+        val raw = path.substringAfterLast('/').substringBeforeLast('.').replace(Regex("[^A-Za-z0-9_]"), "_").ifEmpty { "model" }
+        val name = if (raw[0].isDigit()) "m$raw" else raw
+        var n = 1
+        while (shownNow.objects.containsKey(name + n) || SceneSource.lineOf(sourceNow, name + n, lua) != null) n++
+        val id = name + n
+        val writeCode = updateCodeNow && editableNow
+        val known = currentSpec.models.entries.firstOrNull { it.value.src == path }?.key
+        if (known != null) {
+            patch(mapOf("objects" to mapOf(id to mapOf("model" to known, "pos" to pos.toList()))))
+            pendingSelect = id
+            if (!writeCode) { note = tr("Added «{0}» to the scene (live only).", id); return }
+            val e = SceneSource.addObject(sourceNow, id, known, pos, lua)
+            if (e != null) { onSourceEditNow(e.source); note = tr("Added «{0}» to the scene and to the code (line {1}). Save & Run keeps it.", id, e.line) }
+            else note = tr("Added «{0}» to the scene (live only): the code has no plain list of objects to put it in.", id)
+            return
+        }
+        // a model the scene does not have yet: it has to go into the code, and Save & Run loads it
+        if (!writeCode) { note = tr("«{0}» is not one of the scene's models yet. Turn on updating the code, then drop it again.", path); return }
+        var key = name
+        var k = 2
+        while (currentSpec.models.containsKey(key)) { key = name + k; k++ }
+        val withModel = SceneSource.addModel(sourceNow, key, path, lua)
+        if (withModel == null) { note = tr("Could not add the model: the code has no plain models block. Add «{0}» to it yourself.", path); return }
+        val withObject = SceneSource.addObject(withModel.source, id, key, pos, lua)
+        if (withObject == null) {
+            onSourceEditNow(withModel.source)
+            note = tr("Added the model to the code (line {0}) but found no plain list of objects: add the object yourself.", withModel.line)
+            return
+        }
+        onSourceEditNow(withObject.source)
+        note = tr("Added the model «{0}» and the object «{1}» to the code (line {2}). Save & Run loads them.", key, id, withObject.line)
+    }
+
     // follow the running scene
     LaunchedEffect(layerKey) {
         while (true) {
@@ -333,7 +398,11 @@ private fun SceneViewport(
         frame = result
         bitmap = Bitmap.createBitmap(result.pixels, vw, vh, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
-    LaunchedEffect(tick) { if (selected != null && shown.objects[selected!!] == null) selected = null }
+    LaunchedEffect(tick) {
+        val p = pendingSelect
+        if (p != null && shown.objects[p] != null) { selected = p; pendingSelect = null }
+        if (selected != null && shown.objects[selected!!] == null) selected = null
+    }
 
     /** The object under a finger on the real picture: a ray from the camera through the point against the boxes of the visible objects. */
     fun pickReal(x: Float, y: Float): String? {
@@ -394,6 +463,7 @@ private fun SceneViewport(
         Box(
             mod.clip(RoundedCornerShape(if (docked) 0.dp else 14.dp)).background(Color(0xFF20242B))
                 .onSizeChanged { viewSize = it }
+                .onGloballyPositioned { viewBounds = it.boundsInRoot() }
                 .pointerInput(layerKey, useSceneCamera, freeCam) {
                     if (useSceneCamera) return@pointerInput
                     fun orbit() = holder.orbit ?: ScenePreview.frameAll(shownNow, cache).also { holder.orbit = it }
@@ -576,6 +646,18 @@ private fun SceneViewport(
                     }
                 }
             }
+            // beta 62: a model being dragged in from the Project panel: a marker where it will land and its name
+            val dragging62 = modelDrag
+            val vb62 = viewBounds
+            if (dragging62 != null && vb62 != null && vb62.contains(dragging62.second)) {
+                val fx = dragging62.second.x - vb62.left
+                val fy = dragging62.second.y - vb62.top
+                Canvas(Modifier.fillMaxSize()) { drawCircle(Color(0x66F2A33A), 14.dp.toPx(), Offset(fx, fy)) }
+                Box(
+                    Modifier.offset { IntOffset(fx.toInt() - 40.dp.roundToPx(), fy.toInt() - 52.dp.roundToPx()) }
+                        .background(Color(0xCC2C5D87), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp)
+                ) { Text(dragging62.first.substringAfterLast('/'), color = Color.White, fontSize = 12.sp, maxLines = 1) }
+            }
             // the X: lets go of the selected object
             if (selected != null) {
                 Box(
@@ -717,7 +799,13 @@ private fun SceneViewport(
                     }
                 }
             }
-            if (projOpen) StudioProjectPanel(plugin, projectFiles, onOpenFile)
+            if (projOpen) StudioProjectPanel(plugin, projectFiles, onOpenFile, onModelDrag = { path, root, phase ->
+                when (phase) {
+                    0, 1 -> modelDrag = path to root
+                    2 -> { modelDrag = null; dropModel(path, root) }
+                    else -> modelDrag = null
+                }
+            })
         }
     } else {
         cameraUi()

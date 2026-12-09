@@ -2,6 +2,7 @@ package com.expressive.keyboard
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -15,6 +16,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,7 +86,11 @@ internal fun StudioPanelTitle(text: String) {
 
 /** The panel along the bottom: the files of the plugin as icons (Project), and the last lines of its log (Console). */
 @Composable
-internal fun StudioProjectPanel(plugin: KeyboardPlugin, files: List<String>, onOpenFile: (String) -> Unit) {
+internal fun StudioProjectPanel(
+    plugin: KeyboardPlugin, files: List<String>, onOpenFile: (String) -> Unit,
+    /** beta 62: a model held and dragged out of the panel reports (file, finger position in the window, phase: 0 start, 1 move, 2 drop, 3 cancel). */
+    onModelDrag: ((String, androidx.compose.ui.geometry.Offset, Int) -> Unit)? = null
+) {
     val cs = MaterialTheme.colorScheme
     var tab by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxWidth().height(92.dp).background(cs.surface)) {
@@ -90,6 +98,7 @@ internal fun StudioProjectPanel(plugin: KeyboardPlugin, files: List<String>, onO
             StudioDockTab(tr("Project"), tab == 0) { tab = 0 }
             StudioDockTab(tr("Console"), tab == 1) { tab = 1 }
             Spacer(Modifier.weight(1f))
+            if (tab == 0 && onModelDrag != null && files.any { StudioFileKind.of(it) == StudioFileKind.MODEL }) Text(tr("Hold a model and drag it into the scene"), Modifier.align(Alignment.CenterVertically).padding(end = 8.dp), fontSize = 12.sp, color = cs.onSurfaceVariant)
             if (tab == 0 && files.isNotEmpty()) Text(files.size.toString() + " " + tr("files"), Modifier.align(Alignment.CenterVertically).padding(end = 8.dp), fontSize = 12.sp, color = cs.onSurfaceVariant)
         }
         if (tab == 0) {
@@ -97,10 +106,27 @@ internal fun StudioProjectPanel(plugin: KeyboardPlugin, files: List<String>, onO
                 Text(tr("This plugin is a single script and has no other files. Add models and pictures in the Files tab."), Modifier.padding(10.dp), fontSize = 13.sp, color = cs.onSurfaceVariant)
             } else {
                 Row(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    files.forEach { path ->
+                    files.forEach { path -> key(path) {
                         val kind = StudioFileKind.of(path)
+                        var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+                        var lastRoot by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+                        val drag = onModelDrag
                         Column(
-                            Modifier.width(68.dp).fillMaxHeight().clip(RoundedCornerShape(6.dp)).clickable { onOpenFile(path) }.padding(horizontal = 2.dp, vertical = 2.dp),
+                            Modifier.width(68.dp).fillMaxHeight().clip(RoundedCornerShape(6.dp))
+                                .onGloballyPositioned { origin = it.positionInRoot() }
+                                .clickable { onOpenFile(path) }
+                                .then(
+                                    // press and hold a model, then drag it into the scene view
+                                    if (kind == StudioFileKind.MODEL && drag != null) Modifier.pointerInput(path) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = { o -> lastRoot = origin + o; drag(path, lastRoot, 0) },
+                                            onDrag = { change, _ -> change.consume(); lastRoot = origin + change.position; drag(path, lastRoot, 1) },
+                                            onDragEnd = { drag(path, lastRoot, 2) },
+                                            onDragCancel = { drag(path, lastRoot, 3) }
+                                        )
+                                    } else Modifier
+                                )
+                                .padding(horizontal = 2.dp, vertical = 2.dp),
                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
                         ) {
                             Box(Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(if (kind == StudioFileKind.OTHER) cs.surfaceVariant else cs.primaryContainer), contentAlignment = Alignment.Center) {
@@ -117,7 +143,7 @@ internal fun StudioProjectPanel(plugin: KeyboardPlugin, files: List<String>, onO
                             }
                             Text(StudioFileKind.label(path), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = cs.onSurface)
                         }
-                    }
+                    } }
                 }
             }
         } else {

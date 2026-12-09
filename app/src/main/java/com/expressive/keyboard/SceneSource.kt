@@ -127,6 +127,81 @@ object SceneSource {
         return null
     }
 
+    /**
+     * 12.1.0 beta 62: adds `key: "file"` to the `models: { … }` of the source (Lua: `key = "file"`). Null when there is no plain
+     * `models` block or the key is already in it.
+     */
+    fun addModel(src: String, key: String, file: String, lua: Boolean): Edit? {
+        val lit = "\"" + file.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        val pairs = bracePairs(src, lua)
+        for (m in Regex("\\bmodels\\s*[:=]\\s*\\{").findAll(src)) {
+            val pair = pairs.firstOrNull { it[0] == m.range.last } ?: continue
+            if (fieldIn(src, pair[0], pair[1], key, lua) != null) return null
+            return insertEntry(src, pair[1], key + assign(false, lua) + lit, lua)
+        }
+        return null
+    }
+
+    /**
+     * 12.1.0 beta 62: adds `{ id: "x", model: "m", pos: [..] }` to the `objects: [ … ]` of the source (Lua: `objects = { … }`). Null when
+     * there is no plain list of objects (a patch map such as `objects: { a: { pos: … } }` is not one) or the id is already declared.
+     */
+    fun addObject(src: String, id: String, model: String, pos: FloatArray, lua: Boolean): Edit? {
+        if (find(src, id, lua) != null) return null
+        val a = assign(false, lua)
+        val entry = "{ id" + a + "\"" + id + "\", model" + a + "\"" + model + "\", pos" + a + list(pos, lua) + " }"
+        for (m in Regex("\\bobjects\\s*[:=]\\s*[\\[{]").findAll(src)) {
+            val open = m.range.last
+            val close = matching(src, open, lua) ?: continue
+            val body = src.substring(open + 1, close)
+            if (body.isNotBlank() && !Regex("\\bid[\"']?\\s*[:=]").containsMatchIn(body)) continue
+            return insertEntry(src, close, entry, lua)
+        }
+        return null
+    }
+
+    /** The offset of the bracket that closes the one at [open], outside strings and comments. */
+    private fun matching(src: String, open: Int, lua: Boolean): Int? {
+        var depth = 0
+        var i = open
+        while (i < src.length) {
+            val s = skipNonCode(src, i, lua)
+            if (s != i) { i = s; continue }
+            when (src[i]) {
+                '[', '{', '(' -> depth++
+                ']', '}', ')' -> { depth--; if (depth == 0) return i }
+            }
+            i++
+        }
+        return null
+    }
+
+    /** True when the text before [end] finishes in a `//` (Lua: `--`) comment, so that something written after it would be swallowed. */
+    private fun endsInLineComment(src: String, end: Int, lua: Boolean): Boolean {
+        var i = src.lastIndexOf('\n', end - 1) + 1
+        while (i < end) {
+            val s = skipNonCode(src, i, lua)
+            if (s != i) {
+                val line = if (lua) src.startsWith("--", i) && !Regex("^--\\[=*\\[").containsMatchIn(src.substring(i, minOf(src.length, i + 40))) else src.startsWith("//", i)
+                if (line) return true
+                i = s
+                continue
+            }
+            i++
+        }
+        return false
+    }
+
+    /** Puts [entry] at the end of the list that closes at [close]: after a comma when it has entries, on its own line after a comment. */
+    private fun insertEntry(src: String, close: Int, entry: String, lua: Boolean): Edit {
+        val before = src.substring(0, close).trimEnd()
+        if (endsInLineComment(src, before.length, lua)) {
+            return Edit(before + "\n  , " + entry + "\n" + src.substring(close), line(src, before.length) + 1)
+        }
+        val sep = if (before.endsWith("{") || before.endsWith("[") || before.endsWith(",")) " " else ", "
+        return Edit(before + sep + entry + " " + src.substring(close), line(src, before.length))
+    }
+
     private fun textList(body: String, lua: Boolean) = if (lua) "{ $body }" else "[$body]"
 
     // ------------------------------------------------------------------ finding things
