@@ -851,6 +851,52 @@ object ScriptHost {
     private var studioKeptOverlay: List<OverlayItem> = emptyList()
     private var studioKeptBackground: List<OverlayItem> = emptyList()
     private var studioFrameNow = false
+    // beta 60: edit mode. A game the Studio opened stands still and is silent until Play; its timers only run while it loads
+    private var studioLoadUntil = 0L
+    private var studioLoadCap = 0L
+
+    private fun studioLive() = StudioRuntime.session && StudioRuntime.playing
+
+    /** Does this mod's timers run for the Studio right now? */
+    private fun studioRuns(m: Mod): Boolean {
+        if (!StudioRuntime.sceneVisible) return false
+        if (m.plugin.display == null) return true
+        return studioLive() || SystemClock.uptimeMillis() < studioLoadUntil
+    }
+
+    /** A game the Studio opened makes no sound, vibration or speech outside a play session. */
+    private fun studioMuted(m: Mod) = m === studioOpened && m.plugin.display != null && !studioLive()
+
+    private fun silence(m: Mod) {
+        m.players.values.forEach { runCatching { it.stop() } }
+        m.players.clear()
+        tts?.stop()
+    }
+
+    /** Unity's Play: the game starts again from its edit state, with sound and timers. */
+    fun studioPlay() {
+        if (StudioRuntime.session) { StudioRuntime.playing = true; return }
+        val id = studioPlugin
+        val m = studioOpened
+        StudioRuntime.session = true
+        StudioRuntime.playing = true
+        if (m != null && id != null) { studioClose(); mods[id]?.let(::studioScreen) }
+    }
+
+    /** Unity's Pause: frames and timers stop, and the sound is cut. */
+    fun studioPause() {
+        StudioRuntime.playing = false
+        studioOpened?.let(::silence)
+    }
+
+    /** Unity's Stop: back to the edit state, the game's screen opened again and still. */
+    fun studioStop() {
+        val id = studioPlugin
+        val m = studioOpened
+        StudioRuntime.playing = false
+        StudioRuntime.session = false
+        if (m != null && id != null) { silence(m); studioClose(); mods[id]?.let(::studioScreen) }
+    }
     /** Grows when the plugin the Studio opened publishes: its layers are not in [overlayItems], so the Studio watches this. */
     var studioTick by mutableStateOf(0)
         private set
@@ -859,7 +905,7 @@ object ScriptHost {
     fun studioOpen(pluginId: String) {
         studioPlugin = pluginId
         val m = mods[pluginId] ?: return
-        if (StudioRuntime.sceneVisible && m.parked.isNotEmpty()) {
+        if (studioRuns(m) && m.parked.isNotEmpty()) {
             val waiting = m.parked.toList()
             m.parked.clear()
             for (r in waiting) if (m.timers.containsValue(r)) main.post(r)
@@ -879,6 +925,8 @@ object ScriptHost {
         studioKeptOverlay = m.overlay
         studioKeptBackground = m.background
         studioOpened = m
+        studioLoadUntil = SystemClock.uptimeMillis() + 3000L
+        studioLoadCap = SystemClock.uptimeMillis() + 8000L
         publishOverlay()
         studioScreenEvent(m, true)
         publishTouches()
@@ -894,6 +942,7 @@ object ScriptHost {
     private fun studioClose() {
         val m = studioOpened ?: return
         if (mods[m.plugin.id] === m) {
+            silence(m)
             studioScreenEvent(m, false)
             m.touches = false
             m.overlay = studioKeptOverlay
@@ -923,7 +972,11 @@ object ScriptHost {
             if (scenes.isNotEmpty()) lastScenes[id] = scenes
         }
         // beta 59: what the Studio opened is drawn in the Studio only, not over the keys
-        if (studioOpened != null) studioTick++
+        if (studioOpened != null) {
+            studioTick++
+            // a scene published while the game loads gives it a little more time, up to a limit
+            studioLoadUntil = maxOf(studioLoadUntil, minOf(SystemClock.uptimeMillis() + 800L, studioLoadCap))
+        }
         val items = mods.values.filter { it !== studioOpened }.flatMap { it.overlay }
         if (items.isNotEmpty() || overlayItems.isNotEmpty()) overlayItems = items
         val back = mods.values.filter { it !== studioOpened }.flatMap { it.background }
@@ -2198,7 +2251,7 @@ object ScriptHost {
                 override fun run() {
                     if (mods[id] !== m) return
                     // beta 59: a game the Studio opened runs its timers while the Scene tab is shown, keyboard up or not
-                    val allowed = if (id == studioPlugin) StudioRuntime.sceneVisible else visible
+                    val allowed = if (id == studioPlugin) studioRuns(m) else visible
                     if (!allowed) {
                         // клавиатура скрыта: не выполняем мод и не перезапускаем таймер — продолжит при показе
                         if (m.timers.containsKey(tid)) m.parked += this
@@ -2355,6 +2408,7 @@ object ScriptHost {
 
         // --- звук, вибрация, голос
         def(kb, "tone") { a ->
+            if (studioMuted(m)) return@def Unit
             val o = opts(a, 2)
             tone(num(a, 0, 440.0).coerceIn(20.0, 20_000.0), num(a, 1, 120.0).toInt().coerceIn(5, 5000),
                 (o["volume"] as? Double)?.toFloat()?.coerceIn(0f, 1f) ?: 0.5f, o["wave"]?.toString() ?: "sine")
@@ -2362,7 +2416,7 @@ object ScriptHost {
         }
         // { volume 0..1, loop, gapless (бесшовный цикл без щелчка на стыке), pan −1..1, pitch и rate 0.25..4,
         //   distance / maxDistance (тише с расстоянием), reverb 0..1 и reverbSize 0..1 }
-        def(kb, "playAudio") { a -> playAudio(ctx, m, str(a, 0), opts(a, 1)) }
+        def(kb, "playAudio") { a -> if (studioMuted(m)) -1 else playAudio(ctx, m, str(a, 0), opts(a, 1)) }
         // kb.setAudio(id, { pan, volume, pitch, rate, distance, maxDistance, reverb }): меняет играющий звук на лету
         def(kb, "setAudio") { a ->
             val v = m.players[num(a, 0, -1.0).toInt()] ?: return@def false
@@ -2377,6 +2431,7 @@ object ScriptHost {
             Unit
         }
         def(kb, "sound") { a ->
+            if (studioMuted(m)) return@def Unit
             val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
             val fx = when (str(a, 0)) {
                 "space" -> android.media.AudioManager.FX_KEYPRESS_SPACEBAR
@@ -2389,6 +2444,7 @@ object ScriptHost {
             Unit
         }
         def(kb, "haptic") { a ->
+            if (studioMuted(m)) return@def Unit
             val v = fromJs(a.getOrNull(0))
             val pattern = (v as? List<*>)?.mapNotNull { (it as? Double)?.toLong()?.coerceIn(0L, 2000L) }?.take(40)?.toLongArray()
             if (pattern != null) require(pattern.sum() <= 6000L) { "haptic: the pattern must not be longer than 6 seconds" }
@@ -2396,6 +2452,7 @@ object ScriptHost {
             Unit
         }
         def(kb, "speak") { a ->
+            if (studioMuted(m)) return@def Unit
             val o = opts(a, 1)
             speak(ctx, str(a, 0).take(4000), o["lang"]?.toString() ?: (b()?.scriptLanguage() ?: ""),
                 (o["rate"] as? Double)?.toFloat()?.coerceIn(0.1f, 4f) ?: 1f, (o["pitch"] as? Double)?.toFloat()?.coerceIn(0.1f, 4f) ?: 1f)

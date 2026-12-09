@@ -46,12 +46,15 @@ import kotlin.math.roundToInt
  */
 internal object StudioRuntime {
     var playing by mutableStateOf(false)
+
+    /** Unity style: false is edit mode (the game stands still and is silent), true is a play session started with Play and ended with Stop. */
+    var session by mutableStateOf(false)
     var stepTick by mutableIntStateOf(0)
 
     /** The Scene tab is the one on screen. The frames are sent only then: with the Code tab open the game would only slow the typing. */
     var sceneVisible by mutableStateOf(true)
 
-    fun reset() { playing = false; stepTick = 0; sceneVisible = true }
+    fun reset() { playing = false; session = false; stepTick = 0; sceneVisible = true }
 }
 
 /** Sends `frame` events to the plugin while [StudioRuntime.playing] is on, about 60 a second, and one more for each step. */

@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta60
+
+Docked Studio: edit mode and play mode with a Stop button. Notes in `release-notes/12.1.0beta60.md`.
+
 ## 12.1.0beta59
 
 Docked Studio: the scene loads without playing the game first, and a free fly camera with speed levels. Notes in `release-notes/12.1.0beta59.md`.

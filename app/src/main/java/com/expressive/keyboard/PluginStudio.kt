@@ -413,15 +413,28 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                     if (history.isNotEmpty()) { tfv = TextFieldValue(history.removeAt(history.lastIndex)); lastPush = 0L }
                 }, enabled = history.isNotEmpty(), modifier = Modifier.size(36.dp)) { Icon(Icons.AutoMirrored.Rounded.Undo, tr("Undo"), Modifier.size(20.dp)) }
                 // beta 56: Save & Run saves, reloads and starts the plugin; play / pause sends or stops its frame events; step sends one
-                IconButton(onClick = { saveAndRun(); StudioRuntime.playing = true }, enabled = loaded, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = {
+                    saveAndRun()
+                    // beta 60: a game comes back in edit mode, Unity style; Play starts it. Other plugins still start at once.
+                    val game = plugin.display != null
+                    StudioRuntime.session = !game; StudioRuntime.playing = !game
+                }, enabled = loaded, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Rounded.Replay, tr("Save & Run"), Modifier.size(20.dp))
                 }
                 val playingNow = StudioRuntime.playing
                 Box(
                     Modifier.height(30.dp).width(48.dp).clip(RoundedCornerShape(15.dp))
-                        .background(if (playingNow) ucs.primary else ucs.surfaceVariant).clickable(enabled = loaded) { StudioRuntime.playing = !playingNow },
+                        .background(if (playingNow) ucs.primary else ucs.surfaceVariant).clickable(enabled = loaded) {
+                            if (!StudioRuntime.session) ScriptHost.studioPlay()
+                            else if (playingNow) ScriptHost.studioPause()
+                            else StudioRuntime.playing = true
+                        },
                     contentAlignment = Alignment.Center
                 ) { Icon(if (playingNow) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, tr(if (playingNow) "Pause" else "Play"), Modifier.size(22.dp), tint = if (playingNow) ucs.onPrimary else ucs.onSurface) }
+                // beta 60: Stop ends the play session and puts the game back in edit mode
+                IconButton(onClick = { ScriptHost.studioStop() }, enabled = loaded && StudioRuntime.session, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.Stop, tr("Stop"), Modifier.size(20.dp))
+                }
                 IconButton(onClick = { StudioRuntime.stepTick++ }, enabled = loaded && !playingNow, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Rounded.SkipNext, tr("Step one frame"), Modifier.size(20.dp))
                 }
