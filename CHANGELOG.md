@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta64
+
+PocketLight start screen: 17 built-in templates (Baseplate, Flat terrain, Village, Castle, Suburban, Racing, Pirate island, Western, City, Obby, Starting place, Capture the flag, Arena, Combat, Room, Empty map, Starter game), a page for each of your projects, your own templates and a template importer. Notes in `release-notes/12.1.0beta64.md`.
+
 ## 12.1.0beta63
 
 Scene files: Save scene, open a scene file without running the plugin, `kb.loadScene`; the paste chip no longer shows a game's text through it. Notes in `release-notes/12.1.0beta63.md`.

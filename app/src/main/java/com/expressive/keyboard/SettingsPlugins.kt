@@ -152,7 +152,10 @@ internal fun PluginsPage(settings: KeyboardSettings) {
     var pocketLightOpen by remember { mutableStateOf(false) }
     // 12.1.0 beta 47: Plugin Studio from PocketLight: alpha warning, then a pick, then Studio in landscape
     var alphaWarning by remember { mutableStateOf(false) }
-    var studioPick by remember { mutableStateOf(false) }
+    // beta 64: the Studio start screen (templates, projects) replaces the old pick dialog
+    var startOpen by remember { mutableStateOf(false) }
+    var studioFromStart by remember { mutableStateOf(false) }
+    var studioScene by remember { mutableStateOf<String?>(null) }
     var studioLandscape by remember { mutableStateOf(false) }
     var pendingNetwork by remember { mutableStateOf<KeyboardPlugin?>(null) }
 
@@ -302,14 +305,28 @@ internal fun PluginsPage(settings: KeyboardSettings) {
         }
     }
 
+    // one call for the start screen and the Studio, so the turn to landscape is not undone and done again between them
+    if (startOpen || (studioLandscape && studioId != null)) LandscapeWhileOpen()
     studioId?.let { sid ->
         plugins.firstOrNull { it.id == sid }?.let { sp ->
-            if (studioLandscape) LandscapeWhileOpen()
-            PluginStudioDialog(sp, unity = studioLandscape, onClose = { studioId = null; studioLandscape = false })
+            PluginStudioDialog(sp, unity = studioLandscape, startScene = studioScene, onClose = {
+                studioId = null; studioLandscape = false; studioScene = null
+                // a project opened from the start screen goes back to it
+                if (studioFromStart) { studioFromStart = false; pocketLightOpen = true; startOpen = true }
+            })
         }
     }
 
     if (pocketLightOpen) PocketLightPage(onClose = { pocketLightOpen = false }, onOpenStudio = { alphaWarning = true })
+    if (startOpen) {
+        PocketLightStartPage(
+            plugins = plugins, onClose = { startOpen = false },
+            onOpenProject = { pid, scene ->
+                startOpen = false; pocketLightOpen = false
+                studioFromStart = true; studioLandscape = true; studioScene = scene; studioId = pid
+            }
+        )
+    }
     if (alphaWarning) {
         AlertDialog(
             onDismissRequest = { alphaWarning = false },
@@ -323,29 +340,8 @@ internal fun PluginsPage(settings: KeyboardSettings) {
                     )
                 )
             },
-            confirmButton = { TextButton(onClick = { alphaWarning = false; studioPick = true }) { Text(uiL("Continue", "Продолжить")) } },
+            confirmButton = { TextButton(onClick = { alphaWarning = false; startOpen = true }) { Text(uiL("Continue", "Продолжить")) } },
             dismissButton = { TextButton(onClick = { alphaWarning = false }) { Text(tr("Cancel")) } }
-        )
-    }
-    if (studioPick) {
-        AlertDialog(
-            onDismissRequest = { studioPick = false },
-            title = { Text(uiL("Open in Studio", "Открыть в Studio")) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { studioPick = false; pocketLightOpen = false; studioLandscape = true; newPluginDialog = true }) {
-                        Text(uiL("+ New game", "+ Новая игра"))
-                    }
-                    user.forEach { p ->
-                        TextButton(onClick = { studioPick = false; pocketLightOpen = false; studioLandscape = true; studioId = p.id }) {
-                            Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    if (user.isEmpty()) Text(uiL("You have no plugins of your own yet.", "У вас пока нет своих плагинов."), style = MaterialTheme.typography.bodySmall)
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { studioPick = false }) { Text(tr("Cancel")) } }
         )
     }
     if (newPluginDialog) {

@@ -140,6 +140,14 @@ scenes/house.json
 
 **Decided:** a scene file may have an optional `"map": "maps/valley.json"` link. The scene places the camera, lights and fog, and the map places the many small things. A scene without the link works alone.
 
+## 5b. Templates (new, 12.1.0 beta 64)
+
+A template is a project: a plugin with its files. A project made from one is a normal plugin, so nothing about running it is special.
+
+- The built-in map templates (Baseplate, Flat terrain, Village, Castle, Suburban, Racing, Pirate island, Western, City, Obby, Starting place, Capture the flag, Arena, Combat, Room, Empty map) are a `scenes/main.json` of basic shapes (cube, plane, sphere, cylinder; at most 240 objects) and a short script that loads it with `kb.loadScene`. The Starter game is a main script, a map file and an entity file (section 5).
+- Your own template is a plugin with a `template.json` file: `{ "format": "kb-template", "version": 1, "name": "...", "description": "...", "engine": 1 }`. The Studio's **Make template** writes it.
+- The importer (a plugin `.zip` or `.json`, kept as a template) refuses an engine number newer than the app's, a scene file that does not read, and a template over 6 MB of text. It warns about a script and about permissions. It never runs the script.
+
 ## 6. Capability checks
 
 `kb.supports(name)` is the way to ask "does this phone and this app have it". Names that belong to the scene and games today: `scene3d`, `scene3dSkin`, `sceneDrawDistance`, `glInstancing`, `glTextures`, `glCull`, `glBigMesh`, `glTiles`, `worldFiles`, `sceneFiles`, `physics`, `screenOrientation`.

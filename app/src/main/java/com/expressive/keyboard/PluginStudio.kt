@@ -164,7 +164,7 @@ private class ConsoleLine(val text: String, val kind: Int) // 0 output, 1 comman
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, onClose: () -> Unit) {
+internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, startScene: String? = null, onClose: () -> Unit) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -328,6 +328,14 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             tr("Saved to {0}. Update plugin keeps it, and kb.loadScene(\"{0}\") reads it.", path)
         } catch (e: Exception) {
             tr("Could not save the scene: {0}", e.message ?: "")
+        }
+    }
+    // beta 64: a project made from a template opens on its scene file (once the files are loaded)
+    var startSceneDone by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(loaded, startScene) {
+        if (loaded && !startSceneDone && startScene != null && isPkg && sceneFilePath == null) {
+            startSceneDone = true
+            if (runCatching { PluginPackage.list(pkg).any { it.path == startScene } }.getOrDefault(false)) openSceneFile(startScene)
         }
     }
     fun openProjectFile(path: String) {
