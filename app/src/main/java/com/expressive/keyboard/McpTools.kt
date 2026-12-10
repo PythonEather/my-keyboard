@@ -71,8 +71,9 @@ class McpTool(
     val run: (JSONObject) -> String
 )
 
-class McpToolbox(private val host: StudioCommands, private val console: McpConsole) {
-    val tools: List<McpTool> = listOf(statusTool(), listProjectsTool(), listFilesTool(), readFileTool(), sceneObjectsTool(), readLogTool(), checkSyntaxTool(), readConsoleTool())
+class McpToolbox(private val host: StudioCommands, private val console: McpConsole, private val writer: StudioWriter? = null) {
+    val tools: List<McpTool> = listOf(statusTool(), listProjectsTool(), listFilesTool(), readFileTool(), sceneObjectsTool(), readLogTool(), checkSyntaxTool(), readConsoleTool()) +
+        (writer?.let { mcpWriteTools(host, it) } ?: emptyList())
 
     fun find(name: String): McpTool? = tools.firstOrNull { it.name == name }
 
@@ -140,8 +141,8 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
             put("engine", PocketLightContract.ENGINE)
             put("projects", host.projects().size)
             put("tools", tools.size)
-            put("writeTools", false)
-            put("note", "Beta 70 has read-only tools. Nothing you call here changes a project.")
+            put("writeTools", writer != null)
+            put("note", "Changing tools work only while the user has Write switched on.")
         }
     }
 

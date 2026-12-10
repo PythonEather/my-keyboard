@@ -136,7 +136,7 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
         const val MAX_BATCH = 20
         const val INSTRUCTIONS =
             "PocketLight is a low-poly 3D game engine inside the Expressive Keyboard Pro Android app. Projects are plugin zips written in Lua or JavaScript with scene, map and entity files. " +
-            "This server is read-only in this version: start with pocketlight_status, then list_projects, then list_files, read_file, scene_objects, read_log and check_syntax. " +
+            "It is read-only unless the user turns Write on: start with pocketlight_status, then list_projects, then list_files, read_file, scene_objects, read_log and check_syntax. " +
             "When a call fails the answer has an E_ code and a hint; read_console shows the server's own log."
     }
 }

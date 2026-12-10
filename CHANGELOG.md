@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta73
+
+- MCP write tools (write_file, replace_in_file, edit_object, add_object, set_enabled, undo), behind a Write switch that is off by default.
+
 ## 12.1.0beta72
 
 - Public link: the phone connects out to the PocketLight relay, so an AI app can use the read-only tools. Off by default (AI (MCP) page).

@@ -80,8 +80,8 @@ internal fun McpPanel() {
         Text(uiL("AI assistant access (MCP)", "Доступ для ИИ-ассистента (MCP)"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         Text(
             uiL(
-                "While this is on, an AI app that has a link below can read your projects: the file list, scripts, scenes, logs and syntax check. It cannot change anything in this version. Anyone who has the link has the same access, so keep it private.",
-                "Пока это включено, ИИ-приложение, у которого есть ссылка ниже, может читать ваши проекты: список файлов, скрипты, сцены, логи и проверку синтаксиса. В этой версии оно ничего не может изменить. У кого есть ссылка, у того тот же доступ, поэтому не показывайте её другим."
+                "While this is on, an AI app that has a link below can read your projects: the file list, scripts, scenes, logs and syntax check. It can change them only while Write is on. Anyone who has the link has the same access, so keep it private.",
+                "Пока это включено, ИИ-приложение, у которого есть ссылка ниже, может читать ваши проекты: список файлов, скрипты, сцены, логи и проверку синтаксиса. Изменять их можно, только когда включена запись. У кого есть ссылка, у того тот же доступ, поэтому не показывайте её другим."
             ),
             color = MCP_MUTED, fontSize = 13.sp
         )
@@ -99,6 +99,18 @@ internal fun McpPanel() {
             }
             Switch(checked = on, onCheckedChange = { McpRuntime.setOn(context, it) })
         }
+        var askWrite by remember { mutableStateOf(false) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(uiL("Write (the AI can change projects)", "Запись (ИИ может изменять проекты)"), color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Switch(checked = McpRuntime.writeOn, enabled = on, onCheckedChange = { if (it) askWrite = true else McpRuntime.writeOn = false })
+        }
+        if (askWrite) AlertDialog(
+            onDismissRequest = { askWrite = false },
+            title = { Text(uiL("Allow changes?", "Разрешить изменения?")) },
+            text = { Text(uiL("Anyone with a link can then change your scripts, which run inside your keyboard.", "Любой, у кого есть ссылка, сможет менять ваши скрипты, которые работают внутри клавиатуры.")) },
+            confirmButton = { TextButton(onClick = { McpRuntime.writeOn = true; askWrite = false }) { Text(uiL("Allow", "Разрешить")) } },
+            dismissButton = { TextButton(onClick = { askWrite = false }) { Text(uiL("Cancel", "Отмена")) } }
+        )
         McpRuntime.error?.let { Text(it, color = MCP_BAD, fontSize = 13.sp) }
         if (on) {
             val check = remember(tick) { McpRuntime.selfCheck }
@@ -133,7 +145,7 @@ internal fun McpPanel() {
                 }
                 Switch(checked = relayOn, onCheckedChange = { relayOn = it; McpRuntime.setRelay(context, it) })
             }
-            Text(uiL("What the AI app reads goes through the PocketLight relay on Cloudflare. Anyone with the link can read your projects.", "Данные, которые читает ИИ-приложение, идут через ретранслятор PocketLight в Cloudflare. Любой, у кого есть ссылка, может читать ваши проекты."), color = MCP_MUTED, fontSize = 12.sp)
+            Text(uiL("What the AI app reads goes through the PocketLight relay on Cloudflare. Anyone with the link can read your projects, and change them while Write is on.", "Данные, которые читает ИИ-приложение, идут через ретранслятор PocketLight в Cloudflare. Любой, у кого есть ссылка, может читать ваши проекты."), color = MCP_MUTED, fontSize = 12.sp)
             if (relayOn) Button(onClick = {
                 copyText(context, "PocketLight public link", McpRuntime.publicLink(context))
                 Toast.makeText(context, uiL("Public link copied", "Публичная ссылка скопирована"), Toast.LENGTH_SHORT).show()

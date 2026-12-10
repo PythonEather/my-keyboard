@@ -75,7 +75,28 @@ internal class AndroidStudioCommands(private val app: Context) : StudioCommands 
     }
 }
 
+internal class AndroidStudioWriter(private val app: Context) : StudioWriter {
+    private val snaps = PluginSnapshots(java.io.File(app.filesDir, "plugin_snapshots"))
+    private fun find(id: String) = PluginRepository.plugins.firstOrNull { it.id == id && !it.builtIn }
+    override fun allowed() = McpRuntime.writeOn
+    override fun stored(project: String): String? = find(project)?.let { PluginRepository.exportSource(app, it)?.second }
+    private fun install(project: String, text: String) {
+        PluginRepository.importText(app, text, startOn = if (PluginRepository.isEnabled(project)) null else false).getOrThrow()
+    }
+    override fun save(project: String, old: String, new: String) { snaps.save(project, old); install(project, new) }
+    override fun undo(project: String): Boolean {
+        val last = snaps.list(project).firstOrNull() ?: return false
+        install(project, last.file.readText())
+        last.file.delete()
+        return true
+    }
+    override fun setEnabled(project: String, on: Boolean) { PluginRepository.setEnabled(app, project, on) }
+}
+
 internal object McpRuntime {
+    /** Not saved: writing is off again after the app restarts. */
+    var writeOn by mutableStateOf(false)
+
     private const val PREFS = "pocketlight_mcp"
     private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
@@ -149,6 +170,7 @@ internal object McpRuntime {
 
     /** A new token: the old link stops working at once, also while the server runs. */
     fun newToken(c: Context): String {
+        writeOn = false
         val t = make()
         prefs(c).edit().putString("token", t).apply()
         tokenValue = t
@@ -173,7 +195,7 @@ internal object McpRuntime {
         if (server != null) return
         val app = c.applicationContext
         token(app)
-        val toolbox = McpToolbox(AndroidStudioCommands(app), console)
+        val toolbox = McpToolbox(AndroidStudioCommands(app), console, AndroidStudioWriter(app))
         val dispatcher = McpDispatcher(toolbox, console) { BuildConfig.VERSION_NAME }
         val s = McpServer(dispatcher, console, { tokenValue })
         try {
@@ -193,6 +215,7 @@ internal object McpRuntime {
     }
 
     private fun stop(reason: String) {
+        writeOn = false
         stopRelay()
         dispatcher = null
         server?.stop(reason)
