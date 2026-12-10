@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta69
+
+- **Quality tiers** (Low, Medium, High, and Auto in Diagnostics → Graphics quality): lights per pixel, the highest resolution and frame rate, a draw distance and the cheap sun shadow follow the tier. Auto starts from the phone's memory, goes down a tier when the resolution is at its lowest and frames are still too long, and tries one up after a long calm run. `kb.quality()` tells a plugin the tier; check `kb.supports("qualityTiers")`. Notes in `release-notes/12.1.0beta69.md`.
+
 ## 12.1.0beta68
 
 - **Terrain collision.** `kb.terrainMesh(path, place)` gives the `vertices` and `indices` for `kb.physics.addMesh`; `kb.terrainHeight(path, x, z, place)` gives the ground height, or nothing outside the terrain. `place` is the terrain object's `{ pos, scale }`; rotation is not supported. It is not automatic: the plugin has to call it. Check `kb.supports("terrainCollision")`.

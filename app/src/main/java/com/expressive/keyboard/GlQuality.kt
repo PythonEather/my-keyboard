@@ -69,6 +69,14 @@ class GlGovernor(private val step: Float = 0.85f) {
     /** The ladder step now (0 = full resolution). */
     val currentLevel: Int get() = level
 
+    /** 12.1.0 beta 69: the resolution is at its lowest allowed step (or locked at full), so only the quality tier can help any more. */
+    var atFloor = false
+        private set
+
+    /** 12.1.0 beta 69: the resolution is at full size, so there is room to try a higher quality tier. */
+    var atFull = true
+        private set
+
     /** Frames since the step last changed (or since restore). */
     var stableFrames = 0
         private set
@@ -135,6 +143,8 @@ class GlGovernor(private val step: Float = 0.85f) {
             avg = 0.0
         }
         factor = factorAt(level, floor)
+        atFloor = level >= last
+        atFull = level == 0
     }
 
     fun reset() {
@@ -174,6 +184,44 @@ class GlGovernor(private val step: Float = 0.85f) {
         const val NEVER = 1_000_000
         const val PROBE_FRAMES = 300
         const val MAX_PROBE_FRAMES = 2400
+    }
+}
+
+/**
+ * 12.1.0 beta 69: the quality tier of this phone (see [GlTier]). The setting is "auto" or a tier. In auto the tier starts where the phone was
+ * last left (a tier the frame times moved it to is kept for the next start), or, the first time, by the memory of the phone.
+ */
+object GlTierStore {
+    private const val FILE = "gl_levels"
+    private const val KEY = "auto_tier"
+
+    /** Called when a GL layer starts: reads the setting again and puts the tier in force. */
+    fun ensure(ctx: Context) {
+        BetaPrefs.init(ctx)
+        val kept = try {
+            QualityTier.byId(ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, null))
+        } catch (t: Throwable) {
+            null
+        }
+        GlTier.configure(BetaPrefs.glTier, kept ?: classify(ctx))
+    }
+
+    private fun classify(ctx: Context): QualityTier = try {
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val info = android.app.ActivityManager.MemoryInfo()
+        am.getMemoryInfo(info)
+        QualityTier.classify(info.totalMem / (1024L * 1024L), am.isLowRamDevice)
+    } catch (t: Throwable) {
+        QualityTier.HIGH
+    }
+
+    /** The tier moved by the frame times: kept for the next start. */
+    fun keep(ctx: Context, t: QualityTier) {
+        try {
+            ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY, t.id).apply()
+        } catch (e: Throwable) {
+            // only an optimisation
+        }
     }
 }
 

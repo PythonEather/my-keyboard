@@ -59,6 +59,7 @@ internal object BetaPrefs {
     const val GL_FULL_SCREEN = "gl_full_screen"
     const val GL_FPS60 = "gl_fps60"
     const val SCENE_AUTO_CULL = "scene_auto_cull"
+    const val GL_TIER = "gl_tier"
     /** 12.1.0 beta 1: the outline of the cards on the main menu (off = flat), and how strong it is (10..100). Read when the menu opens. */
     const val MENU_OUTLINE = "menu_card_outline"
     const val MENU_OUTLINE_STRENGTH = "menu_card_outline_strength"
@@ -232,6 +233,8 @@ internal object BetaPrefs {
     val luaGcGen: Boolean get() = b(LUA_GC_GEN, false)
     /** 12.1.0 beta 27: every 3D scene that does not say anything about `culling` skips objects outside the view and draws opaque ones near to far. Off by default. Read every frame. */
     val sceneAutoCull: Boolean get() = b(SCENE_AUTO_CULL, false)
+    /** 12.1.0 beta 69: "auto" (the tier follows the phone and the frame times) or a tier id: low, medium, high. */
+    val glTier: String get() = sp?.getString(GL_TIER, "auto") ?: "auto"
     /** 12.1.0 alpha 22: "is the field empty" is asked on the helper thread, and picking a suggestion does not ask the app what stands before the cursor when the keyboard already knows. Alpha 23: the word before the previous one is asked on the helper thread, and the shortcut check on a space waits at most 40 ms. Always on since 12.1.0 beta 29. */
     val fieldWaitsOffMain: Boolean get() = true
     /** 12.1.0 alpha 22: the check of the input-method subtype when a field opens (two calls to Android) runs on a background thread. Always on since 12.1.0 beta 29. */

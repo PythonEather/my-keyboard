@@ -2001,10 +2001,12 @@ object ScriptHost {
         }
         // 12.1.0 beta 53: the PocketLight engine number of this app (docs/POCKETLIGHT.md). A plugin that needs more asks for it in "engine".
         def(kb, "engine") { PocketLightContract.ENGINE }
+        // 12.1.0 beta 69: the quality tier in force now: "low", "medium" or "high" (it can change while the game runs)
+        def(kb, "quality") { GlTier.current.id }
         def(kb, "supports") { a ->
             when (str(a, 0)) {
                 "shader", "postEffect" -> ModShaders.supported
-                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "screenOrientation" -> true
+                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "qualityTiers", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "screenOrientation" -> true
                 "labelBlur" -> android.os.Build.VERSION.SDK_INT >= 31
                 "particles", "keyEffects", "pointer" -> true
                 "sensors" -> ModSensors.available(ctx)

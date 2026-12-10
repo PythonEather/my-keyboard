@@ -170,6 +170,17 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
         }
     }
 
+    // ---- 12.1.0 beta 69: quality tiers
+    SettingsSection("Graphics quality", collapsible = true) {
+        var tier by remember { mutableStateOf(BetaPrefs.glTier) }
+        ChoiceItem(
+            Icons.Rounded.Speed, "Quality tier of 3D games",
+            "Auto picks a tier from the phone's memory the first time, goes down one tier when the resolution is already at its lowest and frames are still too long, and tries one up after a long calm run. Low: 2 lights, up to 70% resolution, 30 fps, draw distance 100 m. Medium: 4 lights. High: 8 lights. Low and Medium also use the cheap sun shadow (from the next time a game screen opens). The report shows the tier now. Takes effect for a game when its screen opens",
+            listOf("auto" to "Auto", "low" to "Low", "medium" to "Medium", "high" to "High"), tier,
+            { tier = it; BetaPrefs.setString(context, BetaPrefs.GL_TIER, it) }
+        )
+    }
+
     SettingsSection("Tests (off by default)", collapsible = true) {
         BetaToggle(
             Icons.Rounded.Speed, "Lua profiler (for finding slow plugin code)",

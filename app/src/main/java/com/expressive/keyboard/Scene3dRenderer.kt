@@ -152,6 +152,9 @@ internal class Scene3dRenderer(
     /** 12.1.0 beta 22: read when the 3D program is built (see ensureProgram), so a scene never changes its look in the middle of a run. */
     private var fastShadow = false
     private var lightCap = Scene3dShaders.MAX_LIGHTS
+
+    /** 12.1.0 beta 69: lights shaded per pixel now: the program's cap, cut to the quality tier. The shader stops at the count it is given, so fewer lights cost less. */
+    private fun lightLimit(): Int = minOf(lightCap, GlTier.current.lights)
     private val lightPos = FloatArray(Scene3dShaders.MAX_LIGHTS * 4)
     private val lightCol = FloatArray(Scene3dShaders.MAX_LIGHTS * 4)
     private val models = HashMap<String, GpuModel>()
@@ -269,7 +272,7 @@ internal class Scene3dRenderer(
     private fun buildProgram(): Boolean {
         if (program != 0) return true
         if (programFailed) return false
-        fastShadow = BetaPrefs.sceneFastShadow
+        fastShadow = BetaPrefs.sceneFastShadow || GlTier.current.fastShadow   // beta 69: the tier can ask for the cheap sun shadow
         lightCap = if (BetaPrefs.sceneLightCap) 4 else Scene3dShaders.MAX_LIGHTS
         SceneShaderApplied.fastShadow = fastShadow
         SceneShaderApplied.lights = lightCap
@@ -518,7 +521,7 @@ internal class Scene3dRenderer(
         val now = SceneClock.nowNs()
         val fx = state.render
         var sun = -1
-        val lightsInUse = minOf(state.lights.size, lightCap)
+        val lightsInUse = minOf(state.lights.size, lightLimit())
         for (k in 0 until lightsInUse) if (state.lights[k].directional) { sun = k; break }
         // 12.1.0: a switch (Diagnostics → Performance) keeps the old way of collecting the surfaces
         // 12.1.0 alpha 17: with instanced drawing a scene may hold up to 2048 objects; without it (switch off, no OpenGL ES 3.0, no depth buffer) only the first 256 are drawn, as before
@@ -592,7 +595,7 @@ internal class Scene3dRenderer(
         GLES20.glUniform3fv(cur.uAmbient, 1, state.ambient, 0)
         val fog = state.fog
         GLES20.glUniform4f(cur.uFog, fog?.color?.get(0) ?: 0f, fog?.color?.get(1) ?: 0f, fog?.color?.get(2) ?: 0f, fog?.density ?: 0f)
-        val n = minOf(state.lights.size, lightCap)
+        val n = minOf(state.lights.size, lightLimit())
         val lp = lightPos
         val lc = lightCol
         lp.fill(0f)
@@ -796,7 +799,7 @@ internal class Scene3dRenderer(
         resolvedMap.clear()
         val fx = state.render
         val cull = cullOn(fx)
-        val dd = fx.drawDistance
+        val dd = GlTier.distanceFor(fx.drawDistance)   // beta 69: a tier can set a draw distance
         var keepUnseen = false
         if (cull) {
             frustum.set(frame.viewProj)

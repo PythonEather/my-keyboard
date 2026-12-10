@@ -172,6 +172,21 @@ local y = kb.terrainHeight("terrain/hills.json", 3, -2, place)   -- nil outside 
 
 A character or body added above the ground then lands on it. A game without `kb.physics` can set its height from `kb.terrainHeight`. Check `kb.supports("terrainCollision")`.
 
+## 5f. Quality tiers (new, 12.1.0 beta 69)
+
+The keyboard keeps one **quality tier** for every 3D layer: Low, Medium or High. A game cannot set it (the phone's owner can, in Diagnostics → Graphics quality), but it can read it and build lighter content on a lower tier.
+
+| Tier | Lights per pixel | Highest resolution | Highest frame rate | Draw distance (scenes that set none) | Sun shadow |
+|---|---|---|---|---|---|
+| Low | 2 | x0.70 | 30 fps | 100 m | cheap |
+| Medium | 4 | x1.00 | 60 fps | none | cheap |
+| High | 8 | x1.00 | 60 fps | none | full |
+
+- `kb.quality()` returns `"low"`, `"medium"` or `"high"`. In Auto the tier can change while the game runs, so ask again when it matters (for example when a scene is built). Check `kb.supports("qualityTiers")`.
+- A scene's own `drawDistance` is cut to the tier's when the tier has one. Lights beyond the tier's count are not shaded (the first lights of the list count first, so put the sun first).
+- Auto: the first start uses the phone's memory (2 GB or less: Low; up to about 3.5 GB: Medium; more: High). One step down when the resolution is already at its lowest step (or locked) and frames stay over 90% of the frame budget for about 300 frames. One step up after a long calm run (under 55% of the budget at full resolution, 1800 frames at least; a step up that is followed by a step down doubles the wait, up to 14,400). The tier it settled on is kept for the next start.
+- The cheap sun shadow is part of the shader, so a change of it applies when the 3D program is built (the next time a game screen opens). Lights, resolution, frame rate and draw distance change at once.
+
 ## 5e. Sky and fog (new, 12.1.0 beta 67)
 
 - A scene field `skybox` draws a sky behind everything: `"skybox": true`, `"skybox": "sunset"` (presets `day`, `sunset`, `night`, `overcast`), or `"skybox": { "preset": "day", "top": "#336", "horizon": "#cde", "bottom": "#554", "sun": true }`. It is a gradient from `bottom` (below the horizon) through `horizon` to `top`; with `sun` (default true) the glow of the first `directional` light is drawn where the sun is. `false` turns it off. It can be changed with `kb.scene` patches. It is a gradient and not a picture: a six-picture cubemap is not built yet.
@@ -193,7 +208,7 @@ A template is a project: a plugin with its files. A project made from one is a n
 
 ## 6. Capability checks
 
-`kb.supports(name)` is the way to ask "does this phone and this app have it". Names that belong to the scene and games today: `scene3d`, `scene3dSkin`, `sceneDrawDistance`, `glInstancing`, `glTextures`, `glCull`, `glBigMesh`, `glTiles`, `worldFiles`, `sceneFiles`, `sceneMapLink`, `terrainFiles`, `terrainCollision`, `physics`, `screenOrientation`.
+`kb.supports(name)` is the way to ask "does this phone and this app have it". Names that belong to the scene and games today: `scene3d`, `scene3dSkin`, `sceneDrawDistance`, `glInstancing`, `glTextures`, `glCull`, `glBigMesh`, `glTiles`, `worldFiles`, `sceneFiles`, `sceneMapLink`, `terrainFiles`, `terrainCollision`, `qualityTiers`, `physics`, `screenOrientation`.
 
 **Proposal:** keep `kb.supports` for single features and `engine` for the contract as a whole. A name never changes meaning once it is stable.
 

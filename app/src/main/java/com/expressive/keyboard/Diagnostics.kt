@@ -339,6 +339,7 @@ internal object Diag {
             for (x in RunMarker.reportLines(context)) append(x).append('\n')
             GlThreadPriority.line()?.let { append(it).append('\n') }
             SceneShaderApplied.line()?.let { append(it).append('\n') }
+            append(GlTier.line()).append('\n')
             GlPlayStats.line()?.let { append(it).append('\n') }
             GlPassSplit.line()?.let { append(it).append('\n') }
             PackStore.line()?.let { append(it).append('\n') }

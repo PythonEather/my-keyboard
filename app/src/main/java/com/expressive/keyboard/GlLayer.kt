@@ -555,6 +555,8 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     private fun scaleOf(item: OverlayItem.Gl): Float = if (fullScreen) 1f else item.scale
     private var lastShownNs = 0L
     private val governor = GlGovernor(if (smoothOn) 0.93f else 0.85f)
+    /** 12.1.0 beta 69: moves the quality tier when the resolution has nowhere left to go (or room to spare). */
+    private val tierGov = TierGovernor()
     private val probeOn = BetaPrefs.glProbeUp.also { governor.probe = it }
     private var levelKey: String? = null
     private var levelPlugin: String? = null
@@ -877,7 +879,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     /** The mod's fps, lowered by the heat of the phone (unless the layer set autoQuality: false). */
     private fun effectiveFps(item: OverlayItem.Gl): Int {
         val asked = if (fps60) 60 else item.fps
-        return if (item.auto) min(asked, GlThermal.fpsCap()) else asked
+        return if (item.auto) min(min(asked, GlThermal.fpsCap()), GlTier.current.fpsCap) else asked   // beta 69: the tier has a frame-rate ceiling too
     }
 
     /** 12.1.0 beta 26: a layer that starts (or a different one) takes the step it last settled on, not full resolution. */
@@ -888,6 +890,8 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         levelLayer = item.id
         val key = item.pluginId + "/" + (item.id ?: "gl")
         levelKey = key
+        GlTierStore.ensure(app)   // beta 69: the quality tier is read again whenever a layer starts
+        tierGov.reset()
         levelSaved = GlLevelStore.load(app, key)
         governor.restore(levelSaved)
         if (item.auto) {
@@ -916,6 +920,18 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             quality = 1f
         }
         if (!lockFull && (GlSupport.lite || (capHalf && item.auto))) quality = min(quality, 0.5f)
+        // 12.1.0 beta 69: the quality tier. Its resolution ceiling applies to layers that scale themselves; when the resolution is at its lowest
+        // step and frames are still too long the tier goes one step down, and after a long calm run at full resolution one step up.
+        if (!lockFull && item.auto) {
+            quality = min(quality, GlTier.current.maxScale)
+            if (GlTier.auto) {
+                val moved = tierGov.frame(costNanos / 1_000_000.0, 1000.0 / effectiveFps(item), governor.atFloor, governor.atFull)
+                if (moved != 0) {
+                    val why = if (moved < 0) "the resolution was at its lowest step and frames stayed over budget" else "frames stayed well under budget at full resolution"
+                    GlTier.move(moved, why)?.let { GlTierStore.keep(app, it) }
+                }
+            }
+        }
         if (FrameCost.on) FrameCost.glScale(scaleOf(item) * quality)
         if (!GlSupport.perfVisible.value) return
         perfDraws++
