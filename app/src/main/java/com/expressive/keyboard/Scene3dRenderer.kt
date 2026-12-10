@@ -190,6 +190,9 @@ internal class Scene3dRenderer(
     fun release() {
         shadow.release()
         bakedKey = 0
+        if (skyProg != 0) GLES20.glDeleteProgram(skyProg)
+        skyProg = 0
+        skyFailed = false
         if (depthProgram != 0) GLES20.glDeleteProgram(depthProgram)
         depthProgram = 0
         depthFailed = false
@@ -581,6 +584,7 @@ internal class Scene3dRenderer(
             }
         }
 
+        if (fx.skybox) drawSky(fx, state, frame)
         GLES20.glUseProgram(program)
         GLES20.glUniform1i(cur.uTex, 1)
         GLES20.glUniformMatrix4fv(cur.uViewProj, 1, false, frame.viewProj, 0)
@@ -929,6 +933,72 @@ internal class Scene3dRenderer(
     private fun wantInstancing(): Boolean {
         if (instFailed || !BetaPrefs.sceneInstanced || glVersion() < 3) return false
         return ensureInstPrograms()
+    }
+
+    // ------------------------------------------------------------------ 12.1.0 beta 67: the sky
+
+    private var skyProg = 0
+    private var skyFailed = false
+    private val skyTri: java.nio.FloatBuffer = java.nio.ByteBuffer.allocateDirect(6 * 4).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer().also {
+        it.put(floatArrayOf(-1f, -1f, 3f, -1f, -1f, 3f)); it.position(0)
+    }
+
+    private fun buildSky(): Boolean {
+        if (skyProg != 0) return true
+        if (skyFailed) return false
+        val vs = compile(GLES20.GL_VERTEX_SHADER, SKY_VERT)
+        val fs = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, SKY_FRAG) else 0
+        if (vs == 0 || fs == 0) { skyFailed = true; return false }
+        val p = GLES20.glCreateProgram()
+        GLES20.glAttachShader(p, vs)
+        GLES20.glAttachShader(p, fs)
+        GLES20.glBindAttribLocation(p, 0, "aPos")
+        GLES20.glLinkProgram(p)
+        val ok = IntArray(1)
+        GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
+        GLES20.glDeleteShader(vs)
+        GLES20.glDeleteShader(fs)
+        if (ok[0] == 0) {
+            say("scene: the sky shader did not link: " + GLES20.glGetProgramInfoLog(p).trim())
+            GLES20.glDeleteProgram(p)
+            skyFailed = true
+            return false
+        }
+        skyProg = p
+        return true
+    }
+
+    /** One big triangle that covers the screen, drawn first and far behind everything: no depth test, no depth write. */
+    private fun drawSky(fx: SceneRender, state: SceneState, frame: SceneFrame) {
+        if (!buildSky()) return
+        GLES20.glUseProgram(skyProg)
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(skyProg, "uInvVP"), 1, false, frame.invViewProj, 0)
+        GLES20.glUniform3fv(GLES20.glGetUniformLocation(skyProg, "uCam"), 1, frame.pos, 0)
+        GLES20.glUniform3f(GLES20.glGetUniformLocation(skyProg, "uTop"), fx.skyTop[0], fx.skyTop[1], fx.skyTop[2])
+        GLES20.glUniform3f(GLES20.glGetUniformLocation(skyProg, "uHorizon"), fx.skyHorizon[0], fx.skyHorizon[1], fx.skyHorizon[2])
+        GLES20.glUniform3f(GLES20.glGetUniformLocation(skyProg, "uBottom"), fx.skyBottom[0], fx.skyBottom[1], fx.skyBottom[2])
+        // the sun is the first directional light: its direction (toward the light) and its colour
+        val sun = if (fx.skySun) state.lights.firstOrNull { it.directional } else null
+        if (sun != null) {
+            val d = Mat4.normalize(sun.vector.copyOf(3))
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(skyProg, "uSun"), d[0], d[1], d[2], 1f)
+            GLES20.glUniform3f(GLES20.glGetUniformLocation(skyProg, "uSunCol"), minOf(sun.color[0], 1.5f), minOf(sun.color[1], 1.5f), minOf(sun.color[2], 1.5f))
+        } else {
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(skyProg, "uSun"), 0f, 1f, 0f, 0f)
+            GLES20.glUniform3f(GLES20.glGetUniformLocation(skyProg, "uSunCol"), 0f, 0f, 0f)
+        }
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDepthMask(false)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+        GLES20.glEnableVertexAttribArray(0)
+        GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, skyTri)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
+        for (a in 0..4) GLES20.glDisableVertexAttribArray(a)
+        GLES20.glDepthMask(true)
+        resetDrawCache()
     }
 
     private fun linkProgram(vs: Int, fs: Int, what: String): Int {
@@ -1487,3 +1557,42 @@ internal object SceneShaderApplied {
         return "3D scene shader: sun shadows ${if (f) "one read (fast)" else "nine reads"}, up to $lights lights" + (if (variant.isNotEmpty()) ", test variant: $variant" else "")
     }
 }
+
+/** 12.1.0 beta 67: the sky. A triangle that covers the screen; the fragment shader turns each pixel into a view direction. */
+private const val SKY_VERT = """
+attribute vec2 aPos;
+varying vec2 vNdc;
+void main() {
+    vNdc = aPos;
+    gl_Position = vec4(aPos, 1.0, 1.0);
+}
+"""
+
+private const val SKY_FRAG = """
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform mat4 uInvVP;
+uniform vec3 uCam;
+uniform vec3 uTop;
+uniform vec3 uHorizon;
+uniform vec3 uBottom;
+uniform vec4 uSun;
+uniform vec3 uSunCol;
+varying vec2 vNdc;
+void main() {
+    vec4 p = uInvVP * vec4(vNdc, 1.0, 1.0);
+    vec3 dir = normalize(p.xyz / p.w - uCam);
+    float h = dir.y;
+    vec3 col;
+    if (h >= 0.0) col = mix(uHorizon, uTop, pow(clamp(h, 0.0, 1.0), 0.5));
+    else col = mix(uHorizon, uBottom, pow(clamp(-h, 0.0, 1.0), 0.4));
+    if (uSun.w > 0.5) {
+        float s = max(dot(dir, uSun.xyz), 0.0);
+        col += uSunCol * (pow(s, 900.0) * 2.0 + pow(s, 24.0) * 0.18 + pow(s, 4.0) * 0.05);
+    }
+    gl_FragColor = vec4(col, 1.0);
+}
+"""

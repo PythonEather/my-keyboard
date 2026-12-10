@@ -150,6 +150,7 @@ object SceneFile {
         }
         if (r.gi) m["gi"] = linkedMapOf<String, Any?>("sky" to r.sky, "ground" to r.ground)
         if (r.ao) m["ao"] = linkedMapOf<String, Any?>("strength" to r.aoStrength, "ground" to r.aoGround, "height" to r.aoHeight)
+        if (r.skybox) m["skybox"] = linkedMapOf<String, Any?>("top" to r.skyTop, "horizon" to r.skyHorizon, "bottom" to r.skyBottom, "sun" to r.skySun)
         if (r.autoQuality) m["autoQuality"] = true
         if (r.cullingSet) m["culling"] = r.culling
         if (r.drawDistance > 0f) m["drawDistance"] = r.drawDistance

@@ -500,6 +500,25 @@ private fun SceneViewport(
         note = tr("Made the terrain «{0}» ({1} m). Pick a brush to paint it; Save scene keeps it, Update plugin installs it.", id, size.toInt())
     }
 
+    /**
+     * beta 67: fog and sky. In an open scene file they are written into the file text; in a running scene they change live only
+     * (Save scene keeps them).
+     */
+    fun setEnvironment(fog: SceneFog?, render: SceneRender) {
+        val sf = sceneFile
+        if (sf != null) {
+            val st = shownNow.copy()
+            st.fog = fog
+            st.render = render
+            onSceneFileText(SceneFile.toText(SceneFile.toMap(SceneFile.nameOf(sf.path), currentSpec.models, st, keepOf(plugin, sf))))
+            note = tr("Changed in the scene file text. Save scene keeps it.")
+        } else {
+            val skybox: Any = if (render.skybox) mapOf("top" to render.skyTop, "horizon" to render.skyHorizon, "bottom" to render.skyBottom, "sun" to render.skySun) else false
+            patch(mapOf("fog" to fog?.let { mapOf("color" to it.color.toList(), "density" to it.density) }, "skybox" to skybox))
+            note = tr("Changed live only. Save scene keeps it in a scene file.")
+        }
+    }
+
     /** beta 66: puts an item of the object library where the camera looks (on the terrain when there is one). */
     fun placeLibrary(item: ObjectLibrary.Item) {
         val w = vwNow
@@ -937,6 +956,7 @@ private fun SceneViewport(
         // beta 66: what the objects cost the renderer (needs the real renderer, so the docked editor only)
         if (real) {
             val selTerrain = selected?.let { shown.objects[it] }?.let { terrainPathOf(it) } != null
+            EnvironmentPanel(shown.fog, shown.render) { f, r -> setEnvironment(f, r) }
             ObjectLibraryPanel { placeLibrary(it) }
             TerrainPanel(
                 canCreate = sceneFile != null, selectedIsTerrain = selTerrain, brush = brush, onBrush = { brush = it; if (it >= 0) note = null },
@@ -1067,6 +1087,57 @@ private fun SceneViewport(
         problems.forEach { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
         inspectorUi()
         explorerUi(false)
+    }
+}
+
+/** beta 67: fog (on or off, how thick) and the sky (on or off, a preset). */
+@Composable
+private fun EnvironmentPanel(fog: SceneFog?, render: SceneRender, onChange: (SceneFog?, SceneRender) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(true) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Sky and fog"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Text(if (open) "−" else "+", style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant)
+        }
+        if (open) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Fog"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Switch(checked = fog != null, onCheckedChange = { on ->
+                    if (on) {
+                        val c = if (render.skybox) render.skyHorizon else listOf(0.72f, 0.80f, 0.88f)
+                        onChange(SceneFog(floatArrayOf(c[0], c[1], c[2]), 0.02f), render)
+                    } else onChange(null, render)
+                })
+            }
+            if (fog != null) {
+                val levels = listOf(0.008f to "Light", 0.02f to "Medium", 0.05f to "Thick")
+                val nearest = levels.minByOrNull { Math.abs(it.first - fog.density) }?.first
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    levels.forEach { (v, n) -> FilterChip(selected = nearest == v, onClick = { onChange(SceneFog(fog.color, v), render) }, label = { Text(tr(n)) }) }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Sky"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Switch(checked = render.skybox, onCheckedChange = { on -> onChange(fog, render.copy(skybox = on)) })
+            }
+            if (render.skybox) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SkyPresets.all.forEach { p ->
+                        FilterChip(
+                            selected = render.skyTop == p.top && render.skyHorizon == p.horizon,
+                            onClick = {
+                                // the fog takes the colour of the horizon, so the land melts into the sky
+                                val f = fog?.let { SceneFog(floatArrayOf(p.fog[0], p.fog[1], p.fog[2]), it.density) }
+                                onChange(f, render.copy(skybox = true, skyTop = p.top, skyHorizon = p.horizon, skyBottom = p.bottom))
+                            },
+                            label = { Text(tr(p.name.replaceFirstChar { it.uppercase() })) }
+                        )
+                    }
+                }
+                Text(tr("The sun's glow follows the first sun light of the scene."), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+            }
+        }
     }
 }
 

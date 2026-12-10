@@ -140,7 +140,7 @@ object PocketLightTemplates {
 
     private fun sun(): Map<String, Any?> = linkedMapOf("type" to "directional", "dir" to f(-0.4, -1, -0.3), "color" to f(1.0, 0.97, 0.9))
 
-    private fun scene(name: String, camera: Map<String, Any?>, ambient: List<Float>, lights: List<Map<String, Any?>>, fog: Map<String, Any?>?, objects: List<Map<String, Any?>>): String {
+    private fun scene(name: String, camera: Map<String, Any?>, ambient: List<Float>, lights: List<Map<String, Any?>>, fog: Map<String, Any?>?, objects: List<Map<String, Any?>>, sky: SkyPresets.Preset? = null): String {
         val m = LinkedHashMap<String, Any?>()
         m["format"] = SceneFile.FORMAT
         m["version"] = SceneFile.VERSION
@@ -149,6 +149,8 @@ object PocketLightTemplates {
         m["ambient"] = ambient
         if (lights.isNotEmpty()) m["lights"] = lights
         if (fog != null) m["fog"] = fog
+        // beta 67: a sky behind the land (the fog of these templates takes the colour of its horizon)
+        if (sky != null) m["skybox"] = linkedMapOf<String, Any?>("top" to sky.top, "horizon" to sky.horizon, "bottom" to sky.bottom, "sun" to true)
         m["objects"] = objects
         return SceneFile.toText(m)
     }
@@ -172,13 +174,13 @@ object PocketLightTemplates {
             objs += obj("spawn_mark", "cube", f(0, 0.13, 0), f(1.4, 0.04, 1.4), f(0.09, 0.11, 0.17))
             scene(
                 "Baseplate", camera(f(0, 6, 13), f(0, 0, 0)), f(0.38, 0.4, 0.45), listOf(sun()),
-                linkedMapOf("color" to f(0.62, 0.72, 0.86), "density" to 0.011f), objs
+                linkedMapOf("color" to SkyPresets.DAY.fog, "density" to 0.011f), objs, SkyPresets.DAY
             )
         }
         "flat_terrain" -> scene(
             "Flat terrain", camera(f(0, 4, 12), f(0, 1, 0)), f(0.4, 0.43, 0.45), listOf(sun()),
-            linkedMapOf("color" to f(0.74, 0.84, 0.95), "density" to 0.01f),
-            listOf(obj("ground", "plane", f(0, 0, 0), f(200, 1, 200), f(0.31, 0.55, 0.23)))
+            linkedMapOf("color" to SkyPresets.DAY.fog, "density" to 0.01f),
+            listOf(obj("ground", "plane", f(0, 0, 0), f(200, 1, 200), f(0.31, 0.55, 0.23))), SkyPresets.DAY
         )
         "room" -> scene(
             "Room", camera(f(0, 2.2, 6), f(0, 1.2, -2)), f(0.22, 0.2, 0.2),

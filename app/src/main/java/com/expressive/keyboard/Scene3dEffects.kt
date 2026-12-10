@@ -14,7 +14,13 @@ data class SceneRender(
     /** 12.1.0 beta 27: true once the plugin said anything about `culling` (true or false), so the "cull every scene" switch leaves that scene alone. */
     val cullingSet: Boolean = false,
     /** 12.1.0 beta 27: objects further than this from the camera (world units, measured to the nearest edge of the object's box) are not drawn. 0 = off. */
-    val drawDistance: Float = 0f
+    val drawDistance: Float = 0f,
+    /** 12.1.0 beta 67: a sky behind everything: a gradient from [skyBottom] (below the horizon) through [skyHorizon] to [skyTop], with the sun's glow when [skySun]. */
+    val skybox: Boolean = false,
+    val skyTop: List<Float> = SkyPresets.DAY.top,
+    val skyHorizon: List<Float> = SkyPresets.DAY.horizon,
+    val skyBottom: List<Float> = SkyPresets.DAY.bottom,
+    val skySun: Boolean = true
 ) {
     /** Only the keys [m] names are changed. `shadows` and `gi` take true, false or a table of settings. */
     fun apply(m: Map<*, *>): SceneRender {
@@ -49,11 +55,45 @@ data class SceneRender(
                 aoHeight = SceneValues.num(t["height"], r.aoHeight).coerceIn(0.01f, 1000f)
             )
         }
+        if (m.containsKey("skybox")) {
+            val v = m["skybox"]
+            val t = v as? Map<*, *>
+            val preset = (v as? String)?.let { SkyPresets.byName(it) }
+            r = r.copy(skybox = v == true || t != null || preset != null)
+            if (preset != null) r = r.copy(skyTop = preset.top, skyHorizon = preset.horizon, skyBottom = preset.bottom)
+            if (t != null) {
+                fun colour(x: Any?, d: List<Float>) =
+                    if (x == null) d else SceneValues.color(x, floatArrayOf(d[0], d[1], d[2], 1f)).take(3)
+                val base = (t["preset"] as? String)?.let { SkyPresets.byName(it) }
+                if (base != null) r = r.copy(skyTop = base.top, skyHorizon = base.horizon, skyBottom = base.bottom)
+                r = r.copy(
+                    skyTop = colour(t["top"], r.skyTop), skyHorizon = colour(t["horizon"], r.skyHorizon), skyBottom = colour(t["bottom"], r.skyBottom),
+                    skySun = t["sun"] != false
+                )
+            }
+        }
         if (m.containsKey("autoQuality")) r = r.copy(autoQuality = m["autoQuality"] == true)
         if (m.containsKey("culling")) r = r.copy(culling = m["culling"] == true, cullingSet = true)
         if (m.containsKey("drawDistance")) r = r.copy(drawDistance = SceneValues.num(m["drawDistance"], 0f).coerceIn(0f, 100000f))
         return r
     }
+}
+
+/**
+ * 12.1.0 beta 67: ready colours for the sky: the top of the sky, the horizon, below the horizon, and the fog colour that melts into the horizon.
+ * Pure Kotlin.
+ */
+object SkyPresets {
+    class Preset(val name: String, val top: List<Float>, val horizon: List<Float>, val bottom: List<Float>, val fog: List<Float>)
+
+    val DAY = Preset("day", listOf(0.20f, 0.45f, 0.85f), listOf(0.72f, 0.85f, 0.96f), listOf(0.32f, 0.36f, 0.32f), listOf(0.72f, 0.85f, 0.96f))
+    val SUNSET = Preset("sunset", listOf(0.18f, 0.22f, 0.50f), listOf(0.98f, 0.60f, 0.36f), listOf(0.25f, 0.18f, 0.20f), listOf(0.90f, 0.58f, 0.42f))
+    val NIGHT = Preset("night", listOf(0.01f, 0.02f, 0.09f), listOf(0.08f, 0.11f, 0.22f), listOf(0.02f, 0.02f, 0.04f), listOf(0.06f, 0.08f, 0.16f))
+    val OVERCAST = Preset("overcast", listOf(0.52f, 0.57f, 0.63f), listOf(0.78f, 0.80f, 0.82f), listOf(0.40f, 0.42f, 0.42f), listOf(0.74f, 0.76f, 0.78f))
+
+    val all = listOf(DAY, SUNSET, NIGHT, OVERCAST)
+
+    fun byName(n: String): Preset? = all.firstOrNull { it.name.equals(n.trim(), ignoreCase = true) }
 }
 
 /** Lowers the cost of the effects while frames come late: level 0 full, 1 half size shadows, 2 no shadows. */

@@ -159,6 +159,12 @@ terrain/hills.json
 - The Studio's **Terrain** panel makes one (Hills, Flat, Island, Valley; size, detail, highest point) into the open scene file and paints the selected one with Raise, Lower, Smooth and Flatten brushes. A terrain lives in a scene file, so open or save one first. The brush changes the heights in memory and shows at once; Save scene keeps the link and the heights are written to the file; Update plugin installs them. The brush needs a terrain with rotation 0, 0, 0.
 - Check with `kb.supports("terrainFiles")`.
 
+## 5e. Sky and fog (new, 12.1.0 beta 67)
+
+- A scene field `skybox` draws a sky behind everything: `"skybox": true`, `"skybox": "sunset"` (presets `day`, `sunset`, `night`, `overcast`), or `"skybox": { "preset": "day", "top": "#336", "horizon": "#cde", "bottom": "#554", "sun": true }`. It is a gradient from `bottom` (below the horizon) through `horizon` to `top`; with `sun` (default true) the glow of the first `directional` light is drawn where the sun is. `false` turns it off. It can be changed with `kb.scene` patches. It is a gradient and not a picture: a six-picture cubemap is not built yet.
+- Fog stays what it was (`fog: { color, density }`, `null` for none). For fog that melts into the sky use the preset's horizon colour as the fog colour.
+- The Studio's **Sky and fog** panel (docked editor) switches fog and sky on and off, sets how thick the fog is and picks a sky preset (the fog takes the horizon colour). The Baseplate and Flat terrain templates start with a day sky.
+
 ## 5d. The object library and the Cost panel (new, 12.1.0 beta 66)
 
 - The **Object library** in the Inspector holds ready-made things (Tree, Bush, Rock, House, Wall, Fence, Lamp post, Crate, Barrel, Car, Tower, Bridge, Platform, Ramp, Table), each a few cubes, cylinders and spheres with colours, so nothing is loaded. Tapping one puts it where the camera looks (on the terrain if there is one) as objects named `<item><n>_<part>`. In an open scene file it is written into the file text; in a running scene it is live only, and Save scene keeps it.

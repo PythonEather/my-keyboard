@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta67
+
+Scenes get a sky (`skybox`) and the Studio gets a **Sky and fog** panel with a fog on/off switch. Notes in `release-notes/12.1.0beta67.md`.
+
 ## 12.1.0beta66
 
 Plugin Studio: a syntax check before Save & Run (popup with the line, Go to line, Save anyway) and while typing; a faster code editor for big scripts; per-object cost in the Inspector; an object library; terrain files with a brush; scene files can link a map and name entities. Notes in `release-notes/12.1.0beta66.md`.
