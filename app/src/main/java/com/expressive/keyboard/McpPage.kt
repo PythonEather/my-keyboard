@@ -80,8 +80,8 @@ internal fun McpPanel() {
         Text(uiL("AI assistant access (MCP)", "Доступ для ИИ-ассистента (MCP)"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         Text(
             uiL(
-                "While this is on, an AI app on this phone that has the link below can read your projects: the file list, scripts, scenes, logs and syntax check. It cannot change anything in this version. Anyone who has the link has the same access, so keep it private.",
-                "Пока это включено, ИИ-приложение на этом телефоне, у которого есть ссылка ниже, может читать ваши проекты: список файлов, скрипты, сцены, логи и проверку синтаксиса. В этой версии оно ничего не может изменить. У кого есть ссылка, у того тот же доступ, поэтому не показывайте её другим."
+                "While this is on, an AI app that has a link below can read your projects: the file list, scripts, scenes, logs and syntax check. It cannot change anything in this version. Anyone who has the link has the same access, so keep it private.",
+                "Пока это включено, ИИ-приложение, у которого есть ссылка ниже, может читать ваши проекты: список файлов, скрипты, сцены, логи и проверку синтаксиса. В этой версии оно ничего не может изменить. У кого есть ссылка, у того тот же доступ, поэтому не показывайте её другим."
             ),
             color = MCP_MUTED, fontSize = 13.sp
         )
@@ -110,6 +110,34 @@ internal fun McpPanel() {
                 },
                 color = if (check == null || check == "ok") MCP_MUTED else MCP_BAD, fontSize = 12.sp
             )
+        }
+
+        Column(
+            Modifier.fillMaxWidth().background(MCP_CARD, RoundedCornerShape(12.dp)).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            var relayOn by remember { mutableStateOf(McpRuntime.relayWanted(context)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(uiL("Public link (relay)", "Публичная ссылка (ретранслятор)"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    val s = McpRuntime.relayState
+                    Text(
+                        when (s) {
+                            McpRelay.CONNECTED -> uiL("Connected", "Подключено")
+                            McpRelay.CONNECTING -> uiL("Connecting…", "Подключение…")
+                            McpRelay.REPLACED_STATE -> uiL("Replaced by another connection", "Заменено другим подключением")
+                            else -> if (relayOn) uiL("Waiting for the MCP server", "Ожидает MCP-сервер") else uiL("Off", "Выключено")
+                        },
+                        color = if (s == McpRelay.CONNECTED) MCP_OK else MCP_MUTED, fontSize = 13.sp
+                    )
+                }
+                Switch(checked = relayOn, onCheckedChange = { relayOn = it; McpRuntime.setRelay(context, it) })
+            }
+            Text(uiL("What the AI app reads goes through the PocketLight relay on Cloudflare. Anyone with the link can read your projects.", "Данные, которые читает ИИ-приложение, идут через ретранслятор PocketLight в Cloudflare. Любой, у кого есть ссылка, может читать ваши проекты."), color = MCP_MUTED, fontSize = 12.sp)
+            if (relayOn) Button(onClick = {
+                copyText(context, "PocketLight public link", McpRuntime.publicLink(context))
+                Toast.makeText(context, uiL("Public link copied", "Публичная ссылка скопирована"), Toast.LENGTH_SHORT).show()
+            }) { Text(uiL("Copy public link", "Копировать публичную ссылку"), fontSize = 13.sp) }
         }
 
         Column(

@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta72
+
+- Public link: the phone connects out to the PocketLight relay, so an AI app can use the read-only tools. Off by default (AI (MCP) page).
+
 ## 12.1.0beta71
 
 - **MCP server fix.** The server now listens on the IPv4 address 127.0.0.1 by number. Beta 70 asked Android for "the loopback address", which can be the IPv6 `::1`; a client that connects to 127.0.0.1 is then refused at once even though the console says it is listening. The page now shows the address the server really uses, runs a self-check after a start (it connects to its own address) and shows the result. The console says why the server stopped, and a failed accept is logged and retried instead of ending the server silently.

@@ -105,6 +105,33 @@ internal object McpRuntime {
     var tokenRevision by mutableStateOf(0)
         private set
 
+    /** "" while the public link is off, else the McpRelay state. */
+    var relayState by mutableStateOf("")
+        private set
+    private var relay: McpRelay? = null
+    private var dispatcher: McpDispatcher? = null
+
+    fun relayWanted(c: Context): Boolean = prefs(c).getBoolean("relay", false)
+
+    fun publicLink(c: Context): String = "https://${McpRelay.HOST}/${token(c)}/mcp"
+
+    @Synchronized fun setRelay(c: Context, enabled: Boolean) {
+        prefs(c).edit().putBoolean("relay", enabled).apply()
+        restartRelay(c)
+    }
+
+    private fun stopRelay() {
+        relay?.stop()
+        relay = null
+        relayState = ""
+    }
+
+    private fun restartRelay(c: Context) {
+        stopRelay()
+        val d = dispatcher ?: return
+        if (relayWanted(c)) relay = McpRelay(d, console, token(c)) { relayState = it }.also { it.start() }
+    }
+
     @Volatile private var tokenValue: String = ""
     private var server: McpServer? = null
 
@@ -126,6 +153,7 @@ internal object McpRuntime {
         prefs(c).edit().putString("token", t).apply()
         tokenValue = t
         tokenRevision++
+        synchronized(this) { restartRelay(c) }
         console.info("server", "new token", "the old link no longer works")
         return t
     }
@@ -154,6 +182,8 @@ internal object McpRuntime {
             server = s
             on = true
             error = null
+            this.dispatcher = dispatcher
+            restartRelay(app)
         } catch (e: Exception) {
             on = false
             port = 0
@@ -163,6 +193,8 @@ internal object McpRuntime {
     }
 
     private fun stop(reason: String) {
+        stopRelay()
+        dispatcher = null
         server?.stop(reason)
         server = null
         on = false
