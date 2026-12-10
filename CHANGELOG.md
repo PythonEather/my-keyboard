@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta71
+
+- **MCP server fix.** The server now listens on the IPv4 address 127.0.0.1 by number. Beta 70 asked Android for "the loopback address", which can be the IPv6 `::1`; a client that connects to 127.0.0.1 is then refused at once even though the console says it is listening. The page now shows the address the server really uses, runs a self-check after a start (it connects to its own address) and shows the result. The console says why the server stopped, and a failed accept is logged and retried instead of ending the server silently.
+
 ## 12.1.0beta70
 
 - **MCP server (read-only).** PocketLight start screen → **AI (MCP)**: a switch (off by default) that lets an AI app on the same phone read your projects through eight tools: status, projects, files, a text file, the objects of a scene, the script log, a syntax check and the MCP console. A token in the link keeps others out, **New token** kills the old link at once, and every call shows in an error console with its result, time and, for a failure, a code and a hint. Nothing it can call changes a project. Tools and errors are in `docs/MCP.md`.

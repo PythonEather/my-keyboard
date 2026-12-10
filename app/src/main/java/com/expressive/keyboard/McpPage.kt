@@ -93,13 +93,24 @@ internal fun McpPanel() {
             Column(Modifier.weight(1f)) {
                 Text(uiL("MCP server", "MCP-сервер"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 Text(
-                    if (on) uiL("On · port ${McpRuntime.port} · this phone only", "Включён · порт ${McpRuntime.port} · только этот телефон") else uiL("Off", "Выключен"),
+                    if (on) uiL("On · ${McpRuntime.address}:${McpRuntime.port} · this phone only", "Включён · ${McpRuntime.address}:${McpRuntime.port} · только этот телефон") else uiL("Off", "Выключен"),
                     color = if (on) MCP_OK else MCP_MUTED, fontSize = 13.sp
                 )
             }
             Switch(checked = on, onCheckedChange = { McpRuntime.setOn(context, it) })
         }
         McpRuntime.error?.let { Text(it, color = MCP_BAD, fontSize = 13.sp) }
+        if (on) {
+            val check = remember(tick) { McpRuntime.selfCheck }
+            Text(
+                when {
+                    check == null -> uiL("Self-check: running…", "Самопроверка: идёт…")
+                    check == "ok" -> uiL("Self-check: reachable on this phone", "Самопроверка: доступен на этом телефоне")
+                    else -> uiL("Self-check failed: ", "Самопроверка не прошла: ") + check
+                },
+                color = if (check == null || check == "ok") MCP_MUTED else MCP_BAD, fontSize = 12.sp
+            )
+        }
 
         Column(
             Modifier.fillMaxWidth().background(MCP_CARD, RoundedCornerShape(12.dp)).padding(12.dp),

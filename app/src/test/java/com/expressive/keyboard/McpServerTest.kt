@@ -118,6 +118,29 @@ class McpServerTest {
         assertEquals(2, JSONObject(text).getInt("count"))
     }
 
+    @Test fun itListensOnTheIpv4LoopbackAndSaysSo() {
+        assertEquals("127.0.0.1", server.address)
+        Socket(java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), port).use { assertTrue(it.isConnected) }
+        assertTrue(console.text().contains("listening on 127.0.0.1:$port"))
+    }
+
+    @Test fun theSelfCheckConnectsToItsOwnAddress() {
+        assertEquals(null, server.selfCheck())
+        var waited = 0
+        while (server.selfCheckResult == null && waited < 3000) { Thread.sleep(50); waited += 50 }
+        assertEquals("ok", server.selfCheckResult)
+        assertTrue(console.text().contains("self-check"))
+        server.stop("test")
+        assertEquals("the server is not running", server.selfCheck())
+        server.start(0)
+    }
+
+    @Test fun stoppingSaysWhy() {
+        server.stop("the switch was turned off")
+        assertTrue(console.text().contains("the switch was turned off"))
+        server.start(0)
+    }
+
     @Test fun itSkipsABusyPortAndStopsCleanly() {
         val second = McpServer(dispatcher, console, { token })
         val p = second.start(port)

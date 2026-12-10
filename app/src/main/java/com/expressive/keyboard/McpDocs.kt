@@ -18,7 +18,7 @@ object McpDocs {
         sb.append("## How it works\n\n")
         sb.append("- The phone is the server. The AI app is the client.\n")
         sb.append("- PocketLight makes the token. Anyone who has the token has the same access as you, so treat the link like a password. **New token** on the MCP page kills the old link at once.\n")
-        sb.append("- Local address: `http://127.0.0.1:<port>/<token>/mcp` (the port is shown on the MCP page; it starts at 8765). Only an app on the same phone can reach it. The same address with `Authorization: Bearer <token>` and the path `/mcp` also works.\n")
+        sb.append("- Local address: `http://127.0.0.1:<port>/<token>/mcp` (the port is shown on the MCP page; it starts at 8765). It listens on the IPv4 loopback `127.0.0.1` only, so only an app on the same phone can reach it; the name `localhost` can point at IPv6 and is not guaranteed to work, so use `127.0.0.1`. The MCP page runs a self-check after a start (it connects to its own address) and shows the result. The same address with `Authorization: Bearer <token>` and the path `/mcp` also works.\n")
         sb.append("- One JSON-RPC request per POST, one JSON answer. Methods: `initialize`, `ping`, `tools/list`, `tools/call`. Protocol versions ${McpDispatcher.SUPPORTED.joinToString(", ") { "`$it`" }}.\n")
         sb.append("- A wrong token gets 401. After ${McpThrottle.LIMIT} wrong tokens in a minute every request gets 429 for the rest of the minute.\n")
         sb.append("- This version has read-only tools. Nothing you call changes a project.\n\n")

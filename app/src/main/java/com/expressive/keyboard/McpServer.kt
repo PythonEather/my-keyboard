@@ -64,6 +64,14 @@ class McpServer(
     @Volatile var port: Int = 0
         private set
 
+    /** The address it really listens on (read from the socket, not assumed): always "127.0.0.1", the IPv4 loopback. */
+    @Volatile var address: String = ""
+        private set
+
+    /** The result of the check that connects to the server's own address after a start: "ok", or why it failed; null until it ran. */
+    @Volatile var selfCheckResult: String? = null
+        private set
+
     private var socket: ServerSocket? = null
     private var pool: ExecutorService? = null
     private var acceptor: Thread? = null
@@ -81,9 +89,12 @@ class McpServer(
         for (i in 0 until tries) {
             val p = if (preferred == 0) 0 else preferred + i
             try {
-                val s = ServerSocket(p, 16, InetAddress.getLoopbackAddress())
+                // The IPv4 loopback by number. InetAddress.getLoopbackAddress() can be ::1 on Android, and a server on ::1 refuses
+                // a client that connects to 127.0.0.1 at once ("Connection refused").
+                val s = ServerSocket(p, 16, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
                 socket = s
                 port = s.localPort
+                address = s.inetAddress?.hostAddress ?: "?"
                 break
             } catch (e: IOException) {
                 lastError = e
@@ -93,23 +104,57 @@ class McpServer(
         val counter = AtomicInteger()
         pool = Executors.newFixedThreadPool(WORKERS, ThreadFactory { r -> Thread(r, "pocketlight-mcp-${counter.incrementAndGet()}").also { it.isDaemon = true } })
         acceptor = Thread({ acceptLoop(s) }, "pocketlight-mcp-accept").also { it.isDaemon = true; it.start() }
-        console.info("server", "started", "listening on 127.0.0.1:$port")
+        selfCheckResult = null
+        console.info("server", "started", "listening on $address:$port")
+        Thread({
+            val bad = selfCheck()
+            selfCheckResult = bad ?: "ok"
+            if (bad == null) console.info("server", "self-check", "connected to $address:$port and got an answer")
+            else console.problem("server", "self-check", "E_FAILED", bad, "The server is listening but a client on this phone cannot reach it. Copy the console and report it.")
+        }, "pocketlight-mcp-selfcheck").also { it.isDaemon = true; it.start() }
         return port
     }
 
-    @Synchronized fun stop() {
+    @Synchronized fun stop(reason: String = "stop was called") {
         val s = socket ?: return
         socket = null
         try { s.close() } catch (_: IOException) {}
         pool?.shutdownNow()
         pool = null
         port = 0
-        console.info("server", "stopped")
+        console.info("server", "stopped", reason)
+    }
+
+    /** Connects to the server's own address the way a client on this phone does and asks /health. Null when it answered, else why not. */
+    fun selfCheck(): String? {
+        val p = port
+        if (p == 0) return "the server is not running"
+        return try {
+            Socket().use { c ->
+                c.connect(java.net.InetSocketAddress(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), p), 2000)
+                c.soTimeout = 3000
+                c.getOutputStream().write("GET /health HTTP/1.1\r\nHost: 127.0.0.1:$p\r\nConnection: close\r\n\r\n".toByteArray())
+                c.getOutputStream().flush()
+                val answer = c.getInputStream().readBytes().toString(Charsets.UTF_8)
+                if (answer.contains("PocketLight MCP ok")) null else "127.0.0.1:$p answered, but not with the PocketLight health text"
+            }
+        } catch (e: IOException) {
+            "could not connect to 127.0.0.1:$p (${e.message})"
+        }
     }
 
     private fun acceptLoop(s: ServerSocket) {
+        var failures = 0
         while (!s.isClosed) {
-            val c = try { s.accept() } catch (_: IOException) { return }
+            val c = try { s.accept() } catch (e: IOException) {
+                if (s.isClosed) return
+                // an accept that fails while the socket is open (the system took a resource away): say so, wait a moment, try again
+                failures++
+                console.problem("server", "accept", "E_FAILED", "accept failed: ${e.message} (failure $failures)", "If this repeats the server gives up after 20; switch MCP off and on.")
+                if (failures >= 20) { console.problem("server", "accept", "E_FAILED", "The server gave up listening after 20 failed accepts.", "Switch MCP off and on."); return }
+                try { Thread.sleep(200) } catch (_: InterruptedException) { return }
+                continue
+            }
             val p = pool
             if (p == null) { closeQuietly(c); return }
             try { p.execute { serve(c) } } catch (_: Exception) { closeQuietly(c) }

@@ -90,6 +90,13 @@ internal object McpRuntime {
     var port by mutableStateOf(0)
         private set
 
+    /** The address it really listens on ("127.0.0.1"), or empty while it is off. */
+    var address by mutableStateOf("")
+        private set
+
+    /** "ok" or why the check that connects to the server's own address failed; null before it ran or while it is off. */
+    val selfCheck: String? get() = server?.selfCheckResult
+
     /** Why it could not start, or null. */
     var error by mutableStateOf<String?>(null)
         private set
@@ -127,7 +134,7 @@ internal object McpRuntime {
 
     @Synchronized fun setOn(c: Context, enabled: Boolean) {
         prefs(c).edit().putBoolean("on", enabled).apply()
-        if (enabled) start(c) else stop()
+        if (enabled) start(c) else stop("the switch was turned off")
     }
 
     @Synchronized fun startIfEnabled(c: Context) {
@@ -143,6 +150,7 @@ internal object McpRuntime {
         val s = McpServer(dispatcher, console, { tokenValue })
         try {
             port = s.start(McpServer.DEFAULT_PORT)
+            address = s.address
             server = s
             on = true
             error = null
@@ -154,11 +162,12 @@ internal object McpRuntime {
         }
     }
 
-    private fun stop() {
-        server?.stop()
+    private fun stop(reason: String) {
+        server?.stop(reason)
         server = null
         on = false
         port = 0
+        address = ""
     }
 
     private fun make(): String {
