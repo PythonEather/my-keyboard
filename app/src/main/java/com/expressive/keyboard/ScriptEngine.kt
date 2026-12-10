@@ -1970,12 +1970,41 @@ object ScriptHost {
             for (p in problems.take(8)) log(id, "⚠ " + p)
             scene ?: throw IllegalArgumentException("loadScene: " + (problems.firstOrNull() ?: "\"$path\" is not a scene file"))
         }
+        // 12.1.0 beta 68: collision for terrain files. A file is read once for each run of the plugin (terrainHeight is called every frame).
+        val terrains = HashMap<String, Terrain.Data>()
+        fun terrain(fn: String, raw: String): Terrain.Data {
+            val path = WorldFiles.cleanPath(raw) ?: throw IllegalArgumentException("$fn: \"$raw\" is not a valid file name")
+            return terrains.getOrPut(path) {
+                val text = pluginText(ctx, m, path) ?: throw IllegalArgumentException("$fn: the mod has no file \"$path\"")
+                val problems = ArrayList<String>()
+                Terrain.parse(path, text, problems) ?: throw IllegalArgumentException("$fn: " + (problems.firstOrNull() ?: "\"$path\" is not a terrain file"))
+            }
+        }
+        // where the terrain object stands: { pos = {x, y, z}, scale = {x, y, z} or one number }, as in the scene
+        fun placeOf(v: Any?): Pair<FloatArray, FloatArray> {
+            val o = fromJs(v) as? Map<*, *>
+            fun list(x: Any?): Any? = fromJs(x)
+            return SceneValues.vec3(list(o?.get("pos")), floatArrayOf(0f, 0f, 0f), false) to
+                SceneValues.vec3(list(o?.get("scale")), floatArrayOf(1f, 1f, 1f), true)
+        }
+        def(kb, "terrainMesh") { a ->
+            val d = terrain("terrainMesh", str(a, 0))
+            val (pos, scale) = placeOf(a.getOrNull(1))
+            Terrain.collisionMesh(d, pos, scale)
+        }
+        def(kb, "terrainHeight") { a ->
+            val d = terrain("terrainHeight", str(a, 0))
+            val x = (a.getOrNull(1) as? Number)?.toFloat() ?: throw IllegalArgumentException("terrainHeight(path, x, z): x is a number")
+            val z = (a.getOrNull(2) as? Number)?.toFloat() ?: throw IllegalArgumentException("terrainHeight(path, x, z): z is a number")
+            val (pos, scale) = placeOf(a.getOrNull(3))
+            Terrain.worldHeight(d, x, z, pos, scale)?.toDouble()
+        }
         // 12.1.0 beta 53: the PocketLight engine number of this app (docs/POCKETLIGHT.md). A plugin that needs more asks for it in "engine".
         def(kb, "engine") { PocketLightContract.ENGINE }
         def(kb, "supports") { a ->
             when (str(a, 0)) {
                 "shader", "postEffect" -> ModShaders.supported
-                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "screenOrientation" -> true
+                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "screenOrientation" -> true
                 "labelBlur" -> android.os.Build.VERSION.SDK_INT >= 31
                 "particles", "keyEffects", "pointer" -> true
                 "sensors" -> ModSensors.available(ctx)

@@ -234,7 +234,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     val tooBig = tfv.text.length > EDITOR_LIMIT
 
     // beta 66: terrains held in memory for the scene view are let go when the Studio closes
-    DisposableEffect(id) { onDispose { StudioTerrain.clear(id) } }
+    DisposableEffect(id) { onDispose { StudioTerrain.clear(id); StudioMapEdits.clear(id) } }
 
     // beta 66: the syntax check. While typing it runs after a short pause (off the main thread) and shows its result above the code;
     // Save & Run checks again and stops with a popup when the code does not compile
@@ -375,6 +375,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     fun openSceneFile(path: String) {
         val text = runCatching { PluginPackage.read(pkg, path) }.getOrNull()
         if (text == null) { Toast.makeText(context, tr("This file is not text: it cannot be edited here"), Toast.LENGTH_SHORT).show(); return }
+        StudioMapEdits.clear(id)   // beta 68: a file opened again starts from what is saved
         sceneFilePath = path; sceneFileText = text; sceneFileRev++
         mapRequest = null; tab = 1
     }
@@ -442,8 +443,9 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 sceneFile = sceneFilePath?.let { StudioSceneFile(it, sceneFileText, sceneFileRev) },
                 onSceneFileText = { sceneFileText = it; sceneFileRev++ },
                 onSaveSceneFile = { p, t -> saveSceneFile(p, t) },
-                onCloseSceneFile = { sceneFilePath = null },
-                canSaveScene = isPkg && editable
+                onCloseSceneFile = { sceneFilePath = null; StudioMapEdits.clear(id) },
+                canSaveScene = isPkg && editable,
+                projectText = { p -> if (isPkg) runCatching { PluginPackage.read(pkg, p) }.getOrNull() else null }
             )
         }
         if (isPkg) StudioSceneOrMaps(pkg, mapRequest, { mapRequest = null }, sceneTab) else sceneTab()

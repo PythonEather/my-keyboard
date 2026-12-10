@@ -89,9 +89,42 @@ private fun readPluginFile(p: KeyboardPlugin, path: String): ByteArray? {
 
 private fun readPluginText(p: KeyboardPlugin, path: String): String? = readPluginFile(p, path)?.toString(Charsets.UTF_8)
 
+/**
+ * beta 68: a file as the project has it now (a map or an entity saved in the Studio counts before Update plugin), with the map
+ * moves not saved yet. Other files, and a plugin without project files, are read as installed.
+ */
+private fun readSceneText(p: KeyboardPlugin, project: (String) -> String?, path: String): String? {
+    if (!WorldFiles.isWorldPath(path)) return readPluginText(p, path)
+    val text = project(path) ?: readPluginText(p, path) ?: return null
+    if (!WorldFiles.isMapPath(path)) return text
+    return StudioMapEdits.apply(p.id, path, text) { e -> project(e) ?: readPluginText(p, e) }
+}
+
 /** beta 66: what a scene file links to (its map, its entities), looked up again from its text, so that writing it back keeps the links. */
-private fun keepOf(plugin: KeyboardPlugin, f: StudioSceneFile?): SceneFile.Keep? =
-    f?.let { SceneFile.load(it.path, it.text, { p -> readPluginText(plugin, p) }, ArrayList())?.keep }
+private fun keepOf(plugin: KeyboardPlugin, f: StudioSceneFile?, project: (String) -> String?): SceneFile.Keep? =
+    f?.let { SceneFile.load(it.path, it.text, { p -> readSceneText(plugin, project, p) }, ArrayList())?.keep }
+
+/**
+ * The text of the open scene file for [state]. The objects of its map are not in that text, so beta 68 notes first which of them
+ * were moved, turned or resized (see [StudioMapEdits]); without that, writing the scene would put them back.
+ */
+private fun sceneFileTextOf(
+    plugin: KeyboardPlugin, f: StudioSceneFile?, name: String, models: Map<String, SceneModelSpec>, state: SceneState,
+    project: (String) -> String?
+): String {
+    val keep = keepOf(plugin, f, project)
+    val link = keep?.mapLink
+    if (link != null) {
+        val read = { p: String -> readSceneText(plugin, project, p) }
+        read(link)?.let { text ->
+            val resolved = WorldFiles.resolve(WorldFiles.parseMap(link, text), read)
+            StudioMapEdits.add(plugin.id, link, WorldFiles.moves(resolved, keep.mapIds) { id ->
+                state.objects[id]?.let { Triple(it.pos, it.rot, it.scale) }
+            })
+        }
+    }
+    return SceneFile.toText(SceneFile.toMap(name, models, state, keep))
+}
 
 private fun hexOf(c: FloatArray): String =
     "#%02x%02x%02x".format((c[0] * 255f + 0.5f).toInt().coerceIn(0, 255), (c[1] * 255f + 0.5f).toInt().coerceIn(0, 255), (c[2] * 255f + 0.5f).toInt().coerceIn(0, 255))
@@ -122,7 +155,9 @@ internal fun StudioSceneTab(
     onSceneFileText: (String) -> Unit = {},
     onSaveSceneFile: (String, String) -> String = { _, _ -> "" },
     onCloseSceneFile: () -> Unit = {},
-    canSaveScene: Boolean = true
+    canSaveScene: Boolean = true,
+    /** beta 68: the text of a file of the project as it is now in the Studio, or null. */
+    projectText: (String) -> String? = { null }
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -142,7 +177,7 @@ internal fun StudioSceneTab(
         sceneFile?.let { f ->
             val problems = ArrayList<String>()
             // beta 66: the file's map link and entity names are followed, so the Studio shows what the game will show
-            val scene = SceneFile.load(f.path, f.text, { p -> readPluginText(plugin, p) }, problems)?.scene
+            val scene = SceneFile.load(f.path, f.text, { p -> readSceneText(plugin, projectText, p) }, problems)?.scene
             val made = scene?.let { StudioSceneCache.layerFrom(plugin.id, mapOf("type" to "gl", "id" to "scene-file-" + f.rev, "scene" to it)) }
             if (scene != null && made == null) problems += f.path + ": no scene to show"
             made to problems
@@ -178,7 +213,7 @@ internal fun StudioSceneTab(
                     onSourceEdit = onSourceEdit, onGoToLine = onGoToLine,
                     docked = true, projectFiles = projectFiles, onOpenFile = onOpenFile,
                     sceneFile = sceneFile, onSceneFileText = onSceneFileText, onSaveSceneFile = onSaveSceneFile,
-                    onCloseSceneFile = onCloseSceneFile, canSaveScene = canSaveScene
+                    onCloseSceneFile = onCloseSceneFile, canSaveScene = canSaveScene, projectText = projectText
                 )
             }
         }
@@ -207,7 +242,7 @@ internal fun StudioSceneTab(
                 onPickLayer = { layerId = it }, selectRequest = selectRequest, onSelectRequestHandled = onSelectRequestHandled,
                 onSourceEdit = onSourceEdit, onGoToLine = onGoToLine,
                 sceneFile = sceneFile, onSceneFileText = onSceneFileText, onSaveSceneFile = onSaveSceneFile,
-                onCloseSceneFile = onCloseSceneFile, canSaveScene = canSaveScene
+                onCloseSceneFile = onCloseSceneFile, canSaveScene = canSaveScene, projectText = projectText
             )
         }
         FlatPreview(flat)
@@ -226,7 +261,7 @@ private fun SceneViewport(
     onSourceEdit: (String) -> Unit, onGoToLine: (Int) -> Unit,
     docked: Boolean = false, projectFiles: List<String> = emptyList(), onOpenFile: (String) -> Unit = {},
     sceneFile: StudioSceneFile? = null, onSceneFileText: (String) -> Unit = {}, onSaveSceneFile: (String, String) -> String = { _, _ -> "" },
-    onCloseSceneFile: () -> Unit = {}, canSaveScene: Boolean = true
+    onCloseSceneFile: () -> Unit = {}, canSaveScene: Boolean = true, projectText: (String) -> String? = { null }
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -413,7 +448,7 @@ private fun SceneViewport(
             models[fileKey] = SceneModelSpec(path, null, "none", 0f, 1f)
             val st = shownNow.copy()
             st.objects[id] = SceneObject(id, fileKey).also { it.pos = pos }
-            onSceneFileText(SceneFile.toText(SceneFile.toMap(SceneFile.nameOf(sceneFile.path), models, st, keepOf(plugin, sceneFile))))
+            onSceneFileText(sceneFileTextOf(plugin, sceneFile, SceneFile.nameOf(sceneFile.path), models, st, projectText))
             return
         }
         // a model the scene does not have yet: it has to go into the code, and Save & Run loads it
@@ -495,7 +530,7 @@ private fun SceneViewport(
         models[key] = SceneModelSpec(path, null, "none", 0f, 1f)
         val st = shownNow.copy()
         st.objects[id] = SceneObject(id, key)
-        onSceneFileText(SceneFile.toText(SceneFile.toMap(SceneFile.nameOf(sf.path), models, st, keepOf(plugin, sf))))
+        onSceneFileText(sceneFileTextOf(plugin, sf, SceneFile.nameOf(sf.path), models, st, projectText))
         pendingSelect = id
         note = tr("Made the terrain «{0}» ({1} m). Pick a brush to paint it; Save scene keeps it, Update plugin installs it.", id, size.toInt())
     }
@@ -510,7 +545,7 @@ private fun SceneViewport(
             val st = shownNow.copy()
             st.fog = fog
             st.render = render
-            onSceneFileText(SceneFile.toText(SceneFile.toMap(SceneFile.nameOf(sf.path), currentSpec.models, st, keepOf(plugin, sf))))
+            onSceneFileText(sceneFileTextOf(plugin, sf, SceneFile.nameOf(sf.path), currentSpec.models, st, projectText))
             note = tr("Changed in the scene file text. Save scene keeps it.")
         } else {
             val skybox: Any = if (render.skybox) mapOf("top" to render.skyTop, "horizon" to render.skyHorizon, "bottom" to render.skyBottom, "sun" to render.skySun) else false
@@ -535,7 +570,7 @@ private fun SceneViewport(
         if (sf != null) {
             val st = shownNow.copy()
             for ((oid, f) in placed) st.objects[oid] = SceneObject(oid, f["model"] as String).also { it.apply(f) }
-            onSceneFileText(SceneFile.toText(SceneFile.toMap(SceneFile.nameOf(sf.path), currentSpec.models, st, keepOf(plugin, sf))))
+            onSceneFileText(sceneFileTextOf(plugin, sf, SceneFile.nameOf(sf.path), currentSpec.models, st, projectText))
             note = tr("Added «{0}». Save scene keeps it.", base)
         } else {
             patch(mapOf("objects" to placed))
@@ -588,8 +623,17 @@ private fun SceneViewport(
     fun saveScene() {
         if (!canSaveScene) { note = tr("A scene file needs a plugin with files (a .zip, or one made in the Studio)."); return }
         val target = sceneFile?.path ?: savedAs ?: SceneFile.freePath(currentLayer.id ?: "scene", projectFiles)
-        val text = SceneFile.toText(SceneFile.toMap(SceneFile.nameOf(target), currentSpec.models, shownNow, keepOf(plugin, sceneFile)))
+        val text = sceneFileTextOf(plugin, sceneFile, SceneFile.nameOf(target), currentSpec.models, shownNow, projectText)
         note = onSaveSceneFile(target, text)
+        // beta 68: the moved objects of the linked map go into the map file
+        for (mp in StudioMapEdits.paths(plugin.id)) {
+            val map = readSceneText(plugin, projectText, mp) ?: continue
+            onSaveSceneFile(mp, map)
+            if (projectText(mp) == map) {
+                StudioMapEdits.saved(plugin.id, mp)
+                note = tr("Saved the scene and the moved objects in {0}. Update plugin keeps them.", mp)
+            } else note = tr("Could not save the moved objects into {0}.", mp)
+        }
         if (sceneFile == null) savedAs = target
     }
 

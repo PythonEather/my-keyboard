@@ -159,6 +159,19 @@ terrain/hills.json
 - The Studio's **Terrain** panel makes one (Hills, Flat, Island, Valley; size, detail, highest point) into the open scene file and paints the selected one with Raise, Lower, Smooth and Flatten brushes. A terrain lives in a scene file, so open or save one first. The brush changes the heights in memory and shows at once; Save scene keeps the link and the heights are written to the file; Update plugin installs them. The brush needs a terrain with rotation 0, 0, 0.
 - Check with `kb.supports("terrainFiles")`.
 
+### Terrain collision (12.1.0 beta 68)
+
+Collision is not automatic. Give the physics world the same ground the scene draws, with the object's `pos` and `scale` (a rotated terrain is not supported):
+
+```lua
+local place = { pos = { 0, 0, 0 }, scale = { 1, 1, 1 } }
+local world = kb.physics.create({})
+kb.physics.addMesh(world, kb.terrainMesh("terrain/hills.json", place))
+local y = kb.terrainHeight("terrain/hills.json", 3, -2, place)   -- nil outside the terrain
+```
+
+A character or body added above the ground then lands on it. A game without `kb.physics` can set its height from `kb.terrainHeight`. Check `kb.supports("terrainCollision")`.
+
 ## 5e. Sky and fog (new, 12.1.0 beta 67)
 
 - A scene field `skybox` draws a sky behind everything: `"skybox": true`, `"skybox": "sunset"` (presets `day`, `sunset`, `night`, `overcast`), or `"skybox": { "preset": "day", "top": "#336", "horizon": "#cde", "bottom": "#554", "sun": true }`. It is a gradient from `bottom` (below the horizon) through `horizon` to `top`; with `sun` (default true) the glow of the first `directional` light is drawn where the sun is. `false` turns it off. It can be changed with `kb.scene` patches. It is a gradient and not a picture: a six-picture cubemap is not built yet.
@@ -180,7 +193,7 @@ A template is a project: a plugin with its files. A project made from one is a n
 
 ## 6. Capability checks
 
-`kb.supports(name)` is the way to ask "does this phone and this app have it". Names that belong to the scene and games today: `scene3d`, `scene3dSkin`, `sceneDrawDistance`, `glInstancing`, `glTextures`, `glCull`, `glBigMesh`, `glTiles`, `worldFiles`, `sceneFiles`, `sceneMapLink`, `terrainFiles`, `physics`, `screenOrientation`.
+`kb.supports(name)` is the way to ask "does this phone and this app have it". Names that belong to the scene and games today: `scene3d`, `scene3dSkin`, `sceneDrawDistance`, `glInstancing`, `glTextures`, `glCull`, `glBigMesh`, `glTiles`, `worldFiles`, `sceneFiles`, `sceneMapLink`, `terrainFiles`, `terrainCollision`, `physics`, `screenOrientation`.
 
 **Proposal:** keep `kb.supports` for single features and `engine` for the contract as a whole. A name never changes meaning once it is stable.
 

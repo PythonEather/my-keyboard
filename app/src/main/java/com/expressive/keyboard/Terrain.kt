@@ -194,6 +194,48 @@ object Terrain {
     }
 
     /**
+     * beta 68: the height of the drawn (and collided) surface at (x, z), in the terrain's own metres; null outside the terrain.
+     * Unlike [heightAt] it follows the two triangles of each grid square exactly, so a thing set on it does not sink or float.
+     */
+    fun surfaceAt(d: Data, x: Float, z: Float): Float? {
+        val fx = (x / d.sizeX + 0.5f) * (d.resX - 1)
+        val fz = (z / d.sizeZ + 0.5f) * (d.resZ - 1)
+        if (!(fx >= 0f && fz >= 0f && fx <= d.resX - 1f && fz <= d.resZ - 1f)) return null
+        val ix = Math.min(fx.toInt(), d.resX - 2)
+        val iz = Math.min(fz.toInt(), d.resZ - 2)
+        val tx = fx - ix
+        val tz = fz - iz
+        val b = d.at(ix + 1, iz)
+        val c = d.at(ix, iz + 1)
+        return if (tx + tz <= 1f) {
+            val a = d.at(ix, iz)
+            a + (b - a) * tx + (c - a) * tz
+        } else {
+            val e = d.at(ix + 1, iz + 1)
+            e + (c - e) * (1f - tx) + (b - e) * (1f - tz)
+        }
+    }
+
+    /** beta 68: the surface height at the world point (x, z) for a terrain object standing at [pos] with size [scale] (not rotated). */
+    fun worldHeight(d: Data, x: Float, z: Float, pos: FloatArray, scale: FloatArray): Float? {
+        if (scale[0] == 0f || scale[2] == 0f) return null
+        val y = surfaceAt(d, (x - pos[0]) / scale[0], (z - pos[2]) / scale[2]) ?: return null
+        return pos[1] + y * scale[1]
+    }
+
+    /** beta 68: the surface as the lists `kb.physics.addMesh` takes: the same vertices and triangles as [toModel], placed in the world. */
+    fun collisionMesh(d: Data, pos: FloatArray, scale: FloatArray): Map<String, Any?> {
+        val part = toModel(d).parts[0]
+        val v = part.positions
+        val vertices = List(v.size) { (pos[it % 3] + v[it] * scale[it % 3]).toDouble() }
+        // a mirrored size turns the triangles over; swap two corners so the ground still faces up
+        val flip = scale[0] * scale[2] < 0f
+        val idx = part.indices
+        val indices = List(idx.size) { idx[if (flip && it % 3 != 0) (if (it % 3 == 1) it + 1 else it - 1) else it] }
+        return linkedMapOf("vertices" to vertices, "indices" to indices)
+    }
+
+    /**
      * Where a ray ([o] + t * [dir], in the terrain's own metres) first meets the land, as x, y, z; null when it misses.
      * [dir] need not be a unit vector.
      */

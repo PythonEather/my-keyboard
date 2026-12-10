@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta68
+
+- **Terrain collision.** `kb.terrainMesh(path, place)` gives the `vertices` and `indices` for `kb.physics.addMesh`; `kb.terrainHeight(path, x, z, place)` gives the ground height, or nothing outside the terrain. `place` is the terrain object's `{ pos, scale }`; rotation is not supported. It is not automatic: the plugin has to call it. Check `kb.supports("terrainCollision")`.
+- **Map objects in a scene file.** Moving, rotating or resizing an object that comes from the linked map is now kept: Save scene writes it into the map file. Colour and visibility of map objects, and the map's ground plane, are still not saved. The map file is rewritten in the Studio's layout (all fields are kept).
+
 ## 12.1.0beta67
 
 Scenes get a sky (`skybox`) and the Studio gets a **Sky and fog** panel with a fog on/off switch. Notes in `release-notes/12.1.0beta67.md`.

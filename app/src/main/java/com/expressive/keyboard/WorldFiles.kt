@@ -253,6 +253,65 @@ object WorldFiles {
         return m
     }
 
+    // ------------------------------------------------------------------------------------------------ moving map objects (beta 68)
+
+    /** What the Studio changed on one object of a map; a null field stays as the file has it. */
+    class Move(val pos: FloatArray? = null, val rot: FloatArray? = null, val scale: FloatArray? = null) {
+        fun then(n: Move) = Move(n.pos ?: pos, n.rot ?: rot, n.scale ?: scale)
+    }
+
+    private fun differs(a: FloatArray, b: FloatArray) = (0 until 3).any { Math.abs(a[it] - b[it]) > 0.0001f }
+
+    /** The objects of [resolved] (only the ids in [ids]) that now stand differently ([now] gives pos, rot, scale), with the changed fields. */
+    fun moves(resolved: Resolved, ids: Set<String>, now: (String) -> Triple<FloatArray, FloatArray, FloatArray>?): Map<String, Move> {
+        val out = LinkedHashMap<String, Move>()
+        for (o in resolved.objects) {
+            if (o.id !in ids) continue
+            val (p, r, s) = now(o.id) ?: continue
+            val m = Move(
+                if (differs(p, o.pos)) p.copyOf(3) else null,
+                if (differs(r, o.rot)) r.copyOf(3) else null,
+                if (differs(s, o.scale)) s.copyOf(3) else null
+            )
+            if (m.pos != null || m.rot != null || m.scale != null) out[o.id] = m
+        }
+        return out
+    }
+
+    private fun rounded(v: FloatArray): List<Float> = List(3) { Math.round(v[it] * 10000f) / 10000f }
+
+    /**
+     * The map file text with [moves] written into its objects; every other field is kept. A size is written relative to the object's
+     * entity, as the file means it. Null when the text is not a map that can be read.
+     */
+    fun applyMoves(path: String, text: String, moves: Map<String, Move>, readText: (String) -> String?): String? {
+        val problems = ArrayList<String>()
+        val root = parseObject(path, text.removePrefix("\uFEFF"), problems) ?: return null
+        if (!PocketLightContract.checkFileVersion(path, root["version"], problems)) return null
+        val list = root["objects"] as? List<*> ?: return null
+        // the same ids as parseMap gives: "o<N>" for an object without one or with one used before
+        val seen = HashSet<String>()
+        val out = list.mapIndexed { i, v ->
+            val m = v as? Map<*, *> ?: return@mapIndexed v
+            val entity = (m["entity"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+            if ((m["model"] as? String)?.trim().isNullOrEmpty() && entity == null) return@mapIndexed v
+            var id = (m["id"] as? String)?.take(40)?.takeIf { it.isNotBlank() } ?: "o${i + 1}"
+            if (!seen.add(id)) { id = "o${i + 1}"; seen.add(id) }
+            val move = moves[id] ?: return@mapIndexed v
+            val t = LinkedHashMap<Any?, Any?>(m)
+            move.pos?.let { t["pos"] = rounded(it) }
+            move.rot?.let { t["rot"] = rounded(it) }
+            move.scale?.let { s ->
+                val base = entity?.let { entityPath(it) }?.let { p -> readText(p)?.let { x -> parseEntity(p, x)?.scale } }
+                t["scale"] = rounded(FloatArray(3) { k -> if (base != null && base[k] != 0f) s[k] / base[k] else s[k] })
+            }
+            t
+        }
+        val whole = LinkedHashMap<String, Any?>()
+        for ((k, v) in root) if (k is String) whole[k] = if (k == "objects") out else v
+        return SceneFile.toText(whole)
+    }
+
     // ------------------------------------------------------------------------------------------------ Studio preview
 
     class Preview(val scene: Map<String, Any?>, val notes: List<String>)
