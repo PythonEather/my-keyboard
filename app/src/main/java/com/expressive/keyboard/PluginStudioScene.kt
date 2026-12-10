@@ -81,9 +81,17 @@ internal fun studioSceneIds(pluginId: String): List<String> {
 }
 
 private fun readPluginFile(p: KeyboardPlugin, path: String): ByteArray? {
+    // beta 66: a terrain painted in the Studio is read from memory until the plugin is updated
+    StudioTerrain.text(p.id, path)?.let { return it.toByteArray(Charsets.UTF_8) }
     val raw = p.files[path] ?: return null
     return runCatching { android.util.Base64.decode(raw.substringAfter("base64,", raw), android.util.Base64.DEFAULT) }.getOrNull()
 }
+
+private fun readPluginText(p: KeyboardPlugin, path: String): String? = readPluginFile(p, path)?.toString(Charsets.UTF_8)
+
+/** beta 66: what a scene file links to (its map, its entities), looked up again from its text, so that writing it back keeps the links. */
+private fun keepOf(plugin: KeyboardPlugin, f: StudioSceneFile?): SceneFile.Keep? =
+    f?.let { SceneFile.load(it.path, it.text, { p -> readPluginText(plugin, p) }, ArrayList())?.keep }
 
 private fun hexOf(c: FloatArray): String =
     "#%02x%02x%02x".format((c[0] * 255f + 0.5f).toInt().coerceIn(0, 255), (c[1] * 255f + 0.5f).toInt().coerceIn(0, 255), (c[2] * 255f + 0.5f).toInt().coerceIn(0, 255))
@@ -133,7 +141,8 @@ internal fun StudioSceneTab(
     val fileView = remember(plugin.id, sceneFile?.path, sceneFile?.rev) {
         sceneFile?.let { f ->
             val problems = ArrayList<String>()
-            val scene = SceneFile.parse(f.path, f.text, problems)
+            // beta 66: the file's map link and entity names are followed, so the Studio shows what the game will show
+            val scene = SceneFile.load(f.path, f.text, { p -> readPluginText(plugin, p) }, problems)?.scene
             val made = scene?.let { StudioSceneCache.layerFrom(plugin.id, mapOf("type" to "gl", "id" to "scene-file-" + f.rev, "scene" to it)) }
             if (scene != null && made == null) problems += f.path + ": no scene to show"
             made to problems
@@ -249,6 +258,14 @@ private fun SceneViewport(
     var updateCode by remember { mutableStateOf(true) }
     var note by remember(layerKey) { mutableStateOf<String?>(null) }
     var snapOn by remember { mutableStateOf(false) }
+    // beta 66: the terrain brush (-1: off, else a Terrain.BRUSH_ number), its size in metres and its strength
+    var brush by remember(layerKey) { mutableIntStateOf(-1) }
+    var brushRadius by remember { mutableFloatStateOf(4f) }
+    var brushStrength by remember { mutableFloatStateOf(0.4f) }
+    val brushNow by rememberUpdatedState(brush)
+    val brushRadiusNow by rememberUpdatedState(brushRadius)
+    val brushStrengthNow by rememberUpdatedState(brushStrength)
+    val inFileNow by rememberUpdatedState(sceneFile != null)
     // beta 59: free fly is a camera mode of its own, with a speed level
     var freeCam by remember(layerKey) { mutableStateOf(false) }
     var speedLevel by remember { mutableIntStateOf(3) }
@@ -295,6 +312,8 @@ private fun SceneViewport(
             val k = currentLayer.liveKey
             val app = context.applicationContext
             for (f in SceneFiles.readable(plugin.files.keys)) GlTextureFiles.register(app, plugin, f)
+            // beta 66: terrains the Studio holds (new, or painted since the plugin was updated) win over the installed files
+            for ((tp, tt) in StudioTerrain.pending(plugin.id)) GlTextureFiles.registerBytes(plugin.id, tp, tt.toByteArray(Charsets.UTF_8))
             for (src in SceneFiles.named(spec.initial.textureSources())) GlTextureFiles.register(app, plugin, src)
             var owned = false
             if (k != null && !SceneStore.has(k)) { GlSupport.resetScene(k, currentSpec); owned = true; studioOwned = true }
@@ -394,7 +413,7 @@ private fun SceneViewport(
             models[fileKey] = SceneModelSpec(path, null, "none", 0f, 1f)
             val st = shownNow.copy()
             st.objects[id] = SceneObject(id, fileKey).also { it.pos = pos }
-            onSceneFileText(SceneFile.toText(SceneFile.toMap(SceneFile.nameOf(sceneFile.path), models, st)))
+            onSceneFileText(SceneFile.toText(SceneFile.toMap(SceneFile.nameOf(sceneFile.path), models, st, keepOf(plugin, sceneFile))))
             return
         }
         // a model the scene does not have yet: it has to go into the code, and Save & Run loads it
@@ -412,6 +431,98 @@ private fun SceneViewport(
         }
         onSourceEditNow(withObject.source)
         note = tr("Added the model «{0}» and the object «{1}» to the code (line {2}). Save & Run loads them.", key, id, withObject.line)
+    }
+
+    /** beta 66: the terrain file an object draws, or null when its model is not a terrain. */
+    fun terrainPathOf(o: SceneObject): String? = currentSpec.models[o.model]?.src?.takeIf { Terrain.isTerrainPath(it) }
+
+    /** beta 66: the terrain of [path] kept in memory (read from the plugin the first time). */
+    fun terrainData(path: String): Terrain.Data? = StudioTerrain.working(plugin.id, path) { p -> readPluginText(plugin, p) }
+
+    /** beta 66: shows a changed terrain at once: the renderer reads the new heights from memory. */
+    fun pushTerrain(path: String, d: Terrain.Data) {
+        val text = StudioTerrain.put(plugin.id, path, d)
+        GlTextureFiles.registerBytes(plugin.id, path, text.toByteArray(Charsets.UTF_8))
+        GlSupport.liveVersion++
+    }
+
+    /** beta 66: where the ray through the view point (px, py) meets the nearest terrain of the scene, in the world, or null. */
+    fun terrainWorldHit(px: Float, py: Float): FloatArray? {
+        val w = vwNow
+        val h = vhNow
+        val ray = StudioGizmo.ray(SceneFrame.of(cameraNow(), w.toFloat() / h), w, h, px, py)
+        var best: FloatArray? = null
+        var bestD = Float.MAX_VALUE
+        for (o in shownNow.objects.values) {
+            if (!o.visible) continue
+            val tp = terrainPathOf(o) ?: continue
+            val d = terrainData(tp) ?: continue
+            val sx = o.scale[0].takeIf { it > 0.0001f } ?: 1f
+            val sy = o.scale[1].takeIf { it > 0.0001f } ?: 1f
+            val sz = o.scale[2].takeIf { it > 0.0001f } ?: 1f
+            val lo = floatArrayOf((ray[0][0] - o.pos[0]) / sx, (ray[0][1] - o.pos[1]) / sy, (ray[0][2] - o.pos[2]) / sz)
+            val ld = floatArrayOf(ray[1][0] / sx, ray[1][1] / sy, ray[1][2] / sz)
+            val hit = Terrain.raycast(d, lo, ld) ?: continue
+            val world = floatArrayOf(hit[0] * sx + o.pos[0], hit[1] * sy + o.pos[1], hit[2] * sz + o.pos[2])
+            val dist = (world[0] - ray[0][0]) * (world[0] - ray[0][0]) + (world[1] - ray[0][1]) * (world[1] - ray[0][1]) + (world[2] - ray[0][2]) * (world[2] - ray[0][2])
+            if (dist < bestD) { bestD = dist; best = world }
+        }
+        return best
+    }
+
+    /**
+     * beta 66: a new terrain: its file is written into the plugin's files, and it is added to the open scene file as a model and an
+     * object. A terrain lives in a scene file, so one has to be open.
+     */
+    fun createTerrain(shape: Int, size: Float, res: Int, height: Float) {
+        val sf = sceneFile
+        if (sf == null) { note = tr("A terrain is kept with a scene file. Open one first (Save scene makes one)."); return }
+        if (currentSpec.models.size >= SceneParser.MAX_MODELS) { note = tr("A scene holds at most {0} models.", SceneParser.MAX_MODELS); return }
+        val label = listOf("Hills", "Flat", "Island", "Valley").getOrElse(shape) { "Terrain" }
+        val path = Terrain.freePath(label.lowercase(), projectFiles)
+        val d = Terrain.create(label, size, res, height, 0.5f, (System.nanoTime() and 0x7FFFFFFFL).toInt(), shape)
+        val text = StudioTerrain.put(plugin.id, path, d)
+        GlTextureFiles.registerBytes(plugin.id, path, text.toByteArray(Charsets.UTF_8))
+        onSaveSceneFile(path, text)
+        val base = Terrain.nameOf(path).replace(Regex("[^A-Za-z0-9_.-]"), "_").ifEmpty { "terrain" }
+        var key = base
+        var k = 2
+        while (currentSpec.models.containsKey(key)) { key = base + k; k++ }
+        var n = 1
+        while (shownNow.objects.containsKey(base + n)) n++
+        val id = base + n
+        val models = LinkedHashMap(currentSpec.models)
+        models[key] = SceneModelSpec(path, null, "none", 0f, 1f)
+        val st = shownNow.copy()
+        st.objects[id] = SceneObject(id, key)
+        onSceneFileText(SceneFile.toText(SceneFile.toMap(SceneFile.nameOf(sf.path), models, st, keepOf(plugin, sf))))
+        pendingSelect = id
+        note = tr("Made the terrain «{0}» ({1} m). Pick a brush to paint it; Save scene keeps it, Update plugin installs it.", id, size.toInt())
+    }
+
+    /** beta 66: puts an item of the object library where the camera looks (on the terrain when there is one). */
+    fun placeLibrary(item: ObjectLibrary.Item) {
+        val w = vwNow
+        val h = vhNow
+        val fr = SceneFrame.of(cameraNow(), w.toFloat() / h)
+        val box = ScenePreview.bounds(shownNow, cache)
+        val floorY = box?.get(1) ?: 0f
+        val at = terrainWorldHit(w / 2f, h * 0.6f)
+            ?: StudioGizmo.floorPoint(fr, w, h, floorY, w / 2f, h * 0.6f)?.let { floatArrayOf(it[0], floorY, it[2]) }
+            ?: floatArrayOf(0f, floorY, 0f)
+        val base = ObjectLibrary.freeBase(item) { shownNow.objects.containsKey(it) || SceneSource.lineOf(sourceNow, it, lua) != null }
+        val placed = ObjectLibrary.place(item, base, at)
+        val sf = sceneFile
+        if (sf != null) {
+            val st = shownNow.copy()
+            for ((oid, f) in placed) st.objects[oid] = SceneObject(oid, f["model"] as String).also { it.apply(f) }
+            onSceneFileText(SceneFile.toText(SceneFile.toMap(SceneFile.nameOf(sf.path), currentSpec.models, st, keepOf(plugin, sf))))
+            note = tr("Added «{0}». Save scene keeps it.", base)
+        } else {
+            patch(mapOf("objects" to placed))
+            note = tr("Added «{0}» to the scene (live only). Save scene keeps it in a scene file.", base)
+        }
+        pendingSelect = base + "_1"
     }
 
     // follow the running scene
@@ -458,7 +569,7 @@ private fun SceneViewport(
     fun saveScene() {
         if (!canSaveScene) { note = tr("A scene file needs a plugin with files (a .zip, or one made in the Studio)."); return }
         val target = sceneFile?.path ?: savedAs ?: SceneFile.freePath(currentLayer.id ?: "scene", projectFiles)
-        val text = SceneFile.toText(SceneFile.toMap(SceneFile.nameOf(target), currentSpec.models, shownNow))
+        val text = SceneFile.toText(SceneFile.toMap(SceneFile.nameOf(target), currentSpec.models, shownNow, keepOf(plugin, sceneFile)))
         note = onSaveSceneFile(target, text)
         if (sceneFile == null) savedAs = target
     }
@@ -577,7 +688,7 @@ private fun SceneViewport(
                 .pointerInput(layerKey) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        if (!gizmosNow) return@awaitEachGesture
+                        if (!gizmosNow || brushNow >= 0) return@awaitEachGesture
                         val id = selectedNow ?: return@awaitEachGesture
                         val obj = shownNow.objects[id] ?: return@awaitEachGesture
                         if (!obj.visible) return@awaitEachGesture
@@ -630,6 +741,58 @@ private fun SceneViewport(
                             dragging = StudioGizmo.NONE
                         }
                         if (!last.contentEquals(start)) finishDrag(id, field, last)
+                    }
+                }
+                // beta 66: the terrain brush. It sees the touch before the move handles and the camera; a touch that misses the terrain is left to them.
+                .pointerInput(layerKey) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val kind = brushNow
+                        if (kind < 0 || !inFileNow) return@awaitEachGesture
+                        val obj = selectedNow?.let { shownNow.objects[it] } ?: return@awaitEachGesture
+                        val path = terrainPathOf(obj) ?: return@awaitEachGesture
+                        if (obj.rot.any { it != 0f }) { note = tr("Painting needs the terrain unturned (rotation 0, 0, 0)."); return@awaitEachGesture }
+                        val data = terrainData(path) ?: return@awaitEachGesture
+                        val vs = viewSizeNow
+                        if (vs.width <= 1 || vs.height <= 1) return@awaitEachGesture
+                        val w = vwNow
+                        val h = vhNow
+                        val kx = w.toFloat() / vs.width
+                        val ky = h.toFloat() / vs.height
+                        val sx = obj.scale[0].takeIf { it > 0.0001f } ?: 1f
+                        val sy = obj.scale[1].takeIf { it > 0.0001f } ?: 1f
+                        val sz = obj.scale[2].takeIf { it > 0.0001f } ?: 1f
+                        fun hitAt(p: Offset): FloatArray? {
+                            val ray = StudioGizmo.ray(SceneFrame.of(cameraNow(), w.toFloat() / h), w, h, p.x * kx, p.y * ky)
+                            val lo = floatArrayOf((ray[0][0] - obj.pos[0]) / sx, (ray[0][1] - obj.pos[1]) / sy, (ray[0][2] - obj.pos[2]) / sz)
+                            val ld = floatArrayOf(ray[1][0] / sx, ray[1][1] / sy, ray[1][2] / sz)
+                            return Terrain.raycast(data, lo, ld)
+                        }
+                        var hit = hitAt(down.position) ?: return@awaitEachGesture
+                        down.consume()
+                        val level = hit[1]
+                        var painted = false
+                        var lastStamp = 0L
+                        fun stamp(at: FloatArray) {
+                            val r = brushRadiusNow / sx
+                            if (Terrain.brush(data, kind, at[0], at[2], r, brushStrengthNow, r * 0.08f, level)) { painted = true; pushTerrain(path, data) }
+                        }
+                        stamp(hit)
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            ch.consume()
+                            if (!ch.pressed) break
+                            val now = ch.uptimeMillis
+                            if (now - lastStamp < 60L) continue
+                            lastStamp = now
+                            hit = hitAt(ch.position) ?: hit
+                            stamp(hit)
+                        }
+                        if (painted) {
+                            StudioTerrain.text(plugin.id, path)?.let { onSaveSceneFile(path, it) }
+                            note = tr("Painted «{0}». Save scene keeps the link, Update plugin installs the heights.", obj.id)
+                        }
                     }
                 }
         ) {
@@ -771,7 +934,17 @@ private fun SceneViewport(
         } else {
             Text(tr("Nothing selected."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
-
+        // beta 66: what the objects cost the renderer (needs the real renderer, so the docked editor only)
+        if (real) {
+            val selTerrain = selected?.let { shown.objects[it] }?.let { terrainPathOf(it) } != null
+            ObjectLibraryPanel { placeLibrary(it) }
+            TerrainPanel(
+                canCreate = sceneFile != null, selectedIsTerrain = selTerrain, brush = brush, onBrush = { brush = it; if (it >= 0) note = null },
+                radius = brushRadius, onRadius = { brushRadius = it }, strength = brushStrength, onStrength = { brushStrength = it },
+                onCreate = { shape, size, res, height -> createTerrain(shape, size, res, height) }
+            )
+            ObjectCostPanel(selected) { selected = it; note = null }
+        }
     }
     val explorerUi: @Composable (Boolean) -> Unit = { compact ->
         // ---- explorer: the objects, lights and camera of the scene
@@ -894,6 +1067,145 @@ private fun SceneViewport(
         problems.forEach { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
         inspectorUi()
         explorerUi(false)
+    }
+}
+
+/** beta 66: the object library: tap a thing to put it in the scene where the camera looks. */
+@Composable
+private fun ObjectLibraryPanel(onPlace: (ObjectLibrary.Item) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Object library"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Text(if (open) "−" else "+", style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant)
+        }
+        if (open) {
+            Text(tr("Tap one to put it where the camera looks. Made of basic shapes, so nothing to load."), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ObjectLibrary.items.forEach { item -> AssistChip(onClick = { onPlace(item) }, label = { Text(tr(item.label)) }) }
+            }
+        }
+    }
+}
+
+/** beta 66: terrain tools: make a terrain, and paint the selected one with a brush. */
+@Composable
+private fun TerrainPanel(
+    canCreate: Boolean, selectedIsTerrain: Boolean, brush: Int, onBrush: (Int) -> Unit,
+    radius: Float, onRadius: (Float) -> Unit, strength: Float, onStrength: (Float) -> Unit,
+    onCreate: (Int, Float, Int, Float) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(false) }
+    var shape by remember { mutableIntStateOf(Terrain.SHAPE_HILLS) }
+    var size by remember { mutableFloatStateOf(64f) }
+    var res by remember { mutableIntStateOf(65) }
+    var height by remember { mutableFloatStateOf(10f) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Terrain"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Text(if (open) "−" else "+", style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant)
+        }
+        if (open) {
+            if (!canCreate) Text(tr("A terrain is kept with a scene file: open one first (Save scene makes one)."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            Text(tr("Shape"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(Terrain.SHAPE_HILLS to "Hills", Terrain.SHAPE_FLAT to "Flat", Terrain.SHAPE_ISLAND to "Island", Terrain.SHAPE_VALLEY to "Valley").forEach { (k, n) ->
+                    FilterChip(selected = shape == k, onClick = { shape = k }, label = { Text(tr(n)) })
+                }
+            }
+            Text(tr("Size (metres)"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(32f, 64f, 128f, 256f).forEach { v -> FilterChip(selected = size == v, onClick = { size = v }, label = { Text(v.toInt().toString()) }) }
+            }
+            Text(tr("Detail"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(33 to "Low", 65 to "Medium", 129 to "High").forEach { (v, n) -> FilterChip(selected = res == v, onClick = { res = v }, label = { Text(tr(n)) }) }
+            }
+            Text(tr("Highest point (metres)"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(4f, 10f, 25f, 60f).forEach { v -> FilterChip(selected = height == v, onClick = { height = v }, label = { Text(v.toInt().toString()) }) }
+            }
+            Button(onClick = { onCreate(shape, size, res, height) }, enabled = canCreate) { Text(tr("Make terrain")) }
+            Text(tr("Brush"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            if (!selectedIsTerrain) Text(tr("Select a terrain in the scene to paint it."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(-1 to "Off", Terrain.BRUSH_RAISE to "Raise", Terrain.BRUSH_LOWER to "Lower", Terrain.BRUSH_SMOOTH to "Smooth", Terrain.BRUSH_FLATTEN to "Flatten").forEach { (k, n) ->
+                    FilterChip(selected = brush == k, onClick = { onBrush(k) }, enabled = k < 0 || selectedIsTerrain, label = { Text(tr(n)) })
+                }
+            }
+            if (brush >= 0) {
+                Text(tr("Size {0} m", radius.toInt()), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                Slider(value = radius, onValueChange = onRadius, valueRange = 1f..40f)
+                Text(tr("Strength {0}%", (strength * 100).toInt()), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                Slider(value = strength, onValueChange = onStrength, valueRange = 0.1f..1f)
+                Text(tr("Drag a finger over the terrain. Flatten pulls the ground toward the height where you first touched."), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/**
+ * beta 66: the cost of each object, measured by the renderer while this is switched on (ObjectProfile). It is off when the Studio
+ * closes. While it is on the scene view is drawn again every quarter of a second, so the numbers keep coming when nothing moves.
+ */
+@Composable
+private fun ObjectCostPanel(selected: String?, onPick: (String) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var on by remember { mutableStateOf(ObjectProfile.on) }
+    var exact by remember { mutableStateOf(ObjectProfile.sync) }
+    var tick by remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) { onDispose { ObjectProfile.on = false; ObjectProfile.sync = false; ObjectProfile.reset() } }
+    LaunchedEffect(on) {
+        while (on) {
+            GlSupport.liveVersion++
+            delay(250)
+            tick++
+        }
+    }
+    val rows = remember(tick, on) { if (on) ObjectProfile.rows(8) else emptyList() }
+    val mine = remember(tick, selected, on) { if (on && selected != null) ObjectProfile.costOf(selected) else null }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Cost"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Switch(checked = on, onCheckedChange = {
+                on = it
+                ObjectProfile.reset()
+                ObjectProfile.on = it
+                if (!it) { ObjectProfile.sync = false; exact = false }
+            })
+        }
+        if (!on) {
+            Text(tr("Turn this on to see what each object costs the renderer."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        } else {
+            if (selected != null) {
+                Text(
+                    selected + ": " + (mine?.let { ObjectProfile.line(it) } ?: tr("not drawn lately (hidden, outside the view, or not measured yet)")),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Exact (slower)"), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                Switch(checked = exact, onCheckedChange = { exact = it; ObjectProfile.sync = it })
+            }
+            if (rows.isNotEmpty()) {
+                Text(tr("Heaviest first"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                rows.forEach { r ->
+                    Row(Modifier.fillMaxWidth().clickable { onPick(r.id) }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(r.id, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 1, color = if (r.id == selected) cs.primary else cs.onSurface)
+                        Text(String.format(java.util.Locale.US, "%.2f ms", r.ms), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    }
+                }
+            }
+            Text(
+                tr("This is the time the renderer spends sending each object. Exact also waits for the graphics chip after every object, so the scene runs slowly while it is on: compare objects with each other, do not add them up."),
+                style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant
+            )
+        }
     }
 }
 

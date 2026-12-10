@@ -1965,7 +1965,8 @@ object ScriptHost {
             val path = WorldFiles.cleanPath(str(a, 0)) ?: throw IllegalArgumentException("loadScene: \"${str(a, 0)}\" is not a valid file name")
             val text = pluginText(ctx, m, path) ?: throw IllegalArgumentException("loadScene: the mod has no file \"$path\"")
             val problems = ArrayList<String>()
-            val scene = SceneFile.parse(path, text, problems)
+            // beta 66: the file's `map` link and `entity` names are followed (see SceneFile.load)
+            val scene = SceneFile.load(path, text, { p -> pluginText(ctx, m, p) }, problems)?.scene
             for (p in problems.take(8)) log(id, "⚠ " + p)
             scene ?: throw IllegalArgumentException("loadScene: " + (problems.firstOrNull() ?: "\"$path\" is not a scene file"))
         }
@@ -1974,7 +1975,7 @@ object ScriptHost {
         def(kb, "supports") { a ->
             when (str(a, 0)) {
                 "shader", "postEffect" -> ModShaders.supported
-                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "screenOrientation" -> true
+                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "screenOrientation" -> true
                 "labelBlur" -> android.os.Build.VERSION.SDK_INT >= 31
                 "particles", "keyEffects", "pointer" -> true
                 "sensors" -> ModSensors.available(ctx)

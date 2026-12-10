@@ -167,6 +167,7 @@ object WorldFiles {
         isMapPath(path) -> parseMap(path, text).problems
         isEntityPath(path) -> ArrayList<String>().also { parseEntity(path, text, it) }
         SceneFile.isScenePath(path) -> SceneFile.check(path, text)
+        Terrain.isTerrainPath(path) -> Terrain.check(path, text)
         else -> emptyList()
     }
 

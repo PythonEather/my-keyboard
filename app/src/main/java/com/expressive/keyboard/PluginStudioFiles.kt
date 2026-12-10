@@ -68,7 +68,7 @@ internal fun StudioFilesTab(
     val problems = remember(pkg) {
         val out = HashMap<String, List<String>>()
         for (e in entries) {
-            if (!WorldFiles.isWorldPath(e.path) && !SceneFile.isScenePath(e.path)) continue
+            if (!WorldFiles.isWorldPath(e.path) && !SceneFile.isScenePath(e.path) && !Terrain.isTerrainPath(e.path)) continue
             val text = runCatching { PluginPackage.read(pkg, e.path) }.getOrNull() ?: continue
             val list = runCatching { WorldFiles.check(e.path, text) }.getOrDefault(emptyList())
             if (list.isNotEmpty()) out[e.path] = list

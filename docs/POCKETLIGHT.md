@@ -138,7 +138,31 @@ scenes/house.json
 - In the docked Studio, **Save scene** (toolbar) writes the scene as it stands now into `scenes/<name>.json` of a plugin with files; a second press writes the same file. Tap a scene file in the Project panel (or the eye in the Files tab) to show it with the real renderer without running the plugin. Drag a model into an open scene file and it is added to the file. Changes in a scene file are kept with **Save scene**, and the plugin keeps the file with **Update plugin**.
 - An object may name an `entity` as in a map, so entities are shared between maps and scenes.
 
-**Decided:** a scene file may have an optional `"map": "maps/valley.json"` link. The scene places the camera, lights and fog, and the map places the many small things. A scene without the link works alone.
+**Decided, built in beta 66:** a scene file may have an optional `"map": "maps/valley.json"` link. The scene places the camera, lights and fog, and the map places the many small things. A scene without the link works alone.
+
+- `kb.loadScene` and the Studio follow the link: the map's objects are added after the file's own, a ground plane is made when the map has a `size` or a `ground` colour (id `ground`), and the map's models get names of their own in `models`. An object of the file that has the same id as one of the map keeps the file's. The map's camera, lights and fog are not used.
+- An object with `"entity": "villager"` and no `"model"` takes its model from the entity file. Its size is the entity's `scale` times the object's own `scale`, and an `anim` the entity names is used when the object has none. An object that has both `entity` and `model` uses its own model. An entity object without an `id` is called `e<n>`.
+- A missing map or entity file is a problem in the log; the rest of the file still loads.
+- **Save scene** in the Studio writes the `map` link and the `entity` names back, not the map's objects, and writes an entity object's size relative to the entity's. So an object that comes from the map is edited in the map file, not in the scene file.
+- Check with `kb.supports("sceneMapLink")`.
+
+## 5c. Terrain files (new, 12.1.0 beta 66)
+
+```
+terrain/hills.json
+{ "format": "kb-terrain", "version": 1, "name": "Hills", "size": [64, 64], "res": [65, 65],
+  "color": [0.30, 0.55, 0.25], "heights": [ ...65 x 65 numbers, row by row (z), left to right (x)... ] }
+```
+
+- A terrain is a model file: `models: { ground: "terrain/hills.json" }`, then `{ id: "land", model: "ground" }`. It is centred on the origin in x and z; the heights are in y, in metres. One colour (the object's `material.color` changes it). Normals are smooth; the picture repeats every 8 metres, so a `material.texture` tiles.
+- `size` is metres (above 0, at most 100,000); `res` is the points on each side (2 to 200); `heights` must hold `res[0] * res[1]` numbers (each limited to ±10,000). A file that does not read is a problem in the log and the Studio file list.
+- The Studio's **Terrain** panel makes one (Hills, Flat, Island, Valley; size, detail, highest point) into the open scene file and paints the selected one with Raise, Lower, Smooth and Flatten brushes. A terrain lives in a scene file, so open or save one first. The brush changes the heights in memory and shows at once; Save scene keeps the link and the heights are written to the file; Update plugin installs them. The brush needs a terrain with rotation 0, 0, 0.
+- Check with `kb.supports("terrainFiles")`.
+
+## 5d. The object library and the Cost panel (new, 12.1.0 beta 66)
+
+- The **Object library** in the Inspector holds ready-made things (Tree, Bush, Rock, House, Wall, Fence, Lamp post, Crate, Barrel, Car, Tower, Bridge, Platform, Ramp, Table), each a few cubes, cylinders and spheres with colours, so nothing is loaded. Tapping one puts it where the camera looks (on the terrain if there is one) as objects named `<item><n>_<part>`. In an open scene file it is written into the file text; in a running scene it is live only, and Save scene keeps it.
+- The **Cost** panel (docked editor only) shows the time the renderer spends sending each object: a running average per frame, the share of all measured objects, triangles and draw calls. Objects drawn together as instances share the call's time equally. **Exact (slower)** waits for the graphics chip after every object (glFinish), so the time includes its work, but the scene runs slowly and every wait has a fixed cost of its own on a tile-based chip: compare objects, do not add them up. The panel switches itself off when the Studio closes.
 
 ## 5b. Templates (new, 12.1.0 beta 64)
 
@@ -150,7 +174,7 @@ A template is a project: a plugin with its files. A project made from one is a n
 
 ## 6. Capability checks
 
-`kb.supports(name)` is the way to ask "does this phone and this app have it". Names that belong to the scene and games today: `scene3d`, `scene3dSkin`, `sceneDrawDistance`, `glInstancing`, `glTextures`, `glCull`, `glBigMesh`, `glTiles`, `worldFiles`, `sceneFiles`, `physics`, `screenOrientation`.
+`kb.supports(name)` is the way to ask "does this phone and this app have it". Names that belong to the scene and games today: `scene3d`, `scene3dSkin`, `sceneDrawDistance`, `glInstancing`, `glTextures`, `glCull`, `glBigMesh`, `glTiles`, `worldFiles`, `sceneFiles`, `sceneMapLink`, `terrainFiles`, `physics`, `screenOrientation`.
 
 **Proposal:** keep `kb.supports` for single features and `engine` for the contract as a whole. A name never changes meaning once it is stable.
 

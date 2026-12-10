@@ -953,7 +953,7 @@ object ModelLoader {
         val dir = src.substringBeforeLast('/', "")
         val t0 = System.nanoTime()
         fromPack?.invoke(src, bytes)?.let { PackStore.note(src, true, System.nanoTime() - t0); return it }
-        val parsed = when (src.substringAfterLast('.', "").lowercase()) {
+        val parsed = if (Terrain.isTerrainPath(src)) Terrain.load(src, bytes) else when (src.substringAfterLast('.', "").lowercase()) {
             "obj" -> ObjParser.parse(String(bytes, Charsets.UTF_8), dir) { path -> readBytes(path)?.let { String(it, Charsets.UTF_8) } }
             "glb", "gltf" -> GltfParser.parse(bytes) { uri -> readBytes(joinPath(dir, uri.replace("%20", " "))) }
             else -> throw IllegalArgumentException("\"$src\" is not a .obj, .glb or .gltf model")

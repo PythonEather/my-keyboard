@@ -10,6 +10,11 @@ package com.expressive.keyboard
  * saves the scene it shows into such a file and opens one without running the plugin. A plugin reads one with `kb.loadScene(path)` and
  * hands the result to kb.overlay as `scene`.
  *
+ * 12.1.0 beta 66: a scene file may name a map (`"map": "maps/valley.json"`) and an object may name an entity (`"entity": "villager"`),
+ * as docs/POCKETLIGHT.md section 5a says. [load] gives the scene with the map's objects added and the entities looked up; [Keep]
+ * remembers which objects came from the map and which from an entity, so Save scene writes the link and the entity names back
+ * instead of copying them into the file.
+ *
  * No Android classes here, so it is unit-tested on a plain JVM.
  */
 object SceneFile {
@@ -32,15 +37,43 @@ object SceneFile {
 
     // ------------------------------------------------------------------------------------------------ writing
 
-    /** The scene file as a map: [models] and what [state] holds now (camera, lights, fog, effects and every object). */
-    fun toMap(name: String, models: Map<String, SceneModelSpec>, state: SceneState): LinkedHashMap<String, Any?> {
+    /** The entity an object of the scene file names, and that entity's own size (the object's size is written relative to it). */
+    class EntityRef(val name: String, val scale: FloatArray)
+
+    /**
+     * What [load] remembers of a file, so that writing it again keeps its links: the `map` link, the ids of the objects that came from
+     * that map (they stay in the map file), the objects that name an entity, and the model names made up for the map and the entities.
+     */
+    class Keep(val mapLink: String?, val mapIds: Set<String>, val entityOf: Map<String, EntityRef>, val generated: Set<String>)
+
+    /** A loaded scene file: the scene fields (the map's objects added, entities looked up) and what is needed to write it back. */
+    class Loaded(val scene: LinkedHashMap<String, Any?>, val keep: Keep)
+
+    /**
+     * The scene file as a map: [models] and what [state] holds now (camera, lights, fog, effects and every object).
+     * [keep] (from [load]): the objects that came from the linked map are not written (they stay in the map file), an object that came
+     * from an entity is written with its `entity` and its size relative to the entity's, and the `map` link is written again.
+     */
+    fun toMap(name: String, models: Map<String, SceneModelSpec>, state: SceneState, keep: Keep? = null): LinkedHashMap<String, Any?> {
         val m = LinkedHashMap<String, Any?>()
         m["format"] = FORMAT
         m["version"] = VERSION
         m["name"] = name
-        if (models.isNotEmpty()) {
+        keep?.mapLink?.let { m["map"] = it }
+        val written = ArrayList<Map<String, Any?>>()
+        for (o in state.objects.values) {
+            if (keep != null && o.id in keep.mapIds) continue
+            val e = keep?.entityOf?.get(o.id)
+            written += if (e != null) entityObj(o, e) else obj(o)
+        }
+        // a model name made up for a map or an entity is dropped again when no written object uses it
+        val used = HashSet<String>()
+        for (w in written) (w["model"] as? String)?.let { used += it }
+        val kept = LinkedHashMap<String, SceneModelSpec>()
+        for ((k, v) in models) if (keep == null || k !in keep.generated || k in used) kept[k] = v
+        if (kept.isNotEmpty()) {
             val o = LinkedHashMap<String, Any?>()
-            for ((k, v) in models) o[k] = model(v)
+            for ((k, v) in kept) o[k] = model(v)
             m["models"] = o
         }
         m["camera"] = camera(state.camera)
@@ -49,7 +82,23 @@ object SceneFile {
         if (fog != null) m["fog"] = linkedMapOf<String, Any?>("color" to fog.color.take(3), "density" to fog.density)
         if (state.lights.isNotEmpty()) m["lights"] = state.lights.map { light(it) }
         render(state.render, m)
-        m["objects"] = state.objects.values.map { obj(it) }
+        m["objects"] = written
+        return m
+    }
+
+    /** An object that names an entity: `entity` instead of `model`, and its size relative to the entity's (so a change of the entity shows). */
+    private fun entityObj(o: SceneObject, e: EntityRef): Map<String, Any?> {
+        val m = LinkedHashMap<String, Any?>()
+        m["id"] = o.id
+        m["entity"] = e.name
+        m["pos"] = o.pos.take(3)
+        if (o.rot.any { it != 0f }) m["rot"] = o.rot.take(3)
+        val rel = FloatArray(3) { if (e.scale[it] != 0f) o.scale[it] / e.scale[it] else o.scale[it] }
+        if (rel.any { Math.abs(it - 1f) > 0.00001f }) m["scale"] = rel.map { Math.round(it * 10000f) / 10000f }
+        if (!o.visible) m["visible"] = false
+        material(o.material)?.let { m["material"] = it }
+        val clip = o.anim.cur
+        if (clip != null) m["anim"] = linkedMapOf<String, Any?>("clip" to clip.clip, "speed" to clip.speed, "loop" to clip.loop)
         return m
     }
 
@@ -218,12 +267,8 @@ object SceneFile {
 
     // ------------------------------------------------------------------------------------------------ reading
 
-    /**
-     * The scene fields of a file (what `scene:` of kb.overlay takes), or null when the file cannot be used: it is too long, is not JSON,
-     * is another format, or has a newer version than this app reads. [problems] gets what is wrong, also for a file that is still read.
-     * `format`, `version`, `name` and `map` are not scene fields and are left out.
-     */
-    fun parse(path: String, text: String, problems: MutableList<String> = ArrayList()): LinkedHashMap<String, Any?>? {
+    /** The JSON object of a scene file after the checks every reader makes (size, JSON, format, version); null when it cannot be used. */
+    private fun root(path: String, text: String, problems: MutableList<String>): Map<*, *>? {
         if (text.length > WorldFiles.MAX_FILE_CHARS) { problems += "$path: larger than ${WorldFiles.MAX_FILE_CHARS} characters"; return null }
         val v = try { MiniJson.parse(text.removePrefix("\uFEFF")) } catch (e: Exception) { problems += "$path: ${e.message}"; return null }
         if (v !is Map<*, *>) { problems += "$path: the file must be a JSON object { … }"; return null }
@@ -231,6 +276,10 @@ object SceneFile {
         if (format != null && format != FORMAT) { problems += "$path: \"format\" is \"$format\", a scene file says \"$FORMAT\""; return null }
         if (!PocketLightContract.checkFileVersion(path, v["version"], problems)) return null
         check(path, v, problems)
+        return v
+    }
+
+    private fun fields(v: Map<*, *>): LinkedHashMap<String, Any?> {
         val out = LinkedHashMap<String, Any?>()
         for ((k, x) in v) {
             val key = k as? String ?: continue
@@ -240,11 +289,139 @@ object SceneFile {
         return out
     }
 
+    /**
+     * The scene fields of a file (what `scene:` of kb.overlay takes), or null when the file cannot be used: it is too long, is not JSON,
+     * is another format, or has a newer version than this app reads. [problems] gets what is wrong, also for a file that is still read.
+     * `format`, `version`, `name` and `map` are not scene fields and are left out. The `map` link and `entity` names are not followed
+     * here (see [load]).
+     */
+    fun parse(path: String, text: String, problems: MutableList<String> = ArrayList()): LinkedHashMap<String, Any?>? =
+        root(path, text, problems)?.let { fields(it) }
+
+    /**
+     * [parse] with the links followed: the objects of the file's `map` are added (after the file's own; an id the file already has stays
+     * the file's), a ground plane is made when the map has a size or a ground colour, and an object with an `entity` and no `model` gets
+     * its model, its size (the entity's times its own) and its animation from the entity file. [readText] gives the text of a file of
+     * the plugin, or null. A missing map or entity is a problem; the rest of the file still loads.
+     */
+    fun load(path: String, text: String, readText: (String) -> String?, problems: MutableList<String> = ArrayList()): Loaded? {
+        val root = root(path, text, problems) ?: return null
+        val scene = fields(root)
+        val models = LinkedHashMap<String, Any?>()
+        (scene["models"] as? Map<*, *>)?.forEach { (k, v) -> if (k is String) models[k] = v }
+        val generated = LinkedHashSet<String>()
+        val objects = ArrayList<Any?>((scene["objects"] as? List<*>) ?: emptyList<Any?>())
+        val entityOf = LinkedHashMap<String, EntityRef>()
+        val mapIds = LinkedHashSet<String>()
+        val entities = HashMap<String, WorldFiles.Entity?>()
+
+        fun entity(ref: String, where: String): WorldFiles.Entity? {
+            val ep = WorldFiles.entityPath(ref)
+            if (ep == null) { problems += "$where: \"$ref\" is not a valid entity name"; return null }
+            return entities.getOrPut(ep) {
+                val t = readText(ep)
+                if (t == null) { problems += "$where: entity file \"$ep\" is missing"; null } else WorldFiles.parseEntity(ep, t, problems)
+            }
+        }
+
+        /** The name this scene knows a model file or built-in shape by: an existing plain entry for it, or a new `m<N>`; null when the scene holds too many models. */
+        fun modelName(src: String): String? {
+            if (src in Primitives.NAMES) return src
+            for ((k, v) in models) if (v == src) return k
+            if (models.size >= SceneParser.MAX_MODELS) return null
+            var n = models.size
+            while (models.containsKey("m$n")) n++
+            models["m$n"] = src
+            generated += "m$n"
+            return "m$n"
+        }
+
+        // the file's own objects that name an entity
+        for (i in objects.indices) {
+            val o = objects[i] as? Map<*, *> ?: continue
+            val ref = (o["entity"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            val id = (o["id"] as? String)?.takeIf { it.isNotBlank() } ?: "e${i + 1}"
+            val e = entity(ref, "$path: object \"$id\"")
+            if (e == null) { objects[i] = null; continue }
+            val own = o["model"] as? String
+            val src = own ?: e.model
+            if (src == null) { problems += "$path: object \"$id\" has no model (the entity \"$ref\" does not name one)"; objects[i] = null; continue }
+            val name = if (own != null) own else modelName(src)
+            if (name == null) { problems += "$path: a scene holds at most ${SceneParser.MAX_MODELS} models; object \"$id\" is left out"; objects[i] = null; continue }
+            val sc = SceneValues.vec3(o["scale"], floatArrayOf(1f, 1f, 1f), true)
+            val t = LinkedHashMap<String, Any?>()
+            for ((k, v) in o) if (k is String && k != "entity") t[k] = v
+            t["id"] = id
+            t["model"] = name
+            t["scale"] = listOf(e.scale[0] * sc[0], e.scale[1] * sc[1], e.scale[2] * sc[2])
+            if (t["anim"] == null && e.anim != null) t["anim"] = e.anim
+            objects[i] = t
+            entityOf[id] = EntityRef(ref, e.scale)
+        }
+
+        // the objects of the linked map
+        val link = (root["map"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        var keptLink: String? = null
+        if (link != null) {
+            val mp = WorldFiles.cleanPath(link)
+            // a link that is not a map path was already reported by the checks of every reader; it is written back as it was
+            if (mp != null && WorldFiles.isMapPath(mp)) {
+                keptLink = mp
+                val mt = readText(mp)
+                if (mt == null) problems += "$path: the map file \"$mp\" is missing"
+                else {
+                    val resolved = WorldFiles.resolve(WorldFiles.parseMap(mp, mt), readText)
+                    problems += resolved.problems
+                    val taken = HashSet<String>()
+                    for (o in objects) ((o as? Map<*, *>)?.get("id") as? String)?.let { taken += it }
+                    val map = resolved.map
+                    if ((map.size != null || map.ground != null) && "ground" !in taken) {
+                        val sz = map.size ?: floatArrayOf(40f, 40f)
+                        val c = map.ground ?: floatArrayOf(0.25f, 0.45f, 0.22f, 1f)
+                        objects += linkedMapOf<String, Any?>(
+                            "id" to "ground", "model" to "plane", "pos" to listOf(0f, 0f, 0f), "scale" to listOf(sz[0], 1f, sz[1]),
+                            "material" to linkedMapOf<String, Any?>("color" to listOf(c[0], c[1], c[2]))
+                        )
+                        mapIds += "ground"; taken += "ground"
+                    }
+                    var clashes = 0
+                    var noRoom = 0
+                    for (p in resolved.objects) {
+                        if (p.id in taken) { clashes++; continue }
+                        val name = modelName(p.model)
+                        if (name == null) { noRoom++; continue }
+                        val t = LinkedHashMap<String, Any?>()
+                        t["id"] = p.id
+                        t["model"] = name
+                        t["pos"] = p.pos.toList()
+                        t["rot"] = p.rot.toList()
+                        t["scale"] = p.scale.toList()
+                        p.anim?.let { t["anim"] = it }
+                        objects += t
+                        mapIds += p.id; taken += p.id
+                    }
+                    if (clashes > 0) problems += "$path: $clashes object(s) of \"$mp\" have an id the scene file already uses and are left out"
+                    if (noRoom > 0) problems += "$path: a scene holds at most ${SceneParser.MAX_MODELS} models; $noRoom object(s) of \"$mp\" are left out"
+                }
+            }
+        }
+        val kept = objects.filterNotNull()
+        if (kept.size > SceneParser.limit()) problems += "$path: the scene and its map hold ${kept.size} objects; the engine draws the first ${SceneParser.limit()}"
+        if (models.isNotEmpty()) scene["models"] = models
+        scene["objects"] = kept
+        return Loaded(scene, Keep(keptLink ?: link, mapIds, entityOf, generated))
+    }
+
     /** What is wrong with a file, for the Studio file list. */
     fun check(path: String, text: String): List<String> = ArrayList<String>().also { parse(path, text, it) }
 
     private fun check(path: String, v: Map<*, *>, problems: MutableList<String>) {
         val models = (v["models"] as? Map<*, *>)?.keys?.mapNotNull { it?.toString() }?.toSet() ?: emptySet()
+        val link = v["map"]
+        if (link != null) {
+            val mp = (link as? String)?.let { WorldFiles.cleanPath(it.trim()) }
+            if (mp == null || !WorldFiles.isMapPath(mp)) problems += "$path: \"map\" must be a file like maps/valley.json"
+        }
         val objects = v["objects"]
         if (objects != null && objects !is List<*>) { problems += "$path: \"objects\" must be a list"; return }
         (objects as? List<*>)?.forEachIndexed { i, o ->
@@ -252,7 +429,7 @@ object SceneFile {
             val m = o as? Map<*, *>
             if (m == null) { problems += "$path: object ${i + 1} is not an object"; return@forEachIndexed }
             val model = m["model"] as? String
-            if (model == null) problems += "$path: object ${i + 1} needs a \"model\""
+            if (model == null) { if (m["entity"] == null) problems += "$path: object ${i + 1} needs a \"model\" or an \"entity\"" }
             else if (model !in models && model !in Primitives.NAMES) problems += "$path: object \"${m["id"] ?: (i + 1)}\" uses the model \"$model\", which \"models\" does not list"
         }
     }

@@ -88,7 +88,10 @@ internal class Scene3dRenderer(
         var mirror: Float,
         /** 12.1.0 alpha 17: drawn as one of the instances of a group this frame, so the plain loops skip it. */
         var inGroup: Boolean = false
-    )
+    ) {
+        /** 12.1.0 beta 66: the id of the scene object this surface belongs to (for the Studio's per-object cost). */
+        @JvmField var owner: String? = null
+    }
 
     private val quality = AutoQuality()
     private var lastFrameNs = 0L
@@ -505,6 +508,7 @@ internal class Scene3dRenderer(
         frameObjects = 0
         frameCollectNs = 0L
         frameGroupNs = 0L
+        val profiling = ObjectProfile.on
         sync(spec)
         if (!ensureProgram()) return false
         cur = mainLocs
@@ -658,7 +662,7 @@ internal class Scene3dRenderer(
         }
         if (useInst) culling = drawInstancedMain(culling, state, frame, fx, n, sunMat, sun, shadowSize)
         resetDrawCache()
-        for (s in opaque) if (s.seen && !s.inGroup && (floor == null || s.mirror <= 0f)) culling = drawSurface(s, culling)
+        for (s in opaque) if (s.seen && !s.inGroup && (floor == null || s.mirror <= 0f)) culling = drawTimed(s, culling)
         if (translucent.isNotEmpty()) {
             // after the solid objects, far to near, blended over them; they do not write depth, so they cannot hide each other wrongly
             GLES20.glEnable(GLES20.GL_BLEND)
@@ -666,7 +670,7 @@ internal class Scene3dRenderer(
             GLES20.glDepthMask(false)
             resetDrawCache()
             if (useTransInst) culling = drawTransSteps(culling, state, frame, fx, n, sunMat, sun, shadowSize)
-            else for (s in translucent) if (s.seen) culling = drawSurface(s, culling)
+            else for (s in translucent) if (s.seen) culling = drawTimed(s, culling)
             GLES20.glDepthMask(true)
         }
         if (culling) GLES20.glDisable(GLES20.GL_CULL_FACE)
@@ -681,6 +685,7 @@ internal class Scene3dRenderer(
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         for (a in 0..4) GLES20.glDisableVertexAttribArray(a)
         if ((useInst || useTransInst) && instCheck > 0) instCheck--
+        if (profiling) ObjectProfile.endFrame()
         return moving
     }
 
@@ -744,6 +749,7 @@ internal class Scene3dRenderer(
                     color[3] < 0.999f || m?.translucent == true, dist,
                     if (p.skinned) rows else null, ov.reflect ?: 0f, seen, ov.mirror ?: 0f
                 )
+                s.owner = o.id
                 if (s.translucent) translucent.add(s) else opaque.add(s)
             }
         }
@@ -869,6 +875,7 @@ internal class Scene3dRenderer(
                     ov.unlit ?: false, ov.doubleSided ?: m?.doubleSided ?: false, ov.alphaCut ?: m?.alphaCut ?: 0f,
                     isTranslucent, dist, if (p.skinned) rows else null, ov.reflect ?: 0f, seen, ov.mirror ?: 0f
                 )
+                s.owner = o.id
                 if (isTranslucent) translucent.add(s) else opaque.add(s)
             }
         }
@@ -1158,7 +1165,7 @@ internal class Scene3dRenderer(
                     inInst = false
                 }
                 val items = g.items
-                for (j in 0 until items.size) c = drawSurface(items[j], c)
+                for (j in 0 until items.size) c = drawTimed(items[j], c)
                 continue
             }
             if (!inInst) {
@@ -1179,7 +1186,7 @@ internal class Scene3dRenderer(
             } else {
                 GLES20.glUniform1f(cur.uHasTex, 0f)
             }
-            drawGroup(g, g.seenCount)
+            drawGroupTimed(g, g.seenCount)
         }
         if (inInst) {
             instEnd()
@@ -1318,12 +1325,43 @@ internal class Scene3dRenderer(
             } else {
                 GLES20.glUniform1f(cur.uHasTex, 0f)
             }
-            drawGroup(g, g.seenCount)
+            drawGroupTimed(g, g.seenCount)
         }
         instEnd()
         GLES20.glUseProgram(program)
         cur = mainLocs
         return c
+    }
+
+    /**
+     * 12.1.0 beta 66: [drawSurface] with the object's cost counted (see ObjectProfile). One flag check when the Studio's profiler is off.
+     */
+    private fun drawTimed(s: Surface, culling: Boolean): Boolean {
+        if (!ObjectProfile.on) return drawSurface(s, culling)
+        val t0 = System.nanoTime()
+        val c = drawSurface(s, culling)
+        if (ObjectProfile.sync) GLES20.glFinish()
+        ObjectProfile.add(s.owner ?: "?", System.nanoTime() - t0, s.part.count / 3, 1)
+        return c
+    }
+
+    /** [drawGroup] with the cost counted: the call's time is shared in equal parts by the objects drawn in it. */
+    private fun drawGroupTimed(g: InstGroup, count: Int) {
+        if (!ObjectProfile.on) { drawGroup(g, count); return }
+        val t0 = System.nanoTime()
+        drawGroup(g, count)
+        if (ObjectProfile.sync) GLES20.glFinish()
+        val dt = System.nanoTime() - t0
+        val items = g.items
+        var n = 0
+        for (j in 0 until items.size) if (items[j].seen) n++
+        if (n == 0) return
+        val share = dt / n
+        val tris = g.part.count / 3
+        for (j in 0 until items.size) {
+            val item = items[j]
+            if (item.seen) ObjectProfile.add(item.owner ?: "?", share, tris, 0, true)
+        }
     }
 
     /** Draws one surface; returns whether back-face culling is on afterwards. */

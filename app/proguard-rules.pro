@@ -18,6 +18,10 @@
     java.lang.Object dispatchHost(int, java.lang.Object[]);
     java.lang.Object dispatchHostFlat(int, byte[], double[], char[], int);
 }
+# beta 66: the syntax checks (syntax_lua.c, syntax_js.c) are found by name
+-keep class com.expressive.keyboard.NativeSyntax {
+    native <methods>;
+}
 # plugin_lua.c builds and reads these classes by name (constructors and fields): keep them exactly as they are
 -keep class com.expressive.keyboard.LuaMap { *; }
 -keep class com.expressive.keyboard.LuaHostRef { *; }

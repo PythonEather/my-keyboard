@@ -39,6 +39,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -56,8 +58,15 @@ import java.io.File
 // Plugin Studio: edit a plugin inside the app, run it at once, see its errors, undo a bad edit.
 // The pure parts (patches, saved versions, the shell) are in PluginStudioCore.kt.
 
-/** Longer sources open without colours: highlighting runs on every key press. */
-private const val HIGHLIGHT_LIMIT = 60_000
+/**
+ * Up to this size the whole text is coloured on every key press. Longer sources (beta 66) colour only the lines around the ones on
+ * screen, so a big script stays smooth to type in.
+ */
+private const val HIGHLIGHT_FULL = 20_000
+/** Lines coloured before and after the screen window, and how many lines the window moves in one step (so scrolling does not redo the colours at every pixel). */
+private const val HIGHLIGHT_BEFORE = 60
+private const val HIGHLIGHT_AFTER = 140
+private const val HIGHLIGHT_STEP = 25
 /** Longer sources are not shown in the editor at all (the text field gets slow); patches still work on them. */
 private const val EDITOR_LIMIT = 250_000
 
@@ -77,7 +86,9 @@ private class CodeHighlight(
     private val comment: Color,
     private val string: Color,
     private val number: Color,
-    private val keyword: Color
+    private val keyword: Color,
+    /** The first line (0-based) of the block of lines on screen; only used for long sources. */
+    private val block: Int = 0
 ) : VisualTransformation {
     private val rx: Regex = if (lua)
         Regex("(--\\[(=*)\\[[\\s\\S]*?\\]\\2\\]|--[^\\n]*)|(\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*')|(\\b\\d+(?:\\.\\d+)?\\b)|(\\b[A-Za-z_][A-Za-z_0-9]*\\b)")
@@ -86,12 +97,32 @@ private class CodeHighlight(
 
     override fun filter(text: AnnotatedString): TransformedText {
         val src = text.text
-        if (src.length > HIGHLIGHT_LIMIT) return TransformedText(text, OffsetMapping.Identity)
+        // beta 66: a long source is coloured only around the screen: [from, to) are the characters of those lines
+        var from = 0
+        var to = src.length
+        if (src.length > HIGHLIGHT_FULL) {
+            val firstLine = (block * HIGHLIGHT_STEP - HIGHLIGHT_BEFORE).coerceAtLeast(0)
+            val lastLine = block * HIGHLIGHT_STEP + HIGHLIGHT_STEP + HIGHLIGHT_AFTER
+            var line = 0
+            var i = 0
+            from = if (firstLine == 0) 0 else src.length
+            to = src.length
+            while (i < src.length) {
+                if (src[i] == '\n') {
+                    line++
+                    if (line == firstLine) from = i + 1
+                    if (line == lastLine) { to = i; break }
+                }
+                i++
+            }
+            if (from > to) from = to
+        }
         val words = if (lua) LUA_WORDS else JS_WORDS
         // the Lua pattern has an extra group (the = signs of a long comment), so its groups are numbered one higher after the comment
         val out = buildAnnotatedString {
             append(src)
-            for (m in rx.findAll(src)) {
+            val window = if (from == 0 && to == src.length) src else src.substring(from, to)
+            for (m in rx.findAll(window)) {
                 val g = m.groups
                 val color: Color? = if (lua) when {
                     g[1] != null -> comment
@@ -106,7 +137,7 @@ private class CodeHighlight(
                     g[4] != null && g[4]!!.value in words -> keyword
                     else -> null
                 }
-                if (color != null) addStyle(SpanStyle(color = color), m.range.first, m.range.last + 1)
+                if (color != null) addStyle(SpanStyle(color = color), from + m.range.first, from + m.range.last + 1)
             }
         }
         return TransformedText(out, OffsetMapping.Identity)
@@ -202,6 +233,23 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     val dirty = loaded && (tfv.text != saved || pkgDirty)
     val tooBig = tfv.text.length > EDITOR_LIMIT
 
+    // beta 66: terrains held in memory for the scene view are let go when the Studio closes
+    DisposableEffect(id) { onDispose { StudioTerrain.clear(id) } }
+
+    // beta 66: the syntax check. While typing it runs after a short pause (off the main thread) and shows its result above the code;
+    // Save & Run checks again and stops with a popup when the code does not compile
+    var syntax by remember(id) { mutableStateOf<SyntaxCheck.Problem?>(null) }
+    var syntaxChecked by remember(id) { mutableStateOf(false) }
+    var syntaxPopup by remember(id) { mutableStateOf<SyntaxCheck.Problem?>(null) }
+    LaunchedEffect(id, loaded, tfv.text, lua) {
+        if (!loaded || tfv.text.length > SyntaxCheck.LIVE_LIMIT) { syntax = null; syntaxChecked = false; return@LaunchedEffect }
+        delay(if (syntaxChecked) 700L else 100L)
+        val text = tfv.text
+        val r = withContext(Dispatchers.Default) { SyntaxCheck.check(text, lua) }
+        syntax = r
+        syntaxChecked = true
+    }
+
     // undo inside the editor (separate from the saved versions)
     val history = remember(id) { mutableStateListOf<String>() }
     var lastPush by remember(id) { mutableLongStateOf(0L) }
@@ -237,8 +285,18 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
         scope.launch { vScroll.animateScrollTo(((target - 4).coerceAtLeast(0) * lineHeightPx).toInt()) }
     }
 
-    fun saveAndRun(text: String = tfv.text, closeAfter: Boolean = false) {
+    fun saveAndRun(text: String = tfv.text, closeAfter: Boolean = false, force: Boolean = false) {
         scope.launch {
+            // beta 66: a script that does not compile is not saved and run; the popup says where, and Save anyway still saves it
+            if (!force) {
+                val problem = withContext(Dispatchers.Default) { SyntaxCheck.check(text, lua) }
+                if (problem != null) {
+                    syntax = problem
+                    syntaxChecked = true
+                    syntaxPopup = problem
+                    return@launch
+                }
+            }
             // for a package the saved versions hold the whole stored plugin, for a single script only its text
             val previous = if (isPkg) pkgSaved else saved
             val r = withContext(Dispatchers.IO) {
@@ -396,6 +454,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             tab == 0 -> StudioCodeTab(
                 tfv = tfv, onChange = { edit(it) }, editable = editable, tooBig = tooBig, lua = lua,
                 vScroll = vScroll, plugin = plugin,
+                syntax = syntax, syntaxChecked = syntaxChecked, onGoToLine = { jumpToLine(it) },
                 onShowInScene = { sceneSelect = it; tab = 1 }
             )
             tab == 1 -> sceneContent()
@@ -590,6 +649,35 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             }
         )
     }
+    // beta 66: Save & Run found a mistake in the code
+    syntaxPopup?.let { prob ->
+        val lineTxt = remember(prob, tfv.text) { SyntaxCheck.lineText(tfv.text, prob.line) }
+        AlertDialog(
+            onDismissRequest = { syntaxPopup = null },
+            icon = { Icon(Icons.Rounded.ErrorOutline, null, tint = cs.error) },
+            title = { Text(tr("The code has a syntax error")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(prob.toString(), style = MaterialTheme.typography.bodyMedium)
+                    if (lineTxt.isNotEmpty()) {
+                        Text(
+                            lineTxt, fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 2,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(cs.surfaceContainerHighest).padding(8.dp)
+                        )
+                    }
+                    if (prob.opened > 0) Text(tr("The block that starts on line {0} is not closed.", prob.opened), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Text(tr("Nothing was saved or run. Fix it, or use Save anyway if you know the check is wrong."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { syntaxPopup = null; if (prob.line > 0) jumpToLine(prob.line) else tab = 0 }) { Text(if (prob.line > 0) tr("Go to line") else tr("Close")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { syntaxPopup = null; saveAndRun(force = true) }) { Text(tr("Save anyway")) }
+            }
+        )
+    }
+
     if (versionsOpen) {
         val list = remember(versionsOpen, saved) { snaps.list(id) }
         val fmt = remember { java.text.SimpleDateFormat("d MMM HH:mm:ss", java.util.Locale.getDefault()) }
@@ -622,7 +710,9 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
 @Composable
 private fun StudioCodeTab(
     tfv: TextFieldValue, onChange: (TextFieldValue) -> Unit, editable: Boolean, tooBig: Boolean, lua: Boolean,
-    vScroll: androidx.compose.foundation.ScrollState, plugin: KeyboardPlugin, onShowInScene: (String) -> Unit
+    vScroll: androidx.compose.foundation.ScrollState, plugin: KeyboardPlugin,
+    syntax: SyntaxCheck.Problem?, syntaxChecked: Boolean, onGoToLine: (Int) -> Unit,
+    onShowInScene: (String) -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -631,15 +721,55 @@ private fun StudioCodeTab(
         return
     }
     val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp, color = cs.onSurface)
-    val highlight = remember(lua, cs.outline, cs.tertiary, cs.secondary, cs.primary) {
-        CodeHighlight(lua, cs.outline, cs.tertiary, cs.secondary, cs.primary)
+    // beta 66: a long source is coloured only around the lines on screen; the block changes once per HIGHLIGHT_STEP lines of scrolling
+    val lineHeightPx = with(LocalDensity.current) { 18.sp.toPx() }
+    val block by remember(vScroll, lineHeightPx) { derivedStateOf { (vScroll.value / (lineHeightPx * HIGHLIGHT_STEP)).toInt() } }
+    val long = tfv.text.length > HIGHLIGHT_FULL
+    val highlight = remember(lua, cs.outline, cs.tertiary, cs.secondary, cs.primary, if (long) block else 0) {
+        CodeHighlight(lua, cs.outline, cs.tertiary, cs.secondary, cs.primary, if (long) block else 0)
     }
     val lineCount = remember(tfv.text) { tfv.text.count { it == '\n' } + 1 }
-    val gutter = remember(lineCount) { (1..lineCount).joinToString("\n") }
+    val errLine = syntax?.line ?: 0
+    val openLine = syntax?.opened ?: 0
+    val gutter = remember(lineCount, errLine, openLine, cs.error, cs.tertiary) {
+        buildAnnotatedString {
+            for (i in 1..lineCount) {
+                if (i > 1) append('\n')
+                val start = length
+                append(i.toString())
+                if (i == errLine) addStyle(SpanStyle(color = cs.error, fontWeight = FontWeight.Bold), start, length)
+                else if (i == openLine) addStyle(SpanStyle(color = cs.tertiary, fontWeight = FontWeight.Bold), start, length)
+            }
+        }
+    }
     val hScroll = rememberScrollState()
     Column(Modifier.fillMaxSize()) {
         if (!editable && plugin.files.isNotEmpty()) {
             Text(tr("Plugins installed from a .zip cannot be edited here yet: they carry pictures and data files. Edit the files on your computer and import the .zip again."), Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+        // beta 66: the syntax check, as the code stands now
+        if (editable && !tooBig) {
+            if (syntax != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp).clip(RoundedCornerShape(10.dp))
+                        .background(cs.errorContainer).clickable { if (syntax.line > 0) onGoToLine(syntax.line) }.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.ErrorOutline, null, Modifier.size(18.dp), tint = cs.onErrorContainer)
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(syntax.toString(), style = MaterialTheme.typography.bodySmall, color = cs.onErrorContainer, maxLines = 3)
+                        if (syntax.opened > 0) Text(tr("The block that starts on line {0} is not closed.", syntax.opened), style = MaterialTheme.typography.labelSmall, color = cs.onErrorContainer)
+                    }
+                    if (syntax.line > 0) TextButton(onClick = { onGoToLine(syntax.line) }) { Text(tr("Go to line")) }
+                }
+            } else if (syntaxChecked) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.CheckCircle, null, Modifier.size(14.dp), tint = cs.primary)
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr("No syntax errors"), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                }
+            }
         }
         // the line under the cursor names a 3D object of the running scene: offer to show it
         val cur = tfv.selection.start.coerceIn(0, tfv.text.length)

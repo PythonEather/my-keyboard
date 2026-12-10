@@ -42,6 +42,7 @@ object StudioFileKind {
         return when {
             WorldFiles.isMapPath(path) -> MAP
             SceneFile.isScenePath(path) -> SCENE
+            Terrain.isTerrainPath(path) -> MODEL
             p.endsWith(".glb") || p.endsWith(".gltf") || p.endsWith(".obj") -> MODEL
             p.endsWith(".png") || p.endsWith(".jpg") || p.endsWith(".jpeg") || p.endsWith(".webp") -> PICTURE
             p.endsWith(".lua") || p.endsWith(".js") -> SCRIPT

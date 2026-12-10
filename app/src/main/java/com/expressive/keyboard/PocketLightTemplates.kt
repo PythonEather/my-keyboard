@@ -336,7 +336,7 @@ object PocketLightTemplates {
         var shown = 0
         for (e in entries) {
             if (e.kind != PluginPackage.Kind.TEXT) continue
-            if (!WorldFiles.isWorldPath(e.path) && !SceneFile.isScenePath(e.path)) continue
+            if (!WorldFiles.isWorldPath(e.path) && !SceneFile.isScenePath(e.path) && !Terrain.isTerrainPath(e.path)) continue
             val text = PluginPackage.read(stored, e.path) ?: continue
             for (p in WorldFiles.check(e.path, text)) {
                 if (shown++ < 8) problems += p

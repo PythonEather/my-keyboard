@@ -67,6 +67,11 @@ internal object GlTextureFiles {
 
     fun get(pluginId: String, path: String): Source? = map[pluginId + "/" + path]
 
+    /** 12.1.0 beta 66: a file the Plugin Studio holds in memory (a terrain being painted), made known under the plugin's id; its stamp follows its bytes. */
+    fun registerBytes(pluginId: String, path: String, bytes: ByteArray) {
+        map[pluginId + "/" + path] = Source(bytes.contentHashCode() * 31 + bytes.size) { bytes }
+    }
+
     private fun read(app: Context, plugin: KeyboardPlugin, path: String, stored: String): ByteArray? {
         if (stored.startsWith(PluginParser.MEDIA_MARK)) {
             val f = PluginParser.mediaFile(app, plugin.id, stored) ?: return null
