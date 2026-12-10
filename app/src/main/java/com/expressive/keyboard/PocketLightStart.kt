@@ -235,6 +235,7 @@ private fun StartBody(plugins: List<KeyboardPlugin>, onClose: () -> Unit, onOpen
             SideItem(Icons.Rounded.Add, uiL("New", "Новый"), section == 0) { section = 0; pageId = null }
             SideItem(Icons.Rounded.Folder, uiL("My projects", "Мои проекты"), section == 1) { section = 1; pageId = null }
             SideItem(Icons.Rounded.Description, uiL("My templates", "Мои шаблоны"), section == 2) { section = 2; pageId = null }
+            SideItem(Icons.Rounded.Share, uiL("AI (MCP)", "ИИ (MCP)"), section == 3) { section = 3; pageId = null }
             SideItem(Icons.Rounded.Download, uiL("Import", "Импорт"), false) {
                 if (!busy) importLauncher.launch(arrayOf("application/zip", "application/json", "application/octet-stream", "text/plain", "*/*"))
             }
@@ -289,6 +290,7 @@ private fun StartBody(plugins: List<KeyboardPlugin>, onClose: () -> Unit, onOpen
                         }
                     }
                 }
+                3 -> McpPanel()
                 else -> {
                     if (mineEntries.isEmpty()) {
                         EmptyNote(

@@ -22,6 +22,9 @@ internal object NativeSyntax {
         }
     }
 
+    /** Whether the native checker loaded on this phone (12.1.0 beta 70: the MCP tool check_syntax says so instead of answering OK). */
+    fun available(): Boolean = ensure()
+
     /** The compiler's message for a Lua script that does not compile; null when it compiles or the check cannot run. */
     fun luaCheck(code: ByteArray, name: String): String? = if (!ensure()) null else try { luaCheck0(code, name) } catch (t: Throwable) { null }
 

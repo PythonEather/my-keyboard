@@ -475,6 +475,7 @@ class ComposeKeyboardService : InputMethodService(),
         StartProbe.begin(this)
         SafeMode.begin(this)
         RunMarker.collectLeftover(this)
+        McpRuntime.startIfEnabled(this)
         PartGuard.attach(this)
         BackgroundBatch.attach(this)
         SlowFrameLog.attach(this)

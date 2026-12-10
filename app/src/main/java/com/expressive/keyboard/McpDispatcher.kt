@@ -1,0 +1,142 @@
+package com.expressive.keyboard
+
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+/*
+ * 12.1.0 beta 70, PocketLight MCP: the JSON-RPC side.
+ *
+ * [handle] takes the raw text of one request (or a batch) and returns the raw text of the reply, or null when there is nothing to send back
+ * (a notification). It knows nothing about sockets: the local server (McpServer) hands it the body of a POST, and the relay connection of the
+ * next beta hands it the `body` of a relay message, so both ways in behave the same.
+ *
+ * It speaks the Streamable HTTP flavour of MCP without streaming: every request gets one JSON answer. Methods: initialize, ping, tools/list,
+ * tools/call; the notifications are accepted and dropped. Every tools/call and every refused request is one line of the [McpConsole].
+ * Nothing here throws: a tool that fails answers `isError: true` with its code and hint, and anything unexpected is caught and reported as
+ * E_FAILED.
+ *
+ * No Android classes here, so it is unit-tested on a plain JVM.
+ */
+class McpDispatcher(private val toolbox: McpToolbox, private val console: McpConsole, private val appVersion: () -> String) {
+    class Reply(val status: Int, val body: String?)
+
+    fun handle(raw: String): Reply {
+        val text = raw.trim()
+        if (text.isEmpty()) return Reply(400, error(JSONObject.NULL, -32700, "Parse error: the body is empty."))
+        return try {
+            if (text.startsWith("[")) batch(JSONArray(text)) else single(JSONObject(text))
+        } catch (e: JSONException) {
+            console.problem("http", "parse", "E_ARGS", "The body is not valid JSON: ${e.message}", "Send one JSON-RPC object, for example {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}.")
+            Reply(400, error(JSONObject.NULL, -32700, "Parse error: the body is not valid JSON."))
+        } catch (e: Throwable) {
+            console.problem("rpc", "internal", "E_FAILED", e.toString(), "Copy the console and report it.")
+            Reply(500, error(JSONObject.NULL, -32603, "Internal error."))
+        }
+    }
+
+    private fun batch(arr: JSONArray): Reply {
+        if (arr.length() == 0) return Reply(400, error(JSONObject.NULL, -32600, "Invalid request: an empty batch."))
+        if (arr.length() > MAX_BATCH) return Reply(400, error(JSONObject.NULL, -32600, "Invalid request: a batch holds at most $MAX_BATCH requests."))
+        val out = JSONArray()
+        for (i in 0 until arr.length()) {
+            val one = arr.optJSONObject(i)
+            val r = if (one == null) Reply(400, error(JSONObject.NULL, -32600, "Invalid request: batch item $i is not an object.")) else single(one)
+            r.body?.let { out.put(JSONObject(it)) }
+        }
+        return if (out.length() == 0) Reply(202, null) else Reply(200, out.toString())
+    }
+
+    private fun single(req: JSONObject): Reply {
+        val isNotification = !req.has("id")
+        val id: Any = if (req.isNull("id")) JSONObject.NULL else req.get("id")
+        val method = req.optString("method", "")
+        if (method.isEmpty() || req.optString("jsonrpc") != "2.0") {
+            console.problem("rpc", "invalid", "E_ARGS", "The request has no method or no \"jsonrpc\":\"2.0\".", "Send {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}.")
+            return Reply(400, error(id, -32600, "Invalid request: needs \"jsonrpc\":\"2.0\" and a \"method\"."))
+        }
+        if (isNotification) {
+            console.info("rpc", method)
+            return Reply(202, null)
+        }
+        val params = req.optJSONObject("params") ?: JSONObject()
+        val started = System.nanoTime()
+        return when (method) {
+            "initialize" -> {
+                val wanted = params.optString("protocolVersion", "")
+                val version = if (wanted in SUPPORTED) wanted else SUPPORTED[0]
+                console.info("rpc", "initialize", "client ${clientName(params)}, protocol $version")
+                ok(id, JSONObject()
+                    .put("protocolVersion", version)
+                    .put("capabilities", JSONObject().put("tools", JSONObject().put("listChanged", false)))
+                    .put("serverInfo", JSONObject().put("name", "pocketlight").put("title", "PocketLight").put("version", appVersion()))
+                    .put("instructions", INSTRUCTIONS))
+            }
+            "ping" -> { console.info("rpc", "ping"); ok(id, JSONObject()) }
+            "tools/list" -> {
+                console.info("rpc", "tools/list", "${toolbox.tools.size} tools")
+                ok(id, JSONObject().put("tools", JSONArray().also { arr ->
+                    for (t in toolbox.tools) arr.put(
+                        JSONObject().put("name", t.name).put("title", t.title).put("description", t.description)
+                            .put("inputSchema", JSONObject(t.schema))
+                            .put("annotations", JSONObject().put("title", t.title).put("readOnlyHint", t.readOnly))
+                    )
+                }))
+            }
+            "tools/call" -> call(id, params, started)
+            else -> {
+                console.problem("rpc", method, "E_ARGS", "Unknown method \"$method\".", "Use initialize, ping, tools/list or tools/call.")
+                Reply(200, error(id, -32601, "Method not found: $method"))
+            }
+        }
+    }
+
+    private fun call(id: Any, params: JSONObject, started: Long): Reply {
+        val name = params.optString("name", "")
+        val args = params.optJSONObject("arguments") ?: JSONObject()
+        val shownIn = McpConsole.clip(args.toString())
+        val tool = toolbox.find(name)
+        if (tool == null) {
+            console.problem("call", name.ifEmpty { "?" }, "E_ARGS", "Unknown tool \"$name\".", "Call tools/list for the tool names.")
+            return Reply(200, error(id, -32602, "Unknown tool: $name"))
+        }
+        return try {
+            val out = tool.run(args)
+            val ms = (System.nanoTime() - started) / 1_000_000
+            console.add(McpLine(System.currentTimeMillis(), "call", name, true, ms, shownIn, McpConsole.clip(out)))
+            ok(id, result(out, false))
+        } catch (e: McpError) {
+            val ms = (System.nanoTime() - started) / 1_000_000
+            console.add(McpLine(System.currentTimeMillis(), "call", name, false, ms, shownIn, McpConsole.clip(e.message ?: ""), e.code, McpConsole.clip(e.hint)))
+            ok(id, result("${e.code}: ${e.message}\nHint: ${e.hint}", true))
+        } catch (e: Throwable) {
+            val ms = (System.nanoTime() - started) / 1_000_000
+            val msg = e.toString()
+            console.add(McpLine(System.currentTimeMillis(), "call", name, false, ms, shownIn, McpConsole.clip(msg), "E_FAILED", "Copy the console and report it."))
+            ok(id, result("E_FAILED: the tool failed inside PocketLight ($msg)\nHint: Call read_console for the details.", true))
+        }
+    }
+
+    private fun clientName(params: JSONObject): String {
+        val c = params.optJSONObject("clientInfo") ?: return "unknown"
+        return McpConsole.clip(c.optString("name", "unknown") + " " + c.optString("version", ""), 60)
+    }
+
+    private fun result(text: String, isError: Boolean): JSONObject =
+        JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", text))).put("isError", isError)
+
+    private fun ok(id: Any, result: JSONObject): Reply = Reply(200, JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result).toString())
+
+    private fun error(id: Any, code: Int, message: String): String =
+        JSONObject().put("jsonrpc", "2.0").put("id", id).put("error", JSONObject().put("code", code).put("message", message)).toString()
+
+    companion object {
+        /** Newest first. The server answers with the client's version when it is in this list, else with the first. */
+        val SUPPORTED = listOf("2025-06-18", "2025-03-26", "2024-11-05")
+        const val MAX_BATCH = 20
+        const val INSTRUCTIONS =
+            "PocketLight is a low-poly 3D game engine inside the Expressive Keyboard Pro Android app. Projects are plugin zips written in Lua or JavaScript with scene, map and entity files. " +
+            "This server is read-only in this version: start with pocketlight_status, then list_projects, then list_files, read_file, scene_objects, read_log and check_syntax. " +
+            "When a call fails the answer has an E_ code and a hint; read_console shows the server's own log."
+    }
+}

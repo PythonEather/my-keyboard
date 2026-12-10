@@ -1,0 +1,168 @@
+package com.expressive.keyboard
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.security.SecureRandom
+
+/*
+ * 12.1.0 beta 70, PocketLight MCP: the part that knows about Android.
+ *
+ * [AndroidStudioCommands] answers the command list (McpTools.kt) from the same things the Plugin Studio reads: the plugin repository, the
+ * stored plugin package (PluginPackage), the script log (ScriptHost.exportLog) and the syntax checker (SyntaxCheck). [McpRuntime] owns the
+ * switch, the token, the server and the console. The switch starts OFF. The token lives in its own preferences file "pocketlight_mcp", which
+ * is on the device-only list of FullBackup, so it is never in a backup or an export.
+ */
+internal class AndroidStudioCommands(private val app: Context) : StudioCommands {
+    private fun find(id: String): KeyboardPlugin? = PluginRepository.plugins.firstOrNull { it.id == id }
+
+    private fun stored(p: KeyboardPlugin): String? = runCatching { PluginRepository.exportSource(app, p)?.second }.getOrNull()
+
+    private fun mainName(p: KeyboardPlugin) = if (p.scriptEngine == PluginScriptEngine.LUA) "main.lua" else "main.js"
+
+    private fun entries(p: KeyboardPlugin): List<PluginPackage.Entry> {
+        val s = stored(p)
+        val listed = if (s != null) runCatching { PluginPackage.list(s) }.getOrNull() else null
+        if (listed != null) return listed
+        // a built-in plugin that is one plain script: it has no package, only its main script
+        return p.script?.let { listOf(PluginPackage.Entry(mainName(p), PluginPackage.Kind.MAIN, it.length)) } ?: emptyList()
+    }
+
+    override fun appVersion(): String = BuildConfig.VERSION_NAME
+
+    override fun projects(): List<StudioCommands.Project> = PluginRepository.plugins.map { p ->
+        StudioCommands.Project(
+            p.id, p.name, p.version, if (p.scriptEngine == PluginScriptEngine.LUA) "lua" else "js", p.builtIn,
+            PluginRepository.isEnabled(p.id), 1 + (if (p.script != null) 1 else 0) + p.files.size
+        )
+    }
+
+    override fun files(project: String): List<StudioCommands.FileEntry>? {
+        val p = find(project) ?: return null
+        return entries(p).map {
+            StudioCommands.FileEntry(
+                it.path,
+                when (it.kind) {
+                    PluginPackage.Kind.MANIFEST -> "manifest"
+                    PluginPackage.Kind.MAIN -> "main"
+                    PluginPackage.Kind.TEXT -> "text"
+                    PluginPackage.Kind.BINARY -> "binary"
+                },
+                it.bytes
+            )
+        }
+    }
+
+    override fun readText(project: String, path: String): String? {
+        val p = find(project) ?: return null
+        val s = stored(p)
+        val text = if (s != null) runCatching { PluginPackage.read(s, path) }.getOrNull() else null
+        if (text != null) return text
+        return if (path == mainName(p)) p.script else null
+    }
+
+    override fun log(project: String): List<String>? {
+        if (find(project) == null) return null
+        return ScriptHost.exportLog(project).split("\n")
+    }
+
+    override fun isLua(project: String): Boolean? = find(project)?.let { it.scriptEngine == PluginScriptEngine.LUA }
+
+    override fun syntax(source: String, lua: Boolean): String? {
+        if (!NativeSyntax.available()) throw McpError("E_UNAVAILABLE", "The syntax checker could not be loaded on this phone.", "Check the script by pressing Save & Run in the Plugin Studio.")
+        return SyntaxCheck.check(source, lua)?.toString()
+    }
+}
+
+internal object McpRuntime {
+    private const val PREFS = "pocketlight_mcp"
+    private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+    /** The one console of the app: the MCP page and the read_console tool show it. */
+    val console = McpConsole()
+
+    /** True while the server is listening. */
+    var on by mutableStateOf(false)
+        private set
+
+    /** The port it listens on, 0 while it is off. */
+    var port by mutableStateOf(0)
+        private set
+
+    /** Why it could not start, or null. */
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    /** Bumped when the token changes, so the page redraws the link. */
+    var tokenRevision by mutableStateOf(0)
+        private set
+
+    @Volatile private var tokenValue: String = ""
+    private var server: McpServer? = null
+
+    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun wanted(c: Context): Boolean = prefs(c).getBoolean("on", false)
+
+    fun token(c: Context): String {
+        if (tokenValue.isEmpty()) {
+            val saved = prefs(c).getString("token", null)
+            tokenValue = if (saved != null && saved.length >= 32) saved else make().also { prefs(c).edit().putString("token", it).apply() }
+        }
+        return tokenValue
+    }
+
+    /** A new token: the old link stops working at once, also while the server runs. */
+    fun newToken(c: Context): String {
+        val t = make()
+        prefs(c).edit().putString("token", t).apply()
+        tokenValue = t
+        tokenRevision++
+        console.info("server", "new token", "the old link no longer works")
+        return t
+    }
+
+    fun link(c: Context): String = "http://127.0.0.1:${if (port > 0) port else McpServer.DEFAULT_PORT}/${token(c)}/mcp"
+
+    @Synchronized fun setOn(c: Context, enabled: Boolean) {
+        prefs(c).edit().putBoolean("on", enabled).apply()
+        if (enabled) start(c) else stop()
+    }
+
+    @Synchronized fun startIfEnabled(c: Context) {
+        if (wanted(c) && server == null) start(c)
+    }
+
+    private fun start(c: Context) {
+        if (server != null) return
+        val app = c.applicationContext
+        token(app)
+        val toolbox = McpToolbox(AndroidStudioCommands(app), console)
+        val dispatcher = McpDispatcher(toolbox, console) { BuildConfig.VERSION_NAME }
+        val s = McpServer(dispatcher, console, { tokenValue })
+        try {
+            port = s.start(McpServer.DEFAULT_PORT)
+            server = s
+            on = true
+            error = null
+        } catch (e: Exception) {
+            on = false
+            port = 0
+            error = "Could not start: no free port from ${McpServer.DEFAULT_PORT} to ${McpServer.DEFAULT_PORT + 19}."
+            console.problem("server", "start", "E_FAILED", e.toString(), "Close the app that uses the port, then switch MCP off and on again.")
+        }
+    }
+
+    private fun stop() {
+        server?.stop()
+        server = null
+        on = false
+        port = 0
+    }
+
+    private fun make(): String {
+        val r = SecureRandom()
+        return buildString { repeat(40) { append(ALPHABET[r.nextInt(ALPHABET.length)]) } }
+    }
+}

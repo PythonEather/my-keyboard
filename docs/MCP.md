@@ -1,0 +1,309 @@
+# PocketLight MCP
+
+This file is generated from the tool list in the app (`McpTools.kt`, `McpDocs.render`). A test fails when it is out of date or a tool has no doc text. Do not edit it by hand.
+
+MCP (Model Context Protocol) lets an AI assistant call tools on your phone. PocketLight's MCP server runs inside Expressive Keyboard Pro, shows every call in its own console, and starts switched off.
+
+## How it works
+
+- The phone is the server. The AI app is the client.
+- PocketLight makes the token. Anyone who has the token has the same access as you, so treat the link like a password. **New token** on the MCP page kills the old link at once.
+- Local address: `http://127.0.0.1:<port>/<token>/mcp` (the port is shown on the MCP page; it starts at 8765). Only an app on the same phone can reach it. The same address with `Authorization: Bearer <token>` and the path `/mcp` also works.
+- One JSON-RPC request per POST, one JSON answer. Methods: `initialize`, `ping`, `tools/list`, `tools/call`. Protocol versions `2025-06-18`, `2025-03-26`, `2024-11-05`.
+- A wrong token gets 401. After 10 wrong tokens in a minute every request gets 429 for the rest of the minute.
+- This version has read-only tools. Nothing you call changes a project.
+
+Test from Termux:
+
+```
+curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `pocketlight_status` | PocketLight status (read-only) |
+| `list_projects` | List projects (read-only) |
+| `list_files` | List the files of a project (read-only) |
+| `read_file` | Read a text file (read-only) |
+| `scene_objects` | List the objects of a scene file (read-only) |
+| `read_log` | Read the script log of a project (read-only) |
+| `check_syntax` | Check a script for syntax mistakes (read-only) |
+| `read_console` | Read the MCP console (read-only) |
+
+### `pocketlight_status`
+
+Shows the app version, the PocketLight engine number, how many projects there are and what this MCP server can do. A good first call.
+
+Takes no arguments. Returns the app version, the engine number (the `engine` of the plugin header contract), the number of projects, the number of tools, and whether write tools are on.
+
+Example: `{"name":"pocketlight_status","arguments":{}}`
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "additionalProperties": false
+}
+```
+
+### `list_projects`
+
+Lists every plugin and game project on the phone: id, name, version, engine (lua or js), whether it is built in, whether it is switched on, and how many files it has. The id is what the other tools take as `project`.
+
+Argument `include_built_in` (boolean, default false): the plugins that ship with the app are many and usually not what you want, so they are left out unless asked for.
+
+Example: `{"name":"list_projects","arguments":{}}`
+
+Each project has `id`, `name`, `version`, `engine`, `builtIn`, `enabled` and `files`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "include_built_in": {
+      "type": "boolean",
+      "description": "Also list the plugins that ship with the app. Default false."
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+### `list_files`
+
+Lists the files inside one project (a plugin zip): path, kind (manifest, main, text or binary) and size in bytes. Scene files are under scenes/, maps under maps/, entities under entities/.
+
+Arguments: `project` (required), `prefix` (optional, for example `scenes/`).
+
+Example: `{"name":"list_files","arguments":{"project":"my.game","prefix":"scenes/"}}`
+
+Errors: `E_NOT_FOUND` when the project id is wrong.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string",
+      "description": "The project id from list_projects."
+    },
+    "prefix": {
+      "type": "string",
+      "description": "Only paths that start with this, for example scenes/."
+    }
+  },
+  "required": [
+    "project"
+  ],
+  "additionalProperties": false
+}
+```
+
+### `read_file`
+
+Reads a text file of a project (a script, a scene file, a map, an entity, a manifest). Long files come in pieces: use from_line and max_lines to page. Binary files (models, pictures, sounds) cannot be read.
+
+Arguments: `project` and `path` (required), `from_line` (default 1), `max_lines` (default 300, at most 1000). The answer starts with a header line `# <path> lines A-B of N` so you know whether there is more. One answer is at most 60,000 characters.
+
+Example: `{"name":"read_file","arguments":{"project":"my.game","path":"main.lua","from_line":1,"max_lines":200}}`
+
+Errors: `E_NOT_FOUND` (project or file), `E_BINARY`, `E_ARGS`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string",
+      "description": "The project id from list_projects."
+    },
+    "path": {
+      "type": "string",
+      "description": "The file path from list_files, for example main.lua or scenes/house.json."
+    },
+    "from_line": {
+      "type": "integer",
+      "description": "First line to return, counting from 1. Default 1."
+    },
+    "max_lines": {
+      "type": "integer",
+      "description": "How many lines to return, 1 to 1000. Default 300."
+    }
+  },
+  "required": [
+    "project",
+    "path"
+  ],
+  "additionalProperties": false
+}
+```
+
+### `scene_objects`
+
+Reads a scene file (scenes/<name>.json) the way the Studio opens it, with the linked map and the entities worked out, and lists its objects: id, model, position, rotation, scale, visible. Also gives the camera, the number of lights and any problems found in the file.
+
+Arguments: `project` (required), `path` (optional, default the first scene file), `offset` (default 0), `max_objects` (default 100, at most 500). The answer has `total` so you can page with `offset`. `problems` lists what is wrong in the file (a missing map, a bad entity name); an empty list means the file loaded cleanly.
+
+Example: `{"name":"scene_objects","arguments":{"project":"my.game","path":"scenes/house.json"}}`
+
+Errors: `E_NOT_FOUND`, `E_ARGS` (the path is not under `scenes/`), `E_FAILED` (the file is not valid scene JSON).
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string",
+      "description": "The project id from list_projects."
+    },
+    "path": {
+      "type": "string",
+      "description": "The scene file, for example scenes/house.json. Default: the first scene file of the project."
+    },
+    "offset": {
+      "type": "integer",
+      "description": "Skip this many objects. Default 0."
+    },
+    "max_objects": {
+      "type": "integer",
+      "description": "How many objects to return, 1 to 500. Default 100."
+    }
+  },
+  "required": [
+    "project"
+  ],
+  "additionalProperties": false
+}
+```
+
+### `read_log`
+
+Reads the newest lines of a project's script log (what kb.log and the engine wrote while it ran), oldest first. Each line is `HH:mm:ss.SSS [D|I|W|E] text`. Use level E to see only errors.
+
+Arguments: `project` (required), `level` (optional, `E`, `W`, `I` or `D`), `max_lines` (default 100, at most 500). The log is kept in memory while the app runs, so an empty log can mean the project has not run since the app started.
+
+Example: `{"name":"read_log","arguments":{"project":"my.game","level":"E"}}`
+
+Errors: `E_NOT_FOUND`, `E_ARGS`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string",
+      "description": "The project id from list_projects."
+    },
+    "level": {
+      "type": "string",
+      "enum": [
+        "E",
+        "W",
+        "I",
+        "D"
+      ],
+      "description": "Only lines of this level. E is error, W warning, I info, D debug. Default: all."
+    },
+    "max_lines": {
+      "type": "integer",
+      "description": "How many of the newest lines, 1 to 500. Default 100."
+    }
+  },
+  "required": [
+    "project"
+  ],
+  "additionalProperties": false
+}
+```
+
+### `check_syntax`
+
+Compiles a script file of a project without running it, with the same Lua or QuickJS that runs plugins, and reports the first syntax mistake with its line. Default file: the main script.
+
+Arguments: `project` (required), `path` (optional, a .lua or .js file; default the main script). Answers `OK` or `line N: message` followed by the text of that line. The compilers stop at the first mistake, so fix it and call again for the next one.
+
+Example: `{"name":"check_syntax","arguments":{"project":"my.game"}}`
+
+Errors: `E_NOT_FOUND`, `E_BINARY`, `E_UNAVAILABLE` (this phone cannot run the checker).
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string",
+      "description": "The project id from list_projects."
+    },
+    "path": {
+      "type": "string",
+      "description": "The script file, for example main.lua. Default: the project's main script."
+    }
+  },
+  "required": [
+    "project"
+  ],
+  "additionalProperties": false
+}
+```
+
+### `read_console`
+
+Reads the newest lines of this MCP server's own console: every call made to it with its time, tool, input, result, milliseconds and, for a failure, the error code and hint. Use it to see why one of your calls failed.
+
+Arguments: `only_errors` (default false), `max_lines` (default 30, at most 200). The console keeps the newest 300 entries in memory; the token is never in it.
+
+Example: `{"name":"read_console","arguments":{"only_errors":true}}`
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "only_errors": {
+      "type": "boolean",
+      "description": "Only failed calls. Default false."
+    },
+    "max_lines": {
+      "type": "integer",
+      "description": "How many of the newest entries, 1 to 200. Default 30."
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+## Errors
+
+A tool that fails still answers normally: the result has `isError: true` and its text starts with an error code, then the message, then a hint. A call to a tool that does not exist is a JSON-RPC error (`-32602`); a method that does not exist is `-32601`; a body that is not JSON is `-32700`.
+
+| Code | Meaning |
+|---|---|
+| `E_ARGS` | An argument is missing, has the wrong type or is out of range. |
+| `E_NOT_FOUND` | The project, file or scene does not exist. |
+| `E_BINARY` | The file is not text (a model, a picture, a sound). Only text files can be read. |
+| `E_TOO_BIG` | The answer would be longer than the limit. |
+| `E_UNAVAILABLE` | The phone cannot do this right now (for example the syntax checker is not available). |
+| `E_FAILED` | The tool failed inside PocketLight. The console has the details. |
+
+## The console
+
+Every call is one entry on the MCP page: time, tool, what was asked, what came back, milliseconds, and for a failure the code and the hint. **Copy console** puts all of it on the clipboard. The newest 300 entries are kept in memory only, and the token is never in them. An AI can read the same console with `read_console`.

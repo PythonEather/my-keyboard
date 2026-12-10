@@ -1,0 +1,323 @@
+package com.expressive.keyboard
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/*
+ * 12.1.0 beta 70, PocketLight MCP: the tools an AI assistant can call, and the one command list they stand on.
+ *
+ * [StudioCommands] is the list of things the Studio can do that do not depend on a screen: list projects, list and read files, read a log,
+ * check a script. The MCP tools are thin wrappers over it: each reads its arguments, calls one command and shapes the answer, and a bad call
+ * becomes an [McpError] with a code and a hint, never a crash. [AndroidStudioCommands] (McpRuntime.kt) is the real list; the tests use a fake.
+ * Beta 70 has read-only tools only. A tool that changes something (move an object, save a scene, press Play) comes with the Write switch in
+ * beta 71 and goes through this same list.
+ *
+ * Every tool carries its own [McpTool.doc] text, and docs/MCP.md is built from the tool list by [McpDocs], so a tool cannot ship without docs:
+ * McpDocsTest fails when a tool has no doc or when the file is out of date.
+ *
+ * No Android classes here, so it is unit-tested on a plain JVM.
+ */
+
+/** A failed tool call: [code] is one of the E_ words of [McpErrors], [hint] says what to try next. */
+class McpError(val code: String, message: String, val hint: String) : Exception(message)
+
+object McpErrors {
+    /** Code to meaning, in the order the docs list them. */
+    val ALL: List<Pair<String, String>> = listOf(
+        "E_ARGS" to "An argument is missing, has the wrong type or is out of range.",
+        "E_NOT_FOUND" to "The project, file or scene does not exist.",
+        "E_BINARY" to "The file is not text (a model, a picture, a sound). Only text files can be read.",
+        "E_TOO_BIG" to "The answer would be longer than the limit.",
+        "E_UNAVAILABLE" to "The phone cannot do this right now (for example the syntax checker is not available).",
+        "E_FAILED" to "The tool failed inside PocketLight. The console has the details."
+    )
+}
+
+/** What the Studio can do without a screen. Real implementation: [AndroidStudioCommands]. */
+interface StudioCommands {
+    class Project(val id: String, val name: String, val version: String, val engine: String, val builtIn: Boolean, val enabled: Boolean, val files: Int)
+
+    /** [kind] is "manifest", "main", "text" or "binary". */
+    class FileEntry(val path: String, val kind: String, val bytes: Int)
+
+    fun appVersion(): String
+    fun projects(): List<Project>
+
+    /** The files of a project, or null when there is no such project. */
+    fun files(project: String): List<FileEntry>?
+
+    /** The text of a text file, or null when it cannot be read. */
+    fun readText(project: String, path: String): String?
+
+    /** The log of a project's script as lines, oldest first, or null when there is no such project. */
+    fun log(project: String): List<String>?
+
+    /** Whether the project's script is Lua (true), JavaScript (false), or null when there is no such project. */
+    fun isLua(project: String): Boolean?
+
+    /** The first syntax mistake of [source] as text ("line 4: ..."), or null when it compiles. Throws [McpError] E_UNAVAILABLE when the phone cannot check. */
+    fun syntax(source: String, lua: Boolean): String?
+}
+
+class McpTool(
+    val name: String,
+    val title: String,
+    val description: String,
+    /** The JSON schema of the arguments, as JSON text. */
+    val schema: String,
+    /** Longer text for docs/MCP.md: when to use it, an example call, what comes back. */
+    val doc: String,
+    val readOnly: Boolean = true,
+    val run: (JSONObject) -> String
+)
+
+class McpToolbox(private val host: StudioCommands, private val console: McpConsole) {
+    val tools: List<McpTool> = listOf(statusTool(), listProjectsTool(), listFilesTool(), readFileTool(), sceneObjectsTool(), readLogTool(), checkSyntaxTool(), readConsoleTool())
+
+    fun find(name: String): McpTool? = tools.firstOrNull { it.name == name }
+
+    // ------------------------------------------------------------------------------------------------ argument helpers
+
+    private fun str(a: JSONObject, key: String, required: Boolean = true): String? {
+        if (!a.has(key) || a.isNull(key)) {
+            if (required) throw McpError("E_ARGS", "Missing argument \"$key\".", "Add \"$key\" (a string) to the arguments.")
+            return null
+        }
+        val v = a.get(key)
+        if (v !is String) throw McpError("E_ARGS", "Argument \"$key\" must be a string.", "Send \"$key\" as text, for example \"$key\": \"value\".")
+        if (v.isBlank()) {
+            if (required) throw McpError("E_ARGS", "Argument \"$key\" is empty.", "Send a value for \"$key\".")
+            return null
+        }
+        return v
+    }
+
+    private fun int(a: JSONObject, key: String, def: Int, min: Int, max: Int): Int {
+        if (!a.has(key) || a.isNull(key)) return def
+        val v = a.get(key)
+        val n = when (v) {
+            is Int -> v.toLong()
+            is Long -> v
+            is Double -> if (v == Math.rint(v)) v.toLong() else null
+            else -> null
+        } ?: throw McpError("E_ARGS", "Argument \"$key\" must be a whole number.", "Send \"$key\" as a number such as $def.")
+        if (n < min || n > max) throw McpError("E_ARGS", "Argument \"$key\" must be from $min to $max (got $n).", "Send a number from $min to $max.")
+        return n.toInt()
+    }
+
+    private fun project(a: JSONObject): String {
+        val id = str(a, "project")!!
+        if (host.files(id) == null) {
+            val known = host.projects().map { it.id }
+            val near = known.filter { it.contains(id, ignoreCase = true) || id.contains(it, ignoreCase = true) }.take(5)
+            throw McpError(
+                "E_NOT_FOUND", "There is no project \"$id\".",
+                if (near.isNotEmpty()) "Did you mean: ${near.joinToString(", ")}? Call list_projects for every id." else "Call list_projects for the ids."
+            )
+        }
+        return id
+    }
+
+    private fun json(block: JSONObject.() -> Unit): String = JSONObject().apply(block).toString(1)
+
+    private fun floats(v: Any?): JSONArray? {
+        val l = v as? List<*> ?: return null
+        val out = JSONArray()
+        for (x in l) out.put(((x as? Number)?.toDouble() ?: 0.0).let { Math.round(it * 1000.0) / 1000.0 })
+        return out
+    }
+
+    // ------------------------------------------------------------------------------------------------ the tools
+
+    private fun statusTool() = McpTool(
+        "pocketlight_status", "PocketLight status",
+        "Shows the app version, the PocketLight engine number, how many projects there are and what this MCP server can do. A good first call.",
+        """{"type":"object","properties":{},"additionalProperties":false}""",
+        "Takes no arguments. Returns the app version, the engine number (the `engine` of the plugin header contract), the number of projects, the number of tools, and whether write tools are on.\n\nExample: `{\"name\":\"pocketlight_status\",\"arguments\":{}}`"
+    ) {
+        json {
+            put("app", host.appVersion())
+            put("engine", PocketLightContract.ENGINE)
+            put("projects", host.projects().size)
+            put("tools", tools.size)
+            put("writeTools", false)
+            put("note", "Beta 70 has read-only tools. Nothing you call here changes a project.")
+        }
+    }
+
+    private fun listProjectsTool() = McpTool(
+        "list_projects", "List projects",
+        "Lists every plugin and game project on the phone: id, name, version, engine (lua or js), whether it is built in, whether it is switched on, and how many files it has. The id is what the other tools take as `project`.",
+        """{"type":"object","properties":{"include_built_in":{"type":"boolean","description":"Also list the plugins that ship with the app. Default false."}},"additionalProperties":false}""",
+        "Argument `include_built_in` (boolean, default false): the plugins that ship with the app are many and usually not what you want, so they are left out unless asked for.\n\nExample: `{\"name\":\"list_projects\",\"arguments\":{}}`\n\nEach project has `id`, `name`, `version`, `engine`, `builtIn`, `enabled` and `files`."
+    ) { a ->
+        val withBuiltIn = a.optBoolean("include_built_in", false)
+        val list = host.projects().filter { withBuiltIn || !it.builtIn }
+        json {
+            put("count", list.size)
+            put("projects", JSONArray().also { arr ->
+                for (p in list) arr.put(JSONObject().put("id", p.id).put("name", p.name).put("version", p.version).put("engine", p.engine)
+                    .put("builtIn", p.builtIn).put("enabled", p.enabled).put("files", p.files))
+            })
+            if (!withBuiltIn) put("note", "Built-in plugins are left out. Send include_built_in true to list them.")
+        }
+    }
+
+    private fun listFilesTool() = McpTool(
+        "list_files", "List the files of a project",
+        "Lists the files inside one project (a plugin zip): path, kind (manifest, main, text or binary) and size in bytes. Scene files are under scenes/, maps under maps/, entities under entities/.",
+        """{"type":"object","properties":{"project":{"type":"string","description":"The project id from list_projects."},"prefix":{"type":"string","description":"Only paths that start with this, for example scenes/."}},"required":["project"],"additionalProperties":false}""",
+        "Arguments: `project` (required), `prefix` (optional, for example `scenes/`).\n\nExample: `{\"name\":\"list_files\",\"arguments\":{\"project\":\"my.game\",\"prefix\":\"scenes/\"}}`\n\nErrors: `E_NOT_FOUND` when the project id is wrong."
+    ) { a ->
+        val id = project(a)
+        val prefix = str(a, "prefix", false).orEmpty()
+        val all = host.files(id).orEmpty().filter { it.path.startsWith(prefix) }
+        json {
+            put("project", id)
+            put("count", all.size)
+            put("files", JSONArray().also { arr -> for (f in all) arr.put(JSONObject().put("path", f.path).put("kind", f.kind).put("bytes", f.bytes)) })
+        }
+    }
+
+    private fun readFileTool() = McpTool(
+        "read_file", "Read a text file",
+        "Reads a text file of a project (a script, a scene file, a map, an entity, a manifest). Long files come in pieces: use from_line and max_lines to page. Binary files (models, pictures, sounds) cannot be read.",
+        """{"type":"object","properties":{"project":{"type":"string","description":"The project id from list_projects."},"path":{"type":"string","description":"The file path from list_files, for example main.lua or scenes/house.json."},"from_line":{"type":"integer","description":"First line to return, counting from 1. Default 1."},"max_lines":{"type":"integer","description":"How many lines to return, 1 to 1000. Default 300."}},"required":["project","path"],"additionalProperties":false}""",
+        "Arguments: `project` and `path` (required), `from_line` (default 1), `max_lines` (default 300, at most 1000). The answer starts with a header line `# <path> lines A-B of N` so you know whether there is more. One answer is at most 60,000 characters.\n\nExample: `{\"name\":\"read_file\",\"arguments\":{\"project\":\"my.game\",\"path\":\"main.lua\",\"from_line\":1,\"max_lines\":200}}`\n\nErrors: `E_NOT_FOUND` (project or file), `E_BINARY`, `E_ARGS`."
+    ) { a ->
+        val id = project(a)
+        val path = str(a, "path")!!
+        val entry = host.files(id).orEmpty().firstOrNull { it.path == path }
+            ?: throw McpError("E_NOT_FOUND", "The project \"$id\" has no file \"$path\".", "Call list_files with project \"$id\" for the paths.")
+        if (entry.kind == "binary") throw McpError("E_BINARY", "\"$path\" is a binary file (${entry.bytes} bytes), not text.", "Only scripts, scenes, maps, entities and other text files can be read.")
+        val from = int(a, "from_line", 1, 1, Int.MAX_VALUE)
+        val count = int(a, "max_lines", 300, 1, 1000)
+        val text = host.readText(id, path) ?: throw McpError("E_FAILED", "\"$path\" could not be read.", "Try again; if it keeps failing, copy the console and report it.")
+        val lines = text.split("\n")
+        if (from > lines.size) throw McpError("E_ARGS", "from_line $from is past the end (the file has ${lines.size} lines).", "Send from_line from 1 to ${lines.size}.")
+        val to = minOf(lines.size, from + count - 1)
+        val body = lines.subList(from - 1, to).joinToString("\n")
+        if (body.length > MAX_TEXT) throw McpError("E_TOO_BIG", "Lines $from-$to are ${body.length} characters, more than $MAX_TEXT.", "Ask for fewer lines: send a smaller max_lines.")
+        "# $path lines $from-$to of ${lines.size}\n$body"
+    }
+
+    private fun sceneObjectsTool() = McpTool(
+        "scene_objects", "List the objects of a scene file",
+        "Reads a scene file (scenes/<name>.json) the way the Studio opens it, with the linked map and the entities worked out, and lists its objects: id, model, position, rotation, scale, visible. Also gives the camera, the number of lights and any problems found in the file.",
+        """{"type":"object","properties":{"project":{"type":"string","description":"The project id from list_projects."},"path":{"type":"string","description":"The scene file, for example scenes/house.json. Default: the first scene file of the project."},"offset":{"type":"integer","description":"Skip this many objects. Default 0."},"max_objects":{"type":"integer","description":"How many objects to return, 1 to 500. Default 100."}},"required":["project"],"additionalProperties":false}""",
+        "Arguments: `project` (required), `path` (optional, default the first scene file), `offset` (default 0), `max_objects` (default 100, at most 500). The answer has `total` so you can page with `offset`. `problems` lists what is wrong in the file (a missing map, a bad entity name); an empty list means the file loaded cleanly.\n\nExample: `{\"name\":\"scene_objects\",\"arguments\":{\"project\":\"my.game\",\"path\":\"scenes/house.json\"}}`\n\nErrors: `E_NOT_FOUND`, `E_ARGS` (the path is not under `scenes/`), `E_FAILED` (the file is not valid scene JSON)."
+    ) { a ->
+        val id = project(a)
+        val files = host.files(id).orEmpty()
+        val path = str(a, "path", false)
+            ?: files.firstOrNull { SceneFile.isScenePath(it.path) }?.path
+            ?: throw McpError("E_NOT_FOUND", "The project \"$id\" has no scene file.", "Call list_files with prefix \"scenes/\"; a project without one has no 3D scene saved yet.")
+        if (!SceneFile.isScenePath(path)) throw McpError("E_ARGS", "\"$path\" is not a scene file path (scene files are scenes/<name>.json).", "Call list_files with prefix \"scenes/\" for the scene files, or read other files with read_file.")
+        if (files.none { it.path == path }) throw McpError("E_NOT_FOUND", "The project \"$id\" has no file \"$path\".", "Call list_files with prefix \"scenes/\" for the scene files.")
+        val text = host.readText(id, path) ?: throw McpError("E_FAILED", "\"$path\" could not be read.", "Try again; if it keeps failing, copy the console and report it.")
+        val problems = ArrayList<String>()
+        val loaded = try {
+            SceneFile.load(path, text, { p -> host.readText(id, p) }, problems)
+        } catch (e: Exception) {
+            throw McpError("E_FAILED", "\"$path\" could not be read as a scene file: ${e.message}", "Read it with read_file to see what is in it.")
+        } ?: throw McpError("E_FAILED", "\"$path\" is not a scene file: ${problems.firstOrNull() ?: "unknown format"}", "A scene file has \"format\": \"kb-scene\". Read it with read_file to see what is in it.")
+        val scene = loaded.scene
+        val objects = (scene["objects"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
+        val offset = int(a, "offset", 0, 0, Int.MAX_VALUE)
+        val max = int(a, "max_objects", 100, 1, 500)
+        val camera = scene["camera"] as? Map<*, *>
+        json {
+            put("project", id)
+            put("scene", path)
+            put("total", objects.size)
+            put("offset", offset)
+            (scene["map"] as? String ?: loaded.keep.mapLink)?.let { put("map", it) }
+            put("lights", (scene["lights"] as? List<*>)?.size ?: 0)
+            put("fog", scene["fog"] != null)
+            if (camera != null) put("camera", JSONObject().also { c ->
+                floats(camera["pos"])?.let { c.put("pos", it) }
+                floats(camera["target"])?.let { c.put("target", it) }
+                (camera["fov"] as? Number)?.let { c.put("fov", it.toDouble()) }
+            })
+            put("objects", JSONArray().also { arr ->
+                for (o in objects.drop(offset).take(max)) {
+                    val j = JSONObject()
+                    val oid = o["id"] as? String
+                    j.put("id", oid ?: "")
+                    (o["model"] as? String)?.let { j.put("model", it) }
+                    if (oid != null) loaded.keep.entityOf[oid]?.let { j.put("entity", it.name) }
+                    floats(o["pos"])?.let { j.put("pos", it) }
+                    floats(o["rot"])?.let { j.put("rot", it) }
+                    floats(o["scale"])?.let { j.put("scale", it) }
+                    if (o["visible"] == false) j.put("visible", false)
+                    if (oid != null && oid in loaded.keep.mapIds) j.put("fromMap", true)
+                    arr.put(j)
+                }
+            })
+            put("problems", JSONArray(problems))
+        }
+    }
+
+    private fun readLogTool() = McpTool(
+        "read_log", "Read the script log of a project",
+        "Reads the newest lines of a project's script log (what kb.log and the engine wrote while it ran), oldest first. Each line is `HH:mm:ss.SSS [D|I|W|E] text`. Use level E to see only errors.",
+        """{"type":"object","properties":{"project":{"type":"string","description":"The project id from list_projects."},"level":{"type":"string","enum":["E","W","I","D"],"description":"Only lines of this level. E is error, W warning, I info, D debug. Default: all."},"max_lines":{"type":"integer","description":"How many of the newest lines, 1 to 500. Default 100."}},"required":["project"],"additionalProperties":false}""",
+        "Arguments: `project` (required), `level` (optional, `E`, `W`, `I` or `D`), `max_lines` (default 100, at most 500). The log is kept in memory while the app runs, so an empty log can mean the project has not run since the app started.\n\nExample: `{\"name\":\"read_log\",\"arguments\":{\"project\":\"my.game\",\"level\":\"E\"}}`\n\nErrors: `E_NOT_FOUND`, `E_ARGS`."
+    ) { a ->
+        val id = project(a)
+        val level = str(a, "level", false)
+        if (level != null && level !in listOf("E", "W", "I", "D")) throw McpError("E_ARGS", "Argument \"level\" must be E, W, I or D (got \"$level\").", "Send one of E, W, I, D, or leave level out.")
+        val max = int(a, "max_lines", 100, 1, 500)
+        val all = host.log(id).orEmpty().filter { it.isNotBlank() }
+        val shown = all.filter { level == null || it.contains(" [$level] ") }.takeLast(max)
+        val body = shown.joinToString("\n")
+        if (body.length > MAX_TEXT) throw McpError("E_TOO_BIG", "The log lines are ${body.length} characters, more than $MAX_TEXT.", "Send a smaller max_lines.")
+        if (shown.isEmpty()) "# ${id}: no log lines" + (if (level != null) " at level $level" else "") + " (${all.size} lines in the log in all). The project may not have run since the app started."
+        else "# $id: ${shown.size} of ${all.size} log lines\n$body"
+    }
+
+    private fun checkSyntaxTool() = McpTool(
+        "check_syntax", "Check a script for syntax mistakes",
+        "Compiles a script file of a project without running it, with the same Lua or QuickJS that runs plugins, and reports the first syntax mistake with its line. Default file: the main script.",
+        """{"type":"object","properties":{"project":{"type":"string","description":"The project id from list_projects."},"path":{"type":"string","description":"The script file, for example main.lua. Default: the project's main script."}},"required":["project"],"additionalProperties":false}""",
+        "Arguments: `project` (required), `path` (optional, a .lua or .js file; default the main script). Answers `OK` or `line N: message` followed by the text of that line. The compilers stop at the first mistake, so fix it and call again for the next one.\n\nExample: `{\"name\":\"check_syntax\",\"arguments\":{\"project\":\"my.game\"}}`\n\nErrors: `E_NOT_FOUND`, `E_BINARY`, `E_UNAVAILABLE` (this phone cannot run the checker)."
+    ) { a ->
+        val id = project(a)
+        val files = host.files(id).orEmpty()
+        val path = str(a, "path", false) ?: files.firstOrNull { it.kind == "main" }?.path
+            ?: throw McpError("E_NOT_FOUND", "The project \"$id\" has no main script.", "Call list_files and pass the path of a .lua or .js file.")
+        val entry = files.firstOrNull { it.path == path }
+            ?: throw McpError("E_NOT_FOUND", "The project \"$id\" has no file \"$path\".", "Call list_files with project \"$id\" for the paths.")
+        if (entry.kind == "binary") throw McpError("E_BINARY", "\"$path\" is a binary file, not a script.", "Pass the path of a .lua or .js file.")
+        val lua = when {
+            path.endsWith(".lua") -> true
+            path.endsWith(".js") -> false
+            else -> host.isLua(id) ?: true
+        }
+        val source = host.readText(id, path) ?: throw McpError("E_FAILED", "\"$path\" could not be read.", "Try again; if it keeps failing, copy the console and report it.")
+        val problem = host.syntax(source, lua)
+        if (problem == null) "OK: $path compiles (${if (lua) "Lua" else "JavaScript"})."
+        else {
+            val n = Regex("^line (\\d+):").find(problem)?.groupValues?.get(1)?.toIntOrNull()
+            val at = if (n != null) source.split("\n").getOrNull(n - 1)?.trim()?.take(160) else null
+            "$path: $problem" + (if (at != null) "\n  $n | $at" else "")
+        }
+    }
+
+    private fun readConsoleTool() = McpTool(
+        "read_console", "Read the MCP console",
+        "Reads the newest lines of this MCP server's own console: every call made to it with its time, tool, input, result, milliseconds and, for a failure, the error code and hint. Use it to see why one of your calls failed.",
+        """{"type":"object","properties":{"only_errors":{"type":"boolean","description":"Only failed calls. Default false."},"max_lines":{"type":"integer","description":"How many of the newest entries, 1 to 200. Default 30."}},"additionalProperties":false}""",
+        "Arguments: `only_errors` (default false), `max_lines` (default 30, at most 200). The console keeps the newest 300 entries in memory; the token is never in it.\n\nExample: `{\"name\":\"read_console\",\"arguments\":{\"only_errors\":true}}`"
+    ) { a ->
+        val max = int(a, "max_lines", 30, 1, 200)
+        val all = console.snapshot().filter { !a.optBoolean("only_errors", false) || !it.ok }
+        val shown = all.takeLast(max)
+        if (shown.isEmpty()) "# console: no entries"
+        else "# console: ${shown.size} of ${all.size} entries\n" + shown.joinToString("\n") { McpConsole.format(it) }
+    }
+
+    companion object {
+        const val MAX_TEXT = 60_000
+    }
+}

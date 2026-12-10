@@ -44,7 +44,7 @@ internal object FullBackup {
     private const val MAX_BYTES = 2L * 1024 * 1024 * 1024
     private const val MAX_ENTRIES = 50_000
     /** Tied to this phone (folder permission), never copied. */
-    private val DEVICE_PREFS = setOf("expressive_keyboard_local", "v12_safe_mode")
+    private val DEVICE_PREFS = setOf("expressive_keyboard_local", "v12_safe_mode", "pocketlight_mcp")
     internal val PERSONAL_PREFS = setOf(WordPredictorEngine.DATA_PREFS, "typing_history")
     internal val PERSONAL_FILES = setOf("clip_history.json", "clips", "clip_categories.json")
     private val PREF_NAME = Regex("[A-Za-z0-9._-]+")

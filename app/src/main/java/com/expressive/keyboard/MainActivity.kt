@@ -154,6 +154,7 @@ class MainActivity : ComponentActivity() {
         IconStore.ensureLoaded(this)
         AppIcons.repair(this)
         PluginRepository.ensureLoaded(this)
+        McpRuntime.startIfEnabled(this)
         EmojiCatalog.warmUp(this)
         enableEdgeToEdge()
         setContent {

@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta70
+
+- **MCP server (read-only).** PocketLight start screen → **AI (MCP)**: a switch (off by default) that lets an AI app on the same phone read your projects through eight tools: status, projects, files, a text file, the objects of a scene, the script log, a syntax check and the MCP console. A token in the link keeps others out, **New token** kills the old link at once, and every call shows in an error console with its result, time and, for a failure, a code and a hint. Nothing it can call changes a project. Tools and errors are in `docs/MCP.md`.
+
 ## 12.1.0beta69
 
 - **Quality tiers** (Low, Medium, High, and Auto in Diagnostics → Graphics quality): lights per pixel, the highest resolution and frame rate, a draw distance and the cheap sun shadow follow the tier. Auto starts from the phone's memory, goes down a tier when the resolution is at its lowest and frames are still too long, and tries one up after a long calm run. `kb.quality()` tells a plugin the tier; check `kb.supports("qualityTiers")`. Notes in `release-notes/12.1.0beta69.md`.
