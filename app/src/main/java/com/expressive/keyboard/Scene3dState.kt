@@ -209,7 +209,7 @@ class SceneState(
     var render = SceneRender()
 
     /** 12.1.0 beta 77: the particle emitters of the scene (`particles` in a patch). One system, shared by every copy for drawing: it lives on. */
-    @Volatile internal var particles: ParticleSystem? = null
+    @Volatile internal var particles: Particle3dSystem? = null
 
     /**
      * 12.1.0 beta 12: a number that goes up whenever a patch touches the objects (changes, adds or removes one). A copy for drawing
@@ -286,7 +286,7 @@ class SceneState(
         if (patch.containsKey("particles")) {
             val v = patch["particles"]
             if (v == null || v == false) particles?.clear()
-            else (particles ?: ParticleSystem().also { particles = it }).applyPatch(v)
+            else (particles ?: Particle3dSystem().also { particles = it }).applyPatch(v)
         }
     }
 

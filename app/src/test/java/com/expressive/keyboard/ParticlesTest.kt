@@ -11,14 +11,14 @@ class ParticlesTest {
     private val base = 1_000_000_000L
     private fun ns(sec: Float) = base + (sec * 1e9f).toLong()
 
-    private fun system(vararg emitters: Pair<String, Map<String, Any?>>): ParticleSystem {
-        val s = ParticleSystem()
+    private fun system(vararg emitters: Pair<String, Map<String, Any?>>): Particle3dSystem {
+        val s = Particle3dSystem()
         s.applyPatch(mapOf(*emitters))
         return s
     }
 
     /** Runs the system for [seconds] in steps of [step], from the time 0. */
-    private fun run(s: ParticleSystem, seconds: Float, caps: ParticleCaps = ParticleCaps.HIGH, step: Float = 0.05f, from: Float = 0f): Float {
+    private fun run(s: Particle3dSystem, seconds: Float, caps: ParticleCaps = ParticleCaps.HIGH, step: Float = 0.05f, from: Float = 0f): Float {
         var t = from
         val end = from + seconds
         s.update(ns(t), caps)
@@ -28,7 +28,7 @@ class ParticlesTest {
 
     private fun smoke(extra: Map<String, Any?> = emptyMap()) = "smoke" to (mapOf<String, Any?>("rate" to 10.0, "life" to 5.0, "speed" to 0.0) + extra)
 
-    private fun lines(s: ParticleSystem): List<String> { val l = ArrayList<String>(); s.drainLog { l.add(it) }; return l }
+    private fun lines(s: Particle3dSystem): List<String> { val l = ArrayList<String>(); s.drainLog { l.add(it) }; return l }
 
     @Test fun anEmitterSpawnsAboutRateTimesTime() {
         val s = system(smoke())
@@ -79,7 +79,7 @@ class ParticlesTest {
     }
 
     @Test fun theSceneTotalIsCappedWhateverTheEmittersAsk() {
-        val s = ParticleSystem()
+        val s = Particle3dSystem()
         val m = LinkedHashMap<String, Any?>()
         for (i in 0 until 16) m["e$i"] = mapOf("rate" to 400.0, "life" to 10.0, "max" to 256, "speed" to 0.0)
         s.applyPatch(m)
@@ -89,7 +89,7 @@ class ParticlesTest {
     }
 
     @Test fun moreThanSixteenEmittersAreRefused() {
-        val s = ParticleSystem()
+        val s = Particle3dSystem()
         val m = LinkedHashMap<String, Any?>()
         for (i in 0 until 20) m["e$i"] = mapOf("rate" to 1.0)
         s.applyPatch(m)
@@ -235,7 +235,7 @@ class ParticlesTest {
     }
 
     @Test fun badInputSaysWhatIsWrongAndDoesNotCrash() {
-        val s = ParticleSystem()
+        val s = Particle3dSystem()
         s.applyPatch("hello")
         s.applyPatch(mapOf("bad name!" to mapOf("rate" to 1.0), "ok" to "nope", "sh" to mapOf("shape" to "star", "dir" to listOf(0.0, 0.0, 0.0))))
         val l = lines(s)

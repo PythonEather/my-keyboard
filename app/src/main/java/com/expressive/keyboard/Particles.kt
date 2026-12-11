@@ -81,7 +81,7 @@ internal class ParticleDraw(capacity: Int) {
     val capacity: Int get() = x.size
 }
 
-internal class ParticleSystem {
+internal class Particle3dSystem {
     private class Pool(val cap: Int) {
         var n = 0
         val x = FloatArray(cap); val y = FloatArray(cap); val z = FloatArray(cap)

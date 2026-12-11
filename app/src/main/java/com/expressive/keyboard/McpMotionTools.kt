@@ -151,14 +151,14 @@ internal object McpMotion {
             else -> throw McpError("E_ARGS", "Argument \"tier\" must be low, medium, high or all.", "Send \"all\" to compare the three.")
         }
         val sb = StringBuilder()
-        val first = ParticleSystem()
+        val first = Particle3dSystem()
         first.applyPatch(raw)
         first.drainLog { sb.append(it).append('\n') }
         if (first.emitterCount == 0) return sb.append("The engine would start no emitter.").toString()
         sb.append("dry run of ${String.format(Locale.US, "%.1f", seconds)} s at 30 steps a second (the draw cost is not measured, only the counts):\n")
         for (id in tiers) {
             val caps = ParticleCaps.forTier(id)
-            val ps = ParticleSystem()
+            val ps = Particle3dSystem()
             ps.applyPatch(raw)
             ps.drainLog { }
             val base = 1_000_000_000L
