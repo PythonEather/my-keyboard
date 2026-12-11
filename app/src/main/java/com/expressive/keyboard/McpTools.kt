@@ -29,7 +29,10 @@ object McpErrors {
         "E_BINARY" to "The file is not text (a model, a picture, a sound). Only text files can be read.",
         "E_TOO_BIG" to "The answer would be longer than the limit.",
         "E_UNAVAILABLE" to "The phone cannot do this right now (for example the syntax checker is not available).",
-        "E_FAILED" to "The tool failed inside PocketLight. The console has the details."
+        "E_FAILED" to "The tool failed inside PocketLight. The console has the details.",
+        "E_WRITE_OFF" to "The tool changes something and the Write switch on the AI (MCP) page is off.",
+        "E_NOT_OPEN" to "The tool needs the Studio open on the project (with its Scene tab on screen) and it is not.",
+        "E_BUSY" to "Something is already running (a play session). End it first."
     )
 }
 
@@ -77,9 +80,9 @@ class McpTool(
     val run: (JSONObject) -> String
 )
 
-class McpToolbox(private val host: StudioCommands, private val console: McpConsole, private val writer: StudioWriter? = null) {
+class McpToolbox(private val host: StudioCommands, private val console: McpConsole, private val writer: StudioWriter? = null, private val play: McpPlay = McpPlay(NoStudioPlayer)) {
     val tools: List<McpTool> = listOf(statusTool(), listProjectsTool(), listFilesTool(), readFileTool(), sceneObjectsTool(), readLogTool(), checkSyntaxTool(), readConsoleTool()) +
-        (writer?.let { mcpWriteTools(host, it) } ?: emptyList())
+        (writer?.let { mcpWriteTools(host, it, play) } ?: emptyList())
 
     fun find(name: String): McpTool? = tools.firstOrNull { it.name == name }
 

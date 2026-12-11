@@ -856,7 +856,7 @@ object ScriptHost {
     fun lastScenesOf(pluginId: String): List<OverlayItem.Gl> = lastScenes[pluginId].orEmpty()
 
     // 12.1.0 beta 59: the Studio opens a game's screen by itself, without a game window, so its scene loads without playing it first
-    private var studioPlugin: String? = null
+    @Volatile private var studioPlugin: String? = null
     private var studioTried: Mod? = null
     private var studioOpened: Mod? = null
     private var studioKeptOverlay: List<OverlayItem> = emptyList()
@@ -890,8 +890,28 @@ object ScriptHost {
         val id = studioPlugin
         val m = studioOpened
         StudioRuntime.session = true
+        StudioRuntime.sessionId++
         StudioRuntime.playing = true
         if (m != null && id != null) { studioClose(); mods[id]?.let(::studioScreen) }
+    }
+
+    /** 12.1.0 beta 78: the project the docked Studio has open right now (it sets this while it is on screen), or null. Used by the MCP play tools. */
+    fun studioProject(): String? = studioPlugin
+
+    /**
+     * 12.1.0 beta 78: runs [block] on the main thread and waits up to [waitMs] for it. Returns false when it did not finish in time (the block may
+     * still run later). A failure inside [block] is thrown again on the calling thread.
+     */
+    fun runOnMain(waitMs: Long, block: () -> Unit): Boolean {
+        if (Looper.myLooper() === Looper.getMainLooper()) { block(); return true }
+        val done = java.util.concurrent.CountDownLatch(1)
+        val failure = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+        main.post {
+            try { block() } catch (t: Throwable) { failure.set(t) } finally { done.countDown() }
+        }
+        val finished = done.await(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        failure.get()?.let { throw it }
+        return finished
     }
 
     /** Unity's Pause: frames and timers stop, and the sound is cut. */

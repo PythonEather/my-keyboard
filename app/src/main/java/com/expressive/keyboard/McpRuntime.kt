@@ -100,6 +100,44 @@ internal class AndroidStudioWriter(private val app: Context) : StudioWriter {
     override fun setEnabled(project: String, on: Boolean) { PluginRepository.setEnabled(app, project, on) }
 }
 
+/** 12.1.0 beta 78: presses Play and Stop in the docked Studio for the play_project and stop_project tools (see McpPlayTools.kt). */
+internal class AndroidStudioPlayer : StudioPlayer {
+    private var timer: java.util.concurrent.ScheduledExecutorService? = null
+
+    private fun mainOrFail(what: String, block: () -> Unit) {
+        if (!ScriptHost.runOnMain(2000L, block)) {
+            throw McpError("E_FAILED", "The phone did not answer within 2 seconds ($what).", "Try again; if it keeps failing, copy the console and the log.")
+        }
+    }
+
+    override fun openProject(): String? = ScriptHost.studioProject()
+    override fun sceneVisible(): Boolean = StudioRuntime.sceneVisible
+    override fun session(): Int = if (StudioRuntime.session) StudioRuntime.sessionId else 0
+    override fun play(): Int {
+        mainOrFail("Play") { ScriptHost.studioPlay() }
+        return session()
+    }
+    override fun stop() = mainOrFail("Stop") { ScriptHost.studioStop() }
+
+    @Synchronized
+    override fun later(ms: Long, r: () -> Unit): () -> Unit {
+        val t = timer ?: java.util.concurrent.Executors.newSingleThreadScheduledExecutor { run ->
+            Thread(run, "mcp-play").also { it.isDaemon = true }
+        }.also { timer = it }
+        val f = t.schedule({
+            try { r() } catch (e: Throwable) {
+                McpRuntime.console.problem("play_project", "time limit", "E_FAILED", e.toString(), "Press Stop in the Studio.")
+            }
+        }, ms, java.util.concurrent.TimeUnit.MILLISECONDS)
+        return { f.cancel(false) }
+    }
+
+    override fun log(project: String, text: String) = ScriptHost.log(project, text)
+    override fun nowMs(): Long = android.os.SystemClock.elapsedRealtime()
+
+    @Synchronized fun close() { timer?.shutdownNow(); timer = null }
+}
+
 internal object McpRuntime {
     /** Not saved: writing is off again after the app restarts. */
     var writeOn by mutableStateOf(false)
@@ -138,6 +176,8 @@ internal object McpRuntime {
         private set
     private var relay: McpRelay? = null
     private var dispatcher: McpDispatcher? = null
+    private var play: McpPlay? = null
+    private var player: AndroidStudioPlayer? = null
 
     fun relayWanted(c: Context): Boolean = prefs(c).getBoolean("relay", false)
 
@@ -202,7 +242,9 @@ internal object McpRuntime {
         if (server != null) return
         val app = c.applicationContext
         token(app)
-        val toolbox = McpToolbox(AndroidStudioCommands(app), console, AndroidStudioWriter(app))
+        val androidPlayer = AndroidStudioPlayer()
+        val mcpPlay = McpPlay(androidPlayer)
+        val toolbox = McpToolbox(AndroidStudioCommands(app), console, AndroidStudioWriter(app), mcpPlay)
         val dispatcher = McpDispatcher(toolbox, console) { BuildConfig.VERSION_NAME }
         val s = McpServer(dispatcher, console, { tokenValue })
         try {
@@ -212,6 +254,8 @@ internal object McpRuntime {
             on = true
             error = null
             this.dispatcher = dispatcher
+            this.play = mcpPlay
+            this.player = androidPlayer
             restartRelay(app)
         } catch (e: Exception) {
             on = false
@@ -223,6 +267,11 @@ internal object McpRuntime {
 
     private fun stop(reason: String) {
         writeOn = false
+        // a run that MCP started ends with MCP (its Stop is pressed here, and the run's log says why)
+        try { play?.shutdown("MCP was switched off") } catch (e: Exception) { console.problem("server", "stop", "E_FAILED", e.toString(), "Press Stop in the Studio.") }
+        play = null
+        player?.close()
+        player = null
         stopRelay()
         dispatcher = null
         server?.stop(reason)

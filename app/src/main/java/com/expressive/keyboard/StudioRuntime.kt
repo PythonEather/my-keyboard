@@ -49,6 +49,9 @@ internal object StudioRuntime {
 
     /** Unity style: false is edit mode (the game stands still and is silent), true is a play session started with Play and ended with Stop. */
     var session by mutableStateOf(false)
+
+    /** 12.1.0 beta 78: raised by every new Play, so MCP can tell a run it started from one the user started (it never ends the user's). */
+    @Volatile var sessionId = 0
     var stepTick by mutableIntStateOf(0)
 
     /** The Scene tab is the one on screen. The frames are sent only then: with the Code tab open the game would only slow the typing. */

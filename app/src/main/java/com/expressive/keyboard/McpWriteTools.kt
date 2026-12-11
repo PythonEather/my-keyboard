@@ -14,7 +14,7 @@ interface StudioWriter {
     fun setEnabled(project: String, on: Boolean)
 }
 
-fun mcpWriteTools(host: StudioCommands, w: StudioWriter): List<McpTool> {
+fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay(NoStudioPlayer)): List<McpTool> {
     fun fail(message: String, hint: String): Nothing = throw McpError("E_ARGS", message, hint)
     fun arg(a: JSONObject, k: String) = a.opt(k) as? String ?: fail("Missing text argument \"$k\".", "Add \"$k\".")
     fun tool(name: String, about: String, props: String, run: (JSONObject, String, String) -> String) = McpTool(
@@ -147,5 +147,5 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter): List<McpTool> {
         tool("undo", "Restores the version from before the last change (also a change saved in the Studio).", file) { _, p, _ ->
             if (w.undo(p)) "Restored the previous version of $p." else "Nothing to undo for $p."
         }
-    )
+    ) + mcpPlayTools(w, play)
 }

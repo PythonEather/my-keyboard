@@ -350,3 +350,14 @@ Emitters in a scene patch. The engine keeps the particles in pools made once, so
 - Tested on a computer: 27 tests on the pools, the caps, the governor, the sprites and the patch rules. Not tested: the drawing on a phone, and the draw cost, which is not measured at all yet. The caps are a first guess, to be set with the stress test on the Redmi 9C.
 - Not covered: particles are not saved in scene files, are not shown in the Studio's CPU preview, and are not drawn on the old drawing path (Diagnostics).
 
+## MCP Play and Stop (`play_project`, `stop_project`, beta 78)
+
+An AI assistant connected through MCP can try a project the way a player would: press Play in the Studio, let it run, read the log, and Stop.
+
+- `play_project` presses Play for up to 30 seconds (the default and the most) and presses Stop by itself when the time is up. The Studio has to be open on that project with its Scene tab on screen, because a game runs only there; the tool never opens anything in the background. It needs the Write switch.
+- `stop_project` ends a run that `play_project` started and says whether anything is playing. It does not need the Write switch.
+- Only a run started over MCP is ended by MCP. A Play you press yourself in the Studio is left alone (`E_BUSY`), and the time limit never stops a session that is not the one it started.
+- A run ends by itself when the time is up, when `stop_project` is called, when the MCP switch is turned off, or when you press Stop in the Studio.
+- Log lines in the project's own log: `mcp: play requested (N s limit)`, `mcp: play started, it stops by itself after N s`, `mcp: play stopped (why) after N s`, and `mcp: play ended after N s (stopped in the Studio)`.
+- Errors: `E_WRITE_OFF` (Write is off), `E_NOT_OPEN` (the Studio is not open on that project or its Scene tab is not showing), `E_BUSY` (something is already playing), `E_ARGS` (seconds outside 1 to 30). The full list is in docs/MCP.md.
+- Tested on a computer: 15 tests with a fake Studio and a fake clock (Write switch, Studio not open, time limit, early stop, your own session left alone, switch off). Not tested: the real Studio on a phone.

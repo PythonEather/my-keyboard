@@ -48,6 +48,8 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `add_object` | add object (changes a project) |
 | `set_enabled` | set enabled (changes a project) |
 | `undo` | undo (changes a project) |
+| `play_project` | Play a project for up to 30 seconds (changes a project) |
+| `stop_project` | Stop a run that play_project started (changes a project) |
 
 ### `pocketlight_status`
 
@@ -707,6 +709,56 @@ Arguments (JSON schema):
 }
 ```
 
+### `play_project`
+
+Presses Play in the Studio for a project and lets it run for up to 30 seconds, then presses Stop by itself. The Studio must be open on that project with its Scene tab on screen. Needs the Write switch on the phone.
+
+Use it to try a project the way a player would, then read what happened with `read_log` (and `scene_objects` for where things are). The answer comes back at once; the game keeps running on the phone until the time is up or you call `stop_project`. Before Play the Studio is in edit mode: the game stands still and is silent. Play starts it again from its edit state, with its timers, sound and vibration, exactly as the Play button does.
+
+Rules: the user has to have the project open in the Studio (PocketLight, Open Studio, Edit in Studio) with the Scene tab on screen, because a game only runs there; the tool never opens anything in the background. A Play that the user pressed in the Studio is never ended by a tool (`E_BUSY`). The limit is 30 seconds for every run, so ask for fewer seconds when a short look is enough.
+
+Log lines in the project's own log: `mcp: play requested (N s limit)`, `mcp: play started, it stops by itself after N s` and `mcp: play stopped (why) after N s`. The why is `the N s limit`, `stop_project`, or the MCP switch being turned off; if the user pressed Stop in the Studio first the note says `stopped in the Studio`.
+
+Example: `{"name":"play_project","arguments":{"project":"my.game","seconds":20}}`, wait about 20 seconds, then `read_log` with `project` `my.game`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string",
+      "description": "The project id from list_projects. The Studio must have it open."
+    },
+    "seconds": {
+      "type": "integer",
+      "description": "How long to let it run, 1 to 30. Default 30."
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `stop_project`
+
+Presses Stop in the Studio for a run that play_project started, and says what is playing. Does not need the Write switch.
+
+Use it to end a `play_project` run before its time is up, or to find out whether one is still going: it answers `Nothing is playing.` when there is none. It never ends a Play that the user pressed in the Studio; it says so instead. It is always allowed, also after Write was switched off, because ending a run is the safe direction.
+
+Example: `{"name":"stop_project","arguments":{}}`. The run's own log gets `mcp: play stopped (stop_project) after N s`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
 ## Errors
 
 A tool that fails still answers normally: the result has `isError: true` and its text starts with an error code, then the message, then a hint. A call to a tool that does not exist is a JSON-RPC error (`-32602`); a method that does not exist is `-32601`; a body that is not JSON is `-32700`.
@@ -719,6 +771,9 @@ A tool that fails still answers normally: the result has `isError: true` and its
 | `E_TOO_BIG` | The answer would be longer than the limit. |
 | `E_UNAVAILABLE` | The phone cannot do this right now (for example the syntax checker is not available). |
 | `E_FAILED` | The tool failed inside PocketLight. The console has the details. |
+| `E_WRITE_OFF` | The tool changes something and the Write switch on the AI (MCP) page is off. |
+| `E_NOT_OPEN` | The tool needs the Studio open on the project (with its Scene tab on screen) and it is not. |
+| `E_BUSY` | Something is already running (a play session). End it first. |
 
 ## The console
 

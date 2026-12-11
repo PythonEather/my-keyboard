@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta78
+
+- MCP tools play_project and stop_project: an AI assistant can press Play in the Studio for up to 30 seconds, read the log, and Stop. The Studio must be open on the project (Scene tab); play needs the Write switch, stop does not.
+- A Play you press yourself is never ended by a tool. The run's own log shows `mcp: play requested`, `started` and `stopped (why)`.
+- New MCP error codes E_NOT_OPEN, E_BUSY and E_WRITE_OFF. Documented in docs/MCP.md.
+
 ## 12.1.0beta77
 
 - Animation state machines for skinned 3D models (Lua and JS): `anim = { machine = {...} }` with parameters and triggers, blend states (walk to run by speed), transitions that fade, and layers on some bones only. `kb.supports("animMachine")`.
