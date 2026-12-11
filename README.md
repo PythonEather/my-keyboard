@@ -179,3 +179,9 @@ To enable GIF search, put your own Giphy key into `GIPHY_API_KEY` in
 ## License
 
 [MIT](LICENSE). The native physics engine [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT) is included in `app/src/main/jni/jolt`.
+
+## 💬 Feedback
+
+I am most active on Telegram, so feedback, bug reports and suggestions get noticed and accepted much faster there: https://t.me/PythonEather
+
+GitHub issues are welcome too, but they may take longer for me to notice.
