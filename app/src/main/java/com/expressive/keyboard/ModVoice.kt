@@ -95,6 +95,15 @@ internal class ModVoice(
     var rate = 1f
     var distance = 0f
     var maxDistance = 20f
+    /** 12.1.0 beta 75: full volume up to refDistance, then the volume falls by rolloff (1 = like OpenAL). */
+    var refDistance = 1f
+    var rolloff = 1f
+    /** 12.1.0 beta 75, positional audio: where the sound is (x, y, z) or null for a sound without a place, how strong the doppler pitch is (0 = off), and the follow-up of it. */
+    var pos: FloatArray? = null
+    var doppler = 0f
+    val dopplerTracker = SpatialAudio.Doppler()
+    /** The pitch factor the doppler effect puts on [pitch] right now. */
+    var dopplerFactor = 1f
     /** 0..1: сколько сигнала уходит в реверберацию. */
     var reverbSend = 0f
     var reverbSize = 0.5f
@@ -111,7 +120,7 @@ internal class ModVoice(
      */
     private val onThread = BetaPrefs.voiceThread
     @Volatile private var updateQueued = false
-    private val applied = FloatArray(8)
+    private val applied = FloatArray(11)
     private var appliedFor: MediaPlayer? = null
     private var ratedFor: MediaPlayer? = null
     private var ratedPitch = 1f
@@ -209,7 +218,7 @@ internal class ModVoice(
      */
     private fun apply(mp: MediaPlayer, withRate: Boolean) {
         val (l, r) = VoiceMath.panGains(pan)
-        val g = (volume * VoiceMath.distanceGain(distance, maxDistance)).coerceIn(0f, 1f)
+        val g = (volume * VoiceMath.distanceGain(distance, maxDistance, refDistance, rolloff)).coerceIn(0f, 1f)
         runCatching { mp.setVolume(l * g, r * g) }
         runCatching {
             if (reverbSend > 0f) {
@@ -222,12 +231,13 @@ internal class ModVoice(
             }
         }
         if (withRate) {
-            val wanted = pitch != 1f || rate != 1f
+            val shown = (pitch * dopplerFactor).coerceIn(0.25f, 4f)
+            val wanted = shown != 1f || rate != 1f
             val had = ratedFor === mp && (ratedPitch != 1f || ratedRate != 1f)
-            if ((wanted || had) && (ratedFor !== mp || pitch != ratedPitch || rate != ratedRate)) {
-                runCatching { mp.playbackParams = PlaybackParams().setPitch(pitch.coerceIn(0.25f, 4f)).setSpeed(rate.coerceIn(0.25f, 4f)) }
+            if ((wanted || had) && (ratedFor !== mp || shown != ratedPitch || rate != ratedRate)) {
+                runCatching { mp.playbackParams = PlaybackParams().setPitch(shown).setSpeed(rate.coerceIn(0.25f, 4f)) }
                 ratedFor = mp
-                ratedPitch = pitch
+                ratedPitch = shown
                 ratedRate = rate
             }
             appliedFor = mp
@@ -238,11 +248,26 @@ internal class ModVoice(
     private fun rememberApplied() {
         applied[0] = volume; applied[1] = pan; applied[2] = pitch; applied[3] = rate
         applied[4] = distance; applied[5] = maxDistance; applied[6] = reverbSend; applied[7] = reverbSize
+        applied[8] = refDistance; applied[9] = rolloff; applied[10] = dopplerFactor
     }
 
     private fun sameAsApplied() =
         applied[0] == volume && applied[1] == pan && applied[2] == pitch && applied[3] == rate &&
-            applied[4] == distance && applied[5] == maxDistance && applied[6] == reverbSend && applied[7] == reverbSize
+            applied[4] == distance && applied[5] == maxDistance && applied[6] == reverbSend && applied[7] == reverbSize &&
+            applied[8] == refDistance && applied[9] == rolloff && applied[10] == dopplerFactor
+
+    /**
+     * 12.1.0 beta 75: works out pan, distance and the doppler pitch from the listener and [pos]. Called by the script host when the listener
+     * moves, when the sound is played and when its `pos` is set. Returns false for a sound without a place.
+     */
+    fun place(listener: SpatialAudio.Listener, nowMs: Long): Boolean {
+        val p = pos ?: return false
+        val r = SpatialAudio.place(listener, p[0], p[1], p[2], if (doppler > 0f) dopplerTracker else null, doppler, nowMs)
+        pan = r.pan
+        distance = r.distance
+        dopplerFactor = r.pitchFactor
+        return true
+    }
 
     /** kb.setAudio: меняет параметры уже играющего звука. */
     fun update() {

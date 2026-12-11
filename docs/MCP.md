@@ -35,6 +35,7 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `read_console` | Read the MCP console (read-only) |
 | `ui_kit` | In-game UI kit reference (read-only) |
 | `set_controls` | set controls (changes a project) |
+| `audio_kit` | Positional audio reference (read-only) |
 | `write_file` | write file (changes a project) |
 | `replace_in_file` | replace in file (changes a project) |
 | `edit_object` | edit object (changes a project) |
@@ -343,6 +344,25 @@ Arguments (JSON schema):
   "required": [
     "project"
   ]
+}
+```
+
+### `audio_kit`
+
+Explains kb.audioListener and the pos, doppler, refDistance and rolloff options of kb.playAudio and kb.setAudio, and shows the audio lines of a project's main.lua.
+
+Call it before you add sound to a 3D project.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    }
+  }
 }
 ```
 

@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta75
+
+- Positional audio for Lua and JS plugins: kb.audioListener({ x, y, z, yaw }) and a pos option on kb.playAudio and kb.setAudio. The engine sets pan, volume and doppler pitch from the distance and direction. New options: doppler, refDistance, rolloff.
+- kb.supports("positionalAudio"), log lines for the listener and the first positional sounds.
+- MCP tool audio_kit: the reference and the audio lines of a project, documented in docs/MCP.md.
+- Licenses screen lists Jolt Physics, Lua, QuickJS and the PocketLight engine.
+
 ## 12.1.0beta74
 
 - In-game UI kit for Lua plugins (kb.ui): button, pedal, stick, steering slider and gauge.

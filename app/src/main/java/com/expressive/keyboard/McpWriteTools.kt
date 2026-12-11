@@ -51,6 +51,20 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter): List<McpTool> {
         "ui_kit", "In-game UI kit reference", "Explains kb.ui (in-game controls) and shows a project's controls.lua.",
         """{"type":"object","properties":{"project":{"type":"string"}}}""", "Call it before set_controls.", readOnly = true
     ) { a -> reference + (w.stored(a.optString("project"))?.let { PluginPackage.read(it, "controls.lua") }?.let { "\n\ncontrols.lua:\n$it" } ?: "") }
+    val audioReference = "Positional audio (Lua and JS, beta 75). Each frame, with the camera: kb.audioListener({ x, y, z, yaw }) (yaw in degrees, 0 faces -Z, a positive yaw turns left). " +
+        "Play: kb.playAudio(file, { pos = { x = 0, y = 0, z = -5 }, loop = true, doppler = 1, refDistance = 1, rolloff = 1, maxDistance = 60 }) returns an id. " +
+        "Move the source: kb.setAudio(id, { pos = { x = ..., y = ..., z = ... } }). pos = false takes the sound out of the world again. " +
+        "The engine sets pan, volume and pitch from the distance and direction. doppler 0 is off, 1 is real physics, up to 4. A positional sound is silent beyond maxDistance (default 20), so raise it on a big map. " +
+        "At most 8 sounds at once. Check kb.supports(\"positionalAudio\"). The log shows \"audio: listener at ...\" once and \"audio: sound N at ...\" for the first three positional sounds."
+    val audioKit = McpTool(
+        "audio_kit", "Positional audio reference", "Explains kb.audioListener and the pos, doppler, refDistance and rolloff options of kb.playAudio and kb.setAudio, and shows the audio lines of a project's main.lua.",
+        """{"type":"object","properties":{"project":{"type":"string"}}}""", "Call it before you add sound to a 3D project.", readOnly = true
+    ) { a ->
+        val lines = w.stored(a.optString("project"))?.let { PluginPackage.read(it, "main.lua") }
+            ?.lines()?.withIndex()?.filter { (_, l) -> "audioListener" in l || "playAudio" in l || "setAudio" in l }?.take(30)
+            ?.joinToString("\n") { (i, l) -> "${i + 1}: ${l.trim().take(160)}" }.orEmpty()
+        audioReference + if (lines.isNotEmpty()) "\n\nAudio lines in main.lua:\n$lines" else ""
+    }
     val setControls = tool("set_controls", "Writes controls.lua, the in-game controls of a Lua project.", """"controls":{"type":"array","items":{"type":"object"}}""") { a, p, s ->
         if (PluginPackage.list(s).none { it.path == "main.lua" }) fail("The UI kit is for Lua projects.", "Pick a project with main.lua.")
         val list = a.optJSONArray("controls")?.takeIf { it.length() in 1..24 } ?: fail("Send 1 to 24 controls.", "See ui_kit.")
@@ -69,7 +83,7 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter): List<McpTool> {
         put(p, s, "controls.lua", "-- written by the MCP tool set_controls\nlocal ui = kb.ui.new(\"hud\")\n${lines.joinToString("\n")}\nreturn ui\n") + " " + reference
     }
     return listOf(
-        uiHelp, setControls,
+        uiHelp, setControls, audioKit,
         tool("write_file", "Creates or replaces a whole text file (script, scene, map, entity).", """$file,"text":{"type":"string"}""") { a, p, s ->
             put(p, s, arg(a, "path"), arg(a, "text"))
         },

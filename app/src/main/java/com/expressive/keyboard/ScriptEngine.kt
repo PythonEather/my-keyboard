@@ -168,6 +168,10 @@ private class Mod(val plugin: KeyboardPlugin) {
     /** Звуки, которые мод сейчас играет (kb.playAudio). */
     val players = HashMap<Int, ModVoice>()
     var nextPlayer = 1
+    /** 12.1.0 beta 75: where the listener is (kb.audioListener); a sound with a `pos` is placed against it. */
+    val listener = SpatialAudio.Listener()
+    var listenerSet = false
+    var placedLogged = 0
     /** Одна реверберация на мод: голоса с reverb > 0 отправляют в неё сигнал. */
     val reverb = ModReverb()
     /** Мод хочет касания по клавиатуре (kb.captureTouches): пока так, печатать нельзя. */
@@ -1563,9 +1567,34 @@ object ScriptHost {
         val pid = m.nextPlayer++
         val voice = ModVoice(path, loop, gapless, m.reverb) { m.players.remove(pid) }
         applyVoiceOptions(voice, o)
+        placeVoice(m, pid, voice, true)
         m.players[pid] = voice
         voice.start()
         return pid
+    }
+
+    /** 12.1.0 beta 75: a voice with a `pos` gets its pan, distance and doppler pitch from the listener. Without a `pos` nothing changes. */
+    private fun placeVoice(m: Mod, pid: Int, v: ModVoice, logIt: Boolean) {
+        if (!v.place(m.listener, SystemClock.uptimeMillis())) return
+        if (logIt && m.placedLogged < 3) {
+            m.placedLogged++
+            val p = v.pos!!
+            log(m.plugin.id, "audio: sound $pid at ${fmt(p[0])}, ${fmt(p[1])}, ${fmt(p[2])}: distance ${fmt(v.distance)}, pan ${fmt(v.pan)}, pitch x${fmt(v.dopplerFactor)}" +
+                if (!m.listenerSet) " (kb.audioListener was not called yet, the listener is at 0, 0, 0)" else "")
+        }
+    }
+
+    private fun fmt(v: Float): String = if (v.isFinite()) String.format(java.util.Locale.US, "%.2f", v).trimEnd('0').trimEnd('.').let { if (it.isEmpty() || it == "-0") "0" else it } else "0"
+
+    /** A place from a script: { x, y, z } or a list of three numbers. false, null or anything else is no place. */
+    private fun readPos(v: Any?): FloatArray? {
+        fun n(x: Any?): Float? = (x as? Number)?.toFloat()?.takeIf { it.isFinite() }
+        val out = when (v) {
+            is Map<*, *> -> floatArrayOf(n(v["x"]) ?: return null, n(v["y"]) ?: return null, n(v["z"]) ?: return null)
+            is List<*> -> if (v.size >= 3) floatArrayOf(n(v[0]) ?: return null, n(v[1]) ?: return null, n(v[2]) ?: return null) else return null
+            else -> return null
+        }
+        return out
     }
 
     /** Общие поля kb.playAudio и kb.setAudio: volume, pan, pitch, rate, distance, maxDistance, reverb, reverbSize. */
@@ -1579,6 +1608,18 @@ object ScriptHost {
         f("maxDistance")?.let { v.maxDistance = it.coerceAtLeast(1f) }
         f("reverb")?.let { v.reverbSend = it.coerceIn(0f, 1f) }
         f("reverbSize")?.let { v.reverbSize = it.coerceIn(0f, 1f) }
+        // 12.1.0 beta 75, positional audio: pos = { x, y, z } puts the sound in the world (pos = false takes it out again), doppler 0..4 is the
+        // strength of the pitch shift (0 off, 1 real physics), refDistance and rolloff shape how the volume falls with distance
+        if (o.containsKey("pos")) {
+            v.pos = readPos(o["pos"])
+            if (v.pos == null) {
+                v.dopplerFactor = 1f
+                v.dopplerTracker.reset()
+            }
+        }
+        f("doppler")?.let { v.doppler = it.coerceIn(0f, 4f); if (v.doppler <= 0f) { v.dopplerFactor = 1f; v.dopplerTracker.reset() } }
+        f("refDistance")?.let { v.refDistance = it.coerceIn(0.01f, 10_000f) }
+        f("rolloff")?.let { v.rolloff = it.coerceIn(0f, 10f) }
     }
 
     /**
@@ -2006,7 +2047,7 @@ object ScriptHost {
         def(kb, "supports") { a ->
             when (str(a, 0)) {
                 "shader", "postEffect" -> ModShaders.supported
-                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "qualityTiers", "uiKit", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "screenOrientation" -> true
+                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "qualityTiers", "uiKit", "positionalAudio", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "screenOrientation" -> true
                 "labelBlur" -> android.os.Build.VERSION.SDK_INT >= 31
                 "particles", "keyEffects", "pointer" -> true
                 "sensors" -> ModSensors.available(ctx)
@@ -2456,14 +2497,39 @@ object ScriptHost {
             Unit
         }
         // { volume 0..1, loop, gapless (бесшовный цикл без щелчка на стыке), pan −1..1, pitch и rate 0.25..4,
-        //   distance / maxDistance (тише с расстоянием), reverb 0..1 и reverbSize 0..1 }
+        //   distance / maxDistance (тише с расстоянием), reverb 0..1 и reverbSize 0..1,
+        //   12.1.0 beta 75: pos { x, y, z } (a place in the world, with kb.audioListener), doppler 0..4, refDistance, rolloff }
         def(kb, "playAudio") { a -> if (studioMuted(m)) -1 else playAudio(ctx, m, str(a, 0), opts(a, 1)) }
         // kb.setAudio(id, { pan, volume, pitch, rate, distance, maxDistance, reverb }): меняет играющий звук на лету
         def(kb, "setAudio") { a ->
-            val v = m.players[num(a, 0, -1.0).toInt()] ?: return@def false
+            val pid = num(a, 0, -1.0).toInt()
+            val v = m.players[pid] ?: return@def false
             applyVoiceOptions(v, opts(a, 1))
+            placeVoice(m, pid, v, false)
             v.update()
             true
+        }
+        // 12.1.0 beta 75: kb.audioListener({ x, y, z, yaw }) says where the listener is (call it once per frame, with the camera).
+        // yaw is in degrees, 0 faces -Z and a positive yaw turns left, the same as the scene camera. Fields that are left out stay as they were.
+        def(kb, "audioListener") { a ->
+            val o = opts(a, 0)
+            val l = m.listener
+            fun f(k: String): Float? = (o[k] as? Number)?.toFloat()?.takeIf { it.isFinite() }
+            val before = floatArrayOf(l.x, l.y, l.z, l.yaw)
+            f("x")?.let { l.x = it }
+            f("y")?.let { l.y = it }
+            f("z")?.let { l.z = it }
+            f("yaw")?.let { l.yaw = it }
+            if (!m.listenerSet) {
+                m.listenerSet = true
+                log(m.plugin.id, "audio: listener at ${fmt(l.x)}, ${fmt(l.y)}, ${fmt(l.z)}, yaw ${fmt(l.yaw)}")
+            }
+            val moved = before[0] != l.x || before[1] != l.y || before[2] != l.z || before[3] != l.yaw
+            if (moved && m.players.isNotEmpty()) {
+                val now = SystemClock.uptimeMillis()
+                m.players.values.forEach { v -> if (v.place(l, now)) v.update() }
+            }
+            Unit
         }
         def(kb, "stopAudio") { a ->
             val pid = num(a, 0, -1.0).toInt()

@@ -334,7 +334,7 @@ kb.on("frame", function (dt) {
 ## Effects: particles, shaders, key tilt
 
 The script runs in an interpreter and cannot count thousands of objects per frame, so the keyboard does the heavy work itself:
-the mod only sets parameters. `kb.supports(name)` checks a capability: `gl`, `batch`, `groups`, `panZoom`, `shader`, `postEffect`, `labelBlur`, `particles`, `keyEffects`, `pointer`, `sensors`, `microphone`, `media`, `mediaInfo`, `imageSettings`.
+the mod only sets parameters. `kb.supports(name)` checks a capability: `gl`, `batch`, `groups`, `panZoom`, `shader`, `postEffect`, `labelBlur`, `particles`, `keyEffects`, `pointer`, `sensors`, `microphone`, `media`, `mediaInfo`, `imageSettings`, `positionalAudio`.
 
 ### Particles
 
@@ -1008,6 +1008,7 @@ The examples `bench_lua_noise.lua` and `bench_noise_grid.js` time the script's o
 |---|---|
 | `kb.tone(hz, ms, { volume, wave })` | A synthesized sound; `wave`: `sine`, `square`, `saw`, `triangle`, `noise` |
 | `kb.playAudio(src, { volume, loop })` / `kb.stopAudio(id)` | A sound from `data:audio/…` (up to 8 MB) or a file of the .zip (a big file plays straight from disk, so music is limited only by the 256 MB of the archive); up to 8 sounds at once; without `id` — stop all |
+| `kb.playAudio(src, { pos, doppler, refDistance, rolloff, maxDistance })` / `kb.setAudio(id, { pos })` / `kb.audioListener({ x, y, z, yaw })` | Positional sound (12.1.0 beta 75, `kb.supports("positionalAudio")`). Call `kb.audioListener` once per frame with the camera (`yaw` in degrees, 0 faces -Z, a positive yaw turns left, the same as the scene camera). Give a sound a place with `pos = { x, y, z }` (or a list of three numbers) and move it with `kb.setAudio(id, { pos = … })`; `pos = false` takes it out of the world. The engine sets pan, volume and pitch from the distance and direction. `doppler` is the strength of the pitch shift (0 off, 1 real physics, up to 4); `refDistance` (default 1) is the distance up to which the sound is at full volume and `rolloff` (default 1) how fast it fades after that. A sound is silent beyond `maxDistance` (default 20), so raise it on a big map. One unit is one metre for the doppler effect. The log shows `audio: listener at …` once and `audio: sound N at …` for the first three positional sounds |
 | `kb.sound(name, volume)` | A system key sound: `standard`, `space`, `delete`, `enter`, `click` |
 | `kb.haptic(kind)` / `kb.haptic([ms, ms, …])` | Vibration: `tick`, `click`, `heavy`, `double` or your own pattern (pause, vibration, pause…; up to 6 s) |
 | `kb.speak(text, { lang, rate, pitch })` / `kb.stopSpeaking()` | Read aloud with the system speech synthesizer |

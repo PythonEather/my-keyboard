@@ -360,7 +360,11 @@ internal fun AboutPage() {
                 "Leipzig Corpora Collection (web 2019, news 2023, Wikipedia 2021) — CC BY 4.0",
             "Amharic word list: Leipzig Corpora Collection (Wikipedia 2021, community 2017) — CC BY 4.0",
             "English word pairs: Peter Norvig, count_1w / count_2w (from Google Web 1T)",
-            "Nunito font — SIL OFL 1.1"
+            "Nunito font — SIL OFL 1.1",
+            "Jolt Physics © Jorrit Rouwe — MIT",
+            "Lua © 1994-2026 Lua.org, PUC-Rio — MIT",
+            "QuickJS © Fabrice Bellard, Charlie Gordon — MIT",
+            "PocketLight engine © PythonEather — MIT"
         )
         StoreFold(
             Icons.Rounded.MenuBook, tr("Лицензии"), uiL("Open-source licenses, ${licenses.size} projects", "Открытые лицензии: ${licenses.size}"),

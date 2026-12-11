@@ -263,3 +263,23 @@ ui:start()
 ```
 
 Also `ui:button(id, { x, y, r, label, press = function() end })` and `ui:stick(id, { x, y, r })` (returns x, y). A negative `x` or `y` counts from the right or bottom edge. `ui:start()` captures all touches over the keyboard until `ui:stop()`.
+
+## Positional audio (`kb.audioListener`, Lua and JS, beta 75)
+
+```lua
+-- each frame, with the camera
+kb.audioListener({ x = cam.x, y = cam.y, z = cam.z, yaw = cam.yaw })
+
+local id = kb.playAudio("engine.ogg", {
+  loop = true, gapless = true,
+  pos = { x = 0, y = 0, z = -20 },   -- a place in the scene
+  doppler = 1,                       -- 0 off, 1 real physics, up to 4
+  refDistance = 2, rolloff = 1,      -- full volume up to 2 units, then it fades
+  maxDistance = 80,                  -- silent beyond this (default 20)
+})
+
+-- each frame, move the source
+kb.setAudio(id, { pos = { x = car.x, y = car.y, z = car.z } })
+```
+
+The listener and the sources live in the same world as the 3D scene: +Y is up, yaw 0 faces -Z, a positive yaw turns left, and one unit is one metre for the doppler effect. The engine works out pan, volume and pitch for every positional sound. Height does not move a sound sideways, a sound closer than one unit to the listener is pulled to the centre, and a teleport does not count as speed for the doppler pitch. `pos = false` takes a sound out of the world again. Check `kb.supports("positionalAudio")`. The MCP tool `audio_kit` shows this reference and the audio lines of a project.
