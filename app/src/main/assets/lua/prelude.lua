@@ -175,3 +175,114 @@ do
         return handle
     end
 end
+
+-- 12.1.0 beta 74: kb.ui, the in-game controls. Drawn into a retained group, so a redraw never restarts the 3D scene.
+do
+    local Kit = {}
+    Kit.__index = Kit
+    local function clamp(v) return v < -1 and -1 or (v > 1 and 1 or v) end
+    local function add(kit, kind, id, o)
+        local c = { kind = kind, id = id, x = o.x or 0, y = o.y or 0, w = o.w, h = o.h, r = o.r or 36, label = o.label or "",
+            max = o.max or 100, press = o.press, vx = 0, vy = 0, value = 0 }
+        if kind == "stick" or kind == "button" or kind == "gauge" then c.w, c.h = c.r * 2, c.r * 2
+        else c.w, c.h = c.w or (kind == "slider" and 150 or 56), c.h or (kind == "slider" and 52 or 92) end
+        kit.list[#kit.list + 1] = c
+        kit.byId[id] = c
+        return kit
+    end
+    for _, kind in ipairs({ "button", "pedal", "stick", "slider", "gauge" }) do
+        Kit[kind] = function(kit, id, o) return add(kit, kind, id, o or {}) end
+    end
+    -- a negative x or y counts from the right or bottom edge
+    local function corner(c, size)
+        return c.x < 0 and size.width + c.x - c.w or c.x, c.y < 0 and size.height + c.y - c.h or c.y
+    end
+    function Kit:draw()
+        if not self.running then return end
+        local size, out = kb.keyboardSize(), {}
+        local function put(t) out[#out + 1] = t end
+        local function text(x, y, s, n) put({ type = "text", x = x, y = y, text = s, size = n or 12, center = true, bold = true, color = "#FFFFFF" }) end
+        for _, c in ipairs(self.list) do
+            local x, y = corner(c, size)
+            local cx, cy = x + c.w / 2, y + c.h / 2
+            local back = c.finger and "#B0FFFFFF" or "#60000000"
+            if c.kind == "button" or c.kind == "stick" or c.kind == "gauge" then
+                put({ type = "circle", x = x, y = y, w = c.w, h = c.h, color = c.kind == "button" and back or "#60000000" })
+            else
+                put({ type = "rect", x = x, y = y, w = c.w, h = c.h, radius = 12, color = c.kind == "pedal" and back or "#60000000" })
+            end
+            if c.kind == "stick" then
+                local k = c.r * 0.45
+                put({ type = "circle", x = cx + c.vx * (c.r - k) - k, y = cy + c.vy * (c.r - k) - k, w = k * 2, h = k * 2, color = "#C0FFFFFF" })
+            elseif c.kind == "slider" then
+                put({ type = "circle", x = cx + c.vx * (c.w / 2 - 22) - 20, y = cy - 20, w = 40, h = 40, color = "#C0FFFFFF" })
+            elseif c.kind == "gauge" then
+                local a = math.rad(135 + 270 * math.max(0, math.min(1, c.value / c.max)))
+                put({ type = "line", x = cx, y = cy, x2 = cx + math.cos(a) * c.r * 0.85, y2 = cy + math.sin(a) * c.r * 0.85, width = 3, color = "#FF5040" })
+                text(cx, cy + c.r * 0.45, math.floor(c.value + 0.5) .. " " .. c.label, 11)
+            else
+                text(cx, cy, c.label)
+            end
+        end
+        kb.defineGroup(self.key, out)
+    end
+    local function move(c, e, size)
+        local x, y = corner(c, size)
+        local dx, dy = (e.x - x - c.w / 2) / (c.w / 2), (e.y - y - c.h / 2) / (c.h / 2)
+        if c.kind == "slider" then c.vx = clamp(dx)
+        elseif c.kind == "stick" then
+            local n = math.max(1, math.sqrt(dx * dx + dy * dy))
+            c.vx, c.vy = dx / n, dy / n
+        end
+    end
+    function Kit:touch(e)
+        local size, changed = kb.keyboardSize(), false
+        for _, c in ipairs(self.list) do
+            if c.kind ~= "gauge" then
+                if e.type == "down" and not c.finger then
+                    local x, y = corner(c, size)
+                    if e.x >= x and e.x <= x + c.w and e.y >= y and e.y <= y + c.h then
+                        c.finger, changed = e.pointer, true
+                        move(c, e, size)
+                        if c.press then c.press() end
+                    end
+                elseif c.finger == e.pointer then
+                    if e.type == "move" then move(c, e, size) else c.finger, c.vx, c.vy = nil, 0, 0 end
+                    changed = true
+                end
+            end
+        end
+        if changed then self:draw() end
+    end
+    function Kit:down(id) return self.byId[id] ~= nil and self.byId[id].finger ~= nil end
+    function Kit:value(id)
+        local c = self.byId[id]
+        if not c then return 0, 0 end
+        if c.kind == "stick" then return c.vx, c.vy end
+        if c.kind == "slider" then return c.vx end
+        if c.kind == "gauge" then return c.value end
+        return c.finger and 1 or 0
+    end
+    function Kit:set(id, v)
+        local c = self.byId[id]
+        if c and math.floor(c.value + 0.5) ~= math.floor(v + 0.5) then c.value = v; self:draw() else if c then c.value = v end end
+    end
+    function Kit:layer() return { type = "group", key = self.key } end
+    function Kit:start()
+        self.running = true
+        if not self.listening then
+            self.listening = true
+            kb.on("touch", function(e) if self.running then self:touch(e) end end)
+        end
+        kb.captureTouches(true)
+        self:draw()
+        kb.log("ui: " .. #self.list .. " controls")
+    end
+    function Kit:stop()
+        self.running = false
+        for _, c in ipairs(self.list) do c.finger, c.vx, c.vy = nil, 0, 0 end
+        kb.captureTouches(false)
+        kb.removeGroup(self.key)
+    end
+    kb.ui = { new = function(key) return setmetatable({ key = key or "ui", list = {}, byId = {} }, Kit) end }
+end

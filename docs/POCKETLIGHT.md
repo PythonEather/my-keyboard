@@ -247,3 +247,19 @@ A template is a project: a plugin with its files. A project made from one is a n
 - [x] The stable and experimental lists in section 7, with `kb.physics` experimental for now (decided)
 - [x] This file lives at `docs/POCKETLIGHT.md` in the fork (decided)
 - [x] `PLUGINS.md` points to `docs/POCKETLIGHT.md` (built in beta 53, in the `engine` row of Common fields)
+
+## In-game UI kit (`kb.ui`, Lua only, beta 74)
+
+```lua
+local ui = kb.ui.new("hud")
+ui:slider("steer", { x = 12, y = -12 })
+ui:pedal("gas",    { x = -12, y = -12, label = "GAS" })
+ui:pedal("brake",  { x = -76, y = -12, label = "BRAKE" })
+ui:gauge("speed",  { x = -12, y = 12, r = 34, max = 200, label = "km/h" })
+
+-- put ui:layer() after the gl layer, once:  kb.overlay({ glLayer, ui:layer() })
+ui:start()
+-- later: ui:value("steer") is -1..1, ui:down("gas"), ui:set("speed", 80), ui:stop()
+```
+
+Also `ui:button(id, { x, y, r, label, press = function() end })` and `ui:stick(id, { x, y, r })` (returns x, y). A negative `x` or `y` counts from the right or bottom edge. `ui:start()` captures all touches over the keyboard until `ui:stop()`.

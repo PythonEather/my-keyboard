@@ -21,7 +21,7 @@ object McpDocs {
         sb.append("- Local address: `http://127.0.0.1:<port>/<token>/mcp` (the port is shown on the MCP page; it starts at 8765). It listens on the IPv4 loopback `127.0.0.1` only, so only an app on the same phone can reach it; the name `localhost` can point at IPv6 and is not guaranteed to work, so use `127.0.0.1`. The MCP page runs a self-check after a start (it connects to its own address) and shows the result. The same address with `Authorization: Bearer <token>` and the path `/mcp` also works.\n")
         sb.append("- One JSON-RPC request per POST, one JSON answer. Methods: `initialize`, `ping`, `tools/list`, `tools/call`. Protocol versions ${McpDispatcher.SUPPORTED.joinToString(", ") { "`$it`" }}.\n")
         sb.append("- A wrong token gets 401. After ${McpThrottle.LIMIT} wrong tokens in a minute every request gets 429 for the rest of the minute.\n")
-        sb.append("- This version has read-only tools. Nothing you call changes a project.\n\n")
+        sb.append("- Tools that change a project work only while **Write** is on (MCP page, off by default). The public link goes through the PocketLight relay.\n\n")
         sb.append("Test from Termux:\n\n```\n")
         sb.append("curl -s -X POST http://127.0.0.1:8765/<token>/mcp \\\n")
         sb.append("  -H 'Content-Type: application/json' \\\n")

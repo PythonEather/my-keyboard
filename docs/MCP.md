@@ -11,7 +11,7 @@ MCP (Model Context Protocol) lets an AI assistant call tools on your phone. Pock
 - Local address: `http://127.0.0.1:<port>/<token>/mcp` (the port is shown on the MCP page; it starts at 8765). It listens on the IPv4 loopback `127.0.0.1` only, so only an app on the same phone can reach it; the name `localhost` can point at IPv6 and is not guaranteed to work, so use `127.0.0.1`. The MCP page runs a self-check after a start (it connects to its own address) and shows the result. The same address with `Authorization: Bearer <token>` and the path `/mcp` also works.
 - One JSON-RPC request per POST, one JSON answer. Methods: `initialize`, `ping`, `tools/list`, `tools/call`. Protocol versions `2025-06-18`, `2025-03-26`, `2024-11-05`.
 - A wrong token gets 401. After 10 wrong tokens in a minute every request gets 429 for the rest of the minute.
-- This version has read-only tools. Nothing you call changes a project.
+- Tools that change a project work only while **Write** is on (MCP page, off by default). The public link goes through the PocketLight relay.
 
 Test from Termux:
 
@@ -33,6 +33,14 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `read_log` | Read the script log of a project (read-only) |
 | `check_syntax` | Check a script for syntax mistakes (read-only) |
 | `read_console` | Read the MCP console (read-only) |
+| `ui_kit` | In-game UI kit reference (read-only) |
+| `set_controls` | set controls (changes a project) |
+| `write_file` | write file (changes a project) |
+| `replace_in_file` | replace in file (changes a project) |
+| `edit_object` | edit object (changes a project) |
+| `add_object` | add object (changes a project) |
+| `set_enabled` | set enabled (changes a project) |
+| `undo` | undo (changes a project) |
 
 ### `pocketlight_status`
 
@@ -288,6 +296,228 @@ Arguments (JSON schema):
     }
   },
   "additionalProperties": false
+}
+```
+
+### `ui_kit`
+
+Explains kb.ui (in-game controls) and shows a project's controls.lua.
+
+Call it before set_controls.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    }
+  }
+}
+```
+
+### `set_controls`
+
+Writes controls.lua, the in-game controls of a Lua project. Needs the Write switch on the phone.
+
+Writes controls.lua, the in-game controls of a Lua project.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "controls": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `write_file`
+
+Creates or replaces a whole text file (script, scene, map, entity). Needs the Write switch on the phone.
+
+Creates or replaces a whole text file (script, scene, map, entity).
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `replace_in_file`
+
+Replaces one exact piece of text that occurs once in a file. Best for editing long scripts. Needs the Write switch on the phone.
+
+Replaces one exact piece of text that occurs once in a file. Best for editing long scripts.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "old_str": {
+      "type": "string"
+    },
+    "new_str": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `edit_object`
+
+Moves, rotates, scales, hides or shows an object listed in a scene file. Needs the Write switch on the phone.
+
+Moves, rotates, scales, hides or shows an object listed in a scene file.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "pos": {
+      "type": "array"
+    },
+    "rot": {
+      "type": "array"
+    },
+    "scale": {},
+    "visible": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `add_object`
+
+Adds an object to a scene file. Copy the fields of an existing object (id, model, pos). Needs the Write switch on the phone.
+
+Adds an object to a scene file. Copy the fields of an existing object (id, model, pos).
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "object": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `set_enabled`
+
+Switches a project on (it runs on the keyboard) or off. Needs the Write switch on the phone.
+
+Switches a project on (it runs on the keyboard) or off.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "enabled": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `undo`
+
+Restores the version from before the last change (also a change saved in the Studio). Needs the Write switch on the phone.
+
+Restores the version from before the last change (also a change saved in the Studio).
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project"
+  ]
 }
 ```
 

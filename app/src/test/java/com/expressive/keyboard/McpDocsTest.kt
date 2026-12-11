@@ -7,7 +7,13 @@ import java.io.File
 
 /** 12.1.0 beta 70, PocketLight MCP: docs/MCP.md is the text McpDocs.render builds from the tool list, and every tool has its doc text. */
 class McpDocsTest {
-    private val tools = McpToolbox(FakeCommands(), McpConsole()).tools
+    private val tools = McpToolbox(FakeCommands(), McpConsole(), object : StudioWriter {
+        override fun allowed() = false
+        override fun stored(project: String): String? = null
+        override fun save(project: String, old: String, new: String) {}
+        override fun undo(project: String) = false
+        override fun setEnabled(project: String, on: Boolean) {}
+    }).tools
 
     @Test fun everyToolHasDocTextAndADescription() {
         for (t in tools) {

@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta74
+
+- In-game UI kit for Lua plugins (kb.ui): button, pedal, stick, steering slider and gauge.
+- MCP tools for it: ui_kit and set_controls, documented in docs/MCP.md.
+
 ## 12.1.0beta73
 
 - MCP write tools (write_file, replace_in_file, edit_object, add_object, set_enabled, undo), behind a Write switch that is off by default.

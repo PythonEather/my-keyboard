@@ -44,7 +44,32 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter): List<McpTool> {
     }
     fun find(list: JSONArray, id: String) = (0 until list.length()).mapNotNull { list.optJSONObject(it) }.firstOrNull { it.optString("id") == id }
     val file = """"path":{"type":"string"}"""
+    val kinds = listOf("button", "pedal", "stick", "slider", "gauge")
+    val reference = "kb.ui kinds: ${kinds.joinToString()}. Fields: kind, id, x, y (negative = from the right or bottom), r (button, stick, gauge), w, h (pedal, slider), max (gauge), label. " +
+        "In main.lua: local ui = require(\"controls\"); kb.overlay({ glLayer, ui:layer() }); ui:start(). Read: ui:value(id), ui:down(id), ui:set(id, v), ui:stop(). Lua only. The log shows \"ui: N controls\"."
+    val uiHelp = McpTool(
+        "ui_kit", "In-game UI kit reference", "Explains kb.ui (in-game controls) and shows a project's controls.lua.",
+        """{"type":"object","properties":{"project":{"type":"string"}}}""", "Call it before set_controls.", readOnly = true
+    ) { a -> reference + (w.stored(a.optString("project"))?.let { PluginPackage.read(it, "controls.lua") }?.let { "\n\ncontrols.lua:\n$it" } ?: "") }
+    val setControls = tool("set_controls", "Writes controls.lua, the in-game controls of a Lua project.", """"controls":{"type":"array","items":{"type":"object"}}""") { a, p, s ->
+        if (PluginPackage.list(s).none { it.path == "main.lua" }) fail("The UI kit is for Lua projects.", "Pick a project with main.lua.")
+        val list = a.optJSONArray("controls")?.takeIf { it.length() in 1..24 } ?: fail("Send 1 to 24 controls.", "See ui_kit.")
+        val seen = HashSet<String>()
+        val lines = (0 until list.length()).map { i ->
+            val c = list.optJSONObject(i) ?: fail("Each control is an object.", "See ui_kit.")
+            val kind = c.optString("kind"); val id = c.optString("id")
+            if (kind !in kinds || !id.matches(Regex("[A-Za-z0-9_]{1,32}")) || !seen.add(id)) fail("Bad kind or id in control ${i + 1}.", "Kinds: ${kinds.joinToString()}. Ids are unique letters, digits or _.")
+            val fields = listOf("x", "y", "r", "w", "h", "max").filter { c.has(it) }.map { k ->
+                val n = c.optDouble(k)
+                if (n.isNaN() || n.isInfinite()) fail("\"$k\" must be a number.", "See ui_kit.")
+                "$k = $n"
+            } + listOfNotNull(c.optString("label").filter { it.isLetterOrDigit() || it in " /%+-.<>" }.take(16).takeIf { it.isNotEmpty() }?.let { "label = \"$it\"" })
+            "ui:$kind(\"$id\", { ${fields.joinToString()} })"
+        }
+        put(p, s, "controls.lua", "-- written by the MCP tool set_controls\nlocal ui = kb.ui.new(\"hud\")\n${lines.joinToString("\n")}\nreturn ui\n") + " " + reference
+    }
     return listOf(
+        uiHelp, setControls,
         tool("write_file", "Creates or replaces a whole text file (script, scene, map, entity).", """$file,"text":{"type":"string"}""") { a, p, s ->
             put(p, s, arg(a, "path"), arg(a, "text"))
         },
