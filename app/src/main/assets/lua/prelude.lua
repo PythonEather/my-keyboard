@@ -286,3 +286,235 @@ do
     end
     kb.ui = { new = function(key) return setmetatable({ key = key or "ui", list = {}, byId = {} }, Kit) end }
 end
+
+-- Pathfinding (12.1.0 beta 76): A* on a grid or on waypoints. There is no navmesh: you say which cells are blocked or which nodes are linked.
+--   local grid = kb.path.grid({ width = 64, height = 64, cell = 2, x = -64, z = -64 })   -- cells of 2 units, the corner at (-64, -64)
+--   grid:blockRect(10, 10, 20, 14)               -- a wall; grid:block(x, z) for one cell; grid:cost(x, z, 4) makes a cell cost 4 times as much
+--   local path, err = grid:find(sx, sz, ex, ez)  -- path = { {x=, z=}, ... , length = , expanded = , ms = } or nil and "no path"
+--   grid:free()
+--   local graph = kb.path.graph()
+--   local a, b = graph:node(0, 0, 0), graph:node(10, 0, 0); graph:link(a, b)
+--   local route = graph:find(a, b)               -- { {id=, x=, y=, z=}, ... , length = } or nil and "no path"
+-- The path starts at your start point and ends at your goal. A start or goal on a blocked cell moves to the nearest free cell within
+-- `radius` cells (default 2). Options of find: smooth (default true), radius, maxNodes (default 20000, the search stops with "limit").
+do
+    local gridNew, gridBlock, gridRect, gridCost, gridBlocked, gridFind = kb.pathGrid, kb.pathBlock, kb.pathBlockRect, kb.pathCost, kb.pathBlocked, kb.pathFind
+    local graphNew, graphNode, graphLink, graphNearest, graphPos, graphFind, release = kb.pathGraph, kb.pathNode, kb.pathLink, kb.pathNearest, kb.pathNodePos, kb.pathFindGraph, kb.pathFree
+    if gridNew then
+        local Grid, Graph = {}, {}
+        Grid.__index = Grid
+        Graph.__index = Graph
+
+        function Grid:block(x, z, on) gridBlock(self.id, x, z, on ~= false) end
+        function Grid:blockRect(x1, z1, x2, z2, on) return gridRect(self.id, x1, z1, x2, z2, on ~= false) end
+        function Grid:cost(x, z, c) gridCost(self.id, x, z, c) end
+        function Grid:isBlocked(x, z) return gridBlocked(self.id, x, z) end
+        function Grid:free() release(self.id) end
+        -- grid:fill(function(cx, cz, x, z) return true end) blocks every cell the function answers true for (x, z is the cell centre)
+        function Grid:fill(test)
+            local n = 0
+            for cz = 0, self.height - 1 do
+                for cx = 0, self.width - 1 do
+                    local x, z = self.x + (cx + 0.5) * self.cell, self.z + (cz + 0.5) * self.cell
+                    if test(cx, cz, x, z) then gridBlock(self.id, x, z, true); n = n + 1 end
+                end
+            end
+            return n
+        end
+        -- grid:find(sx, sz, ex, ez, opts) or grid:find({ x =, z = }, { x =, z = }, opts)
+        function Grid:find(sx, sz, ex, ez, opts)
+            if type(sx) == "table" then sx, sz, ex, ez, opts = sx.x, sx.z, sz.x, sz.z, ex end
+            local r = gridFind(self.id, sx, sz, ex, ez, opts)
+            if r.error then return nil, r.error end
+            local flat, out = r.points, { length = r.length, expanded = r.expanded, ms = r.ms }
+            for i = 1, #flat, 2 do out[#out + 1] = { x = flat[i], z = flat[i + 1] } end
+            return out
+        end
+
+        function Graph:node(x, y, z) return graphNode(self.id, x, y, z or 0) end
+        function Graph:link(a, b, factor) graphLink(self.id, a, b, factor or 1) end
+        function Graph:unlink(a, b) graphLink(self.id, a, b, false) end
+        function Graph:nearest(x, y, z) return graphNearest(self.id, x, y, z or 0) end
+        function Graph:pos(node)
+            local p = graphPos(self.id, node)
+            if p then return p[1], p[2], p[3] end
+        end
+        function Graph:free() release(self.id) end
+        function Graph:find(from, to, opts)
+            local r = graphFind(self.id, from, to, opts)
+            if r.error then return nil, r.error end
+            local out = { length = r.length, expanded = r.expanded, ms = r.ms }
+            for i, id in ipairs(r.nodes) do
+                local p = graphPos(self.id, id)
+                out[i] = { id = id, x = p[1], y = p[2], z = p[3] }
+            end
+            return out
+        end
+
+        kb.path = {
+            grid = function(o)
+                o = o or {}
+                local id = gridNew(o)
+                return setmetatable({ id = id, width = o.width, height = o.height, cell = o.cell or 1, x = o.x or 0, z = o.z or 0 }, Grid)
+            end,
+            graph = function() return setmetatable({ id = graphNew() }, Graph) end
+        }
+    end
+end
+
+-- Save data (12.1.0 beta 76): named save slots and high scores, the same as kb.saves of JavaScript plugins, and in the same format.
+--   kb.saves.save("run1", { level = 3, hp = 40 }, "Level 3")      kb.saves.load("run1", fallback)      kb.saves.has / remove / list
+--   kb.saves.highScore("maze", 4200, { name = "Ann", max = 10, lower = false }) -> place 1..max, or 0     kb.saves.highScores("maze")
+--   kb.saves.exportText() / importText(text, { overwrite = "newer" | true | false }) / share() / copy()
+-- A slot or board name is 1 to 40 letters, digits, space, . _ -. A value is up to about 256 KB and a plugin has at most 100 slots and boards.
+-- The host keeps them in a separate file that Android's backup includes, so progress can survive a reinstall.
+do
+    local n = kb.saves
+    if n and n.rawGet and not n.load then
+        local function decode(text) return kb.json.decode(text) end   -- looked up at call time: kb.json is installed by the bridge
+        local function encode(value) return kb.json.encode(value) end
+        local now = n.now
+        local rawGet, rawSet, rawRemove, rawKeys = n.rawGet, n.rawSet, n.rawRemove, n.rawKeys
+        local SLOT, SCORE = "slot.", "hs."
+
+        local function check(name, what)
+            if type(name) ~= "string" or #name < 1 or #name > 40 or string.find(name, "[^%w_%. %-]") then
+                error("saves: bad " .. what .. " name \"" .. tostring(name) .. "\" (1-40 letters, digits, space, . _ -)", 3)
+            end
+            return name
+        end
+        local function read(key)
+            local raw = rawGet(key)
+            if raw == nil then return nil end
+            local ok, value = pcall(decode, raw)
+            if ok then return value end
+            return nil
+        end
+        local function write(key, value) rawSet(key, encode(value)) end
+        local function keysWith(prefix)
+            local out = {}
+            for _, key in ipairs(rawKeys() or {}) do
+                if string.sub(key, 1, #prefix) == prefix then out[#out + 1] = string.sub(key, #prefix + 1) end
+            end
+            return out
+        end
+
+        local saves = {}
+        function saves.save(slot, data, title)
+            check(slot, "slot")
+            write(SLOT .. slot, { v = 1, at = now(), title = title == nil and slot or tostring(title), data = data })
+            return true
+        end
+        function saves.load(slot, fallback)
+            check(slot, "slot")
+            local o = read(SLOT .. slot)
+            if type(o) == "table" and o.v == 1 and o.data ~= nil then return o.data end
+            return fallback
+        end
+        function saves.has(slot) check(slot, "slot"); return rawGet(SLOT .. slot) ~= nil end
+        function saves.remove(slot) check(slot, "slot"); rawRemove(SLOT .. slot); return true end
+        -- { { slot =, title =, at =, bytes = }, ... } newest first
+        function saves.list()
+            local out = {}
+            for _, name in ipairs(keysWith(SLOT)) do
+                local raw = rawGet(SLOT .. name)
+                local ok, o = pcall(decode, raw or "null")
+                if ok and type(o) == "table" and o.v == 1 then out[#out + 1] = { slot = name, title = o.title, at = o.at, bytes = #raw } end
+            end
+            table.sort(out, function(a, b) return (a.at or 0) > (b.at or 0) end)
+            return out
+        end
+
+        function saves.highScore(board, score, o)
+            check(board, "board")
+            o = o or {}
+            if type(score) ~= "number" or score ~= score then error("saves.highScore: score must be a number", 2) end
+            local max = math.max(1, math.min(100, math.floor(tonumber(o.max) or 10)))
+            local lower = o.lower and true or false
+            local list = read(SCORE .. board)
+            if type(list) ~= "table" then list = {} end
+            local entry = { score = score, name = o.name == nil and "" or string.sub(tostring(o.name), 1, 40), at = now() }
+            local place = #list + 1
+            for i = 1, #list do
+                if (lower and score < list[i].score) or (not lower and score > list[i].score) then place = i; break end
+            end
+            if place > max then return 0 end
+            table.insert(list, place, entry)
+            while #list > max do list[#list] = nil end
+            write(SCORE .. board, list)
+            return place
+        end
+        function saves.highScores(board)
+            check(board, "board")
+            local list = read(SCORE .. board)
+            return type(list) == "table" and list or {}
+        end
+        function saves.clearHighScores(board) check(board, "board"); rawRemove(SCORE .. board); return true end
+        function saves.boards() return keysWith(SCORE) end
+
+        function saves.exportText()
+            local out = { kb = "saves", v = 1, plugin = kb.pluginId, at = now(), slots = {}, scores = {} }
+            for _, name in ipairs(keysWith(SLOT)) do out.slots[name] = rawGet(SLOT .. name) end
+            for _, name in ipairs(keysWith(SCORE)) do out.scores[name] = rawGet(SCORE .. name) end
+            return encode(out)
+        end
+        -- importText(text, { overwrite = "newer" | true | false, lower = false }) -> { slots =, boards =, skipped = }
+        function saves.importText(text, o)
+            o = o or {}
+            local mode = o.overwrite
+            if mode == nil then mode = "newer" end
+            local ok, data = pcall(decode, tostring(text))
+            if not ok or type(data) ~= "table" or data.kb ~= "saves" or data.v ~= 1 or type(data.slots) ~= "table" then
+                error("saves.importText: this is not saves text", 2)
+            end
+            local res = { slots = 0, boards = 0, skipped = 0 }
+            for name, raw in pairs(data.slots) do
+                local fine, inc = false, nil
+                if type(name) == "string" and #name >= 1 and #name <= 40 and not string.find(name, "[^%w_%. %-]") and type(raw) == "string" then
+                    fine, inc = pcall(decode, raw)
+                end
+                if not fine or type(inc) ~= "table" or inc.v ~= 1 then
+                    res.skipped = res.skipped + 1
+                else
+                    local cur = read(SLOT .. name)
+                    if type(cur) == "table" and (mode == false or (mode == "newer" and (cur.at or 0) >= (inc.at or 0))) then
+                        res.skipped = res.skipped + 1
+                    else
+                        rawSet(SLOT .. name, raw)
+                        res.slots = res.slots + 1
+                    end
+                end
+            end
+            for board, raw in pairs(type(data.scores) == "table" and data.scores or {}) do
+                local fine, list = false, nil
+                if type(board) == "string" and #board >= 1 and #board <= 40 and not string.find(board, "[^%w_%. %-]") and type(raw) == "string" then
+                    fine, list = pcall(decode, raw)
+                end
+                if not fine or type(list) ~= "table" or #list == 0 then
+                    res.skipped = res.skipped + 1
+                else
+                    local have = read(SCORE .. board)
+                    if type(have) ~= "table" then have = {} end
+                    local seen, merged = {}, {}
+                    for _, group in ipairs({ have, list }) do
+                        for _, e in ipairs(group) do
+                            local id = tostring(e.score) .. "|" .. tostring(e.name) .. "|" .. tostring(e.at)
+                            if not seen[id] then seen[id] = true; merged[#merged + 1] = e end
+                        end
+                    end
+                    local lower = o.lower and true or false
+                    table.sort(merged, function(a, b) if lower then return a.score < b.score end return a.score > b.score end)
+                    while #merged > 100 do merged[#merged] = nil end
+                    write(SCORE .. board, merged)
+                    res.boards = res.boards + 1
+                end
+            end
+            return res
+        end
+        -- share needs the "launch" permission, copy needs "clipboard"
+        function saves.share() return kb.share(saves.exportText()) end
+        function saves.copy() kb.copy(saves.exportText()); return true end
+
+        kb.saves = saves
+    end
+end

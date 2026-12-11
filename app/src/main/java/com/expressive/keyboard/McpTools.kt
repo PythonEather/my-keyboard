@@ -57,6 +57,12 @@ interface StudioCommands {
 
     /** The first syntax mistake of [source] as text ("line 4: ..."), or null when it compiles. Throws [McpError] E_UNAVAILABLE when the phone cannot check. */
     fun syntax(source: String, lua: Boolean): String?
+
+    /**
+     * 12.1.0 beta 76: the saved data of a project: keys as the host keeps them (\"slot.run1\" for a save slot, \"hs.maze\" for a high-score board),
+     * values as the stored JSON text. null when there is no such project.
+     */
+    fun saves(project: String): Map<String, String>? = null
 }
 
 class McpTool(

@@ -67,6 +67,13 @@ internal class AndroidStudioCommands(private val app: Context) : StudioCommands 
         return ScriptHost.exportLog(project).split("\n")
     }
 
+    override fun saves(project: String): Map<String, String>? {
+        val p = find(project) ?: return null
+        val prefix = p.id + "/"
+        val prefs = app.getSharedPreferences("plugin_saves", Context.MODE_PRIVATE)
+        return prefs.all.filter { it.key.startsWith(prefix) }.entries.associate { it.key.removePrefix(prefix) to (it.value?.toString() ?: "") }
+    }
+
     override fun isLua(project: String): Boolean? = find(project)?.let { it.scriptEngine == PluginScriptEngine.LUA }
 
     override fun syntax(source: String, lua: Boolean): String? {

@@ -36,6 +36,8 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `ui_kit` | In-game UI kit reference (read-only) |
 | `set_controls` | set controls (changes a project) |
 | `audio_kit` | Positional audio reference (read-only) |
+| `path_kit` | Pathfinding reference (read-only) |
+| `read_saves` | Saved data of a project (read-only) |
 | `write_file` | write file (changes a project) |
 | `replace_in_file` | replace in file (changes a project) |
 | `edit_object` | edit object (changes a project) |
@@ -363,6 +365,53 @@ Arguments (JSON schema):
       "type": "string"
     }
   }
+}
+```
+
+### `path_kit`
+
+Explains kb.path (grid A* and waypoint graphs) and shows the kb.path lines of a project's main.lua.
+
+Call it before you add enemies or characters that walk to a place.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    }
+  }
+}
+```
+
+### `read_saves`
+
+Lists the save slots and high-score boards of a project. With slot it shows the data of one slot, with board the scores of one board.
+
+Use it to check what a game really saved. Nothing is changed.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "slot": {
+      "type": "string"
+    },
+    "board": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project"
+  ]
 }
 ```
 

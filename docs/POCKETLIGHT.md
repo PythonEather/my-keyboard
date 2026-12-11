@@ -283,3 +283,42 @@ kb.setAudio(id, { pos = { x = car.x, y = car.y, z = car.z } })
 ```
 
 The listener and the sources live in the same world as the 3D scene: +Y is up, yaw 0 faces -Z, a positive yaw turns left, and one unit is one metre for the doppler effect. The engine works out pan, volume and pitch for every positional sound. Height does not move a sound sideways, a sound closer than one unit to the listener is pulled to the centre, and a teleport does not count as speed for the doppler pitch. `pos = false` takes a sound out of the world again. Check `kb.supports("positionalAudio")`. The MCP tool `audio_kit` shows this reference and the audio lines of a project.
+
+## Pathfinding (`kb.path`, Lua only, beta 76)
+
+A* on a grid or on waypoints. There is no navmesh: you say what is blocked, the engine finds the way. A search is capped, so it cannot freeze a frame.
+
+```lua
+local grid = kb.path.grid({ width = 64, height = 64, cell = 2, x = -64, z = -64 })   -- 64 x 64 cells of 2 units
+grid:blockRect(10, 10, 20, 14)               -- a wall, in world units
+grid:fill(function(cx, cz, x, z) return heightAt(x, z) > 30 end)   -- or block cells by a rule of your own (heightAt is your function)
+grid:cost(0, 0, 4)                           -- a cell that costs 4 times as much to walk (mud)
+
+local path, err = grid:find(npc.x, npc.z, player.x, player.z)   -- err: "no path", "goal blocked", "limit" ...
+if path then
+  for i = 2, #path do walkTo(path[i].x, path[i].z) end          -- path[1] is where you start
+end
+
+local graph = kb.path.graph()                -- waypoints: a road network, a patrol route
+local a, b = graph:node(0, 0, 0), graph:node(20, 0, 0)
+graph:link(a, b)
+local route = graph:find(graph:nearest(npc.x, npc.y, npc.z), b)
+```
+
+Rules: a diagonal step never cuts a corner. With `smooth` (default) the path keeps only the corners, and a straight piece never crosses a blocked cell or a cell with a cost above 1. The search is a cheap one on purpose: one search on a 64 x 64 grid is a small part of a millisecond, so search when the target moves, not on every frame. For a big map use a bigger `cell` or search a few characters per frame. Check `kb.supports("pathfinding")`. The MCP tool `path_kit` shows this reference and the `kb.path` lines of a project.
+
+## Save data (`kb.saves`, Lua and JS, beta 76)
+
+```lua
+kb.saves.save("run1", { level = 3, hp = 40, items = { "key", "map" } }, "Level 3")
+local d = kb.saves.load("run1", { level = 1 })        -- the fallback when there is no such slot
+
+local place = kb.saves.highScore("lap", 28.5, { name = "Ann", lower = true })   -- 1, 2, 3 ... or 0
+for i, e in ipairs(kb.saves.highScores("lap")) do print(i, e.score, e.name) end
+
+local text = kb.saves.exportText()                     -- every slot and board as one text
+kb.saves.importText(text)                              -- keeps the newer save of each slot
+```
+
+Slots and boards live in a separate file that Android's backup includes, so progress can survive a reinstall. A name is 1 to 40 letters, digits, space, `.` `_` `-`. A value is up to about 256 KB and a plugin has at most 100 slots and boards. The format is the same for JavaScript and Lua plugins. `kb.storage` stays the simple store for settings. Check `kb.supports("saveData")`. The MCP tool `read_saves` lists the slots and boards of a project and shows the data of one slot, so you can see what a game really saved.
+

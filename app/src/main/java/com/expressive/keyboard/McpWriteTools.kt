@@ -65,6 +65,39 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter): List<McpTool> {
             ?.joinToString("\n") { (i, l) -> "${i + 1}: ${l.trim().take(160)}" }.orEmpty()
         audioReference + if (lines.isNotEmpty()) "\n\nAudio lines in main.lua:\n$lines" else ""
     }
+    val pathReference = "Pathfinding (Lua, beta 76): A* on a grid or on waypoints, no navmesh. " +
+        "Grid: local grid = kb.path.grid({ width = 64, height = 64, cell = 2, x = -64, z = -64 }) (up to 512 x 512 cells, the corner is x, z); grid:block(x, z), grid:blockRect(x1, z1, x2, z2), grid:cost(x, z, 4) (1 to 100), grid:fill(function(cx, cz, x, z) return true end) to block cells by a rule, grid:free(). " +
+        "Search: local path, err = grid:find(sx, sz, ex, ez, { smooth = true, radius = 2, maxNodes = 20000 }). path is { {x, z}, ... } with path.length, path.expanded and path.ms; nil and an error (\"start blocked\", \"goal blocked\", \"start outside\", \"goal outside\", \"no path\", \"limit\") otherwise. The path starts at your start and ends at your goal. " +
+        "Waypoints: local graph = kb.path.graph(); local a = graph:node(x, y, z); graph:link(a, b, factor); graph:unlink(a, b); graph:nearest(x, y, z); graph:find(a, b) gives { {id, x, y, z}, ... } with .length. Up to 8 grids, 8 graphs, 10000 nodes. " +
+        "Check kb.supports(\"pathfinding\"). The log shows \"path: grid N ...\", the first three searches, up to five failures and slow searches (10 ms or more)."
+    val pathKit = McpTool(
+        "path_kit", "Pathfinding reference", "Explains kb.path (grid A* and waypoint graphs) and shows the kb.path lines of a project's main.lua.",
+        """{"type":"object","properties":{"project":{"type":"string"}}}""", "Call it before you add enemies or characters that walk to a place.", readOnly = true
+    ) { a ->
+        val lines = w.stored(a.optString("project"))?.let { PluginPackage.read(it, "main.lua") }
+            ?.lines()?.withIndex()?.filter { (_, l) -> "kb.path" in l || ":find(" in l }?.take(30)
+            ?.joinToString("\n") { (i, l) -> "${i + 1}: ${l.trim().take(160)}" }.orEmpty()
+        pathReference + if (lines.isNotEmpty()) "\n\nPath lines in main.lua:\n$lines" else ""
+    }
+    val savesReference = "Save data (Lua and JS, beta 76): kb.saves.save(slot, data, title), kb.saves.load(slot, fallback), has, remove, list(); " +
+        "kb.saves.highScore(board, score, { name, max = 10, lower = false }) gives a place 1..max or 0, highScores(board), clearHighScores(board), boards(); " +
+        "exportText(), importText(text, { overwrite = \"newer\" }), share(), copy(). A name is 1 to 40 letters, digits, space, . _ -. A value is up to about 256 KB, a plugin has at most 100 slots and boards. " +
+        "The data lives in a separate file that Android's backup includes. kb.storage is the simpler key-value store for settings. Check kb.supports(\"saveData\")."
+    val readSaves = McpTool(
+        "read_saves", "Saved data of a project", "Lists the save slots and high-score boards of a project. With slot it shows the data of one slot, with board the scores of one board.",
+        """{"type":"object","properties":{"project":{"type":"string"},"slot":{"type":"string"},"board":{"type":"string"}},"required":["project"]}""",
+        "Use it to check what a game really saved. Nothing is changed.", readOnly = true
+    ) { a ->
+        val project = a.optString("project")
+        val raw = host.saves(project) ?: throw McpError("E_NOT_FOUND", "No project \"$project\".", "Call list_projects for the ids.")
+        val slot = a.optString("slot")
+        val board = a.optString("board")
+        when {
+            slot.isNotEmpty() -> raw["slot.$slot"]?.let { "Slot $slot:\n" + savedDataText(it) } ?: "No slot \"$slot\"."
+            board.isNotEmpty() -> raw["hs.$board"]?.let { "Board $board:\n" + scoresText(it) } ?: "No board \"$board\"."
+            else -> savesText(raw)
+        }
+    }
     val setControls = tool("set_controls", "Writes controls.lua, the in-game controls of a Lua project.", """"controls":{"type":"array","items":{"type":"object"}}""") { a, p, s ->
         if (PluginPackage.list(s).none { it.path == "main.lua" }) fail("The UI kit is for Lua projects.", "Pick a project with main.lua.")
         val list = a.optJSONArray("controls")?.takeIf { it.length() in 1..24 } ?: fail("Send 1 to 24 controls.", "See ui_kit.")
@@ -83,7 +116,7 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter): List<McpTool> {
         put(p, s, "controls.lua", "-- written by the MCP tool set_controls\nlocal ui = kb.ui.new(\"hud\")\n${lines.joinToString("\n")}\nreturn ui\n") + " " + reference
     }
     return listOf(
-        uiHelp, setControls, audioKit,
+        uiHelp, setControls, audioKit, pathKit, readSaves,
         tool("write_file", "Creates or replaces a whole text file (script, scene, map, entity).", """$file,"text":{"type":"string"}""") { a, p, s ->
             put(p, s, arg(a, "path"), arg(a, "text"))
         },

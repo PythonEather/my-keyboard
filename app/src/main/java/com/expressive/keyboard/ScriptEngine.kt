@@ -172,6 +172,13 @@ private class Mod(val plugin: KeyboardPlugin) {
     val listener = SpatialAudio.Listener()
     var listenerSet = false
     var placedLogged = 0
+    /** 12.1.0 beta 76, pathfinding: grids and waypoint graphs a plugin made (kb.path in Lua), by handle. */
+    val pathGrids = HashMap<Int, PathGrid>()
+    val pathGraphs = HashMap<Int, PathGraph>()
+    var nextPath = 1
+    var pathLogged = 0
+    var pathFailLogged = 0
+    var pathSlowLogged = 0
     /** Одна реверберация на мод: голоса с reverb > 0 отправляют в неё сигнал. */
     val reverb = ModReverb()
     /** Мод хочет касания по клавиатуре (kb.captureTouches): пока так, печатать нельзя. */
@@ -1573,6 +1580,20 @@ object ScriptHost {
         return pid
     }
 
+    /** 12.1.0 beta 76: log lines for pathfinding. The first three finds, every failure up to five, and a slow find (10 ms or more) up to three times. */
+    private fun logPath(m: Mod, what: String, error: String?, points: Int, expanded: Int, ms: Double) {
+        val msText = String.format(java.util.Locale.US, "%.1f", ms)
+        if (error != null) {
+            if (m.pathFailLogged < 5) { m.pathFailLogged++; log(m.plugin.id, "path: $what: $error after $expanded steps ($msText ms)") }
+        } else if (m.pathLogged < 3) {
+            m.pathLogged++
+            log(m.plugin.id, "path: $what: $points points, $expanded steps, $msText ms")
+        } else if (ms >= 10.0 && m.pathSlowLogged < 3) {
+            m.pathSlowLogged++
+            log(m.plugin.id, "path: $what: slow search, $expanded steps, $msText ms (lower maxNodes, use a bigger cell or fewer searches per second)")
+        }
+    }
+
     /** 12.1.0 beta 75: a voice with a `pos` gets its pan, distance and doppler pitch from the listener. Without a `pos` nothing changes. */
     private fun placeVoice(m: Mod, pid: Int, v: ModVoice, logIt: Boolean) {
         if (!v.place(m.listener, SystemClock.uptimeMillis())) return
@@ -2047,7 +2068,7 @@ object ScriptHost {
         def(kb, "supports") { a ->
             when (str(a, 0)) {
                 "shader", "postEffect" -> ModShaders.supported
-                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "qualityTiers", "uiKit", "positionalAudio", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "screenOrientation" -> true
+                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "qualityTiers", "uiKit", "positionalAudio", "saveData", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "screenOrientation" -> true
                 "labelBlur" -> android.os.Build.VERSION.SDK_INT >= 31
                 "particles", "keyEffects", "pointer" -> true
                 "sensors" -> ModSensors.available(ctx)
@@ -2057,7 +2078,7 @@ object ScriptHost {
                 "dynamicShadow" -> true
                 "bench" -> true
                 "packedLists" -> m.plugin.scriptEngine == PluginScriptEngine.QUICKJS && BetaPrefs.qjsPacked
-                "luaMath", "luaSlice" -> m.plugin.scriptEngine == PluginScriptEngine.LUA   // luaSlice (12.1.0 beta 20): kb.clock, kb.slice, kb.pause, kb.over, kb.budgetLeft
+                "luaMath", "luaSlice", "pathfinding" -> m.plugin.scriptEngine == PluginScriptEngine.LUA   // luaSlice (12.1.0 beta 20): kb.clock, kb.slice, kb.pause, kb.over, kb.budgetLeft
                 "luaNativeJson" -> m.plugin.scriptEngine == PluginScriptEngine.LUA && BetaPrefs.luaNativeJson
                 "luaNoise" -> m.plugin.scriptEngine == PluginScriptEngine.LUA && BetaPrefs.nativeNoise
                 "noiseGrid" -> BetaPrefs.nativeNoise
@@ -2235,6 +2256,8 @@ object ScriptHost {
             savePrefs.edit().putString(key, raw).apply()
             Unit
         }
+        // 12.1.0 beta 76: the wall clock in milliseconds, for the Lua kb.saves (Lua has no os library)
+        def(saves, "now") { _ -> System.currentTimeMillis().toDouble() }
         def(saves, "rawRemove") { a -> savePrefs.edit().remove(savePrefix + str(a, 0)).apply(); Unit }
         def(saves, "rawKeys") { _ -> savePrefs.all.keys.filter { it.startsWith(savePrefix) }.map { it.removePrefix(savePrefix) } }
         kb["saves"] = saves
@@ -2508,6 +2531,102 @@ object ScriptHost {
             placeVoice(m, pid, v, false)
             v.update()
             true
+        }
+        // 12.1.0 beta 76: pathfinding. Lua uses it as kb.path (see assets/lua/prelude.lua). A* on a grid or on waypoints, no navmesh.
+        // Handles are plain numbers; every search stops at maxNodes (default 20000) so one call cannot freeze a frame.
+        def(kb, "pathGrid") { a ->
+            val o = opts(a, 0)
+            fun n(k: String, d: Double) = (o[k] as? Number)?.toDouble()?.takeIf { it.isFinite() } ?: d
+            val w = n("width", 0.0).toInt()
+            val h = n("height", 0.0).toInt()
+            require(w in 1..512 && h in 1..512) { "path: width and height must be 1 to 512 cells" }
+            val cell = n("cell", 1.0).toFloat()
+            require(cell > 0f) { "path: cell must be above 0" }
+            require(m.pathGrids.size < 8) { "path: at most 8 grids at once, free one with grid:free()" }
+            require(m.pathGrids.values.sumOf { it.width * it.height } + w * h <= 600_000) { "path: the grids together may have at most 600000 cells" }
+            val diagonal = o["diagonal"] != false
+            val id = m.nextPath++
+            m.pathGrids[id] = PathGrid(w, h, cell, n("x", 0.0).toFloat(), n("z", 0.0).toFloat(), diagonal)
+            log(m.plugin.id, "path: grid $id, ${w}x$h cells of ${fmt(cell)}, ${if (diagonal) "8" else "4"} directions")
+            id.toDouble()
+        }
+        def(kb, "pathBlock") { a ->
+            val g = m.pathGrids[num(a, 0, -1.0).toInt()] ?: throw IllegalArgumentException("path: unknown grid")
+            g.setBlocked(g.cellX(num(a, 1, 0.0).toFloat()), g.cellZ(num(a, 2, 0.0).toFloat()), a.getOrNull(3) != false)
+            Unit
+        }
+        def(kb, "pathBlockRect") { a ->
+            val g = m.pathGrids[num(a, 0, -1.0).toInt()] ?: throw IllegalArgumentException("path: unknown grid")
+            g.setRect(num(a, 1, 0.0).toFloat(), num(a, 2, 0.0).toFloat(), num(a, 3, 0.0).toFloat(), num(a, 4, 0.0).toFloat(), a.getOrNull(5) != false).toDouble()
+        }
+        def(kb, "pathCost") { a ->
+            val g = m.pathGrids[num(a, 0, -1.0).toInt()] ?: throw IllegalArgumentException("path: unknown grid")
+            g.setCost(g.cellX(num(a, 1, 0.0).toFloat()), g.cellZ(num(a, 2, 0.0).toFloat()), num(a, 3, 1.0).toFloat())
+            Unit
+        }
+        def(kb, "pathBlocked") { a ->
+            val g = m.pathGrids[num(a, 0, -1.0).toInt()] ?: throw IllegalArgumentException("path: unknown grid")
+            g.isBlocked(g.cellX(num(a, 1, 0.0).toFloat()), g.cellZ(num(a, 2, 0.0).toFloat()))
+        }
+        def(kb, "pathFind") { a ->
+            val pid = num(a, 0, -1.0).toInt()
+            val g = m.pathGrids[pid] ?: throw IllegalArgumentException("path: unknown grid")
+            val o = opts(a, 5)
+            val t0 = System.nanoTime()
+            val r = g.find(
+                num(a, 1, 0.0).toFloat(), num(a, 2, 0.0).toFloat(), num(a, 3, 0.0).toFloat(), num(a, 4, 0.0).toFloat(),
+                o["smooth"] != false, ((o["radius"] as? Number)?.toInt() ?: 2).coerceIn(0, 20), ((o["maxNodes"] as? Number)?.toInt() ?: 20_000).coerceIn(10, 400_000)
+            )
+            val ms = (System.nanoTime() - t0) / 1_000_000.0
+            logPath(m, "grid $pid", r.error, r.points.size / 2, r.expanded, ms)
+            if (r.error != null) linkedMapOf<String, Any?>("error" to r.error, "expanded" to r.expanded.toDouble())
+            else linkedMapOf<String, Any?>("points" to r.points, "length" to r.length.toDouble(), "expanded" to r.expanded.toDouble(), "ms" to ms)
+        }
+        def(kb, "pathGraph") { _ ->
+            require(m.pathGraphs.size < 8) { "path: at most 8 graphs at once, free one with graph:free()" }
+            val id = m.nextPath++
+            m.pathGraphs[id] = PathGraph()
+            log(m.plugin.id, "path: graph $id")
+            id.toDouble()
+        }
+        def(kb, "pathNode") { a ->
+            val g = m.pathGraphs[num(a, 0, -1.0).toInt()] ?: throw IllegalArgumentException("path: unknown graph")
+            require(g.nodeCount < 10_000) { "path: at most 10000 nodes in a graph" }
+            g.addNode(num(a, 1, 0.0).toFloat(), num(a, 2, 0.0).toFloat(), num(a, 3, 0.0).toFloat()).toDouble()
+        }
+        def(kb, "pathLink") { a ->
+            val g = m.pathGraphs[num(a, 0, -1.0).toInt()] ?: throw IllegalArgumentException("path: unknown graph")
+            val x = num(a, 1, 0.0).toInt()
+            val y = num(a, 2, 0.0).toInt()
+            require(g.has(x) && g.has(y) && x != y) { "path: link needs two different nodes of this graph" }
+            if (a.getOrNull(3) == false) g.unlink(x, y) else g.link(x, y, num(a, 3, 1.0).toFloat())
+            Unit
+        }
+        def(kb, "pathNearest") { a ->
+            val g = m.pathGraphs[num(a, 0, -1.0).toInt()] ?: throw IllegalArgumentException("path: unknown graph")
+            g.nearest(num(a, 1, 0.0).toFloat(), num(a, 2, 0.0).toFloat(), num(a, 3, 0.0).toFloat()).toDouble()
+        }
+        def(kb, "pathNodePos") { a ->
+            val g = m.pathGraphs[num(a, 0, -1.0).toInt()] ?: throw IllegalArgumentException("path: unknown graph")
+            val n = num(a, 1, 0.0).toInt()
+            if (g.has(n)) doubleArrayOf(g.x(n).toDouble(), g.y(n).toDouble(), g.z(n).toDouble()) else null
+        }
+        def(kb, "pathFindGraph") { a ->
+            val pid = num(a, 0, -1.0).toInt()
+            val g = m.pathGraphs[pid] ?: throw IllegalArgumentException("path: unknown graph")
+            val o = opts(a, 3)
+            val t0 = System.nanoTime()
+            val r = g.find(num(a, 1, 0.0).toInt(), num(a, 2, 0.0).toInt(), ((o["maxNodes"] as? Number)?.toInt() ?: 20_000).coerceIn(10, 400_000))
+            val ms = (System.nanoTime() - t0) / 1_000_000.0
+            logPath(m, "graph $pid", r.error, r.nodes.size, r.expanded, ms)
+            if (r.error != null) linkedMapOf<String, Any?>("error" to r.error, "expanded" to r.expanded.toDouble())
+            else linkedMapOf<String, Any?>("nodes" to DoubleArray(r.nodes.size) { r.nodes[it].toDouble() }, "length" to r.length.toDouble(), "expanded" to r.expanded.toDouble(), "ms" to ms)
+        }
+        def(kb, "pathFree") { a ->
+            val id = num(a, 0, -1.0).toInt()
+            m.pathGrids.remove(id)
+            m.pathGraphs.remove(id)
+            Unit
         }
         // 12.1.0 beta 75: kb.audioListener({ x, y, z, yaw }) says where the listener is (call it once per frame, with the camera).
         // yaw is in degrees, 0 faces -Z and a positive yaw turns left, the same as the scene camera. Fields that are left out stay as they were.

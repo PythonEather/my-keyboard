@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta76
+
+- Pathfinding for Lua plugins (kb.path): A* on a grid or on waypoints, no navmesh. Smooth paths, costs, blocked cells, a cap on every search, log lines.
+- Save data for Lua plugins: kb.saves (slots, high scores, export and import), in the same format as the JavaScript one.
+- MCP tools path_kit and read_saves, documented in docs/MCP.md.
+
 ## 12.1.0beta75
 
 - Positional audio for Lua and JS plugins: kb.audioListener({ x, y, z, yaw }) and a pos option on kb.playAudio and kb.setAudio. The engine sets pan, volume and doppler pitch from the distance and direction. New options: doppler, refDistance, rolloff.
