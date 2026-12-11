@@ -210,6 +210,9 @@ class AnimPlayState {
     var prev: ClipPlay? = null
     var fadeStartNs = 0L
 
+    /** 12.1.0 beta 77: the state machine of this object (`anim = { machine = {...} }`), or null. Shared by copies of this state on purpose. */
+    @Volatile internal var machine: AnimMachine? = null
+
     /** Seconds the last change of clip takes to fade. */
     var fade = 0.2f
 
@@ -218,6 +221,7 @@ class AnimPlayState {
         it.prev = prev
         it.fadeStartNs = fadeStartNs
         it.fade = fade
+        it.machine = machine
     }
 
     /** 0..1: how far the change from [prev] to [cur] has got. 1 when nothing fades. */
@@ -233,6 +237,7 @@ class AnimPlayState {
      */
     fun apply(v: Any?, nowNs: Long) {
         if (v == null || v == false) {
+            machine = null
             stop(nowNs)
             return
         }
@@ -240,6 +245,16 @@ class AnimPlayState {
             is String -> mapOf("clip" to v)
             is Map<*, *> -> v
             else -> return
+        }
+        if (m.containsKey("machine")) {
+            val def = m["machine"]
+            machine = if (def is Map<*, *>) AnimMachine(AnimMachineParser.parse(def)) else null
+        }
+        val mach = machine
+        if (mach != null) {
+            if (m.containsKey("params") || m.containsKey("trigger") || m.containsKey("weights")) mach.applyPatch(m)
+            // with a machine the clip keys are not used (set `machine = false` to go back to plain clips)
+            return
         }
         if (m.containsKey("fade")) fade = SceneValues.num(m["fade"], fade).coerceIn(0f, 10f)
         val c = cur
@@ -267,6 +282,7 @@ class AnimPlayState {
 
     /** True while the pose still changes by itself, so the layer must keep drawing frames. */
     fun isMoving(nowNs: Long, clips: Map<String, AnimClip>): Boolean {
+        machine?.let { return it.isMoving(clips) }
         if (prev != null && fadeProgress(nowNs) < 1f) return true
         val c = cur ?: return false
         if (c.speed == 0f) return false
@@ -386,7 +402,10 @@ object Skinning {
             val clip = p?.let { clips[it.clip] } ?: return
             sample(clip, p.timeAt(nowNs), p.loop, ot, orr, os)
         }
-        if (fading) {
+        val mach = anim.machine
+        if (mach != null) {
+            mach.evaluate(sk, clips, nowNs, t, r, s)
+        } else if (fading) {
             val at = sk.restT.copyOf(); val ar = sk.restR.copyOf(); val asc = sk.restS.copyOf()
             play(prev, at, ar, asc)
             play(cur, t, r, s)

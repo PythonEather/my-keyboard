@@ -116,7 +116,7 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter): List<McpTool> {
         put(p, s, "controls.lua", "-- written by the MCP tool set_controls\nlocal ui = kb.ui.new(\"hud\")\n${lines.joinToString("\n")}\nreturn ui\n") + " " + reference
     }
     return listOf(
-        uiHelp, setControls, audioKit, pathKit, readSaves,
+        uiHelp, setControls, audioKit, pathKit, readSaves, *McpMotion.tools(w).toTypedArray(),
         tool("write_file", "Creates or replaces a whole text file (script, scene, map, entity).", """$file,"text":{"type":"string"}""") { a, p, s ->
             put(p, s, arg(a, "path"), arg(a, "text"))
         },

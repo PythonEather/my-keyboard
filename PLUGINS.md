@@ -334,7 +334,7 @@ kb.on("frame", function (dt) {
 ## Effects: particles, shaders, key tilt
 
 The script runs in an interpreter and cannot count thousands of objects per frame, so the keyboard does the heavy work itself:
-the mod only sets parameters. `kb.supports(name)` checks a capability: `gl`, `batch`, `groups`, `panZoom`, `shader`, `postEffect`, `labelBlur`, `particles`, `keyEffects`, `pointer`, `sensors`, `microphone`, `media`, `mediaInfo`, `imageSettings`, `positionalAudio`, `saveData`, `pathfinding` (Lua only).
+the mod only sets parameters. `kb.supports(name)` checks a capability: `gl`, `batch`, `groups`, `panZoom`, `shader`, `postEffect`, `labelBlur`, `particles`, `keyEffects`, `pointer`, `sensors`, `microphone`, `media`, `mediaInfo`, `imageSettings`, `positionalAudio`, `saveData`, `pathfinding` (Lua only), `animMachine`, `particles3d`.
 
 ### Particles
 
@@ -686,6 +686,55 @@ In Plugin Studio the Scene tab plays the clips too: select an object and tap a c
 Bone names are the glTF node names of the file.
 
 Not in this version: shadows, bloom and other post effects, normal maps, morph targets (blend shapes).
+
+#### Animation state machines (`anim = { machine }`, 12.1.0 beta 77)
+
+A machine decides which clip plays from a few numbers you send. Define it once, then send numbers. Check with `kb.supports("animMachine")`.
+
+```lua
+kb.scene("world", { objects = { hero = { anim = { machine = {
+  params = { speed = 0, grounded = true, jump = "trigger" },
+  start = "idle",
+  states = {
+    idle = { clip = "Idle" },
+    move = { blend = "speed", clips = { { 0, "Walk" }, { 4, "Run" } } },   -- mixes the two clips next to the value of speed
+    air  = { clip = "Jump", loop = false },
+  },
+  transitions = {
+    { from = "idle", to = "move", when = "speed > 0.1", fade = 0.2 },
+    { from = "move", to = "idle", when = "speed <= 0.1" },
+    { from = "any",  to = "air",  when = "jump", fade = 0.1 },
+    { from = "air",  to = "idle", exit = 0.95 },                             -- when the clip has played 95%
+  },
+} } } } })
+
+kb.scene("world", { objects = { hero = { anim = { params = { speed = 2.4 } } } } })   -- every frame: only numbers
+kb.scene("world", { objects = { hero = { anim = { trigger = "jump" } } } })
+```
+
+A rule is `"speed > 0.1"` (also `>=`, `<`, `<=`, `==`, `!=`), `"grounded"`, `"!grounded"` or the name of a trigger; a list of rules must all hold. `fade` is seconds (default 0.2); `interrupt = true` lets a transition start while another one still fades. Layers play on some bones only: `machine.layers = { upper = { mask = { "Spine" }, weight = 1, start = "none", states = {...}, transitions = {...} } }` (a bone in the mask moves with everything below it); `anim = { weights = { upper = 0.5 } }` changes the strength of a layer. `anim = false` or `machine = false` goes back to plain clips; while a machine runs, the clip keys of `anim` are not used.
+
+Limits: 4 layers, 16 states and 64 transitions per layer, 8 clips in a blend state, 16 parameters. The log shows `anim: machine with N layers ...`, the first 12 changes (`anim: idle -> move (fade 0.20 s)`) and every mistake (unknown parameter, missing clip, bad rule). The Studio Inspector shows the state. MCP: `anim_kit` and `check_anim` (see docs/MCP.md).
+
+#### 3D particles (`particles`, 12.1.0 beta 77)
+
+Smoke, sparks, dust and rain for 3D scenes. The engine moves the particles from fixed pools; the script only starts, moves and stops emitters. Check with `kb.supports("particles3d")` (`"particles"` is the older 2D effect).
+
+```lua
+kb.scene("world", { particles = { smoke = {
+  pos = { 0, 1, 0 }, rate = 12, life = { 0.8, 1.4 }, speed = { 0.5, 1 }, dir = { 0, 1, 0 }, spread = 25,
+  gravity = -0.2, drag = 0.5, size = { 0.2, 0.9 }, color = { 0.6, 0.6, 0.6, 0.6 }, colorEnd = { 0.6, 0.6, 0.6, 0 },
+  spin = { -40, 40 }, shape = "soft", max = 48,
+} } })
+kb.scene("world", { particles = { smoke = { pos = { 1, 1, 0 } } } })   -- a patch changes only the fields it names
+kb.scene("world", { particles = { sparks = { burst = 20 } } })         -- 20 at once (send it again for each burst)
+kb.scene("world", { particles = { smoke = false } })                    -- remove one emitter; particles = false removes all
+```
+
+Ranges are a number or `{ min, max }`. `shape` is `soft` (default, a round fade), `disc` (a hard circle) or `square` (no picture, the cheapest). `on = false` stops sending while old particles finish; `jitter` spreads the start place; `seed` makes a run repeat. Particles also work in the `scene` of `kb.overlay`.
+
+Caps, so one bad scene cannot flood a cheap phone: up to 16 emitters, 256 particles each and 800 in a scene on High; Medium 128 / 400 and 80% of the rate; Low 64 / 160 and half the rate (Auto follows the quality tier). Asking for more is cut to the cap and the log says so. If the particles cost more than about 2 ms of processor time a frame, the spawn rate is thinned by itself, down to 20%, and comes back slowly. Every particle is a camera-facing quad drawn through the instanced path, see-through, without depth writes and without additive blending, so one big particle that fills the screen costs fill rate: keep `size` small on a cheap phone. Particles do not cast shadows, are not saved in scene files, are not shown in the Studio's CPU preview and are not drawn when the old drawing path is chosen in Diagnostics. MCP: `particle_kit` and `check_particles`. The example "Particle stress test" helps to find what a phone can take.
+
 
 ### Maps, entities and models as separate files (`kb.loadMap`, 11.2.45)
 

@@ -1373,6 +1373,7 @@ private fun PropertiesPanel(
         if (clips.isNotEmpty()) {
             // the clips of the model: tap one to play it (live only: the code is not changed), tap it again to stop
             Text(tr("Animation"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+            obj.anim.machine?.let { mc -> Text(tr("State machine") + ": " + (mc.currentState() ?: "-"), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant) }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val playing = obj.anim.cur?.clip
                 for (name in clips) {

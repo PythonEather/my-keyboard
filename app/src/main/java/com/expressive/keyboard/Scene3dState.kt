@@ -208,6 +208,9 @@ class SceneState(
 ) {
     var render = SceneRender()
 
+    /** 12.1.0 beta 77: the particle emitters of the scene (`particles` in a patch). One system, shared by every copy for drawing: it lives on. */
+    @Volatile internal var particles: ParticleSystem? = null
+
     /**
      * 12.1.0 beta 12: a number that goes up whenever a patch touches the objects (changes, adds or removes one). A copy for drawing
      * remembers it in [fromObjRev], so the next copy knows nothing changed in the objects when the numbers are equal.
@@ -218,7 +221,7 @@ class SceneState(
     fun copy(): SceneState {
         val o = LinkedHashMap<String, SceneObject>()
         for ((k, v) in objects) o[k] = v.copy().also { it.srcRev = v.rev }
-        return SceneState(camera.copy(), ambient.copyOf(), fog, lights, o).also { it.render = render; it.fromObjRev = objRev }
+        return SceneState(camera.copy(), ambient.copyOf(), fog, lights, o).also { it.render = render; it.particles = particles; it.fromObjRev = objRev }
     }
 
     /**
@@ -229,14 +232,14 @@ class SceneState(
         // 12.1.0 beta 12: no patch touched the objects since [prev] was made (a camera-only patch): the whole map of [prev] is used
         // again. It is never changed after it was made, so two states can hold the same one.
         if (prev.fromObjRev == objRev) {
-            return SceneState(camera.copy(), ambient.copyOf(), fog, lights, prev.objects).also { it.render = render; it.fromObjRev = objRev }
+            return SceneState(camera.copy(), ambient.copyOf(), fog, lights, prev.objects).also { it.render = render; it.particles = particles; it.fromObjRev = objRev }
         }
         val o = LinkedHashMap<String, SceneObject>(objects.size * 2)
         for ((k, v) in objects) {
             val p = prev.objects[k]
             o[k] = if (p != null && p.srcRev == v.rev) p else v.copy().also { it.srcRev = v.rev }
         }
-        return SceneState(camera.copy(), ambient.copyOf(), fog, lights, o).also { it.render = render; it.fromObjRev = objRev }
+        return SceneState(camera.copy(), ambient.copyOf(), fog, lights, o).also { it.render = render; it.particles = particles; it.fromObjRev = objRev }
     }
 
     /**
@@ -259,7 +262,7 @@ class SceneState(
                 if (e.value.srcRev != v.rev) e.setValue(v.copy().also { c -> c.srcRev = v.rev })
             }
             // an entry replaced above before a difference was seen is still right: it is a copy of the live object as it is now
-            if (same) return SceneState(camera.copy(), ambient.copyOf(), fog, lights, po).also { it.render = render; it.fromObjRev = objRev }
+            if (same) return SceneState(camera.copy(), ambient.copyOf(), fog, lights, po).also { it.render = render; it.particles = particles; it.fromObjRev = objRev }
         }
         return copyReusing(prev)
     }
@@ -280,6 +283,11 @@ class SceneState(
         if (patch.containsKey("ambient")) ambient = SceneValues.color(patch["ambient"], ambient).copyOf(3)
         if (patch.containsKey("fog")) fog = SceneParser.fog(patch["fog"])
         if (patch.containsKey("lights")) lights = SceneParser.lights(patch["lights"])
+        if (patch.containsKey("particles")) {
+            val v = patch["particles"]
+            if (v == null || v == false) particles?.clear()
+            else (particles ?: ParticleSystem().also { particles = it }).applyPatch(v)
+        }
     }
 
     /** The value of `objects` in a patch: a map id → fields (null removes one), or a list that replaces all of them. Anything else changes nothing. */
@@ -376,6 +384,7 @@ object SceneParser {
         state.render = state.render.apply(m)
         state.lights = lights(m["lights"])
         objects(m["objects"] as? List<*>).forEach { state.objects[it.id] = it }
+        if (m["particles"] is Map<*, *>) state.applyScene(mapOf("particles" to m["particles"]))
         return SceneSpec(models, state)
     }
 

@@ -322,3 +322,31 @@ kb.saves.importText(text)                              -- keeps the newer save o
 
 Slots and boards live in a separate file that Android's backup includes, so progress can survive a reinstall. A name is 1 to 40 letters, digits, space, `.` `_` `-`. A value is up to about 256 KB and a plugin has at most 100 slots and boards. The format is the same for JavaScript and Lua plugins. `kb.storage` stays the simple store for settings. Check `kb.supports("saveData")`. The MCP tool `read_saves` lists the slots and boards of a project and shows the data of one slot, so you can see what a game really saved.
 
+## Animation state machines (`anim = { machine }`, beta 77)
+
+A small state machine on top of the clips of a skinned model: states that play one clip or blend several by a number, transitions that fade when a rule holds, and layers that play on some bones only. The game does not call anything per frame except to send numbers (`anim = { params = { speed = 2.4 } }`, `anim = { trigger = "jump" }`); the renderer asks for the pose when it draws. The full syntax and an example are in PLUGINS.md ("Animation state machines").
+
+- Limits: 4 layers, 16 states and 64 transitions per layer, 8 clips in a blend state, 16 parameters, 4 states at the same time in a layer while fades overlap. A bad definition is cut down to these, and the log says what was dropped.
+- Log lines: `anim: machine with N layers ...`, the first 12 changes of state, and every mistake in a definition.
+- Studio: the Inspector shows the current state under the clip chips.
+- MCP: `anim_kit` (reference, and the machine lines of a project) and `check_anim` (plays a definition against a list of events and prints the states over time).
+- Tested on a computer: 16 tests on the machine (blend weights, fades, exit rules, triggers, layers with masks, limits). Not tested: the wiring into the renderer on a phone.
+
+## 3D particles (`particles`, beta 77)
+
+Emitters in a scene patch. The engine keeps the particles in pools made once, so there is no script call and no garbage per particle, and it draws them through the instanced path as camera-facing quads. The syntax and the fields are in PLUGINS.md ("3D particles").
+
+| | Low | Medium | High |
+|---|---|---|---|
+| Emitters | 16 | 16 | 16 |
+| Particles per emitter | 64 | 128 | 256 |
+| Particles in a scene | 160 | 400 | 800 |
+| Spawn rate | 50% | 80% | 100% |
+
+- Why caps: the likely cost on a cheap phone is overdraw (big see-through quads on top of each other), not the processor. So the caps follow the quality tier from beta 69, the quads are small by default, there is no additive blending, and a governor thins the spawn rate when the particles cost more than about 2 ms of processor time a frame.
+- Log lines: `particles: emitter smoke ...` when one starts, a note when a cap cuts a request, and a note when the governor thins or restores the rate.
+- MCP: `particle_kit` (reference, and the particle lines of a project) and `check_particles` (simulates emitters for a few seconds on each tier and prints how many would be alive).
+- Example: "Particle stress test" (assets/examples/particles_stress.lua), with sliders for emitters, rate, size and shape.
+- Tested on a computer: 27 tests on the pools, the caps, the governor, the sprites and the patch rules. Not tested: the drawing on a phone, and the draw cost, which is not measured at all yet. The caps are a first guess, to be set with the stress test on the Redmi 9C.
+- Not covered: particles are not saved in scene files, are not shown in the Studio's CPU preview, and are not drawn on the old drawing path (Diagnostics).
+

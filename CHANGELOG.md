@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta77
+
+- Animation state machines for skinned 3D models (Lua and JS): `anim = { machine = {...} }` with parameters and triggers, blend states (walk to run by speed), transitions that fade, and layers on some bones only. `kb.supports("animMachine")`.
+- 3D particles: `particles = { smoke = { rate = 12, ... } }` in a scene patch. The engine moves them from fixed pools (no script call per particle), at most 16 emitters, 256 particles each and 800 in a scene, with lower caps on the Low and Medium quality tiers and a governor that thins the spawn rate when particles cost too much. `kb.supports("particles3d")`.
+- MCP tools anim_kit, check_anim, particle_kit and check_particles: the references, and a dry run of a machine or of emitters without the phone. Documented in docs/MCP.md.
+- Example plugin "Particle stress test" for finding what a phone can take.
+
 ## 12.1.0beta76
 
 - Pathfinding for Lua plugins (kb.path): A* on a grid or on waypoints, no navmesh. Smooth paths, costs, blocked cells, a cap on every search, log lines.

@@ -713,6 +713,53 @@ internal class Scene3dRenderer(
         }
     }
 
+    // ------------------------------------------------------------------ 12.1.0 beta 77: particles
+
+    private val particleDraw = ParticleDraw(ParticleCaps.HARD_TOTAL)
+    private val particleObjs = ArrayList<SceneObject>()
+    private val particleFace = FloatArray(2)
+    private val combined = ArrayList<SceneObject>()
+    private var particlesActive = false
+
+    /**
+     * Moves the particles of [state] to [now] and makes one `quad` object per live particle, facing the camera. The objects are pooled
+     * (made once, written again every frame) and are not part of the scene, so a patch never sees them; they go through the normal
+     * collection, so they are drawn in the same instanced calls as other objects that share a picture. Empty when the scene has none.
+     */
+    private fun particleObjects(state: SceneState, frame: SceneFrame, now: Long): List<SceneObject> {
+        particlesActive = false
+        val ps = state.particles ?: return emptyList()
+        val t0 = System.nanoTime()
+        particlesActive = ps.update(now, ParticleCaps.forTier(GlTier.current.id))
+        val n = ps.collect(particleDraw)
+        if (ps.hasLog) ps.drainLog { line -> say(line) }
+        if (n == 0) { ps.report(System.nanoTime() - t0); return emptyList() }
+        while (particleObjs.size < n) {
+            val i = particleObjs.size
+            particleObjs.add(SceneObject(
+                "~p$i", "quad", floatArrayOf(0f, 0f, 0f), floatArrayOf(0f, 0f, 0f), floatArrayOf(1f, 1f, 1f), true,
+                SceneMaterial(color = floatArrayOf(1f, 1f, 1f, 1f), specular = 0f, unlit = true, doubleSided = true, reflect = 0f)
+            ))
+        }
+        val cam = frame.pos
+        val d = particleDraw
+        for (i in 0 until n) {
+            val o = particleObjs[i]
+            o.pos[0] = d.x[i]; o.pos[1] = d.y[i]; o.pos[2] = d.z[i]
+            ParticleMath.facing(cam[0] - d.x[i], cam[1] - d.y[i], cam[2] - d.z[i], particleFace)
+            o.rot[0] = particleFace[0]; o.rot[1] = particleFace[1]; o.rot[2] = d.rot[i]
+            o.scale[0] = d.size[i]; o.scale[1] = d.size[i]; o.scale[2] = 1f
+            val c = o.material.color!!
+            val j = i * 4
+            c[0] = d.color[j]; c[1] = d.color[j + 1]; c[2] = d.color[j + 2]
+            // below 1 so the surface is always drawn see-through (a picture's own alpha only works when it is blended)
+            c[3] = d.color[j + 3].coerceIn(0f, 0.995f)
+            o.material.texture = ParticleSprite.source(ParticleShape.entries[d.shape[i]])
+        }
+        ps.report(System.nanoTime() - t0)
+        return particleObjs.subList(0, n)
+    }
+
     private fun collectLegacy(spec: SceneSpec, state: SceneState, frame: SceneFrame, now: Long, cap: Int): Boolean {
         opaque.clear()
         translucent.clear()
@@ -736,6 +783,7 @@ internal class Scene3dRenderer(
                 // the joint matrices of this object for this moment: its clip (and the fade from the last one) plus the joint poses of the mod
                 rows = Skinning.packRows(Skinning.palette(sk, gpu.clips, o.anim, o.pose, now))
                 if (o.anim.isMoving(now, gpu.clips)) moving = true
+                o.anim.machine?.let { mc -> if (mc.hasLog) mc.drainLog { line -> say(line) } }
             }
             val ov = o.material
             // animations move limbs outside the resting box, so skinned models get a wider one
@@ -815,7 +863,9 @@ internal class Scene3dRenderer(
         var visited = 0
         val reuse = BetaPrefs.sceneReuseOn
         dsOn = reuse   // 12.1.0 beta 13: the same switch also turns off the skipping of repeated GL state in drawSurface
-        for (o in state.objects.values) {
+        val extra = particleObjects(state, frame, now)
+        val source: Collection<SceneObject> = if (extra.isEmpty()) state.objects.values else combined.also { it.clear(); it.addAll(state.objects.values); it.addAll(extra) }
+        for (o in source) {
             if (visited++ >= cap) break
             if (!o.visible) continue
             val gpu = resolvedMap.getOrPut(o.model) { gpuModel(o.model, spec) } ?: continue
@@ -886,6 +936,7 @@ internal class Scene3dRenderer(
                 if (isTranslucent) translucent.add(s) else opaque.add(s)
             }
         }
+        if (particlesActive) moving = true
         return moving
     }
 

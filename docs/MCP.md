@@ -38,6 +38,10 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `audio_kit` | Positional audio reference (read-only) |
 | `path_kit` | Pathfinding reference (read-only) |
 | `read_saves` | Saved data of a project (read-only) |
+| `anim_kit` | Animation state machine reference (read-only) |
+| `check_anim` | Try an animation state machine (read-only) |
+| `particle_kit` | 3D particles reference (read-only) |
+| `check_particles` | Try 3D particle emitters (read-only) |
 | `write_file` | write file (changes a project) |
 | `replace_in_file` | replace in file (changes a project) |
 | `edit_object` | edit object (changes a project) |
@@ -411,6 +415,119 @@ Arguments (JSON schema):
   },
   "required": [
     "project"
+  ]
+}
+```
+
+### `anim_kit`
+
+Explains animation state machines (anim = { machine = ... }, params, triggers, blend states, layers with bone masks) and shows the machine lines of a project's main.lua.
+
+Call it before you animate a character. Then try your definition with check_anim.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    }
+  }
+}
+```
+
+### `check_anim`
+
+Runs a machine definition through the engine's own parser and plays it for a few seconds against a list of events, without a phone or a game. Tells what is wrong and which states play when.
+
+Example: machine = {params:{speed:0},start:"idle",states:{idle:{clip:"Idle"},run:{clip:"Run"}},transitions:[{from:"idle",to:"run",when:"speed > 0.1"}]} with steps = [{at:0.5,params:{speed:2}}] shows idle, then a 0.2 s fade to run at 0.5 s. The answer lists the engine's problem lines first (the same ones the game's log would show), then the state changes with their weights, then the end state. It changes nothing and needs no Write switch.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "machine": {
+      "type": "object",
+      "description": "The table you give to anim = { machine = ... }."
+    },
+    "clips": {
+      "type": "object",
+      "description": "Clip name to length in seconds, for example {\"Walk\":0.8,\"Run\":0.6}. A clip without a length counts one second."
+    },
+    "steps": {
+      "type": "array",
+      "description": "Events: { at: seconds, params: {name: value}, trigger: name, weights: {layer: 0..1} }.",
+      "items": {
+        "type": "object"
+      }
+    },
+    "seconds": {
+      "type": "number",
+      "description": "How long to play, 0.1 to 60, default 3."
+    }
+  },
+  "required": [
+    "machine"
+  ]
+}
+```
+
+### `particle_kit`
+
+Explains 3D particle emitters (particles = { name = { rate, life, speed, size, color, shape, max, ... } }), the caps of each quality tier and what particles cost, and shows the particle lines of a project's main.lua.
+
+Call it before you add smoke, sparks, dust or rain. Then try your emitters with check_particles.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    }
+  }
+}
+```
+
+### `check_particles`
+
+Runs emitter definitions through the engine's own parser and simulates them for a few seconds on each quality tier, without a phone or a game. Tells what is wrong and how many particles would be alive.
+
+Example: particles = {smoke:{rate:40,life:3,max:200}} on all tiers shows High keeping about 120 alive while Low is cut to 64 and says so. The numbers are counts, not a measurement of the draw cost: the cost depends on size and fill, so test the real scene on the phone and read the report. It changes nothing and needs no Write switch.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "particles": {
+      "type": "object",
+      "description": "The table you give to particles = ..., emitter name to fields."
+    },
+    "seconds": {
+      "type": "number",
+      "description": "How long to simulate, 0.5 to 30, default 4."
+    },
+    "tier": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "all"
+      ],
+      "description": "Default all."
+    }
+  },
+  "required": [
+    "particles"
   ]
 }
 ```
