@@ -284,14 +284,31 @@ class ParticlesTest {
             assertTrue(uri.startsWith("data:image/png;base64,"))
             assertTrue("small: ${uri.length}", uri.length < 6000)
             val bytes = java.util.Base64.getDecoder().decode(uri.substringAfter(','))
-            val img = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(bytes))
-            assertNotNull(img)
-            assertEquals(ParticleSprite.SIZE, img.width)
-            val centre = (img.getRGB(15, 15) ushr 24) and 0xFF
-            val corner = (img.getRGB(0, 0) ushr 24) and 0xFF
+            // the Android unit-test classpath has no javax.imageio: read the PNG by hand (RGBA 8 bit, no filter, IHDR then IDAT, as ParticleSprite writes it)
+            fun be32(o: Int) = ((bytes[o].toInt() and 0xFF) shl 24) or ((bytes[o + 1].toInt() and 0xFF) shl 16) or
+                ((bytes[o + 2].toInt() and 0xFF) shl 8) or (bytes[o + 3].toInt() and 0xFF)
+            assertEquals(0x89, bytes[0].toInt() and 0xFF)
+            assertEquals("PNG", String(bytes, 1, 3, Charsets.US_ASCII))
+            assertEquals("IHDR", String(bytes, 12, 4, Charsets.US_ASCII))
+            assertEquals(ParticleSprite.SIZE, be32(16))
+            assertEquals(ParticleSprite.SIZE, be32(20))
+            assertEquals(8, bytes[24].toInt())
+            assertEquals(6, bytes[25].toInt())
+            assertEquals("IDAT", String(bytes, 37, 4, Charsets.US_ASCII))
+            val inf = java.util.zip.Inflater()
+            inf.setInput(bytes, 41, be32(33))
+            val stride = ParticleSprite.SIZE * 4 + 1
+            val raw = ByteArray(stride * ParticleSprite.SIZE)
+            var got = 0
+            while (!inf.finished() && got < raw.size) got += inf.inflate(raw, got, raw.size - got)
+            inf.end()
+            assertEquals(raw.size, got)
+            fun pixel(x: Int, y: Int, c: Int) = raw[y * stride + 1 + x * 4 + c].toInt() and 0xFF
+            val centre = pixel(15, 15, 3)
+            val corner = pixel(0, 0, 3)
             assertTrue("centre $centre", centre > 240)
             assertEquals(0, corner)
-            assertEquals(0xFF, img.getRGB(15, 15) and 0xFF)
+            assertEquals(0xFF, pixel(15, 15, 2))
         }
         assertEquals("", ParticleSprite.source(ParticleShape.SQUARE))
         assertTrue(ParticleSprite.source(ParticleShape.SOFT) === ParticleSprite.source(ParticleShape.SOFT))
