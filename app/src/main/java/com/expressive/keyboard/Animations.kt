@@ -16,6 +16,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -35,10 +38,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineStart
@@ -271,7 +276,7 @@ object Anims {
 
 /**
  * Переход панели или появление клавиатуры: одна «формула» и для готовых вариантов, и для своих.
- * style: SCALE | SLIDE | FADE | NONE. Длительности — в миллисекундах при скорости ×1.
+ * style: SCALE | SLIDE | FADE | IOS | HYPEROS3 | NONE. Длительности — в миллисекундах при скорости ×1.
  */
 data class TransitionAnim(
     val style: String = "SCALE",
@@ -296,7 +301,7 @@ data class TransitionAnim(
         .put("damping", damping.toDouble()).put("stiffness", stiffness.toDouble())
 
     companion object {
-        val STYLES = setOf("SCALE", "SLIDE", "FADE", "NONE")
+        val STYLES = setOf("SCALE", "SLIDE", "FADE", "IOS", "HYPEROS3", "NONE")
 
         /** Готовый вариант. Для панелей значения те же, что были до настройки переходов. */
         fun preset(style: String, open: Boolean = false): TransitionAnim = when (style) {
@@ -304,6 +309,12 @@ data class TransitionAnim(
                 else TransitionAnim("SLIDE", damping = 0.85f, stiffness = 600f)
             "FADE" -> if (open) TransitionAnim("FADE", enterMs = 180) else TransitionAnim("FADE", exitMs = 110)
             "NONE" -> TransitionAnim("NONE")
+            // beta 88: iOS-like: no overshoot (a critically damped spring), the new picture rises a little and the old one fades quickly; on open the keyboard rises from the bottom
+            "IOS" -> if (open) TransitionAnim("IOS", enterMs = 140, slideIn = 0.5f, damping = 1f, stiffness = 380f)
+                else TransitionAnim("IOS", enterMs = 200, exitMs = 120, slideIn = 0.06f, slideOut = -0.02f, damping = 1f, stiffness = 420f)
+            // beta 88: HyperOS 3-like: a lively spring with a small overshoot, grows from the bottom edge while it rises a little
+            "HYPEROS3" -> if (open) TransitionAnim("HYPEROS3", enterMs = 200, scaleFrom = 0.88f, slideIn = 0.1f, damping = 0.72f, stiffness = 340f)
+                else TransitionAnim("HYPEROS3", enterMs = 220, exitMs = 120, scaleFrom = 0.92f, slideIn = 0.03f, damping = 0.78f, stiffness = 380f)
             else -> if (open) TransitionAnim("SCALE", scaleFrom = 0.9f, damping = 0.7f, stiffness = 400f) else TransitionAnim("SCALE")
         }
 
@@ -342,6 +353,9 @@ object Transitions {
         return when (a.style) {
             "SLIDE" -> slideInVertically(spring(dampingRatio = a.damping, stiffness = a.stiffness * k * k)) { (it * a.slideIn).toInt() } + fade
             "FADE" -> fade
+            "IOS" -> slideInVertically(spring(dampingRatio = a.damping, stiffness = a.stiffness * k * k)) { (it * a.slideIn).toInt() } + fade
+            "HYPEROS3" -> scaleIn(spring(dampingRatio = a.damping, stiffness = a.stiffness * k * k), initialScale = a.scaleFrom, transformOrigin = TransformOrigin(0.5f, 1f)) +
+                slideInVertically(spring(dampingRatio = a.damping, stiffness = a.stiffness * k * k)) { (it * a.slideIn).toInt() } + fade
             "NONE" -> EnterTransition.None
             else -> fade + scaleIn(spring(dampingRatio = a.damping, stiffness = a.stiffness * k * k), initialScale = a.scaleFrom)
         }
@@ -351,12 +365,69 @@ object Transitions {
         val fade = fadeOut(tween((a.exitMs / k).toInt()))
         return when (a.style) {
             "SLIDE" -> slideOutVertically(spring(dampingRatio = 1f, stiffness = 900f * k * k)) { (it * a.slideOut).toInt() } + fade
+            "IOS" -> slideOutVertically(spring(dampingRatio = 1f, stiffness = 900f * k * k)) { (it * a.slideOut).toInt() } + fade
+            "HYPEROS3" -> scaleOut(spring(dampingRatio = 1f, stiffness = 900f * k * k), targetScale = 1f - (1f - a.scaleFrom) * 0.5f, transformOrigin = TransformOrigin(0.5f, 1f)) + fade
             "NONE" -> ExitTransition.None
             else -> fade
         }
     }
 
     fun spec(a: TransitionAnim, k: Float): ContentTransform = enter(a, k) togetherWith exit(a, k)
+}
+
+/**
+ * beta 88: how the app's own screens (the settings pages) change. DEFAULT is the way it always was.
+ * IOS: the new page slides in from the right over the old one, which moves a third of the way and stays solid; going back reverses it with the leaving page on top.
+ * HYPEROS3: a lively spring, the new page grows in with a small overshoot while the old one shrinks a little and fades.
+ */
+object AppTransitions {
+    val STYLES = setOf("DEFAULT", "IOS", "HYPEROS3")
+
+    fun norm(style: String): String = style.takeIf { it in STYLES } ?: "DEFAULT"
+
+    /** A change between two settings pages on a narrow screen. forward: going deeper, false: going back. */
+    fun page(style: String, forward: Boolean): ContentTransform = when (style) {
+        "IOS" -> {
+            val move = spring<IntOffset>(dampingRatio = 1f, stiffness = 320f)
+            if (forward) ContentTransform(
+                slideInHorizontally(move) { it },
+                slideOutHorizontally(move) { -(it * 3) / 10 }
+            ) else ContentTransform(
+                slideInHorizontally(move) { -(it * 3) / 10 },
+                slideOutHorizontally(move) { it },
+                targetContentZIndex = -1f
+            )
+        }
+        "HYPEROS3" -> {
+            val move = spring<IntOffset>(dampingRatio = 0.8f, stiffness = 330f)
+            val grow = spring<Float>(dampingRatio = 0.8f, stiffness = 330f)
+            if (forward) ContentTransform(
+                slideInHorizontally(move) { it / 4 } + scaleIn(grow, initialScale = 0.94f) + fadeIn(tween(200)),
+                scaleOut(grow, targetScale = 0.94f) + fadeOut(tween(160))
+            ) else ContentTransform(
+                scaleIn(grow, initialScale = 0.94f) + fadeIn(tween(200)),
+                slideOutHorizontally(move) { it / 4 } + fadeOut(tween(180)),
+                targetContentZIndex = -1f
+            )
+        }
+        else -> {
+            val enterSpring = spring<IntOffset>(dampingRatio = 0.85f, stiffness = 380f)
+            if (forward) {
+                (slideInHorizontally(enterSpring) { it / 3 } + fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(enterSpring) { -it / 6 } + fadeOut(tween(160)))
+            } else {
+                (slideInHorizontally(enterSpring) { -it / 6 } + fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(enterSpring) { it / 3 } + fadeOut(tween(160)))
+            }
+        }
+    }
+
+    /** A change of the right-hand pane on a wide screen (two panes). */
+    fun detail(style: String): ContentTransform = when (style) {
+        "IOS" -> fadeIn(tween(240)) togetherWith fadeOut(tween(120))
+        "HYPEROS3" -> (fadeIn(tween(200)) + scaleIn(spring(dampingRatio = 0.8f, stiffness = 330f), initialScale = 0.94f)) togetherWith fadeOut(tween(120))
+        else -> (fadeIn(tween(220)) + scaleIn(spring(dampingRatio = 0.85f, stiffness = 380f), 0.96f)) togetherWith fadeOut(tween(120))
+    }
 }
 
 // ----------------------------------------------------------------------- экран настроек
@@ -586,7 +657,7 @@ internal fun AnimationsPage(settings: KeyboardSettings) {
     SettingsSection("Панели") {
         ChoiceItem(
             Icons.Rounded.Layers, "Переход между клавиатурой, эмодзи и панелями", null,
-            listOf("SCALE" to "Увеличение", "SLIDE" to "Сдвиг", "FADE" to "Проявление", "NONE" to "Без анимации"),
+            listOf("SCALE" to "Увеличение", "SLIDE" to "Сдвиг", "FADE" to "Проявление", "IOS" to "iOS", "HYPEROS3" to "HyperOS 3", "NONE" to "Без анимации"),
             if (settings.panelAnimations) settings.animPanel else "NONE"
         ) { v ->
             KeyboardPrefs.edit(context) {
@@ -609,7 +680,7 @@ internal fun AnimationsPage(settings: KeyboardSettings) {
     SettingsSection("Открытие клавиатуры") {
         ChoiceItem(
             Icons.Rounded.KeyboardArrowUp, "Как появляется клавиатура", null,
-            listOf("NONE" to "Без анимации", "FADE" to "Проявление", "SCALE" to "Увеличение", "SLIDE" to "Снизу"),
+            listOf("NONE" to "Без анимации", "FADE" to "Проявление", "SCALE" to "Увеличение", "SLIDE" to "Снизу", "IOS" to "iOS", "HYPEROS3" to "HyperOS 3"),
             settings.animOpen
         ) { v ->
             KeyboardPrefs.edit(context) {
@@ -620,6 +691,13 @@ internal fun AnimationsPage(settings: KeyboardSettings) {
         ActionItem(Icons.Rounded.Tune, "Настроить открытие", "Анимация играет при каждом появлении клавиатуры. Закрытие система показывает сама", onClick = {
             editingTransition = "open"
         })
+    }
+    SettingsSection("Экраны приложения") {
+        ChoiceItem(
+            Icons.Rounded.Layers, "Переход между страницами настроек", null,
+            listOf("DEFAULT" to "Обычный", "IOS" to "iOS", "HYPEROS3" to "HyperOS 3"),
+            AppTransitions.norm(settings.animApp)
+        ) { v -> KeyboardPrefs.edit(context) { putString("anim_app", v) } }
     }
     editingTransition?.let { which ->
         val isOpen = which == "open"
@@ -706,20 +784,21 @@ private fun TransitionEditorDialog(
               TransitionPreview(a, speed, withExit)
               Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("SCALE" to "Увеличение", "SLIDE" to "Сдвиг", "FADE" to "Проявление").forEach { (id, label) ->
+                    listOf("SCALE" to "Увеличение", "SLIDE" to "Сдвиг", "FADE" to "Проявление", "IOS" to "iOS", "HYPEROS3" to "HyperOS 3").forEach { (id, label) ->
                         FilterChip(
                             selected = a.style == id,
-                            onClick = { a = a.copy(style = id) },
+                            // iOS and HyperOS 3 bring their own spring values, so they start from their own preset
+                            onClick = { a = if (id == "IOS" || id == "HYPEROS3") TransitionAnim.preset(id, !withExit) else a.copy(style = id) },
                             label = { Text(tr(label)) }
                         )
                     }
                 }
                 AnimSlider("Проявление, мс", a.enterMs.toFloat(), 0f..800f, { "${it.roundToInt()} ms" }) { a = a.copy(enterMs = it.roundToInt()) }
                 if (withExit) AnimSlider("Исчезновение, мс", a.exitMs.toFloat(), 0f..800f, { "${it.roundToInt()} ms" }) { a = a.copy(exitMs = it.roundToInt()) }
-                if (a.style == "SCALE") AnimSlider("Начальный размер", a.scaleFrom, 0.6f..1f, { "%.2f".format(it) }) { a = a.copy(scaleFrom = it) }
-                if (a.style == "SLIDE") {
+                if (a.style == "SCALE" || a.style == "HYPEROS3") AnimSlider("Начальный размер", a.scaleFrom, 0.6f..1f, { "%.2f".format(it) }) { a = a.copy(scaleFrom = it) }
+                if (a.style == "SLIDE" || a.style == "IOS" || a.style == "HYPEROS3") {
                     AnimSlider("Откуда выезжает (доля высоты)", a.slideIn, -0.5f..0.5f, { "${(it * 100).roundToInt()}%" }) { a = a.copy(slideIn = it) }
-                    if (withExit) AnimSlider("Куда уезжает старое", a.slideOut, -0.5f..0.5f, { "${(it * 100).roundToInt()}%" }) { a = a.copy(slideOut = it) }
+                    if (withExit && a.style != "HYPEROS3") AnimSlider("Куда уезжает старое", a.slideOut, -0.5f..0.5f, { "${(it * 100).roundToInt()}%" }) { a = a.copy(slideOut = it) }
                 }
                 if (a.style != "FADE") {
                     AnimSlider("Упругость (меньше — дольше качается)", a.damping, 0.15f..1f, { "%.2f".format(it) }) { a = a.copy(damping = it) }

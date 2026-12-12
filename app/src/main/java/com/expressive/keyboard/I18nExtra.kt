@@ -92,6 +92,8 @@ internal val EN_EXTRA: Map<String, String> = hashMapOf(
     "Время, размер, сдвиг и упругость — ползунками, с показом" to "Timing, size, slide and bounce with sliders, with a live preview",
     "Открытие клавиатуры" to "Keyboard opening",
     "Как появляется клавиатура" to "How the keyboard appears",
+    "Экраны приложения" to "App screens",
+    "Переход между страницами настроек" to "Transition between settings pages",
     "Снизу" to "From below",
     "Настроить открытие" to "Customize opening",
     "Анимация играет при каждом появлении клавиатуры. Закрытие система показывает сама" to "Plays every time the keyboard appears. Android handles closing itself",

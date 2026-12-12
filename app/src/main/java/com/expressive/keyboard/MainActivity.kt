@@ -324,7 +324,7 @@ private fun SettingsScreenBody(settings: KeyboardSettings) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 AnimatedContent(
                     targetState = detail,
-                    transitionSpec = { (fadeIn(tween(220)) + scaleIn(spring(dampingRatio = 0.85f, stiffness = 380f), 0.96f)) togetherWith fadeOut(tween(120)) },
+                    transitionSpec = { AppTransitions.detail(AppTransitions.norm(settings.animApp)) },
                     label = "detailPane"
                 ) { p ->
                     SettingsPageScaffold(
@@ -343,14 +343,7 @@ private fun SettingsScreenBody(settings: KeyboardSettings) {
         targetState = page,
         transitionSpec = {
             val forward = initialState == targetState.parent || initialState == SettingsPage.HOME
-            val enterSpring = spring<IntOffset>(dampingRatio = 0.85f, stiffness = 380f)
-            if (forward) {
-                (slideInHorizontally(enterSpring) { it / 3 } + fadeIn(tween(220))) togetherWith
-                    (slideOutHorizontally(enterSpring) { -it / 6 } + fadeOut(tween(160)))
-            } else {
-                (slideInHorizontally(enterSpring) { -it / 6 } + fadeIn(tween(220))) togetherWith
-                    (slideOutHorizontally(enterSpring) { it / 3 } + fadeOut(tween(160)))
-            }
+            AppTransitions.page(AppTransitions.norm(settings.animApp), forward)
         },
         label = "settingsPage"
     ) { p ->

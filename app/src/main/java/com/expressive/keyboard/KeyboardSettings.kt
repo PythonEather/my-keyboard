@@ -323,16 +323,18 @@ data class KeyboardSettings(
     val animSpeed: Float = 1f,
     /** Появление подсказки над клавишей: POP | ZOOM | SLIDE | FADE | NONE */
     val animPopup: String = "POP",
-    /** Переход между панелями: SCALE | SLIDE | FADE | NONE */
+    /** Переход между панелями: SCALE | SLIDE | FADE | IOS | HYPEROS3 | NONE */
     val animPanel: String = "SCALE",
     /** Свои анимации нажатия (JSON-массив). */
     val customAnims: String = "",
     /** Своя настройка перехода панелей (JSON); пусто — готовый вариант из animPanel. */
     val animPanelCfg: String = "",
-    /** Появление клавиатуры при открытии: NONE | FADE | SCALE | SLIDE. */
+    /** Появление клавиатуры при открытии: NONE | FADE | SCALE | SLIDE | IOS | HYPEROS3. */
     val animOpen: String = "NONE",
     /** Своя настройка появления клавиатуры (JSON); пусто — готовый вариант из animOpen. */
     val animOpenCfg: String = "",
+    /** Переход между страницами настроек приложения: DEFAULT | IOS | HYPEROS3 */
+    val animApp: String = "DEFAULT",
     // --- ввод ---
     /** Удержание кнопки языка: LANGUAGES | SYSTEM | EMOJI | CLIPBOARD | VOICE | SETTINGS | ONE_HANDED | OFF */
     val globeLongPress: String = "LANGUAGES",
@@ -899,6 +901,7 @@ object KeyboardPrefs {
             animPanelCfg = p.getString("anim_panel_cfg", "") ?: "",
             animOpen = p.getString("anim_open", "NONE") ?: "NONE",
             animOpenCfg = p.getString("anim_open_cfg", "") ?: "",
+            animApp = p.getString("anim_app", "DEFAULT") ?: "DEFAULT",
             globeLongPress = p.getString("globe_long_press", "LANGUAGES") ?: "LANGUAGES",
             editBar = p.getBoolean("edit_bar", false),
             toolsLongPress = p.getString("tools_long_press", "PIN") ?: "PIN",

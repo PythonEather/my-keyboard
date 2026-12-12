@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta88
+
+- New: iOS and HyperOS 3 transitions. They are new choices for how the keyboard opens and how panels (emoji, clipboard and the others) switch, and a new "App screens" section sets how the settings pages change. The old transitions stay, and "Normal" is still the default for the settings pages.
+
 ## 12.1.0beta87
 
 - New: simple mode for games (Settings, energy saving page). In landscape, in the apps you choose, the keyboard drops its theme, animations, effects and plugin scripts. Typing features stay on. Material You colours are optional and off by default.

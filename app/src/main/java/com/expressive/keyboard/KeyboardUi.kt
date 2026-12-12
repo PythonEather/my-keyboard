@@ -701,7 +701,8 @@ internal fun KeyboardScreen(
                 if (openTr.style == "NONE") Modifier else Modifier.graphicsLayer {
                     // пока эффект не начался, но окно уже показалось, держим клавиатуру на нуле: без вспышки целиком
                     val p = if (state.showTick != openPlayed) 0f else openProgress.value
-                    alpha = p.coerceIn(0f, 1f)
+                    // iOS: the keyboard is not faded in slowly, it rises from the bottom almost at full strength
+                    alpha = (if (openTr.style == "IOS") p * 3f else p).coerceIn(0f, 1f)
                     when (openTr.style) {
                         "SCALE" -> {
                             val sc = openTr.scaleFrom + (1f - openTr.scaleFrom) * p
@@ -709,7 +710,14 @@ internal fun KeyboardScreen(
                             scaleY = sc
                             transformOrigin = TransformOrigin(0.5f, 1f)
                         }
-                        "SLIDE" -> translationY = (1f - p) * openTr.slideIn * size.height
+                        "SLIDE", "IOS" -> translationY = (1f - p) * openTr.slideIn * size.height
+                        "HYPEROS3" -> {
+                            val sc = openTr.scaleFrom + (1f - openTr.scaleFrom) * p
+                            scaleX = sc
+                            scaleY = sc
+                            transformOrigin = TransformOrigin(0.5f, 1f)
+                            translationY = (1f - p) * openTr.slideIn * size.height
+                        }
                     }
                 }
             )
