@@ -239,6 +239,7 @@ internal fun PluginsPage(settings: KeyboardSettings) {
     val onPluginsTab = LocalPageTabs.current?.shows("Мои плагины") ?: true
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         if (onPluginsTab) PluginHowCard(helpText, Modifier.introReveal(intro, 0))
+        if (onPluginsTab) PocketKeyEntryCard(Modifier.introReveal(intro, 0))
         if (onPluginsTab) PluginInstallTiles(
             onImport = { importLauncher.launch(arrayOf("application/json", "application/javascript", "text/javascript", "application/zip", "text/plain", "application/octet-stream", "*/*")) },
             onLink = { linkDialog = true },

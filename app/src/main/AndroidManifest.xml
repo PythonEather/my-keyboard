@@ -56,6 +56,14 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 12.2.0 beta 2: PocketKey, the QuickJS mod editor (PocketKeyActivity.kt). A normal window, so the real keyboard preview and the code field work together. -->
+        <activity
+            android:name=".PocketKeyActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|density|uiMode|fontScale"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- 12.1.0 beta 24: full-screen plugin screens (without keys) in an Activity of their own, in the keyboard's process (GameActivity.kt).
              Own task and not in the recents, so the game does not sit among the apps; the screen direction is set by the class that is started (GameHost.kindFor). -->
         <activity

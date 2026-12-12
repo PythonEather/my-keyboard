@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 2
+
+- PocketKey, a new editor for QuickJS mods. Open it from the Plugins page. Start from a template (Theme effect, Key sounds, Mini game) or a blank mod, then write the code with line numbers, colours, a console that points to the broken line, and a symbol row for { } ( ) ; " =.
+- Run reloads the mod and opens the Preview tab: the real keyboard with the mod running, and a Try field to type into. No demo keyboard.
+- Mods are the same stored plugins as on the Plugins page, so everything you made in Plugin Studio is already in PocketKey. Plugin Studio is removed on 25 December 2026.
+
 ## 12.2.0 beta 1
 
 - Arabic, Persian and Sorani Kurdish: native digits, ؟ ، ؛ and a ZWNJ key (¦) next to the space bar. Long-press gives the Latin digit or mark.
