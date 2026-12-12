@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta91
+
+- New: the Settings home screen is redesigned. A small "Expressive Keyboard Pro" line over a big "Settings" title; the "What's new" card is a hero with the version and a little keyboard; a row of quick switches (Haptics, Sound, One-hand); Appearance as a bento (Themes tall with the theme colours, Animations wide and dark); Input as one rounded list; Tools and App as wrapping pills. Plugins that arrange Settings and pinned pages still work.
+
 ## 12.1.0beta90
 
 - New: 30 animation styles for the keyboard opening and the panels (Settings, Animations, "New animation styles (30)"): Premium, Shapes, Playful and 3D. Each has its own spring, with a live sample and sliders. The old styles stay.

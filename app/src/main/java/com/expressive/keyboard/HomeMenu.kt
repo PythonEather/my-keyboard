@@ -305,8 +305,7 @@ internal fun HomeHeader(query: String, onQueryChange: (String) -> Unit) {
         Modifier.fillMaxWidth().statusBarsPadding().padding(top = 28.dp, bottom = 2.dp).heightIn(min = 88.dp),
         contentAlignment = Alignment.CenterEnd
     ) {
-        Text(
-            tr("Expressive Keyboard Pro"),
+        Column(
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .padding(end = 76.dp)
@@ -314,11 +313,21 @@ internal fun HomeHeader(query: String, onQueryChange: (String) -> Unit) {
                     val p = progress.value
                     alpha = (1f - p * 1.6f).coerceIn(0f, 1f)
                     translationX = -p * 28.dp.toPx()
-                },
-            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 38.sp, lineHeight = 42.sp),
-            fontWeight = FontWeight.ExtraBold,
-            color = cs.onSurface
-        )
+                }
+        ) {
+            Text(
+                tr("Expressive Keyboard Pro"),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = cs.onSurfaceVariant
+            )
+            Text(
+                uiL("Settings", "Настройки"),
+                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 44.sp, lineHeight = 48.sp),
+                fontWeight = FontWeight.ExtraBold,
+                color = cs.onSurface
+            )
+        }
         Row(
             Modifier
                 .layout { measurable, constraints ->
@@ -399,24 +408,245 @@ internal fun HomeStatusScrim(modifier: Modifier = Modifier) {
 
 // ----------------------------------------------------------------------- cards
 
-/** The "What's new" card: the accent colour, a blob and the text in white (beta 80: smaller, was 68 dp blob and 26 dp padding). */
+/**
+ * beta 91: the "What's new" card is a hero. The accent colour, the version, the line from the page and a little keyboard drawn
+ * in the colour of the text. The keys are drawn once (no animation), so the card costs nothing while it is on the screen.
+ */
 @Composable
 internal fun HomeFeatured(page: SettingsPage, expressive: Boolean, intro: () -> Float, order: Int, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val spec = rememberBlobSpec(2, expressive)
-    ExpressivePress(cs.primary, 36.dp, 22.dp, Modifier.fillMaxWidth().introReveal(intro, order), onClick) { rot ->
+    val version = remember { BuildConfig.VERSION_NAME.substringBefore('-') }
+    ExpressivePress(cs.primary, 36.dp, 22.dp, Modifier.fillMaxWidth().introReveal(intro, order), onClick) { _ ->
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                tr(page.title).uppercase() + " \u00B7 " + version,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.sp,
+                color = cs.onPrimary.copy(alpha = 0.9f)
+            )
+            Text(
+                tr(page.subtitle),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = cs.onPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            HomeMiniKeys(Modifier.fillMaxWidth().padding(top = 8.dp).height(72.dp), cs.onPrimary)
+        }
+    }
+}
+
+/** Three rows of ten rounded keys, one of them dimmer like an accent key. Drawn once. */
+@Composable
+private fun HomeMiniKeys(modifier: Modifier, color: Color) {
+    Canvas(modifier) {
+        val rows = 3
+        val cols = 10
+        val gap = 4.dp.toPx()
+        val kw = (this.size.width - gap * (cols - 1)) / cols
+        val kh = (this.size.height - gap * (rows - 1)) / rows
+        val radius = CornerRadius(kh * 0.4f, kh * 0.4f)
+        for (row in 0 until rows) {
+            for (col in 0 until cols) {
+                val dim = row == 1 && col == 3
+                drawRoundRect(
+                    color = color.copy(alpha = if (dim) 0.45f else 0.92f),
+                    topLeft = Offset(col * (kw + gap), row * (kh + gap)),
+                    size = Size(kw, kh),
+                    cornerRadius = radius
+                )
+            }
+        }
+    }
+}
+
+// ----------------------------------------------------------------------- beta 91: quick switches, bento, list and chips
+
+/** One of the quick switches: a label, its state, and what a tap does. */
+private class QuickSwitch(val label: String, val on: Boolean, val state: String, val toggle: () -> Unit)
+
+/** A row of three quick switches under the hero card: haptics, key sound and one-handed mode. */
+@Composable
+internal fun HomeQuickSwitches(settings: KeyboardSettings, intro: () -> Float, order: Int) {
+    val context = LocalContext.current
+    val on = uiL("On", "Вкл")
+    val off = uiL("Off", "Выкл")
+    val items = listOf(
+        QuickSwitch(uiL("Haptics", "Вибро"), settings.hapticsEnabled, if (settings.hapticsEnabled) on else off) {
+            KeyboardPrefs.edit(context) { putBoolean("haptics_enabled", !settings.hapticsEnabled) }
+        },
+        QuickSwitch(uiL("Sound", "Звук"), settings.soundEnabled, if (settings.soundEnabled) on else off) {
+            KeyboardPrefs.edit(context) { putBoolean("sound_enabled", !settings.soundEnabled) }
+        },
+        QuickSwitch(uiL("One-hand", "Одной рукой"), settings.oneHanded != "OFF", if (settings.oneHanded != "OFF") on else off) {
+            KeyboardPrefs.edit(context) { putString("one_handed", if (settings.oneHanded == "OFF") "RIGHT" else "OFF") }
+        }
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items.forEachIndexed { n, q ->
+            HomeQuickChip(q, Modifier.weight(1f).introReveal(intro, order + n))
+        }
+    }
+}
+
+@Composable
+private fun HomeQuickChip(q: QuickSwitch, modifier: Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val bg = if (q.on) cs.primaryContainer else glassSurface(cs.surfaceBright)
+    val fg = if (q.on) cs.onPrimaryContainer else cs.onSurface
+    ExpressivePress(bg, 26.dp, 14.dp, modifier.height(64.dp), q.toggle, outline = rememberMenuOutline()) { _ ->
+        Column(Modifier.fillMaxSize().padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text(q.label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(q.state, style = MaterialTheme.typography.labelMedium, color = fg.copy(alpha = 0.78f), maxLines = 1)
+        }
+    }
+}
+
+/**
+ * The Appearance group as a bento: Themes is tall with the colours of the theme, two pages sit beside it, Animations is a wide
+ * dark card, and what is left is two columns of pills. Works for any list: a missing page just leaves its slot out, and a
+ * plugin that rearranges the pages still gets every page shown.
+ */
+@Composable
+internal fun HomeBentoGrid(pages: List<SettingsPage>, firstIndex: Int, expressive: Boolean, intro: () -> Float, firstOrder: Int, onNavigate: (SettingsPage) -> Unit) {
+    val wide = pages.firstOrNull { it == SettingsPage.ANIMATIONS }
+    val tall = pages.firstOrNull { it == SettingsPage.THEMES }
+    val others = pages.filter { it != wide && it != tall }
+    val useTall = tall != null && others.size >= 2
+    val side = if (useTall) others.take(2) else emptyList()
+    val tail = if (useTall) others.drop(2) else if (tall != null) listOf(tall) + others else others
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (useTall && tall != null) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeBentoTall(tall, firstIndex + pages.indexOf(tall), expressive, intro, firstOrder + pages.indexOf(tall), Modifier.weight(1f).fillMaxHeight().heightIn(min = 160.dp)) { onNavigate(tall) }
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (p in side) {
+                        HomeTile(p, firstIndex + pages.indexOf(p), expressive, intro, firstOrder + pages.indexOf(p), Modifier.fillMaxWidth().weight(1f)) { onNavigate(p) }
+                    }
+                }
+            }
+        }
+        if (wide != null) {
+            HomeBentoWide(wide, firstIndex + pages.indexOf(wide), expressive, intro, firstOrder + pages.indexOf(wide)) { onNavigate(wide) }
+        }
+        if (tail.isNotEmpty()) {
+            HomeTileGrid(tail, firstIndex + 3, expressive, intro, firstOrder + 3, onNavigate)
+        }
+    }
+}
+
+@Composable
+private fun HomeBentoTall(page: SettingsPage, index: Int, expressive: Boolean, intro: () -> Float, order: Int, modifier: Modifier, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val spec = rememberBlobSpec(index, expressive)
+    val (bg, fg) = blobColors(index)
+    ExpressivePress(glassSurface(cs.surfaceBright), 34.dp, 18.dp, modifier.introReveal(intro, order), onClick, outline = rememberMenuOutline()) { rot ->
+        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Box(Modifier.size(48.dp).wavyBackground(spec, bg, rot), contentAlignment = Alignment.Center) {
+                Icon(page.icon, null, tint = fg, modifier = Modifier.size(26.dp))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(tr(page.title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (c in listOf(cs.primary, cs.secondary, cs.tertiary, cs.inverseSurface)) {
+                        Box(Modifier.size(20.dp).clip(CircleShape).background(c))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeBentoWide(page: SettingsPage, index: Int, expressive: Boolean, intro: () -> Float, order: Int, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val spec = rememberBlobSpec(index, expressive)
+    ExpressivePress(cs.inverseSurface, 36.dp, 20.dp, Modifier.fillMaxWidth().introReveal(intro, order), onClick) { rot ->
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Box(Modifier.size(52.dp).wavyBackground(spec, cs.primaryContainer, rot), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(48.dp).wavyBackground(spec, cs.primaryContainer, rot), contentAlignment = Alignment.Center) {
                 Icon(page.icon, null, tint = cs.onPrimaryContainer, modifier = Modifier.size(26.dp))
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(tr(page.title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = cs.onPrimary)
-                Text(tr(page.subtitle), style = MaterialTheme.typography.bodyMedium, color = cs.onPrimary.copy(alpha = 0.92f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f)) {
+                Text(tr(page.title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.inverseOnSurface)
+                Text(tr(page.subtitle), style = MaterialTheme.typography.bodySmall, color = cs.inverseOnSurface.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = cs.inverseOnSurface.copy(alpha = 0.8f))
+        }
+    }
+}
+
+/** A group of pages as one rounded card with rows and thin dividers (the Input group). */
+@Composable
+internal fun HomeListGroup(pages: List<SettingsPage>, firstIndex: Int, expressive: Boolean, intro: () -> Float, order: Int, onNavigate: (SettingsPage) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val surface = glassSurface(cs.surfaceBright)
+    val outline = rememberMenuOutline()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .introReveal(intro, order)
+            .clip(RoundedCornerShape(32.dp))
+            .drawBehind {
+                drawRect(surface)
+                if (outline != Color.Unspecified) drawRect(outline, style = Stroke(width = 3.dp.toPx()))
+            }
+    ) {
+        pages.forEachIndexed { n, p ->
+            val spec = rememberBlobSpec(firstIndex + n, expressive)
+            val (bg, fg) = blobColors(firstIndex + n)
+            Row(
+                Modifier.fillMaxWidth().clickable { onNavigate(p) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(Modifier.size(40.dp).wavyBackground(spec, bg), contentAlignment = Alignment.Center) {
+                    Icon(p.icon, null, tint = fg, modifier = Modifier.size(22.dp))
+                }
+                Text(tr(p.title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
+            }
+            if (n < pages.lastIndex) {
+                Box(Modifier.fillMaxWidth().padding(start = 70.dp).height(1.dp).background(cs.outlineVariant.copy(alpha = 0.5f)))
+            }
+        }
+    }
+}
+
+/** A group of pages as small pills that wrap onto as many rows as they need (Tools and App). */
+@Composable
+internal fun HomeChipFlow(pages: List<SettingsPage>, firstIndex: Int, expressive: Boolean, intro: () -> Float, firstOrder: Int, onNavigate: (SettingsPage) -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        pages.forEachIndexed { n, p ->
+            HomeChip(p, firstIndex + n, expressive, intro, firstOrder + n) { onNavigate(p) }
+        }
+    }
+}
+
+@Composable
+private fun HomeChip(page: SettingsPage, index: Int, expressive: Boolean, intro: () -> Float, order: Int, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val spec = rememberBlobSpec(index, expressive)
+    val (bg, fg) = blobColors(index)
+    ExpressivePress(glassSurface(cs.surfaceBright), 28.dp, 16.dp, Modifier.heightIn(min = 52.dp).introReveal(intro, order), onClick, outline = rememberMenuOutline()) { rot ->
+        Row(
+            Modifier.padding(start = 8.dp, end = 18.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(Modifier.size(36.dp).wavyBackground(spec, bg, rot), contentAlignment = Alignment.Center) {
+                Icon(page.icon, null, tint = fg, modifier = Modifier.size(20.dp))
+            }
+            Text(tr(page.title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

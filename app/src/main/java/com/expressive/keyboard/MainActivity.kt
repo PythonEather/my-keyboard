@@ -637,6 +637,8 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
                 HomeFeatured(whatsNew, expressive, clock, ord++) { onNavigate(whatsNew) }
                 i++
             }
+            HomeQuickSwitches(settings, clock, ord)
+            ord += 3
         } else SettingsSection(null) {
             AppLanguageItem(settings)
             if (showWhatsNew) CategoryTile(whatsNew, i++, selected = whatsNew == selected, expressive = expressive) { onNavigate(whatsNew) }
@@ -697,7 +699,7 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
             if (looks.isNotEmpty()) {
                 if (grid) {
                     HomeSectionTitle("Внешний вид", clock, ord++)
-                    HomeTileGrid(looks, i, expressive, clock, ord, onNavigate)
+                    HomeBentoGrid(looks, i, expressive, clock, ord, onNavigate)
                     ord += looks.size
                     i += looks.size
                 } else SettingsSection("Внешний вид") {
@@ -717,7 +719,8 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
                 val showMic = SettingsPage.TOOLBAR in allPages && imeSelected && !micGranted
                 if (grid) {
                     HomeSectionTitle(title, clock, ord++)
-                    HomeTileGrid(pages, i, expressive, clock, ord, onNavigate)
+                    if (title == "Ввод") HomeListGroup(pages, i, expressive, clock, ord, onNavigate)
+                    else HomeChipFlow(pages, i, expressive, clock, ord, onNavigate)
                     ord += pages.size
                     i += pages.size
                     if (showMic) HomeWideCard(
