@@ -755,6 +755,19 @@ object ModSensors : SensorEventListener {
     @Volatile var tiltZ = 0f
         private set
     private var manager: SensorManager? = null
+    /**
+     * 12.1.0 beta 84: the motion sensors report on a thread of their own. A report showed 5.7% of the main thread's busy time inside
+     * SensorEventQueue.dispatchSensorEvent (this phone's system makes a slow call to the activity manager for every sensor event, and
+     * the events came on the main thread). Only the scripts' "tilt", "gyro" and "shake" events go back to the main thread, as before,
+     * and at most one of each is waiting there at a time.
+     */
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var sensorHandler: Handler? = null
+    @Volatile private var tiltPending = false
+    @Volatile private var gyroPending = false
+    private fun handlerForSensors(): Handler = sensorHandler ?: Handler(
+        android.os.HandlerThread("kb-sensors", android.os.Process.THREAD_PRIORITY_DEFAULT).also { it.start() }.looper
+    ).also { sensorHandler = it }
     /** For the idle audit in Diagnostics: a sensor listener is registered. */
     val listening: Boolean get() = manager != null
     private var lastTilt = 0L
@@ -765,11 +778,11 @@ object ModSensors : SensorEventListener {
         return sm.getDefaultSensor(Sensor.TYPE_GRAVITY) != null || sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null
     }
 
-    private var wantTilt = false
-    private var wantGyro = false
-    private var wantShake = false
+    @Volatile private var wantTilt = false
+    @Volatile private var wantGyro = false
+    @Volatile private var wantShake = false
     /** Есть датчик гравитации: акселерометр нужен только для встряхивания, наклон берётся с гравитации. */
-    private var tiltFromGravity = false
+    @Volatile private var tiltFromGravity = false
     private val shake = ShakeDetector()
 
     fun sync(context: Context, tilt: Boolean, gyro: Boolean, shakeOn: Boolean = false) {
@@ -783,7 +796,7 @@ object ModSensors : SensorEventListener {
         tiltFromGravity = sm.getDefaultSensor(Sensor.TYPE_GRAVITY) != null
         if (tilt) {
             val s = sm.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-            if (s != null && sm.registerListener(this, s, SensorManager.SENSOR_DELAY_GAME)) manager = sm
+            if (s != null && sm.registerListener(this, s, SensorManager.SENSOR_DELAY_GAME, handlerForSensors())) manager = sm
         } else {
             tiltX = 0f
             tiltY = 0f
@@ -791,11 +804,11 @@ object ModSensors : SensorEventListener {
         }
         if (gyro) {
             val s = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
-            if (s != null && sm.registerListener(this, s, SensorManager.SENSOR_DELAY_GAME)) manager = sm
+            if (s != null && sm.registerListener(this, s, SensorManager.SENSOR_DELAY_GAME, handlerForSensors())) manager = sm
         }
         if (shakeOn) {
             val s = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-            if (s != null && sm.registerListener(this, s, SensorManager.SENSOR_DELAY_GAME)) manager = sm
+            if (s != null && sm.registerListener(this, s, SensorManager.SENSOR_DELAY_GAME, handlerForSensors())) manager = sm
             shake.reset()
         }
     }
@@ -809,7 +822,10 @@ object ModSensors : SensorEventListener {
         DynShadow.update(tiltX, tiltY)
         if (now - lastTilt < 16L) return
         lastTilt = now
-        ScriptHost.emit("tilt", mapOf("x" to tiltX, "y" to tiltY, "z" to tiltZ))
+        if (tiltPending) return
+        tiltPending = true
+        val m = mapOf("x" to tiltX, "y" to tiltY, "z" to tiltZ)
+        mainHandler.post { tiltPending = false; ScriptHost.emit("tilt", m) }
     }
 
     override fun onSensorChanged(e: SensorEvent) {
@@ -818,12 +834,15 @@ object ModSensors : SensorEventListener {
             Sensor.TYPE_GYROSCOPE -> {
                 if (now - lastGyro < 16L) return
                 lastGyro = now
-                ScriptHost.emit("gyro", mapOf("x" to e.values[0], "y" to e.values[1], "z" to e.values[2]))
+                if (gyroPending) return
+                gyroPending = true
+                val m = mapOf("x" to e.values[0], "y" to e.values[1], "z" to e.values[2])
+                mainHandler.post { gyroPending = false; ScriptHost.emit("gyro", m) }
             }
             Sensor.TYPE_ACCELEROMETER -> {
                 if (wantShake) {
                     val strength = shake.feed(e.values[0], e.values[1], e.values[2], now)
-                    if (strength != null) ScriptHost.emit("shake", mapOf("strength" to strength))
+                    if (strength != null) mainHandler.post { ScriptHost.emit("shake", mapOf("strength" to strength)) }
                 }
                 if (wantTilt && !tiltFromGravity) feedTilt(e, 0.15f, now)
             }

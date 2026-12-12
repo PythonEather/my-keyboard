@@ -80,6 +80,8 @@ internal object KeyPush {
 
     /** Called from each key's graphicsLayer block; adds the push to the layer's translation. */
     fun apply(layer: GraphicsLayerScope, cell: LayoutCoordinates?) {
+        // beta 84: switched off, a key's layer block reads no state at all
+        if (!enabled) return
         val a = amount.value
         if (abs(a) < 0.004f) return
         val c = cell?.takeIf { it.isAttached } ?: return

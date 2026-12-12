@@ -309,7 +309,8 @@ internal fun DeepProfileSection() {
             ActionItem(Icons.Rounded.Speed, "Start a 30 second deep profile", "Slows the keyboard by a few percent while it runs", onClick = {
                 val plugins = PluginRepository.active
                 val cond = "active keyboard plugins " + plugins.size + (if (plugins.isEmpty()) "" else " (" + plugins.joinToString { it.id } + ")") +
-                    ", mod effects ticking " + (if (ModFx.ticking) "yes" else "no") + ", charging " + (if (Bench.reading(context).charging) "yes" else "no")
+                    ", mod effects ticking " + (if (ModFx.ticking) "yes" else "no") + ", charging " + (if (Bench.reading(context).charging) "yes" else "no") +
+                    ", motion sensors listening " + (if (ModSensors.listening) "yes" else "no") + ", " + accessibilityNote(context)
                 val err = DeepProfile.start(context, 30, cond)
                 if (err.isEmpty()) { running = true; left = 30 }
                 else Toast.makeText(context, tr(err), Toast.LENGTH_LONG).show()
@@ -331,6 +332,18 @@ internal fun DeepProfileSection() {
         }
     }
 }
+
+/**
+ * 12.1.0 beta 84: one line for the deep profile's conditions. When an accessibility service is on, Compose builds and sorts the
+ * semantics tree of the keyboard after changes, which a profile showed as main-thread work in the semantics code. Package names only.
+ */
+private fun accessibilityNote(context: android.content.Context): String = runCatching {
+    val am = context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager
+    val names = am.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+        .mapNotNull { it.resolveInfo?.serviceInfo?.packageName }.distinct()
+    "accessibility services on " + names.size + (if (names.isEmpty()) "" else " (" + names.joinToString() + ")") +
+        ", touch exploration " + (if (am.isTouchExplorationEnabled) "yes" else "no")
+}.getOrDefault("accessibility services unknown")
 
 /** Diagnostics: which internet addresses each plugin contacted and how much data went each way. Never what the data was. */
 @Composable

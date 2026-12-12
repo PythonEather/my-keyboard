@@ -100,7 +100,17 @@ internal object AutoBackup {
         if (!busy.compareAndSet(false, true)) return
         val t = Thread({
             try {
+                // beta 84: the thread is in the background group (the profile showed 9 s of processor on it while the keyboard was in use)
+                runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LOWEST) }
                 if (reason != "manual") Thread.sleep(30_000L)
+                // a copy that is not urgent waits until the keyboard and any game screen are off the screen (at most 20 minutes)
+                if (reason == "auto" || reason == "update") {
+                    var waited = 0L
+                    while ((GameHost.keyboardWindowShown || ScriptHost.screenInActivity) && waited < 20L * 60_000L) {
+                        Thread.sleep(5_000L)
+                        waited += 5_000L
+                    }
+                }
                 val note = runCatching { create(app, reason) }
                     .fold({ it }, { "failed: " + (it.message ?: it.javaClass.simpleName) })
                 sp(app).edit().putLong(LAST_AT, System.currentTimeMillis()).putInt(LAST_VERSION, BuildConfig.VERSION_CODE).putString(LAST_NOTE, note).apply()

@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta84
+
+- Speed: the motion sensors (tilt, gyro, shake) now report on a thread of their own. A profile showed this phone's system making a slow call for every sensor event on the main thread (about 6% of its busy time).
+- Speed: the automatic backup runs at the lowest priority and waits until the keyboard and any game screen are off the screen (it used 9 s of processor while the keyboard was in use).
+- Speed: with Key push or Shockwave switched off, a key's layer code reads no state at all.
+- Diagnostics: the deep profile's conditions line now also says whether motion sensors are listening and which accessibility services are on (package names only).
+
 ## 12.1.0beta82
 
 - Diagnostics: new "Deep profile (beta)" section. A 30 second run that says what the main thread was busy with (by kind of work and by function), what the slow frames waited for, how often the key views and the key grid ran their code, how long building key shapes took, and which threads used the processor. The result is added to "Share report".
