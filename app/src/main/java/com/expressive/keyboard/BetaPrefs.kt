@@ -36,29 +36,9 @@ internal object BetaPrefs {
     const val CARD_TINT = "card_tint"
     const val CARD_COLOR = "card_color"
     const val LUA_PROFILER = "lua_profiler"
-    const val FLAT_KEYS = "flat_keys"
     const val CLIP_OFFER_RESERVE = "clip_offer_reserve"
     /** 12.1.0 beta 29: full-screen games back in the keyboard window (the old way). Off by default. */
     const val LEGACY_GAME_WINDOW = "legacy_game_window"
-    /** 12.1.0 beta 32: a landscape game on a phone held portrait opens in an upright game screen and the picture is turned in the last GL pass, so the layer keeps the SurfaceView. On by default since beta 33 (the beta 31 switch with the TextureView was removed). */
-    const val GAME_TURN_GL = "game_turn_gl"
-    /** 12.1.0 beta 31: a physics world is made ahead on the warm-up thread. On by default; the switch is in Performance (beta). */
-    const val PHYSICS_SPARE_WORLD = "physics_spare_world"
-    /** 12.1.0 beta 39: Lua plugins use the generational garbage collector. Off by default; the switch is in Performance (beta). */
-    const val LUA_GC_GEN = "lua_gc_gen"
-    const val SCENE_FAST_SHADOW = "scene_fast_shadow"
-    const val SCENE_LIGHT_CAP = "scene_light_cap"
-    const val SCENE_NO_DISCARD = "scene_no_discard"
-    const val GL_CAP_HALF = "gl_cap_half"
-    const val GL_PROBE_UP = "gl_probe_up"
-    const val SCENE_FLAT_COLOR = "scene_flat_color"
-    const val SCENE_MEDIUMP = "scene_mediump"
-    const val GL_NO_SHARPEN = "gl_no_sharpen"
-    const val GL_PASS_SPLIT = "gl_pass_split"
-    const val GL_LOCK_FULL = "gl_lock_full"
-    const val GL_FULL_SCREEN = "gl_full_screen"
-    const val GL_FPS60 = "gl_fps60"
-    const val SCENE_AUTO_CULL = "scene_auto_cull"
     const val GL_TIER = "gl_tier"
     /** 12.1.0 beta 1: the outline of the cards on the main menu (off = flat), and how strong it is (10..100). Read when the menu opens. */
     const val MENU_OUTLINE = "menu_card_outline"
@@ -72,13 +52,20 @@ internal object BetaPrefs {
     /** Keys of the performance switches that are gone: the way they switched on is the only way now. Their stored values are removed once. */
     private val PERF_GONE = arrayOf("frame_budget", "gl_feed", "scene_fast", "scene_instanced", "scene_reuse", "scene_inst_alpha", "scene_flat", "scene_inplace", "gl_data_feed", "lua_packed", "lua_gc_tight", "lua_flat", "lua_native_json", "native_noise", "gl_async_close", "physics_bg_mesh", "physics_step_no_wait", "texture_quick_stamp", "media_stop_off_main", "lua_fast_deadline", "lua_pool", "lua_mem_scale", "prev_word_cache", "ask_later", "clip_offer_slide", "emoji_ahead", "ask_off_thread", "field_waits_off_main", "subtype_off_thread", "dict_binary", "qjs_packed", "qjs_raw", "gl_priority", "gl_surface_view", "gl_remember_level", "gl_smooth_scale", "gl_sharpen", "game_activity", "voice_thread", "panel_steps", "telex_fix", "turkish_case", "wordlist_clean", "wavy_sliders", "themes_stagger", "toolbar_cache", "audio_off_main", "stable_screen_turn", "physics_fast_convert")
 
+    /** Set once the stored values of the test switches that became permanent or were removed were forgotten (12.1.0 beta 79). */
+    private const val PERF_BETA79_DONE = "perf_permanent_beta79"
+
+    /** 12.1.0 beta 79: the test switches that are gone. Always on: flat keys, fast sun shadows, four lights at most, 16 bit lighting, 60 fps layers, auto cull and sort, landscape turn in the GL pass, a physics world ahead. Removed: no cut-outs, flat colour, no sharpening, pass split, cap 50 percent, try higher, lock 100 percent, full-screen layers, generational Lua GC. */
+    private val PERF_GONE_79 = arrayOf("flat_keys", "game_turn_gl", "physics_spare_world", "lua_gc_gen", "scene_fast_shadow", "scene_light_cap", "scene_no_discard", "gl_cap_half", "gl_probe_up", "scene_flat_color", "scene_mediump", "gl_no_sharpen", "gl_pass_split", "gl_lock_full", "gl_full_screen", "gl_fps60", "scene_auto_cull")
+
     fun init(context: Context) {
         if (sp == null) {
             val p = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            if (!p.getBoolean(PERF_BETA29_DONE, false)) {
+            if (!p.getBoolean(PERF_BETA29_DONE, false) || !p.getBoolean(PERF_BETA79_DONE, false)) {
                 val e = p.edit()
                 for (k in PERF_GONE) e.remove(k)
-                e.putBoolean(PERF_BETA29_DONE, true).apply()
+                for (k in PERF_GONE_79) e.remove(k)
+                e.putBoolean(PERF_BETA29_DONE, true).putBoolean(PERF_BETA79_DONE, true).apply()
             }
             sp = p
         }
@@ -183,8 +170,8 @@ internal object BetaPrefs {
     val luaPool: Boolean get() = true
     /** 12.1.0 alpha 29: the memory limit of a Lua plugin is a sixth of the phone's memory, between 96 and 256 MB (at most 128 MB in a 32-bit app). Always on since 12.1.0 beta 29. */
     val luaMemScale: Boolean get() = true
-    /** 12.1.0 alpha 7: a key with a skin is no longer drawn into its own offscreen layer. Off (default) = the old way. Read when a key is drawn. */
-    val flatKeys: Boolean get() = b(FLAT_KEYS, false)
+    /** 12.1.0 alpha 7: a key with a skin is no longer drawn into its own offscreen layer. Always on since 12.1.0 beta 79. */
+    val flatKeys: Boolean get() = true
     /** 12.1.0 alpha 8: the word before the previous one (for word triples) is read from the typing app once per word, not at every pause between letters. Always on since 12.1.0 beta 29. */
     val prevWordCache: Boolean get() = true
     /** 12.1.0 alpha 9: reading the text from the typing app when a field opens and when the cursor moves is done after the first frame / once after a burst of moves. Always on since 12.1.0 beta 29. */
@@ -199,22 +186,12 @@ internal object BetaPrefs {
     val askOffThread: Boolean get() = true
     /** 12.1.0 beta 21: the GL drawing thread runs at a higher priority than the default. Read when the thread starts. Always on since 12.1.0 beta 29. */
     val glPriority: Boolean get() = true
-    /** 12.1.0 beta 22: sun shadows in 3D scenes read the shadow picture once per pixel instead of nine times. Read when the 3D program is built. Off by default. */
-    val sceneFastShadow: Boolean get() = b(SCENE_FAST_SHADOW, false)
-    /** 12.1.0 beta 22: only the first four lights of a 3D scene light the pixels. Read when the 3D program is built. Off by default. */
-    val sceneLightCap: Boolean get() = b(SCENE_LIGHT_CAP, false)
-    val sceneNoDiscard: Boolean get() = b(SCENE_NO_DISCARD, false)
-    val glCapHalf: Boolean get() = b(GL_CAP_HALF, false)
-    val glProbeUp: Boolean get() = b(GL_PROBE_UP, false)
-    val sceneFlatColor: Boolean get() = b(SCENE_FLAT_COLOR, false)
-    /** 12.1.0 beta 46: the lighting maths of the 3D scene runs in 16 bit (half precision) where it is safe. On by default (in the beta 45 test on the 9C the world draw fell from 19.2 to 12.1 ms); if the phone refuses the shader the normal one is used. Read when the 3D program is built. */
-    val sceneMediump: Boolean get() = b(SCENE_MEDIUMP, true)
-    val glNoSharpen: Boolean get() = b(GL_NO_SHARPEN, false)
-    val glPassSplit: Boolean get() = b(GL_PASS_SPLIT, false)
-    val glLockFull: Boolean get() = b(GL_LOCK_FULL, false)
-    val glFullScreen: Boolean get() = b(GL_FULL_SCREEN, false)
-    /** 12.1.0 beta 47: test switch. Every 3D layer asks for 60 fps instead of the fps its plugin set (still lowered by the phone's heat). Read when a GL layer starts. Off by default. */
-    val glFps60: Boolean get() = b(GL_FPS60, false)
+    /** 12.1.0 beta 22: sun shadows in 3D scenes read the shadow picture once per pixel instead of nine times. Always on since 12.1.0 beta 79. */
+    val sceneFastShadow: Boolean get() = true
+    /** 12.1.0 beta 22: only the first four lights of a 3D scene light the pixels. Always on since 12.1.0 beta 79. */
+    val sceneLightCap: Boolean get() = true
+    /** 12.1.0 beta 46: the lighting maths of the 3D scene runs in 16 bit (half precision) where it is safe. Always on since 12.1.0 beta 79. */
+    val sceneMediump: Boolean get() = true
     /** 12.1.0 beta 23: GL layers are drawn on a SurfaceView (a layer of their own, no TextureView copy) instead of a TextureView. Read when a GL layer starts. Always on since 12.1.0 beta 29. */
     val glSurfaceView: Boolean get() = true
     /** 12.1.0 beta 26: a GL layer starts at the resolution step it last settled on (per plugin layer) instead of at 100%. On by default. Read when a GL layer starts. Always on since 12.1.0 beta 29. */
@@ -225,14 +202,12 @@ internal object BetaPrefs {
     val glSharpen: Boolean get() = true
     /** 12.1.0 beta 24: a full-screen plugin screen without keys runs in an Activity of its own (same process) instead of the keyboard window. Read when the screen opens. Always on since 12.1.0 beta 29. */
     val gameActivity: Boolean get() = !b(LEGACY_GAME_WINDOW, false)
-    /** 12.1.0 beta 32: a game that wants landscape, on a phone held portrait, opens in an upright game screen (Android never turns the display); a GL layer that fills the screen is drawn on a SurfaceView and the last GL pass turns its frame (no TextureView copy). On by default since beta 33; off means Android turns the screen as before. Read when the screen opens. */
-    val gameTurnGl: Boolean get() = b(GAME_TURN_GL, true)
-    /** 12.1.0 beta 31: when a mod's script mentions kb.physics, one physics world is made ahead on the warm-up thread and its create() takes it. On by default; the first switch of the new Performance (beta) list. */
-    val physicsSpareWorld: Boolean get() = b(PHYSICS_SPARE_WORLD, true)
-    /** 12.1.0 beta 39: a Lua plugin runs with Lua's generational collector (young objects are collected often and the big old heap is left alone) instead of the incremental one. Off by default. Read when the plugin starts. */
-    val luaGcGen: Boolean get() = b(LUA_GC_GEN, false)
-    /** 12.1.0 beta 27: every 3D scene that does not say anything about `culling` skips objects outside the view and draws opaque ones near to far. Off by default. Read every frame. */
-    val sceneAutoCull: Boolean get() = b(SCENE_AUTO_CULL, false)
+    /** 12.1.0 beta 32: a landscape game on a phone held upright is turned in the last GL pass. Always on since 12.1.0 beta 79. */
+    val gameTurnGl: Boolean get() = true
+    /** 12.1.0 beta 31: one physics world is made ahead on the warm-up thread when a mod's script mentions kb.physics. Always on since 12.1.0 beta 79. */
+    val physicsSpareWorld: Boolean get() = true
+    /** 12.1.0 beta 27: every 3D scene that does not say anything about `culling` skips objects outside the view and draws opaque ones near to far. Always on since 12.1.0 beta 79. */
+    val sceneAutoCull: Boolean get() = true
     /** 12.1.0 beta 69: "auto" (the tier follows the phone and the frame times) or a tier id: low, medium, high. */
     val glTier: String get() = sp?.getString(GL_TIER, "auto") ?: "auto"
     /** 12.1.0 alpha 22: "is the field empty" is asked on the helper thread, and picking a suggestion does not ask the app what stands before the cursor when the keyboard already knows. Alpha 23: the word before the previous one is asked on the helper thread, and the shortcut check on a space waits at most 40 ms. Always on since 12.1.0 beta 29. */

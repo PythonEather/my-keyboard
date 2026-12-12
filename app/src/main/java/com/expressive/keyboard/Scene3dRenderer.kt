@@ -242,24 +242,16 @@ internal class Scene3dRenderer(
     /** 12.1.0 beta 43: set when the phone refused a test variant of the fragment shader: the normal shader is used from then on. */
     private var variantOff = false
 
-    private fun variantActive(): Boolean = !variantOff && (BetaPrefs.sceneFlatColor || BetaPrefs.sceneMediump || BetaPrefs.sceneNoDiscard)
+    private fun variantActive(): Boolean = !variantOff && BetaPrefs.sceneMediump
 
-    /** 12.1.0 beta 43: the fragment shader text with the test switches of Diagnostics applied (plain or instanced). */
+    /** 12.1.0 beta 79: the fragment shader text, with 16 bit lighting (plain or instanced). */
     private fun testFrag(inst: Boolean): String {
         if (!variantActive()) {
             SceneShaderApplied.variant = if (variantOff) "refused by the phone, normal shader used" else ""
             return if (inst) Scene3dShaders.instFrag(fastShadow) else Scene3dShaders.frag(fastShadow)
         }
-        val noDiscard = BetaPrefs.sceneNoDiscard
-        val flat = BetaPrefs.sceneFlatColor
-        val mediump = BetaPrefs.sceneMediump && !flat
-        val names = ArrayList<String>()
-        if (noDiscard) names.add("no cut-outs")
-        if (flat) names.add("flat colour")
-        if (mediump) names.add("16 bit lighting")
-        SceneShaderApplied.variant = names.joinToString(" + ")
-        val src = if (inst) Scene3dShaders.instFrag(fastShadow, mediump) else Scene3dShaders.frag(fastShadow, mediump)
-        return Scene3dShaders.testVariant(src, noDiscard, flat)
+        SceneShaderApplied.variant = "16 bit lighting"
+        return if (inst) Scene3dShaders.instFrag(fastShadow, true) else Scene3dShaders.frag(fastShadow, true)
     }
 
     private fun ensureProgram(): Boolean {

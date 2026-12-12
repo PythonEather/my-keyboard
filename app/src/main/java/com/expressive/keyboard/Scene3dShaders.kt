@@ -161,19 +161,6 @@ void main() {
 }
 """
 
-    private val FLAT_END = Regex("(gl_FragColor|fragColor) = vec4\\(col \\* base\\.a, base\\.a\\);")
-
-    /**
-     * 12.1.0 beta 43: test changes of the fragment shader text (plain or instanced), chosen by switches in Diagnostics. [noDiscard] removes
-     * the alpha cut. [flat] writes the base colour with no lighting, shadow or fog (the compiler then drops that maths). For finding out
-     * where the time of a 3D frame goes.
-     */
-    fun testVariant(src: String, noDiscard: Boolean, flat: Boolean): String {
-        var s = src
-        if (noDiscard) s = s.replace("if (base.a < uAlphaCut) discard;", "")
-        if (flat) s = FLAT_END.replace(s, "\$1 = vec4(base.rgb * base.a, base.a);")
-        return s
-    }
 
     /**
      * 12.1.0 beta 43: [FRAG] with the lighting maths in `mediump` (16 bit) and `highp` kept where a mistake would show: positions, light

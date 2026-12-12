@@ -149,9 +149,8 @@ internal fun PluginsPage(settings: KeyboardSettings) {
     var confirmDelete by remember { mutableStateOf<KeyboardPlugin?>(null) }
     var studioId by remember { mutableStateOf<String?>(null) }
     var newPluginDialog by remember { mutableStateOf(false) }
-    var pocketLightOpen by remember { mutableStateOf(false) }
-    // 12.1.0 beta 47: Plugin Studio from PocketLight: alpha warning, then a pick, then Studio in landscape
-    var alphaWarning by remember { mutableStateOf(false) }
+    // 12.1.0 beta 79: the PocketLight button plays the intro and then opens the Studio start screen (no "coming soon" page, no alpha warning)
+    var introOpen by remember { mutableStateOf(false) }
     // beta 64: the Studio start screen (templates, projects) replaces the old pick dialog
     var startOpen by remember { mutableStateOf(false) }
     var studioFromStart by remember { mutableStateOf(false) }
@@ -245,7 +244,7 @@ internal fun PluginsPage(settings: KeyboardSettings) {
             onLink = { linkDialog = true },
             onStudio = { studioLandscape = false; newPluginDialog = true },
             modifier = Modifier.introReveal(intro, 1),
-            onPocketLight = { pocketLightOpen = true }
+            onPocketLight = { introOpen = true }
         )
         if (onPluginsTab) PluginMoreWays(
             buildList {
@@ -306,42 +305,25 @@ internal fun PluginsPage(settings: KeyboardSettings) {
     }
 
     // one call for the start screen and the Studio, so the turn to landscape is not undone and done again between them
-    if (startOpen || (studioLandscape && studioId != null)) LandscapeWhileOpen()
+    if (introOpen || startOpen || (studioLandscape && studioId != null)) LandscapeWhileOpen()
     studioId?.let { sid ->
         plugins.firstOrNull { it.id == sid }?.let { sp ->
             PluginStudioDialog(sp, unity = studioLandscape, startScene = studioScene, onClose = {
                 studioId = null; studioLandscape = false; studioScene = null
                 // a project opened from the start screen goes back to it
-                if (studioFromStart) { studioFromStart = false; pocketLightOpen = true; startOpen = true }
+                if (studioFromStart) { studioFromStart = false; startOpen = true }
             })
         }
     }
 
-    if (pocketLightOpen) PocketLightPage(onClose = { pocketLightOpen = false }, onOpenStudio = { alphaWarning = true })
+    if (introOpen) PocketLightIntro(onDone = { introOpen = false; startOpen = true }, onCancel = { introOpen = false })
     if (startOpen) {
         PocketLightStartPage(
             plugins = plugins, onClose = { startOpen = false },
             onOpenProject = { pid, scene ->
-                startOpen = false; pocketLightOpen = false
+                startOpen = false
                 studioFromStart = true; studioLandscape = true; studioScene = scene; studioId = pid
             }
-        )
-    }
-    if (alphaWarning) {
-        AlertDialog(
-            onDismissRequest = { alphaWarning = false },
-            icon = { Icon(Icons.Rounded.Warning, null) },
-            title = { Text(uiL("Studio is in alpha", "Studio в альфе")) },
-            text = {
-                Text(
-                    uiL(
-                        "This part of PocketLight is early and unfinished. Things can be missing or break, and it can change between versions. It opens in landscape. Back up your plugin before you edit it.",
-                        "Эта часть PocketLight ранняя и не закончена. Чего-то может не хватать, что-то может ломаться, а между версиями всё может меняться. Она открывается в ландшафте. Сделайте резервную копию плагина перед правкой."
-                    )
-                )
-            },
-            confirmButton = { TextButton(onClick = { alphaWarning = false; startOpen = true }) { Text(uiL("Continue", "Продолжить")) } },
-            dismissButton = { TextButton(onClick = { alphaWarning = false }) { Text(tr("Cancel")) } }
         )
     }
     if (newPluginDialog) {

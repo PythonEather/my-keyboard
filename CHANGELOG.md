@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta79
+
+- The PocketLight button is a Launch button: a short intro (the logo grows out of black with a ring and a glow), then the Studio start screen. The "coming soon" page and the Studio alpha warning are removed.
+- A closed game no longer leaves its 3D layers over the keys: layers a mod puts over the keys while its screen is open are removed when the screen closes (a log line says so).
+- Test switches: flat keys, fast sun shadows, four lights at most, 16 bit lighting, 60 fps layers, skip and sort in every 3D scene, landscape turn in the GL pass and the physics world ahead are always on. No cut-outs, cap 50%, try higher, lock 100%, full-screen layers, pass split, flat colour, no sharpening and the generational Lua collector are removed. The Lua profiler and the old game window switch stay in Diagnostics.
+
 ## 12.1.0beta78
 
 - MCP tools play_project and stop_project: an AI assistant can press Play in the Studio for up to 30 seconds, read the log, and Stop. The Studio must be open on the project (Scene tab); play needs the Write switch, stop does not.

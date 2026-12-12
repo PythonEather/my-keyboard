@@ -361,3 +361,10 @@ An AI assistant connected through MCP can try a project the way a player would: 
 - Log lines in the project's own log: `mcp: play requested (N s limit)`, `mcp: play started, it stops by itself after N s`, `mcp: play stopped (why) after N s`, and `mcp: play ended after N s (stopped in the Studio)`.
 - Errors: `E_WRITE_OFF` (Write is off), `E_NOT_OPEN` (the Studio is not open on that project or its Scene tab is not showing), `E_BUSY` (something is already playing), `E_ARGS` (seconds outside 1 to 30). The full list is in docs/MCP.md.
 - Tested on a computer: 15 tests with a fake Studio and a fake clock (Write switch, Studio not open, time limit, early stop, your own session left alone, switch off). Not tested: the real Studio on a phone.
+
+## Launching PocketLight (beta 79)
+
+The PocketLight button on Plugins and mods plays a short intro and opens the Studio start screen (templates and projects). There is no separate PocketLight page and no alpha warning. A game's 3D layers that stand over the keys are removed when the game's screen closes; see `screen closed:` in the plugin log.
+
+The rendering test switches no longer exist: 60 fps layers, 16 bit lighting, fast sun shadows, four lights at most, skip and sort objects and a physics world made ahead are always on. A layer is always drawn at the scale its plugin asks for, the resolution governor is always allowed to step it down, and the quality tier (Diagnostics, Graphics quality) is the way to change how heavy it is.
+

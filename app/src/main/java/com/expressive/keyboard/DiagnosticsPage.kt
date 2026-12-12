@@ -33,18 +33,7 @@ import kotlin.math.roundToInt
 internal class PerfFlag(val icon: ImageVector, val title: String, val subtitle: String, val key: String, val def: Boolean)
 
 /** Switches being tested. Empty from 12.1.0 beta 29 (all earlier ones became the default way); beta 31 added the first new one. Add a [PerfFlag] here for the next test; its getter in BetaPrefs reads the key. When the list is empty the section is hidden. */
-internal val PERF_BETA_FLAGS: List<PerfFlag> = listOf(
-    PerfFlag(
-        Icons.Rounded.Speed, "Make a physics world ahead",
-        "When a plugin that uses physics starts, one physics world is made in the background, so the plugin's own create call does not wait about 300 ms for it on the script thread. Costs a little memory until the plugin takes it. Takes effect when the plugin starts. On by default; turn off to go back to making the world when the plugin asks",
-        BetaPrefs.PHYSICS_SPARE_WORLD, true
-    ),
-    PerfFlag(
-        Icons.Rounded.Speed, "Lua garbage collector: generational mode (test)",
-        "Lua plugins collect their garbage in generational mode: the objects made since the last collection are collected often and in small pieces, and the big old heap (a world of tables) is not walked again every cycle. In the incremental mode used so far, a game with 70 MB of live data is walked again and again. The report has a \"Lua collector\" line with the mode and the time the collector used, so a run with the switch on can be compared with one with it off. Takes effect when the plugin starts (close the game, force stop the keyboard and open it again). Off by default",
-        BetaPrefs.LUA_GC_GEN, false
-    ),
-)
+internal val PERF_BETA_FLAGS: List<PerfFlag> = listOf()
 
 /** A toggle for a beta setting: its own preference file (BetaPrefs), so the big settings object does not grow. */
 @Composable
@@ -181,6 +170,7 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
         )
     }
 
+    // 12.1.0 beta 79: the rendering test switches became the default way or were removed; the profiler and the old game window stay
     SettingsSection("Tests (off by default)", collapsible = true) {
         BetaToggle(
             Icons.Rounded.Speed, "Lua profiler (for finding slow plugin code)",
@@ -188,84 +178,9 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             BetaPrefs.LUA_PROFILER, false
         )
         BetaToggle(
-            Icons.Rounded.Speed, "Flat keys (no separate layer per key)",
-            "Keys with a skin are no longer drawn into their own cached layer: fewer layers for the phone to keep and blend, but a key that did not change is drawn again with the rest. Try it if typing stutters and compare the numbers. Close and open the keyboard after changing it. Off by default",
-            BetaPrefs.FLAT_KEYS, false
-        )
-        BetaToggle(
-            Icons.Rounded.Speed, "Fast sun shadows in 3D scenes",
-            "Sun shadows read the shadow picture once per pixel instead of nine times. Edges get harder and the shadow work is a ninth. Takes effect when a 3D scene starts (close and open the keyboard). Off by default, for testing whether shadows cost time in a heavy scene",
-            BetaPrefs.SCENE_FAST_SHADOW, false
-        )
-        BetaToggle(
-            Icons.Rounded.Speed, "Four lights at most in 3D scenes",
-            "Only the first four lights of a scene light the pixels, the others are ignored. Less work per pixel. Takes effect when a 3D scene starts (close and open the keyboard). Off by default, for testing whether lights cost time in a heavy scene",
-            BetaPrefs.SCENE_LIGHT_CAP, false
-        )
-        BetaToggle(
-            Icons.Rounded.Speed, "3D shader without cut-outs (test)",
-            "Removes discard from the 3D scene shader. Objects with transparent holes (leaves, fences) will look solid while this is on. Close and open the game after changing it. Off by default",
-            BetaPrefs.SCENE_NO_DISCARD, false
-        )
-        BetaToggle(
-            Icons.Rounded.Speed, "Cap 3D resolution at 50% (test)",
-            "Auto-quality 3D layers never draw above 50%. Close and open the game after changing it. Off by default",
-            BetaPrefs.GL_CAP_HALF, false
-        )
-        BetaToggle(
-            Icons.Rounded.Speed, "Try a higher 3D resolution when stable (test)",
-            "After about 10 seconds without slow frames the resolution goes up one step; a failed try waits longer. Close and open the game after changing it. Off by default",
-            BetaPrefs.GL_PROBE_UP, false
-        )
-        BetaToggle(
-            Icons.Rounded.Speed, "Lock 3D resolution step at 100% (test)",
-            "The resolution never drops by itself: no automatic step down, no heat step, no remembered step. The layer still uses the scale its plugin asked for. For clean test runs only, it can lag. Close and open the game after changing it. Off by default",
-            BetaPrefs.GL_LOCK_FULL, false
-        )
-        BetaToggle(
-            Icons.Rounded.Speed, "Draw 3D layers at full screen size (test)",
-            "Ignores the scale a plugin asks for and draws its 3D layers at the full size of the screen. Heavy on slow phones, for finding the real cost only. Close and open the game after changing it. Off by default",
-            BetaPrefs.GL_FULL_SCREEN, false
-        )
-        BetaToggle(
-            Icons.Rounded.Speed, "Draw 3D layers at 60 fps (test)",
-            "Ignores the frame rate a plugin asks for (30 fps for most) and tries 60 fps on every 3D layer. The resolution governor will lower the resolution to chase it, and the phone's heat still lowers it. Close and open the game after changing it. Off by default",
-            BetaPrefs.GL_FPS60, false
-        )
-        BetaToggle(
-            Icons.Rounded.Speed, "3D pass split (test)",
-            "Waits for the graphics chip after each drawing step and adds a 3D pass split part to the report: background, 3D scene and last pass, each with its own time. Frames are slower while this is on. Close and open the game after changing it. Off by default",
-            BetaPrefs.GL_PASS_SPLIT, false
-        )
-        BetaToggle(
-            Icons.Rounded.Speed, "3D flat colour shader (test)",
-            "The 3D scene shows plain colours with no lighting, shadows or fog. Only for finding out how much the lighting costs. Close and open the game after changing it. Off by default",
-            BetaPrefs.SCENE_FLAT_COLOR, false
-        )
-        BetaToggle(
-            Icons.Rounded.Speed, "3D lighting in 16 bit maths",
-            "The lighting maths of the 3D scene runs in half precision where it is safe (positions, distances, shadows and fog distance stay in full precision). Faster on slow phones. Colours may band or flicker a little: turn it off if you see that. If the phone refuses the shader the normal one is used. Close and open the game after changing it. On by default",
-            BetaPrefs.SCENE_MEDIUMP, true
-        )
-        BetaToggle(
-            Icons.Rounded.Speed, "No sharpening in the last 3D pass (test)",
-            "The last pass that stretches the 3D picture to the screen skips the sharpening. Cheaper at high resolution, the picture is a little softer. Close and open the game after changing it. Off by default",
-            BetaPrefs.GL_NO_SHARPEN, false
-        )
-        BetaToggle(
-            Icons.Rounded.Speed, "Skip and sort objects in every 3D scene (test)",
-            "Every 3D scene that does not set culling itself skips objects outside the view and draws the solid ones from near to far, so the pixels behind a near object are not shaded. A scene that sets culling (true or false) keeps its own choice. Turn off if an object disappears at the edge of the screen",
-            BetaPrefs.SCENE_AUTO_CULL, false
-        )
-        BetaToggle(
             Icons.Rounded.Speed, "Full-screen games in the keyboard window (old way)",
             "Full-screen plugin screens open in the keyboard window again, not in a screen of their own, and GL layers there use the TextureView. Needed only for a game that uses typing inside the game, pointer events or the one-handed keyboard. Takes effect when the screen opens. Off by default",
             BetaPrefs.LEGACY_GAME_WINDOW, false
-        )
-        BetaToggle(
-            Icons.Rounded.Speed, "Landscape games: turn the picture in the GL pass",
-            "A game that asks for landscape, on a phone held upright, opens in an upright game screen and Android is never asked to turn the display, so the wait while it turns (and the redraw of the keyboard when it turns back) goes away. A GL layer that fills the game screen stays on the SurfaceView, and the last pass of smooth scaling turns its frame by 90 degrees while it stretches it. Controls and the HUD are turned by the app. Layers that do not fill the screen, or that use feedback, rotation or a transparent alpha, use the TextureView. Turn the phone sideways as before. Takes effect when the screen opens. On by default; off means Android turns the screen as before",
-            BetaPrefs.GAME_TURN_GL, true
         )
     }
 

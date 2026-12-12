@@ -59,7 +59,7 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
     private val callbacks = HashMap<Int, CallbackRef>()
     // 12.1.0 alpha 4: numbers cross as one double[] per list (Diagnostics -> Performance). Off = one boxed Double per number, as before.
     private val packed = BetaPrefs.luaPacked
-    // 12.1.0 beta 39: true when this runtime runs Lua's generational collector (the switch in Performance (beta)); read by the report
+    // 12.1.0 beta 79: the generational collector test is gone; every Lua runtime uses the incremental collector. The report still asks.
     @Volatile var generational = false
         private set
     // 12.1.0 beta 39: what the collector used before the last read that reset the counters, so the report can show a total
@@ -75,8 +75,6 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
         nativeSetNativeNoise(handle, BetaPrefs.nativeNoise)
         // 12.1.0 alpha 6: Lua 5.5 lets the heap grow to 2.5 times its live size before it collects. A 145 MB world then reaches the 256 MB limit, and Lua runs a full stop-the-world collection (172 ms on a PC). 130 keeps the peak near 1.45 times
         nativeSetGcPause(handle, if (BetaPrefs.luaGcTight) GC_PAUSE_TIGHT else GC_PAUSE_LUA55)
-        // 12.1.0 beta 39: the generational collector, only when its switch is on (Performance (beta)). It runs before any plugin code, on an empty heap
-        if (BetaPrefs.luaGcGen) generational = nativeSetGcMode(handle, true) >= 0
         // 12.1.0 beta 39: the collector is timed from the start (two clock reads per step), so the report has a total for the whole run
         nativeGcStats(handle, true, true)
         // 12.1.0 beta 18: the profiler (Diagnostics -> Performance). It does nothing unless the VM checks the deadline itself.
@@ -340,7 +338,6 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
     private external fun nativeGcStats(handle: Long, enable: Boolean, reset: Boolean): LongArray?
     private external fun nativeProfile(handle: Long, op: Int, top: Int): Array<String>?
     private external fun nativeSetGcPause(handle: Long, pause: Int)
-    private external fun nativeSetGcMode(handle: Long, generational: Boolean): Int
     private external fun nativeClose(handle: Long)
 
     private companion object {

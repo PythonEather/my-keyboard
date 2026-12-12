@@ -95,10 +95,6 @@ class GlGovernor(private val step: Float = 0.85f) {
     private var fast = 0
     private var upNeeded = UP_FRAMES
     private var sinceUp = NEVER
-    /** 12.1.0 beta 42: also try one step up after a long run without slow frames. */
-    var probe = false
-    private var calm = 0
-    private var probeWait = PROBE_FRAMES
 
     fun frame(ms: Double, budgetMs: Double, minScale: Float) {
         val floor = minScale.coerceIn(0.1f, 1f)
@@ -106,7 +102,7 @@ class GlGovernor(private val step: Float = 0.85f) {
         if (level > last) level = last
         if (sinceUp < NEVER) sinceUp++
         stableFrames++
-        if (sinceUp >= STABLE_FRAMES) { upNeeded = UP_FRAMES; probeWait = PROBE_FRAMES }
+        if (sinceUp >= STABLE_FRAMES) upNeeded = UP_FRAMES
         avg = if (avg == 0.0) ms else avg * 0.9 + ms * 0.1
         when {
             avg > budgetMs * 0.9 -> {
@@ -122,7 +118,6 @@ class GlGovernor(private val step: Float = 0.85f) {
                 fast = 0
             }
         }
-        if (avg > budgetMs * 0.9) calm = 0 else calm++
         if (slow >= 10) {
             slow = 0
             if (level < last) {
@@ -131,12 +126,10 @@ class GlGovernor(private val step: Float = 0.85f) {
                 avg = 0.0
                 if (sinceUp < FLIP_FRAMES) {
                     upNeeded = min(upNeeded * 2, MAX_UP_FRAMES)
-                    probeWait = min(probeWait * 2, MAX_PROBE_FRAMES)
                 }
             }
-        } else if ((fast >= upNeeded || (probe && calm >= probeWait)) && level > 0) {
+        } else if (fast >= upNeeded && level > 0) {
             fast = 0
-            calm = 0
             level--
             stableFrames = 0
             sinceUp = 0
@@ -182,8 +175,6 @@ class GlGovernor(private val step: Float = 0.85f) {
         const val FLIP_FRAMES = 600
         const val STABLE_FRAMES = 3000
         const val NEVER = 1_000_000
-        const val PROBE_FRAMES = 300
-        const val MAX_PROBE_FRAMES = 2400
     }
 }
 

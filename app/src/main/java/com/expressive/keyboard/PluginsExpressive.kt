@@ -196,7 +196,7 @@ internal fun PluginInstallTiles(onImport: () -> Unit, onLink: () -> Unit, onStud
                 1, Modifier.weight(1f).fillMaxHeight(), onStudio
             )
         }
-        // 12.1.0 beta 33: the PocketLight button opens the "coming soon" page. Dark on purpose: the page behind it is pure black.
+        // 12.1.0 beta 79: the PocketLight button launches PocketLight (the intro, then the Studio start screen). Dark on purpose: the intro behind it is pure black.
         if (onPocketLight != null) PocketLightTile(onPocketLight)
     }
 }
@@ -218,7 +218,7 @@ private fun PocketLightTile(onClick: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text("PocketLight", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
                 Text(
-                    uiL("Game engine · Coming soon", "Игровой движок · Скоро"),
+                    uiL("Game engine · Launch", "Игровой движок · Запуск"),
                     style = MaterialTheme.typography.bodySmall, color = Color(0xFFA1A1AA), maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }

@@ -542,22 +542,14 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     // host quality: resolution governor + heat, and the debug line
     // 12.1.0 beta 26: read when the layer starts
     private val smoothOn = BetaPrefs.also { it.init(app) }.glSmoothScale
-    private val sharpOn = BetaPrefs.glSharpen && !BetaPrefs.glNoSharpen
-    private val splitOn = BetaPrefs.glPassSplit
+    private val sharpOn = BetaPrefs.glSharpen
     private val rememberOn = BetaPrefs.glRememberLevel
-    private val capHalf = BetaPrefs.glCapHalf
-    // 12.1.0 beta 44: test switches, read when the layer starts. lockFull: the resolution step stays at 100% (no governor, no heat step, no remembered step).
-    // fullScreen: the layer is drawn at the full size of its view, whatever scale the plugin asked for.
-    private val lockFull = BetaPrefs.glLockFull
-    private val fullScreen = BetaPrefs.glFullScreen
-    /** beta 47 test: draw at 60 fps whatever the plugin asked for. */
-    private val fps60 = BetaPrefs.glFps60
-    private fun scaleOf(item: OverlayItem.Gl): Float = if (fullScreen) 1f else item.scale
+    // 12.1.0 beta 79: every 3D layer asks for 60 fps and is drawn at the scale its plugin asked for (the test switches for both are gone)
+    private fun scaleOf(item: OverlayItem.Gl): Float = item.scale
     private var lastShownNs = 0L
     private val governor = GlGovernor(if (smoothOn) 0.93f else 0.85f)
     /** 12.1.0 beta 69: moves the quality tier when the resolution has nowhere left to go (or room to spare). */
     private val tierGov = TierGovernor()
-    private val probeOn = BetaPrefs.glProbeUp.also { governor.probe = it }
     private var levelKey: String? = null
     private var levelPlugin: String? = null
     private var levelLayer: String? = null
@@ -821,7 +813,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
                 LockSupport.parkNanos(30_000_000L)
                 continue
             }
-            if (rememberOn && !lockFull) rememberLevel(p.item)
+            if (rememberOn) rememberLevel(p.item)
             val live = GlSupport.liveVersion
             val changed = wasPaused || p !== lastPrepared || live != lastLive || viewW != lastW || viewH != lastH
             if (!changed && !animated && !sceneMoving && !tilesPending) {
@@ -878,7 +870,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
 
     /** The mod's fps, lowered by the heat of the phone (unless the layer set autoQuality: false). */
     private fun effectiveFps(item: OverlayItem.Gl): Int {
-        val asked = if (fps60) 60 else item.fps
+        val asked = 60   // beta 79: every 3D layer asks for 60 fps, whatever fps its plugin set
         return if (item.auto) min(min(asked, GlThermal.fpsCap()), GlTier.current.fpsCap) else asked   // beta 69: the tier has a frame-rate ceiling too
     }
 
@@ -898,31 +890,28 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             val grain = if (smoothOn) 50f else 20f
             quality = ((governor.factor * grain).roundToInt() / grain).coerceIn(0.1f, 1f)
         }
-        if (capHalf && item.auto) quality = min(quality, 0.5f)
         GlViewKind.start = "started at step $levelSaved (x" + String.format(java.util.Locale.US, "%.2f", quality) + ")"
     }
 
     /** After every frame: update the resolution factor from the frame cost and the heat, and refresh the debug line. */
     private fun govern(item: OverlayItem.Gl, costNanos: Long) {
-        if (lockFull) {
-            quality = 1f
-        } else if (item.auto) {
+        if (item.auto) {
             GlThermal.poll(app)
             governor.frame(costNanos / 1_000_000.0, 1000.0 / effectiveFps(item), item.minScale)
             val grain = if (smoothOn) 50f else 20f
             quality = ((governor.factor * GlThermal.scaleFactor() * grain).roundToInt() / grain).coerceIn(0.1f, 1f)
             // beta 26: a step that has held for four seconds or so is remembered for the next start of this layer
-            if (rememberOn && governor.stableFrames >= (if (probeOn) 600 else 240) && governor.currentLevel != levelSaved) {
+            if (rememberOn && governor.stableFrames >= 240 && governor.currentLevel != levelSaved) {
                 levelSaved = governor.currentLevel
                 levelKey?.let { GlLevelStore.save(app, it, levelSaved) }
             }
         } else {
             quality = 1f
         }
-        if (!lockFull && (GlSupport.lite || (capHalf && item.auto))) quality = min(quality, 0.5f)
+        if (GlSupport.lite) quality = min(quality, 0.5f)
         // 12.1.0 beta 69: the quality tier. Its resolution ceiling applies to layers that scale themselves; when the resolution is at its lowest
         // step and frames are still too long the tier goes one step down, and after a long calm run at full resolution one step up.
-        if (!lockFull && item.auto) {
+        if (item.auto) {
             quality = min(quality, GlTier.current.maxScale)
             if (GlTier.auto) {
                 val moved = tierGov.frame(costNanos / 1_000_000.0, 1000.0 / effectiveFps(item), governor.atFloor, governor.atFull)
@@ -1616,7 +1605,6 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         val w = if (smoothTarget) max(2, (baseW * quality).roundToInt()) else surfW
         val h = if (smoothTarget) max(2, (baseH * quality).roundToInt()) else surfH
         val offscreen = item.feedback && ensureFbo(w, h, wantDepth, item)
-        val splitT0 = if (splitOn) { GLES20.glFinish(); System.nanoTime() } else 0L
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, if (offscreen) fbo[fbCur] else if (smoothTarget) smFbo else 0)
         GLES20.glViewport(0, 0, w, h)
         val a = item.clear.alpha
@@ -1663,22 +1651,18 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             }
             drawMesh(p, w, h, t, frame)
         }
-        val splitT1 = if (splitOn) { GLES20.glFinish(); System.nanoTime() } else 0L
         sceneMoving = if (scene != null && sceneState != null && camFrame != null) drawScene(item, scene, sceneState, camFrame, useDepth) else false
-        val splitT2 = if (splitOn) { GLES20.glFinish(); System.nanoTime() } else 0L
         if (offscreen) {
             blit(w, h, fboTex[fbCur], item)
             fbCur = 1 - fbCur
         } else if (smoothTarget) {
             upscale(surfW, surfH, w, h, smW, smH, if (turnNow) turn else 0)
         }
-        val splitT3 = if (splitOn) { GLES20.glFinish(); System.nanoTime() } else 0L
 
         if (!EGL14.eglSwapBuffers(display, surface)) {
             val err = EGL14.eglGetError()
             if (err == EGL14.EGL_BAD_SURFACE || err == EGL14.EGL_BAD_NATIVE_WINDOW || err == EGL14.EGL_CONTEXT_LOST) return false
         }
-        if (splitOn) GlPassSplit.frame(item.id ?: "gl", (quality * 100).roundToInt(), (scaleOf(item) * 100).roundToInt(), splitT1 - splitT0, splitT2 - splitT1, splitT3 - splitT2, System.nanoTime() - splitT3)
         return true
     }
 

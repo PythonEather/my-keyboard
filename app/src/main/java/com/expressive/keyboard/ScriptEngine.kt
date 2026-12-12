@@ -153,6 +153,8 @@ private class Mod(val plugin: KeyboardPlugin) {
     var overlay: List<OverlayItem> = emptyList()
     /** Что мод рисует под клавишами, поверх фона клавиатуры (kb.background). */
     var background: List<OverlayItem> = emptyList()
+    /** 12.1.0 beta 79: the ids of the 3D layers that stood over the keys when this mod's screen opened (see ScriptHost.closeScreen). */
+    var screenGl: Set<String> = emptySet()
     /** Раскладки, заданные на лету (kb.setLayout). */
     val layouts = HashMap<String, List<KeyRow>>()
     /** Сколько раз мод не уложился во время: после трёх раз его обработчики отключаются до перезагрузки. */
@@ -1373,6 +1375,7 @@ object ScriptHost {
         if (mods[m.plugin.id] !== m) return
         if (screenOwner != null && screenOwner !== m) closeScreen()
         screenOwner = m
+        m.screenGl = glKeysOf(m.overlay)
         screenKeys = keys
         screenPanel = panel
         screenSize = size
@@ -1423,12 +1426,31 @@ object ScriptHost {
             GameHost.finish()
         }
         CloseTrace.timed("run marker") { appContext?.let { RunMarker.closed(it) } }
-        val hs = m.handlers["screen"] ?: return
-        CloseTrace.timed("plugin screen handler") {
+        val hs = m.handlers["screen"]
+        if (hs != null) CloseTrace.timed("plugin screen handler") {
             for (h in hs.toList()) exec(m, CALL_BUDGET_MS, "screen") {
                 m.runtime.call(h, arrayOf(mapOf("open" to false, "mode" to "")))
             }
         }
+        endScreenLayers(m)
+    }
+
+    private fun glKeysOf(items: List<OverlayItem>): Set<String> = items.filterIsInstance<OverlayItem.Gl>().map { it.id ?: "gl" }.toSet()
+
+    /**
+     * 12.1.0 beta 79: the 3D layers a mod put over the keys while its screen was open go away with the screen. A game that did not clear its
+     * layers when it ended left them in its overlay list, and the next time the keyboard showed, the old game picture was drawn over the keys
+     * until the mod was switched off. Layers that were already there when the screen opened (an effect of the mod) stay, and so do the layers
+     * under the keys (kb.background).
+     */
+    private fun endScreenLayers(m: Mod) {
+        val base = m.screenGl
+        m.screenGl = emptySet()
+        val left = m.overlay.filter { it is OverlayItem.Gl && (it.id ?: "gl") !in base }
+        if (left.isEmpty()) return
+        m.overlay = m.overlay.filter { it !in left }
+        log(m.plugin.id, "screen closed: ${left.size} 3D layer(s) it left over the keys were removed")
+        publishOverlay()
     }
 
     /** Что мод может узнать об устройстве и экране — без личных данных. */
