@@ -48,7 +48,7 @@ internal object DeepProfile {
     private const val RENDER = 11
     private val KIND = arrayOf(
         "idle (nothing to do)", "blocked (lock, wait or sleep)", "system calls (Binder)", "plugin script on the main thread",
-        "MCP relay", "text (labels, fonts, locale)", "composition (keys redoing their work)", "measure and layout", "drawing and shapes",
+        "MCP relay", "text (labels, fonts, locale)", "Compose runtime (composing, state reads, layout and draw callbacks)", "measure and layout", "drawing and shapes",
         "game screen host", "other work", "waiting for the render thread (HardwareRenderer)"
     )
     private val PHASE = arrayOf(
@@ -61,6 +61,7 @@ internal object DeepProfile {
     @Volatile private var startedAt = 0L
     @Volatile private var runMs = 0L
     @Volatile private var lastText: String? = null
+    @Volatile private var conditions = ""
     private var appContext: Context? = null
 
     // counted by hooks while a run is on
@@ -90,13 +91,14 @@ internal object DeepProfile {
     }
 
     /** Starts a run. Returns "" or the reason it did not start. */
-    fun start(context: Context, seconds: Int): String {
+    fun start(context: Context, seconds: Int, conditionsText: String = ""): String {
         BetaPrefs.init(context)
         if (!Diag.timing) return "Turn on \"Collect timings\" in Diagnostics first"
         if (!BetaPrefs.slowFrameLog) return "Turn on \"Keep a local log of slow frames\" in Diagnostics first (the deep profile needs it for the frame phases)"
         synchronized(lock) {
             if (on) return "A deep profile is already running"
             appContext = context.applicationContext
+            conditions = conditionsText
             composeCounts.fill(0)
             pathCalls = 0; pathNs = 0L
             frames = 0; frameSumMs = 0L; frameMaxMs = 0L; slow32 = 0; slow50 = 0; slow100 = 0
@@ -190,6 +192,16 @@ internal object DeepProfile {
         fun top(n: Int): List<Pair<String, Int>> = m.entries.sortedByDescending { it.value[0] }.take(n).map { it.key to it.value[0] }
     }
 
+    /** The top five calls of a stack as one text, class and method only: the same path in every look counts as one. */
+    private fun pathKey(st: Array<StackTraceElement>): String {
+        val b = StringBuilder()
+        for (i in 0 until minOf(5, st.size)) {
+            if (i > 0) b.append(" < ")
+            b.append(shortName(st[i], false))
+        }
+        return b.toString()
+    }
+
     private fun isApp(e: StackTraceElement) = e.className.startsWith("com.expressive.keyboard")
 
     private fun shortName(e: StackTraceElement, withLine: Boolean): String {
@@ -241,6 +253,7 @@ internal object DeepProfile {
         val self = Tally()
         val incl = Tally()
         val leaf = Tally()
+        val paths = Tally()
         var samples = 0
         var lookNs = 0L
         var streak = 0
@@ -265,6 +278,7 @@ internal object DeepProfile {
                 val key = if (own != null) shortName(own, true) else "(system code only)"
                 self.add(key)
                 if (st.isNotEmpty()) leaf.add(shortName(st[0], false))
+                paths.add(pathKey(st))
                 seen.clear()
                 for (e in st) if (isApp(e)) seen.add(shortName(e, false))
                 for (s in seen) incl.add(s)
@@ -285,7 +299,7 @@ internal object DeepProfile {
 
         val text = runCatching {
             build(
-                samples, wallMs, kinds, self, incl, leaf, longest, longestWhat, lookNs / 1_000_000L,
+                samples, wallMs, kinds, self, incl, leaf, paths, longest, longestWhat, lookNs / 1_000_000L,
                 cpuByThread, if (cpu0 >= 0 && cpu1 >= 0) cpu1 - cpu0 else -1L, gc0, gc1
             )
         }.getOrElse { "Deep profile: could not build the result (${it.javaClass.simpleName})" }
@@ -299,7 +313,7 @@ internal object DeepProfile {
     private fun pct(n: Long, d: Long): Int = if (d <= 0L) 0 else ((n * 100.0) / d + 0.5).toInt()
 
     private fun build(
-        samples: Int, wallMs: Long, kinds: IntArray, self: Tally, incl: Tally, leaf: Tally, longest: Int, longestWhat: String,
+        samples: Int, wallMs: Long, kinds: IntArray, self: Tally, incl: Tally, leaf: Tally, paths: Tally, longest: Int, longestWhat: String,
         lookMs: Long, cpuByThread: List<Pair<String, Long>>, procCpuMs: Long, gc0: LongArray, gc1: LongArray
     ): String {
         val ctx = appContext
@@ -312,6 +326,9 @@ internal object DeepProfile {
         b.append("Deep profile ").append(stamp).append(", ").append(version).append(": ").append(String.format(Locale.US, "%.1f", wallMs / 1000.0))
             .append(" s, ").append(samples).append(" looks at the main thread (one every ").append(String.format(Locale.US, "%.0f", msPer))
             .append(" ms; the looks themselves took ").append(lookMs).append(" ms, ").append(pct(lookMs, wallMs)).append("% of the run, and slow the keyboard a little)\n")
+
+        if (conditions.isNotEmpty()) b.append("  Conditions: ").append(conditions).append('\n')
+        b.append("  Note: names of lambdas look like Foo\$\$ExternalSyntheticLambda12 and the line numbers are not the lines of the source files, because the release build is optimized. Send the report with the version name so the mapping file of that release can be used to read them.\n")
 
         // what the numbers say, strongest first
         val hints = ArrayList<String>()
@@ -373,6 +390,7 @@ internal object DeepProfile {
         table("Busiest functions of ours, own time (where the main thread was, by the first of our functions on its stack)", self, 10)
         table("Busiest functions of ours, with everything they call", incl, 10)
         table("What was on top of the stack (system code is named here)", leaf, 8)
+        table("Hottest paths, the top 5 calls of the stack, top call first (system code is named here)", paths, 12)
 
         synchronized(lock) {
             if (frames > 0) {

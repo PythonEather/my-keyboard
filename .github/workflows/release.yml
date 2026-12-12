@@ -121,13 +121,18 @@ jobs:
           if [ -z "$APK" ]; then echo "No signed release APK was built"; exit 1; fi
           mkdir -p out
           cp "$APK" "out/ExpressiveKeyboard-$VER.apk"
+          # the R8 mapping of this build: it turns the line numbers of a stack trace in a report back into lines of the source files
+          MAP=app/build/outputs/mapping/release/mapping.txt
+          if [ -f "$MAP" ]; then cp "$MAP" "out/mapping-$VER.txt"; else echo "::warning::no mapping.txt was written"; fi
 
       - name: Upload the APK
         if: steps.exists.outputs.found == 'false'
         uses: actions/upload-artifact@v4
         with:
           name: release-apk
-          path: out/*.apk
+          path: |
+            out/*.apk
+            out/mapping-*.txt
           if-no-files-found: error
 
   release:
@@ -160,7 +165,10 @@ jobs:
           # an alpha or a beta is a pre-release and never "latest": the in-app updater offers it only to people who turned on beta updates
           FLAG="--latest"
           case "$VER" in *alpha*|*beta*) FLAG="--prerelease" ;; esac
-          gh release create "v$VER" "$APK" \
+          MAPF="out/mapping-$VER.txt"
+          ASSETS="$APK"
+          if [ -f "$MAPF" ]; then ASSETS="$ASSETS $MAPF"; fi
+          gh release create "v$VER" $ASSETS \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Expressive Keyboard Pro $VER" \

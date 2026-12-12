@@ -307,7 +307,10 @@ internal fun DeepProfileSection() {
         )
         if (!running) {
             ActionItem(Icons.Rounded.Speed, "Start a 30 second deep profile", "Slows the keyboard by a few percent while it runs", onClick = {
-                val err = DeepProfile.start(context, 30)
+                val plugins = PluginRepository.active
+                val cond = "active keyboard plugins " + plugins.size + (if (plugins.isEmpty()) "" else " (" + plugins.joinToString { it.id } + ")") +
+                    ", mod effects ticking " + (if (ModFx.ticking) "yes" else "no") + ", charging " + (if (Bench.reading(context).charging) "yes" else "no")
+                val err = DeepProfile.start(context, 30, cond)
                 if (err.isEmpty()) { running = true; left = 30 }
                 else Toast.makeText(context, tr(err), Toast.LENGTH_LONG).show()
             })
