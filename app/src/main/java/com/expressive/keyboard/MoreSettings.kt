@@ -265,6 +265,7 @@ private const val LANGS_PREVIEW = 12
 private fun dictState(context: Context, lang: KeyboardLanguage, status: Map<String, String>, enabled: Boolean = true): String {
     if (lang.composer == Composer.PINYIN) return tr("Встроенный словарь пиньиня — 40 000 слов")
     if (lang.composer == Composer.KANA) return tr("Хирагана и катакана из латиницы")
+    if (lang.composer == Composer.AVRO) return tr("Бангла из латиницы: ami → আমি")
     val code = lang.dict ?: return tr("Без словаря — подсказки из ваших слов")
     status[code]?.let { return if (it == "загрузка…") tr("Словарь загружается…") else tr("Ошибка: {0}", it) }
     return when {

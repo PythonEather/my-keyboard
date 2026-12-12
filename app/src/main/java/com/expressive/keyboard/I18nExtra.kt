@@ -3,6 +3,7 @@ package com.expressive.keyboard
 // Дополнительные английские и испанские строки. tr() смотрит сюда раньше основных таблиц.
 
 internal val EN_EXTRA: Map<String, String> = hashMapOf(
+    "Бангла из латиницы: ami → আমি" to "Bangla from Roman letters: ami → আমি",
     // 12.1.0 alpha 10: top bar
     // 12.1.0 alpha 12: top bar fit
     "«Заполнить» обрезает картинку по полосе, «Вписать» показывает её целиком (свободное место занимает её размытая копия), «Растянуть» подгоняет без обрезки, но искажает" to "Fill crops the picture to the bar, Fit shows all of it (the free space gets a blurred copy of it), Stretch fits it without cropping but distorts it",
@@ -262,6 +263,7 @@ internal val EN_EXTRA: Map<String, String> = hashMapOf(
 )
 
 internal val ES_EXTRA: Map<String, String> = hashMapOf(
+    "Бангла из латиницы: ami → আমি" to "Bengalí desde letras latinas: ami → আমি",
     "Плавная смена букв и цифр" to "Cambio suave entre letras y números",
     "Подсветка нажатой клавиши" to "Resaltado de la tecla pulsada",
     "Настройка-картинка для модов: { \"type\": \"image\" } даёт кнопку «Выбрать картинку», а kb.config().photo отдаётся шейдеру как текстура" to "Ajuste de imagen para mods: { \"type\": \"image\" } añade un botón «Elegir imagen», y kb.config().photo llega al shader como textura",

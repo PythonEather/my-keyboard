@@ -16,7 +16,7 @@ import kotlin.math.min
 // ============================================================================
 
 /** Как из набранных клавиш получается слово: просто буквы, слоги хангыля или Telex. */
-enum class Composer { NONE, HANGUL, TELEX, PINYIN, KANA, ETHIOPIC }
+enum class Composer { NONE, HANGUL, TELEX, PINYIN, KANA, ETHIOPIC, AVRO }
 
 @Immutable
 class KeyboardLanguage(
@@ -66,7 +66,12 @@ class KeyboardLanguage(
             Composer.KANA -> "Japanese (Romaji → Kana)"
             Composer.TELEX -> "Vietnamese (Telex)"
             Composer.ETHIOPIC -> if (id == "ti") "Tigrinya" else "Amharic"
-            else -> name?.takeIf { it.isNotBlank() && it != locale } ?: title
+            Composer.AVRO -> "Bangla (Avro phonetic)"
+            else -> when (id) {
+                "bn-jatiya" -> "Bangla (Jatiya)"
+                "bn-probhat" -> "Bangla (Probhat)"
+                else -> name?.takeIf { it.isNotBlank() && it != locale } ?: title
+            }
         }
     }
 
@@ -134,6 +139,42 @@ object Languages {
         }
         fun convAll(s: String) = s.split(' ').filter { it.isNotEmpty() }.mapNotNull(::conv).joinToString(" ")
         return L(id, label, space, title, locale, INSCRIPT_ROWS.map(::convAll), shift = convAll(INSCRIPT_SHIFT), dict = dict, hasCase = false)
+    }
+
+    // ------------------------------------------------------------------ beta 89: Bangla layouts
+    // Jatiya (the national layout, BDS 1738) and Probhat (as in xkeyboard-config's bd(probhat)), arranged for a phone.
+    // Shift types the second letter of a key. Long-press has the vowel it belongs to, the conjunct signs, and Bangla digits on the top row.
+
+    private const val JATIYA_NORMAL = "ঙ য ড প ট চ জ হ গ ড়|ৃ ু ি ব ্ া ক ত দ|ঁ ো ে র ন স ম"
+    private const val JATIYA_SHIFT = "ং ্য ঢ ফ ঠ ছ ঝ ঞ ঘ ঢ়|ঋ ূ ী ভ র্ অ খ থ ধ|ঃ ৌ ৈ ্র ণ ষ শ"
+    private const val PROBHAT_NORMAL = "দ ূ ী র ট এ ু ি ও প ে ো|া স ড ত গ হ জ ক ল|য় শ চ আ ব ন ম ৃ ্"
+    private const val PROBHAT_SHIFT = "ধ ঊ ঈ ড় ঠ ঐ উ ই ঔ ফ ৈ ৌ|অ ষ ঢ থ ঘ ঃ ঝ খ ং|য ঢ় ছ ঋ ভ ণ ঙ ৃ ঁ"
+    private const val BANGLA_DIGITS = "১২৩৪৫৬৭৮৯০"
+
+    private val JATIYA_EXTRAS: Map<String, List<String>> = mapOf(
+        "য" to listOf("য়"), "ত" to listOf("ৎ"), "ক" to listOf("ক্ষ"), "জ" to listOf("জ্ঞ"), "ঁ" to listOf("ং"),
+        "র" to listOf("্র", "র্"), "্" to listOf("্র", "্য"),
+        "ু" to listOf("উ"), "ি" to listOf("ই"), "া" to listOf("আ"), "ে" to listOf("এ"), "ো" to listOf("ও"),
+        "ূ" to listOf("ঊ"), "ী" to listOf("ঈ"), "ৈ" to listOf("ঐ"), "ৌ" to listOf("ঔ"), "ৃ" to listOf("ঋ")
+    )
+    private val PROBHAT_EXTRAS: Map<String, List<String>> = mapOf(
+        "ত" to listOf("ৎ"), "ক" to listOf("ক্ষ"), "জ" to listOf("ঞ", "জ্ঞ"), "র" to listOf("্র", "র্"),
+        "্" to listOf("্র", "্য", "ৎ"), "য়" to listOf("্য"), "ম" to listOf("ঙ"), "ন" to listOf("ঞ")
+    )
+
+    /** "a b c|d e" → rows [[a, b, c], [d, e]]. */
+    private fun banglaRows(spec: String): List<List<String>> = spec.split('|').map { row -> row.split(' ').filter { it.isNotEmpty() } }
+
+    private fun bangla(id: String, label: String, space: String, title: String, normal: String, shifted: String, extras: Map<String, List<String>>): KeyboardLanguage {
+        val n = banglaRows(normal)
+        val sh = banglaRows(shifted)
+        require(n.map { it.size } == sh.map { it.size }) { "Bangla layout $id: shift rows do not match" }
+        val shiftMap = n.flatten().zip(sh.flatten()).filter { (a, b) -> a != b }.toMap()
+        val accents = HashMap<String, List<String>>()
+        extras.forEach { (k, v) -> accents[k] = v }
+        // Bangla digits under the first ten keys of the top row (a long-press on ঙ gives ১, and so on)
+        n.first().take(BANGLA_DIGITS.length).forEachIndexed { i, key -> accents[key] = (accents[key].orEmpty() + BANGLA_DIGITS[i].toString()) }
+        return KeyboardLanguage(id, label, space, title, "bn-BD", n, shiftMap, accents, "bn", hasCase = false)
     }
     private val QWERTZ = listOf("qwertzuiop", "asdfghjkl", "yxcvbnm")
     private const val RU_ROWS_1 = "йцукенгшщзх"
@@ -354,6 +395,9 @@ object Languages {
         L("gn", "GN", "Avañeʼẽ", "Гуарани", "gn-PY", listOf("qwertyuiop", "asdfghjklñ", "zxcvbnmʼ"), "aã eẽ iĩ oõ uũ yỹ", dict = null),
         indic("bn", "BN", "বাংলা", "Бенгальский", "bn-IN", 0x80, "bn"),
         indic("bn-bd", "BD", "বাংলা (বাংলাদেশ)", "Бенгальский (Бангладеш)", "bn-BD", 0x80, "bn"),
+        bangla("bn-jatiya", "BJ", "বাংলা (জাতীয়)", "Бенгальский (Джатия, национальная)", JATIYA_NORMAL, JATIYA_SHIFT, JATIYA_EXTRAS),
+        bangla("bn-probhat", "BP", "বাংলা (প্রভাত)", "Бенгальский (Прабхат)", PROBHAT_NORMAL, PROBHAT_SHIFT, PROBHAT_EXTRAS),
+        L("bn-avro", "BV", "বাংলা (অভ্র)", "Бенгальский (Авро, фонетика)", "bn-BD", QWERTY, "tৎ nংঁঃ", dict = null, composer = Composer.AVRO, autoCorrect = false),
         indic("pa", "PA", "ਪੰਜਾਬੀ", "Панджаби", "pa-IN", 0x100, null),
         indic("gu", "GU", "ગુજરાતી", "Гуджарати", "gu-IN", 0x180, null),
         indic("or", "OR", "ଓଡ଼ିଆ", "Ория", "or-IN", 0x200, null),

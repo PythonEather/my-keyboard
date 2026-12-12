@@ -783,6 +783,11 @@ internal fun KeyboardScreen(
                         transitionSpec = {
                             // панель сменилась, пока клавиатура была скрыта: при появлении — сразу, без проявления
                             if (state.instantUi) EnterTransition.None togetherWith ExitTransition.None
+                            // beta 89: closing a panel back to the keys. The key grid is the heaviest thing to build, and on a slow phone it
+                            // used up the whole "keys come in" animation before the first frame, so closing the clipboard looked instant.
+                            // Now the keys are simply there and the panel leaves over them, so the animation is the panel's own.
+                            else if (targetState == ActivePanel.KEYBOARD && initialState != ActivePanel.KEYBOARD)
+                                ContentTransform(EnterTransition.None, Transitions.exit(panelTr, k), targetContentZIndex = -1f)
                             else Transitions.spec(panelTr, k)
                         },
                         label = "body"

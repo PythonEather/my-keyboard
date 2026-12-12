@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta89
+
+- New: Bangla layouts. Jatiya (the national layout) and Probhat as fixed layouts, and Avro phonetic, where Roman letters become Bangla (ami → আমি). The existing Bangla layout stays. Avro phonetic has no word suggestions yet.
+- Fix: closing the clipboard (and other panels) back to the keys plays the panel's own exit instead of waiting for the keys to animate in.
+
 ## 12.1.0beta88
 
 - New: iOS and HyperOS 3 transitions. They are new choices for how the keyboard opens and how panels (emoji, clipboard and the others) switch, and a new "App screens" section sets how the settings pages change. The old transitions stay, and "Normal" is still the default for the settings pages.

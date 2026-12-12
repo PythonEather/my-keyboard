@@ -1879,6 +1879,7 @@ class ComposeKeyboardService : InputMethodService(),
         Composer.TELEX -> Telex.compose(raw)
         Composer.KANA -> Kana.compose(raw)
         Composer.ETHIOPIC -> Ethiopic.compose(raw)
+        Composer.AVRO -> Avro.compose(raw)
         Composer.PINYIN, Composer.NONE -> raw
     }
 
