@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
@@ -145,6 +146,9 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
     }
 
     // ---- 12.1.0 alpha 15: repeatable tests whose numbers are saved and sent with the report
+    // ---- 12.1.0 beta 82: the deep profile
+    DeepProfileSection()
+
     BenchSection(onChanged = { tick++ })
 
     // ---- 12.1.0 beta 6: where plugins send data (addresses and amounts only)
@@ -273,6 +277,55 @@ internal fun BenchSection(onChanged: () -> Unit) {
             Toast.makeText(context, tr("Deleted"), Toast.LENGTH_SHORT).show()
             onChanged()
         })
+    }
+}
+
+/**
+ * 12.1.0 beta 82: starts and stops the deep profile (see DeepProfile) and shows its last result. The result is also in "Share report".
+ * Start it here, then open the keyboard in another app and use it: the profile looks at the main thread of this app's process, and the
+ * keyboard's frames are only counted while the keyboard window is on screen.
+ */
+@Composable
+internal fun DeepProfileSection() {
+    val context = LocalContext.current
+    BetaPrefs.init(context)
+    var running by remember { mutableStateOf(DeepProfile.running()) }
+    var left by remember { mutableIntStateOf(DeepProfile.secondsLeft()) }
+    var result by remember { mutableStateOf(DeepProfile.report(context)) }
+    LaunchedEffect(running) {
+        if (running) {
+            while (DeepProfile.running()) { left = DeepProfile.secondsLeft(); delay(500) }
+            delay(600)   // the result is built just after the run ends
+            running = false
+            result = DeepProfile.report(context)
+        }
+    }
+    SettingsSection("Deep profile (beta)", collapsible = true) {
+        InfoCard(
+            Icons.Rounded.Info,
+            "Finds what the keyboard is really busy with. Turn on \"Collect timings\" and \"Keep a local log of slow frames\" first, tap Start, then open the keyboard in another app and type, switch panels and open the emoji panel for 30 seconds. The result says what the main thread did (by kind of work and by function), what the slow frames waited for, how often the keys redid their work and which threads used the processor. It is added to \"Share report\"."
+        )
+        if (!running) {
+            ActionItem(Icons.Rounded.Speed, "Start a 30 second deep profile", "Slows the keyboard by a few percent while it runs", onClick = {
+                val err = DeepProfile.start(context, 30)
+                if (err.isEmpty()) { running = true; left = 30 }
+                else Toast.makeText(context, tr(err), Toast.LENGTH_LONG).show()
+            })
+        } else {
+            ActionItem(Icons.Rounded.Refresh, tr("Stop the deep profile") + " (" + left + " s)", "The result is built from what was seen so far", onClick = { DeepProfile.stop() })
+        }
+        result?.let { text ->
+            GroupItem {
+                Text(
+                    text, Modifier.fillMaxWidth().padding(16.dp), style = MaterialTheme.typography.bodySmall,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                )
+            }
+            ActionItem(Icons.Rounded.DeleteOutline, "Delete the deep profile result", null, onClick = {
+                DeepProfile.clear(context)
+                result = null
+            })
+        }
     }
 }
 

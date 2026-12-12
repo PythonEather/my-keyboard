@@ -844,7 +844,9 @@ internal fun DrawScope.drawSkinKey(
     val r0 = st.radius?.dp?.toPx()?.coerceAtMost(cap) ?: restR
     val r1 = st.pressedRadius?.dp?.toPx()?.coerceAtMost(cap) ?: if (st.radius != null) r0 else pressR
     val r = lerpF(r0, r1, p).coerceIn(0f, m / 2f)
+    val pathT0 = if (DeepProfile.on) System.nanoTime() else 0L
     buildKeyPath(c.path, st.shape ?: SkinShape.ROUNDED, rect, r)
+    if (pathT0 != 0L) DeepProfile.path(System.nanoTime() - pathT0)
     val material = st.material ?: SkinMaterial.SOLID
     val fill = st.fill ?: SkinFill.Solid(base.bg)
     val pressed = st.pressedFill ?: SkinFill.Solid(base.activeBg)

@@ -281,6 +281,7 @@ internal fun KeyView(
     /** 12.1.0 alpha 10: the list of active plugins is read once by the key grid and handed down, so no key subscribes to it on its own. */
     activePlugins: List<KeyboardPlugin>
 ) {
+    DeepProfile.composed(DeepProfile.KEY_VIEW)
     val pluginState = activePlugins
     // с рядом цифр цифра под буквой верхнего ряда лишняя — она и так на виду
     // свои символы при удержании (настройка) важнее и режима «как в Gboard», и правила про цифры

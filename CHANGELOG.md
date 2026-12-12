@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta82
+
+- Diagnostics: new "Deep profile (beta)" section. A 30 second run that says what the main thread was busy with (by kind of work and by function), what the slow frames waited for, how often the key views and the key grid ran their code, how long building key shapes took, and which threads used the processor. The result is added to "Share report".
+
 ## 12.1.0beta81
 
 - Colors and Themes: the preview is the real keyboard keys and you can type on them (a "Try typing" switch brings back the drawn picture; plugin themes keep their own preview).

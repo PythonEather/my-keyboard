@@ -898,6 +898,7 @@ internal fun KeyGrid(
     layer: CoordsHolder,
     glide: GlideController
 ) {
+    DeepProfile.composed(DeepProfile.KEY_GRID)
     val page = state.symbolsPage
     val shift = state.shift
     val enter = state.enterAction

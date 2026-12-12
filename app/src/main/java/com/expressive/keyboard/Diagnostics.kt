@@ -118,6 +118,7 @@ internal object Diag {
                 // a gap of a second or more is the keyboard sitting idle, not a slow frame
                 if (ms in 1..999) {
                     frames.add(ms)
+                    DeepProfile.frame(ms)
                     totalFrames++
                     if (ms > 32) slowFrames++
                     if (ms >= BetaPrefs.slowFrameMs) {
@@ -132,6 +133,7 @@ internal object Diag {
 
     fun windowShown(context: Context) {
         BetaPrefs.init(context)
+        DeepProfile.shown()
         if (!timing || sampling) return
         sampling = true
         lastFrameNanos = 0L
@@ -151,6 +153,14 @@ internal object Diag {
 
     private val metricsListener = Window.OnFrameMetricsAvailableListener { _, fm, _ ->
         val total = fm.getMetric(FrameMetrics.TOTAL_DURATION)
+        if (DeepProfile.on) {
+            DeepProfile.metrics(
+                total, fm.getMetric(FrameMetrics.INPUT_HANDLING_DURATION), fm.getMetric(FrameMetrics.ANIMATION_DURATION),
+                fm.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION), fm.getMetric(FrameMetrics.DRAW_DURATION),
+                fm.getMetric(FrameMetrics.SYNC_DURATION), fm.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION),
+                fm.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION), fm.getMetric(FrameMetrics.UNKNOWN_DELAY_DURATION)
+            )
+        }
         if (FrameCost.on && total >= 8_000_000L) {
             FrameCost.ui(
                 total, fm.getMetric(FrameMetrics.INPUT_HANDLING_DURATION), fm.getMetric(FrameMetrics.ANIMATION_DURATION),
@@ -352,6 +362,7 @@ internal object Diag {
                 for (x in l) append("  ").append(x).append('\n')
             }
             append(Bench.nowLine(context)).append('\n')
+            DeepProfile.report(context)?.let { append('\n').append(it).append('\n') }
             if (s.idleLeaks.isNotEmpty()) append("Idle leaks (still running while hidden): ").append(s.idleLeaks.entries.joinToString { "${it.key} x${it.value}" }).append('\n')
             Bench.reportBlock(context).takeIf { it.isNotEmpty() }?.let { append('\n').append(it).append('\n') }
             UpdateHealth.lastReport(context)?.let { append('\n').append("Update health check:\n").append(it).append('\n') }
