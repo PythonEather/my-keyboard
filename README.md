@@ -10,6 +10,18 @@
   <img src="docs/showcase.gif" width="360" alt="Expressive Keyboard Pro showcase">
 </p>
 
+## PocketLight: a 3D game engine inside the keyboard
+
+PocketLight is the low-poly 3D game engine built into Expressive Keyboard Pro (new in stable 12.1). You can make and play
+games on an Android phone, without a computer. Open it with **Settings → Plugins and mods → Launch**.
+
+- **17 templates** to start from, including Village, Castle, Racing and Pirate island
+- **Landscape Studio** with the real renderer: move, rotate and scale objects, paint terrain, set sky and fog, press Play
+- **Lua or JavaScript** (QuickJS), with physics, skeletal animation, particles, positional audio, save data and pathfinding (Lua)
+- **AI assistant support (MCP):** off by default; lets an AI app read your project and, if you turn Write on, change it
+
+Docs: [PocketLight contract](docs/POCKETLIGHT.md) · [Plugin API](PLUGINS.md) · [MCP tools](docs/MCP.md)
+
 ### What is different from the original
 
 **Plugins and mods**
@@ -122,6 +134,7 @@ contain `debug` or `unsigned`, and **Publish** (a pre-release is found too; a dr
 - **Layout:** key height and corner radius, spacing, keyboard width, one-handed mode, own keyboard DPI, grouped size settings
 - **Feedback:** adjustable vibration and sound
 - **Privacy:** incognito mode; suggestions and dictionary learning are turned off in password fields
+- **PocketLight:** make and play low-poly 3D games on the phone
 - **Plugins and mods:** custom buttons, shortcuts, layouts, themes and JavaScript or Lua scripts that can draw and animate over the keyboard, including 3D (including GLSL shaders and 3D), play music, press keys, change layouts on the fly and arrange the Settings screen and the toolbar
 
 ## Installation

@@ -34,6 +34,20 @@ On the keyboard, plugins are opened with the 🧩 button on the toolbar (the gri
 and, for mods with a script, an **Export script (.js)** button (the script with its manifest comment, ready to edit and import again).
 If you delete a plugin by accident, import the exported file with **Import from file** to get it back. Built-in plugins can be exported too.
 
+## PocketLight: making 3D games
+
+PocketLight is the low-poly 3D game engine inside Expressive Keyboard Pro. A PocketLight game is a plugin that uses a 3D
+scene, so everything in this file applies to it. Open **Settings → Plugins and mods → Launch** to start from a template
+and edit it in the landscape Studio.
+
+| I want to | Read |
+|---|---|
+| Know what stays stable between versions (`engine`, map, scene and terrain files) | [docs/POCKETLIGHT.md](docs/POCKETLIGHT.md) |
+| Add in-game controls, sound, pathfinding, saves, animation or particles | the same file; `kb.ui` and `kb.path` are Lua only |
+| Let an AI assistant read, edit and test a project | [docs/MCP.md](docs/MCP.md) |
+
+Check `kb.supports(name)` before using a newer feature.
+
 ## What Expressive Keyboard Pro can do
 
 Plugins here are not limited to a few buttons, to Android 13+ shaders or to a 300 ms script. A short map of what exists

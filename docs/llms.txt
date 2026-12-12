@@ -1,0 +1,12 @@
+# Expressive Keyboard Pro
+
+> Free, open-source (MIT) Android keyboard with PocketLight, a low-poly 3D game engine built into the keyboard. Stable version 12.1. Android 8.0+ on ARM phones. Independent fork of kotlalipopus/Expressive-Keyboard, maintained by PythonEather.
+
+PocketLight lets you make and play 3D games on a phone: 17 templates, a landscape Studio, Lua or JavaScript (QuickJS), physics, and an optional MCP server for AI assistants (off by default).
+
+## Docs
+- [README](https://github.com/PythonEather/my-keyboard/blob/main/README.md): overview and download
+- [PocketLight](https://github.com/PythonEather/my-keyboard/blob/main/docs/POCKETLIGHT.md): engine contract and features
+- [Plugin API](https://github.com/PythonEather/my-keyboard/blob/main/PLUGINS.md): the kb.* API
+- [MCP tools](https://github.com/PythonEather/my-keyboard/blob/main/docs/MCP.md): AI assistant access
+- [Releases](https://github.com/PythonEather/my-keyboard/releases/latest): APK download
