@@ -81,15 +81,21 @@ internal object Shockwave {
     }
 
     /** Called from each key's graphicsLayer block: pushes the key outward while the ring passes it. */
-    fun apply(layer: GraphicsLayerScope, cell: LayoutCoordinates?) {
+    fun apply(layer: GraphicsLayerScope, cell: CoordsHolder) {
         // beta 84: switched off, a key's layer block reads no state at all
         if (!enabled || rippleDp <= 0f || !running) return
         val t = progress.value
         if (t >= 0.999f) return
-        val c = cell?.takeIf { it.isAttached } ?: return
-        val p = c.positionInRoot()
-        val mx = p.x + c.size.width / 2f - ox
-        val my = p.y + c.size.height / 2f - oy
+        var px = cell.rootX
+        var py = cell.rootY
+        if (px.isNaN()) {
+            val c = cell.coords?.takeIf { it.isAttached } ?: return
+            val p = c.positionInRoot()
+            px = p.x + c.size.width / 2f
+            py = p.y + c.size.height / 2f
+        }
+        val mx = px - ox
+        val my = py - oy
         val d = hypot(mx, my)
         if (d < 1f) return
         val w = maxR * 0.18f + 1f

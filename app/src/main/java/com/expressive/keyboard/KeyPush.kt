@@ -79,15 +79,35 @@ internal object KeyPush {
     }
 
     /** Called from each key's graphicsLayer block; adds the push to the layer's translation. */
-    fun apply(layer: GraphicsLayerScope, cell: LayoutCoordinates?) {
+    fun apply(layer: GraphicsLayerScope, cell: CoordsHolder) {
         // beta 84: switched off, a key's layer block reads no state at all
+        if (!enabled) return
+        val a = amount.value
+        if (abs(a) < 0.004f) return
+        var px = cell.rootX
+        var py = cell.rootY
+        if (px.isNaN()) {
+            val c = cell.coords?.takeIf { it.isAttached } ?: return
+            val p = c.positionInRoot()
+            px = p.x + c.size.width / 2f
+            py = p.y + c.size.height / 2f
+        }
+        applyAt(layer, px, py, a)
+    }
+
+    /** The settings preview has no kept place: it asks the coordinates itself, as before beta 86. */
+    fun apply(layer: GraphicsLayerScope, cell: LayoutCoordinates?) {
         if (!enabled) return
         val a = amount.value
         if (abs(a) < 0.004f) return
         val c = cell?.takeIf { it.isAttached } ?: return
         val p = c.positionInRoot()
-        val mx = p.x + c.size.width / 2f - cx
-        val my = p.y + c.size.height / 2f - cy
+        applyAt(layer, p.x + c.size.width / 2f, p.y + c.size.height / 2f, a)
+    }
+
+    private fun applyAt(layer: GraphicsLayerScope, px: Float, py: Float, a: Float) {
+        val mx = px - cx
+        val my = py - cy
         val len = hypot(mx, my)
         if (len < 1f) return
         // distance from the pressed key's edge, so wide keys (space, enter) push their neighbours as well

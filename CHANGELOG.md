@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta86
+
+- Speed: Key push and Shockwave no longer ask each key for its place on screen on every frame of an effect; the place is kept when the keys are laid out. With both off nothing changes.
+
 ## 12.1.0beta85
 
 - Speed: the baseline profile now also lists the key grid, the panels (clipboard, emoji), the animations and the key effects, so Android can compile them ahead of time. The beta 84 profile caught trivial functions as the slowest part of a 660 ms frame, which is what code still run by the interpreter looks like.

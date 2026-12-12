@@ -150,6 +150,26 @@ import kotlin.math.sqrt
 @Stable
 class CoordsHolder {
     var coords: LayoutCoordinates? = null
+
+    /**
+     * 12.1.0 beta 86: the centre and half size of the cell in the root, kept at layout time for the key effects (Key push, Shockwave) that
+     * need them in every key's layer block on every frame of an effect. A profile showed positionInRoot() in them (2% of the main thread).
+     * NaN: not kept (the effects are off); the effects then ask the coordinates themselves, as before.
+     */
+    @JvmField var rootX = Float.NaN
+    @JvmField var rootY = Float.NaN
+    @JvmField var halfW = 0f
+    @JvmField var halfH = 0f
+
+    fun keep(c: LayoutCoordinates) {
+        if (KeyPush.enabled || Shockwave.enabled) {
+            val p = c.positionInRoot()
+            halfW = c.size.width / 2f
+            halfH = c.size.height / 2f
+            rootX = p.x + halfW
+            rootY = p.y + halfH
+        } else rootX = Float.NaN
+    }
 }
 
 @Immutable
@@ -445,7 +465,7 @@ internal fun KeyView(
                 val pl = m.measure(Constraints.fixed(c.maxWidth + gx, c.maxHeight + gy))
                 layout(c.maxWidth, c.maxHeight) { pl.place(-gx / 2, -gy / 2) }
             }
-            .onGloballyPositioned { cell.coords = it }
+            .onGloballyPositioned { cell.coords = it; cell.keep(it) }
             .pointerInput(Unit) {
                 val slop = 12.dp.toPx()
                 val step = 44.dp.toPx()
@@ -997,8 +1017,8 @@ internal fun KeyView(
             .graphicsLayer {
                 Anims.apply(this, pressAnim, anim.value.coerceIn(-0.6f, 1.3f), press)
                 applyKeyFx(KeyboardGeometry.nameOf(key, label), key.type == KeyType.CHARACTER)
-                KeyPush.apply(this, cell.coords)
-                Shockwave.apply(this, cell.coords)
+                KeyPush.apply(this, cell)
+                Shockwave.apply(this, cell)
                 TiltParallax.apply(this)
             }
             // тени и свечение — снаружи кэшируемого слоя (иначе обрежутся по краю клавиши)
