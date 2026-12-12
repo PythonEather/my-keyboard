@@ -135,11 +135,6 @@ internal object PageTabs {
             PageTab("Touch", Icons.Rounded.TouchApp, listOf("Press shockwave", "Space bar cursor ticks", "Edge swipe for one hand"), others = true),
             PageTab("Light", Icons.Rounded.LightMode, listOf("Tilt parallax", "Typing glow", "Key glow"))
         )
-        SettingsPage.AUTO_THEMES -> listOf(
-            PageTab("My themes", Icons.Rounded.Save, listOf("Saved looks"), others = true),
-            PageTab("Apps", Icons.Rounded.Apps, listOf("Theme for each app")),
-            PageTab("Day and night", Icons.Rounded.DarkMode, listOf("Day and night"))
-        )
         SettingsPage.LAYOUT_PROFILES -> listOf(
             PageTab("Profiles", Icons.Rounded.Straighten, listOf("Your profiles"), others = true),
             PageTab("Share", Icons.Rounded.Share, listOf("Share a profile"))

@@ -351,7 +351,7 @@ private fun SkinMiniPreviewBody(
  * redrawn only when the theme, its options, the colours or the language change.
  */
 @Composable
-private fun BakedSkinPreview(skinId: String, plugin: KeyboardPlugin?, settings: KeyboardSettings, dark: Boolean, modifier: Modifier) {
+internal fun BakedSkinPreview(skinId: String, plugin: KeyboardPlugin?, settings: KeyboardSettings, dark: Boolean, modifier: Modifier) {
     val key = listOf(skinId, plugin?.skinJson, settings, dark, I18n.lang)
     BakedPreview(key, modifier) { onDrawn ->
         val skin = remember(plugin, settings.skinOptions, settings.userAccent, settings.colorAccentText, settings.keyOpacity, dark) { previewSkin(plugin, settings, dark) }
@@ -399,10 +399,7 @@ private fun previewSkin(p: KeyboardPlugin?, settings: KeyboardSettings, dark: Bo
 @Composable
 internal fun ThemesPage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> Unit) {
     val context = LocalContext.current
-    val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    val dark = keyboardIsDark(settings)
-    val plugins = PluginRepository.plugins
     var confirmDelete by remember { mutableStateOf<KeyboardPlugin?>(null) }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
@@ -414,92 +411,16 @@ internal fun ThemesPage(settings: KeyboardSettings, onNavigate: (SettingsPage) -
         }
     }
 
-    // галерея: готовые стили + темы из плагинов и свои
-    val designSkins = DesignStyle.entries.map { it.skin }.toSet()
-    val extra = plugins.filter { it.skin != null && it.id !in designSkins }
-    SettingsSection(null) { ThemeModeItem(settings) }
-    SettingsSection("Save as a theme") { SaveThemeAction() }
-    SettingsSection("Темы") {
-        GroupItem {
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val items = DesignStyle.entries.map { d -> Triple(d.title, d.subtitle, d.skin) } + extra.map { Triple(tr(it.name), if (it.builtIn) "" else tr("Своя тема"), it.id) }
-                val rows = items.chunked(2)
-                val stagger = BetaPrefs.themesStagger
-                var shown by remember { mutableIntStateOf(if (stagger) 1 else rows.size) }
-                LaunchedEffect(rows.size) { while (shown < rows.size) { withFrameNanos { }; shown++ } }
-                rows.forEachIndexed { rowIndex, pair ->
-                    if (rowIndex >= shown) {
-                        Spacer(Modifier.fillMaxWidth().height(150.dp))
-                        return@forEachIndexed
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        pair.forEach { (title, sub, skinId) ->
-                            val plugin = plugins.firstOrNull { it.id == skinId }
-                            Box(Modifier.weight(1f)) {
-                                ThemeCard(title, sub, settings.skinPlugin == skinId, skinId, plugin, dark, settings) {
-                                    val d = DesignStyle.entries.firstOrNull { it.skin == skinId }
-                                    if (d != null) d.apply(context) else ThemeEditor.apply(context, skinId)
-                                }
-                            }
-                        }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-        ActionItem(Icons.Rounded.ColorLens, "Акцентный цвет и цвета клавиш", "Enter, Shift и подсветка в любой теме — в вашем цвете", onClick = {
-            onNavigate(SettingsPage.COLORS)
-        })
-    }
-
-    SettingsSection("Жидкое стекло") {
-        ToggleItem(
-            Icons.Rounded.BlurOn, "Жидкое стекло на любой теме",
-            when {
-                !settings.staticGlassOnly -> "Клавиши — стеклянные линзы: гнут и размазывают фон, с объёмными бликами. Размытие приложения под клавиатурой включается само"
-                settings.canUseLiquidGlass -> "Статичное стекло: картинка под клавишами размывается один раз"
-                else -> "Нужна картинка на фоне клавиатуры (без живых обоев)"
-            },
-            settings.liquidGlass
-        ) { KeyboardPrefs.edit(context) { putBoolean("liquid_glass", it) } }
-        if (!settings.staticGlassOnly) ToggleItem(
-            Icons.Rounded.BlurOn, "Слияние клавиш",
-            "Нажатая стеклянная клавиша сливается с соседними, как капли",
-            settings.glassMerge
-        ) { KeyboardPrefs.edit(context) { putBoolean("glass_merge", it) } }
-    }
-
-    // настройки выбранной темы
-    val current = PluginRepository.skinPlugin(settings)
-    val currentPalette = rememberKeyPalette(settings)
-    if (current?.skin != null) ThemeOptionsSections(current, settings, dark)
-
-    SettingsSection("Свои темы") {
-        ActionItem(Icons.Rounded.Brush, "Создать тему на основе текущей", "Меняйте всё: фон, каждую группу клавиш, форму, тени, шрифт, подсказки", onClick = {
-            ThemeEditor.start(ThemeEditor.draftFrom(current, settings, currentPalette, dark), ThemeEditor.copyOptions(current, settings))
-            onNavigate(SettingsPage.THEME_EDITOR)
-        })
-        ActionItem(Icons.Rounded.AddCircleOutline, "Создать тему с нуля", "Простая светлая и тёмная основа", onClick = {
-            ThemeEditor.start(ThemeEditor.blank())
-            onNavigate(SettingsPage.THEME_EDITOR)
-        })
-        ActionItem(Icons.Rounded.FileOpen, "Импорт темы", "Файл .json, которым с вами поделились", onClick = {
-            importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*"))
-        })
-        plugins.filter { it.skin != null && !it.builtIn }.forEach { p ->
-            ActionItem(Icons.Rounded.Palette, tr(p.name), if (settings.skinPlugin == p.id) tr("Применена") else tr("Нажмите, чтобы применить"), onClick = {
-                ThemeEditor.apply(context, p.id)
-            }, trailing = {
-                Row {
-                    IconButton(onClick = {
-                        ThemeEditor.start(ThemeEditor.load(context, p) ?: return@IconButton)
-                        onNavigate(SettingsPage.THEME_EDITOR)
-                    }) { Icon(Icons.Rounded.Edit, tr("Изменить")) }
-                    IconButton(onClick = { ThemeEditor.share(context, p) }) { Icon(Icons.Rounded.Share, tr("Поделиться")) }
-                    IconButton(onClick = { confirmDelete = p }) { Icon(Icons.Rounded.DeleteOutline, tr("Удалить"), tint = cs.error) }
-                }
-            })
-        }
+    // 12.1.0 beta 92: the page is three screens picked by the tab bar. Themes and Custom are built in ThemesRedesign.kt;
+    // the third tab (Auto) is added by MergedTab in MainActivity.
+    when (LocalPageTabs.current?.selected ?: 0) {
+        0 -> ThemesGalleryTab(settings, onNavigate)
+        1 -> ThemesCustomTab(
+            settings, onNavigate,
+            onImport = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*")) },
+            onDeleteSkin = { confirmDelete = it }
+        )
+        else -> Unit
     }
 
     confirmDelete?.let { p ->
@@ -521,7 +442,7 @@ internal fun ThemesPage(settings: KeyboardSettings, onNavigate: (SettingsPage) -
 
 /** «Настройки темы»: свои у каждой темы (из её файла) и общие для всех. */
 @Composable
-private fun ThemeOptionsSections(plugin: KeyboardPlugin, settings: KeyboardSettings, dark: Boolean) {
+internal fun ThemeOptionsSections(plugin: KeyboardPlugin, settings: KeyboardSettings, dark: Boolean) {
     val context = LocalContext.current
     val values = ThemeOptions.values(settings, plugin.id)
     val declared = remember(plugin) { ThemeOptions.declared(plugin.skinJson) }

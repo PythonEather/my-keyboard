@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta92
+
+- New: the Themes page is redesigned in three tabs. A short "Now wearing" strip stays under the tabs (a small keyboard, the theme name, its colours and a round Try typing button that opens a box to type in). Themes: filter chips, a swipeable carousel of theme cards, Light / Dark / AMOLED, accent colours and Liquid Glass. Custom: Edit your current theme, From scratch, Import, a shelf of your saved themes with Save, and three steps. Auto: one card for day and night (by time, by sunset or with the system, with a Day and a Night tile) and one card for the theme of each app.
+
 ## 12.1.0beta91
 
 - New: the Settings home screen is redesigned. A small "Expressive Keyboard Pro" line over a big "Settings" title; the "What's new" card is a hero with the version and a little keyboard; a row of quick switches (Haptics, Sound, One-hand); Appearance as a bento (Themes tall with the theme colours, Animations wide and dark); Input as one rounded list; Tools and App as wrapping pills. Plugins that arrange Settings and pinned pages still work.

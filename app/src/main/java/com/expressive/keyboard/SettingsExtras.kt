@@ -29,7 +29,7 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import kotlin.math.roundToInt
 
-private fun hhmm(minutes: Int): String = "%02d:%02d".format(minutes / 60, minutes % 60)
+internal fun hhmm(minutes: Int): String = "%02d:%02d".format(minutes / 60, minutes % 60)
 
 private fun readLimited(input: InputStream, limit: Int): ByteArray {
     val out = ByteArrayOutputStream()
@@ -218,7 +218,7 @@ internal fun ExtrasPage(settings: KeyboardSettings) {
 // ---------------------------------------------------------------------------------------------- dialogs
 
 @Composable
-private fun NameDialog(title: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+internal fun NameDialog(title: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -233,7 +233,7 @@ private fun NameDialog(title: String, onDismiss: () -> Unit, onSave: (String) ->
 
 /** Picks a look. [allowBase] adds "My normal theme", [allowNone] adds a row that removes the choice. */
 @Composable
-private fun LookPickerDialog(
+internal fun LookPickerDialog(
     title: String, looks: List<String>, allowBase: Boolean, allowNone: Boolean, noneLabel: String,
     onDismiss: () -> Unit, onPick: (String?) -> Unit
 ) {
@@ -242,7 +242,7 @@ private fun LookPickerDialog(
         title = { Text(tr(title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (looks.isEmpty()) Text(tr("No saved themes yet. Save one first: Themes or Colors page, button Save this theme"))
+                if (looks.isEmpty()) Text(uiL("No saved themes yet. Open Themes, then the Custom tab, and press Save.", "Сохранённых тем пока нет. Откройте «Темы», вкладку «Свои», и нажмите «Сохранить»."))
                 if (allowNone) PickRow(tr(noneLabel)) { onPick(null) }
                 if (allowBase) PickRow(tr("My normal theme")) { onPick(AutoLookRules.BASE) }
                 for (n in looks) PickRow(n) { onPick(n) }
@@ -301,7 +301,7 @@ internal fun appLabel(context: Context, pkg: String): String = runCatching {
     pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
 }.getOrDefault(pkg)
 
-private fun lookName(name: String?): String = when {
+internal fun lookName(name: String?): String = when {
     name.isNullOrEmpty() -> tr("Not set")
     name == AutoLookRules.BASE -> tr("My normal theme")
     else -> name
@@ -332,161 +332,7 @@ internal fun SaveThemeAction() {
     }
 }
 
-// ---------------------------------------------------------------------------------------------- themes by app and time
-
-@Composable
-internal fun AutoThemesPage(settings: KeyboardSettings) {
-    val context = LocalContext.current
-    var tick by remember { mutableIntStateOf(0) }
-    val looks = remember(tick) { LookStore.names(context) }
-    val rules = remember(tick) { AppLooks.map(context) }
-    var naming by remember { mutableStateOf(false) }
-    var addingApp by remember { mutableStateOf(false) }
-    var ruleApp by remember { mutableStateOf<String?>(null) }
-    var pickDay by remember { mutableStateOf(false) }
-    var pickNight by remember { mutableStateOf(false) }
-    var confirmDelete by remember { mutableStateOf<String?>(null) }
-    fun putB(k: String, v: Boolean) = KeyboardPrefs.edit(context) { putBoolean(k, v) }
-
-    InfoCard(
-        Icons.Rounded.Style,
-        "How it works. 1) Make a theme in Themes and Colors, then save it with a name. 2) Pick a saved theme for an app, or for day and night. 3) The keyboard wears it by itself. Your own theme is never changed."
-    )
-    if (looks.isEmpty()) InfoCard(Icons.Rounded.Info, "You have no saved themes yet. Start with the first button below.")
-
-    SettingsSection("Saved looks") {
-        ActionItem(
-            Icons.Rounded.Save, "Save the theme you wear now", "Tip: set it up in Themes and Colors first. You can also save from those pages",
-            onClick = { naming = true }
-        )
-        for (n in looks) {
-            ActionItem(
-                Icons.Rounded.Palette, n, "Tap to wear it now as your normal theme",
-                onClick = {
-                    LookStore.applyNow(context, n)
-                    Toast.makeText(context, tr("Applied: {0}", n), Toast.LENGTH_SHORT).show()
-                },
-                trailing = {
-                    IconButton(onClick = { confirmDelete = n }) {
-                        Icon(Icons.Rounded.DeleteOutline, tr("Удалить"), tint = MaterialTheme.colorScheme.error)
-                    }
-                }
-            )
-        }
-    }
-
-    SettingsSection("Theme for each app") {
-        ToggleItem(
-            Icons.Rounded.Apps, "Themes by app",
-            "The keyboard switches to the look you picked for the app you type in, for example dark neon in Telegram and plain in your browser",
-            settings.perAppThemes
-        ) { putB("per_app_themes", it) }
-        if (settings.perAppThemes) {
-            for ((pkg, look) in rules) {
-                ActionItem(
-                    Icons.Rounded.Apps, appLabel(context, pkg), lookName(look),
-                    onClick = { ruleApp = pkg },
-                    trailing = {
-                        IconButton(onClick = { AppLooks.set(context, pkg, null); tick++ }) {
-                            Icon(Icons.Rounded.DeleteOutline, tr("Удалить"), tint = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                )
-            }
-            ActionItem(Icons.Rounded.Add, "Add an app", null, onClick = { addingApp = true })
-        }
-    }
-
-    SettingsSection("Day and night") {
-        ToggleItem(
-            Icons.Rounded.DarkMode, "Day and night themes",
-            "One theme by day and another at night. Pick both below. A theme you set for an app wins over this",
-            settings.dayNight
-        ) { putB("day_night", it) }
-        if (settings.dayNight) {
-            ChoiceItem(
-                Icons.Rounded.Schedule, "When night starts", null,
-                listOf("TIMES" to "At times I choose", "SUNSET" to "At sunset", "SYSTEM" to "With system dark mode"), settings.dayNightMode
-            ) { KeyboardPrefs.edit(context) { putString("day_night_mode", it) } }
-            ActionItem(Icons.Rounded.LightMode, "Day theme", lookName(settings.dayLook), onClick = { pickDay = true })
-            ActionItem(Icons.Rounded.DarkMode, "Night theme", lookName(settings.nightLook), onClick = { pickNight = true })
-            if (settings.dayNightMode != "SYSTEM") {
-                SliderItem(
-                    Icons.Rounded.LightMode, if (settings.dayNightMode == "SUNSET") "Day starts (if sunset is unknown)" else "Day starts",
-                    settings.dayStartMin.toFloat(), 0f..1425f, { hhmm(it.roundToInt()) },
-                    { v -> KeyboardPrefs.edit(context) { putInt("day_start_min", (v / 15f).roundToInt() * 15) } }, steps = 94
-                )
-                SliderItem(
-                    Icons.Rounded.DarkMode, if (settings.dayNightMode == "SUNSET") "Night starts (if sunset is unknown)" else "Night starts",
-                    settings.nightStartMin.toFloat(), 0f..1425f, { hhmm(it.roundToInt()) },
-                    { v -> KeyboardPrefs.edit(context) { putInt("night_start_min", (v / 15f).roundToInt() * 15) } }, steps = 94
-                )
-            }
-            if (settings.dayNightMode == "SUNSET") {
-                var ll by remember { mutableStateOf(settings.sunLatLon) }
-                val parsed = SunTimes.parseLatLon(ll)
-                GroupItem {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(tr("Your place: latitude and longitude, for example 7.2, 124.2"), style = MaterialTheme.typography.bodyMedium)
-                        OutlinedTextField(
-                            value = ll,
-                            onValueChange = {
-                                ll = it.take(30)
-                                KeyboardPrefs.edit(context) { putString("sun_lat_lon", ll) }
-                            },
-                            singleLine = true, isError = ll.isNotBlank() && parsed == null,
-                            placeholder = { Text("7.2, 124.2") }, modifier = Modifier.fillMaxWidth()
-                        )
-                        val day = if (parsed != null) AutoLook.sunToday(settings.copy(sunLatLon = ll)) else null
-                        Text(
-                            if (day != null) tr("Today: sunrise {0}, sunset {1}", hhmm(day.sunrise), hhmm(day.sunset))
-                            else tr("The numbers stay on this phone. Without them the times above are used."),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    if (naming) NameDialog("Name this theme", { naming = false }) { name ->
-        naming = false
-        if (LookStore.save(context, name)) tick++ else Toast.makeText(context, tr("Could not save: empty name or too many looks"), Toast.LENGTH_LONG).show()
-    }
-    if (addingApp) AppPickerDialog({ addingApp = false }) { pkg ->
-        addingApp = false
-        ruleApp = pkg
-    }
-    ruleApp?.let { pkg ->
-        LookPickerDialog(
-            appLabel(context, pkg), looks, allowBase = true, allowNone = pkg in rules, noneLabel = "Remove the rule",
-            onDismiss = { ruleApp = null }
-        ) { picked ->
-            AppLooks.set(context, pkg, picked)
-            ruleApp = null
-            tick++
-        }
-    }
-    if (pickDay) LookPickerDialog("Day theme", looks, allowBase = true, allowNone = false, noneLabel = "", onDismiss = { pickDay = false }) {
-        KeyboardPrefs.edit(context) { putString("day_look", it ?: "") }
-        pickDay = false
-    }
-    if (pickNight) LookPickerDialog("Night theme", looks, allowBase = true, allowNone = false, noneLabel = "", onDismiss = { pickNight = false }) {
-        KeyboardPrefs.edit(context) { putString("night_look", it ?: "") }
-        pickNight = false
-    }
-    confirmDelete?.let { n ->
-        AlertDialog(
-            onDismissRequest = { confirmDelete = null },
-            title = { Text(tr("Удалить «{0}»?", n)) },
-            text = { Text(tr("Apps and day or night themes that use this look go back to your normal theme.")) },
-            confirmButton = {
-                Button(onClick = { LookStore.delete(context, n); confirmDelete = null; tick++ }) { Text(tr("Удалить")) }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text(tr("Отмена")) } }
-        )
-    }
-}
+// themes by app and time: AutoThemesPage moved to ThemesRedesign.kt in beta 92
 
 // ---------------------------------------------------------------------------------------------- layout profiles
 

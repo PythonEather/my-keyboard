@@ -455,7 +455,9 @@ internal fun SettingsPageScaffold(
                 AnimLivePreview(settings, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
             // 12.0.0 beta 3: the pages that change the look of the keyboard dock its picture here, outside the scrolling part
-            if (newLook && bodyReady && page in DOCK_PAGES) PreviewDock(settings, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            // 12.1.0 beta 92: the Themes page pins a short "Now wearing" strip instead of the big picture
+            if (newLook && bodyReady && page == SettingsPage.THEMES) NowWearingStrip(settings, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            else if (newLook && bodyReady && page in DOCK_PAGES) PreviewDock(settings, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             if (newLook && bodyReady) SectionChips(sections, pageScroll)
             Column(
                 modifier = Modifier.fillMaxSize().onPlaced { sections.viewport = it }
@@ -469,7 +471,7 @@ internal fun SettingsPageScaffold(
                 val subLook = remember(page, expressiveLook) { if (page == SettingsPage.HOME) null else SubpageLook(expressiveLook) }
                 // every page except Home gets the new look (see SettingsRedesign.kt)
                 CompositionLocalProvider(LocalWavySliders provides wavySliders, LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint) {
-                    if (page != SettingsPage.HOME && page != SettingsPage.WHATS_NEW) PageHeader(page, expressiveLook)
+                    if (page != SettingsPage.HOME && page != SettingsPage.WHATS_NEW && page != SettingsPage.THEMES) PageHeader(page, expressiveLook)
                     when (page) {
                         SettingsPage.HOME -> HomePage(settings, onNavigate, selected)
                         SettingsPage.WHATS_NEW -> WhatsNewPage(onNavigate)
