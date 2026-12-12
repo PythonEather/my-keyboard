@@ -36,9 +36,9 @@ import androidx.compose.ui.unit.sp
 // ============================================================================
 
 /** The typed text of the preview, kept off the keyboard's own state. [edit] changes it. */
-private class PreviewActions(
-    private val state: KeyboardState,
-    private val context: Context,
+internal open class PreviewActions(
+    protected val state: KeyboardState,
+    protected val context: Context,
     private val view: View,
     private val settings: () -> KeyboardSettings,
     private val edit: ((String) -> String) -> Unit
