@@ -1885,7 +1885,8 @@ class ComposeKeyboardService : InputMethodService(),
 
     /** Буква или знак огласовки (хинди, тайский) — продолжают слово. */
     private fun isWordLetter(ch: Char): Boolean {
-        if (ch.isLetter()) return true
+        // ZWNJ joins two parts of one Persian or Kurdish word
+        if (ch.isLetter() || ch == '\u200C') return true
         val t = Character.getType(ch)
         return t == Character.NON_SPACING_MARK.toInt() || t == Character.COMBINING_SPACING_MARK.toInt()
     }
@@ -2094,7 +2095,12 @@ class ComposeKeyboardService : InputMethodService(),
 
     /** «(» вставляет «()» и ставит курсор внутрь; закрывающая скобка перед такой же просто перешагивает её. */
     private fun tryAutoPair(ic: InputConnection, ch: Char): Boolean {
-        val close = PAIRS[ch]
+        var close = PAIRS[ch]
+        // 12.2.0: the straight quote pairs too, when it opens; after a word it stays a single closing quote
+        if (ch == '"') {
+            val prev = composing.lastOrNull() ?: ic.timedBefore(1, "tryAutoPair")?.lastOrNull()
+            if (prev == null || prev.isWhitespace() || prev in "([{") close = '"'
+        }
         if (close != null) {
             val word = composing
             if (word.isNotEmpty()) {
@@ -2115,7 +2121,7 @@ class ComposeKeyboardService : InputMethodService(),
             schedulePredictions()
             return true
         }
-        if (ch in PAIRS.values && composing.isEmpty() && ic.timedAfter(1, "tryAutoPair")?.toString() == ch.toString()) {
+        if ((ch in PAIRS.values || ch == '"') && composing.isEmpty() && ic.timedAfter(1, "tryAutoPair")?.toString() == ch.toString()) {
             val pos = expSelStart
             if (pos >= 0) {
                 ic.setSelection(pos + 1, pos + 1)

@@ -2,7 +2,7 @@
 {
   "id": "builtin.studio",
   "name": "Студия",
-  "version": "1.0",
+  "version": "1.1",
   "author": "Expressive Keyboard",
   "description": "Пример мода на API 3: пианино из синтезатора, рисование пальцем по клавиатуре, быстрые фразы с вводом прямо в моде, озвучка текста и свои настройки. Откройте его код, чтобы сделать свой мод.",
   "icon": "@music",
@@ -19,7 +19,12 @@
 */
 
 var tab = "piano";
-var phrases = kb.storage.get("phrases", ["Скоро буду!", "Перезвоню позже", "Спасибо 🙏"]);
+var RU_PHRASES = ["Скоро буду!", "Перезвоню позже", "Спасибо 🙏"];
+var EN_PHRASES = ["Be there soon!", "I'll call you back later", "Thank you 🙏"];
+var russian = String((kb.device() || {}).locale || "").indexOf("ru") === 0;
+var phrases = kb.storage.get("phrases", russian ? RU_PHRASES : EN_PHRASES);
+// phones not in Russian: the old Russian defaults that were already saved become English
+if (!russian) phrases = phrases.map(function (p) { var i = RU_PHRASES.indexOf(p); return i < 0 ? p : EN_PHRASES[i]; });
 var strokes = [];
 var current = null;
 var drawing = false;
@@ -119,12 +124,12 @@ kb.addPanel({
       ui.push({ type: "button", text: "Добавить фразу", icon: "@add", wide: true, accent: true, onClick: addPhrase });
       for (var j = 0; j < phrases.length; j++) {
         (function (idx) {
-          ui.push({ type: "box", padding: 12, onClick: function () { kb.commit(phrases[idx]); }, children: [
-            { type: "text", text: phrases[idx], bold: true, maxLines: 2 }
-          ] });
+          ui.push({ type: "button", text: phrases[idx], wide: true,
+            onClick: function () { kb.commit(phrases[idx]); },
+            onLongClick: function () { phrases.splice(idx, 1); kb.storage.set("phrases", phrases); } });
         })(j);
       }
-      if (phrases.length) ui.push({ type: "text", text: "Нажмите — вставить. Удалить: удержите «Очистить»", size: 11, color: "#99888888" });
+      if (phrases.length) ui.push({ type: "text", text: "Нажмите — вставить, удержите — удалить", size: 11, color: "#99888888" });
       ui.push({ type: "button", text: "Очистить", icon: "@delete", onLongClick: function () {
         phrases = []; kb.storage.set("phrases", phrases);
       } });

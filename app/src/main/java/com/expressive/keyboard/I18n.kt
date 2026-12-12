@@ -1437,6 +1437,7 @@ internal val EN_STRINGS: Map<String, String> = hashMapOf(
     "Стоп" to "Stop",
     "Новая фраза" to "New phrase",
     "Например: Уже выхожу" to "For example: On my way",
+    "Нажмите — вставить, удержите — удалить" to "Tap to insert, hold to delete",
     "Скоро буду!" to "Be there soon!",
     "Перезвоню позже" to "Will call you later",
     "Спасибо 🙏" to "Thank you 🙏",

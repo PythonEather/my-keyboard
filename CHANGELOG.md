@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 1
+
+- Arabic, Persian and Sorani Kurdish: native digits, ؟ ، ؛ and a ZWNJ key (¦) next to the space bar. Long-press gives the Latin digit or mark.
+- Paired brackets now also pairs the straight quote: "" with the cursor inside.
+- Studio mod, phrases: the default phrases are English on phones not set to Russian; hold a phrase to delete it.
+
 ## 12.1
 
 First stable version of the 12.1 series. It includes everything from 12.1.0alpha1 to 12.1.0beta93. Full notes: `release-notes/12.1.md`. The notes of every test version stay in `release-notes/`.

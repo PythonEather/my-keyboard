@@ -468,7 +468,7 @@ object KeyboardLayouts {
         }
         // свои места клавиш (настройки → «Свои места клавиш»)
         val order = user[userLayoutId(lang, page)]
-        return when (page) {
+        val built = when (page) {
             1 -> UserLayouts.apply(custom ?: symbols1For(lang), order, bottom("ABC", lang.spaceLabel, false, globe, emoji, punct, languages, emojiW = emojiW, emojiPos = emojiPos))
             2 -> UserLayouts.apply(custom ?: symbols2, order, bottom("ABC", lang.spaceLabel, false, globe, emoji, punct, languages, emojiW = emojiW, emojiPos = emojiPos))
             else -> {
@@ -480,6 +480,7 @@ object KeyboardLayouts {
                 if (lang.composer == Composer.ETHIOPIC) withEthiopicPunct(rows) else rows
             }
         }
+        return if (custom == null) RtlKeys.apply(lang.id, built, page != 1 && page != 2) else built
     }
 
     /**
