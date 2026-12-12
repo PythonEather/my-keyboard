@@ -21,8 +21,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
+  # Job 1 builds and keeps the APK. Job 2 only publishes it, so a failed publish never rebuilds the app:
+  # Re-run failed jobs runs job 2 alone. The APK is also a download on the run page (Artifacts).
+  build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      found: ${{ steps.exists.outputs.found }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -108,15 +113,44 @@ jobs:
             exit 1
           fi
 
-      - name: Create the release
+      - name: Keep the APK for the release job
         if: steps.exists.outputs.found == 'false'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VER="${{ steps.ver.outputs.version }}"
           APK=$(ls app/build/outputs/apk/release/*.apk | grep -vi 'unsigned' | head -n 1)
           if [ -z "$APK" ]; then echo "No signed release APK was built"; exit 1; fi
-          cp "$APK" "ExpressiveKeyboard-$VER.apk"
+          mkdir -p out
+          cp "$APK" "out/ExpressiveKeyboard-$VER.apk"
+
+      - name: Upload the APK
+        if: steps.exists.outputs.found == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-apk
+          path: out/*.apk
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: needs.build.outputs.found == 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download the APK
+        uses: actions/download-artifact@v4
+        with:
+          name: release-apk
+          path: out
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER="${{ needs.build.outputs.version }}"
+          APK="out/ExpressiveKeyboard-$VER.apk"
+          if [ ! -f "$APK" ]; then echo "No APK in the artifact"; exit 1; fi
           if [ -f "release-notes/$VER.md" ]; then
             NOTES="release-notes/$VER.md"
           else
@@ -126,7 +160,7 @@ jobs:
           # an alpha or a beta is a pre-release and never "latest": the in-app updater offers it only to people who turned on beta updates
           FLAG="--latest"
           case "$VER" in *alpha*|*beta*) FLAG="--prerelease" ;; esac
-          gh release create "v$VER" "ExpressiveKeyboard-$VER.apk" \
+          gh release create "v$VER" "$APK" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Expressive Keyboard Pro $VER" \
