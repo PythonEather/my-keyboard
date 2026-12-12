@@ -161,7 +161,9 @@ fun KeyboardRoot(
     onScreenRects: (android.graphics.Rect?, android.graphics.Rect?) -> Unit = { _, _ -> }
 ) {
     val prefs by KeyboardPrefs.observe()
-    val raw = remember(prefs, PowerState.saver) { prefs.forPower(PowerState.saver) }
+    val raw = remember(prefs, PowerState.saver, SimpleMode.active, SimpleMode.material) {
+        SimpleMode.apply(prefs.forPower(PowerState.saver))
+    }
     val systemDark = isSystemInDarkTheme()
     val dark = when (raw.themeMode) {
         "DARK", "AMOLED" -> true

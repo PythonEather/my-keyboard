@@ -144,6 +144,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // a look worn for an app or for the time of day must not leak into the Settings screen
         KeyboardPrefs.setLookOverride(this, null)
+        SimpleMode.off(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

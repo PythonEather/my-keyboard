@@ -262,7 +262,7 @@ private fun PickRow(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun AppPickerDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
+internal fun AppPickerDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     val apps by produceState(emptyList<Pair<String, String>>()) {
@@ -296,7 +296,7 @@ private fun AppPickerDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
     )
 }
 
-private fun appLabel(context: Context, pkg: String): String = runCatching {
+internal fun appLabel(context: Context, pkg: String): String = runCatching {
     val pm = context.packageManager
     pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
 }.getOrDefault(pkg)

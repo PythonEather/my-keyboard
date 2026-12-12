@@ -72,10 +72,47 @@ private fun EcoWhenItem(settings: KeyboardSettings) {
 }
 
 @Composable
+private fun SimpleModeSection() {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(KeyboardPrefs.prefs(context).getBoolean(SimpleMode.ON, false)) }
+    var material by remember { mutableStateOf(KeyboardPrefs.prefs(context).getBoolean(SimpleMode.MATERIAL, false)) }
+    var apps by remember { mutableStateOf(SimpleMode.apps(context)) }
+    var picking by remember { mutableStateOf(false) }
+    fun save(next: Set<String>) {
+        apps = next
+        KeyboardPrefs.edit(context) { putString(SimpleMode.APPS, next.joinToString(",")) }
+    }
+    SettingsSection("Simple mode for games") {
+        ToggleItem(
+            Icons.Rounded.SportsEsports, "Simple mode",
+            "In landscape, in the apps you choose: no theme, animations, effects or plugin scripts. Suggestions, autocorrect and clipboard stay on", on
+        ) { v ->
+            on = v
+            KeyboardPrefs.edit(context) { putBoolean(SimpleMode.ON, v) }
+        }
+        if (on) {
+            ToggleItem(Icons.Rounded.Palette, "Material You colours", "Use the system colours instead of your own while simple mode is on", material) { v ->
+                material = v
+                KeyboardPrefs.edit(context) { putBoolean(SimpleMode.MATERIAL, v) }
+            }
+            for (pkg in apps.sorted()) {
+                ActionItem(Icons.Rounded.Apps, appLabel(context, pkg), "Tap to remove", onClick = { save(apps - pkg) })
+            }
+            ActionItem(Icons.Rounded.Add, "Add an app or game", null, onClick = { picking = true })
+        }
+    }
+    if (picking) AppPickerDialog(onDismiss = { picking = false }) { pkg ->
+        picking = false
+        save(apps + pkg)
+    }
+}
+
+@Composable
 internal fun PowerPage(settings: KeyboardSettings) {
     val context = LocalContext.current
     fun set(key: String, v: Boolean) = KeyboardPrefs.edit(context) { putBoolean(key, v) }
     SettingsSection(null) { EcoWhenItem(settings) }
+    SimpleModeSection()
     SettingsSection("Что выключается") {
         ToggleItem(Icons.Rounded.BlurOn, "Размытие и жидкое стекло", "Заметнее всего на заряде: размытие приложения и линзы на клавишах", settings.ecoBlur) { set("eco_blur", it) }
         ToggleItem(Icons.Rounded.Animation, "Анимация нажатия клавиш", null, settings.ecoPress) { set("eco_press", it) }

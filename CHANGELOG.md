@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta87
+
+- New: simple mode for games (Settings, energy saving page). In landscape, in the apps you choose, the keyboard drops its theme, animations, effects and plugin scripts. Typing features stay on. Material You colours are optional and off by default.
+
 ## 12.1.0beta86
 
 - Speed: Key push and Shockwave no longer ask each key for its place on screen on every frame of an effect; the place is kept when the keys are laid out. With both off nothing changes.

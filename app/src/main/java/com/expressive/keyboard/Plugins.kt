@@ -1129,6 +1129,10 @@ object PluginRepository {
         recompute(app)
     }
 
+    /** Simple mode stops the plugin scripts and starts them again when it ends. */
+    fun syncScripts(context: Context) =
+        ScriptHost.reload(context.applicationContext, if (SimpleMode.active) emptyList() else active)
+
     private fun recompute(context: Context) {
         val act = plugins.filter { it.id !in disabled }
         active = act
@@ -1140,7 +1144,7 @@ object PluginRepository {
         for (p in act) for ((k, v) in p.icons) icons.putIfAbsent(k, v)
         IconStore.setManifestIcons(icons)
         IconStore.dropScripted(act.map { it.id }.toSet())
-        ScriptHost.reload(context, act)
+        ScriptHost.reload(context, if (SimpleMode.active) emptyList() else act)
         val map = HashMap<String, String>()
         for (p in act) for ((k, v) in p.shortcuts) map.putIfAbsent(k.lowercase(), v)
         hasSymbolShortcuts = map.keys.any { k -> k.any { !it.isLetter() } }

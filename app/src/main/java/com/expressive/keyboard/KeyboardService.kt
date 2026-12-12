@@ -333,16 +333,19 @@ class ComposeKeyboardService : InputMethodService(),
      */
     private var settingsBase: KeyboardSettings? = null
     private var settingsSaver: Boolean? = null
+    private var settingsSimple = 0
     @Volatile private var settingsCached: KeyboardSettings? = null
 
     private val settings: KeyboardSettings get() {
         val base = KeyboardPrefs.current(this)
         val saver = PowerState.saver
+        val simple = (if (SimpleMode.active) 1 else 0) + (if (SimpleMode.material) 2 else 0)
         val cached = settingsCached
-        if (cached != null && base === settingsBase && saver == settingsSaver) return cached
-        return base.forPower(saver).also {
+        if (cached != null && base === settingsBase && saver == settingsSaver && simple == settingsSimple) return cached
+        return SimpleMode.apply(base.forPower(saver)).also {
             settingsBase = base
             settingsSaver = saver
+            settingsSimple = simple
             settingsCached = it
         }
     }
@@ -560,7 +563,10 @@ class ComposeKeyboardService : InputMethodService(),
         pendingTouch = null
         DynamicZones.disable()
         super.onConfigurationChanged(newConfig)
-        if (isInputViewShown) schedulePredictions()
+        if (isInputViewShown) {
+            runCatching { SimpleMode.update(this, currentInputEditorInfo?.packageName.orEmpty(), newConfig.orientation) }
+            schedulePredictions()
+        }
         if (ScriptHost.has("device")) ScriptHost.emit("device", ScriptHost.device())
     }
 
@@ -736,6 +742,8 @@ class ComposeKeyboardService : InputMethodService(),
             parkedOffer = null
             ClipStore.clear(this)
         }
+        // simple mode first: it stops or restarts the plugin scripts before they are told about this field
+        runCatching { SimpleMode.update(this, info?.packageName.orEmpty(), resources.configuration.orientation) }
         // the look for this app and this time of day: worn only while typing, nothing is saved
         runCatching { AutoLook.update(this, KeyboardPrefs.current(this), info?.packageName.orEmpty()) }
         resetForInput(info, restarting)
