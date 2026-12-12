@@ -1,7 +1,7 @@
 name: Release APK
 
 # Publishes the GitHub release that the in-app updater looks for.
-# It runs when app/build.gradle.kts changes on main (that is where versionName is raised) and does nothing if the release
+# It runs when app/build.gradle.kts or app/src/main changes on main (versionName is raised in the first) and does nothing if the release
 # v<versionName> already exists. It can also be started by hand: Actions -> Release APK -> Run workflow.
 # The release gets the signed release APK as ExpressiveKeyboard-<versionName>.apk and the text of release-notes/<versionName>.md.
 
@@ -10,6 +10,7 @@ on:
     branches: [ "main", "master" ]
     paths:
       - "app/build.gradle.kts"
+      - "app/src/main/**"
   workflow_dispatch:
 
 permissions:
