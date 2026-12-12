@@ -262,7 +262,35 @@ internal val EN_EXTRA: Map<String, String> = hashMapOf(
         "Как сделать свой: сохраните пример кнопкой ниже, отредактируйте и импортируйте. Описание формата — в файле PLUGINS.md." to
         "How to install: tap “Import from file” and choose a plugin (.json, .js or .zip), or copy its text and tap “Import from clipboard”. The plugin appears in the list below — you can turn it on, turn it off or delete it.\n\n" +
         "How to use: on the keyboard tap the grid button at the top left, then the “Plugins” button — the plugin tabs open with their buttons and panels. Buttons that a plugin marks appear right on the toolbar.\n\n" +
-        "How to make your own: save the example with the button below, edit it and import it. The format is described in the file PLUGINS.md."
+        "How to make your own: save the example with the button below, edit it and import it. The format is described in the file PLUGINS.md.",
+    "Сила анимации нажатия" to "Press strength",
+    "Подсветка нажатой клавиши" to "Key highlight",
+    "Цветная волна" to "Colour wave",
+    "Соседние клавиши" to "Neighbouring keys",
+    "Отодвигать соседей" to "Push away",
+    "Сила отталкивания" to "Push strength",
+    "Сколько рядов клавиш двигается" to "Key rings that move",
+    "Сплющивание соседей" to "Neighbour squash",
+    "Скорость отталкивания" to "Push speed",
+    "Желейность отскока" to "Jelly bounce",
+    "Как двигаются соседи" to "How neighbours move",
+    "Поделиться анимациями" to "Share animations",
+    "Высота клавиш" to "Height",
+    "Скругление клавиш" to "Corner",
+    "Промежуток между клавишами" to "Gap",
+    "Ширина кнопки эмодзи" to "Button width",
+    "Размер значка эмодзи" to "Icon size",
+    "Отступы по бокам" to "Side padding",
+    "Отступ снизу" to "Bottom padding",
+    "Размер клавиатуры в альбомной" to "Landscape size",
+    "Толщина верхней панели" to "Top bar height",
+    "Высота строки вставки" to "Paste offer height",
+    "Масштаб полосы (DPI)" to "Scale",
+    "Отступы полосы по бокам" to "Side margins",
+    "Отступ полосы сверху" to "Space above",
+    "Скругление снизу" to "Bottom radius",
+    "Скругление сверху" to "Top radius",
+    "Как в системе" to "System default"
 )
 
 internal val ES_EXTRA: Map<String, String> = hashMapOf(

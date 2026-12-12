@@ -368,42 +368,49 @@ internal fun LayoutProfilesPage() {
         }
     }
 
-    InfoCard(
+    InfoBanner(
         Icons.Rounded.Straighten,
-        "A profile saves your key size, gaps, margins, one-hand and floating setup, DPI and emoji key. Switching changes the sliders in Size and position. Colours and themes are not part of it."
+        "A profile saves your key size, gaps, margins, one-hand and floating setup, DPI and emoji key. Colours and themes are not part of it."
     )
     SettingsSection("Your profiles") {
-        ActionItem(Icons.Rounded.Save, "Save the current layout as a profile", null, onClick = { naming = true })
-        for (n in names) {
-            ActionItem(
-                Icons.Rounded.Straighten, n, "Tap to switch to it",
-                onClick = {
-                    val ok = LayoutProfiles.apply(context, n)
-                    Toast.makeText(context, if (ok) tr("Applied: {0}", n) else tr("This profile is empty"), Toast.LENGTH_SHORT).show()
-                },
-                trailing = {
-                    Row {
-                        IconButton(onClick = { exporting = n; exportLauncher.launch("layout-$n.json") }) {
-                            Icon(Icons.Rounded.Share, tr("Export"))
-                        }
-                        IconButton(onClick = { confirmDelete = n }) {
-                            Icon(Icons.Rounded.DeleteOutline, tr("Удалить"), tint = MaterialTheme.colorScheme.error)
+        if (names.isEmpty()) {
+            EmptyStateCard(
+                Icons.Rounded.Add, "No profiles yet", "Save the current layout and switch back any time",
+                "Save the current layout as a profile"
+            ) { naming = true }
+        } else {
+            for (n in names) {
+                ActionCard(
+                    Icons.Rounded.Straighten, n, "Tap to switch to it",
+                    onClick = {
+                        val ok = LayoutProfiles.apply(context, n)
+                        Toast.makeText(context, if (ok) tr("Applied: {0}", n) else tr("This profile is empty"), Toast.LENGTH_SHORT).show()
+                    },
+                    trailing = {
+                        Row {
+                            IconButton(onClick = { exporting = n; exportLauncher.launch("layout-$n.json") }) {
+                                Icon(Icons.Rounded.Share, tr("Export"))
+                            }
+                            IconButton(onClick = { confirmDelete = n }) {
+                                Icon(Icons.Rounded.DeleteOutline, tr("Удалить"), tint = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
-                }
-            )
+                )
+            }
+            ActionCard(Icons.Rounded.Save, "Save the current layout as a profile", null, onClick = { naming = true }, trailing = {})
         }
     }
     SettingsSection("Share a profile") {
-        ActionItem(
+        ActionCard(
             Icons.Rounded.FileDownload, "Import a profile file", "From a friend. Only layout values are read from it",
             onClick = { importLauncher.launch(arrayOf("*/*")) }
         )
         GroupItem {
             Text(
-                tr("To send one of your profiles to a friend, tap the share icon next to it in Profiles."),
-                Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                style = MaterialTheme.typography.bodySmall,
+                tr("To send a profile to a friend, use the share button on its card."),
+                Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

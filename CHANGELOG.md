@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta93
+
+- New: the Animations page and the Size and position page are redesigned to the new look. Compact slider tiles (name, big value, slim bar), option tiles with a small picture, round-icon cards and a live preview on top of Size. Animations has a Colour wave strip, a Neighbouring keys picture with "How neighbours move", an empty-state card and an animation pack share row on Custom. Size and position has a live keyboard picture, a picture for the emoji key, the frame and the bar above the keys, a density card with growing letters, one-handed mode as three little phones and a floating window picture. The Profiles tab has a note card, an empty state with one button, and share cards.
+- Fix: the Position tab now lists Keyboard scale (DPI), One-handed mode and Floating keyboard in that order. The paste bar sizes moved into "Bar above the keys".
+
 ## 12.1.0beta92
 
 - New: the Themes page is redesigned in three tabs. A short "Now wearing" strip stays under the tabs (a small keyboard, the theme name, its colours and a round Try typing button that opens a box to type in). Themes: filter chips, a swipeable carousel of theme cards, Light / Dark / AMOLED, accent colours and Liquid Glass. Custom: Edit your current theme, From scratch, Import, a shelf of your saved themes with Save, and three steps. Auto: one card for day and night (by time, by sunset or with the system, with a Day and a Night tile) and one card for the theme of each app.

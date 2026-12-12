@@ -519,154 +519,103 @@ internal fun ColorsPage(settings: KeyboardSettings) {
 @Composable
 internal fun KeyboardSizePage(settings: KeyboardSettings) {
     val context = LocalContext.current
+    val tabs = LocalPageTabs.current
+    val tall = LocalConfiguration.current.smallestScreenWidthDp >= 600
+    // the picture belongs to the first tab (Size); the Position and Profiles tabs start with their own sections
+    if (tabs == null || tabs.shows("Клавиши: размер и форма")) SizeLivePreview(settings)
     SettingsSection("Клавиши: размер и форма") {
-        SliderItem(
-            icon = Icons.Rounded.Height, title = "Высота клавиш",
+        GridTiles(3, listOfNotNull(
             // на планшете (от 600 dp) клавиши можно сделать заметно выше
-            value = settings.keyHeightDp, range = 32f..(if (LocalConfiguration.current.smallestScreenWidthDp >= 600) 96f else 68f),
-            format = { "${it.roundToInt()} dp" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("key_height_dp", v) } }
-        )
-        SliderItem(
-            icon = Icons.Rounded.RoundedCorner, title = "Скругление клавиш",
-            value = settings.cornerRadiusDp, range = 6f..30f,
-            format = { "${it.roundToInt()} dp" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("corner_radius_dp", v) } }
-        )
-        SliderItem(
-            icon = Icons.Rounded.SpaceBar, title = "Промежуток между клавишами",
-            value = settings.keySpacingDp, range = 2f..8f,
-            format = { "${it.roundToInt()} dp" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("key_spacing_dp", v) } }
-        )
-        SliderItem(
-            icon = Icons.Rounded.Menu, title = "Промежуток между рядами",
-            value = settings.rowSpacingDp, range = 2f..12f,
-            format = { "${it.roundToInt()} dp" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("row_spacing_dp", v) } }
-        )
-        SliderItem(
-            icon = Icons.Rounded.FormatSize, title = "Размер букв",
-            value = settings.keyLabelScale, range = 0.7f..1.4f,
-            format = { "${(it * 100).roundToInt()}%" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("key_label_scale", v) } }
-        )
-        if (settings.showNumberRow) {
-            SliderItem(
-                icon = Icons.Rounded.Height, title = "Высота ряда цифр",
-                value = settings.numberRowScale, range = 0.6f..1.1f,
-                format = { "${(it * 100).roundToInt()}%" },
-                onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("number_row_scale", v) } }
-            )
-        }
-        SliderItem(
-            icon = Icons.Rounded.KeyboardReturn, title = "Ширина клавиши ввода",
-            value = settings.enterWidth, range = 1f..1.8f,
-            format = { "${(it * 100).roundToInt()}%" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("enter_width", v) } }
-        )
+            sliderCell("Высота клавиш", settings.keyHeightDp, 32f..(if (tall) 96f else 68f), { "${it.roundToInt()} dp" },
+                { v -> KeyboardPrefs.edit(context) { putFloat("key_height_dp", v) } }),
+            sliderCell("Скругление клавиш", settings.cornerRadiusDp, 6f..30f, { "${it.roundToInt()} dp" },
+                { v -> KeyboardPrefs.edit(context) { putFloat("corner_radius_dp", v) } }),
+            sliderCell("Промежуток между клавишами", settings.keySpacingDp, 2f..8f, { "${it.roundToInt()} dp" },
+                { v -> KeyboardPrefs.edit(context) { putFloat("key_spacing_dp", v) } }),
+            sliderCell("Промежуток между рядами", settings.rowSpacingDp, 2f..12f, { "${it.roundToInt()} dp" },
+                { v -> KeyboardPrefs.edit(context) { putFloat("row_spacing_dp", v) } }),
+            sliderCell("Размер букв", settings.keyLabelScale, 0.7f..1.4f, { "${(it * 100).roundToInt()}%" },
+                { v -> KeyboardPrefs.edit(context) { putFloat("key_label_scale", v) } }),
+            sliderCell("Ширина клавиши ввода", settings.enterWidth, 1f..1.8f, { "${(it * 100).roundToInt()}%" },
+                { v -> KeyboardPrefs.edit(context) { putFloat("enter_width", v) } }),
+            if (settings.showNumberRow) sliderCell("Высота ряда цифр", settings.numberRowScale, 0.6f..1.1f, { "${(it * 100).roundToInt()}%" },
+                { v -> KeyboardPrefs.edit(context) { putFloat("number_row_scale", v) } }) else null
+        ))
     }
     if (settings.showEmojiKey) SettingsSection("Кнопка эмодзи: размер и место") {
-        SliderItem(
-            icon = Icons.Rounded.EmojiEmotions, title = "Ширина кнопки эмодзи",
-            value = settings.emojiKeyWidth, range = 0.7f..2.2f,
-            format = { "${(it * 100).roundToInt()}%" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("emoji_key_width", v) } }
-        )
-        SliderItem(
-            icon = Icons.Rounded.EmojiEmotions, title = "Размер значка эмодзи",
-            value = settings.emojiKeyIconScale, range = 0.7f..1.8f,
-            format = { "${(it * 100).roundToInt()}%" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("emoji_key_icon_scale", v) } }
-        )
-        ChoiceItem(
-            Icons.Rounded.EmojiEmotions, "Где стоит кнопка эмодзи", "Нижний ряд: ширина пробела подстраивается сама",
+        EmojiStripPreview(settings)
+        GridTiles(2, listOf(
+            sliderCell("Ширина кнопки эмодзи", settings.emojiKeyWidth, 0.7f..2.2f, { "${(it * 100).roundToInt()}%" },
+                { v -> KeyboardPrefs.edit(context) { putFloat("emoji_key_width", v) } }),
+            sliderCell("Размер значка эмодзи", settings.emojiKeyIconScale, 0.7f..1.8f, { "${(it * 100).roundToInt()}%" },
+                { v -> KeyboardPrefs.edit(context) { putFloat("emoji_key_icon_scale", v) } })
+        ))
+        OptionPillCard(
+            "Где стоит кнопка эмодзи", "Нижний ряд: ширина пробела подстраивается сама",
             listOf("DEFAULT" to "Рядом с языком", "START" to "Первой в ряду", "AFTER_SPACE" to "После пробела"), settings.emojiKeyPos
         ) { v -> KeyboardPrefs.edit(context) { putString("emoji_key_pos", v) } }
-        ActionItem(Icons.Rounded.RestartAlt, "Сбросить кнопку эмодзи", "Ширина, значок и место — как по умолчанию", onClick = {
+        ActionCard(Icons.Rounded.RestartAlt, "Сбросить кнопку эмодзи", "Ширина, значок и место — как по умолчанию", onClick = {
             KeyboardPrefs.edit(context) {
                 putFloat("emoji_key_width", 1f)
                 putFloat("emoji_key_icon_scale", 1f)
                 putString("emoji_key_pos", "DEFAULT")
             }
-        })
+        }, trailing = {})
     }
     SettingsSection("Рамка и отступы клавиатуры") {
-        SliderItem(
-            icon = Icons.Rounded.Straighten, title = "Ширина клавиатуры",
-            value = settings.keyboardWidth, range = 0.5f..1f,
-            format = { "${(it * 100).roundToInt()}%" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("keyboard_width", if (v > 0.98f) 1f else v) } }
-        )
-        SliderItem(
-            icon = Icons.Rounded.Straighten, title = "Отступы по бокам",
-            value = settings.sidePaddingDp, range = 0f..32f,
-            format = { "${it.roundToInt()} dp" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("side_padding_dp", v) } }
-        )
-        SliderItem(
-            icon = Icons.Rounded.VerticalAlignBottom, title = "Отступ снизу",
-            value = settings.bottomOffsetDp, range = BOTTOM_OFFSET_RANGE,
-            format = { "${it.roundToInt()} dp" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("bottom_offset_dp", v) } }
-        )
-        LandscapeScaleItem(settings)
+        FramePreview(settings)
+        GridTiles(2, listOf(
+            sliderCell("Ширина клавиатуры", settings.keyboardWidth, 0.5f..1f, { "${(it * 100).roundToInt()}%" },
+                { v -> KeyboardPrefs.edit(context) { putFloat("keyboard_width", if (v > 0.98f) 1f else v) } }),
+            sliderCell("Отступы по бокам", settings.sidePaddingDp, 0f..32f, { "${it.roundToInt()} dp" },
+                { v -> KeyboardPrefs.edit(context) { putFloat("side_padding_dp", v) } }),
+            sliderCell("Отступ снизу", settings.bottomOffsetDp, BOTTOM_OFFSET_RANGE, { "${it.roundToInt()} dp" },
+                { v -> KeyboardPrefs.edit(context) { putFloat("bottom_offset_dp", v) } }),
+            sliderCell("Размер клавиатуры в альбомной", settings.landscapeScale, 0.7f..1.8f, { "${(it * 100).roundToInt()}%" },
+                { v -> KeyboardPrefs.edit(context) { putFloat("landscape_scale", v) } })
+        ))
     }
     SettingsSection("Панель над клавишами") {
-        SliderItem(
-            icon = Icons.Rounded.Height, title = "Толщина верхней панели",
-            value = settings.headerHeightDp, range = 40f..60f,
-            format = { "${it.roundToInt()} dp" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("header_height_dp", v) } }
-        )
+        BarPreview(settings.headerHeightDp, settings.topBarHeightDp)
+        TopBarSizeTiles(settings)
     }
-    TopBarSizeSettings(settings)
     SettingsSection("Масштаб клавиатуры (DPI)") {
-        val systemDpi = context.resources.displayMetrics.densityDpi
-        ChoiceItem(
-            Icons.Rounded.Straighten, "Плотность экрана клавиатуры",
-            tr("Меняет только клавиатуру, а не весь телефон. Больше DPI — всё крупнее, меньше — мельче. Сейчас в системе: {0} dpi", systemDpi),
-            listOf("0" to "Как в системе", "320" to "320", "360" to "360", "420" to "420", "480" to "480", "560" to "560"),
-            settings.customDpi.toString()
-        ) { v -> KeyboardPrefs.edit(context) { putInt("custom_dpi", v.toIntOrNull() ?: 0) } }
-        SliderItem(
-            icon = Icons.Rounded.Straighten, title = "Своё значение DPI",
-            value = if (settings.customDpi == 0) 160f else settings.customDpi.toFloat(), range = 160f..640f,
-            format = { if (it <= 165f) tr("Как в системе") else "${it.roundToInt()} dpi" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putInt("custom_dpi", if (v <= 165f) 0 else (v / 10f).roundToInt() * 10) } }
+        DpiCard(settings.customDpi.toString(), context.resources.displayMetrics.densityDpi) { v ->
+            KeyboardPrefs.edit(context) { putInt("custom_dpi", v.toIntOrNull() ?: 0) }
+        }
+        SliderCard(
+            Icons.Rounded.Straighten, "Своё значение DPI",
+            if (settings.customDpi == 0) 160f else settings.customDpi.toFloat(), 160f..640f,
+            { if (it <= 165f) tr("Как в системе") else "${it.roundToInt()} dpi" },
+            { v -> KeyboardPrefs.edit(context) { putInt("custom_dpi", if (v <= 165f) 0 else (v / 10f).roundToInt() * 10) } }
         )
     }
     SettingsSection("Режим одной руки") {
-        ChoiceItem(
-            Icons.Rounded.SwapHoriz, "Положение", "Также включается кнопкой ⇄ на панели инструментов",
-            listOf("OFF" to "Выкл", "LEFT" to "Слева", "RIGHT" to "Справа"), settings.oneHanded
-        ) { v -> KeyboardPrefs.edit(context) { putString("one_handed", v) } }
-        SliderItem(
-            icon = Icons.Rounded.Straighten, title = "Ширина клавиатуры",
-            value = settings.oneHandedWidth, range = 0.55f..0.9f,
-            format = { "${(it * 100).roundToInt()}%" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("one_handed_w", v) } }
+        OneHandCard(settings.oneHanded) { v -> KeyboardPrefs.edit(context) { putString("one_handed", v) } }
+        SliderCard(
+            Icons.Rounded.Straighten, "Ширина клавиатуры", settings.oneHandedWidth, 0.55f..0.9f,
+            { "${(it * 100).roundToInt()}%" },
+            { v -> KeyboardPrefs.edit(context) { putFloat("one_handed_w", v) } }
         )
     }
     SettingsSection("Плавающая клавиатура") {
-        ToggleItem(
+        FloatingPreview()
+        ToggleCard(
             Icons.Rounded.PictureInPictureAlt, "Плавающая клавиатура",
             "Небольшое окно поверх приложения: перетаскивайте за полоску сверху. Также включается кнопкой на панели инструментов",
             settings.floating
         ) { KeyboardPrefs.edit(context) { putBoolean("floating_keyboard", it) } }
         AnimatedVisibility(settings.floating) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SliderItem(
-                    icon = Icons.Rounded.Straighten, title = "Ширина плавающей клавиатуры",
-                    value = settings.floatWidth, range = 0.5f..1f,
-                    format = { "${(it * 100).roundToInt()}%" },
-                    onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("float_width", v) } }
+                SliderCard(
+                    Icons.Rounded.Straighten, "Ширина плавающей клавиатуры", settings.floatWidth, 0.5f..1f,
+                    { "${(it * 100).roundToInt()}%" },
+                    { v -> KeyboardPrefs.edit(context) { putFloat("float_width", v) } }
                 )
-                SliderItem(
-                    icon = Icons.Rounded.Height, title = "Высота клавиш плавающей клавиатуры",
-                    value = settings.floatKeyHeightDp, range = 28f..68f,
-                    format = { "${it.roundToInt()} dp" },
-                    onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("float_key_height_dp", v) } }
+                SliderCard(
+                    Icons.Rounded.Height, "Высота клавиш плавающей клавиатуры", settings.floatKeyHeightDp, 28f..68f,
+                    { "${it.roundToInt()} dp" },
+                    { v -> KeyboardPrefs.edit(context) { putFloat("float_key_height_dp", v) } }
                 )
             }
         }

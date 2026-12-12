@@ -547,120 +547,105 @@ internal fun AnimationsPage(settings: KeyboardSettings) {
                 }
             }
         }
-        SliderItem(
-            icon = Icons.Rounded.Animation, title = "Сила анимации нажатия",
-            value = settings.pressAnimation, range = 0f..2f,
-            format = { if (it < 0.05f) tr("Выкл") else "${(it * 100).roundToInt()}%" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("press_animation", if (v < 0.05f) 0f else v) } }
-        )
-        SliderItem(
-            icon = Icons.Rounded.Animation, title = "Подсветка нажатой клавиши",
-            value = settings.pressHighlight, range = 0f..1f,
-            format = { if (it < 0.05f) tr("Выкл") else "${(it * 100).roundToInt()}%" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("press_highlight", if (v < 0.05f) 0f else v) } }
-        )
-        ToggleItem(
-            Icons.Rounded.Animation, "Цветная волна на кнопках",
+        GridTiles(2, listOf(
+            sliderCell("Сила анимации нажатия", settings.pressAnimation, 0f..2f,
+                { if (it < 0.05f) tr("Выкл") else "${(it * 100).roundToInt()}%" },
+                { v -> KeyboardPrefs.edit(context) { putFloat("press_animation", if (v < 0.05f) 0f else v) } }),
+            sliderCell("Подсветка нажатой клавиши", settings.pressHighlight, 0f..1f,
+                { if (it < 0.05f) tr("Выкл") else "${(it * 100).roundToInt()}%" },
+                { v -> KeyboardPrefs.edit(context) { putFloat("press_highlight", if (v < 0.05f) 0f else v) } }),
+            sliderCell("Скорость анимаций", settings.animSpeed, 0.5f..2f,
+                { String.format("×%.1f", it) },
+                { v -> KeyboardPrefs.edit(context) { putFloat("anim_speed", v) } })
+        ))
+    }
+    SettingsSection("Цветная волна на кнопках") {
+        ToggleCard(
+            Icons.Rounded.Animation, "Цветная волна",
             "Нажали ?123, эмодзи, язык, Shift, Enter или кнопку на панели — по ней пробегает цветная волна",
             settings.buttonWash
         ) { KeyboardPrefs.edit(context) { putBoolean("button_wash", it) } }
         if (settings.buttonWash) {
-            SliderItem(
-                icon = Icons.Rounded.Speed, title = "Скорость волны",
-                value = settings.buttonWashSpeed, range = 0.5f..2.5f,
-                format = { String.format("×%.1f", it) },
-                onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("button_wash_speed", v) } }
-            )
-            SliderItem(
-                icon = Icons.Rounded.Animation, title = "Яркость волны",
-                value = settings.buttonWashStrength, range = 0.1f..1f,
-                format = { "${(it * 100).roundToInt()}%" },
-                onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("button_wash_strength", v) } }
-            )
+            WaveStrip(settings.buttonWashStrength)
+            GridTiles(2, listOf(
+                sliderCell("Скорость волны", settings.buttonWashSpeed, 0.5f..2.5f,
+                    { String.format("×%.1f", it) },
+                    { v -> KeyboardPrefs.edit(context) { putFloat("button_wash_speed", v) } }),
+                sliderCell("Яркость волны", settings.buttonWashStrength, 0.1f..1f,
+                    { "${(it * 100).roundToInt()}%" },
+                    { v -> KeyboardPrefs.edit(context) { putFloat("button_wash_strength", v) } })
+            ))
         }
-        ToggleItem(
-            Icons.Rounded.Animation, "Соседние клавиши отодвигаются",
+    }
+    SettingsSection("Соседние клавиши") {
+        ToggleCard(
+            Icons.Rounded.Animation, "Отодвигать соседей",
             "Нажатая клавиша отодвигает соседей и они пружинят назад, как желе. Только рисунок: зоны нажатия не двигаются",
             settings.keyPush
         ) { KeyboardPrefs.edit(context) { putBoolean("key_push", it) } }
         if (settings.keyPush) {
-            SliderItem(
-                icon = Icons.Rounded.Animation, title = "Сила отталкивания",
-                value = settings.keyPushStrength, range = 1f..14f,
-                format = { "${it.roundToInt()} dp" },
-                onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("key_push_strength", v) } }
-            )
-            SliderItem(
-                icon = Icons.Rounded.Animation, title = "Сколько рядов клавиш двигается",
-                value = settings.keyPushRings, range = 1f..4f,
-                format = { String.format("%.1f", it) },
-                onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("key_push_rings", v) } }
-            )
-            SliderItem(
-                icon = Icons.Rounded.Animation, title = "Желейность отскока",
-                value = 1f - settings.keyPushBounce, range = 0f..0.85f,
-                format = { "${(it / 0.85f * 100).roundToInt()}%" },
-                onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("key_push_bounce", 1f - v) } }
-            )
-            ChoiceItem(
-                Icons.Rounded.Animation, "Как двигаются соседи", null,
-                listOf("AWAY" to "Отталкиваются", "TOWARD" to "Притягиваются", "SWIRL" to "Закручиваются"), settings.keyPushMode
-            ) { v -> KeyboardPrefs.edit(context) { putString("key_push_mode", v) } }
-            SliderItem(
-                icon = Icons.Rounded.Animation, title = "Сплющивание соседей",
-                value = settings.keyPushSquash, range = 0f..0.3f,
-                format = { if (it < 0.01f) tr("Выкл") else "${(it / 0.3f * 100).roundToInt()}%" },
-                onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("key_push_squash", v) } }
-            )
-            SliderItem(
-                icon = Icons.Rounded.Speed, title = "Скорость отталкивания",
-                value = settings.keyPushSpeed, range = 0.5f..2f,
-                format = { String.format("×%.1f", it) },
-                onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("key_push_speed", v) } }
-            )
+            NeighbourCard(settings.keyPushMode) { v -> KeyboardPrefs.edit(context) { putString("key_push_mode", v) } }
+            GridTiles(2, listOf(
+                sliderCell("Сила отталкивания", settings.keyPushStrength, 1f..14f,
+                    { "${it.roundToInt()} dp" },
+                    { v -> KeyboardPrefs.edit(context) { putFloat("key_push_strength", v) } }),
+                sliderCell("Сколько рядов клавиш двигается", settings.keyPushRings, 1f..4f,
+                    { String.format("%.1f", it) },
+                    { v -> KeyboardPrefs.edit(context) { putFloat("key_push_rings", v) } }),
+                sliderCell("Сплющивание соседей", settings.keyPushSquash, 0f..0.3f,
+                    { if (it < 0.01f) tr("Выкл") else "${(it / 0.3f * 100).roundToInt()}%" },
+                    { v -> KeyboardPrefs.edit(context) { putFloat("key_push_squash", v) } }),
+                sliderCell("Скорость отталкивания", settings.keyPushSpeed, 0.5f..2f,
+                    { String.format("×%.1f", it) },
+                    { v -> KeyboardPrefs.edit(context) { putFloat("key_push_speed", v) } }),
+                sliderCell("Желейность отскока", 1f - settings.keyPushBounce, 0f..0.85f,
+                    { "${(it / 0.85f * 100).roundToInt()}%" },
+                    { v -> KeyboardPrefs.edit(context) { putFloat("key_push_bounce", 1f - v) } })
+            ))
         }
-        SliderItem(
-            icon = Icons.Rounded.Speed, title = "Скорость анимаций",
-            value = settings.animSpeed, range = 0.5f..2f,
-            format = { String.format("×%.1f", it) },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("anim_speed", v) } }
-        )
     }
     SettingsSection("Свои анимации") {
         Anims.custom(settings).forEach { anim ->
-            ActionItem(Icons.Rounded.AutoAwesome, anim.title, animSummary(anim), onClick = { editing = anim }, trailing = {
-                IconButton(onClick = { Anims.saveCustom(context, settings, null, anim.id) }) {
-                    Icon(Icons.Rounded.DeleteOutline, tr("Удалить"), tint = MaterialTheme.colorScheme.error)
-                }
+            ActionCard(Icons.Rounded.AutoAwesome, anim.title, animSummary(anim), onClick = { editing = anim }, trailing = {
+                RowPillButton("Del", MaterialTheme.colorScheme.error) { Anims.saveCustom(context, settings, null, anim.id) }
             })
         }
-        ActionItem(Icons.Rounded.Add, "Создать анимацию", "Сжатие, сдвиг, поворот, прозрачность и упругость — ползунками", onClick = {
+        CreateCard(Icons.Rounded.Add, "Создать анимацию", "Сжатие, сдвиг, поворот, прозрачность и упругость — ползунками") {
             editing = PressAnim("custom.${System.currentTimeMillis()}", tr("Моя анимация"), custom = true)
-        })
-        ActionItem(Icons.Rounded.FileOpen, "Импорт набора анимаций", "Из .json-файла: нажатия, подсказка, переходы панелей и открытие клавиатуры. Подойдёт и набор от друга", onClick = {
+        }
+    }
+    SettingsSection("Поделиться анимациями") {
+        ShareTile(Icons.Rounded.FileOpen, "Импорт набора анимаций", "Из .json-файла: нажатия, подсказка, переходы панелей и открытие клавиатуры. Подойдёт и набор от друга") {
             importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*"))
-        })
-        ActionItem(Icons.Rounded.ContentPaste, "Импорт из буфера обмена", "Сначала скопируйте JSON набора, потом нажмите", onClick = {
+        }
+        ShareTile(Icons.Rounded.ContentPaste, "Импорт из буфера обмена", "Сначала скопируйте JSON набора, потом нажмите") {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val text = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
             if (text.isBlank()) Toast.makeText(context, tr("Буфер обмена пуст"), Toast.LENGTH_SHORT).show()
             else reportImport(Anims.importJson(context, settings, text))
-        })
-        ActionItem(Icons.Rounded.Upload, "Экспорт набора анимаций", "Сохранить свои анимации, переходы и выбранные настройки в .json-файл, чтобы поделиться", onClick = {
-            exportLauncher.launch("expressive-keyboard-animations.json")
-        })
+        }
+        ActionCard(
+            Icons.Rounded.Upload, "Экспорт набора анимаций", "Сохранить свои анимации, переходы и выбранные настройки в .json-файл, чтобы поделиться",
+            onClick = { exportLauncher.launch("expressive-keyboard-animations.json") }, trailing = {}
+        )
     }
     SettingsSection("Подсказка над клавишей") {
-        ChoiceItem(
-            Icons.Rounded.ChatBubbleOutline, "Как появляется", null,
-            listOf("POP" to "Пружина", "ZOOM" to "Из точки", "SLIDE" to "Выезжает", "FADE" to "Проявление", "NONE" to "Сразу"),
+        OptionGridCard(
+            "Как появляется",
+            listOf(
+                TileOption("POP", "Пружина", TileGlyph.PLAIN), TileOption("ZOOM", "Из точки", TileGlyph.SMALL), TileOption("SLIDE", "Выезжает", TileGlyph.LOW),
+                TileOption("FADE", "Проявление", TileGlyph.LIGHT), TileOption("NONE", "Сразу", TileGlyph.DASHED)
+            ),
             settings.animPopup
         ) { v -> KeyboardPrefs.edit(context) { putString("anim_popup", v) } }
     }
     SettingsSection("Панели") {
-        ChoiceItem(
-            Icons.Rounded.Layers, "Переход между клавиатурой, эмодзи и панелями", null,
-            listOf("SCALE" to "Увеличение", "SLIDE" to "Сдвиг", "FADE" to "Проявление", "IOS" to "iOS", "HYPEROS3" to "HyperOS 3", "NONE" to "Без анимации"),
+        OptionGridCard(
+            "Переход между клавиатурой, эмодзи и панелями",
+            listOf(
+                TileOption("SCALE", "Увеличение", TileGlyph.SMALL), TileOption("SLIDE", "Сдвиг", TileGlyph.LOW), TileOption("FADE", "Проявление", TileGlyph.LIGHT),
+                TileOption("IOS", "iOS", TileGlyph.PLAIN), TileOption("HYPEROS3", "HyperOS 3", TileGlyph.TILT), TileOption("NONE", "Без анимации", TileGlyph.DASHED)
+            ),
             if (settings.panelAnimations) settings.animPanel else "NONE"
         ) { v ->
             KeyboardPrefs.edit(context) {
@@ -670,25 +655,27 @@ internal fun AnimationsPage(settings: KeyboardSettings) {
                 putBoolean("panel_animations", v != "NONE")
             }
         }
-        ActionItem(Icons.Rounded.Tune, "Настроить переход панелей", "Время, размер, сдвиг и упругость — ползунками, с показом", onClick = {
+        ActionCard(Icons.Rounded.Tune, "Настроить переход панелей", "Время, размер, сдвиг и упругость — ползунками, с показом", onClick = {
             if (Flair.has(settings.animPanel)) flairFor = "panel" else editingTransition = "panel"
         })
-        ActionItem(
+        ActionCard(
             Icons.Rounded.AutoAwesome, "Новые стили анимации (30)",
             Flair.get(settings.animPanel)?.let { tr("Сейчас: {0}", it.name) } ?: tr("Плавные, пружинные и 3D, с показом"),
             onClick = { flairFor = "panel" }
         )
-        SliderItem(
-            icon = Icons.Rounded.Layers, title = "Плавная смена букв и цифр",
-            value = settings.pageSwitchAnim, range = 0f..1f,
-            format = { if (it < 0.05f) tr("Выкл") else "${(it * 100).roundToInt()}%" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("page_switch_anim", if (v < 0.05f) 0f else v) } }
+        SliderCard(
+            Icons.Rounded.Layers, "Плавная смена букв и цифр", settings.pageSwitchAnim, 0f..1f,
+            { if (it < 0.05f) tr("Выкл") else "${(it * 100).roundToInt()}%" },
+            { v -> KeyboardPrefs.edit(context) { putFloat("page_switch_anim", if (v < 0.05f) 0f else v) } }
         )
     }
     SettingsSection("Открытие клавиатуры") {
-        ChoiceItem(
-            Icons.Rounded.KeyboardArrowUp, "Как появляется клавиатура", null,
-            listOf("NONE" to "Без анимации", "FADE" to "Проявление", "SCALE" to "Увеличение", "SLIDE" to "Снизу", "IOS" to "iOS", "HYPEROS3" to "HyperOS 3"),
+        OptionGridCard(
+            "Как появляется клавиатура",
+            listOf(
+                TileOption("NONE", "Без анимации", TileGlyph.DASHED), TileOption("FADE", "Проявление", TileGlyph.LIGHT), TileOption("SCALE", "Увеличение", TileGlyph.SMALL),
+                TileOption("SLIDE", "Снизу", TileGlyph.LOW), TileOption("IOS", "iOS", TileGlyph.PLAIN), TileOption("HYPEROS3", "HyperOS 3", TileGlyph.TILT)
+            ),
             settings.animOpen
         ) { v ->
             KeyboardPrefs.edit(context) {
@@ -696,19 +683,19 @@ internal fun AnimationsPage(settings: KeyboardSettings) {
                 putString("anim_open_cfg", "")
             }
         }
-        ActionItem(Icons.Rounded.Tune, "Настроить открытие", "Анимация играет при каждом появлении клавиатуры. Закрытие система показывает сама", onClick = {
+        ActionCard(Icons.Rounded.Tune, "Настроить открытие", "Анимация играет при каждом появлении клавиатуры. Закрытие система показывает сама", onClick = {
             if (Flair.has(settings.animOpen)) flairFor = "open" else editingTransition = "open"
         })
-        ActionItem(
+        ActionCard(
             Icons.Rounded.AutoAwesome, "Новые стили анимации (30)",
             Flair.get(settings.animOpen)?.let { tr("Сейчас: {0}", it.name) } ?: tr("Плавные, пружинные и 3D, с показом"),
             onClick = { flairFor = "open" }
         )
     }
     SettingsSection("Экраны приложения") {
-        ChoiceItem(
-            Icons.Rounded.Layers, "Переход между страницами настроек", null,
-            listOf("DEFAULT" to "Обычный", "IOS" to "iOS", "HYPEROS3" to "HyperOS 3"),
+        OptionGridCard(
+            "Переход между страницами настроек",
+            listOf(TileOption("DEFAULT", "Обычный", TileGlyph.LOW), TileOption("IOS", "iOS", TileGlyph.PLAIN), TileOption("HYPEROS3", "HyperOS 3", TileGlyph.TILT)),
             AppTransitions.norm(settings.animApp)
         ) { v -> KeyboardPrefs.edit(context) { putString("anim_app", v) } }
     }

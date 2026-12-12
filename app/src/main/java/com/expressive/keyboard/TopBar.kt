@@ -512,48 +512,28 @@ internal fun TopBarSettings(settings: KeyboardSettings) {
     }
 }
 
-/** Settings: Size and position page, section "Top bar": the sizes of the bar's backdrop. */
+/** Settings: Size and position page, section "Bar above the keys": the sizes of the top bar and the paste offer, as tiles. */
 @Composable
-internal fun TopBarSizeSettings(settings: KeyboardSettings) {
+internal fun TopBarSizeTiles(settings: KeyboardSettings) {
     val context = LocalContext.current
-    SettingsSection("Верхняя полоса (вставка)") {
-        SliderItem(
-            icon = Icons.Rounded.Height, title = "Высота строки вставки",
-            value = settings.topBarHeightDp, range = 28f..80f,
-            format = { "${it.roundToInt()} dp" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_height_dp", v) } }
-        )
-        SliderItem(
-            icon = Icons.Rounded.AspectRatio, title = "Масштаб полосы (DPI)",
-            value = settings.topBarScale, range = 0.7f..1.5f,
-            format = { "${(it * 100).roundToInt()}%" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_scale", v) } }
-        )
-        SliderItem(
-            icon = Icons.Rounded.Straighten, title = "Отступы полосы по бокам",
-            value = settings.topBarSideDp, range = 0f..96f,
-            format = { "${it.roundToInt()} dp" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_side_dp", v) } }
-        )
-        SliderItem(
-            icon = Icons.Rounded.VerticalAlignBottom, title = "Отступ полосы сверху",
-            value = settings.topBarTopDp, range = 0f..16f,
-            format = { "${it.roundToInt()} dp" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_top_dp", v) } }
-        )
-        SliderItem(
-            icon = Icons.Rounded.RoundedCorner, title = "Скругление снизу",
-            value = settings.topBarRoundBottomDp, range = 0f..48f,
-            format = { "${it.roundToInt()} dp" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_round_bottom_dp", v) } }
-        )
-        SliderItem(
-            icon = Icons.Rounded.RoundedCorner, title = "Скругление сверху",
-            value = settings.topBarRoundTopDp, range = 0f..48f,
-            format = { "${it.roundToInt()} dp" },
-            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_round_top_dp", v) } }
-        )
-        ActionItem(Icons.Rounded.RestartAlt, "Сбросить размеры полосы", "Высота, масштаб, отступы и скругление — как по умолчанию", onClick = {
+    GridTiles(2, listOf(
+        sliderCell("Толщина верхней панели", settings.headerHeightDp, 40f..60f, { "${it.roundToInt()} dp" },
+            { v -> KeyboardPrefs.edit(context) { putFloat("header_height_dp", v) } }),
+        sliderCell("Высота строки вставки", settings.topBarHeightDp, 28f..80f, { "${it.roundToInt()} dp" },
+            { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_height_dp", v) } })
+    ))
+    GridTiles(3, listOf(
+        sliderCell("Масштаб полосы (DPI)", settings.topBarScale, 0.7f..1.5f, { "${(it * 100).roundToInt()}%" },
+            { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_scale", v) } }),
+        sliderCell("Отступы полосы по бокам", settings.topBarSideDp, 0f..96f, { "${it.roundToInt()} dp" },
+            { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_side_dp", v) } }),
+        sliderCell("Отступ полосы сверху", settings.topBarTopDp, 0f..16f, { "${it.roundToInt()} dp" },
+            { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_top_dp", v) } }),
+        sliderCell("Скругление снизу", settings.topBarRoundBottomDp, 0f..48f, { "${it.roundToInt()} dp" },
+            { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_round_bottom_dp", v) } }),
+        sliderCell("Скругление сверху", settings.topBarRoundTopDp, 0f..48f, { "${it.roundToInt()} dp" },
+            { v -> KeyboardPrefs.edit(context) { putFloat("top_bar_round_top_dp", v) } }),
+        buttonCell(Icons.Rounded.RestartAlt, "Reset") {
             KeyboardPrefs.edit(context) {
                 putFloat("top_bar_height_dp", 40f)
                 putFloat("top_bar_scale", 1f)
@@ -562,6 +542,6 @@ internal fun TopBarSizeSettings(settings: KeyboardSettings) {
                 putFloat("top_bar_round_bottom_dp", 28f)
                 putFloat("top_bar_round_top_dp", 0f)
             }
-        })
-    }
+        }
+    ))
 }

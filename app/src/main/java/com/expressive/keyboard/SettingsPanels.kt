@@ -110,7 +110,7 @@ internal object PageTabs {
                 "Размер", Icons.Rounded.Height,
                 listOf("Клавиши: размер и форма", "Кнопка эмодзи: размер и место", "Рамка и отступы клавиатуры", "Панель над клавишами"), others = true
             ),
-            PageTab("Положение", Icons.Rounded.SwapHoriz, listOf("Режим одной руки", "Плавающая клавиатура", "Масштаб клавиатуры (DPI)")),
+            PageTab("Положение", Icons.Rounded.SwapHoriz, listOf("Масштаб клавиатуры (DPI)", "Режим одной руки", "Плавающая клавиатура")),
             PageTab("Profiles", Icons.Rounded.Save, emptyList())
         )
         SettingsPage.KEYS -> listOf(
@@ -127,9 +127,12 @@ internal object PageTabs {
             PageTab("Auto", Icons.Rounded.DarkMode, emptyList())
         )
         SettingsPage.ANIMATIONS -> listOf(
-            PageTab("Нажатие", Icons.Rounded.TouchApp, listOf("Нажатие клавиши", "Подсказка над клавишей"), others = true),
+            PageTab(
+                "Нажатие", Icons.Rounded.TouchApp,
+                listOf("Нажатие клавиши", "Цветная волна на кнопках", "Соседние клавиши", "Подсказка над клавишей", "Экраны приложения"), others = true
+            ),
             PageTab("Панели", Icons.Rounded.Dashboard, listOf("Панели", "Открытие клавиатуры")),
-            PageTab("Свои", Icons.Rounded.Brush, listOf("Свои анимации"))
+            PageTab("Свои", Icons.Rounded.Brush, listOf("Свои анимации", "Поделиться анимациями"))
         )
         SettingsPage.EXTRAS -> listOf(
             PageTab("Touch", Icons.Rounded.TouchApp, listOf("Press shockwave", "Space bar cursor ticks", "Edge swipe for one hand"), others = true),

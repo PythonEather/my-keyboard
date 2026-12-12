@@ -556,11 +556,11 @@ internal fun TileGrid(content: @Composable ColumnScope.() -> Unit) {
             var i = 0
             while (i < measurables.size) {
                 val m = measurables[i]
-                if (m.layoutId == TILE_ID) {
+                if (m.layoutId == TILE_ID || m.layoutId == WIDE_TILE_ID) {
                     closeRun()
                     val next = measurables.getOrNull(i + 1)
                     // a tile that is shut (TileVisibility closed) has no height: it takes no room and no gap, and does not stand in a pair
-                    val pair = next != null && next.layoutId == TILE_ID && m.minIntrinsicHeight(half) > 0 && next.minIntrinsicHeight(half) > 0
+                    val pair = m.layoutId == TILE_ID && next != null && next.layoutId == TILE_ID && m.minIntrinsicHeight(half) > 0 && next.minIntrinsicHeight(half) > 0
                     if (pair && next != null) {
                         if (y > 0) y += gap
                         val h = maxOf(m.minIntrinsicHeight(half), next.minIntrinsicHeight(half))
