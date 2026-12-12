@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta90
+
+- New: 30 animation styles for the keyboard opening and the panels (Settings, Animations, "New animation styles (30)"): Premium, Shapes, Playful and 3D. Each has its own spring, with a live sample and sliders. The old styles stay.
+
 ## 12.1.0beta89
 
 - New: Bangla layouts. Jatiya (the national layout) and Probhat as fixed layouts, and Avro phonetic, where Roman letters become Bangla (ami → আমি). The existing Bangla layout stays. Avro phonetic has no word suggestions yet.

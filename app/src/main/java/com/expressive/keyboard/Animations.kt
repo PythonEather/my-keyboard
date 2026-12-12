@@ -301,7 +301,7 @@ data class TransitionAnim(
         .put("damping", damping.toDouble()).put("stiffness", stiffness.toDouble())
 
     companion object {
-        val STYLES = setOf("SCALE", "SLIDE", "FADE", "IOS", "HYPEROS3", "NONE")
+        val STYLES: Set<String> = setOf("SCALE", "SLIDE", "FADE", "IOS", "HYPEROS3", "NONE") + Flair.IDS
 
         /** Готовый вариант. Для панелей значения те же, что были до настройки переходов. */
         fun preset(style: String, open: Boolean = false): TransitionAnim = when (style) {
@@ -315,6 +315,8 @@ data class TransitionAnim(
             // beta 88: HyperOS 3-like: a lively spring with a small overshoot, grows from the bottom edge while it rises a little
             "HYPEROS3" -> if (open) TransitionAnim("HYPEROS3", enterMs = 200, scaleFrom = 0.88f, slideIn = 0.1f, damping = 0.72f, stiffness = 340f)
                 else TransitionAnim("HYPEROS3", enterMs = 220, exitMs = 120, scaleFrom = 0.92f, slideIn = 0.03f, damping = 0.78f, stiffness = 380f)
+            // beta 90: the 30 Flair styles bring their own spring
+            in Flair.IDS -> Flair.preset(style)
             else -> if (open) TransitionAnim("SCALE", scaleFrom = 0.9f, damping = 0.7f, stiffness = 400f) else TransitionAnim("SCALE")
         }
 
@@ -497,6 +499,7 @@ internal fun AnimationsPage(settings: KeyboardSettings) {
     var editing by remember { mutableStateOf<PressAnim?>(null) }
     // какой переход правят: панели или открытие клавиатуры
     var editingTransition by remember { mutableStateOf<String?>(null) }
+    var flairFor by remember { mutableStateOf<String?>(null) }
     val speed = settings.animSpeed
     fun reportImport(r: Result<Int>) {
         r.onSuccess { n -> Toast.makeText(context, tr("Импортировано: {0}", n), Toast.LENGTH_SHORT).show() }
@@ -668,8 +671,13 @@ internal fun AnimationsPage(settings: KeyboardSettings) {
             }
         }
         ActionItem(Icons.Rounded.Tune, "Настроить переход панелей", "Время, размер, сдвиг и упругость — ползунками, с показом", onClick = {
-            editingTransition = "panel"
+            if (Flair.has(settings.animPanel)) flairFor = "panel" else editingTransition = "panel"
         })
+        ActionItem(
+            Icons.Rounded.AutoAwesome, "Новые стили анимации (30)",
+            Flair.get(settings.animPanel)?.let { tr("Сейчас: {0}", it.name) } ?: tr("Плавные, пружинные и 3D, с показом"),
+            onClick = { flairFor = "panel" }
+        )
         SliderItem(
             icon = Icons.Rounded.Layers, title = "Плавная смена букв и цифр",
             value = settings.pageSwitchAnim, range = 0f..1f,
@@ -689,8 +697,13 @@ internal fun AnimationsPage(settings: KeyboardSettings) {
             }
         }
         ActionItem(Icons.Rounded.Tune, "Настроить открытие", "Анимация играет при каждом появлении клавиатуры. Закрытие система показывает сама", onClick = {
-            editingTransition = "open"
+            if (Flair.has(settings.animOpen)) flairFor = "open" else editingTransition = "open"
         })
+        ActionItem(
+            Icons.Rounded.AutoAwesome, "Новые стили анимации (30)",
+            Flair.get(settings.animOpen)?.let { tr("Сейчас: {0}", it.name) } ?: tr("Плавные, пружинные и 3D, с показом"),
+            onClick = { flairFor = "open" }
+        )
     }
     SettingsSection("Экраны приложения") {
         ChoiceItem(
@@ -720,6 +733,28 @@ internal fun AnimationsPage(settings: KeyboardSettings) {
                 }
             }
             editingTransition = null
+        }
+    }
+    flairFor?.let { which ->
+        val isOpen = which == "open"
+        FlairPickerDialog(
+            title = if (isOpen) "Открытие клавиатуры" else "Переход панелей",
+            initial = if (isOpen) Transitions.open(settings) else Transitions.panel(settings),
+            withExit = !isOpen,
+            speed = settings.animSpeed,
+            onDismiss = { flairFor = null }
+        ) { a ->
+            KeyboardPrefs.edit(context) {
+                if (isOpen) {
+                    putString("anim_open", a.style)
+                    putString("anim_open_cfg", a.toJson().toString())
+                } else {
+                    putString("anim_panel", a.style)
+                    putString("anim_panel_cfg", a.toJson().toString())
+                    putBoolean("panel_animations", true)
+                }
+            }
+            flairFor = null
         }
     }
     editing?.let { a -> AnimEditorDialog(a, settings, onDismiss = { editing = null }) { Anims.saveCustom(context, settings, it); editing = null } }

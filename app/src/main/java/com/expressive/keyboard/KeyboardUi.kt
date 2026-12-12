@@ -640,6 +640,8 @@ internal fun KeyboardScreen(
     val panelTr = remember(settings.animPanel, settings.animPanelCfg) { Transitions.panel(settings) }
     // появление клавиатуры при открытии окна: прогресс 0 → 1, играет заново на каждый показ
     val openTr = remember(settings.animOpen, settings.animOpenCfg) { Transitions.open(settings) }
+    val openFlair = remember(openTr.style) { Flair.get(openTr.style) }
+    val panelFlair = remember(panelTr.style) { Flair.get(panelTr.style) }
     val openCur by rememberUpdatedState(openTr)
     val openSpeed by rememberUpdatedState(settings.animSpeed)
     val openProgress = remember { Animatable(1f) }
@@ -718,6 +720,8 @@ internal fun KeyboardScreen(
                             transformOrigin = TransformOrigin(0.5f, 1f)
                             translationY = (1f - p) * openTr.slideIn * size.height
                         }
+                        // beta 90: the 30 Flair styles
+                        else -> openFlair?.let { applyFlair(it, p) }
                     }
                 }
             )
@@ -783,6 +787,11 @@ internal fun KeyboardScreen(
                         transitionSpec = {
                             // панель сменилась, пока клавиатура была скрыта: при появлении — сразу, без проявления
                             if (state.instantUi) EnterTransition.None togetherWith ExitTransition.None
+                            // beta 90: a Flair style moves the pictures itself (FlairPanel); closing a panel keeps the panel above the keys
+                            else if (panelFlair != null) ContentTransform(
+                                EnterTransition.None, ExitTransition.None,
+                                targetContentZIndex = if (targetState == ActivePanel.KEYBOARD && initialState != ActivePanel.KEYBOARD) -1f else 0f
+                            )
                             // beta 89: closing a panel back to the keys. The key grid is the heaviest thing to build, and on a slow phone it
                             // used up the whole "keys come in" animation before the first frame, so closing the clipboard looked instant.
                             // Now the keys are simply there and the panel leaves over them, so the animation is the panel's own.
@@ -791,7 +800,13 @@ internal fun KeyboardScreen(
                             else Transitions.spec(panelTr, k)
                         },
                         label = "body"
-                    ) { target -> PanelBody(target, state, lang, actions, voice, settings, palette, font, spec, popup, layer, glide) }
+                    ) { target ->
+                        if (panelFlair != null) {
+                            FlairPanel(panelFlair, this.transition, panelTr, k, target == ActivePanel.KEYBOARD) {
+                                PanelBody(target, state, lang, actions, voice, settings, palette, font, spec, popup, layer, glide)
+                            }
+                        } else PanelBody(target, state, lang, actions, voice, settings, palette, font, spec, popup, layer, glide)
+                    }
                 } else {
                     PanelBody(body, state, lang, actions, voice, settings, palette, font, spec, popup, layer, glide)
                 }

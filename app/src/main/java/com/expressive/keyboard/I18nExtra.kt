@@ -3,6 +3,9 @@ package com.expressive.keyboard
 // Дополнительные английские и испанские строки. tr() смотрит сюда раньше основных таблиц.
 
 internal val EN_EXTRA: Map<String, String> = hashMapOf(
+    "Новые стили анимации (30)" to "New animation styles (30)",
+    "Плавные, пружинные и 3D, с показом" to "Smooth, springy and 3D, with a preview",
+    "Сейчас: {0}" to "Now: {0}",
     "Бангла из латиницы: ami → আমি" to "Bangla from Roman letters: ami → আমি",
     // 12.1.0 alpha 10: top bar
     // 12.1.0 alpha 12: top bar fit
@@ -263,6 +266,9 @@ internal val EN_EXTRA: Map<String, String> = hashMapOf(
 )
 
 internal val ES_EXTRA: Map<String, String> = hashMapOf(
+    "Новые стили анимации (30)" to "Nuevos estilos de animación (30)",
+    "Плавные, пружинные и 3D, с показом" to "Suaves, elásticos y 3D, con vista previa",
+    "Сейчас: {0}" to "Ahora: {0}",
     "Бангла из латиницы: ami → আমি" to "Bengalí desde letras latinas: ami → আমি",
     "Плавная смена букв и цифр" to "Cambio suave entre letras y números",
     "Подсветка нажатой клавиши" to "Resaltado de la tecla pulsada",
