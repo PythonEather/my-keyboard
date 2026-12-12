@@ -634,9 +634,10 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
         // read once here: every tile used to watch all settings by itself
         val expressive = DesignStyle.keepsExpressiveSettings(settings.designStyle) && settings.shapeAmount == ShapeAmount.FULL
         // the user's own "Important" slots; while a plugin arranges Settings, the plugin decides
-        val pins = if (arranger == null) HomePins.parse(settings.homePins) else emptyList()
         val whatsNew = SettingsPage.WHATS_NEW
         val showWhatsNew = PluginSettingsLayout.arrange(listOf(whatsNew), layout).isNotEmpty()
+        // What's new already has its own card above: a pinned copy would show it twice (still pinned in the editor)
+        val pins = if (arranger == null) HomePins.parse(settings.homePins).filter { !(showWhatsNew && it == whatsNew) } else emptyList()
         if (grid) {
             if (showWhatsNew) {
                 HomeFeatured(whatsNew, expressive, clock, ord++) { onNavigate(whatsNew) }
@@ -752,7 +753,7 @@ internal fun AppLanguageItem(settings: KeyboardSettings) {
     val context = LocalContext.current
     ChoiceItem(
         Icons.Rounded.Translate, "Язык приложения", null,
-        listOf("SYSTEM" to "Как в системе", "ru" to "Русский", "en" to "English"), settings.appLanguage
+        listOf("SYSTEM" to "Как в системе", "ru" to "Русский", "en" to "English"), settings.appLanguage, fitLabels = true
     ) { v -> KeyboardPrefs.edit(context) { putString("app_language", v) } }
 }
 

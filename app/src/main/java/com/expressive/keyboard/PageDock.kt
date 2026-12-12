@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -39,6 +41,11 @@ import androidx.compose.ui.unit.dp
 /** The pages that dock the keyboard preview (new look only). */
 internal val DOCK_PAGES = setOf(SettingsPage.COLORS, SettingsPage.THEMES)
 
+/** 12.1.0 beta 81: the dock shows the real keys (you can type on them) or the drawn picture. Kept while the app is open. */
+internal object PreviewMode {
+    var live by mutableStateOf(true)
+}
+
 /** The keyboard as it looks now: your theme's real keys with a plugin theme, otherwise the standard picture. Tap the title to fold it. */
 @Composable
 internal fun PreviewDock(settings: KeyboardSettings, modifier: Modifier = Modifier) {
@@ -62,6 +69,21 @@ internal fun PreviewDock(settings: KeyboardSettings, modifier: Modifier = Modifi
         ) {
             Text(tr("Предпросмотр"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = cs.primary)
             Icon(if (folded) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp, null, tint = cs.primary)
+            // a plugin theme keeps its own preview, so the switch is only for the standard keys
+            if (plugin == null && !folded) {
+                Spacer(Modifier.weight(1f))
+                Box(
+                    Modifier.clip(CircleShape)
+                        .background(if (PreviewMode.live) cs.primaryContainer else cs.surfaceContainerHighest)
+                        .clickable { PreviewMode.live = !PreviewMode.live }
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        uiL("Try typing", "Печатать"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+                        color = if (PreviewMode.live) cs.onPrimaryContainer else cs.onSurfaceVariant, maxLines = 1
+                    )
+                }
+            }
         }
         androidx.compose.animation.AnimatedVisibility(visible = !folded) {
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(glassSurface(cs.surfaceBright))) {
@@ -71,7 +93,8 @@ internal fun PreviewDock(settings: KeyboardSettings, modifier: Modifier = Modifi
                         runCatching { ThemeOptions.build(plugin, base, ThemeOptions.values(settings, plugin.id), settings, dark) }.getOrNull()
                     }
                     SkinMiniPreview(skin, settings, Modifier.fillMaxWidth().height(170.dp).padding(12.dp), interactive = true)
-                } else StylePreview(settings, rememberSpec(settings))
+                } else if (PreviewMode.live) LiveKeyboardPreview(settings, Modifier.padding(12.dp))
+                else StylePreview(settings, rememberSpec(settings))
             }
         }
     }

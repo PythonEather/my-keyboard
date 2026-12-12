@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta81
+
+- Colors and Themes: the preview is the real keyboard keys and you can type on them (a "Try typing" switch brings back the drawn picture; plugin themes keep their own preview).
+- Vibration & sound: the two switches no longer draw over the Custom sliders.
+- App language: the "System default" button is no longer cut off.
+- "What's new" is not shown twice when it is pinned under Important.
+
 ## 12.1.0beta80
 
 - Plugin Studio shows a note when it opens: it will be removed on 25 December 2026 and PocketKey, a QuickJS editor, replaces it. PocketLight's landscape Studio does not show it.

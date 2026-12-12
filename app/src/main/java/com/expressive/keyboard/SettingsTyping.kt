@@ -692,43 +692,48 @@ internal fun FeedbackPage(settings: KeyboardSettings) {
             KeyboardPrefs.edit(context) { putBoolean("haptics_enabled", it) }
             if (it) HapticsEngine.preview(context, HapticMode.fromId(settings.hapticMode), settings.vibrationMs, settings.vibrationAmplitude)
         }
+        // beta 81: every row is a direct child of the section. The switches used to sit inside one Column in an AnimatedVisibility,
+        // so the tile grid took the whole block for one row and drew the two tiles over the sliders.
         AnimatedVisibility(
             visible = settings.hapticsEnabled,
             enter = expandVertically(spring(dampingRatio = 0.8f, stiffness = 400f)) + fadeIn(),
             exit = shrinkVertically() + fadeOut()
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                ChoiceItem(
-                    Icons.Rounded.TouchApp, "Характер отклика", null,
-                    HapticMode.entries.map { it.id to it.title }, settings.hapticMode
-                ) { id ->
-                    KeyboardPrefs.edit(context) { putString("haptic_mode", id) }
-                    HapticsEngine.preview(context, HapticMode.fromId(id), settings.vibrationMs, settings.vibrationAmplitude)
-                }
-                AnimatedVisibility(visible = settings.hapticMode == HapticMode.CUSTOM.id) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        SliderItem(
-                            icon = Icons.Rounded.Timer, title = "Длительность",
-                            value = settings.vibrationMs, range = 1f..80f,
-                            format = { "${it.roundToInt()} " + tr("мс") },
-                            onDrag = { v -> HapticsEngine.preview(context, HapticMode.CUSTOM, v, settings.vibrationAmplitude) },
-                            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("vibration_ms", v) } }
-                        )
-                        SliderItem(
-                            icon = Icons.Rounded.Bolt, title = "Сила",
-                            value = settings.vibrationAmplitude, range = 1f..255f,
-                            format = { "${(it / 2.55f).roundToInt()}%" },
-                            onDrag = { v -> HapticsEngine.preview(context, HapticMode.CUSTOM, settings.vibrationMs, v) },
-                            onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("vibration_amplitude", v) } }
-                        )
-                    }
-                }
-                ToggleItem(Icons.Rounded.Keyboard, "Сильнее на Shift, Enter, пробеле", null, settings.strongSpecialKeys) {
-                    KeyboardPrefs.edit(context) { putBoolean("strong_special_keys", it) }
-                }
-                ToggleItem(Icons.Rounded.SwapVert, "Отклик при отпускании", null, settings.vibrateOnRelease) {
-                    KeyboardPrefs.edit(context) { putBoolean("vibrate_on_release", it) }
-                }
+            ChoiceItem(
+                Icons.Rounded.TouchApp, "Характер отклика", null,
+                HapticMode.entries.map { it.id to it.title }, settings.hapticMode
+            ) { id ->
+                KeyboardPrefs.edit(context) { putString("haptic_mode", id) }
+                HapticsEngine.preview(context, HapticMode.fromId(id), settings.vibrationMs, settings.vibrationAmplitude)
+            }
+        }
+        val customFeel = settings.hapticsEnabled && settings.hapticMode == HapticMode.CUSTOM.id
+        AnimatedVisibility(visible = customFeel) {
+            SliderItem(
+                icon = Icons.Rounded.Timer, title = "Длительность",
+                value = settings.vibrationMs, range = 1f..80f,
+                format = { "${it.roundToInt()} " + tr("мс") },
+                onDrag = { v -> HapticsEngine.preview(context, HapticMode.CUSTOM, v, settings.vibrationAmplitude) },
+                onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("vibration_ms", v) } }
+            )
+        }
+        AnimatedVisibility(visible = customFeel) {
+            SliderItem(
+                icon = Icons.Rounded.Bolt, title = "Сила",
+                value = settings.vibrationAmplitude, range = 1f..255f,
+                format = { "${(it / 2.55f).roundToInt()}%" },
+                onDrag = { v -> HapticsEngine.preview(context, HapticMode.CUSTOM, settings.vibrationMs, v) },
+                onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("vibration_amplitude", v) } }
+            )
+        }
+        TileVisibility(settings.hapticsEnabled) {
+            ToggleItem(Icons.Rounded.Keyboard, "Сильнее на Shift, Enter, пробеле", null, settings.strongSpecialKeys) {
+                KeyboardPrefs.edit(context) { putBoolean("strong_special_keys", it) }
+            }
+        }
+        TileVisibility(settings.hapticsEnabled) {
+            ToggleItem(Icons.Rounded.SwapVert, "Отклик при отпускании", null, settings.vibrateOnRelease) {
+                KeyboardPrefs.edit(context) { putBoolean("vibrate_on_release", it) }
             }
         }
     }

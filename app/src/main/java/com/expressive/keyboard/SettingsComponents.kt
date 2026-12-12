@@ -777,14 +777,15 @@ internal fun SettingsSlider(
 
 /** Связанная группа кнопок M3 Expressive: выбранная кнопка становится «таблеткой» и шире соседей. */
 @Composable
-internal fun ButtonGroup(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+internal fun ButtonGroup(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, fitLabels: Boolean = false) {
     // connected button group из M3 Expressive: крайние кнопки скруглены снаружи, выбранная становится «пилюлей»
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         options.forEachIndexed { i, (id, label) ->
             ToggleButton(
                 checked = id == selected,
                 onCheckedChange = { onSelect(id) },
-                modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
+                // fitLabels: a long name (System default) gets a wider button than a short one, so nothing is cut
+                modifier = Modifier.weight(if (fitLabels) tr(label).length.coerceIn(6, 16).toFloat() else 1f).semantics { role = Role.RadioButton },
                 shapes = when (i) {
                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                     options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -799,13 +800,16 @@ internal fun ButtonGroup(options: List<Pair<String, String>>, selected: String, 
 }
 
 @Composable
-internal fun ChoiceItem(icon: ImageVector, title: String, subtitle: String?, options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+internal fun ChoiceItem(
+    icon: ImageVector, title: String, subtitle: String?, options: List<Pair<String, String>>, selected: String,
+    fitLabels: Boolean = false, onSelect: (String) -> Unit
+) {
     GroupItem {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ItemTitle(icon, title, subtitle)
             // много вариантов в одну строку не помещаются — по два в ряд
             if (options.size > 4) options.chunked(2).forEach { ButtonGroup(it, selected, onSelect) }
-            else ButtonGroup(options, selected, onSelect)
+            else ButtonGroup(options, selected, onSelect, fitLabels)
         }
     }
 }
