@@ -777,7 +777,12 @@ internal fun SettingsSlider(
 
 /** Связанная группа кнопок M3 Expressive: выбранная кнопка становится «таблеткой» и шире соседей. */
 @Composable
-internal fun ButtonGroup(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, fitLabels: Boolean = false) {
+internal fun ButtonGroup(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) =
+    ButtonGroupFit(options, selected, false, onSelect)
+
+/** [ButtonGroup] with an option: [fitLabels] makes a long name get a wider button than a short one, so nothing is cut. */
+@Composable
+internal fun ButtonGroupFit(options: List<Pair<String, String>>, selected: String, fitLabels: Boolean, onSelect: (String) -> Unit) {
     // connected button group из M3 Expressive: крайние кнопки скруглены снаружи, выбранная становится «пилюлей»
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         options.forEachIndexed { i, (id, label) ->
@@ -800,16 +805,20 @@ internal fun ButtonGroup(options: List<Pair<String, String>>, selected: String, 
 }
 
 @Composable
-internal fun ChoiceItem(
+internal fun ChoiceItem(icon: ImageVector, title: String, subtitle: String?, options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) =
+    ChoiceItemFit(icon, title, subtitle, options, selected, false, onSelect)
+
+@Composable
+internal fun ChoiceItemFit(
     icon: ImageVector, title: String, subtitle: String?, options: List<Pair<String, String>>, selected: String,
-    fitLabels: Boolean = false, onSelect: (String) -> Unit
+    fitLabels: Boolean, onSelect: (String) -> Unit
 ) {
     GroupItem {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ItemTitle(icon, title, subtitle)
             // много вариантов в одну строку не помещаются — по два в ряд
             if (options.size > 4) options.chunked(2).forEach { ButtonGroup(it, selected, onSelect) }
-            else ButtonGroup(options, selected, onSelect, fitLabels)
+            else ButtonGroupFit(options, selected, fitLabels, onSelect)
         }
     }
 }
