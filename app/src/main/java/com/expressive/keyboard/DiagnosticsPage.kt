@@ -292,6 +292,8 @@ internal fun DeepProfileSection() {
     var running by remember { mutableStateOf(DeepProfile.running()) }
     var left by remember { mutableIntStateOf(DeepProfile.secondsLeft()) }
     var result by remember { mutableStateOf(DeepProfile.report(context)) }
+    var compiledNote by remember { mutableStateOf("baseline profile: not checked yet") }
+    LaunchedEffect(Unit) { compiledNote = withContext(Dispatchers.IO) { CompileStatus.read() } }
     LaunchedEffect(running) {
         if (running) {
             while (DeepProfile.running()) { left = DeepProfile.secondsLeft(); delay(500) }
@@ -310,7 +312,7 @@ internal fun DeepProfileSection() {
                 val plugins = PluginRepository.active
                 val cond = "active keyboard plugins " + plugins.size + (if (plugins.isEmpty()) "" else " (" + plugins.joinToString { it.id } + ")") +
                     ", mod effects ticking " + (if (ModFx.ticking) "yes" else "no") + ", charging " + (if (Bench.reading(context).charging) "yes" else "no") +
-                    ", motion sensors listening " + (if (ModSensors.listening) "yes" else "no") + ", " + accessibilityNote(context)
+                    ", motion sensors listening " + (if (ModSensors.listening) "yes" else "no") + ", " + accessibilityNote(context) + ", " + compiledNote
                 val err = DeepProfile.start(context, 30, cond)
                 if (err.isEmpty()) { running = true; left = 30 }
                 else Toast.makeText(context, tr(err), Toast.LENGTH_LONG).show()

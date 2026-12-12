@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta85
+
+- Speed: the baseline profile now also lists the key grid, the panels (clipboard, emoji), the animations and the key effects, so Android can compile them ahead of time. The beta 84 profile caught trivial functions as the slowest part of a 660 ms frame, which is what code still run by the interpreter looks like.
+- Diagnostics: the deep profile's conditions line says whether Android has compiled the app with its baseline profile.
+
 ## 12.1.0beta84
 
 - Speed: the motion sensors (tilt, gyro, shake) now report on a thread of their own. A profile showed this phone's system making a slow call for every sensor event on the main thread (about 6% of its busy time).
