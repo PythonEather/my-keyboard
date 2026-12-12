@@ -316,6 +316,24 @@ internal fun PluginsPage(settings: KeyboardSettings) {
         }
     }
 
+    // 12.1.0 beta 80: Plugin Studio (the normal one; PocketLight's landscape Studio is not it) goes away on 25 December and PocketKey, a QuickJS editor, replaces it
+    var removalNote by remember(studioId, studioLandscape) { mutableStateOf(studioId != null && !studioLandscape) }
+    if (removalNote) {
+        AlertDialog(
+            onDismissRequest = { removalNote = false },
+            icon = { Icon(Icons.Rounded.Warning, null) },
+            title = { Text(uiL("Plugin Studio will be removed", "Plugin Studio будет удалён")) },
+            text = {
+                Text(
+                    uiL(
+                        "Plugin Studio will be removed on 25 December 2026. PocketKey, a new QuickJS editor, replaces it. Export or back up the plugins you edit here before that day.",
+                        "Plugin Studio будет удалён 25 декабря 2026. Его заменит PocketKey, новый редактор QuickJS. До этого дня сохраните или экспортируйте плагины, которые вы правите здесь."
+                    )
+                )
+            },
+            confirmButton = { TextButton(onClick = { removalNote = false }) { Text(uiL("OK", "Понятно")) } }
+        )
+    }
     if (introOpen) PocketLightIntro(onDone = { introOpen = false; startOpen = true }, onCancel = { introOpen = false })
     if (startOpen) {
         PocketLightStartPage(

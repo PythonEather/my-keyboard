@@ -149,6 +149,7 @@ internal fun PocketLightStartPage(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
+        HideSystemBarsInDialog()
         val dialogView = LocalView.current
         SideEffect {
             val w = (dialogView.parent as? DialogWindowProvider)?.window

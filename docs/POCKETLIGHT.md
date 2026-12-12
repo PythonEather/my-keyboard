@@ -368,3 +368,6 @@ The PocketLight button on Plugins and mods plays a short intro and opens the Stu
 
 The rendering test switches no longer exist: 60 fps layers, 16 bit lighting, fast sun shadows, four lights at most, skip and sort objects and a physics world made ahead are always on. A layer is always drawn at the scale its plugin asks for, the resolution governor is always allowed to step it down, and the quality tier (Diagnostics, Graphics quality) is the way to change how heavy it is.
 
+## Full screen (beta 80)
+
+The intro, the start screen and the landscape Studio hide the status bar and the navigation bar while they are open. A swipe from the edge of the screen shows the bars for a moment. The bars come back when PocketLight closes.

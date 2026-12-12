@@ -38,6 +38,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.delay
 
 /**
@@ -56,6 +58,7 @@ internal fun PocketLightIntro(onDone: () -> Unit, onCancel: () -> Unit) {
         onDismissRequest = onCancel,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
+        HideSystemBarsInDialog()
         // black in every theme: light status bar icons would vanish on it
         val dialogView = LocalView.current
         SideEffect {
@@ -139,5 +142,21 @@ internal fun LandscapeWhileOpen() {
         val before = act?.requestedOrientation
         act?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onDispose { if (act != null && before != null) act.requestedOrientation = before }
+    }
+}
+
+/**
+ * 12.1.0 beta 80: hides the status and navigation bars of the dialog window this is composed in, so PocketLight (the intro, the start screen and
+ * the landscape Studio) is full screen. A swipe from the screen edge shows the bars for a moment. A dialog window is gone when it closes, so
+ * nothing has to be put back, and the app's own window keeps its bars.
+ */
+@Composable
+internal fun HideSystemBarsInDialog() {
+    val view = LocalView.current
+    SideEffect {
+        val w = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        val c = WindowCompat.getInsetsController(w, view)
+        c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        c.hide(WindowInsetsCompat.Type.systemBars())
     }
 }

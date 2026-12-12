@@ -399,23 +399,23 @@ internal fun HomeStatusScrim(modifier: Modifier = Modifier) {
 
 // ----------------------------------------------------------------------- cards
 
-/** The big "What's new" card: the accent colour, a large blob and the text in white. */
+/** The "What's new" card: the accent colour, a blob and the text in white (beta 80: smaller, was 68 dp blob and 26 dp padding). */
 @Composable
 internal fun HomeFeatured(page: SettingsPage, expressive: Boolean, intro: () -> Float, order: Int, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val spec = rememberBlobSpec(2, expressive)
-    ExpressivePress(cs.primary, 48.dp, 26.dp, Modifier.fillMaxWidth().introReveal(intro, order), onClick) { rot ->
+    ExpressivePress(cs.primary, 36.dp, 22.dp, Modifier.fillMaxWidth().introReveal(intro, order), onClick) { rot ->
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 26.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(18.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Box(Modifier.size(68.dp).wavyBackground(spec, cs.primaryContainer, rot), contentAlignment = Alignment.Center) {
-                Icon(page.icon, null, tint = cs.onPrimaryContainer, modifier = Modifier.size(32.dp))
+            Box(Modifier.size(52.dp).wavyBackground(spec, cs.primaryContainer, rot), contentAlignment = Alignment.Center) {
+                Icon(page.icon, null, tint = cs.onPrimaryContainer, modifier = Modifier.size(26.dp))
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(tr(page.title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = cs.onPrimary)
-                Text(tr(page.subtitle), style = MaterialTheme.typography.bodyLarge, color = cs.onPrimary.copy(alpha = 0.92f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(tr(page.title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = cs.onPrimary)
+                Text(tr(page.subtitle), style = MaterialTheme.typography.bodyMedium, color = cs.onPrimary.copy(alpha = 0.92f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }

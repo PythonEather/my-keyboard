@@ -551,6 +551,8 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
         if (unity) {
+            // beta 80: PocketLight's landscape Studio is full screen
+            HideSystemBarsInDialog()
             // beta 56: the Studio sends the plugin's frame events itself while it is playing, and stops when it closes
             DisposableEffect(Unit) { onDispose { StudioRuntime.reset() } }
             // beta 58: the plugin's frames are sent only while the scene is on screen, so typing in the Code tab is not slowed by the game

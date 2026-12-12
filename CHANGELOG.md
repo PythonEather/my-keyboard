@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.1.0beta80
+
+- Plugin Studio shows a note when it opens: it will be removed on 25 December 2026 and PocketKey, a QuickJS editor, replaces it. PocketLight's landscape Studio does not show it.
+- PocketLight is full screen: the intro, the start screen and the landscape Studio hide the status and navigation bars (a swipe from the edge shows them for a moment).
+- The "What's new" card on the Settings home screen is smaller.
+
 ## 12.1.0beta79
 
 - The PocketLight button is a Launch button: a short intro (the logo grows out of black with a ring and a glow), then the Studio start screen. The "coming soon" page and the Studio alpha warning are removed.
