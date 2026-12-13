@@ -430,3 +430,7 @@ Both ways of putting a picture from the Textures screen into a scene are built. 
 - New floor preview next to the sphere, with 1x and 3x repeat (preview only). The first picture is selected when the screen opens.
 
 The previews are drawings, not the real renderer. No MCP change: `texture_info` and `make_texture` work as before.
+
+## Textures layout (12.2.0 beta 8)
+
+- Textures screen redone in an editor style: toolbar, scene view, Inspector on the right and a Project strip below. The page no longer scrolls; only the Inspector and the paint tools do when they do not fit.

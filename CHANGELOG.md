@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 8
+
+- Textures screen redone in an editor style: toolbar, scene view, Inspector on the right and a Project strip below. The page no longer scrolls; only the Inspector and the paint tools do when they do not fit.
+
 ## 12.2.0 beta 7
 
 - Textures screen laid out like an editor: preview and picture thumbnails on the left, material settings on the right (one column in portrait).

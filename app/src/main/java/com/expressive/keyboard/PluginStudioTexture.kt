@@ -15,6 +15,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,6 +31,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -196,252 +200,240 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
         (o.y / max(boxSize.height, 1) * canvas.height).toInt().coerceIn(0, canvas.height - 1)
     )
 
+    // ---------------- Unity-style layout: fixed panels, the page itself never scrolls
+    var tab by remember { mutableIntStateOf(0) } // bottom panel: 0 project, 1 create
+    fun names() = runCatching { PluginPackage.list(pkg) }.getOrDefault(emptyList()).map { it.path }.toSet()
+
+    fun resize(side: Int) {
+        val from = picked ?: return
+        val bytes = pickedBytes ?: return
+        val r = report ?: return
+        if (r.width.toLong() * r.height > 16_000_000L) { message = uiL("Too big to resize on the phone.", "Слишком большая для уменьшения на телефоне."); return }
+        busy = true
+        scope.launch {
+            val made = withContext(Dispatchers.Default) {
+                runCatching {
+                    val d = decodePixels(bytes, Int.MAX_VALUE) ?: error("the phone could not decode it")
+                    val to = TextureResize.fit(d.second, d.third, side)
+                    PngWriter.encode(to[0], to[1], TextureResize.resize(d.first, d.second, d.third, to[0], to[1]))
+                }
+            }
+            busy = false
+            made.onSuccess { put(TextureMaker.resizedPath(from, side, names()), it, "resized $from to $side") }
+                .onFailure { message = it.message ?: it.toString() }
+        }
+    }
+
+    fun addStaged() {
+        var cur = pkg
+        var added = 0
+        for (s in staged) {
+            runCatching { PluginPackage.putBytes(cur, s.path, s.bytes, replace = false) }
+                .onSuccess { cur = it; added++; ScriptHost.log(pluginId, "texture: added ${s.path} (${ModelReport.sizeText(s.bytes.size)})") }
+                .onFailure { message = it.message ?: it.toString() }
+        }
+        if (added > 0) {
+            onChange(cur)
+            message = uiL("Added $added. Save the project to keep them.", "Добавлено: $added. Сохраните проект.")
+        }
+        staged = emptyList()
+    }
+
+    fun generate(gradient: Boolean) {
+        val c1 = TextureMaker.parseColor(makeColor)
+        val c2 = if (gradient) TextureMaker.parseColor(makeColor2) else c1
+        if (c1 == null || c2 == null) { message = uiL("A colour must look like #RRGGBB.", "Цвет должен выглядеть как #RRGGBB."); return }
+        val px = if (gradient) TextureMaker.gradient(makeSize, makeSize, c1, c2, vertical) else TextureMaker.flat(makeSize, makeSize, c1)
+        val path = TextureMaker.freePath(makeName.ifBlank { if (gradient) "gradient" else "flat" }, names())
+        put(path, PngWriter.encode(makeSize, makeSize, px), if (gradient) "made gradient" else "made flat")
+    }
+
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
-        Surface(Modifier.fillMaxSize(), color = cs.surface) {
-            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, uiL("Close", "Закрыть")) }
-                    Text(uiL("Textures", "Текстуры"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                }
-                val scene: @Composable () -> Unit = {
-                    Box(Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF3A3D42)), contentAlignment = Alignment.Center) {
+        Column(Modifier.fillMaxSize().background(U_BACK).systemBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.fillMaxWidth().height(38.dp).background(U_PANEL).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) { Icon(Icons.Rounded.Close, uiL("Close", "Закрыть"), tint = U_TEXT) }
+                UText(uiL("Textures", "Текстуры"))
+                Spacer(Modifier.width(12.dp))
+                UBtn(uiL("Floor", "Пол"), maker != 3 && floorView) { maker = 0; floorView = true }
+                UBtn(uiL("Sphere", "Шар"), maker != 3 && !floorView) { maker = 0; floorView = false }
+                UBtn(uiL("Paint", "Рисовать"), maker == 3) { maker = 3 }
+                Spacer(Modifier.width(12.dp))
+                for (n in listOf(1, 3)) UBtn("$n×", tiles == n) { tiles = n }
+            }
+
+            val center: @Composable (Modifier) -> Unit = { m ->
+                if (maker != 3) {
+                    Box(m.background(Color(0xFF46494F)), contentAlignment = Alignment.BottomStart) {
                         Image(view, null, Modifier.fillMaxSize(), contentScale = if (floorView) ContentScale.Crop else ContentScale.Fit, filterQuality = FilterQuality.Low)
+                        Box(Modifier.padding(4.dp).background(Color(0x99000000)).padding(horizontal = 4.dp)) { UText(uiL("approximate preview", "примерный вид")) }
                     }
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = floorView, onClick = { floorView = true }, label = { Text(uiL("Floor", "Пол")) })
-                        FilterChip(selected = !floorView, onClick = { floorView = false }, label = { Text(uiL("Sphere", "Шар")) })
-                        for (n in listOf(1, 3)) FilterChip(selected = tiles == n, onClick = { tiles = n }, label = { Text("$n×") })
-                    }
-                    Text(uiL("Approximate preview; repeat is for looking only. The Scene tab shows the real renderer.", "Примерный просмотр; повтор только для просмотра. Настоящий рендер во вкладке Scene."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                    Text(uiL("Project pictures", "Картинки проекта"), style = MaterialTheme.typography.titleSmall)
-                    // null = no picture, "+" = add from the phone
-                    for (line in (listOf<String?>(null) + pictures.map { it.path } + "+").chunked(4)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (path in line) {
-                                Column(Modifier.weight(1f).clickable(enabled = !busy) { if (path == "+") picker.launch(arrayOf("image/*")) else picked = path }, horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Box(
-                                        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(cs.surfaceVariant)
-                                            .border(2.dp, if (path == picked) cs.primary else Color.Transparent, RoundedCornerShape(8.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        val thumb = path?.let { thumbs[it] }
-                                        if (thumb != null) Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                                        else if (path == "+") Icon(Icons.Rounded.Add, uiL("Add pictures", "Добавить картинки"))
+                } else {
+                    Row(m.background(U_PANEL).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val bmp = remember(rev, paintSize, tilePreview) {
+                            val k = if (tilePreview) 2 else 1
+                            val px = if (tilePreview) canvas.tiled(2) else canvas.pixels
+                            Bitmap.createBitmap(px, canvas.width * k, canvas.height * k, Bitmap.Config.ARGB_8888).asImageBitmap()
+                        }
+                        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier.aspectRatio(1f).background(Color.Gray).onSizeChanged { boxSize = it }
+                                    .pointerInput(tool, brush, ink, paintSize, tilePreview) {
+                                        if (tilePreview) return@pointerInput
+                                        detectDragGestures(
+                                            onDragStart = { o -> if (tool == 0) { pushUndo(); val c = cellOf(o); canvas.dot(c[0], c[1], brush, ink); last = c; rev++ } },
+                                            onDrag = { change, _ -> if (tool == 0) { val c = cellOf(change.position); val l = last ?: c; canvas.line(l[0], l[1], c[0], c[1], brush, ink); last = c; rev++ } },
+                                            onDragEnd = { last = null },
+                                            onDragCancel = { last = null }
+                                        )
                                     }
-                                    Text(
-                                        when (path) { null -> uiL("None", "Нет"); "+" -> uiL("Add", "Добавить"); else -> path.substringAfterLast('/') },
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
-                            }
-                            repeat(4 - line.size) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
-                }
-                val inspector: @Composable () -> Unit = {
-                    message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.primary) }
-                    Text(uiL("Material", "Материал"), style = MaterialTheme.typography.titleSmall)
-                    OutlinedTextField(colorText, { colorText = it }, Modifier.fillMaxWidth(), singleLine = true, isError = TextureMaker.parseColor(colorText) == null, label = { Text(uiL("Colour #RRGGBB (it multiplies the picture)", "Цвет #RRGGBB (умножается на картинку)")) })
-                    Text(uiL("Smoothness", "Гладкость") + "  (shininess ${SpherePreview.shininessOf(smooth).toInt()})", style = MaterialTheme.typography.titleSmall)
-                    Slider(value = smooth, onValueChange = { smooth = it }, valueRange = 0f..1f)
-                    OutlinedTextField(emissionText, { emissionText = it }, Modifier.fillMaxWidth(), singleLine = true, isError = TextureMaker.parseColor(emissionText) == null, label = { Text(uiL("Emission #RRGGBB (light the surface gives)", "Свечение #RRGGBB (свет поверхности)")) })
-
-                    // ---------------- what the picture costs
-                    val r = report
-                    if (r != null) {
-                        Text(uiL("The picture", "Картинка"), style = MaterialTheme.typography.titleSmall)
-                        for (line in r.lines()) Text(line, style = MaterialTheme.typography.bodySmall, color = if (line.startsWith("Warning:")) cs.error else cs.onSurface)
-                        val sides = listOf(1024, 512, 256, 128).filter { it < max(r.width, r.height) }
-                        if (sides.isNotEmpty()) {
-                            Text(uiL("Resize (saves a smaller copy beside it)", "Уменьшить (сохраняет копию рядом)"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                for (side in sides) FilledTonalButton(enabled = !busy, onClick = {
-                                    val from = picked ?: return@FilledTonalButton
-                                    val bytes = pickedBytes ?: return@FilledTonalButton
-                                    if (r.width.toLong() * r.height > 16_000_000L) { message = uiL("This picture is too big to resize on the phone (over 16 million pixels).", "Картинка слишком большая для уменьшения на телефоне (больше 16 млн пикселей)."); return@FilledTonalButton }
-                                    busy = true
-                                    scope.launch {
-                                        val made = withContext(Dispatchers.Default) {
-                                            runCatching {
-                                                val d = decodePixels(bytes, Int.MAX_VALUE) ?: error("the phone could not decode it")
-                                                val to = TextureResize.fit(d.second, d.third, side)
-                                                val px = TextureResize.resize(d.first, d.second, d.third, to[0], to[1])
-                                                PngWriter.encode(to[0], to[1], px)
-                                            }
-                                        }
-                                        busy = false
-                                        made.onSuccess { png ->
-                                            val taken = runCatching { PluginPackage.list(pkg) }.getOrDefault(emptyList()).map { it.path }.toSet()
-                                            put(TextureMaker.resizedPath(from, side, taken), png, "resized $from to $side")
-                                        }.onFailure { message = it.message ?: it.toString() }
+                                    .pointerInput(tool, brush, ink, paintSize, tilePreview) {
+                                        if (tilePreview) return@pointerInput
+                                        detectTapGestures(onTap = { o -> pushUndo(); val c = cellOf(o); if (tool == 0) canvas.dot(c[0], c[1], brush, ink) else canvas.fill(c[0], c[1], ink); rev++ })
                                     }
-                                }) { Text("$side px") }
+                            ) { Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.None) }
+                        }
+                        Column(Modifier.width(150.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { UBtn(uiL("Brush", "Кисть"), tool == 0) { tool = 0 }; UBtn(uiL("Fill", "Заливка"), tool == 1) { tool = 1 } }
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { for (rad in listOf(0, 1, 3)) UBtn("${rad * 2 + 1}px", brush == rad) { brush = rad } }
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { for (n in listOf(32, 64, 128)) UBtn("$n", paintSize == n) { paintSize = n; last = null } }
+                            for (four in PAINT_COLOURS.chunked(4)) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                for (c in four) Box(Modifier.size(28.dp).background(Color(c)).border(1.dp, if (ink == c) Color.White else U_BACK).clickable { ink = c; inkText = TextureMaker.hex(c) })
                             }
-                        }
-                    } else if (picked != null) {
-                        Text(uiL("The size of this file could not be read here (only .png and .jpg are).", "Размер этого файла здесь не прочитать (читаются только .png и .jpg)."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                    }
-
-                    // ---------------- pictures from the phone
-                    Text(uiL("Add pictures from the phone", "Добавить картинки с телефона"), style = MaterialTheme.typography.titleSmall)
-                    FilledTonalButton(enabled = !busy, onClick = { picker.launch(arrayOf("image/*")) }) {
-                        Icon(Icons.Rounded.Image, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(uiL("Choose pictures", "Выбрать картинки"))
-                    }
-                    for (b in refused) Text(b, style = MaterialTheme.typography.bodySmall, color = cs.error)
-                    for (s in staged) {
-                        Text(s.path, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
-                        val rep = s.report
-                        if (rep == null) Text(uiL("The size could not be read from the header.", "Размер не удалось прочитать из заголовка."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                        else for (line in rep.lines().drop(1)) Text(line, style = MaterialTheme.typography.bodySmall, color = if (line.startsWith("Warning:")) cs.error else cs.onSurface)
-                    }
-                    if (staged.isNotEmpty()) {
-                        Button(enabled = !busy, onClick = {
-                            var cur = pkg
-                            var added = 0
-                            for (s in staged) {
-                                runCatching { PluginPackage.putBytes(cur, s.path, s.bytes, replace = false) }
-                                    .onSuccess { cur = it; added++; ScriptHost.log(pluginId, "texture: added ${s.path} (${ModelReport.sizeText(s.bytes.size)})") }
-                                    .onFailure { message = it.message ?: it.toString() }
+                            UHex(inkText) { inkText = it; TextureMaker.parseColor(it)?.let { c -> ink = c } }
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                UBtn(uiL("Undo", "Отмена"), false, undo.isNotEmpty()) { if (undo.isNotEmpty()) { undo.removeAt(undo.size - 1).copyInto(canvas.pixels); rev++ } }
+                                UBtn(uiL("Clear", "Очистить"), false) { pushUndo(); canvas.pixels.fill(0xFFFFFFFF.toInt()); rev++ }
                             }
-                            if (added > 0) {
-                                onChange(cur)
-                                message = uiL("Added $added pictures to textures/. Save the project to keep them.", "Добавлено картинок в textures/: $added. Сохраните проект, чтобы они остались.")
-                            }
-                            staged = emptyList()
-                        }) { Text(uiL("Add ${staged.size} to the project", "Добавить в проект: ${staged.size}")) }
-                    }
-
-                    // ---------------- create
-                    Text(uiL("Create", "Создать"), style = MaterialTheme.typography.titleSmall)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = maker == 1, onClick = { maker = if (maker == 1) 0 else 1 }, label = { Text(uiL("Flat colour", "Один цвет")) })
-                        FilterChip(selected = maker == 2, onClick = { maker = if (maker == 2) 0 else 2 }, label = { Text(uiL("Gradient", "Градиент")) })
-                        FilterChip(selected = maker == 3, onClick = { maker = if (maker == 3) 0 else 3 }, label = { Text(uiL("Paint", "Рисовать")) })
-                    }
-                    if (maker != 0) {
-                        OutlinedTextField(makeName, { makeName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(uiL("Name (for example brick)", "Имя (например brick)")) })
-                    }
-                    if (maker == 1 || maker == 2) {
-                        Text(uiL("Size", "Размер"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (n in SIZES) FilterChip(selected = makeSize == n, onClick = { makeSize = n }, label = { Text("$n") })
-                        }
-                        OutlinedTextField(makeColor, { makeColor = it }, Modifier.fillMaxWidth(), singleLine = true, isError = TextureMaker.parseColor(makeColor) == null, label = { Text(if (maker == 1) uiL("Colour #RRGGBB", "Цвет #RRGGBB") else uiL("From #RRGGBB", "От #RRGGBB")) })
-                        if (maker == 2) {
-                            OutlinedTextField(makeColor2, { makeColor2 = it }, Modifier.fillMaxWidth(), singleLine = true, isError = TextureMaker.parseColor(makeColor2) == null, label = { Text(uiL("To #RRGGBB", "До #RRGGBB")) })
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(selected = vertical, onClick = { vertical = true }, label = { Text(uiL("Top to bottom", "Сверху вниз")) })
-                                FilterChip(selected = !vertical, onClick = { vertical = false }, label = { Text(uiL("Left to right", "Слева направо")) })
-                            }
-                        }
-                        Button(onClick = {
-                            val c1 = TextureMaker.parseColor(makeColor)
-                            val c2 = if (maker == 2) TextureMaker.parseColor(makeColor2) else c1
-                            if (c1 == null || c2 == null) { message = uiL("A colour must look like #RRGGBB.", "Цвет должен выглядеть как #RRGGBB."); return@Button }
-                            val px = if (maker == 1) TextureMaker.flat(makeSize, makeSize, c1) else TextureMaker.gradient(makeSize, makeSize, c1, c2, vertical)
-                            val taken = runCatching { PluginPackage.list(pkg) }.getOrDefault(emptyList()).map { it.path }.toSet()
-                            val path = TextureMaker.freePath(makeName.ifBlank { if (maker == 1) "flat" else "gradient" }, taken)
-                            put(path, PngWriter.encode(makeSize, makeSize, px), if (maker == 1) "made flat" else "made gradient")
-                        }) { Text(uiL("Make picture", "Создать картинку")) }
-                    }
-                    if (maker == 3) {
-                        Text(uiL("Size", "Размер"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (n in listOf(32, 64, 128)) FilterChip(selected = paintSize == n, onClick = { paintSize = n; last = null }, label = { Text("$n") })
-                        }
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(selected = tool == 0, onClick = { tool = 0 }, label = { Text(uiL("Brush", "Кисть")) })
-                            FilterChip(selected = tool == 1, onClick = { tool = 1 }, label = { Text(uiL("Fill", "Заливка")) })
-                            for (rad in listOf(0, 1, 3)) FilterChip(selected = brush == rad, onClick = { brush = rad }, label = { Text("${rad * 2 + 1} px") })
-                        }
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            for (c in PAINT_COLOURS) Box(
-                                Modifier.size(32.dp).clip(CircleShape).background(Color(c)).clickable { ink = c; inkText = TextureMaker.hex(c) }
-                            )
-                        }
-                        OutlinedTextField(inkText, {
-                            inkText = it
-                            TextureMaker.parseColor(it)?.let { c -> ink = c }
-                        }, Modifier.fillMaxWidth(), singleLine = true, isError = TextureMaker.parseColor(inkText) == null, label = { Text(uiL("Paint colour #RRGGBB", "Цвет кисти #RRGGBB")) })
-                        val bmp = remember(rev, paintSize) { Bitmap.createBitmap(canvas.pixels, canvas.width, canvas.height, Bitmap.Config.ARGB_8888).asImageBitmap() }
-                        Box(
-                            Modifier.fillMaxWidth().aspectRatio(1f).background(Color.Gray).onSizeChanged { boxSize = it }
-                                .pointerInput(tool, brush, ink, paintSize) {
-                                    detectDragGestures(
-                                        onDragStart = { o ->
-                                            if (tool == 0) {
-                                                pushUndo()
-                                                val c = cellOf(o)
-                                                canvas.dot(c[0], c[1], brush, ink)
-                                                last = c
-                                                rev++
-                                            }
-                                        },
-                                        onDrag = { change, _ ->
-                                            if (tool == 0) {
-                                                val c = cellOf(change.position)
-                                                val l = last ?: c
-                                                canvas.line(l[0], l[1], c[0], c[1], brush, ink)
-                                                last = c
-                                                rev++
-                                            }
-                                        },
-                                        onDragEnd = { last = null },
-                                        onDragCancel = { last = null }
-                                    )
-                                }
-                                .pointerInput(tool, brush, ink, paintSize) {
-                                    detectTapGestures(onTap = { o ->
-                                        pushUndo()
-                                        val c = cellOf(o)
-                                        if (tool == 0) canvas.dot(c[0], c[1], brush, ink) else canvas.fill(c[0], c[1], ink)
-                                        rev++
-                                    })
-                                }
-                        ) { Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.None) }
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(enabled = undo.isNotEmpty(), onClick = {
-                                if (undo.isNotEmpty()) {
-                                    val back = undo.removeAt(undo.size - 1)
-                                    back.copyInto(canvas.pixels)
-                                    rev++
-                                }
-                            }) { Text(uiL("Undo", "Отменить")) }
-                            OutlinedButton(onClick = { pushUndo(); canvas.pixels.fill(0xFFFFFFFF.toInt()); rev++ }) { Text(uiL("Clear", "Очистить")) }
-                            FilterChip(selected = tilePreview, onClick = { tilePreview = !tilePreview }, label = { Text(uiL("Tile 2 x 2", "Плитка 2 x 2")) })
-                        }
-                        if (tilePreview) {
-                            val tiled = remember(rev, paintSize) { canvas.tiled(2) }
-                            val tb = remember(rev, paintSize) { Bitmap.createBitmap(tiled, canvas.width * 2, canvas.height * 2, Bitmap.Config.ARGB_8888).asImageBitmap() }
-                            Text(uiL("How it looks repeated. A seam at the edges means it will show on a surface.", "Как она выглядит повторённой. Шов на краях будет виден на поверхности."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                            Image(tb, null, Modifier.size(160.dp), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.None)
-                        }
-                        Button(onClick = {
-                            val taken = runCatching { PluginPackage.list(pkg) }.getOrDefault(emptyList()).map { it.path }.toSet()
-                            val path = TextureMaker.freePath(makeName.ifBlank { "paint" }, taken)
-                            put(path, PngWriter.encode(canvas.width, canvas.height, canvas.pixels), "painted")
-                        }) { Text(uiL("Save picture", "Сохранить картинку")) }
-                    }
-                }
-                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                    if (maxWidth > 560.dp) {
-                        Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Column(Modifier.weight(1.2f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { scene() }
-                            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { inspector() }
-                        }
-                    } else {
-                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            scene()
-                            inspector()
+                            UBtn(uiL("Tile 2×2", "Плитка 2×2"), tilePreview) { tilePreview = !tilePreview }
+                            UBtn(uiL("Save picture", "Сохранить"), false) { put(TextureMaker.freePath(makeName.ifBlank { "paint" }, names()), PngWriter.encode(canvas.width, canvas.height, canvas.pixels), "painted") }
                         }
                     }
                 }
             }
+
+            val project: @Composable () -> Unit = {
+                Column(Modifier.fillMaxWidth().height(116.dp).background(U_PANEL)) {
+                    Row(Modifier.fillMaxWidth().padding(3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        UBtn(uiL("Project", "Проект"), tab == 0) { tab = 0 }
+                        UBtn(uiL("Create", "Создать"), tab == 1) { tab = 1 }
+                        if (staged.isNotEmpty()) UBtn(uiL("Add ${staged.size} to project", "Добавить: ${staged.size}"), true, !busy) { addStaged() }
+                    }
+                    Row(Modifier.fillMaxWidth().weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (tab == 0) {
+                            for (path in listOf<String?>(null) + pictures.map { it.path } + "+") {
+                                Column(Modifier.width(60.dp).clickable(enabled = !busy) { if (path == "+") picker.launch(arrayOf("image/*")) else picked = path }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Box(Modifier.size(54.dp).background(Color(0xFF2B2B2B)).border(2.dp, if (path == picked) U_PICK else Color.Transparent), contentAlignment = Alignment.Center) {
+                                        val thumb = path?.let { thumbs[it] }
+                                        if (thumb != null) Image(thumb, null, Modifier.fillMaxSize().padding(2.dp), contentScale = ContentScale.Crop)
+                                        else if (path == "+") Icon(Icons.Rounded.Add, uiL("Add pictures", "Добавить картинки"), tint = U_TEXT)
+                                    }
+                                    UText(when (path) { null -> uiL("None", "Нет"); "+" -> uiL("Add", "Добавить"); else -> path.substringAfterLast('/') })
+                                }
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    UText(uiL("Name", "Имя")); UField(makeName, 110) { makeName = it }
+                                    for (n in SIZES) UBtn("$n", makeSize == n) { makeSize = n }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    UHex(makeColor) { makeColor = it }
+                                    UBtn(uiL("Flat colour", "Один цвет"), false) { generate(false) }
+                                    UHex(makeColor2) { makeColor2 = it }
+                                    UBtn(if (vertical) "↓" else "→", false) { vertical = !vertical }
+                                    UBtn(uiL("Gradient", "Градиент"), false) { generate(true) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            val inspector: @Composable (Modifier) -> Unit = { m ->
+                Column(m.background(U_PANEL).verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    UText(uiL("Inspector", "Инспектор"))
+                    UText(picked?.substringAfterLast('/') ?: uiL("no picture", "без картинки"))
+                    URow(uiL("Albedo", "Альбедо")) { UHex(colorText) { colorText = it } }
+                    URow(uiL("Emission", "Свечение")) { UHex(emissionText) { emissionText = it } }
+                    URow(uiL("Smoothness", "Гладкость")) { Slider(value = smooth, onValueChange = { smooth = it }, valueRange = 0f..1f, modifier = Modifier.weight(1f).height(24.dp)) }
+                    report?.let { r ->
+                        for (line in r.lines()) UText(line, if (line.startsWith("Warning:")) Color(0xFFFF8A80) else U_DIM, 4)
+                        val sides = listOf(1024, 512, 256, 128).filter { it < max(r.width, r.height) }
+                        if (sides.isNotEmpty()) {
+                            UText(uiL("Resize copy", "Копия меньше"))
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { for (side in sides) UBtn("$side", false, !busy) { resize(side) } }
+                        }
+                    }
+                    for (b in refused) UText(b, Color(0xFFFF8A80), 3)
+                    for (s in staged) UText(s.path + (s.report?.lines()?.drop(1)?.filter { it.startsWith("Warning:") }?.joinToString(" ", " ") ?: ""), U_DIM, 3)
+                }
+            }
+
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                if (maxWidth > 560.dp) {
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            center(Modifier.fillMaxWidth().weight(1f))
+                            project()
+                        }
+                        inspector(Modifier.width(230.dp).fillMaxHeight())
+                    }
+                } else {
+                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        center(Modifier.fillMaxWidth().weight(1f))
+                        project()
+                        inspector(Modifier.fillMaxWidth().weight(1f))
+                    }
+                }
+            }
+            message?.let { Box(Modifier.fillMaxWidth().background(U_PANEL).padding(horizontal = 6.dp)) { UText(it, U_TEXT, 2) } }
         }
+    }
+}
+
+private val U_BACK = Color(0xFF1E1E1E)
+private val U_PANEL = Color(0xFF383838)
+private val U_PICK = Color(0xFF3E78C2)
+private val U_TEXT = Color(0xFFD8D8D8)
+private val U_DIM = Color(0xFFA8A8A8)
+
+@Composable
+private fun UText(text: String, color: Color = U_TEXT, lines: Int = 1) =
+    Text(text, color = color, fontSize = 11.sp, lineHeight = 14.sp, maxLines = lines, overflow = TextOverflow.Ellipsis)
+
+@Composable
+private fun UBtn(text: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        Modifier.height(28.dp).background(if (selected) U_PICK else Color(0xFF585858), RoundedCornerShape(3.dp)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) { UText(text, if (enabled) Color.White else Color.Gray) }
+}
+
+@Composable
+private fun UField(value: String, width: Int, onChange: (String) -> Unit) {
+    BasicTextField(
+        value, onChange, singleLine = true, textStyle = TextStyle(color = U_TEXT, fontSize = 12.sp), cursorBrush = SolidColor(U_TEXT),
+        modifier = Modifier.width(width.dp).background(Color(0xFF2A2A2A), RoundedCornerShape(3.dp)).padding(horizontal = 6.dp, vertical = 6.dp)
+    )
+}
+
+/** A colour swatch with its #RRGGBB beside it. */
+@Composable
+private fun UHex(value: String, onChange: (String) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        val c = TextureMaker.parseColor(value)
+        Box(Modifier.size(22.dp).background(if (c != null) Color(c) else Color.Transparent).border(1.dp, if (c != null) U_DIM else Color.Red))
+        UField(value, 76, onChange)
+    }
+}
+
+@Composable
+private fun URow(label: String, content: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(78.dp)) { UText(label) }
+        content()
     }
 }
