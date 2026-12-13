@@ -439,3 +439,13 @@ The previews are drawings, not the real renderer. No MCP change: `texture_info` 
 
 - The landscape Studio has an editor look: grey panels, square corners, smaller text and attached tabs.
 - Textures moved to the Studio's top toolbar.
+
+## Import model goes into the scene (12.2.0 beta 10)
+
+- **Toolbar.** **Import model** is in the top toolbar of the landscape Studio, next to Textures. In the portrait Studio the button stays in the Files tab. The dialog is the same as in beta 4.
+- **Into the scene.** After **Import**, every model that was not in `models/` before is put into the scene, one at a time, in the middle of the Scene view (the same code as dragging it from the Project panel, so it lands on the floor and snaps if Snap is on). With a scene file open, the model and the object are written into the file's text (**Save scene** keeps them). With the plugin's own scene made by code, the model and the object are written into the code and **Save & Run** loads them; this needs the code switch of the Scene tab to be on. A model that replaces a file already in `models/` is not added again.
+- **Seen at once.** The imported files are handed to the Studio's renderer, so a scene file shows the model without **Update plugin**. The plugin itself still needs **Update plugin** (or Save & Run) to have the files.
+- **No scene open.** The Scene tab says so, and the model stays in `models/`. It is not kept for a scene opened later.
+- **Log.** The Log tab shows `import: models/fox.glb: <what happened>` for each model, or `import: no scene is open, so the model was not added to one`.
+- **Not built.** An MCP option to add the model to a scene (`import_model` only copies files), a choice of where the model lands, and an undo for the add other than the Studio's own undo.
+- **Tested.** Nothing: not compiled as an Android app, no unit test was run for this change, and nothing was tried on a phone.

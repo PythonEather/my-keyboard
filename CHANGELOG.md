@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 10
+
+- Import model is in the Studio's top toolbar, next to Textures (in the portrait Studio it stays in the Files tab).
+- An imported model is put into the open scene file right away, in the middle of the view. With a scene made by the plugin's code it is written into the code and Save & Run loads it. A model that replaces an existing file is not added again. If no scene is open, the Scene tab says so.
+- Not compiled as an app and not tried on a phone yet.
+
 ## 12.2.0 beta 9
 
 - The landscape Studio has an editor look: grey panels, square corners, smaller text and attached tabs.

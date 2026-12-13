@@ -60,7 +60,8 @@ internal fun StudioFilesTab(
     onOpenScene: (String) -> Unit = {},
     onBuildZip: () -> Unit,
     plugin: KeyboardPlugin,
-    showTextures: Boolean = true
+    showTextures: Boolean = true,
+    showImport: Boolean = true
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -93,7 +94,7 @@ internal fun StudioFilesTab(
         )
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (editable) {
-                FilledTonalButton(onClick = { importing = true }) { Icon(Icons.Rounded.ViewInAr, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(uiL("Import model", "Импорт модели")) }
+                if (showImport) FilledTonalButton(onClick = { importing = true }) { Icon(Icons.Rounded.ViewInAr, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(uiL("Import model", "Импорт модели")) }
                 if (showTextures) FilledTonalButton(onClick = { texturing = true }) { Icon(Icons.Rounded.Image, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(uiL("Textures", "Текстуры")) }
                 FilledTonalButton(onClick = { adding = NewKind.MAP }) { Icon(Icons.Rounded.Map, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("New map")) }
                 FilledTonalButton(onClick = { adding = NewKind.ENTITY }) { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("New entity")) }

@@ -196,6 +196,7 @@ internal fun StudioSceneTab(
         Column(Modifier.fillMaxSize()) {
             if (layer == null) {
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                    NoSceneForImport(plugin.id)
                     if (sceneFile != null) {
                         Text(sceneFile.path, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
                         fileProblems.forEach { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
@@ -221,6 +222,7 @@ internal fun StudioSceneTab(
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (layer == null) {
+            NoSceneForImport(plugin.id)
             if (sceneFile != null) {
                 Text(sceneFile.path, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
                 fileProblems.forEach { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
@@ -248,6 +250,23 @@ internal fun StudioSceneTab(
         FlatPreview(flat)
         ExplorerExtras(plugin, shaderLayers, flat, mono)
     }
+}
+
+/**
+ * beta 10: a model was imported while the Scene tab has no scene to show. It is not added anywhere; this says so once and forgets it,
+ * so the model does not jump into a scene that is opened much later. The model stays in models/ and can be dragged in from the Project panel.
+ */
+@Composable
+private fun NoSceneForImport(pluginId: String) {
+    if (!StudioAddModels.pending(pluginId)) return
+    LaunchedEffect(Unit) {
+        ScriptHost.log(pluginId, "import: no scene is open, so the model was not added to one")
+        StudioAddModels.clear(pluginId)
+    }
+    Text(
+        tr("The model was imported, but there is no scene open to put it in. Open a scene file (Save scene makes one), then drag the model from the Project panel."),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error
+    )
 }
 
 /** Fly speed levels 1 to 7, as parts of the old joystick speed. */
@@ -466,6 +485,20 @@ private fun SceneViewport(
         }
         onSourceEditNow(withObject.source)
         note = tr("Added the model «{0}» and the object «{1}» to the code (line {2}). Save & Run loads them.", key, id, withObject.line)
+    }
+
+    // beta 10: a model that was just imported is put into the scene, one at a time, in the middle of the view. The message of dropModel
+    // (or "added") goes into the Log tab
+    val importNext = StudioAddModels.next(plugin.id)
+    val importReady = viewBounds?.let { it.width >= 1f && it.height >= 1f } == true
+    LaunchedEffect(importNext, importReady) {
+        val p = importNext ?: return@LaunchedEffect
+        val b = viewBounds ?: return@LaunchedEffect
+        if (b.width < 1f || b.height < 1f) return@LaunchedEffect
+        StudioAddModels.done(plugin.id, p)
+        note = null
+        dropModel(p, b.center)
+        ScriptHost.log(plugin.id, "import: " + p + ": " + (note ?: if (sceneFile != null) "added to the scene file" else "done"))
     }
 
     /** beta 66: the terrain file an object draws, or null when its model is not a terrain. */

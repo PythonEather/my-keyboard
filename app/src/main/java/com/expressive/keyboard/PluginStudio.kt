@@ -273,6 +273,9 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     var confirmClose by remember { mutableStateOf(false) }
     var versionsOpen by remember { mutableStateOf(false) }
     var texturing by remember { mutableStateOf(false) }
+    var importingModel by remember { mutableStateOf(false) }
+    // beta 10: a model that was imported but not taken by a scene does not wait for the next time the Studio opens
+    DisposableEffect(plugin.id) { onDispose { StudioAddModels.clear(plugin.id) } }
     val vScroll = rememberScrollState()
     val lineHeightPx = with(density) { 18.sp.toPx() }
 
@@ -463,6 +466,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             tab == 1 -> sceneContent()
             tab == 5 -> StudioFilesTab(
                 showTextures = !unity,
+                showImport = !unity,
                 pkg = pkg, editable = editable, plugin = plugin,
                 onChange = { pkg = it },
                 onOpenMain = { tab = 0 },
@@ -548,6 +552,14 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 Icon(Icons.Rounded.Image, null, Modifier.size(16.dp))
                 Text(uiL("Textures", "Текстуры"), fontSize = 12.sp, maxLines = 1)
             }
+            // beta 10: Import model sits in the toolbar too
+            if (isPkg && editable) Row(
+                Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(ucs.surfaceVariant).clickable(enabled = loaded) { importingModel = true }.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(Icons.Rounded.ViewInAr, null, Modifier.size(16.dp))
+                Text(uiL("Import model", "Импорт модели"), fontSize = 12.sp, maxLines = 1)
+            }
             Spacer(Modifier.width(6.dp))
             val dockCodes = if (isPkg) listOf(1, 5, 0, 2, 3, 4) else listOf(1, 0, 2, 3, 4)
             Row(Modifier.widthIn(max = 330.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -561,6 +573,15 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
         if (texturing) TexturesDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { texturing = false })
+        if (importingModel) ImportModelDialog(
+            pkg = pkg, pluginId = plugin.id,
+            onApply = { stored, count ->
+                pkg = stored
+                importingModel = false
+                Toast.makeText(context, uiL("Files imported into models/: $count. Save the project to keep them.", "Файлов импортировано в models/: $count. Сохраните проект, чтобы они остались."), Toast.LENGTH_LONG).show()
+            },
+            onClose = { importingModel = false }
+        )
         if (unity) {
             // beta 80: PocketLight's landscape Studio is full screen
             HideSystemBarsInDialog()

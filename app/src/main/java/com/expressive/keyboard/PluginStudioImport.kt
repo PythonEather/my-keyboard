@@ -88,6 +88,10 @@ internal fun ImportModelDialog(pkg: String, pluginId: String, onApply: (stored: 
                                         for (r in p.reports) {
                                             ScriptHost.log(pluginId, "import: ${r.path} " + (if (r.error != null) "could not be read" else "${r.triangles} triangles, ${r.bones} bones, ${r.clips.size} clips, ${r.warnings.size} warnings"))
                                         }
+                                        // beta 10: the Studio's scene shows the new files at once, and the models that were not there before go into the scene
+                                        for (f in p.files) GlTextureFiles.registerBytes(pluginId, f.path, f.bytes)
+                                        val replaced = p.files.filter { it.replaces }.map { it.path }.toSet()
+                                        StudioAddModels.request(pluginId, p.reports.filter { it.error == null && it.path !in replaced }.map { it.path })
                                         onApply(it, p.files.size)
                                     }
                                     .onFailure { error = it.message ?: it.toString() }
