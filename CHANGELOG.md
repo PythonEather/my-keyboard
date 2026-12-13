@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 7
+
+- Textures screen laid out like an editor: preview and picture thumbnails on the left, material settings on the right (one column in portrait).
+- New floor preview next to the sphere, with 1x and 3x repeat (preview only). The first picture is selected when the screen opens.
+
 ## 12.2.0 beta 6
 
 - Textures, the two ways onto an object. In the Scene tab, the selected object has a **Picture** row (model's own, none, or a picture of the project) and a **Material slot** row (use a named material of the scene file, or *Save as slot*). Scene files can now hold `materials`, named materials that objects share by name.

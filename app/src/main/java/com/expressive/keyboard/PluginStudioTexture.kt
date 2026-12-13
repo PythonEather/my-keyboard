@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -14,8 +15,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material3.*
@@ -26,12 +29,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -85,26 +90,39 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
 
     // ---- the pictures the project has
     val pictures = remember(pkg) { runCatching { PluginPackage.list(pkg) }.getOrDefault(emptyList()).filter { !it.big && TextureInspector.isPicture(it.path) } }
-    var picked by remember { mutableStateOf<String?>(null) }
+    var picked by remember { mutableStateOf(pictures.firstOrNull()?.path) }
+    val thumbs by produceState<Map<String, ImageBitmap>>(emptyMap(), pkg) {
+        value = withContext(Dispatchers.Default) {
+            pictures.take(48).mapNotNull { e ->
+                runCatching {
+                    val d = PluginPackage.bytes(pkg, e.path)?.let { decodePixels(it, 96) } ?: return@runCatching null
+                    e.path to Bitmap.createBitmap(d.first, d.second, d.third, Bitmap.Config.ARGB_8888).asImageBitmap()
+                }.getOrNull()
+            }.toMap()
+        }
+    }
     val pickedBytes = remember(pkg, picked) { picked?.let { runCatching { PluginPackage.bytes(pkg, it) }.getOrNull() } }
     val report = remember(pickedBytes) { pickedBytes?.let { b -> picked?.let { TextureInspector.inspect(it, b) } } }
     val tex by produceState<Triple<IntArray, Int, Int>?>(null, pickedBytes) {
-        value = pickedBytes?.let { b -> withContext(Dispatchers.Default) { runCatching { decodePixels(b, 128) }.getOrNull() } }
+        value = pickedBytes?.let { b -> withContext(Dispatchers.Default) { runCatching { decodePixels(b, 256) }.getOrNull() } }
     }
 
     // ---- the material of the preview
     var colorText by remember { mutableStateOf("#FFFFFF") }
     var emissionText by remember { mutableStateOf("#000000") }
     var smooth by remember { mutableStateOf(SpherePreview.smoothnessOf(SpherePreview.DEFAULT_SHININESS)) }
-    val sphere = remember(tex, colorText, emissionText, smooth) {
+    var floorView by remember { mutableStateOf(true) }
+    var tiles by remember { mutableIntStateOf(1) } // preview only
+    val view = remember(tex, colorText, emissionText, smooth, floorView, tiles) {
         val t = tex
-        val px = SpherePreview.render(
-            160, t?.first, t?.second ?: 0, t?.third ?: 0,
-            TextureMaker.parseColor(colorText) ?: 0xFFFFFFFF.toInt(),
-            TextureMaker.parseColor(emissionText) ?: 0xFF000000.toInt(),
-            SpherePreview.DEFAULT_SPECULAR, SpherePreview.shininessOf(smooth)
-        )
-        Bitmap.createBitmap(px, 160, 160, Bitmap.Config.ARGB_8888).asImageBitmap()
+        val tint = TextureMaker.parseColor(colorText) ?: 0xFFFFFFFF.toInt()
+        val glow = TextureMaker.parseColor(emissionText) ?: 0xFF000000.toInt()
+        if (floorView) {
+            Bitmap.createBitmap(FloorPreview.render(360, 220, t?.first, t?.second ?: 0, t?.third ?: 0, tint, glow, tiles), 360, 220, Bitmap.Config.ARGB_8888).asImageBitmap()
+        } else {
+            val px = SpherePreview.render(220, t?.first, t?.second ?: 0, t?.third ?: 0, tint, glow, SpherePreview.DEFAULT_SPECULAR, SpherePreview.shininessOf(smooth), tiles.toFloat())
+            Bitmap.createBitmap(px, 220, 220, Bitmap.Config.ARGB_8888).asImageBitmap()
+        }
     }
 
     // ---- writing into the project
@@ -188,27 +206,44 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
                     IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, uiL("Close", "Закрыть")) }
                     Text(uiL("Textures", "Текстуры"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 }
-                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.primary) }
-
-                    // ---------------- preview and material
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(140.dp).clip(CircleShape).background(Color(0xFF20242B))) {
-                            Image(sphere, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Low)
-                        }
-                        Text(
-                            uiL(
-                                "Approximate preview. It follows the game's shader maths, but it is a drawing, not the real renderer. To put a picture on an object, select the object in the Scene tab: its Picture row and Material slot row are there.",
-                                "Примерный просмотр. Он считает как шейдер игры, но это рисунок, а не настоящий рендер. Чтобы положить картинку на объект, выберите объект во вкладке Scene: там строки Picture и Material slot."
-                            ),
-                            Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
-                        )
+                val scene: @Composable () -> Unit = {
+                    Box(Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF3A3D42)), contentAlignment = Alignment.Center) {
+                        Image(view, null, Modifier.fillMaxSize(), contentScale = if (floorView) ContentScale.Crop else ContentScale.Fit, filterQuality = FilterQuality.Low)
                     }
-                    Text(uiL("Albedo", "Альбедо"), style = MaterialTheme.typography.titleSmall)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = picked == null, onClick = { picked = null }, label = { Text(uiL("no picture", "без картинки")) })
-                        for (e in pictures) FilterChip(selected = picked == e.path, onClick = { picked = e.path }, label = { Text(e.path.substringAfterLast('/'), maxLines = 1) })
+                        FilterChip(selected = floorView, onClick = { floorView = true }, label = { Text(uiL("Floor", "Пол")) })
+                        FilterChip(selected = !floorView, onClick = { floorView = false }, label = { Text(uiL("Sphere", "Шар")) })
+                        for (n in listOf(1, 3)) FilterChip(selected = tiles == n, onClick = { tiles = n }, label = { Text("$n×") })
                     }
+                    Text(uiL("Approximate preview; repeat is for looking only. The Scene tab shows the real renderer.", "Примерный просмотр; повтор только для просмотра. Настоящий рендер во вкладке Scene."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Text(uiL("Project pictures", "Картинки проекта"), style = MaterialTheme.typography.titleSmall)
+                    // null = no picture, "+" = add from the phone
+                    for (line in (listOf<String?>(null) + pictures.map { it.path } + "+").chunked(4)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (path in line) {
+                                Column(Modifier.weight(1f).clickable(enabled = !busy) { if (path == "+") picker.launch(arrayOf("image/*")) else picked = path }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Box(
+                                        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(cs.surfaceVariant)
+                                            .border(2.dp, if (path == picked) cs.primary else Color.Transparent, RoundedCornerShape(8.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        val thumb = path?.let { thumbs[it] }
+                                        if (thumb != null) Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                        else if (path == "+") Icon(Icons.Rounded.Add, uiL("Add pictures", "Добавить картинки"))
+                                    }
+                                    Text(
+                                        when (path) { null -> uiL("None", "Нет"); "+" -> uiL("Add", "Добавить"); else -> path.substringAfterLast('/') },
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                            }
+                            repeat(4 - line.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+                val inspector: @Composable () -> Unit = {
+                    message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.primary) }
+                    Text(uiL("Material", "Материал"), style = MaterialTheme.typography.titleSmall)
                     OutlinedTextField(colorText, { colorText = it }, Modifier.fillMaxWidth(), singleLine = true, isError = TextureMaker.parseColor(colorText) == null, label = { Text(uiL("Colour #RRGGBB (it multiplies the picture)", "Цвет #RRGGBB (умножается на картинку)")) })
                     Text(uiL("Smoothness", "Гладкость") + "  (shininess ${SpherePreview.shininessOf(smooth).toInt()})", style = MaterialTheme.typography.titleSmall)
                     Slider(value = smooth, onValueChange = { smooth = it }, valueRange = 0f..1f)
@@ -391,6 +426,19 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
                             val path = TextureMaker.freePath(makeName.ifBlank { "paint" }, taken)
                             put(path, PngWriter.encode(canvas.width, canvas.height, canvas.pixels), "painted")
                         }) { Text(uiL("Save picture", "Сохранить картинку")) }
+                    }
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                    if (maxWidth > 560.dp) {
+                        Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.weight(1.2f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { scene() }
+                            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { inspector() }
+                        }
+                    } else {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            scene()
+                            inspector()
+                        }
                     }
                 }
             }

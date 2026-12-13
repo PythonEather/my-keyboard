@@ -332,6 +332,39 @@ internal class PaintCanvas(val width: Int, val height: Int, initial: IntArray? =
  * colour times picture, ambient plus the light times N.L, a Blinn-Phong highlight (specular * pow(N.H, shininess)), then emission added.
  * It is a drawing, not the real renderer: the light and the ambient are fixed here, and the sphere is seen from the front.
  */
+internal object FloorPreview {
+    /** A ground plane seen in perspective with the picture on it: [repeat] pictures across the near edge. 0xAARRGGBB. */
+    fun render(w: Int, h: Int, tex: IntArray?, tw: Int, th: Int, color: Int, emissive: Int, repeat: Int): IntArray {
+        val out = IntArray(w * h) { 0xFF4A4E55.toInt() }
+        val horizon = h / 6
+        for (py in horizon + 1 until h) {
+            val near = (py - horizon).toFloat() / (h - horizon) // 1 at the bottom, 0 at the horizon
+            val z = 1f / near
+            if (z > 7f) continue
+            val light = 0.6f + 0.4f * near
+            for (px in 0 until w) {
+                val x = (px - w / 2f) / w * z
+                if (x < -2f || x > 2f) continue
+                var t = 0xFFB0B0B0.toInt()
+                if (tex != null && tw > 0 && th > 0) {
+                    val u = (x + 2f) * repeat
+                    val v = z * repeat
+                    val tx = ((u - kotlin.math.floor(u)) * tw).toInt().coerceIn(0, tw - 1)
+                    val ty = ((v - kotlin.math.floor(v)) * th).toInt().coerceIn(0, th - 1)
+                    t = tex[ty * tw + tx]
+                }
+                var rgb = 0xFF000000.toInt()
+                for (shift in intArrayOf(16, 8, 0)) {
+                    val c = ((t shr shift) and 0xFF) * ((color shr shift) and 0xFF) / 255f * light + ((emissive shr shift) and 0xFF)
+                    rgb = rgb or (c.toInt().coerceIn(0, 255) shl shift)
+                }
+                out[py * w + px] = rgb
+            }
+        }
+        return out
+    }
+}
+
 internal object SpherePreview {
     /** The same defaults the renderer uses when a material has none (Scene3dRenderer.kt). */
     const val DEFAULT_SPECULAR = 0.2f

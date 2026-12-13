@@ -423,3 +423,10 @@ Both ways of putting a picture from the Textures screen into a scene are built. 
 - **MCP.** `scene_materials` (read, no Write switch) lists the slots of a scene file (picture, colour, how many objects use each) and the objects that have a picture or a slot. `set_object_texture` (needs Write) puts a picture of the project on one object, or `""` for none, or `reset` for the model's own; an object that used a slot takes the slot's values first and lets go of it. `set_material_slot` (needs Write) makes or changes a slot (`texture`, `color`, `emissive`, `shininess`, `specular`; fields not sent stay) and can hand it to objects with `objects`. Both write tools have `dry_run`, keep the old project for undo, and write the scene file in the Studio's layout. They change only objects the scene file itself lists. All three are in `docs/MCP.md`.
 - **Tests.** `SceneMaterialSlotsTest` (a slot read, written back, let go of when changed by hand, unknown names, the text edits and the file check) and `McpMaterialToolsTest` (the three tools with a fake writer, Write switch off, dry run, bad arguments) are written. The manual workflow **Test materials** runs them with `McpDocsTest` and `SceneFileTest`.
 - **Not done.** Nothing here has been compiled as an Android app, run on GitHub or tried on a phone. `docs/MCP.md` was written from the tool list by a script that reproduces the existing `texture_info` and `make_texture` entries exactly, but `McpDocsTest` has not run on it. Not built: a `kb.supports` flag for slots, a UI to rename or delete a slot (an MCP call or the file text does it), applying the sphere's colour, smoothness and emission from the Textures screen, and slots for the objects of a map.
+
+## Textures screen (12.2.0 beta 7)
+
+- Textures screen laid out like an editor: preview and picture thumbnails on the left, material settings on the right (one column in portrait).
+- New floor preview next to the sphere, with 1x and 3x repeat (preview only). The first picture is selected when the screen opens.
+
+The previews are drawings, not the real renderer. No MCP change: `texture_info` and `make_texture` work as before.
