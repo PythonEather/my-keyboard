@@ -14,6 +14,143 @@ class ShaderGraphTest {
 
     private val src = "shaders/g.graph.json"
 
+    // ---- 12.2.0 beta 14: noise, gradient, water, dissolve and the alpha socket of the output
+
+    /** The starter graph with the extra nodes added one after the other; their ids are 5, 6, ... */
+    private fun with(vararg kinds: String): ShaderGraph.Graph {
+        var g = ShaderGraph.starter()
+        for (k in kinds) g = ShaderGraph.addNode(g, k, 0f, 0f)
+        return g
+    }
+
+    @Test fun theNewKindsAreKnownAndGiveOutANumber() {
+        for (k in listOf("noise", "gradient", "water", "dissolve")) {
+            assertTrue(k, k in ShaderGraph.KINDS)
+            val g = with(k)
+            assertEquals(k, ShaderGraph.Type.FLOAT, ShaderGraph.typeOf(g, 5))
+        }
+        assertEquals(listOf("colour", "alpha"), ShaderGraph.inputsOf("output"))
+        assertEquals(listOf("scale"), ShaderGraph.inputsOf("noise"))
+        assertEquals(listOf("scale", "speed"), ShaderGraph.inputsOf("water"))
+        assertEquals(listOf("value", "amount"), ShaderGraph.inputsOf("dissolve"))
+        assertTrue(ShaderGraph.inputsOf("gradient").isEmpty())
+    }
+
+    @Test fun aNoiseNodeWritesTheHelperOnceAndUsesTheScale() {
+        var g = with("noise", "noise")
+        g = ShaderGraph.setVal(g, 5, "scale", 8f)
+        g = ShaderGraph.connect(g, 5, 3, "t")
+        g = ShaderGraph.connect(g, 6, 3, "a")
+        val code = ShaderGraph.generate(g, src)
+        assertTrue(code, code.contains("float kbNoise(vec2 p) {"))
+        assertEquals(code, 1, Regex("float kbNoise\\(").findAll(code).count())
+        assertEquals(code, 1, Regex("float kbHash\\(").findAll(code).count())
+        assertTrue(code, code.contains("  float n5 = kbNoise(uv * 8.0);\n"))
+        assertTrue(code, code.contains("  float n6 = kbNoise(uv * 5.0);\n"))
+        // the helpers come before shade
+        assertTrue(code, code.indexOf("float kbNoise") < code.indexOf(ShaderHook.SIGNATURE))
+        val report = ShaderHook.check(code)
+        assertTrue(report.errors.joinToString(), report.ok)
+        assertFalse(ShaderHook.usesTime(code))
+    }
+
+    @Test fun aNoiseNodeThatLeadsNowhereWritesNoHelper() {
+        val code = ShaderGraph.generate(with("noise"), src)
+        assertFalse(code, code.contains("kbNoise"))
+        assertFalse(code, code.contains("kbHash"))
+    }
+
+    @Test fun aGradientIsTheVOfThePicture() {
+        var g = with("gradient")
+        g = ShaderGraph.connect(g, 5, 3, "t")
+        val code = ShaderGraph.generate(g, src)
+        assertTrue(code, code.contains("  float n5 = uv.y;\n"))
+        assertTrue(code, code.contains("mix(n1, n2, n5)"))
+        assertTrue(ShaderHook.check(code).ok)
+    }
+
+    @Test fun aWaterNodeReadsTheTime() {
+        var g = with("water")
+        g = ShaderGraph.setVal(g, 5, "scale", 4f)
+        g = ShaderGraph.setVal(g, 5, "speed", 2f)
+        g = ShaderGraph.connect(g, 5, 3, "t")
+        val code = ShaderGraph.generate(g, src)
+        assertTrue(code, code.contains("  float n5 = 0.5 + 0.25 * sin(uv.x * 4.0 + time * 2.0) + 0.25 * sin(uv.y * 4.0 * 1.3 - time * 2.0 * 0.7);\n"))
+        assertTrue(ShaderHook.check(code).ok)
+        assertTrue(ShaderHook.usesTime(code))
+    }
+
+    @Test fun aWaterNodeThatLeadsNowhereDoesNotMakeTheSceneMove() {
+        assertFalse(ShaderHook.usesTime(ShaderGraph.generate(with("water"), src)))
+    }
+
+    @Test fun aWiredScaleIsUsedInsteadOfItsNumber() {
+        var g = with("noise", "time")
+        g = ShaderGraph.connect(g, 6, 5, "scale")
+        g = ShaderGraph.connect(g, 5, 3, "t")
+        val code = ShaderGraph.generate(g, src)
+        assertTrue(code, code.contains("  float n5 = kbNoise(uv * n6);\n"))
+    }
+
+    @Test fun aColourWiredIntoANumberInputUsesItsFirstChannel() {
+        var g = with("noise")
+        g = ShaderGraph.connect(g, 2, 5, "scale")
+        g = ShaderGraph.connect(g, 5, 3, "t")
+        val code = ShaderGraph.generate(g, src)
+        assertTrue(code, code.contains("kbNoise(uv * (n2).x)"))
+    }
+
+    @Test fun dissolveWiredIntoTheAlphaMakesTheAlphaAStep() {
+        var g = with("noise", "dissolve")
+        g = ShaderGraph.setVal(g, 6, "amount", 0.3f)
+        g = ShaderGraph.connect(g, 5, 6, "value")
+        g = ShaderGraph.connect(g, 6, 4, "alpha")
+        val code = ShaderGraph.generate(g, src)
+        assertTrue(code, code.contains("  float n6 = step(0.3, n5);\n"))
+        assertTrue(code, code.contains("  return vec4(n3, n6);\n"))
+        assertTrue(code, code.contains("alphaCut"))
+        val report = ShaderHook.check(code)
+        assertTrue(report.errors.joinToString(), report.ok)
+    }
+
+    @Test fun anAlphaThatIsAColourUsesItsFirstChannel() {
+        val g = ShaderGraph.connect(ShaderGraph.starter(), 3, 4, "alpha")
+        val code = ShaderGraph.generate(g, src)
+        assertTrue(code, code.contains("(n3).x);\n"))
+    }
+
+    @Test fun withNothingWiredIntoTheAlphaTheObjectsOwnAlphaStaysAndNoNoteIsWritten() {
+        val code = ShaderGraph.generate(ShaderGraph.starter(), src)
+        assertTrue(code, code.contains(", base.a);\n"))
+        assertFalse(code, code.contains("alphaCut"))
+    }
+
+    @Test fun theNewNodesAndTheAlphaWireSurviveTheFile() {
+        var g = with("noise", "dissolve", "water", "gradient")
+        g = ShaderGraph.connect(g, 5, 6, "value")
+        g = ShaderGraph.connect(g, 6, 4, "alpha")
+        g = ShaderGraph.setVal(g, 7, "speed", 3.5f)
+        assertEquals(g, ShaderGraph.parse(ShaderGraph.toJson(g)))
+    }
+
+    @Test fun aGraphFileFromBeta13StillOpens() {
+        val old = """{"format":"kb-shader-graph","version":1,"nodes":[{"id":1,"kind":"picture","x":0,"y":0},{"id":2,"kind":"output","x":100,"y":0}],"wires":[{"from":1,"to":2,"input":"colour"}]}"""
+        val g = ShaderGraph.parse(old)
+        assertTrue(ShaderGraph.generate(g, src).contains("  return vec4(n1, base.a);\n"))
+    }
+
+    @Test fun aWireIntoTheAlphaOfAnotherNodeIsRefused() {
+        val g = with("noise")
+        assertNotNull(failure { ShaderGraph.connect(g, 5, 3, "alpha") })
+        assertNotNull(failure { ShaderGraph.parse("""{"nodes":[{"id":1,"kind":"gradient"},{"id":2,"kind":"output"}],"wires":[{"from":1,"to":2,"input":"zz"}]}""") })
+    }
+
+    @Test fun describeNamesTheNewNodesAndTheirNumbers() {
+        val text = ShaderGraph.describe(with("noise", "dissolve"))
+        assertTrue(text, text.contains("node 5: noise (scale = 5.0)"))
+        assertTrue(text, text.contains("node 6: dissolve (value = 0.5, amount = 0.5)"))
+    }
+
     @Test fun starterMakesTheMixOfPictureAndColour() {
         val code = ShaderGraph.generate(ShaderGraph.starter(), src)
         assertTrue(code, code.startsWith("// Made by the shader graph from $src."))

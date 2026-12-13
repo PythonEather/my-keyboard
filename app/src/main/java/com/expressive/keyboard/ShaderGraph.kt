@@ -16,7 +16,15 @@ import java.util.Locale
  *  - time      seconds (`time`), a number. A graph that reaches it keeps the scene drawing every frame.
  *  - multiply, add   a and b. Numbers and colours mix: a number next to a colour is used for each of r, g and b.
  *  - mix       a, b and t: a at t = 0, b at t = 1.
- *  - output    the colour of the surface. Every graph has exactly one. Nothing wired in: the object's own colour. The alpha stays `base.a`.
+ *  - output    the colour of the surface and (beta 14) its alpha. Every graph has exactly one. Nothing wired into `colour`: the object's own
+ *              colour. Nothing wired into `alpha`: the object's own alpha (`base.a`).
+ *
+ * Nodes added in beta 14 (each gives out one number):
+ *  - noise     `scale`. A soft random pattern (value noise) of the picture coordinate `uv * scale`, 0 to 1. Writes a small helper function.
+ *  - gradient  `uv.y`, 0 to 1 along the v direction of the picture. It has no inputs.
+ *  - water     `scale`, `speed`. A moving wave pattern of `uv` and the time, 0 to 1. A graph that reaches it reads the time.
+ *  - dissolve  `value`, `amount`. 1 where `value` is at least `amount`, otherwise 0. Wire a noise into `value` and the output `alpha`: the
+ *              engine drops a pixel whose alpha is below the material's `alphaCut`, so it only cuts when `alphaCut` is above 0.
  *
  * An input that has no wire has a number of its own (shown in the node). Only nodes that lead to the output are written into the shader.
  *
@@ -30,7 +38,7 @@ internal object ShaderGraph {
     /** What a node gives out: one number, or a colour (three numbers). */
     enum class Type { FLOAT, VEC3 }
 
-    val KINDS = listOf("picture", "colour", "time", "multiply", "add", "mix", "output")
+    val KINDS = listOf("picture", "colour", "time", "multiply", "add", "mix", "noise", "gradient", "water", "dissolve", "output")
 
     fun title(kind: String): String = when (kind) {
         "picture" -> "Picture"
@@ -39,6 +47,10 @@ internal object ShaderGraph {
         "multiply" -> "Multiply"
         "add" -> "Add"
         "mix" -> "Mix"
+        "noise" -> "Noise"
+        "gradient" -> "Gradient"
+        "water" -> "Water"
+        "dissolve" -> "Dissolve"
         else -> "Output"
     }
 
@@ -46,7 +58,10 @@ internal object ShaderGraph {
     fun inputsOf(kind: String): List<String> = when (kind) {
         "multiply", "add" -> listOf("a", "b")
         "mix" -> listOf("a", "b", "t")
-        "output" -> listOf("colour")
+        "noise" -> listOf("scale")
+        "water" -> listOf("scale", "speed")
+        "dissolve" -> listOf("value", "amount")
+        "output" -> listOf("colour", "alpha")
         else -> emptyList()
     }
 
@@ -56,6 +71,9 @@ internal object ShaderGraph {
         "multiply" -> linkedMapOf("a" to 1f, "b" to 1f)
         "add" -> linkedMapOf("a" to 0f, "b" to 0f)
         "mix" -> linkedMapOf("a" to 0f, "b" to 1f, "t" to 0.5f)
+        "noise" -> linkedMapOf("scale" to 5f)
+        "water" -> linkedMapOf("scale" to 6f, "speed" to 1f)
+        "dissolve" -> linkedMapOf("value" to 0.5f, "amount" to 0.5f)
         else -> emptyMap()
     }
 
@@ -216,7 +234,7 @@ internal object ShaderGraph {
         val n = g.node(id) ?: return Type.FLOAT
         return when (n.kind) {
             "picture", "colour" -> Type.VEC3
-            "time" -> Type.FLOAT
+            "time", "noise", "gradient", "water", "dissolve" -> Type.FLOAT
             "multiply", "add" -> promote(inType(g, n, "a"), inType(g, n, "b"))
             "mix" -> promote(inType(g, n, "a"), inType(g, n, "b"))
             else -> Type.VEC3
@@ -240,6 +258,19 @@ internal object ShaderGraph {
         else -> "($expr).x"
     }
 
+    /** The helper functions a noise node needs. They come before `shade` in the file (a shader file may hold helpers, see ShaderHook). */
+    private const val NOISE_HELPERS = "float kbHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n" +
+        "float kbNoise(vec2 p) {\n" +
+        "  vec2 i = floor(p);\n" +
+        "  vec2 f = fract(p);\n" +
+        "  f = f * f * (3.0 - 2.0 * f);\n" +
+        "  float a = kbHash(i);\n" +
+        "  float b = kbHash(i + vec2(1.0, 0.0));\n" +
+        "  float c = kbHash(i + vec2(0.0, 1.0));\n" +
+        "  float d = kbHash(i + vec2(1.0, 1.0));\n" +
+        "  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);\n" +
+        "}\n"
+
     /** The shader text for a graph, with [source] (the graph file) named in the first line. */
     fun generate(g: Graph, source: String): String {
         require(!hasCycle(g)) { "The wires make a loop." }
@@ -253,6 +284,9 @@ internal object ShaderGraph {
         visit(g.output.id)
         val sb = StringBuilder()
         sb.append("// Made by the shader graph from ").append(source).append(". Change the graph: the next change of the graph writes this file again.\n")
+        val alphaWire = g.wireTo(g.output.id, "alpha")
+        if (alphaWire != null) sb.append("// The alpha only cuts pixels when the object's material has alphaCut above 0 (the engine drops a pixel whose alpha is below alphaCut).\n")
+        if (order.any { g.node(it)?.kind == "noise" }) sb.append(NOISE_HELPERS)
         sb.append(ShaderHook.SIGNATURE).append(" {\n")
         fun arg(n: Node, input: String, want: Type): String {
             val w = g.wireTo(n.id, input)
@@ -268,6 +302,14 @@ internal object ShaderGraph {
                 "picture" -> "base.rgb"
                 "colour" -> "vec3(${lit(n.vals["r"] ?: 0f)}, ${lit(n.vals["g"] ?: 0f)}, ${lit(n.vals["b"] ?: 0f)})"
                 "time" -> "time"
+                "noise" -> "kbNoise(uv * ${arg(n, "scale", Type.FLOAT)})"
+                "gradient" -> "uv.y"
+                "water" -> {
+                    val sc = arg(n, "scale", Type.FLOAT)
+                    val sp = arg(n, "speed", Type.FLOAT)
+                    "0.5 + 0.25 * sin(uv.x * $sc + time * $sp) + 0.25 * sin(uv.y * $sc * 1.3 - time * $sp * 0.7)"
+                }
+                "dissolve" -> "step(${arg(n, "amount", Type.FLOAT)}, ${arg(n, "value", Type.FLOAT)})"
                 "multiply" -> "${arg(n, "a", t)} * ${arg(n, "b", t)}"
                 "add" -> "${arg(n, "a", t)} + ${arg(n, "b", t)}"
                 else -> "mix(${arg(n, "a", t)}, ${arg(n, "b", t)}, ${arg(n, "t", Type.FLOAT)})"
@@ -277,7 +319,8 @@ internal object ShaderGraph {
         val out = g.output
         val w = g.wireTo(out.id, "colour")
         val colour = if (w != null) coerce("n${w.from}", typeOf(g, w.from), Type.VEC3) else "base.rgb"
-        sb.append("  return vec4(").append(colour).append(", base.a);\n")
+        val alpha = if (alphaWire != null) coerce("n${alphaWire.from}", typeOf(g, alphaWire.from), Type.FLOAT) else "base.a"
+        sb.append("  return vec4(").append(colour).append(", ").append(alpha).append(");\n")
         sb.append("}\n")
         return sb.toString()
     }

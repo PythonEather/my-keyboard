@@ -36,13 +36,15 @@ import kotlin.math.roundToInt
 
 /*
  * 12.2.0 beta 13, PocketLight Shaders: the node graph, the part you see (the model and the shader text are in ShaderGraph.kt).
+ * 12.2.0 beta 14: the nodes noise, gradient, water and dissolve, and an alpha socket on the output node (rows only; the rest is in ShaderGraph.kt).
  *
  * Nodes are boxes, wires are curves. Everything is drawn from fixed sizes (NODE_W, HEAD, ROW), so a socket is always where its wire ends.
  *
  *  - Drag the empty space to move the view. Drag the title of a node to move the node. Tap a title to pick the node (then Delete works).
  *  - To wire: tap the round dot on the right of a node (it lights up), then a round dot on the left of another node. An input takes one
  *    wire; a new one replaces the old. Tap a connected dot on the left to cut its wire.
- *  - An input with no wire shows a number of its own; a colour node shows its r, g, b.
+ *  - An input with no wire shows a number of its own; a colour node shows its r, g, b. The output's colour and alpha sockets show no number
+ *    (nothing wired in: the object's own colour and alpha).
  *  - Add opens the list of nodes. A change that cannot be made (a wire that would loop) says why in the line under the buttons.
  */
 private const val NODE_W = 136f
@@ -59,7 +61,11 @@ private fun rowsOf(kind: String): List<GRow> = when (kind) {
     "time" -> listOf(GRow("seconds", null, null, true))
     "multiply", "add" -> listOf(GRow("result", null, null, true), GRow("a", "a", "a", false), GRow("b", "b", "b", false))
     "mix" -> listOf(GRow("result", null, null, true), GRow("a", "a", "a", false), GRow("b", "b", "b", false), GRow("t", "t", "t", false))
-    else -> listOf(GRow("colour", "colour", null, false))
+    "noise" -> listOf(GRow("value", null, null, true), GRow("scale", "scale", "scale", false))
+    "gradient" -> listOf(GRow("value", null, null, true))
+    "water" -> listOf(GRow("value", null, null, true), GRow("scale", "scale", "scale", false), GRow("speed", "speed", "speed", false))
+    "dissolve" -> listOf(GRow("alpha", null, null, true), GRow("value", "value", "value", false), GRow("amount", "amount", "amount", false))
+    else -> listOf(GRow("colour", "colour", null, false), GRow("alpha", "alpha", null, false))
 }
 
 private fun nodeHeight(kind: String): Float = HEAD + rowsOf(kind).size * ROW + 4f

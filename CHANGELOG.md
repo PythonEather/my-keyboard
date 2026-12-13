@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 14
+
+- Four new nodes in the shader graph (**+ Node**): **Noise** (input scale: a soft random pattern, 0 to 1), **Gradient** (0 to 1 along the picture, no inputs), **Water** (inputs scale and speed: a moving wave pattern, 0 to 1; a graph that reaches it moves the scene every frame) and **Dissolve** (inputs value and amount: 1 where value is at least amount, otherwise 0). Each gives out one number.
+- The **Output** node has a new **alpha** socket. Nothing wired: the object's own alpha, as before. Wire a Dissolve into it (with a Noise into the Dissolve's value) to cut holes. The engine only drops a pixel when the object's material has `alphaCut` above 0, so set `alphaCut` on the material (for example 0.5) or nothing is cut.
+- Graph files from beta 13 open as before.
+- AI (MCP): `shader_graph` and `write_shader_graph` know the new nodes and the alpha input (the text of `shader_graph` and `docs/MCP.md` say how).
+- More unit tests in `ShaderGraphTest`. Not compiled as an app and not tried on a phone yet.
+
 ## 12.2.0 beta 13
 
 - Shader node graph. The shader editor (the **Shader** button) has a new **+ New graph** button. It makes `shaders/graphN.frag` and its graph `shaders/graphN.graph.json` from a starter graph (the picture mixed with a colour). A shader that a graph makes has two views, **Graph** and **Code**.
