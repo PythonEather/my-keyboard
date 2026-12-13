@@ -6,6 +6,7 @@ package com.expressive.keyboard
  *  - [setObjectTexture] puts a picture (or "no picture", or the model's own again) on one object of a scene file.
  *  - [setSlot] makes or changes a material slot (`materials` of the scene file) and can hand it to objects.
  *  - [describe] lists the slots and what each object of a scene file has, for the MCP tool scene_materials.
+ *  - 12.2.0 beta 11: [setObjectShader] puts a shader file (see [ShaderHook]) on one object, for the MCP tool set_object_shader.
  *
  * Both edits work on the JSON of the file as it is (MiniJson in, SceneFile.toText out), so every other field stays as it was; only the
  * layout of the text is the Studio's own (one line for each top-level field and one for each object), as when Save scene writes it.
@@ -91,6 +92,38 @@ internal object SceneMaterials {
     }
 
     /**
+     * 12.2.0 beta 11: puts the shader file [shader] on the object [objectId] (a project path ending in .frag or .glsl), or takes it off with null or "".
+     * Like [setObjectTexture], an object that used a material slot takes the slot's values as its own first (it lets go of the slot).
+     */
+    fun setObjectShader(path: String, text: String, objectId: String, shader: String?): Edit {
+        val m = root(path, text)
+        val objects = objectsOf(m)
+        val i = indexOf(objects, objectId)
+        if (i < 0) notThere(objectId)
+        val clean: String? = if (shader.isNullOrEmpty()) null else (ShaderHook.cleanPath(shader)
+            ?: throw IllegalArgumentException("\"$shader\" is not a usable shader file name (a .frag or .glsl file of the project, for example shaders/pulse.frag)"))
+        val t = plain(objects[i] as Map<*, *>)
+        val had = t["material"]
+        val own = LinkedHashMap<String, Any?>()
+        var left: String? = null
+        when (had) {
+            is Map<*, *> -> own.putAll(plain(had))
+            is String -> {
+                (slotsOf(m)[had] as? Map<*, *>)?.let { own.putAll(plain(it)) }
+                left = had
+            }
+            else -> {}
+        }
+        if (clean == null) own.remove("shader") else own["shader"] = clean
+        if (own.isEmpty()) t.remove("material") else t["material"] = own
+        objects[i] = t
+        m["objects"] = objects
+        val what = if (clean == null) "no shader of its own (the built-in shader)" else "the shader $clean"
+        val summary = "$objectId now has $what" + (left?.let { " (it let go of the material slot \"$it\"; the slot itself is unchanged)" } ?: "") + "."
+        return Edit(SceneFile.toText(m), summary)
+    }
+
+    /**
      * Makes the slot [name], or changes it: each key of [fields] (texture, color, emissive, specular, shininess ...) replaces that key of the
      * slot, a null value removes it, and keys not named stay as they were. [assign] are ids of objects that then use the slot (what they had
      * as their own material is replaced by the name).
@@ -140,6 +173,7 @@ internal object SceneMaterials {
         s.emissive?.let { parts += "emission ${hex(it)}" }
         s.shininess?.let { parts += "shininess ${SceneSource.fmt(it)}" }
         s.specular?.let { parts += "specular ${SceneSource.fmt(it)}" }
+        s.shader?.let { parts += "shader $it" }
         return "  $name: " + (if (parts.isEmpty()) "nothing set" else parts.joinToString(", ")) + " (used by $users object" + (if (users == 1) "" else "s") + ")"
     }
 
@@ -167,10 +201,12 @@ internal object SceneMaterials {
             val mat = o["material"] as? Map<*, *>
             val tex = mat?.get("texture") as? String
             val slot = mat?.get("slot") as? String
-            if (tex == null && slot == null) { plainCount++; continue }
+            val shader = mat?.get("shader") as? String
+            if (tex == null && slot == null && shader == null) { plainCount++; continue }
             val bits = ArrayList<String>()
             if (slot != null) bits += "slot $slot"
             if (tex != null) bits += if (tex.isEmpty()) "no picture" else "picture $tex" + (if (!tex.startsWith("data:") && !exists(tex)) " (not in the project)" else "")
+            if (shader != null) bits += "shader $shader" + (if (!exists(shader)) " (not in the project)" else "")
             lines += "  ${o["id"] ?: "?"}: " + bits.joinToString(", ")
         }
         sb.append("Objects: ${objects.size}; ${lines.size} with a picture or a slot, $plainCount without.\n")

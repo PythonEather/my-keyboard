@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 11
+
+- Material shaders in the engine. A material (an object's, or a slot's) may name a shader file of the project, `"shader": "shaders/pulse.frag"`. The file holds one function, `vec4 shade(vec4 base, vec3 world, vec3 normal, vec2 uv, float time)`, which returns the colour of the surface before the engine lights it. The lights, shadows, reflection, fog and emission stay the engine's.
+- A shader that is missing, fails the text check or does not compile never stops the scene: the object keeps the built-in look and the error (with the line of your file) is written to the Log tab. A new version that fails leaves the last good one.
+- AI (MCP): two new tools, check_shader (read) and set_object_shader (needs the Write switch, with a dry run). scene_materials shows shaders.
+- No editor yet: write the file in the Files tab, put it on an object in the scene file, then Update plugin. The shader editor is the next betas.
+- Not compiled as an app and not tried on a phone yet.
+
 ## 12.2.0 beta 10
 
 - Import model is in the Studio's top toolbar, next to Textures (in the portrait Studio it stays in the Files tab).

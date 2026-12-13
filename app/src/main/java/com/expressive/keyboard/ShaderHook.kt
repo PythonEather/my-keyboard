@@ -1,0 +1,111 @@
+package com.expressive.keyboard
+
+/*
+ * 12.2.0 beta 11, PocketLight Shaders: a material may name its own shader file (`"material": { "shader": "shaders/pulse.frag" }`).
+ *
+ * A shader file holds one function, and the engine puts it into its own fragment shader:
+ *
+ *     vec4 shade(vec4 base, vec3 world, vec3 normal, vec2 uv, float time)
+ *
+ * [base] is the colour the surface has before lighting (the object's colour times its picture), [world] and [normal] are the position and
+ * the direction of the surface in the world, [uv] is the picture coordinate and [time] is `uTime`, in seconds (it starts again every hour).
+ * The function returns the colour that is then lit: the lights, the sun shadow, the reflection, the emission and the fog stay the engine's.
+ * An object with a shader is drawn on its own (never in an instanced group), and still casts a shadow like any other object.
+ *
+ * [build] makes the whole fragment shader text from the built-in one, so the lighting exists once. [check] reads the file text only (the
+ * phone's driver is the real compiler). [explain] puts the line numbers of a driver's error text back to the lines of the shader file.
+ *
+ * No Android classes here, so it is unit-tested on a plain JVM.
+ */
+internal object ShaderHook {
+    const val MAX_CHARS = 16_000
+    const val SIGNATURE = "vec4 shade(vec4 base, vec3 world, vec3 normal, vec2 uv, float time)"
+
+    /** The line of the built-in fragment shader the call is put in front of: the colour is known there and the alpha test follows. */
+    private const val HOOK_LINE = "  if (base.a < uAlphaCut) discard;"
+    private const val HOOK_CALL = "  base = shade(base, vWorld, vNormal, vUv, uTime);\n"
+
+    private const val P = """(?:(?:lowp|mediump|highp)\s+)?"""
+    private val SHADE = Regex(
+        """\b${P}vec4\s+shade\s*\(\s*(?:in\s+)?${P}vec4\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec2\s+\w+\s*,\s*(?:in\s+)?${P}float\s+\w+\s*\)"""
+    )
+    private val COMMENTS = Regex("""/\*[\s\S]*?\*/|//[^\n]*""")
+    private val VERSION = Regex("""#\s*version""")
+    private val MAIN = Regex("""\bvoid\s+main\s*\(""")
+    private val OWN_TIME = Regex("""\buniform\s+(?:(?:lowp|mediump|highp)\s+)?float\s+uTime\b""")
+    private val HIGHP = Regex("""\bhighp\b""")
+    private val DISCARD = Regex("""\bdiscard\b""")
+    private val LOG_LINE = Regex("""(ERROR|WARNING): (\d+):(\d+):""")
+
+    /** A shader file name a material may use: a project path that ends in .frag or .glsl, with no way out of the project. Null when it is not one. */
+    fun cleanPath(raw: String): String? {
+        val p = raw.trim()
+        if (p.isEmpty() || p.length > 120) return null
+        if (p.startsWith("/") || p.contains("..") || p.contains("\\") || p.any { it.code < 32 }) return null
+        val ext = p.substringAfterLast('.', "").lowercase()
+        return if (ext == "frag" || ext == "glsl") p else null
+    }
+
+    class Report(val errors: List<String>, val warnings: List<String>) {
+        val ok: Boolean get() = errors.isEmpty()
+
+        /** The report as the MCP tool says it. */
+        fun text(path: String): String {
+            val sb = StringBuilder()
+            if (ok) sb.append(path).append(": the text looks right.") else sb.append(path).append(": ").append(errors.size).append(if (errors.size == 1) " problem." else " problems.")
+            for (e in errors) sb.append("\nProblem: ").append(e)
+            for (w in warnings) sb.append("\nWarning: ").append(w)
+            sb.append("\nThis is a check of the text only. The phone compiles the shader the first time a scene uses it; a compile error then shows in the Log tab with the line of this file.")
+            return sb.toString()
+        }
+    }
+
+    /** Reads the text of a shader file: the things that are certainly wrong are errors, the things that cost time on a cheap phone are warnings. */
+    fun check(code: String): Report {
+        val errors = ArrayList<String>()
+        val warnings = ArrayList<String>()
+        if (code.isBlank()) { errors += "The shader file is empty."; return Report(errors, warnings) }
+        if (code.length > MAX_CHARS) errors += "The shader is ${code.length} characters long; the limit is $MAX_CHARS."
+        val plain = COMMENTS.replace(code, " ")
+        if (VERSION.containsMatchIn(plain)) errors += "Remove #version: the engine writes the header of the shader."
+        if (MAIN.containsMatchIn(plain)) errors += "Remove main(): the engine has its own main. Write the function shade instead."
+        if (!SHADE.containsMatchIn(plain)) errors += "The file must define: $SIGNATURE"
+        if (OWN_TIME.containsMatchIn(plain)) errors += "Remove your own uTime: the engine declares it (it is also the last argument of shade)."
+        var depth = 0
+        for (c in plain) {
+            if (c == '{') depth++ else if (c == '}') depth--
+            if (depth < 0) break
+        }
+        if (depth != 0) errors += "The braces { } do not match."
+        if (HIGHP.containsMatchIn(plain)) warnings += "highp costs time on the Redmi 9C. Use mediump where the numbers are small."
+        if (DISCARD.containsMatchIn(plain)) warnings += "discard costs time on the Redmi 9C, because the phone cannot skip the pixels behind it early. Use alphaCut in the material when you can."
+        return Report(errors, warnings)
+    }
+
+    class Built(val text: String, /** Subtract this from a line number of the driver's error text to get the line of the shader file. */ val offset: Int)
+
+    /** The fragment shader of the object: the built-in one with the shader file put before `main` and one call to it after the colour is made. */
+    fun build(code: String, fastShadow: Boolean): Built {
+        val src = Scene3dShaders.frag(fastShadow, false)
+        val at = src.indexOf("void main() {")
+        if (at < 0) throw IllegalStateException("the built-in fragment shader has no main")
+        val head = src.substring(0, at).replace("#define MAXL 8", "#define MAXL 8\nuniform float uTime;")
+        val body = src.substring(at)
+        if (!body.contains(HOOK_LINE)) throw IllegalStateException("the built-in fragment shader has no place for the shade call")
+        val hooked = body.replace(HOOK_LINE, HOOK_CALL + HOOK_LINE)
+        val text = head + "// ---- shader file ----\n" + code.trimEnd() + "\n// ---- end of shader file ----\n" + hooked
+        return Built(text, head.count { it == '\n' } + 1)
+    }
+
+    /** The driver's error text with its line numbers moved to the lines of the shader file (a line in the engine's own part says so). */
+    fun explain(log: String, offset: Int): String {
+        val t = log.trim()
+        if (t.isEmpty()) return ""
+        return t.lines().filter { it.isNotBlank() }.joinToString("; ") { line ->
+            LOG_LINE.replace(line) { m ->
+                val n = m.groupValues[3].toInt() - offset
+                if (n >= 1) m.groupValues[1] + " line " + n + ":" else m.groupValues[1] + " (the engine's own part, line " + m.groupValues[3] + "):"
+            }
+        }
+    }
+}

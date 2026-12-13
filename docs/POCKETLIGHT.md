@@ -77,7 +77,7 @@ Model sources: a built-in shape (`cube`, `plane`, `sphere`, `cylinder`, `quad`),
 
 ### Material fields
 
-`color`, `emissive`, `specular` (0 to 4), `shininess` (1 to 512), `texture`, `unlit`, `doubleSided`, `alphaCut` (0 to 1). Whatever a material does not name comes from the model. Lighting is per pixel (Blinn-Phong).
+`color`, `emissive`, `specular` (0 to 4), `shininess` (1 to 512), `texture`, `unlit`, `doubleSided`, `alphaCut` (0 to 1), `shader` (a `.frag` or `.glsl` file of the plugin, see Material shaders at the end of this file). Whatever a material does not name comes from the model. Lighting is per pixel (Blinn-Phong).
 
 ### Changing a scene: `kb.scene(id, patch)`
 
@@ -153,7 +153,7 @@ scenes/house.json
 "objects": [ { "id": "wall1", "model": "box", "material": "brick" }, { "id": "wall2", "model": "box", "material": "brick" } ]
 ```
 
-- A slot holds the same fields as an object's `material` (`color`, `emissive`, `specular`, `shininess`, `texture`, `unlit`, `doubleSided`, `alphaCut`, `reflect`, `mirror`). An object's `material` is either a slot name (a string) or its own values (an object), as before.
+- A slot holds the same fields as an object's `material` (`color`, `emissive`, `specular`, `shininess`, `texture`, `unlit`, `doubleSided`, `alphaCut`, `reflect`, `mirror`, `shader`). An object's `material` is either a slot name (a string) or its own values (an object), as before.
 - `kb.loadScene` and the Studio give an object that names a slot the slot's values, so a game sees an ordinary `material` on the object. The `materials` field itself is not handed to the script. A slot name that `materials` does not list is a problem in the log and the Studio file list; that object then has no material of its own.
 - Slot names are letters, digits, `_` and `-`, up to 40; a file holds up to 32 slots.
 - **Save scene** writes the slot name and the `materials` table back. An object whose material was changed by hand (a colour, a picture) is written with its own values and is no longer linked to the slot.
@@ -449,3 +449,37 @@ The previews are drawings, not the real renderer. No MCP change: `texture_info` 
 - **Log.** The Log tab shows `import: models/fox.glb: <what happened>` for each model, or `import: no scene is open, so the model was not added to one`.
 - **Not built.** An MCP option to add the model to a scene (`import_model` only copies files), a choice of where the model lands, and an undo for the add other than the Studio's own undo.
 - **Tested.** Nothing: not compiled as an Android app, no unit test was run for this change, and nothing was tried on a phone.
+
+## Material shaders (12.2.0 beta 11)
+
+A material may name its own shader: a text file of the project that decides the colour of the surface before the engine lights it.
+
+```json
+{ "id": "crate", "model": "box", "material": { "shader": "shaders/pulse.frag" } }
+```
+
+`shader` works in an object's `material`, in a material slot (`materials`) and in a `kb.scene` patch. It must be a project path that ends in `.frag` or `.glsl`; any other value is dropped.
+
+- **The file.** One function, nothing else is required:
+
+  ```glsl
+  vec4 shade(vec4 base, vec3 world, vec3 normal, vec2 uv, float time)
+  ```
+
+  `base` is the colour before lighting (the object's colour times its picture), `world` and `normal` are the position and the direction of the surface in the world, `uv` is the picture coordinate and `time` is seconds (it starts again every hour). Return the colour to light. The lights, the sun shadow, the reflection, the emission, the fog and `alphaCut` stay the engine's, so the object still looks lit and sits in the scene.
+- **Do not write** `#version`, `main` or your own `uniform float uTime`: the engine writes the header and declares `uTime`. The file is at most 16000 characters. You may add your own helper functions and constants before `shade`.
+- **Example** (a crate that pulses orange):
+
+  ```glsl
+  vec4 shade(vec4 base, vec3 world, vec3 normal, vec2 uv, float time) {
+    float pulse = 0.5 + 0.5 * sin(time * 3.0);
+    vec3 tint = mix(base.rgb, vec3(1.0, 0.3, 0.1), pulse * 0.6);
+    return vec4(tint, base.a);
+  }
+  ```
+- **Cost.** An object with a shader is drawn on its own, never in an instanced group, so give shaders to a few objects. It still casts a shadow like any object, and it receives the sun shadow because the lighting is the engine's. `highp` and `discard` in the file are fine but cost time on the Redmi 9C.
+- **Errors.** A shader that does not exist, does not pass the text check or does not compile is written to the Log tab once, for example `scene: shader shaders/pulse.frag did not compile: ERROR line 3: ...` (the line is the line of your file). The object then keeps the built-in look. A new version that does not compile leaves the last version that did.
+- **When a change shows.** The engine reads shader files when the plugin is updated, like models and pictures: save the file, then **Update plugin** or **Save & Run**. Typing with a live preview is not built yet.
+- **MCP.** `check_shader` (read) checks the text of a shader file or of code you send. `set_object_shader` (needs Write) puts a shader file on one object of a scene file, or an empty string takes it off. The shader file itself is written with `write_file`. Both are in `docs/MCP.md`, and `scene_materials` now shows the shader of a slot or an object.
+- **Not built.** A shader button in the top toolbar and an editor with the scene next to it (beta 12), the node graph (beta 13), a `kb.supports` flag, shaders in instanced groups, a shader for the sky or a GL layer through a material, and a `shader` argument for `set_material_slot` (a slot can hold one when the scene file text says so).
+- **Tested.** Nothing was compiled as an Android app, no unit test was run for this change, and nothing was tried on a phone. `ShaderHookTest` and `McpShaderToolsTest` are written; the manual workflow **Test shaders** runs them with `McpDocsTest` and `SceneFileTest`. `docs/MCP.md` was written from the tool list by a script that reproduces an existing entry exactly, but `McpDocsTest` has not run on it.

@@ -43,6 +43,8 @@ internal class Locs(p: Int, depthOnly: Boolean) {
     val uShadowMap = if (depthOnly) -1 else u("uShadowMap")
     val uShadow = if (depthOnly) -1 else u("uShadow")
     val uAo = if (depthOnly) -1 else u("uAo")
+    /** 12.2.0 beta 11: only a program made from a material's shader file has it (the others give -1, and a call with -1 does nothing). */
+    val uTime = if (depthOnly) -1 else u("uTime")
 
     companion object {
         /** No program: every location is -1, and a call with -1 does nothing. */
@@ -91,6 +93,8 @@ internal class Scene3dRenderer(
     ) {
         /** 12.1.0 beta 66: the id of the scene object this surface belongs to (for the Studio's per-object cost). */
         @JvmField var owner: String? = null
+        /** 12.2.0 beta 11: the shader file of the object's material (null: the built-in shader). Such a surface is drawn on its own, never in a group. */
+        @JvmField var shader: String? = null
     }
 
     private val quality = AutoQuality()
@@ -205,6 +209,11 @@ internal class Scene3dRenderer(
         objectSpecs.clear()
         program = 0
         programFailed = false
+        // 12.2.0 beta 11: the programs of shader files go with the context too
+        customProgs.clear()
+        customTried.clear()
+        customSeen.clear()
+        spState = null; spFrame = null; spFx = null; spSunMat = null
         palCap = -1
         mainLocs = Locs.NONE
         cur = Locs.NONE
@@ -384,6 +393,125 @@ internal class Scene3dRenderer(
         return s
     }
 
+    // ------------------------------------------------------------------ 12.2.0 beta 11: a material's own shader (see ShaderHook)
+
+    /** The program made from one shader file, with the stamp of the file text it was made from. */
+    private class CustomProg(val stamp: Int, val program: Int, val locs: Locs)
+
+    /** The last program of each shader file that compiled. A new version that does not compile leaves it in use. */
+    private val customProgs = HashMap<String, CustomProg>()
+    /** The stamp of the version of each shader file that was tried last (it compiled or not), so a bad file is not tried again every frame. */
+    private val customTried = HashMap<String, Int>()
+    /** The frame in which each shader file was looked up last, so a file's stamp is read once a frame and not once for every surface. */
+    private val customSeen = HashMap<String, Int>()
+    private var customFrame = 0
+    /** What setSceneUniforms needs for the programs of shader files; written once a frame, before the main pass. */
+    private var spState: SceneState? = null
+    private var spFrame: SceneFrame? = null
+    private var spFx: SceneRender? = null
+    private var spSunMat: FloatArray? = null
+    private var spSun = -1
+    private var spShadowSize = 0
+    private var spLights = 0
+
+    /** Seconds for `time` in a shader file. It starts again every hour, so a float keeps its small steps. */
+    private fun customTime(): Float = ((SceneClock.nowNs() / 1_000_000L) % 3_600_000L) / 1000f
+
+    /**
+     * The program for the shader file [path], or null when there is none yet (the surface is then drawn with the built-in shader). A file that does
+     * not exist, does not pass the text check or does not compile is written to the Script log once, and the last version that compiled stays in use.
+     */
+    private fun customFor(path: String): CustomProg? {
+        if (customSeen[path] == customFrame) return customProgs[path]
+        customSeen[path] = customFrame
+        val have = customProgs[path]
+        val stamp = stampOf(path)
+        if (customTried[path] == stamp) return have
+        customTried[path] = stamp
+        val bytes = try { readFile(path) } catch (t: Throwable) { null }
+        if (bytes == null) {
+            say("scene: shader $path: there is no such file in the plugin" + (if (have != null) ", the last version is used" else ", the built-in shader is used"))
+            return have
+        }
+        val code = String(bytes, Charsets.UTF_8)
+        val report = ShaderHook.check(code)
+        if (!report.ok) {
+            say("scene: shader $path: " + report.errors.joinToString(" ") + (if (have != null) " The last version is used." else " The built-in shader is used."))
+            return have
+        }
+        for (w in report.warnings) say("scene: shader $path: $w")
+        val built = try { ShaderHook.build(code, fastShadow) } catch (t: Throwable) {
+            say("scene: shader $path: " + (t.message ?: t.javaClass.simpleName))
+            return have
+        }
+        val p = linkCustom(built, path)
+        if (p == 0) return have
+        have?.let { GLES20.glDeleteProgram(it.program) }
+        val made = CustomProg(stamp, p, Locs(p, false))
+        customProgs[path] = made
+        return made
+    }
+
+    /** Compiles and links the vertex shader of the scene with the fragment shader [built]. Returns the program, or 0 after saying why not. */
+    private fun linkCustom(built: ShaderHook.Built, path: String): Int {
+        val vs = compile(GLES20.GL_VERTEX_SHADER, Scene3dShaders.vert(paletteCap()))
+        if (vs == 0) return 0
+        val fs = GLES20.glCreateShader(GLES20.GL_FRAGMENT_SHADER)
+        GLES20.glShaderSource(fs, built.text)
+        GLES20.glCompileShader(fs)
+        val ok = IntArray(1)
+        GLES20.glGetShaderiv(fs, GLES20.GL_COMPILE_STATUS, ok, 0)
+        if (ok[0] == 0) {
+            say("scene: shader $path did not compile: " + ShaderHook.explain(GLES20.glGetShaderInfoLog(fs), built.offset))
+            GLES20.glDeleteShader(fs)
+            GLES20.glDeleteShader(vs)
+            return 0
+        }
+        val p = GLES20.glCreateProgram()
+        GLES20.glAttachShader(p, vs)
+        GLES20.glAttachShader(p, fs)
+        GLES20.glBindAttribLocation(p, 0, "aPos")
+        GLES20.glBindAttribLocation(p, 1, "aNormal")
+        GLES20.glBindAttribLocation(p, 2, "aUv")
+        GLES20.glBindAttribLocation(p, 3, "aJoints")
+        GLES20.glBindAttribLocation(p, 4, "aWeights")
+        GLES20.glLinkProgram(p)
+        GLES20.glDeleteShader(vs)
+        GLES20.glDeleteShader(fs)
+        GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
+        if (ok[0] == 0) {
+            say("scene: shader $path did not link: " + GLES20.glGetProgramInfoLog(p).trim())
+            GLES20.glDeleteProgram(p)
+            return 0
+        }
+        return p
+    }
+
+    /** Draws [s] with the program of its shader file, then goes back to the main program. */
+    private fun drawCustom(s: Surface, cp: CustomProg, culling: Boolean): Boolean {
+        val st = spState ?: return drawBuiltIn(s, culling)
+        val fr = spFrame ?: return drawBuiltIn(s, culling)
+        val fx = spFx ?: return drawBuiltIn(s, culling)
+        GLES20.glUseProgram(cp.program)
+        cur = cp.locs
+        setSceneUniforms(cp.locs, st, fr, fx, spLights, spSunMat, spSun, spShadowSize)
+        GLES20.glUniform1f(cp.locs.uTime, customTime())
+        val c = drawSurface(s, culling)   // `cur` is not the main program now, so this is the normal way of drawing a surface
+        GLES20.glUseProgram(program)
+        cur = mainLocs
+        resetDrawCache()
+        return c
+    }
+
+    /** The surface with the built-in shader, whatever its material says (used when the frame's numbers are not set). */
+    private fun drawBuiltIn(s: Surface, culling: Boolean): Boolean {
+        val keep = s.shader
+        s.shader = null
+        val c = drawSurface(s, culling)
+        s.shader = keep
+        return c
+    }
+
     // ------------------------------------------------------------------ models
 
     private val objectSpecs = HashMap<String, GlTexSpec>()
@@ -506,6 +634,7 @@ internal class Scene3dRenderer(
         frameObjects = 0
         frameCollectNs = 0L
         frameGroupNs = 0L
+        customFrame++
         val profiling = ObjectProfile.on
         sync(spec)
         if (!ensureProgram()) return false
@@ -579,6 +708,8 @@ internal class Scene3dRenderer(
             }
         }
 
+        // 12.2.0 beta 11: what the programs of shader files are given, the same as the main program gets below
+        spState = state; spFrame = frame; spFx = fx; spSunMat = sunMat; spSun = sun; spShadowSize = shadowSize; spLights = lightsInUse
         if (fx.skybox) drawSky(fx, state, frame)
         GLES20.glUseProgram(program)
         GLES20.glUniform1i(cur.uTex, 1)
@@ -797,6 +928,7 @@ internal class Scene3dRenderer(
                     if (p.skinned) rows else null, ov.reflect ?: 0f, seen, ov.mirror ?: 0f
                 )
                 s.owner = o.id
+                s.shader = ov.shader
                 if (s.translucent) translucent.add(s) else opaque.add(s)
             }
         }
@@ -925,6 +1057,7 @@ internal class Scene3dRenderer(
                     isTranslucent, dist, if (p.skinned) rows else null, ov.reflect ?: 0f, seen, ov.mirror ?: 0f
                 )
                 s.owner = o.id
+                s.shader = ov.shader
                 if (isTranslucent) translucent.add(s) else opaque.add(s)
             }
         }
@@ -1134,7 +1267,7 @@ internal class Scene3dRenderer(
         groupCount = 0
         for (s in opaque) {
             s.inGroup = false
-            if (s.part.skinned || s.mirror > 0f) continue
+            if (s.part.skinned || s.mirror > 0f || s.shader != null) continue
             var g: InstGroup? = null
             for (i in 0 until groupCount) if (groups[i].matches(s)) { g = groups[i]; break }
             if (g == null) {
@@ -1203,7 +1336,7 @@ internal class Scene3dRenderer(
         var step: InstGroup? = null
         for (s in translucent) {
             if (!s.seen) continue
-            if (s.part.skinned || s.mirror > 0f) {
+            if (s.part.skinned || s.mirror > 0f || s.shader != null) {
                 if (step != null && step.plain) { step.items.add(s); continue }
                 step = nextTransStep(count++, s).also { it.plain = true }
                 step.items.add(s)
@@ -1509,6 +1642,12 @@ internal class Scene3dRenderer(
     }
 
     private fun drawSurface(s: Surface, culling: Boolean): Boolean {
+        // 12.2.0 beta 11: a surface whose material names a shader file is drawn with that file's program (not in the shadow pass: `cur` is the depth program there)
+        val shaderFile = s.shader
+        if (shaderFile != null && cur === mainLocs) {
+            val cp = customFor(shaderFile)
+            if (cp != null) return drawCustom(s, cp, culling)
+        }
         val cull = applyCull(s.doubleSided, culling)
         if (dsLocs !== cur || !dsOn) {
             dsLocs = cur

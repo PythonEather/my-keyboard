@@ -13,16 +13,16 @@ import org.json.JSONObject
  * No Android classes here, so it is unit-tested on a plain JVM.
  */
 internal object McpMaterials {
-    private fun bad(message: String, hint: String): Nothing = throw McpError("E_ARGS", message, hint)
+    internal fun bad(message: String, hint: String): Nothing = throw McpError("E_ARGS", message, hint)
 
-    private fun project(w: StudioWriter, a: JSONObject): Pair<String, String> {
+    internal fun project(w: StudioWriter, a: JSONObject): Pair<String, String> {
         val id = a.optString("project")
         if (id.isBlank()) bad("Missing argument \"project\".", "Add \"project\" (a string). Call list_projects for the ids.")
         val stored = w.stored(id) ?: throw McpError("E_NOT_FOUND", "No project of yours with id \"$id\".", "Call list_projects for the ids. Built-in plugins cannot be read this way.")
         return id to stored
     }
 
-    private fun scenePath(stored: String, a: JSONObject): String {
+    internal fun scenePath(stored: String, a: JSONObject): String {
         val wanted = a.optString("path")
         val files = PluginPackage.list(stored)
         val path = if (wanted.isNotBlank()) wanted else files.firstOrNull { SceneFile.isScenePath(it.path) }?.path
@@ -32,7 +32,7 @@ internal object McpMaterials {
         return path
     }
 
-    private fun sceneText(stored: String, path: String): String =
+    internal fun sceneText(stored: String, path: String): String =
         PluginPackage.read(stored, path) ?: throw McpError("E_FAILED", "\"$path\" could not be read as text.", "Read it with read_file to see what is in it.")
 
     /** A picture of the project by path ("" is allowed and means no picture). */
@@ -52,7 +52,7 @@ internal object McpMaterials {
         return listOf(f(16), f(8), f(0))
     }
 
-    private fun write(w: StudioWriter, id: String, stored: String, path: String, edit: SceneMaterials.Edit, dry: Boolean): String {
+    internal fun write(w: StudioWriter, id: String, stored: String, path: String, edit: SceneMaterials.Edit, dry: Boolean): String {
         if (dry) return "Dry run: " + edit.summary + " Nothing was saved."
         val saved = try { PluginPackage.write(stored, path, edit.text) } catch (e: IllegalArgumentException) { bad("Not saved: ${e.message}", "Nothing was changed.") }
         w.save(id, stored, saved)

@@ -1,0 +1,112 @@
+package com.expressive.keyboard
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 12.2.0 beta 11, PocketLight Shaders: the MCP tools check_shader and set_object_shader, with a fake writer. */
+class McpShaderToolsTest {
+    private class FakeWriter(var text: String?, var on: Boolean = true) : StudioWriter {
+        var saves = 0
+        override fun allowed() = on
+        override fun stored(project: String): String? = if (project == "my.t") text else null
+        override fun save(project: String, old: String, new: String) { saves++; text = new }
+        override fun undo(project: String) = false
+        override fun setEnabled(project: String, on: Boolean) {}
+    }
+
+    private val scene = """
+{
+  "format": "kb-scene", "version": 1, "name": "T",
+  "models": { "box": "cube" },
+  "objects": [
+    { "id": "w1", "model": "box", "pos": [0, 0, 0] },
+    { "id": "w2", "model": "box", "pos": [2, 0, 0] }
+  ]
+}
+"""
+
+    private val goodShader = "vec4 shade(vec4 base, vec3 world, vec3 normal, vec2 uv, float time) { return base; }"
+
+    private fun writer(): FakeWriter {
+        var p = PluginPackage.newPlugin("my.t", "T", true)
+        p = PluginPackage.add(p, "scenes/t.json", scene)
+        p = PluginPackage.add(p, "shaders/pulse.frag", goodShader)
+        p = PluginPackage.add(p, "shaders/bad.frag", "float f() { return 1.0; }")
+        return FakeWriter(p)
+    }
+
+    private fun call(w: FakeWriter, name: String, args: String): String =
+        (McpMaterials.tools(w) + McpShaders.tools(w)).first { it.name == name }.run(JSONObject(args))
+
+    private fun codeOf(block: () -> Unit): String? = try { block(); null } catch (e: McpError) { e.code }
+
+    private fun sceneText(w: FakeWriter): String = PluginPackage.read(w.text!!, "scenes/t.json")!!
+
+    @Test fun twoToolsEachWithDescriptionAndDoc() {
+        val tools = McpShaders.tools(writer())
+        assertEquals(listOf("check_shader", "set_object_shader"), tools.map { it.name })
+        for (t in tools) { assertTrue(t.description.isNotBlank()); assertTrue(t.doc.isNotBlank()); JSONObject(t.schema) }
+        assertTrue(tools[0].readOnly)
+        assertFalse(tools[1].readOnly)
+    }
+
+    @Test fun checkShaderReadsAFileOrCode() {
+        val w = writer()
+        val ok = call(w, "check_shader", """{"project":"my.t","path":"shaders/pulse.frag"}""")
+        assertTrue(ok, ok.contains("looks right"))
+        val bad = call(w, "check_shader", """{"project":"my.t","path":"shaders/bad.frag"}""")
+        assertTrue(bad, bad.contains("Problem:"))
+        val code = call(w, "check_shader", """{"project":"my.t","code":"void main() {}"}""")
+        assertTrue(code, code.contains("Problem:"))
+        assertEquals(0, w.saves)
+    }
+
+    @Test fun checkShaderRefusesBadCalls() {
+        val w = writer()
+        assertEquals("E_ARGS", codeOf { call(w, "check_shader", """{"project":"my.t"}""") })
+        assertEquals("E_ARGS", codeOf { call(w, "check_shader", """{"project":"my.t","path":"main.lua"}""") })
+        assertEquals("E_NOT_FOUND", codeOf { call(w, "check_shader", """{"project":"my.t","path":"shaders/none.frag"}""") })
+        assertEquals("E_NOT_FOUND", codeOf { call(w, "check_shader", """{"project":"other","path":"shaders/pulse.frag"}""") })
+    }
+
+    @Test fun writeSwitchOffRefusesSetObjectShader() {
+        val w = writer().also { it.on = false }
+        assertEquals("E_WRITE_OFF", codeOf { call(w, "set_object_shader", """{"project":"my.t","object":"w1","shader":"shaders/pulse.frag"}""") })
+        assertEquals(0, w.saves)
+    }
+
+    @Test fun aShaderIsPutOnAnObjectAndTakenOff() {
+        val w = writer()
+        val said = call(w, "set_object_shader", """{"project":"my.t","object":"w1","shader":"shaders/pulse.frag"}""")
+        assertTrue(said, said.contains("shaders/pulse.frag"))
+        assertEquals(1, w.saves)
+        assertTrue(sceneText(w), sceneText(w).contains("shaders/pulse.frag"))
+        val listed = call(w, "scene_materials", """{"project":"my.t"}""")
+        assertTrue(listed, listed.contains("w1: shader shaders/pulse.frag"))
+        call(w, "set_object_shader", """{"project":"my.t","object":"w1","shader":""}""")
+        assertEquals(2, w.saves)
+        assertFalse(sceneText(w), sceneText(w).contains("shaders/pulse.frag"))
+    }
+
+    @Test fun aDryRunSavesNothing() {
+        val w = writer()
+        val said = call(w, "set_object_shader", """{"project":"my.t","object":"w1","shader":"shaders/pulse.frag","dry_run":true}""")
+        assertTrue(said, said.startsWith("Dry run:"))
+        assertEquals(0, w.saves)
+        assertFalse(sceneText(w).contains("shaders/pulse.frag"))
+    }
+
+    @Test fun badCallsAreRefusedAndNothingIsSaved() {
+        val w = writer()
+        assertEquals("E_ARGS", codeOf { call(w, "set_object_shader", """{"project":"my.t","shader":"shaders/pulse.frag"}""") })
+        assertEquals("E_ARGS", codeOf { call(w, "set_object_shader", """{"project":"my.t","object":"w1"}""") })
+        assertEquals("E_ARGS", codeOf { call(w, "set_object_shader", """{"project":"my.t","object":"w1","shader":"main.lua"}""") })
+        assertEquals("E_NOT_FOUND", codeOf { call(w, "set_object_shader", """{"project":"my.t","object":"w1","shader":"shaders/none.frag"}""") })
+        assertEquals("E_ARGS", codeOf { call(w, "set_object_shader", """{"project":"my.t","object":"w1","shader":"shaders/bad.frag"}""") })
+        assertEquals("E_ARGS", codeOf { call(w, "set_object_shader", """{"project":"my.t","object":"nobody","shader":"shaders/pulse.frag"}""") })
+        assertEquals(0, w.saves)
+    }
+}
