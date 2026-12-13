@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 19
+
+- **MCP for PocketKey.** An AI assistant can now work on your PocketKey mods through the same MCP server, the same link and the same token as before: nothing new to connect, no second public link. Update the app, then refresh the tools list in the AI app so it fetches the new tools.
+- **Reading** (no Write switch needed): `list_mods` (id, name, on or off, size, permissions, versions), `read_mod` (the whole script, or a range of lines, with line numbers if asked), `mod_log` (the newest lines of the mod's log, or only the errors), `mod_versions` (the saved versions, or the script of one), and `pocketkey_kit` (a short reference of the events and calls of a mod and which permission each needs).
+- **Changing** (needs the **Write** switch of the MCP page): `write_mod` (the whole script), `edit_mod` (one exact piece that occurs once), `restore_mod` (bring back a version) and `run_mod` (restart the mod and read its log). A script with a syntax error is refused with its line and nothing changes. A save is the same fast path as Run: only that one mod restarts, the old script is kept as a version, and the answer says what to read next. A mod that is off stays off.
+- **Safe with the editor.** If you have the mod open in PocketKey with changes that Run has not put in, the AI is told the mod is busy and nothing is overwritten. If the editor is open without changes of yours, it shows the AI's new script by itself.
+- **Permissions stay yours.** MCP cannot change a mod's permissions. When a script uses something the mod is not allowed to do, the answer names the missing permission so you can allow it in the mod's info.
+- `docs/MCP.md` lists the new tools. New unit tests `McpPocketKeyToolsTest` (manual workflow Test PocketKey tweak, which now also runs the MCP docs test). Not compiled, no test run, not tried on a phone.
+
 ## 12.2.0 beta 18
 
 - **PocketKey lag fixes.** Run, Tweak and auto run used to read every plugin file again and restart every script on the main thread at each save, which is what made Tweak and the editor stutter on a phone with many plugins. A save now swaps only the script of the mod you are editing. The editor also stopped doing work at every key press: the colours are made in the background a moment after the typing stops (the old colours move over the edit meanwhile), the permission check runs after a pause with patterns built once, the syntax check waits 0.9 s, the line numbers are not rebuilt each time, and the caret of the preview blinks by a switch instead of a 60 frames a second animation. Tweak and Preview share one preview, so going between them no longer builds the keyboard again.

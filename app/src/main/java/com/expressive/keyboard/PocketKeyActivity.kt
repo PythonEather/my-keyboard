@@ -63,6 +63,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -362,6 +363,31 @@ private fun PocketKeyEditorBody(id: String, doc: PocketKeyStore.Doc, onClose: ()
     var snapsOpen by remember(id) { mutableStateOf(false) }
     var needed by remember(id) { mutableStateOf(emptySet<String>()) }
     val dirty = tfv.text != installed
+
+    // 12.2.0 beta 19: an AI over MCP never overwrites what is being typed here, and when nothing is being typed it shows the new script
+    LaunchedEffect(id, dirty) {
+        PocketKeyStore.editing = id
+        PocketKeyStore.editingDirty = dirty
+    }
+    DisposableEffect(id) {
+        onDispose {
+            if (PocketKeyStore.editing == id) {
+                PocketKeyStore.editing = null
+                PocketKeyStore.editingDirty = false
+            }
+        }
+    }
+    val externalTick = PocketKeyStore.externalTick
+    LaunchedEffect(externalTick) {
+        if (externalTick > 0 && PocketKeyStore.externalId == id) {
+            val fresh = PocketKeyStore.externalBody
+            if (fresh != installed && tfv.text == installed) {
+                installed = fresh
+                tfv = TextFieldValue(fresh)
+                reloadTick++
+            }
+        }
+    }
 
     // the draft is kept while typing; Run is what puts it into the mod
     LaunchedEffect(tfv.text) {

@@ -63,6 +63,15 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `undo` | undo (changes a project) |
 | `play_project` | Play a project for up to 30 seconds (changes a project) |
 | `stop_project` | Stop a run that play_project started (changes a project) |
+| `list_mods` | List the PocketKey mods (read-only) |
+| `read_mod` | Read a PocketKey mod (read-only) |
+| `mod_log` | Read the log of a PocketKey mod (read-only) |
+| `mod_versions` | List or read the saved versions of a mod (read-only) |
+| `pocketkey_kit` | PocketKey mod reference (read-only) |
+| `write_mod` | Save the script of a PocketKey mod (changes a project) |
+| `edit_mod` | Change one piece of a PocketKey mod (changes a project) |
+| `restore_mod` | Bring back a saved version of a mod (changes a project) |
+| `run_mod` | Restart a PocketKey mod and read its log (changes a project) |
 
 ### `pocketlight_status`
 
@@ -1264,6 +1273,243 @@ Arguments (JSON schema):
 }
 ```
 
+### `list_mods`
+
+Lists the QuickJS mods of the user that PocketKey edits: id, name, on or off, size, permissions and how many versions are saved.
+
+Start here for PocketKey work. The id it prints is the "mod" argument of every other PocketKey tool. Only mods of the user are listed, not built-in ones, and only QuickJS (JavaScript) mods; a Lua project is a PocketLight project and is worked on with list_projects, read_file and write_file. A mod marked "the editor has an unsaved draft" has text in the editor that is not installed yet.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+### `read_mod`
+
+Reads the installed script of a PocketKey mod. Send from and to (line numbers) to read a piece, and numbers to put line numbers in front.
+
+The first line of the answer says how many lines the script has, whether the mod is on and which permissions it has. One answer holds at most 60000 characters; a longer script is read in pieces with from and to. Line numbers are only for you: send old_str to edit_mod without them.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mod": {
+      "type": "string",
+      "description": "The mod id from list_mods."
+    },
+    "from": {
+      "type": "integer"
+    },
+    "to": {
+      "type": "integer"
+    },
+    "numbers": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "mod"
+  ]
+}
+```
+
+### `mod_log`
+
+Reads the log of a mod (console.log, kb.log and the errors of the script): the newest lines, or only the errors.
+
+The log is cleared every time the mod is saved or run, so after write_mod, edit_mod or run_mod it holds only what the new script printed. An error line has [E], a warning [W]. A mod that was stopped because it was too slow says so here.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mod": {
+      "type": "string",
+      "description": "The mod id from list_mods."
+    },
+    "last": {
+      "type": "integer",
+      "description": "How many of the newest lines, 1 to 300. Default 60."
+    },
+    "errors_only": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "mod"
+  ]
+}
+```
+
+### `mod_versions`
+
+Lists the saved versions of a PocketKey mod (newest first). With version it shows the script of that version.
+
+A version is kept at every Run in PocketKey and every write_mod, edit_mod and restore_mod; the newest 20 stay. The number of a version is its time in milliseconds, which is also what restore_mod takes.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mod": {
+      "type": "string",
+      "description": "The mod id from list_mods."
+    },
+    "version": {
+      "type": "integer",
+      "description": "A number from the list. Omit it to list."
+    }
+  },
+  "required": [
+    "mod"
+  ]
+}
+```
+
+### `pocketkey_kit`
+
+A short reference for writing a PocketKey mod: the events, the text and interface calls, and which permission each needs. With mod it also says whether that mod lacks a permission its script needs.
+
+Call it before you write a new mod or add a feature. It is a summary, not the whole API; the engine's own error message in mod_log is the last word.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mod": {
+      "type": "string"
+    }
+  }
+}
+```
+
+### `write_mod`
+
+Replaces the whole script of a PocketKey mod and restarts that mod. Needs the Write switch on the phone.
+
+The script is checked first: a syntax error refuses the save and names the line. Then the old script is kept as a version, the new one is put in, only this mod restarts, and the answer says what to read next. It never overwrites a mod that is open in the editor with unsaved changes (E_BUSY). For a small change use edit_mod. It does not change permissions: if the script needs one the mod lacks, the answer says which. The mod stays off if it was off.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mod": {
+      "type": "string",
+      "description": "The mod id from list_mods."
+    },
+    "text": {
+      "type": "string",
+      "description": "The whole new script."
+    }
+  },
+  "required": [
+    "mod",
+    "text"
+  ]
+}
+```
+
+### `edit_mod`
+
+Replaces one exact piece of text that occurs once in a PocketKey mod's script, then restarts the mod. Needs the Write switch on the phone.
+
+Best for long scripts: call read_mod, copy an exact piece (without line numbers) that appears once, and send the replacement. It has the same checks as write_mod: syntax, version kept, E_BUSY when the editor has unsaved changes.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mod": {
+      "type": "string",
+      "description": "The mod id from list_mods."
+    },
+    "old_str": {
+      "type": "string"
+    },
+    "new_str": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "mod",
+    "old_str",
+    "new_str"
+  ]
+}
+```
+
+### `restore_mod`
+
+Puts a saved version of a PocketKey mod back (the current script is kept as a version first) and restarts the mod. Needs the Write switch on the phone.
+
+Use it to undo a write_mod or edit_mod. Restoring is itself a version, so it can be undone the same way.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mod": {
+      "type": "string",
+      "description": "The mod id from list_mods."
+    },
+    "version": {
+      "type": "integer",
+      "description": "A number from mod_versions."
+    }
+  },
+  "required": [
+    "mod",
+    "version"
+  ]
+}
+```
+
+### `run_mod`
+
+Restarts a PocketKey mod with its installed script, waits a moment and answers with the log lines it printed. Needs the Write switch on the phone.
+
+It runs the mod's script (with its sound, vibration and key handling), so it needs Write like play_project. The mod must be on; an off mod answers E_UNAVAILABLE (switch it on with set_enabled). A mod that waits for a key press prints nothing until the user types; for that case ask the user to type and call mod_log afterwards.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mod": {
+      "type": "string",
+      "description": "The mod id from list_mods."
+    },
+    "wait_ms": {
+      "type": "integer",
+      "description": "How long to wait before reading the log, 0 to 3000. Default 800."
+    }
+  },
+  "required": [
+    "mod"
+  ]
+}
+```
+
 ## Errors
 
 A tool that fails still answers normally: the result has `isError: true` and its text starts with an error code, then the message, then a hint. A call to a tool that does not exist is a JSON-RPC error (`-32602`); a method that does not exist is `-32601`; a body that is not JSON is `-32700`.
@@ -1278,7 +1524,7 @@ A tool that fails still answers normally: the result has `isError: true` and its
 | `E_FAILED` | The tool failed inside PocketLight. The console has the details. |
 | `E_WRITE_OFF` | The tool changes something and the Write switch on the AI (MCP) page is off. |
 | `E_NOT_OPEN` | The tool needs the Studio open on the project (with its Scene tab on screen) and it is not. |
-| `E_BUSY` | Something is already running (a play session). End it first. |
+| `E_BUSY` | Something is in the way: a play session is running (end it first), or the user has unsaved changes open in the PocketKey editor for that mod. |
 
 ## The console
 

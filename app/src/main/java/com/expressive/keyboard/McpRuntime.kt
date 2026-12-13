@@ -244,7 +244,7 @@ internal object McpRuntime {
         token(app)
         val androidPlayer = AndroidStudioPlayer()
         val mcpPlay = McpPlay(androidPlayer)
-        val toolbox = McpToolbox(AndroidStudioCommands(app), console, AndroidStudioWriter(app), mcpPlay)
+        val toolbox = McpToolbox(AndroidStudioCommands(app), console, AndroidStudioWriter(app), mcpPlay, AndroidPocketKeyMods(app))
         val dispatcher = McpDispatcher(toolbox, console) { BuildConfig.VERSION_NAME }
         val s = McpServer(dispatcher, console, { tokenValue })
         try {

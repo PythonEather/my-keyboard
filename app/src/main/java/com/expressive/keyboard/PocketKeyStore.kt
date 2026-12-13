@@ -1,6 +1,9 @@
 package com.expressive.keyboard
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -56,6 +59,26 @@ internal object PocketKeyStore {
         json.put("script", body)
         val raw = json.toString(2)
         PluginRepository.swapScript(context, raw) ?: PluginRepository.importText(context, raw).getOrThrow()
+    }
+
+    // ---- the editor and MCP (12.2.0 beta 19) ------------------------------------------------------------------------------------
+
+    /** The mod that is open in the PocketKey editor now (null when none), and whether it has changes that Run has not put in. The MCP write tools never overwrite those. */
+    @Volatile var editing: String? = null
+    @Volatile var editingDirty: Boolean = false
+
+    /** Raised when MCP has put a new script into a mod; an open editor with no changes of its own then shows [externalBody] of [externalId]. */
+    var externalTick by mutableIntStateOf(0)
+        private set
+    @Volatile var externalId: String = ""
+        private set
+    @Volatile var externalBody: String = ""
+        private set
+
+    fun announceExternalChange(id: String, body: String) {
+        externalId = id
+        externalBody = body
+        externalTick++
     }
 
     // ---- auto run and snapshots (12.2.0 beta 18) ------------------------------------------------------------------------------
