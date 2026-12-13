@@ -150,7 +150,7 @@ internal fun ImportModelDialog(pkg: String, pluginId: String, onApply: (stored: 
 }
 
 /** One picked file: its name and its bytes (null when it cannot be read or is longer than [PluginPackage.IMPORT_LIMIT]). */
-private fun readPicked(context: Context, uri: Uri): ModelImport.Picked {
+internal fun readPicked(context: Context, uri: Uri): ModelImport.Picked {
     val name = runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
     }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"

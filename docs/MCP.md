@@ -44,6 +44,8 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `check_particles` | Try 3D particle emitters (read-only) |
 | `model_info` | Look at the models of a project (read-only) |
 | `import_model` | Import a model into a project (changes a project) |
+| `texture_info` | Look at the pictures of a project (read-only) |
+| `make_texture` | Make a flat colour or gradient picture (changes a project) |
 | `write_file` | write file (changes a project) |
 | `replace_in_file` | replace in file (changes a project) |
 | `edit_object` | edit object (changes a project) |
@@ -613,6 +615,93 @@ Arguments (JSON schema):
   "required": [
     "project",
     "files"
+  ]
+}
+```
+
+### `texture_info`
+
+Reads the pictures of a project (.png, .jpg, .jpeg, .webp) and reports the size in pixels, the memory they take, whether they have transparency and warnings for a cheap phone. Without path it reports up to 12 pictures.
+
+Call it before you use a picture on a material, to learn what it costs. The memory number is the picture as plain RGBA without mipmaps (4 bytes a pixel); for a picture without transparency it also gives what ETC1 would take. The limits behind the warnings (over 1024 pixels on a side, not a power of two, a file over 1 MB) are rules of thumb for a Redmi 9C, not measurements. Only .png and .jpg are read for their size here. It changes nothing and needs no Write switch.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "One picture, for example textures/brick.png."
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `make_texture`
+
+Makes a PNG of one flat colour, or a gradient between two colours, and puts it into the project (by default in textures/). Sizes are 4 to 1024 pixels a side. Needs the Write switch on the phone.
+
+Use it for the flat colour and gradient pictures of a low poly look: a ground colour, a sky ramp, a simple wall. A gradient goes from color to color2, top to bottom when direction is vertical (the default) and left to right when it is horizontal. Without path the file is textures/<name>.png, with _2, _3 added when the name is taken; with path you choose the file, and a file that is already there is only replaced when you send replace: true. Undo brings the old project back. The answer gives the size and the same numbers as texture_info. Use a material's texture option with the path to put the picture on an object.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "flat",
+        "gradient"
+      ]
+    },
+    "color": {
+      "type": "string",
+      "description": "#RRGGBB. The flat colour, or the start of a gradient."
+    },
+    "color2": {
+      "type": "string",
+      "description": "#RRGGBB. The end of a gradient."
+    },
+    "direction": {
+      "type": "string",
+      "enum": [
+        "vertical",
+        "horizontal"
+      ]
+    },
+    "width": {
+      "type": "integer"
+    },
+    "height": {
+      "type": "integer"
+    },
+    "name": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "replace": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "project",
+    "kind",
+    "color"
   ]
 }
 ```

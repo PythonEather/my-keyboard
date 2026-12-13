@@ -1,0 +1,11 @@
+name: Test textures
+# Run by hand (Actions tab -> this workflow -> Run workflow). PocketLight, Texture import and create: the texture tools, the MCP tools texture_info and
+# make_texture, and the MCP docs file (docs/MCP.md must match the tools). It does not stop the APK build.
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/android-setup
+      - run: ./gradlew testDebugUnitTest --tests '*TextureToolsTest' --tests '*McpTextureToolsTest' --tests '*PluginPackageTest' --tests '*McpDocsTest' --tests '*McpDispatcherTest' --stacktrace

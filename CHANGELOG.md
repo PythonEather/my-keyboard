@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 5
+
+- Textures, in the Files tab of the Studio. A preview sphere (colour, smoothness, emission), the size, memory and warnings of a picture, Resize (saves a smaller copy), adding pictures from the phone, and flat colour, gradient and paint makers. Applying a material to an object is not built yet.
+- AI (MCP): two new tools, texture_info (read) and make_texture (needs the Write switch).
+- Not tried on a phone yet.
+
 ## 12.2.0 beta 4
 
 - Import model, in the Files tab of the Studio. Pick the files of a model (.glb, or .gltf with its .bin and pictures, or .obj with its .mtl and pictures) and see what is in it before it goes into the project: triangles, vertices, bones, clips, pictures, size in units, and warnings for a cheap phone. A model made in centimetres is flagged with the fix. Licence, author and source are kept next to the model in models/<name>.license.json.
