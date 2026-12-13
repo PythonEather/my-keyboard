@@ -65,6 +65,25 @@ class ShaderHookTest {
         assertTrue(r.text("a.frag").contains("Warning:"))
     }
 
+    private fun shade(body: String) = "vec4 shade(vec4 base, vec3 world, vec3 normal, vec2 uv, float time) { $body return base; }"
+
+    @Test fun slowThingsAreWarnings() {
+        fun warns(code: String, word: String) {
+            val r = ShaderHook.check(code)
+            assertTrue(r.errors.toString(), r.ok)
+            assertTrue(r.warnings.toString(), r.warnings.any { it.contains(word) })
+        }
+        warns(shade("for (int i = 0; i < 4; i++) { base.r += 0.1; }"), "loop")
+        warns(shade("base.r = sin(time) + cos(time);"), "sin, cos")
+        warns("float kbNoise(vec2 p) { return p.x; }\n" + shade("base.r = kbNoise(uv);"), "Noise")
+        warns(shade("base = texture2D(uTex, uv) + texture2D(uTex, uv * 2.0);"), "texture2D")
+    }
+
+    @Test fun oneSinAndAnUnusedNoiseHelperAreQuiet() {
+        assertTrue(ShaderHook.check(shade("base.r = sin(time);")).warnings.isEmpty())
+        assertTrue(ShaderHook.check("float kbNoise(vec2 p) { return p.x; }\n" + shade("")).warnings.isEmpty())
+    }
+
     @Test fun buildPutsTheFileBeforeMainAndTheCallBeforeTheAlphaTest() {
         val b = ShaderHook.build(good, false)
         val t = b.text

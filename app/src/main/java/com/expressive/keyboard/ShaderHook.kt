@@ -38,6 +38,12 @@ internal object ShaderHook {
     private val OWN_TIME = Regex("""\buniform\s+(?:(?:lowp|mediump|highp)\s+)?float\s+uTime\b""")
     private val HIGHP = Regex("""\bhighp\b""")
     private val DISCARD = Regex("""\bdiscard\b""")
+    // 12.2.0 beta 16: the slow-shader warnings. They count words in the text, so they are rules of thumb and not a measurement.
+    private val LOOP = Regex("""\b(?:for|while)\s*\(""")
+    private val MATHS = Regex("""\b(?:sin|cos|tan|asin|acos|atan|pow|exp|exp2|log|log2|inversesqrt)\s*\(""")
+    private val NOISE = Regex("""\b\w*[Nn]oise\w*\s*\(""")
+    private val NOISE_DEFINITION = Regex("""\b(?:float|vec2|vec3|vec4)\s+\w*[Nn]oise\w*\s*\(""")
+    private val PICTURE_READ = Regex("""\btexture2D(?:Lod)?\s*\(""")
     private val LOG_LINE = Regex("""(ERROR|WARNING): (\d+):(\d+):""")
     private val PROBLEM_LINE = Regex("""(ERROR|WARNING):\s*(\d+):(\d+):\s*(.*)""")
     private val UTIME = Regex("""\buTime\b""")
@@ -88,6 +94,10 @@ internal object ShaderHook {
         if (depth != 0) errors += "The braces { } do not match."
         if (HIGHP.containsMatchIn(plain)) warnings += "highp costs time on the Redmi 9C. Use mediump where the numbers are small."
         if (DISCARD.containsMatchIn(plain)) warnings += "discard costs time on the Redmi 9C, because the phone cannot skip the pixels behind it early. Use alphaCut in the material when you can."
+        if (LOOP.containsMatchIn(plain)) warnings += "A loop runs again for every pixel and can be slow on the Redmi 9C. Keep it very short."
+        if (NOISE.findAll(plain).count() > NOISE_DEFINITION.findAll(plain).count()) warnings += "Noise is slow for a Redmi 9C when the object fills much of the screen. A noise picture is cheaper."
+        if (MATHS.findAll(plain).count() >= 2) warnings += "Several sin, cos, pow or similar calls run for every pixel and can be slow on the Redmi 9C."
+        if (PICTURE_READ.findAll(plain).count() >= 2) warnings += "Each texture2D call reads a picture again for every pixel. Use as few as you can on the Redmi 9C."
         return Report(errors, warnings)
     }
 

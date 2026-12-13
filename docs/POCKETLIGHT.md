@@ -547,3 +547,19 @@ The shader editor (the **Shader** button of the docked Studio) has a **material 
 - **Not built.** A warning for a shader that would be slow on the Redmi 9C, a button that makes a new slot with colour or picture fields, renaming or deleting a slot, a list for a scene that is not open in the Scene tab, and objects of a linked map.
 - **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. New unit tests are `MaterialListTest` and two tests in `McpShaderToolsTest` (run by the manual workflow **Test shaders**). `docs/MCP.md` was changed by the same text replacement as the tool text, and `McpDocsTest` has not run on it. The list and its buttons (`PluginStudioMaterials.kt`) have no test.
 
+
+## Mesh editor and slow-shader warnings (12.2.0 beta 16)
+
+The **Mesh** button of the docked Studio opens an editor that makes low poly models.
+
+- **Shapes.** Box, Cylinder (8 sides), Wedge and Plane, each 1 unit big.
+- **Picking.** Tap a face. **Multi** picks several, **Piece** picks everything joined to the picked faces, plus **All** and **None**. One finger turns the view, two fingers zoom, **Frame** centres on the picked faces.
+- **Tools.** Move and scale by buttons, extrude out or in, delete, and 12 colours. Undo and redo keep 60 steps.
+- **Files.** Save writes `models/<name>.glb` and `models/<name>.mesh.json`. It does not replace a `.glb` that this editor did not make. Save the project afterwards to keep the files.
+- **Not built.** Vertex editing, parts and pivots, duplicate and mirror, animation, textures.
+- **MCP.** `mesh_info` reads the meshes. No tool edits a mesh yet.
+- **Log.** Lines that start with `mesh:`.
+
+**Slow-shader warnings.** The text check warns about `highp`, `discard`, loops, noise calls, two or more sin/cos/pow-type calls and two or more `texture2D` calls. They show in the shader editor, in `check_shader` and in the Log tab. They count words in the text and are not measurements.
+
+**Tested.** Nothing was compiled, no unit test was run and nothing was tried on a phone.

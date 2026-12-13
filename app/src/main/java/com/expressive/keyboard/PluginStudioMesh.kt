@@ -1,0 +1,415 @@
+package com.expressive.keyboard
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+
+/*
+ * 12.2.0 beta 16, PocketLight Model editor: the Mesh button of the Studio toolbar opens this editor.
+ *
+ * The mesh is drawn by the editor itself on a Compose Canvas (no OpenGL): every face is projected on the screen, the ones that look away are
+ * left out, and the rest are painted far to near (MeshScene in MeshEdit.kt). A tap picks the nearest face under the finger. One finger
+ * drags the view round the mesh, two fingers pinch to zoom.
+ *
+ * Tools work on the picked faces: Add a shape, Move and Scale with the step buttons (the Step row says how far one tap moves), Extrude,
+ * Delete, and Colour. Undo and Redo go back and forth through the changes (picking a face is not a change).
+ *
+ * Save writes two files into models/: `<name>.mesh.json` (what this editor opens again) and `<name>.glb` (what a game loads). A new model
+ * can be put into the scene at once, the way Import model does it. The rules for faces, files and the .glb are in MeshEdit.kt.
+ */
+
+private val PALETTE = listOf(
+    0x5E8C45, 0x3F5F2F, 0x8A5A32, 0x3A3A3A, 0x1E1E1E, 0xC8B27A,
+    0xA0A4A8, 0xE8E8E8, 0xB83A3A, 0x3A6FB8, 0xE0B030, 0xD9772B
+)
+
+private val STEPS = listOf(0.05f, 0.1f, 0.25f, 0.5f, 1f)
+
+/** Scale tools change the size by this factor (and by 1 / this factor to go back). */
+private const val SCALE_FACTOR = 1.1f
+
+@Composable
+private fun MeshBtn(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, selected: Boolean = false, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        modifier.height(34.dp).clip(RoundedCornerShape(4.dp))
+            .background(if (selected) cs.primary else cs.surfaceVariant)
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text, fontSize = 12.sp, maxLines = 1,
+            color = if (selected) cs.onPrimary else if (enabled) cs.onSurface else cs.onSurface.copy(alpha = 0.38f)
+        )
+    }
+}
+
+@Composable
+private fun MeshLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: String, glbPath: String) -> Unit, onClose: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val history = remember { MeshHistory() }
+    var current by remember { mutableStateOf(pkg) }
+    var state by remember { mutableStateOf(MeshState.EMPTY) }
+    var cam by remember { mutableStateOf(MeshCam()) }
+    var step by remember { mutableFloatStateOf(0.25f) }
+    var multi by remember { mutableStateOf(false) }
+    var color by remember { mutableIntStateOf(PALETTE[0]) }
+    var name by remember { mutableStateOf("") }
+    var dirty by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var openMenu by remember { mutableStateOf(false) }
+    var confirmClose by remember { mutableStateOf(false) }
+
+    fun requestClose() { if (dirty && !state.mesh.isEmpty()) confirmClose = true else onClose() }
+
+    fun frame() {
+        val f = MeshScene.frame(state.mesh, state.sel)
+        cam = cam.copy(tx = f[0], ty = f[1], tz = f[2], dist = (f[3] * 2.2f).coerceIn(1.5f, 60f))
+    }
+
+    /** One change of the mesh. [f] may refuse with a message (a mesh that would be too big). */
+    fun change(f: (MeshState) -> MeshState) {
+        val before = state
+        val after = try { f(before) } catch (e: IllegalArgumentException) { message = e.message; return }
+        if (after === before) return
+        history.push(before)
+        state = after
+        dirty = true
+        message = null
+    }
+
+    fun pickOnly(sel: Set<Int>) { state = MeshState(state.mesh, sel) }
+
+    /** A new shape; the view moves to it only when it is the first one (later it would jump away from what you are building). */
+    fun addShape(kind: String) {
+        val wasEmpty = state.mesh.isEmpty()
+        change { MeshOps.add(it, MeshPrims.build(kind, color)) }
+        if (wasEmpty) frame()
+    }
+
+    fun openFile(path: String) {
+        val text = runCatching { PluginPackage.read(current, path) }.getOrNull()
+        if (text == null) { message = uiL("$path cannot be read here.", "$path нельзя прочитать здесь."); return }
+        val mesh = try { MeshJson.read(text) } catch (e: IllegalArgumentException) {
+            message = "$path: ${e.message}"
+            ScriptHost.log(pluginId, "mesh: $path could not be opened (${e.message})")
+            return
+        }
+        history.push(state)
+        state = MeshState(mesh, emptySet())
+        name = path.removePrefix("models/").removeSuffix(MeshJson.SUFFIX)
+        dirty = false
+        message = null
+        frame()
+        ScriptHost.log(pluginId, "mesh: opened $path (${mesh.faces.size} faces, ${mesh.triangleCount} triangles)")
+    }
+
+    fun save(rawName: String, addToScene: Boolean) {
+        val mesh = state.mesh
+        if (mesh.isEmpty()) { message = uiL("Nothing to save: the mesh has no faces.", "Нечего сохранять: в сетке нет граней."); return }
+        val stem = MeshJson.safeStem(rawName)
+        val srcPath = "models/$stem${MeshJson.SUFFIX}"
+        val glbPath = "models/$stem.glb"
+        val paths = PluginPackage.list(current).map { it.path }.toSet()
+        if (glbPath in paths && srcPath !in paths) {
+            message = uiL("$glbPath is already in the project and was not made by this editor. Pick another name.", "$glbPath уже есть в проекте и сделан не этим редактором. Выберите другое имя.")
+            ScriptHost.log(pluginId, "mesh: not saved, $glbPath is not one of ours")
+            return
+        }
+        try {
+            val glb = MeshGlb.write(mesh, stem)
+            var s = PluginPackage.putBytes(current, srcPath, MeshJson.write(mesh, stem).toByteArray(Charsets.UTF_8), replace = true)
+            s = PluginPackage.putBytes(s, glbPath, glb, replace = true)
+            val isNew = glbPath !in paths
+            current = s
+            name = stem
+            dirty = false
+            // the Studio's scene shows the new file at once, and a model that was not there before goes into the scene (as Import model does)
+            GlTextureFiles.registerBytes(pluginId, glbPath, glb)
+            if (isNew && addToScene) StudioAddModels.request(pluginId, listOf(glbPath))
+            message = uiL("Saved $glbPath.", "Сохранено: $glbPath.")
+            ScriptHost.log(pluginId, "mesh: saved $glbPath (${mesh.faces.size} faces, ${mesh.triangleCount} triangles, ${ModelReport.sizeText(glb.size)}) and $srcPath")
+            onSaved(s, glbPath)
+        } catch (e: IllegalArgumentException) {
+            message = e.message
+            ScriptHost.log(pluginId, "mesh: not saved (${e.message})")
+        }
+    }
+
+    Dialog(
+        onDismissRequest = { requestClose() },
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
+    ) {
+        Surface(Modifier.fillMaxSize(), color = cs.surface) {
+            Column(Modifier.fillMaxSize().systemBarsPadding()) {
+                // ---- top bar
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    IconButton(onClick = { requestClose() }) { Icon(Icons.Rounded.Close, uiL("Close", "Закрыть")) }
+                    Text(
+                        uiL("Mesh editor", "Редактор сетки") + (if (name.isNotEmpty()) " · $name" else "") + (if (dirty) " *" else ""),
+                        style = MaterialTheme.typography.titleSmall, maxLines = 1
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    MeshBtn(uiL("New", "Новая"), Modifier.width(56.dp)) {
+                        history.push(state)
+                        state = MeshState.EMPTY
+                        name = ""
+                        dirty = false
+                        message = null
+                        cam = MeshCam()
+                    }
+                    Box {
+                        MeshBtn(uiL("Open", "Открыть"), Modifier.width(60.dp)) { openMenu = true }
+                        DropdownMenu(expanded = openMenu, onDismissRequest = { openMenu = false }) {
+                            val files = PluginPackage.list(current).map { it.path }.filter { MeshJson.isMeshPath(it) }
+                            if (files.isEmpty()) {
+                                DropdownMenuItem(text = { Text(uiL("No saved meshes yet", "Сохранённых сеток пока нет")) }, enabled = false, onClick = {})
+                            } else {
+                                for (p in files) DropdownMenuItem(text = { Text(p.removePrefix("models/")) }, onClick = { openMenu = false; openFile(p) })
+                            }
+                        }
+                    }
+                    MeshBtn(uiL("Undo", "Отменить"), Modifier.width(66.dp), enabled = history.canUndo) {
+                        history.undo(state)?.let { state = it; dirty = true; message = null }
+                    }
+                    MeshBtn(uiL("Redo", "Повторить"), Modifier.width(74.dp), enabled = history.canRedo) {
+                        history.redo(state)?.let { state = it; dirty = true; message = null }
+                    }
+                    MeshBtn(uiL("Frame", "Показать"), Modifier.width(66.dp)) { frame() }
+                    MeshBtn(uiL("Save", "Сохранить"), Modifier.width(80.dp), enabled = !state.mesh.isEmpty(), selected = dirty) { saving = true }
+                }
+
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                    val wide = maxWidth > maxHeight
+
+                    val viewport: @Composable (Modifier) -> Unit = { mod ->
+                        Box(mod.background(Color(0xFF262A31))) {
+                            val gridColor = Color(0x33FFFFFF)
+                            Canvas(
+                                Modifier.fillMaxSize()
+                                    .pointerInput(Unit) {
+                                        detectTransformGestures { _, pan, zoom, _ ->
+                                            cam = cam.copy(
+                                                yaw = cam.yaw - pan.x * 0.01f,
+                                                pitch = (cam.pitch + pan.y * 0.01f).coerceIn(-1.4f, 1.4f),
+                                                dist = (cam.dist / zoom).coerceIn(0.6f, 80f)
+                                            )
+                                        }
+                                    }
+                                    .pointerInput(Unit) {
+                                        detectTapGestures { p ->
+                                            val view = MeshView(cam, size.width.toFloat(), size.height.toFloat())
+                                            val hit = MeshScene.pick(state.mesh, view, p.x, p.y)
+                                            val sel = state.sel
+                                            if (hit < 0) { if (!multi) pickOnly(emptySet()) }
+                                            else if (multi) pickOnly(if (hit in sel) sel - hit else sel + hit)
+                                            else pickOnly(setOf(hit))
+                                        }
+                                    }
+                            ) {
+                                val view = MeshView(cam, size.width, size.height)
+                                val tmp = FloatArray(3)
+                                val tmp2 = FloatArray(3)
+                                fun line(x1: Float, y1: Float, z1: Float, x2: Float, y2: Float, z2: Float, c: Color, w: Float) {
+                                    if (view.project(x1, y1, z1, tmp) && view.project(x2, y2, z2, tmp2)) drawLine(c, Offset(tmp[0], tmp[1]), Offset(tmp2[0], tmp2[1]), strokeWidth = w)
+                                }
+                                // the floor: a grid of 1 unit, and the three axes
+                                for (i in -4..4) {
+                                    line(i.toFloat(), 0f, -4f, i.toFloat(), 0f, 4f, gridColor, 1f)
+                                    line(-4f, 0f, i.toFloat(), 4f, 0f, i.toFloat(), gridColor, 1f)
+                                }
+                                line(0f, 0f, 0f, 1.5f, 0f, 0f, Color(0xFFE05050), 2f)
+                                line(0f, 0f, 0f, 0f, 1.5f, 0f, Color(0xFF50C060), 2f)
+                                line(0f, 0f, 0f, 0f, 0f, 1.5f, Color(0xFF5080E0), 2f)
+
+                                val mesh = state.mesh
+                                val sel = state.sel
+                                for (pf in MeshScene.visible(mesh, view)) {
+                                    val base = mesh.faces[pf.index].color
+                                    val fill = Color(
+                                        ((base shr 16 and 255) * pf.light).toInt().coerceIn(0, 255),
+                                        ((base shr 8 and 255) * pf.light).toInt().coerceIn(0, 255),
+                                        ((base and 255) * pf.light).toInt().coerceIn(0, 255)
+                                    )
+                                    val path = Path()
+                                    path.moveTo(pf.xs[0], pf.ys[0])
+                                    for (k in 1 until pf.xs.size) path.lineTo(pf.xs[k], pf.ys[k])
+                                    path.close()
+                                    drawPath(path, fill)
+                                    drawPath(path, Color(0x66000000), style = Stroke(width = 1f))
+                                    if (pf.index in sel) {
+                                        drawPath(path, Color(0xFFFFC107).copy(alpha = 0.40f))
+                                        drawPath(path, Color(0xFFFFC107), style = Stroke(width = 3f))
+                                    }
+                                }
+                            }
+                            val m = state.mesh
+                            Column(Modifier.align(Alignment.TopStart).padding(8.dp)) {
+                                Text(
+                                    uiL("${m.faces.size} faces · ${m.triangleCount} triangles · ${state.sel.size} picked", "граней: ${m.faces.size} · треугольников: ${m.triangleCount} · выбрано: ${state.sel.size}"),
+                                    fontSize = 11.sp, color = Color(0xCCFFFFFF)
+                                )
+                                if (m.triangleCount > ModelInspector.TRIANGLES_BIG) Text(
+                                    uiL("Many triangles for a cheap phone.", "Много треугольников для слабого телефона."),
+                                    fontSize = 11.sp, color = Color(0xFFFFB74D)
+                                )
+                            }
+                            if (m.isEmpty()) Text(
+                                uiL("Add a shape to start (Box, Cylinder, Wedge or Plane).", "Добавьте фигуру, чтобы начать (Box, Cylinder, Wedge или Plane)."),
+                                Modifier.align(Alignment.Center).padding(24.dp), fontSize = 13.sp, color = Color(0xAAFFFFFF)
+                            )
+                            message?.let {
+                                Text(it, Modifier.align(Alignment.BottomStart).padding(8.dp), fontSize = 12.sp, color = Color(0xFFFFB4AB))
+                            }
+                        }
+                    }
+
+                    val tools: @Composable (Modifier) -> Unit = { mod ->
+                        Column(mod.verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val any = state.sel.isNotEmpty()
+                            MeshLabel(uiL("Pick", "Выбор"))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn(uiL("All", "Все"), Modifier.weight(1f)) { pickOnly(MeshOps.selectAll(state).sel) }
+                                MeshBtn(uiL("None", "Снять"), Modifier.weight(1f)) { pickOnly(emptySet()) }
+                                MeshBtn(uiL("Piece", "Деталь"), Modifier.weight(1f), enabled = any) { pickOnly(MeshOps.piece(state).sel) }
+                                MeshBtn(uiL("Multi", "Много"), Modifier.weight(1f), selected = multi) { multi = !multi }
+                            }
+                            MeshLabel(uiL("Add a shape", "Добавить фигуру"))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn("Box", Modifier.weight(1f)) { addShape("box") }
+                                MeshBtn("Cyl.", Modifier.weight(1f)) { addShape("cylinder") }
+                                MeshBtn("Wedge", Modifier.weight(1f)) { addShape("wedge") }
+                                MeshBtn("Plane", Modifier.weight(1f)) { addShape("plane") }
+                            }
+                            MeshLabel(uiL("Step (one tap moves this far)", "Шаг (одно нажатие)"))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                for (s in STEPS) MeshBtn(if (s >= 1f) "1" else s.toString(), Modifier.weight(1f), selected = step == s) { step = s }
+                            }
+                            MeshLabel(uiL("Move", "Двигать"))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn("−X", Modifier.weight(1f), enabled = any) { change { MeshOps.move(it, -step, 0f, 0f) } }
+                                MeshBtn("−Y", Modifier.weight(1f), enabled = any) { change { MeshOps.move(it, 0f, -step, 0f) } }
+                                MeshBtn("−Z", Modifier.weight(1f), enabled = any) { change { MeshOps.move(it, 0f, 0f, -step) } }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn("+X", Modifier.weight(1f), enabled = any) { change { MeshOps.move(it, step, 0f, 0f) } }
+                                MeshBtn("+Y", Modifier.weight(1f), enabled = any) { change { MeshOps.move(it, 0f, step, 0f) } }
+                                MeshBtn("+Z", Modifier.weight(1f), enabled = any) { change { MeshOps.move(it, 0f, 0f, step) } }
+                            }
+                            MeshLabel(uiL("Scale (10 % a tap)", "Размер (10 % за нажатие)"))
+                            val down = 1f / SCALE_FACTOR
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn("X −", Modifier.weight(1f), enabled = any) { change { MeshOps.scale(it, down, 1f, 1f) } }
+                                MeshBtn("Y −", Modifier.weight(1f), enabled = any) { change { MeshOps.scale(it, 1f, down, 1f) } }
+                                MeshBtn("Z −", Modifier.weight(1f), enabled = any) { change { MeshOps.scale(it, 1f, 1f, down) } }
+                                MeshBtn(uiL("All −", "Всё −"), Modifier.weight(1f), enabled = any) { change { MeshOps.scale(it, down, down, down) } }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn("X +", Modifier.weight(1f), enabled = any) { change { MeshOps.scale(it, SCALE_FACTOR, 1f, 1f) } }
+                                MeshBtn("Y +", Modifier.weight(1f), enabled = any) { change { MeshOps.scale(it, 1f, SCALE_FACTOR, 1f) } }
+                                MeshBtn("Z +", Modifier.weight(1f), enabled = any) { change { MeshOps.scale(it, 1f, 1f, SCALE_FACTOR) } }
+                                MeshBtn(uiL("All +", "Всё +"), Modifier.weight(1f), enabled = any) { change { MeshOps.scale(it, SCALE_FACTOR, SCALE_FACTOR, SCALE_FACTOR) } }
+                            }
+                            MeshLabel(uiL("Extrude (along the face, by the step)", "Выдавить (вдоль грани, на шаг)"))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn(uiL("Out", "Наружу"), Modifier.weight(1f), enabled = any) { change { MeshOps.extrude(it, step) } }
+                                MeshBtn(uiL("In", "Внутрь"), Modifier.weight(1f), enabled = any) { change { MeshOps.extrude(it, -step) } }
+                                MeshBtn(uiL("Delete", "Удалить"), Modifier.weight(1f), enabled = any) { change { MeshOps.delete(it) } }
+                            }
+                            MeshLabel(uiL("Colour (new shapes use it; a tap paints the picked faces)", "Цвет (новые фигуры берут его; нажатие красит выбранные грани)"))
+                            for (rowColors in PALETTE.chunked(6)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    for (c in rowColors) {
+                                        Box(
+                                            Modifier.weight(1f).height(30.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF000000.toInt() or c))
+                                                .border(if (c == color) 3.dp else 1.dp, if (c == color) cs.primary else Color(0x55000000), RoundedCornerShape(4.dp))
+                                                .clickable { color = c; if (any) change { MeshOps.paint(it, c) } }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (wide) {
+                        Row(Modifier.fillMaxSize()) {
+                            viewport(Modifier.weight(1f).fillMaxHeight())
+                            tools(Modifier.width(250.dp).fillMaxHeight())
+                        }
+                    } else {
+                        Column(Modifier.fillMaxSize()) {
+                            viewport(Modifier.weight(1f).fillMaxWidth())
+                            tools(Modifier.fillMaxWidth().height(250.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        if (saving) {
+            var nameText by remember { mutableStateOf(name.ifEmpty { "mesh1" }) }
+            var addToScene by remember { mutableStateOf(true) }
+            AlertDialog(
+                onDismissRequest = { saving = false },
+                title = { Text(uiL("Save the mesh", "Сохранить сетку")) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(nameText, { nameText = it }, singleLine = true, label = { Text(uiL("Name", "Имя")) })
+                        Text(
+                            "models/${MeshJson.safeStem(nameText)}.glb + models/${MeshJson.safeStem(nameText)}${MeshJson.SUFFIX}",
+                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                        )
+                        Row(Modifier.clickable { addToScene = !addToScene }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(addToScene, { addToScene = it })
+                            Text(uiL("Put it in the scene (only a new model)", "Поставить в сцену (только новую модель)"), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { saving = false; save(nameText, addToScene) }) { Text(uiL("Save", "Сохранить")) } },
+                dismissButton = { TextButton(onClick = { saving = false }) { Text(uiL("Cancel", "Отмена")) } }
+            )
+        }
+        if (confirmClose) {
+            AlertDialog(
+                onDismissRequest = { confirmClose = false },
+                title = { Text(uiL("Close without saving?", "Закрыть без сохранения?")) },
+                text = { Text(uiL("The changes to this mesh are not saved.", "Изменения этой сетки не сохранены.")) },
+                confirmButton = { TextButton(onClick = { confirmClose = false; onClose() }) { Text(uiL("Close", "Закрыть")) } },
+                dismissButton = { TextButton(onClick = { confirmClose = false }) { Text(uiL("Keep editing", "Продолжить")) } }
+            )
+        }
+    }
+}

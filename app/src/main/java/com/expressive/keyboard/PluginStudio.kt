@@ -274,6 +274,8 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     var versionsOpen by remember { mutableStateOf(false) }
     var texturing by remember { mutableStateOf(false) }
     var importingModel by remember { mutableStateOf(false) }
+    // 12.2.0 beta 16: the mesh editor (the Mesh button of the docked top bar)
+    var meshEditing by remember { mutableStateOf(false) }
     // 12.2.0 beta 12: the shader editor beside the scene (the Shader button of the docked top bar)
     var shaderOpen by remember { mutableStateOf(false) }
     // beta 10: a model that was imported but not taken by a scene does not wait for the next time the Studio opens
@@ -591,6 +593,14 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 Icon(Icons.Rounded.ViewInAr, null, Modifier.size(16.dp))
                 Text(uiL("Import model", "Импорт модели"), fontSize = 12.sp, maxLines = 1)
             }
+            // 12.2.0 beta 16: Mesh opens the mesh editor, where a model is made from shapes
+            if (isPkg && editable) Row(
+                Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(ucs.surfaceVariant).clickable(enabled = loaded) { meshEditing = true }.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(Icons.Rounded.Edit, null, Modifier.size(16.dp))
+                Text(uiL("Mesh", "Сетка"), fontSize = 12.sp, maxLines = 1)
+            }
             // 12.2.0 beta 12: Shader opens the shader editor beside the scene
             if (isPkg && editable) Row(
                 Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(if (shaderOpen) ucs.primary else ucs.surfaceVariant)
@@ -613,6 +623,14 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
         if (texturing) TexturesDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { texturing = false })
+        if (meshEditing) MeshEditorDialog(
+            pkg = pkg, pluginId = plugin.id,
+            onSaved = { stored, glbPath ->
+                pkg = stored
+                Toast.makeText(context, uiL("Saved $glbPath. Save the project to keep it.", "Сохранено: $glbPath. Сохраните проект, чтобы оно осталось."), Toast.LENGTH_LONG).show()
+            },
+            onClose = { meshEditing = false }
+        )
         if (importingModel) ImportModelDialog(
             pkg = pkg, pluginId = plugin.id,
             onApply = { stored, count ->

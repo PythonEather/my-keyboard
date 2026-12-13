@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 16
+
+- **Mesh editor** (the new **Mesh** button of the Studio toolbar). Add a box, cylinder, wedge or plane, pick faces, then move, scale, extrude, delete and colour them, with undo and redo. Save writes `models/<name>.glb` (what a game loads) and `models/<name>.mesh.json` (what the editor opens again), and can put a new model into the scene.
+- **Slow-shader warnings.** The shader check now also warns about loops, noise, several sin/cos/pow calls and several picture reads. These are rules of thumb, not measurements.
+- **AI (MCP):** new read tool `mesh_info`. `check_shader` shows the new warnings.
+- New unit tests `MeshEditTest` and `McpMeshToolsTest` (manual workflow Test mesh editor) and two more in `ShaderHookTest`. Not compiled, no test run, not tried on a phone.
+
 ## 12.2.0 beta 15
 
 - Material list in the shader editor (the **Shader** button). It is on the left of the editor, and the **Materials** button in the editor's title bar hides and shows it. It lists the material slots and the objects of the scene file that is open in the Scene tab, with the shader of each. Tap a row to pick it; if it has a shader, that shader opens in the editor.

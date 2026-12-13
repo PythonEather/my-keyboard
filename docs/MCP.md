@@ -44,6 +44,7 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `check_particles` | Try 3D particle emitters (read-only) |
 | `model_info` | Look at the models of a project (read-only) |
 | `import_model` | Import a model into a project (changes a project) |
+| `mesh_info` | Look at the editable meshes of a project (read-only) |
 | `texture_info` | Look at the pictures of a project (read-only) |
 | `make_texture` | Make a flat colour or gradient picture (changes a project) |
 | `scene_materials` | Look at the material slots and pictures of a scene file (read-only) |
@@ -623,6 +624,32 @@ Arguments (JSON schema):
   "required": [
     "project",
     "files"
+  ]
+}
+```
+
+### `mesh_info`
+
+Reads the editable meshes of a project (models/<name>.mesh.json, made by the Mesh button of the Studio) and reports faces, triangles, points, colours, the size in units, whether the .glb beside it is saved, and warnings. Without path it reports up to 8 meshes.
+
+Call it to see what a model made in the mesh editor holds before you put it in a scene. The .glb that a game loads is made from the mesh file when the user saves in the editor; call model_info on that .glb for the engine's own report (parts, materials, size). A mesh file that cannot be read is listed with the reason. It changes nothing and needs no Write switch. This version only reads: no tool edits a mesh yet.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "One mesh file, for example models/tank.mesh.json."
+    }
+  },
+  "required": [
+    "project"
   ]
 }
 ```
