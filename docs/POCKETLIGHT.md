@@ -146,6 +146,19 @@ scenes/house.json
 - **Save scene** in the Studio writes the `map` link and the `entity` names back, not the map's objects, and writes an entity object's size relative to the entity's. So an object that comes from the map is edited in the map file, not in the scene file.
 - Check with `kb.supports("sceneMapLink")`.
 
+**Built in 12.2.0 beta 6:** a scene file may hold **material slots**, named materials that objects share:
+
+```
+"materials": { "brick": { "texture": "textures/brick.png", "color": [0.8, 0.4, 0.2], "shininess": 16 } },
+"objects": [ { "id": "wall1", "model": "box", "material": "brick" }, { "id": "wall2", "model": "box", "material": "brick" } ]
+```
+
+- A slot holds the same fields as an object's `material` (`color`, `emissive`, `specular`, `shininess`, `texture`, `unlit`, `doubleSided`, `alphaCut`, `reflect`, `mirror`). An object's `material` is either a slot name (a string) or its own values (an object), as before.
+- `kb.loadScene` and the Studio give an object that names a slot the slot's values, so a game sees an ordinary `material` on the object. The `materials` field itself is not handed to the script. A slot name that `materials` does not list is a problem in the log and the Studio file list; that object then has no material of its own.
+- Slot names are letters, digits, `_` and `-`, up to 40; a file holds up to 32 slots.
+- **Save scene** writes the slot name and the `materials` table back. An object whose material was changed by hand (a colour, a picture) is written with its own values and is no longer linked to the slot.
+- Only a scene file has slots. The `scene` of code written in a script has no `materials` field. There is no `kb.supports` flag for slots yet.
+
 ## 5c. Terrain files (new, 12.1.0 beta 66)
 
 ```
@@ -389,7 +402,7 @@ The Files tab of the Studio has an **Import model** button. Pick every file of a
 
 The Files tab of the Studio has a **Textures** button. It opens one screen for pictures.
 
-- **Preview sphere.** A lit sphere shows the picture you pick, a colour that multiplies it, a smoothness slider and an emission colour. It follows the maths of the game's fragment shader (colour times picture, ambient plus light, a Blinn-Phong highlight, emission added) with the renderer's defaults (specular 0.2, shininess 32). It is a drawing, not the real renderer: the light is fixed and the sphere is seen from the front. Smoothness 0 to 1 is the shininess 1 to 512 on a square scale; the screen shows the real number. **Applying a material to an object is not built yet**, so these settings are a preview only.
+- **Preview sphere.** A lit sphere shows the picture you pick, a colour that multiplies it, a smoothness slider and an emission colour. It follows the maths of the game's fragment shader (colour times picture, ambient plus light, a Blinn-Phong highlight, emission added) with the renderer's defaults (specular 0.2, shininess 32). It is a drawing, not the real renderer: the light is fixed and the sphere is seen from the front. Smoothness 0 to 1 is the shininess 1 to 512 on a square scale; the screen shows the real number. These settings are a preview only: the sphere's colour, smoothness and emission are not written to an object. What goes onto an object is the picture, from the Scene tab (see "Picture on an object and material slots", 12.2.0 beta 6).
 - **What a picture costs.** For a `.png` or `.jpg` the screen shows the size in pixels, the file size, the memory as plain RGBA without mipmaps (4 bytes a pixel), what ETC1 would take (only for a picture without transparency), and whether it has transparency. Warnings are rules of thumb for a Redmi 9C, not measurements: more than 1024 pixels on a side, a size that is not a power of two, a file over 1 MB, and transparency (ETC1 has no alpha; ETC2 and ASTC copies of such pictures were never checked). A `.webp` is listed but its size is not read.
 - **Resize.** Offers 1024, 512, 256 and 128 pixels (only sizes smaller than the picture) and saves a smaller PNG beside the original, for example `textures/brick_512.png`. It never replaces the original. A picture over 16 million pixels is refused.
 - **Add pictures from the phone.** Pick `.png`, `.jpg`, `.jpeg` or `.webp` files (up to 4 MB each, 12 at a time). The screen shows the report first; **Add** puts them into `textures/`. A name that is taken gets `_2`, `_3`.
@@ -398,3 +411,15 @@ The Files tab of the Studio has a **Textures** button. It opens one screen for p
 - **Log.** The Log tab shows `texture: added textures/brick.png (12 KB)`, `texture: made flat textures/flat.png (1 KB)`, `texture: resized textures/brick.png to 512 textures/brick_512.png (...)`, `texture: painted ...`.
 - **MCP.** `texture_info` (read, no Write switch) gives the same numbers for the pictures of a project. `make_texture` (needs Write) makes a flat or gradient PNG of 4 to 1024 pixels a side, by default in `textures/`; it does not replace a file unless `replace: true`, and undo brings the old project back. Both are in `docs/MCP.md`.
 - **Tests.** `TextureToolsTest` and `McpTextureToolsTest` are written (the PNG writer, the size and transparency read from headers, the warnings, the flat and gradient makers, the file names, resize, the paint canvas, the sphere preview, and both MCP tools with a fake writer). The manual workflow **Test textures** runs them with `McpDocsTest` (docs/MCP.md must match the tools). **Not done yet:** that workflow has not been run on GitHub, the Textures screen has not been compiled as an Android app, and nothing was tried on a phone.
+
+## Picture on an object and material slots (12.2.0 beta 6)
+
+Both ways of putting a picture from the Textures screen into a scene are built. Both work in the Scene tab of the Studio, on the selected object, and both are kept by **Save scene**.
+
+- **Picture on the selected object.** The object's properties have a **Picture** row: *model's own* (no override), *none* (no picture), and one chip for each picture of the project (`textures/` first). Tap one and the object gets it at once. It writes `"material": { "texture": "textures/brick.png" }` on the object. A picture that is new in the project (made or added in the Textures screen) is shown by the scene after **Update plugin** installs it; the choice is kept either way.
+- **Material slot.** The properties also have a **Material slot** row, for an open scene file. *Save as slot* keeps the selected object's material (picture, colour and the rest) under a name in the file's `materials`. A slot name appears as a chip on every object: tap it and the object uses that slot. Saving with the name of an existing slot changes the slot, and every object that uses it changes too. Changing an object's picture or colour by hand lets that object go of the slot. The file format is in section 5a.
+- **Objects of a map.** An object that comes from a linked map is not written into the scene file, so it cannot take a slot. The Studio says so. (A picture or colour on such an object is not kept either; that was already so for colour.)
+- **Log.** The Log tab shows `texture: wall1 <- textures/brick.png`, `texture: wall1 uses slot brick`, `texture: slot brick made from wall1`.
+- **MCP.** `scene_materials` (read, no Write switch) lists the slots of a scene file (picture, colour, how many objects use each) and the objects that have a picture or a slot. `set_object_texture` (needs Write) puts a picture of the project on one object, or `""` for none, or `reset` for the model's own; an object that used a slot takes the slot's values first and lets go of it. `set_material_slot` (needs Write) makes or changes a slot (`texture`, `color`, `emissive`, `shininess`, `specular`; fields not sent stay) and can hand it to objects with `objects`. Both write tools have `dry_run`, keep the old project for undo, and write the scene file in the Studio's layout. They change only objects the scene file itself lists. All three are in `docs/MCP.md`.
+- **Tests.** `SceneMaterialSlotsTest` (a slot read, written back, let go of when changed by hand, unknown names, the text edits and the file check) and `McpMaterialToolsTest` (the three tools with a fake writer, Write switch off, dry run, bad arguments) are written. The manual workflow **Test materials** runs them with `McpDocsTest` and `SceneFileTest`.
+- **Not done.** Nothing here has been compiled as an Android app, run on GitHub or tried on a phone. `docs/MCP.md` was written from the tool list by a script that reproduces the existing `texture_info` and `make_texture` entries exactly, but `McpDocsTest` has not run on it. Not built: a `kb.supports` flag for slots, a UI to rename or delete a slot (an MCP call or the file text does it), applying the sphere's colour, smoothness and emission from the Textures screen, and slots for the objects of a map.

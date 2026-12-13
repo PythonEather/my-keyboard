@@ -15,6 +15,10 @@ package com.expressive.keyboard
  * remembers which objects came from the map and which from an entity, so Save scene writes the link and the entity names back
  * instead of copying them into the file.
  *
+ * 12.2.0 beta 6: a scene file may hold material slots: `"materials": { "brick": { "texture": "textures/brick.png", "color": [1, 1, 1] } }`
+ * and an object may name one: `"material": "brick"`. [load] gives each such object the slot's material (plus a `slot` key, so
+ * [SceneMaterial.slot] remembers the name) and [Keep] remembers the slots, so Save scene writes the name and the `materials` table back.
+ *
  * No Android classes here, so it is unit-tested on a plain JVM.
  */
 object SceneFile {
@@ -44,7 +48,19 @@ object SceneFile {
      * What [load] remembers of a file, so that writing it again keeps its links: the `map` link, the ids of the objects that came from
      * that map (they stay in the map file), the objects that name an entity, and the model names made up for the map and the entities.
      */
-    class Keep(val mapLink: String?, val mapIds: Set<String>, val entityOf: Map<String, EntityRef>, val generated: Set<String>)
+    class Keep(
+        val mapLink: String?, val mapIds: Set<String>, val entityOf: Map<String, EntityRef>, val generated: Set<String>,
+        /** beta 6: the material slots of the file (`materials`), by name. */
+        val slots: Map<String, SceneMaterial> = emptyMap()
+    ) {
+        /** The same links with [extra] slots added; a slot of the same name is replaced. */
+        fun withSlots(extra: Map<String, SceneMaterial>): Keep {
+            if (extra.isEmpty()) return this
+            val all = LinkedHashMap(slots)
+            for ((k, v) in extra) all[k] = v
+            return Keep(mapLink, mapIds, entityOf, generated, all)
+        }
+    }
 
     /** A loaded scene file: the scene fields (the map's objects added, entities looked up) and what is needed to write it back. */
     class Loaded(val scene: LinkedHashMap<String, Any?>, val keep: Keep)
@@ -61,10 +77,11 @@ object SceneFile {
         m["name"] = name
         keep?.mapLink?.let { m["map"] = it }
         val written = ArrayList<Map<String, Any?>>()
+        val slots = keep?.slots ?: emptyMap()
         for (o in state.objects.values) {
             if (keep != null && o.id in keep.mapIds) continue
             val e = keep?.entityOf?.get(o.id)
-            written += if (e != null) entityObj(o, e) else obj(o)
+            written += if (e != null) entityObj(o, e, slots) else obj(o, slots)
         }
         // a model name made up for a map or an entity is dropped again when no written object uses it
         val used = HashSet<String>()
@@ -75,6 +92,11 @@ object SceneFile {
             val o = LinkedHashMap<String, Any?>()
             for ((k, v) in kept) o[k] = model(v)
             m["models"] = o
+        }
+        if (slots.isNotEmpty()) {
+            val t = LinkedHashMap<String, Any?>()
+            for ((k, v) in slots) t[k] = material(v) ?: LinkedHashMap<String, Any?>()
+            m["materials"] = t
         }
         m["camera"] = camera(state.camera)
         m["ambient"] = state.ambient.take(3)
@@ -87,7 +109,7 @@ object SceneFile {
     }
 
     /** An object that names an entity: `entity` instead of `model`, and its size relative to the entity's (so a change of the entity shows). */
-    private fun entityObj(o: SceneObject, e: EntityRef): Map<String, Any?> {
+    private fun entityObj(o: SceneObject, e: EntityRef, slots: Map<String, SceneMaterial>): Map<String, Any?> {
         val m = LinkedHashMap<String, Any?>()
         m["id"] = o.id
         m["entity"] = e.name
@@ -96,7 +118,7 @@ object SceneFile {
         val rel = FloatArray(3) { if (e.scale[it] != 0f) o.scale[it] / e.scale[it] else o.scale[it] }
         if (rel.any { Math.abs(it - 1f) > 0.00001f }) m["scale"] = rel.map { Math.round(it * 10000f) / 10000f }
         if (!o.visible) m["visible"] = false
-        material(o.material)?.let { m["material"] = it }
+        materialOf(o.material, slots)?.let { m["material"] = it }
         val clip = o.anim.cur
         if (clip != null) m["anim"] = linkedMapOf<String, Any?>("clip" to clip.clip, "speed" to clip.speed, "loop" to clip.loop)
         return m
@@ -156,7 +178,7 @@ object SceneFile {
         if (r.drawDistance > 0f) m["drawDistance"] = r.drawDistance
     }
 
-    private fun obj(o: SceneObject): Map<String, Any?> {
+    private fun obj(o: SceneObject, slots: Map<String, SceneMaterial>): Map<String, Any?> {
         val m = LinkedHashMap<String, Any?>()
         m["id"] = o.id
         m["model"] = o.model
@@ -164,10 +186,17 @@ object SceneFile {
         if (o.rot.any { it != 0f }) m["rot"] = o.rot.take(3)
         if (o.scale.any { it != 1f }) m["scale"] = o.scale.take(3)
         if (!o.visible) m["visible"] = false
-        material(o.material)?.let { m["material"] = it }
+        materialOf(o.material, slots)?.let { m["material"] = it }
         val clip = o.anim.cur
         if (clip != null) m["anim"] = linkedMapOf<String, Any?>("clip" to clip.clip, "speed" to clip.speed, "loop" to clip.loop)
         return m
+    }
+
+    /** What an object writes for its material: the name of its slot when the file has that slot, else its own values (or nothing). */
+    private fun materialOf(x: SceneMaterial, slots: Map<String, SceneMaterial>): Any? {
+        val name = x.slot
+        if (name != null && name in slots) return name
+        return material(x)
     }
 
     private fun material(x: SceneMaterial): Map<String, Any?>? {
@@ -308,6 +337,13 @@ object SceneFile {
     fun load(path: String, text: String, readText: (String) -> String?, problems: MutableList<String> = ArrayList()): Loaded? {
         val root = root(path, text, problems) ?: return null
         val scene = fields(root)
+        // beta 6: the material slots are read here and leave the scene fields (the engine does not know the `materials` field)
+        val slotMaps = LinkedHashMap<String, Map<*, *>>()
+        val slots = LinkedHashMap<String, SceneMaterial>()
+        (scene["materials"] as? Map<*, *>)?.forEach { (k, v) ->
+            if (k is String && v is Map<*, *>) { slotMaps[k] = v; slots[k] = SceneMaterial().also { it.apply(v) } }
+        }
+        scene.remove("materials")
         val models = LinkedHashMap<String, Any?>()
         (scene["models"] as? Map<*, *>)?.forEach { (k, v) -> if (k is String) models[k] = v }
         val generated = LinkedHashSet<String>()
@@ -406,11 +442,27 @@ object SceneFile {
                 }
             }
         }
-        val kept = objects.filterNotNull()
+        // beta 6: an object that names a material slot gets that slot's values, and the name in a `slot` key
+        val kept = objects.filterNotNull().map { o ->
+            val om = o as? Map<*, *> ?: return@map o
+            val name = om["material"] as? String ?: return@map o
+            val id = (om["id"] as? String) ?: "?"
+            val t = LinkedHashMap<String, Any?>()
+            for ((k, v) in om) if (k is String && k != "material") t[k] = v
+            val slot = slotMaps[name]
+            if (slot == null) problems += "$path: object \"$id\" uses the material slot \"$name\", which \"materials\" does not list"
+            else {
+                val m = LinkedHashMap<String, Any?>()
+                for ((k, v) in slot) if (k is String && k != "slot") m[k] = v
+                m["slot"] = name
+                t["material"] = m
+            }
+            t
+        }
         if (kept.size > SceneParser.limit()) problems += "$path: the scene and its map hold ${kept.size} objects; the engine draws the first ${SceneParser.limit()}"
         if (models.isNotEmpty()) scene["models"] = models
         scene["objects"] = kept
-        return Loaded(scene, Keep(keptLink ?: link, mapIds, entityOf, generated))
+        return Loaded(scene, Keep(keptLink ?: link, mapIds, entityOf, generated, slots))
     }
 
     /** What is wrong with a file, for the Studio file list. */
@@ -423,12 +475,22 @@ object SceneFile {
             val mp = (link as? String)?.let { WorldFiles.cleanPath(it.trim()) }
             if (mp == null || !WorldFiles.isMapPath(mp)) problems += "$path: \"map\" must be a file like maps/valley.json"
         }
+        // beta 6: material slots
+        val mats = v["materials"]
+        if (mats != null && mats !is Map<*, *>) problems += "$path: \"materials\" must be an object like { \"brick\": { \"texture\": \"textures/brick.png\" } }"
+        val slotNames = HashSet<String>()
+        (mats as? Map<*, *>)?.forEach { (k, x) ->
+            if (x is Map<*, *>) slotNames += k.toString() else if (problems.size < MAX_PROBLEMS) problems += "$path: the material slot \"$k\" must be an object"
+        }
         val objects = v["objects"]
         if (objects != null && objects !is List<*>) { problems += "$path: \"objects\" must be a list"; return }
         (objects as? List<*>)?.forEachIndexed { i, o ->
             if (problems.size >= MAX_PROBLEMS) return@forEachIndexed
             val m = o as? Map<*, *>
             if (m == null) { problems += "$path: object ${i + 1} is not an object"; return@forEachIndexed }
+            val mat = m["material"]
+            if (mat is String && mat !in slotNames) problems += "$path: object \"${m["id"] ?: (i + 1)}\" uses the material slot \"$mat\", which \"materials\" does not list"
+            else if (mat != null && mat !is String && mat !is Map<*, *>) problems += "$path: the material of object \"${m["id"] ?: (i + 1)}\" must be a slot name or an object"
             val model = m["model"] as? String
             if (model == null) { if (m["entity"] == null) problems += "$path: object ${i + 1} needs a \"model\" or an \"entity\"" }
             else if (model !in models && model !in Primitives.NAMES) problems += "$path: object \"${m["id"] ?: (i + 1)}\" uses the model \"$model\", which \"models\" does not list"

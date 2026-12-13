@@ -110,9 +110,9 @@ private fun keepOf(plugin: KeyboardPlugin, f: StudioSceneFile?, project: (String
  */
 private fun sceneFileTextOf(
     plugin: KeyboardPlugin, f: StudioSceneFile?, name: String, models: Map<String, SceneModelSpec>, state: SceneState,
-    project: (String) -> String?
+    project: (String) -> String?, addSlots: Map<String, SceneMaterial> = emptyMap()
 ): String {
-    val keep = keepOf(plugin, f, project)
+    val keep = keepOf(plugin, f, project)?.withSlots(addSlots)
     val link = keep?.mapLink
     if (link != null) {
         val read = { p: String -> readSceneText(plugin, project, p) }
@@ -637,6 +637,52 @@ private fun SceneViewport(
         if (sceneFile == null) savedAs = target
     }
 
+    // ---- 12.2.0 beta 6, Textures: a picture on the selected object, and material slots of the scene file
+    val sceneKeep = remember(sceneFile?.text) { keepOf(plugin, sceneFile, projectText) }
+
+    /** A picture on an object: a picture of the project, "" for no picture, null for the model's own picture again. Save scene keeps it. */
+    fun applyTexture(id: String, path: String?) {
+        var known = true
+        if (!path.isNullOrEmpty()) known = GlTextureFiles.register(context.applicationContext, plugin, path)
+        patch(mapOf("objects" to mapOf(id to mapOf("material" to mapOf("texture" to path)))))
+        val what = when { path == null -> tr("the model's own picture"); path.isEmpty() -> tr("no picture"); else -> path }
+        note = if (known) tr("«{0}» has {1}. Save scene keeps it.", id, what)
+        else tr("«{0}» has {1}. The picture is new: Update plugin installs it, then the scene shows it. Save scene keeps the choice.", id, what)
+        ScriptHost.log(plugin.id, "texture: $id <- ${path ?: "(model's own)"}")
+    }
+
+    /** The object takes the values of the slot [name] and keeps the name. */
+    fun useSlot(id: String, name: String) {
+        val sf = sceneFile
+        val slot = sceneKeep?.slots?.get(name)
+        if (sf == null || slot == null) { note = tr("Material slots are kept in a scene file. Open one first (Save scene makes one)."); return }
+        if (sceneKeep?.mapIds?.contains(id) == true) { note = tr("«{0}» comes from the map file. A slot can only be given to an object the scene file lists itself.", id); return }
+        val st = shownNow.copy()
+        val o = st.objects[id] ?: return
+        o.material = slot.copy().also { it.slot = name }
+        onSceneFileText(sceneFileTextOf(plugin, sf, SceneFile.nameOf(sf.path), currentSpec.models, st, projectText))
+        note = tr("«{0}» uses the slot «{1}». Save scene keeps it.", id, name)
+        ScriptHost.log(plugin.id, "texture: $id uses slot $name")
+    }
+
+    /** The material of the object becomes the slot [raw] (a new one, or a changed one: the objects that use it change too). */
+    fun makeSlot(id: String, raw: String) {
+        val sf = sceneFile
+        val keep = sceneKeep
+        if (sf == null || keep == null) { note = tr("Material slots are kept in a scene file. Open one first (Save scene makes one)."); return }
+        val name = raw.trim()
+        if (!SceneMaterials.slotNameOk(name)) { note = tr("A slot name uses letters, digits, _ and - only (up to 40)."); return }
+        if (keep.mapIds.contains(id)) { note = tr("«{0}» comes from the map file. A slot can only be made from an object the scene file lists itself.", id); return }
+        if (name !in keep.slots && keep.slots.size >= SceneMaterials.MAX_SLOTS) { note = tr("A scene file holds at most {0} slots.", SceneMaterials.MAX_SLOTS); return }
+        val st = shownNow.copy()
+        val o = st.objects[id] ?: return
+        val values = o.material.copy().also { it.slot = null }
+        for ((k, x) in st.objects) if (k == id || x.material.slot == name) x.material = values.copy().also { it.slot = name }
+        onSceneFileText(sceneFileTextOf(plugin, sf, SceneFile.nameOf(sf.path), currentSpec.models, st, projectText, mapOf(name to values)))
+        note = tr("Saved the material of «{0}» as the slot «{1}». Save scene keeps it.", id, name)
+        ScriptHost.log(plugin.id, "texture: slot $name made from $id")
+    }
+
     LaunchedEffect(tick) {
         val p = pendingSelect
         if (p != null && shown.objects[p] != null) { selected = p; pendingSelect = null }
@@ -982,6 +1028,12 @@ private fun SceneViewport(
                 extent = ScenePreview.bounds(shown, cache)?.let { b -> max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])) } ?: 10f,
                 onPatch = { p -> patch(p) },
                 onWrite = { edit -> reportWrite(edit, sel.id) },
+                pictures = remember(projectFiles) { projectFiles.filter { TextureInspector.isPicture(it) }.sortedWith(compareBy({ !it.startsWith("textures/") }, { it })).take(40) },
+                onTexture = { applyTexture(sel.id, it) },
+                slotNames = sceneKeep?.slots?.keys?.toList().orEmpty(),
+                canSlots = sceneFile != null && sceneKeep != null,
+                onUseSlot = { useSlot(sel.id, it) },
+                onMakeSlot = { makeSlot(sel.id, it) },
                 docked = docked,
                 animFiles = animFiles,
                 onAddAnim = { f ->
@@ -1334,7 +1386,9 @@ private fun PropertiesPanel(
     obj: SceneObject, source: String, lua: Boolean, editable: Boolean, updateCode: Boolean, onUpdateCode: (Boolean) -> Unit,
     note: String?, clips: List<String>, extent: Float,
     onPatch: (Map<String, Any?>) -> Unit, onWrite: (SceneSource.Edit?) -> Unit, onGoToLine: () -> Unit,
-    animFiles: List<String> = emptyList(), onAddAnim: (String) -> Unit = {}, docked: Boolean = false
+    animFiles: List<String> = emptyList(), onAddAnim: (String) -> Unit = {}, docked: Boolean = false,
+    pictures: List<String> = emptyList(), onTexture: (String?) -> Unit = {},
+    slotNames: List<String> = emptyList(), canSlots: Boolean = false, onUseSlot: (String) -> Unit = {}, onMakeSlot: (String) -> Unit = {}
 ) {
     val cs = MaterialTheme.colorScheme
     val id = obj.id
@@ -1411,6 +1465,29 @@ private fun PropertiesPanel(
                         }
                 )
             }
+        }
+        // 12.2.0 beta 6, Textures: the picture on this object, and its material slot
+        Text(tr("Picture"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+        val tex = obj.material.texture
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected = tex == null, onClick = { onTexture(null) }, label = { Text(tr("model's own")) })
+            FilterChip(selected = tex == "", onClick = { onTexture("") }, label = { Text(tr("none")) })
+            for (pic in pictures) FilterChip(selected = tex == pic, onClick = { onTexture(pic) }, label = { Text(pic.substringAfterLast('/'), maxLines = 1) })
+        }
+        if (pictures.isEmpty()) Text(tr("No pictures in the project yet. The Textures button of the Files tab adds or makes one."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        Text(tr("Material slot"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+        if (!canSlots) {
+            Text(tr("A slot is a named material kept in a scene file. Open a scene file first (Save scene makes one)."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        } else {
+            if (slotNames.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (n in slotNames) FilterChip(selected = obj.material.slot == n, onClick = { onUseSlot(n) }, label = { Text(n, maxLines = 1) })
+            }
+            var slotName by remember(id) { mutableStateOf(obj.material.slot ?: "") }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(slotName, { slotName = it }, Modifier.weight(1f), singleLine = true, label = { Text(tr("Slot name (for example brick)")) })
+                FilledTonalButton(onClick = { onMakeSlot(slotName) }) { Text(tr("Save as slot")) }
+            }
+            Text(tr("Save as slot keeps this object's picture and colour under that name. An existing slot of the same name changes, and every object that uses it with it."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
         if (editable) {
             Row(verticalAlignment = Alignment.CenterVertically) {

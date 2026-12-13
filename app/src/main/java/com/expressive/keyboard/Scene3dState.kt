@@ -68,15 +68,22 @@ class SceneMaterial(
     /** 0..1: how much the surface mirrors the sky and ground colours of `gi`. */
     var reflect: Float? = null,
     /** 0..1: a flat floor or water surface that shows a mirror picture of the objects above it. */
-    var mirror: Float? = null
+    var mirror: Float? = null,
+    /**
+     * 12.2.0 beta 6: the name of the material slot of the scene file (`materials` in scenes/<name>.json) this material was taken from, or
+     * null. Only the scene file reader sets it (a `slot` key in the material); any other change to the material lets go of the slot, so
+     * Save scene writes the object's own values instead of a name that no longer matches them.
+     */
+    var slot: String? = null
 ) {
     /**
      * 12.1.0 beta 12: the colour arrays are shared, not copied. A patch always puts a new array into [color] and [emissive] (it never
      * writes into the old one), so a copy cannot be changed through the original.
      */
-    fun copy() = SceneMaterial(color, emissive, specular, shininess, texture, unlit, doubleSided, alphaCut, reflect, mirror)
+    fun copy() = SceneMaterial(color, emissive, specular, shininess, texture, unlit, doubleSided, alphaCut, reflect, mirror, slot)
 
     fun apply(m: Map<*, *>) {
+        if (m.containsKey("slot")) slot = (m["slot"] as? String)?.takeIf { it.isNotBlank() } else if (m.isNotEmpty()) slot = null
         if (m.containsKey("color")) color = m["color"]?.let { SceneValues.color(it, floatArrayOf(1f, 1f, 1f, 1f)) }
         if (m.containsKey("emissive")) emissive = m["emissive"]?.let { SceneValues.color(it, floatArrayOf(0f, 0f, 0f, 1f)) }
         if (m.containsKey("specular")) specular = (m["specular"] as? Number)?.toFloat()?.coerceIn(0f, 4f)

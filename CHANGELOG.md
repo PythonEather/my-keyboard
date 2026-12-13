@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 6
+
+- Textures, the two ways onto an object. In the Scene tab, the selected object has a **Picture** row (model's own, none, or a picture of the project) and a **Material slot** row (use a named material of the scene file, or *Save as slot*). Scene files can now hold `materials`, named materials that objects share by name.
+- AI (MCP): three new tools, scene_materials (read), set_object_texture and set_material_slot (need the Write switch, with a dry run).
+- Not compiled as an app and not tried on a phone yet.
+
 ## 12.2.0 beta 5
 
 - Textures, in the Files tab of the Studio. A preview sphere (colour, smoothness, emission), the size, memory and warnings of a picture, Resize (saves a smaller copy), adding pictures from the phone, and flat colour, gradient and paint makers. Applying a material to an object is not built yet.

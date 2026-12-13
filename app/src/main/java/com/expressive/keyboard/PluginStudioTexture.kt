@@ -198,8 +198,8 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
                         }
                         Text(
                             uiL(
-                                "Approximate preview. It follows the game's shader maths, but it is a drawing, not the real renderer. Applying a material to an object is not built yet.",
-                                "Примерный просмотр. Он считает как шейдер игры, но это рисунок, а не настоящий рендер. Применение материала к объекту пока не сделано."
+                                "Approximate preview. It follows the game's shader maths, but it is a drawing, not the real renderer. To put a picture on an object, select the object in the Scene tab: its Picture row and Material slot row are there.",
+                                "Примерный просмотр. Он считает как шейдер игры, но это рисунок, а не настоящий рендер. Чтобы положить картинку на объект, выберите объект во вкладке Scene: там строки Picture и Material slot."
                             ),
                             Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
                         )

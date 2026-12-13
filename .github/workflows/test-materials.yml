@@ -1,0 +1,11 @@
+name: Test materials
+# Run by hand (Actions tab -> this workflow -> Run workflow). PocketLight, Textures: material slots in the scene file, the picture on an object,
+# the MCP tools scene_materials, set_object_texture and set_material_slot, and the MCP docs file (docs/MCP.md must match the tools). It does not stop the APK build.
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/android-setup
+      - run: ./gradlew testDebugUnitTest --tests '*SceneMaterialSlotsTest' --tests '*McpMaterialToolsTest' --tests '*SceneFileTest' --tests '*McpDocsTest' --tests '*McpDispatcherTest' --stacktrace

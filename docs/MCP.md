@@ -46,6 +46,9 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `import_model` | Import a model into a project (changes a project) |
 | `texture_info` | Look at the pictures of a project (read-only) |
 | `make_texture` | Make a flat colour or gradient picture (changes a project) |
+| `scene_materials` | Look at the material slots and pictures of a scene file (read-only) |
+| `set_object_texture` | Put a picture on an object of a scene file (changes a project) |
+| `set_material_slot` | Make or change a named material of a scene file (changes a project) |
 | `write_file` | write file (changes a project) |
 | `replace_in_file` | replace in file (changes a project) |
 | `edit_object` | edit object (changes a project) |
@@ -702,6 +705,139 @@ Arguments (JSON schema):
     "project",
     "kind",
     "color"
+  ]
+}
+```
+
+### `scene_materials`
+
+Reads a scene file (scenes/<name>.json) and lists its material slots (name, picture, colour, how many objects use each) and the objects that have a picture or a slot. Without path it reads the first scene file.
+
+Call it before set_object_texture or set_material_slot to see the object ids and the slot names. An object that names a slot shows `slot <name>` and the picture the slot gives it. A picture that is not a file of the project is marked. The objects of a linked map are listed too, but only objects the scene file itself lists can be changed. It changes nothing and needs no Write switch. Errors: `E_NOT_FOUND`, `E_ARGS`, `E_FAILED` (the file is not a scene file).
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "The scene file, for example scenes/house.json."
+    },
+    "max_objects": {
+      "type": "integer",
+      "description": "How many objects to list, 1 to 500. Default 60."
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `set_object_texture`
+
+Sets the picture (texture) of one object of a scene file: a picture of the project, "" for no picture, or reset to go back to the model's own picture. Needs the Write switch on the phone.
+
+The picture must be a file of the project (a .png, .jpg, .jpeg or .webp; make_texture makes one). The scene file is written again in the Studio's layout with every other field as it was. If the object used a material slot, it takes the slot's values as its own first and lets go of the slot; the slot is not changed (use set_material_slot for that). Only objects the scene file itself lists can be changed, not the objects of a linked map. With dry_run: true nothing is saved. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "The scene file. Default: the first scene file."
+    },
+    "object": {
+      "type": "string",
+      "description": "The id of an object the scene file lists."
+    },
+    "texture": {
+      "type": "string",
+      "description": "A picture of the project, for example textures/brick.png. An empty string means no picture."
+    },
+    "reset": {
+      "type": "boolean",
+      "description": "true: remove the override, so the object shows the model's own picture again."
+    },
+    "dry_run": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "project",
+    "object"
+  ]
+}
+```
+
+### `set_material_slot`
+
+Makes the material slot `name` in a scene file (the `materials` field), or changes it, and can hand it to objects. A slot holds a picture and/or colour, emission, shininess and specular. Needs the Write switch on the phone.
+
+A slot is a named material: every object that names it shows its picture and values, and a change to the slot changes them all. Fields you send replace the same fields of the slot; fields you leave out stay as they were (a new slot starts empty). `objects` hands the slot to those objects and replaces the material values they had of their own. The picture must be a file of the project. A scene file holds up to 32 slots. In a scene file an object names a slot like this: `"material": "brick"`; a game that loads the scene with kb.loadScene gets the slot's values on the object. With dry_run: true nothing is saved. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "The scene file. Default: the first scene file."
+    },
+    "name": {
+      "type": "string",
+      "description": "Letters, digits, _ and - only, up to 40, for example brick."
+    },
+    "texture": {
+      "type": "string",
+      "description": "A picture of the project. An empty string means no picture."
+    },
+    "color": {
+      "type": "string",
+      "description": "#RRGGBB. It multiplies the picture."
+    },
+    "emissive": {
+      "type": "string",
+      "description": "#RRGGBB. The light the surface gives."
+    },
+    "shininess": {
+      "type": "number",
+      "description": "1 to 512."
+    },
+    "specular": {
+      "type": "number",
+      "description": "0 to 4."
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Ids of objects of the scene file that use the slot from now on."
+    },
+    "dry_run": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "project",
+    "name"
   ]
 }
 ```
