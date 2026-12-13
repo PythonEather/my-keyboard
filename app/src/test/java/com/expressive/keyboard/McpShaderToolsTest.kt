@@ -45,12 +45,13 @@ class McpShaderToolsTest {
 
     private fun sceneText(w: FakeWriter): String = PluginPackage.read(w.text!!, "scenes/t.json")!!
 
-    @Test fun twoToolsEachWithDescriptionAndDoc() {
+    @Test fun threeToolsEachWithDescriptionAndDoc() {
         val tools = McpShaders.tools(writer())
-        assertEquals(listOf("check_shader", "set_object_shader"), tools.map { it.name })
+        assertEquals(listOf("check_shader", "set_object_shader", "shader_status"), tools.map { it.name })
         for (t in tools) { assertTrue(t.description.isNotBlank()); assertTrue(t.doc.isNotBlank()); JSONObject(t.schema) }
         assertTrue(tools[0].readOnly)
         assertFalse(tools[1].readOnly)
+        assertTrue(tools[2].readOnly)
     }
 
     @Test fun checkShaderReadsAFileOrCode() {

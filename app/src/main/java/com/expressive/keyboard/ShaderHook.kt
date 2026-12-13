@@ -15,6 +15,9 @@ package com.expressive.keyboard
  * [build] makes the whole fragment shader text from the built-in one, so the lighting exists once. [check] reads the file text only (the
  * phone's driver is the real compiler). [explain] puts the line numbers of a driver's error text back to the lines of the shader file.
  *
+ * 12.2.0 beta 12: [problems] gives the driver's error text as a list of lines for the shader editor, and [usesTime] says whether the shader
+ * reads the time (a scene with such a shader is drawn every frame, so it moves).
+ *
  * No Android classes here, so it is unit-tested on a plain JVM.
  */
 internal object ShaderHook {
@@ -36,6 +39,12 @@ internal object ShaderHook {
     private val HIGHP = Regex("""\bhighp\b""")
     private val DISCARD = Regex("""\bdiscard\b""")
     private val LOG_LINE = Regex("""(ERROR|WARNING): (\d+):(\d+):""")
+    private val PROBLEM_LINE = Regex("""(ERROR|WARNING):\s*(\d+):(\d+):\s*(.*)""")
+    private val UTIME = Regex("""\buTime\b""")
+    /** Like [SHADE], with the name of the last argument (the time) in group 1. */
+    private val SHADE_TIME = Regex(
+        """\b${P}vec4\s+shade\s*\(\s*(?:in\s+)?${P}vec4\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec2\s+\w+\s*,\s*(?:in\s+)?${P}float\s+(\w+)\s*\)"""
+    )
 
     /** A shader file name a material may use: a project path that ends in .frag or .glsl, with no way out of the project. Null when it is not one. */
     fun cleanPath(raw: String): String? {
@@ -80,6 +89,37 @@ internal object ShaderHook {
         if (HIGHP.containsMatchIn(plain)) warnings += "highp costs time on the Redmi 9C. Use mediump where the numbers are small."
         if (DISCARD.containsMatchIn(plain)) warnings += "discard costs time on the Redmi 9C, because the phone cannot skip the pixels behind it early. Use alphaCut in the material when you can."
         return Report(errors, warnings)
+    }
+
+    /**
+     * 12.2.0 beta 12: one thing the phone or the text check found. [line] is a line of the shader file, or null when the thing has no line
+     * (or lies in the engine's own part, which the text then says).
+     */
+    class Problem(val line: Int?, val text: String, val warning: Boolean = false)
+
+    /** The driver's error text as a list, one entry for each line of it, with its line numbers moved to the lines of the shader file (like [explain]). */
+    fun problems(log: String, offset: Int): List<Problem> {
+        val out = ArrayList<Problem>()
+        for (raw in log.trim().lines()) {
+            val line = raw.trim()
+            if (line.isEmpty()) continue
+            val m = PROBLEM_LINE.find(line)
+            if (m == null) { out += Problem(null, line); continue }
+            val warn = m.groupValues[1] == "WARNING"
+            val driverLine = m.groupValues[3].toIntOrNull() ?: 0
+            val msg = m.groupValues[4].trim()
+            val n = driverLine - offset
+            out += if (n >= 1) Problem(n, msg, warn) else Problem(null, "(the engine's own part, line $driverLine) $msg", warn)
+        }
+        return out
+    }
+
+    /** True when the shader reads the time: the last argument of shade is used in the text, or uTime is. A scene with such a shader is drawn every frame. */
+    fun usesTime(code: String): Boolean {
+        val plain = COMMENTS.replace(code, " ")
+        if (UTIME.containsMatchIn(plain)) return true
+        val name = SHADE_TIME.find(plain)?.groupValues?.get(1) ?: return false
+        return Regex("""\b$name\b""").findAll(plain).count() > 1
     }
 
     class Built(val text: String, /** Subtract this from a line number of the driver's error text to get the line of the shader file. */ val offset: Int)

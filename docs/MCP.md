@@ -51,6 +51,7 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `set_material_slot` | Make or change a named material of a scene file (changes a project) |
 | `check_shader` | Check the text of a shader file (read-only) |
 | `set_object_shader` | Put a shader on an object of a scene file (changes a project) |
+| `shader_status` | Say if the phone compiled a shader file (read-only) |
 | `write_file` | write file (changes a project) |
 | `replace_in_file` | replace in file (changes a project) |
 | `edit_object` | edit object (changes a project) |
@@ -909,6 +910,33 @@ Arguments (JSON schema):
     "project",
     "object",
     "shader"
+  ]
+}
+```
+
+### `shader_status`
+
+Says what the phone's GL compiler did with a shader file of a project the last time a scene drew an object that names it: compiled and linked, or why not, with the lines of the shader file.
+
+Use it after write_file and set_object_shader to find out whether a shader really works: check_shader reads the text only, and this tool reports what the phone's compiler said. The phone compiles a shader the first time a scene draws an object that names the file, so the Scene tab of the Studio must be open on that scene (or the plugin running); until then the answer says the phone has not tried it. The answer is for the text the phone tried last: after a change, the scene must draw once more before the answer changes. A shader that did not compile leaves the last version that worked in use, or the built-in shader if none ever worked. While the shader editor of the Studio is open, the text being typed there is what the scene draws and what this tool reports. The Studio forgets the answer when it closes. It changes nothing and needs no Write switch. Errors: `E_NOT_FOUND`, `E_ARGS`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "A shader file of the project, for example shaders/pulse.frag."
+    }
+  },
+  "required": [
+    "project",
+    "path"
   ]
 }
 ```

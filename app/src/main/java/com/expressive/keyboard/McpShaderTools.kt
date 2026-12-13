@@ -7,6 +7,7 @@ import org.json.JSONObject
  *
  *  - check_shader reads the text of a shader file (or code you send) and says what is wrong with it. It does not compile (the phone does that).
  *  - set_object_shader puts a shader file on one object of a scene file, or takes it off.
+ *  - 12.2.0 beta 12: shader_status says what the phone's compiler did with a shader file the last time a scene drew it (see ShaderStatus).
  *
  * A shader file itself is written and read with write_file and read_file, like any text file of the project. set_object_shader needs the
  * Write switch, keeps the old project for undo and has a dry run. The editing is in SceneMaterials.kt, the shader contract in ShaderHook.kt.
@@ -50,6 +51,15 @@ internal object McpShaders {
         }
     }
 
+    fun shaderStatus(w: StudioWriter, a: JSONObject): String {
+        val (id, stored) = McpMaterials.project(w, a)
+        val path = a.optString("path")
+        if (path.isBlank()) McpMaterials.bad("Missing argument \"path\" (a shader file of the project).", "For example {\"project\":\"my.t\",\"path\":\"shaders/pulse.frag\"}. list_files shows the files of the project.")
+        val clean = ShaderHook.cleanPath(path) ?: McpMaterials.bad("\"$path\" is not a shader file name (a .frag or .glsl file of the project).", "For example shaders/pulse.frag.")
+        if (PluginPackage.read(stored, clean) == null) throw McpError("E_NOT_FOUND", "No text file \"$clean\" in this project.", "Call list_files for the files of the project, or write the shader with write_file.")
+        return ShaderStatus.text(id, clean)
+    }
+
     fun tools(w: StudioWriter): List<McpTool> = listOf(
         McpTool(
             "check_shader", "Check the text of a shader file",
@@ -64,6 +74,13 @@ internal object McpShaders {
             """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"The scene file. Default: the first scene file."},"object":{"type":"string","description":"The id of an object the scene file lists."},"shader":{"type":"string","description":"A shader file of the project, for example shaders/pulse.frag. An empty string means the built-in shader."},"dry_run":{"type":"boolean"}},"required":["project","object","shader"]}""",
             "The shader file must be a file of the project and must pass check_shader. The scene file is written again in the Studio's layout with every other field as it was. If the object used a material slot, it takes the slot's values as its own first and lets go of the slot; the slot is not changed. Only objects the scene file itself lists can be changed, not the objects of a linked map. An object with a shader is drawn on its own (not in an instanced group), so give a shader to a few objects, not to hundreds. If the shader does not compile on the phone, the object keeps the built-in look and the error shows in the Log tab. With dry_run: true nothing is saved. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`, `E_FAILED`.",
             readOnly = false
-        ) { a -> setObjectShader(w, a) }
+        ) { a -> setObjectShader(w, a) },
+        McpTool(
+            "shader_status", "Say if the phone compiled a shader file",
+            "Says what the phone's GL compiler did with a shader file of a project the last time a scene drew an object that names it: compiled and linked, or why not, with the lines of the shader file.",
+            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"A shader file of the project, for example shaders/pulse.frag."}},"required":["project","path"]}""",
+            "Use it after write_file and set_object_shader to find out whether a shader really works: check_shader reads the text only, and this tool reports what the phone's compiler said. The phone compiles a shader the first time a scene draws an object that names the file, so the Scene tab of the Studio must be open on that scene (or the plugin running); until then the answer says the phone has not tried it. The answer is for the text the phone tried last: after a change, the scene must draw once more before the answer changes. A shader that did not compile leaves the last version that worked in use, or the built-in shader if none ever worked. While the shader editor of the Studio is open, the text being typed there is what the scene draws and what this tool reports. The Studio forgets the answer when it closes. It changes nothing and needs no Write switch. Errors: `E_NOT_FOUND`, `E_ARGS`.",
+            readOnly = true
+        ) { a -> shaderStatus(w, a) }
     )
 }

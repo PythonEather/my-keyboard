@@ -274,6 +274,8 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     var versionsOpen by remember { mutableStateOf(false) }
     var texturing by remember { mutableStateOf(false) }
     var importingModel by remember { mutableStateOf(false) }
+    // 12.2.0 beta 12: the shader editor beside the scene (the Shader button of the docked top bar)
+    var shaderOpen by remember { mutableStateOf(false) }
     // beta 10: a model that was imported but not taken by a scene does not wait for the next time the Studio opens
     DisposableEffect(plugin.id) { onDispose { StudioAddModels.clear(plugin.id) } }
     val vScroll = rememberScrollState()
@@ -435,6 +437,13 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             Text("⏸ " + it, Modifier.padding(horizontal = 16.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
     }
+    // 12.2.0 beta 12: the shader editor, shown on the right of the docked scene while the Shader button is on
+    val shaderPanelContent: @Composable () -> Unit = {
+        ShaderEditorPanel(
+            pkg = pkg, pluginId = plugin.id, projectFiles = projectFiles, editable = editable,
+            onPkg = { pkg = it }, onClose = { shaderOpen = false }
+        )
+    }
     // the Scene tab (with the map preview of a package), also used by the docked editor, which keeps it composed under the other tabs
     val sceneContent: @Composable () -> Unit = {
         val sceneTab: @Composable () -> Unit = {
@@ -449,7 +458,8 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 onSaveSceneFile = { p, t -> saveSceneFile(p, t) },
                 onCloseSceneFile = { sceneFilePath = null; StudioMapEdits.clear(id) },
                 canSaveScene = isPkg && editable,
-                projectText = { p -> if (isPkg) runCatching { PluginPackage.read(pkg, p) }.getOrNull() else null }
+                projectText = { p -> if (isPkg) runCatching { PluginPackage.read(pkg, p) }.getOrNull() else null },
+                sidePanel = if (unity && isPkg && shaderOpen) shaderPanelContent else null
             )
         }
         if (isPkg) StudioSceneOrMaps(pkg, mapRequest, { mapRequest = null }, sceneTab) else sceneTab()
@@ -560,6 +570,15 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 Icon(Icons.Rounded.ViewInAr, null, Modifier.size(16.dp))
                 Text(uiL("Import model", "Импорт модели"), fontSize = 12.sp, maxLines = 1)
             }
+            // 12.2.0 beta 12: Shader opens the shader editor beside the scene
+            if (isPkg && editable) Row(
+                Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(if (shaderOpen) ucs.primary else ucs.surfaceVariant)
+                    .clickable(enabled = loaded) { shaderOpen = !shaderOpen; if (shaderOpen) tab = 1 }.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(Icons.Rounded.Code, null, Modifier.size(16.dp), tint = if (shaderOpen) ucs.onPrimary else ucs.onSurface)
+                Text(uiL("Shader", "Шейдер"), fontSize = 12.sp, maxLines = 1, color = if (shaderOpen) ucs.onPrimary else ucs.onSurface)
+            }
             Spacer(Modifier.width(6.dp))
             val dockCodes = if (isPkg) listOf(1, 5, 0, 2, 3, 4) else listOf(1, 0, 2, 3, 4)
             Row(Modifier.widthIn(max = 330.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -586,7 +605,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             // beta 80: PocketLight's landscape Studio is full screen
             HideSystemBarsInDialog()
             // beta 56: the Studio sends the plugin's frame events itself while it is playing, and stops when it closes
-            DisposableEffect(Unit) { onDispose { StudioRuntime.reset() } }
+            DisposableEffect(Unit) { onDispose { StudioRuntime.reset(); StudioShaders.clear(plugin.id); ShaderStatus.clear(plugin.id) } }
             // beta 58: the plugin's frames are sent only while the scene is on screen, so typing in the Code tab is not slowed by the game
             SideEffect { StudioRuntime.sceneVisible = tab == 1 }
             StudioFrameDriver()

@@ -157,7 +157,9 @@ internal fun StudioSceneTab(
     onCloseSceneFile: () -> Unit = {},
     canSaveScene: Boolean = true,
     /** beta 68: the text of a file of the project as it is now in the Studio, or null. */
-    projectText: (String) -> String? = { null }
+    projectText: (String) -> String? = { null },
+    /** 12.2.0 beta 12: a panel on the right of the docked scene (the shader editor). The Hierarchy, Inspector and Project panels give way to it. */
+    sidePanel: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -194,7 +196,21 @@ internal fun StudioSceneTab(
     if (docked) {
         // the docked editor (beta 55): panels around the scene, no scrolling page
         Column(Modifier.fillMaxSize()) {
-            if (layer == null) {
+            if (layer == null && sidePanel != null) {
+                // 12.2.0 beta 12: no scene to show, but the shader editor is open
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                        Text(
+                            uiL(
+                                "No 3D scene to show next to the shader. Open a scene file from the Files tab (one whose objects name the shader), or start the plugin.",
+                                "Нет 3D-сцены рядом с шейдером. Откройте файл сцены во вкладке Files (с объектами, у которых указан шейдер) или запустите плагин."
+                            ),
+                            style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant
+                        )
+                    }
+                    Box(Modifier.weight(1f).fillMaxHeight().background(cs.surface)) { sidePanel() }
+                }
+            } else if (layer == null) {
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp)) {
                     NoSceneForImport(plugin.id)
                     if (sceneFile != null) {
@@ -214,7 +230,8 @@ internal fun StudioSceneTab(
                     onSourceEdit = onSourceEdit, onGoToLine = onGoToLine,
                     docked = true, projectFiles = projectFiles, onOpenFile = onOpenFile,
                     sceneFile = sceneFile, onSceneFileText = onSceneFileText, onSaveSceneFile = onSaveSceneFile,
-                    onCloseSceneFile = onCloseSceneFile, canSaveScene = canSaveScene, projectText = projectText
+                    onCloseSceneFile = onCloseSceneFile, canSaveScene = canSaveScene, projectText = projectText,
+                    sidePanel = sidePanel
                 )
             }
         }
@@ -280,7 +297,8 @@ private fun SceneViewport(
     onSourceEdit: (String) -> Unit, onGoToLine: (Int) -> Unit,
     docked: Boolean = false, projectFiles: List<String> = emptyList(), onOpenFile: (String) -> Unit = {},
     sceneFile: StudioSceneFile? = null, onSceneFileText: (String) -> Unit = {}, onSaveSceneFile: (String, String) -> String = { _, _ -> "" },
-    onCloseSceneFile: () -> Unit = {}, canSaveScene: Boolean = true, projectText: (String) -> String? = { null }
+    onCloseSceneFile: () -> Unit = {}, canSaveScene: Boolean = true, projectText: (String) -> String? = { null },
+    sidePanel: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -368,6 +386,8 @@ private fun SceneViewport(
             for (f in SceneFiles.readable(plugin.files.keys)) GlTextureFiles.register(app, plugin, f)
             // beta 66: terrains the Studio holds (new, or painted since the plugin was updated) win over the installed files
             for ((tp, tt) in StudioTerrain.pending(plugin.id)) GlTextureFiles.registerBytes(plugin.id, tp, tt.toByteArray(Charsets.UTF_8))
+            // 12.2.0 beta 12: shader files the editor has changed win over the installed ones too
+            for ((sp, st) in StudioShaders.pending(plugin.id)) GlTextureFiles.registerBytes(plugin.id, sp, st.toByteArray(Charsets.UTF_8))
             for (src in SceneFiles.named(spec.initial.textureSources())) GlTextureFiles.register(app, plugin, src)
             var owned = false
             if (k != null && !SceneStore.has(k)) { GlSupport.resetScene(k, currentSpec); owned = true; studioOwned = true }
@@ -1142,7 +1162,7 @@ private fun SceneViewport(
     if (docked) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.weight(1f).fillMaxWidth()) {
-                if (hierOpen) Column(Modifier.width(150.dp).fillMaxHeight().background(cs.surface)) {
+                if (hierOpen && sidePanel == null) Column(Modifier.width(150.dp).fillMaxHeight().background(cs.surface)) {
                     StudioPanelTitle(tr("Hierarchy"))
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { explorerUi(true) }
                 }
@@ -1183,15 +1203,17 @@ private fun SceneViewport(
                     }
                     Box(Modifier.weight(1f).fillMaxWidth()) { viewportUi(Modifier.fillMaxSize()) }
                 }
-                if (inspOpen) Column(Modifier.width(230.dp).fillMaxHeight().background(cs.surface)) {
+                if (inspOpen && sidePanel == null) Column(Modifier.width(230.dp).fillMaxHeight().background(cs.surface)) {
                     StudioPanelTitle(tr("Inspector"))
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         inspectorUi()
                         problems.forEach { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
                     }
                 }
+                // 12.2.0 beta 12: the shader editor, as wide as the scene
+                if (sidePanel != null) Box(Modifier.weight(1f).fillMaxHeight().background(cs.surface)) { sidePanel() }
             }
-            if (projOpen) StudioProjectPanel(plugin, projectFiles, onOpenFile, onModelDrag = { path, root, phase ->
+            if (projOpen && sidePanel == null) StudioProjectPanel(plugin, projectFiles, onOpenFile, onModelDrag = { path, root, phase ->
                 when (phase) {
                     0, 1 -> modelDrag = path to root
                     2 -> { modelDrag = null; dropModel(path, root) }

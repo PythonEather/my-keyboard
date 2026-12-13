@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 12
+
+- Shader editor, code version. A new **Shader** button in the top toolbar of the landscape (docked) Studio opens the editor on the right of the real scene; the Hierarchy, Inspector and Project panels give way while it is open. The shader files of the project (`.frag`, `.glsl`) are its tabs.
+- The scene changes while you type: a moment after the last key the text goes to the scene, which draws again. If the new text does not compile, the object keeps the last shader that worked. A little later the text also goes into the project; Save & Run or Update plugin installs it, as for any file.
+- Problems show with their line: the text check at once, then what the phone's compiler said (a red line number for an error, an orange one for a warning). Tap a problem to jump to its line.
+- A shader that reads the time keeps the scene drawing every frame, so it moves in the editor.
+- AI (MCP): new read tool `shader_status` says what the phone's compiler did with a shader file.
+- The portrait Studio has no shader editor. Not compiled as an app and not tried on a phone yet.
+
 ## 12.2.0 beta 11
 
 - Material shaders in the engine. A material (an object's, or a slot's) may name a shader file of the project, `"shader": "shaders/pulse.frag"`. The file holds one function, `vec4 shade(vec4 base, vec3 world, vec3 normal, vec2 uv, float time)`, which returns the colour of the surface before the engine lights it. The lights, shadows, reflection, fog and emission stay the engine's.

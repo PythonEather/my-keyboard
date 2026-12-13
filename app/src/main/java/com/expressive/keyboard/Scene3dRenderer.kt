@@ -63,6 +63,8 @@ internal class Scene3dRenderer(
     private val stampOf: (String) -> Int,
     /** Reports an error to the mod's Script log (the host shows it once). */
     private val report: (String) -> Unit,
+    /** 12.2.0 beta 12: what happened to a shader file of the plugin: its path, the stamp of the text tried, whether it compiled, and the problems (see ShaderStatus). */
+    private val shaderResult: (String, Int, Boolean, List<ShaderHook.Problem>) -> Unit = { _, _, _, _ -> },
     private val glVersion: () -> Int,
     private val uintOk: () -> Boolean,
     /** 12.1.0 beta 41: where linked programs are kept, and what makes a kept one valid on this phone. */
@@ -396,7 +398,7 @@ internal class Scene3dRenderer(
     // ------------------------------------------------------------------ 12.2.0 beta 11: a material's own shader (see ShaderHook)
 
     /** The program made from one shader file, with the stamp of the file text it was made from. */
-    private class CustomProg(val stamp: Int, val program: Int, val locs: Locs)
+    private class CustomProg(val stamp: Int, val program: Int, val locs: Locs, /** 12.2.0 beta 12: the shader reads the time, so the scene must be drawn every frame. */ val animated: Boolean)
 
     /** The last program of each shader file that compiled. A new version that does not compile leaves it in use. */
     private val customProgs = HashMap<String, CustomProg>()
@@ -405,6 +407,8 @@ internal class Scene3dRenderer(
     /** The frame in which each shader file was looked up last, so a file's stamp is read once a frame and not once for every surface. */
     private val customSeen = HashMap<String, Int>()
     private var customFrame = 0
+    /** 12.2.0 beta 12: set while drawing a frame when a surface used a shader that reads the time: the frame then says it is moving, so the next one is drawn. */
+    private var customMoving = false
     /** What setSceneUniforms needs for the programs of shader files; written once a frame, before the main pass. */
     private var spState: SceneState? = null
     private var spFrame: SceneFrame? = null
@@ -431,38 +435,48 @@ internal class Scene3dRenderer(
         val bytes = try { readFile(path) } catch (t: Throwable) { null }
         if (bytes == null) {
             say("scene: shader $path: there is no such file in the plugin" + (if (have != null) ", the last version is used" else ", the built-in shader is used"))
+            shaderResult(path, stamp, false, listOf(ShaderHook.Problem(null, "there is no such file in the plugin")))
             return have
         }
         val code = String(bytes, Charsets.UTF_8)
         val report = ShaderHook.check(code)
         if (!report.ok) {
             say("scene: shader $path: " + report.errors.joinToString(" ") + (if (have != null) " The last version is used." else " The built-in shader is used."))
+            shaderResult(path, stamp, false, report.errors.map { ShaderHook.Problem(null, it) } + report.warnings.map { ShaderHook.Problem(null, it, true) })
             return have
         }
         for (w in report.warnings) say("scene: shader $path: $w")
         val built = try { ShaderHook.build(code, fastShadow) } catch (t: Throwable) {
             say("scene: shader $path: " + (t.message ?: t.javaClass.simpleName))
+            shaderResult(path, stamp, false, listOf(ShaderHook.Problem(null, t.message ?: t.javaClass.simpleName)))
             return have
         }
-        val p = linkCustom(built, path)
-        if (p == 0) return have
+        val found = ArrayList<ShaderHook.Problem>()
+        val p = linkCustom(built, path, found)
+        if (p == 0) {
+            shaderResult(path, stamp, false, found + report.warnings.map { ShaderHook.Problem(null, it, true) })
+            return have
+        }
         have?.let { GLES20.glDeleteProgram(it.program) }
-        val made = CustomProg(stamp, p, Locs(p, false))
+        val made = CustomProg(stamp, p, Locs(p, false), ShaderHook.usesTime(code))
         customProgs[path] = made
+        shaderResult(path, stamp, true, found + report.warnings.map { ShaderHook.Problem(null, it, true) })
         return made
     }
 
-    /** Compiles and links the vertex shader of the scene with the fragment shader [built]. Returns the program, or 0 after saying why not. */
-    private fun linkCustom(built: ShaderHook.Built, path: String): Int {
+    /** Compiles and links the vertex shader of the scene with the fragment shader [built]. Returns the program, or 0 after saying why not (and adding the problems to [found]). */
+    private fun linkCustom(built: ShaderHook.Built, path: String, found: MutableList<ShaderHook.Problem>): Int {
         val vs = compile(GLES20.GL_VERTEX_SHADER, Scene3dShaders.vert(paletteCap()))
-        if (vs == 0) return 0
+        if (vs == 0) { found += ShaderHook.Problem(null, "the vertex shader of the engine did not compile (see the Log tab)"); return 0 }
         val fs = GLES20.glCreateShader(GLES20.GL_FRAGMENT_SHADER)
         GLES20.glShaderSource(fs, built.text)
         GLES20.glCompileShader(fs)
         val ok = IntArray(1)
         GLES20.glGetShaderiv(fs, GLES20.GL_COMPILE_STATUS, ok, 0)
         if (ok[0] == 0) {
-            say("scene: shader $path did not compile: " + ShaderHook.explain(GLES20.glGetShaderInfoLog(fs), built.offset))
+            val log = GLES20.glGetShaderInfoLog(fs)
+            say("scene: shader $path did not compile: " + ShaderHook.explain(log, built.offset))
+            found += ShaderHook.problems(log, built.offset).ifEmpty { listOf(ShaderHook.Problem(null, "the phone's compiler refused the shader and gave no text")) }
             GLES20.glDeleteShader(fs)
             GLES20.glDeleteShader(vs)
             return 0
@@ -480,7 +494,9 @@ internal class Scene3dRenderer(
         GLES20.glDeleteShader(fs)
         GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
         if (ok[0] == 0) {
-            say("scene: shader $path did not link: " + GLES20.glGetProgramInfoLog(p).trim())
+            val log = GLES20.glGetProgramInfoLog(p).trim()
+            say("scene: shader $path did not link: " + log)
+            found += ShaderHook.Problem(null, "did not link: " + log)
             GLES20.glDeleteProgram(p)
             return 0
         }
@@ -496,6 +512,7 @@ internal class Scene3dRenderer(
         cur = cp.locs
         setSceneUniforms(cp.locs, st, fr, fx, spLights, spSunMat, spSun, spShadowSize)
         GLES20.glUniform1f(cp.locs.uTime, customTime())
+        if (cp.animated) customMoving = true
         val c = drawSurface(s, culling)   // `cur` is not the main program now, so this is the normal way of drawing a surface
         GLES20.glUseProgram(program)
         cur = mainLocs
@@ -635,6 +652,7 @@ internal class Scene3dRenderer(
         frameCollectNs = 0L
         frameGroupNs = 0L
         customFrame++
+        customMoving = false
         val profiling = ObjectProfile.on
         sync(spec)
         if (!ensureProgram()) return false
@@ -816,7 +834,7 @@ internal class Scene3dRenderer(
         for (a in 0..4) GLES20.glDisableVertexAttribArray(a)
         if ((useInst || useTransInst) && instCheck > 0) instCheck--
         if (profiling) ObjectProfile.endFrame()
-        return moving
+        return moving || customMoving
     }
 
     /** The collection of the surfaces as it was before 12.1.0 (everything is built first, the view test comes last). Kept behind the switch. */
