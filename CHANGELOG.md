@@ -2,6 +2,16 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 20
+
+- **Ambient glow** (Settings, Extra effects). A soft light at the top of the keyboard, under the keys. Only in Dark and AMOLED looks. The colour follows your accent colour or you pick one; strength and reach are sliders. It switches itself off when the keyboard has a photo or video wallpaper.
+- **PocketKey: autocomplete.** While you type `kb.` or `kb.on("` a row of suggestions shows above the symbol row. Tap one to put it in.
+- **PocketKey: recipes.** A Recipes row on the PocketKey home screen makes a new mod from a small ready script (for example Key sparks, which replaces Rainbow taps).
+- **PocketKey: Share.** A Share chip sends the mod as a file.
+- **PocketKey: Speed.** A Speed chip shows how many calls each kind of event made and how long they took.
+- **PocketKey: error line.** The line with the syntax error is red on the line numbers.
+- Not compiled, no test run, not tried on a phone. The white fade on the bottom keys is not fixed in this beta.
+
 ## 12.2.0 beta 19
 
 - **MCP for PocketKey.** An AI assistant can now work on your PocketKey mods through the same MCP server, the same link and the same token as before: nothing new to connect, no second public link. Update the app, then refresh the tools list in the AI app so it fetches the new tools.

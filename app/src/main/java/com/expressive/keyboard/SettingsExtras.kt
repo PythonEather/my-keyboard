@@ -88,6 +88,29 @@ internal fun ExtrasPage(settings: KeyboardSettings) {
         }
     }
 
+    var ambientPicker by remember { mutableStateOf(false) }
+    SettingsSection("Ambient glow") {
+        ToggleItem(
+            Icons.Rounded.AutoAwesome, "Ambient glow",
+            "A soft light at the top of the keyboard, under the keys. Only in Dark and AMOLED looks, and it turns itself off when a photo or video wallpaper is set",
+            settings.ambientGlow
+        ) { putB("ambient_glow", it) }
+        if (settings.ambientGlow) {
+            ColorRow("Glow colour", settings.ambientGlowColor, MaterialTheme.colorScheme.primary) { ambientPicker = true }
+            SliderItem(Icons.Rounded.Animation, "Glow strength", settings.ambientGlowStrength, 0.1f..1f, pct, { putF("ambient_glow_strength", it) })
+            SliderItem(Icons.Rounded.Straighten, "How far down it reaches", settings.ambientGlowReach, 0.15f..0.8f, pct, { putF("ambient_glow_reach", it) })
+            if (settings.hasBackgroundImage || settings.liveBgVersion != 0L) {
+                InfoCard(Icons.Rounded.AutoAwesome, "A photo or video wallpaper is set, so the ambient glow is off. Remove the wallpaper to see it.")
+            }
+        }
+    }
+    if (ambientPicker) {
+        ColorPickerDialog("Glow colour", settings.ambientGlowColor, allowAuto = true, onDismiss = { ambientPicker = false }, autoLabel = "Accent colour") { c ->
+            KeyboardPrefs.edit(context) { putInt("ambient_glow_color", if (c == 0) 0 else c or -0x1000000) }
+            ambientPicker = false
+        }
+    }
+
     SettingsSection("Typing glow") {
         ToggleItem(
             Icons.Rounded.AutoAwesome, "Typing speed glow",

@@ -90,6 +90,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -225,6 +226,7 @@ private fun PocketKeyHome(onOpen: (String) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val mods = PocketKeyStore.mods()
     var pending by remember { mutableStateOf<PocketKeyStore.Kind?>(null) }
+    var pendingRecipe by remember { mutableStateOf<PkRecipes.Recipe?>(null) }
 
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -255,6 +257,10 @@ private fun PocketKeyHome(onOpen: (String) -> Unit) {
                 PocketKeyStore.Kind.GAME, Modifier.fillMaxWidth(), cs.tertiaryContainer, cs.onTertiaryContainer,
                 RoundedCornerShape(44.dp)
             ) { pending = PocketKeyStore.Kind.GAME }
+            Spacer(Modifier.height(28.dp))
+            Text(uiL("Recipes", "Рецепты"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = cs.onBackground)
+            Spacer(Modifier.height(12.dp))
+            PkRecipeRow { pendingRecipe = it }
             Spacer(Modifier.height(28.dp))
             Text(uiL("Your mods", "Ваши моды"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = cs.onBackground)
             Spacer(Modifier.height(12.dp))
@@ -315,6 +321,25 @@ private fun PocketKeyHome(onOpen: (String) -> Unit) {
             dismissButton = { TextButton(onClick = { pending = null }) { Text(uiL("Cancel", "Отмена")) } }
         )
     }
+
+    pendingRecipe?.let { recipe ->
+        var rname by remember(recipe) { mutableStateOf(recipe.title) }
+        AlertDialog(
+            onDismissRequest = { pendingRecipe = null },
+            title = { Text(uiL("New mod from a recipe", "Новый мод из рецепта")) },
+            text = {
+                OutlinedTextField(value = rname, onValueChange = { rname = it }, singleLine = true, label = { Text(uiL("Name", "Название")) })
+            },
+            confirmButton = {
+                TextButton(enabled = rname.isNotBlank(), onClick = {
+                    PocketKeyStore.createFromRecipe(context, recipe, rname)
+                        .onSuccess { pendingRecipe = null; onOpen(it.id) }
+                        .onFailure { Toast.makeText(context, it.message ?: "", Toast.LENGTH_LONG).show() }
+                }) { Text(uiL("Create", "Создать")) }
+            },
+            dismissButton = { TextButton(onClick = { pendingRecipe = null }) { Text(uiL("Cancel", "Отмена")) } }
+        )
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -361,6 +386,7 @@ private fun PocketKeyEditorBody(id: String, doc: PocketKeyStore.Doc, onClose: ()
     var replText by remember(id) { mutableStateOf("") }
     var focusTick by remember(id) { mutableIntStateOf(0) }
     var snapsOpen by remember(id) { mutableStateOf(false) }
+    var speedOpen by remember(id) { mutableStateOf(false) }
     var needed by remember(id) { mutableStateOf(emptySet<String>()) }
     val dirty = tfv.text != installed
 
@@ -603,6 +629,8 @@ private fun PocketKeyEditorBody(id: String, doc: PocketKeyStore.Doc, onClose: ()
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PkChip(uiL("Find", "Найти"), on = findOpen) { findOpen = !findOpen }
                     PkChip(uiL("Versions", "Версии")) { snapsOpen = true }
+                    PkChip(uiL("Share", "Поделиться")) { PkShare.share(context, name, PocketKeyStore.permissionsOf(doc.json) + needed, tfv.text) }
+                    PkChip(uiL("Speed", "Скорость")) { speedOpen = true }
                     PkChip(uiL("Auto run", "Автозапуск"), on = autoRun) {
                         autoRun = !autoRun
                         PocketKeyStore.setAutoRun(context, autoRun)
@@ -619,10 +647,19 @@ private fun PocketKeyEditorBody(id: String, doc: PocketKeyStore.Doc, onClose: ()
                     )
                     Spacer(Modifier.height(8.dp))
                 }
-                PkCodeEditor(tfv, { onEdit(it) }, Modifier.weight(1f).fillMaxWidth(), focusTick)
+                PkCodeEditor(tfv, { onEdit(it) }, Modifier.weight(1f).fillMaxWidth(), focusTick, errorLine = problem?.line ?: 0)
                 Spacer(Modifier.height(12.dp))
                 console()
                 Spacer(Modifier.height(8.dp))
+                // 12.2.0 beta 20: autocomplete for kb calls and event names, from the text before the caret
+                val hit = remember(tfv.text, tfv.selection) { if (tfv.selection.collapsed) PkAutocomplete.suggest(tfv.text, tfv.selection.start) else null }
+                if (hit != null) {
+                    PkSuggestRow(hit) { item ->
+                        val (t, c) = PkAutocomplete.apply(tfv.text, hit, item)
+                        tfv = TextFieldValue(t, TextRange(c))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
                 PkSymbolRow { insertAtCaret(it) }
                 Spacer(Modifier.height(8.dp))
             }
@@ -671,6 +708,8 @@ private fun PocketKeyEditorBody(id: String, doc: PocketKeyStore.Doc, onClose: ()
             onDismiss = { snapsOpen = false }
         )
     }
+
+    if (speedOpen) PkSpeedDialog(id) { speedOpen = false }
 
     if (info) {
         PkInfoDialog(
@@ -813,11 +852,23 @@ private class PkJsHighlight(private val painted: AnnotatedString) : VisualTransf
 }
 
 @Composable
-private fun PkCodeEditor(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, modifier: Modifier, focusTick: Int = 0) {
+private fun PkCodeEditor(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, modifier: Modifier, focusTick: Int = 0, errorLine: Int = 0) {
     val vScroll = rememberScrollState()
     val hScroll = rememberScrollState()
     val lines = remember(value.text) { value.text.count { it == '\n' } + 1 }
-    val gutter = remember(lines) { (1..lines).joinToString("\n") }
+    // 12.2.0 beta 20: the line with the syntax error is red on the line numbers
+    val gutter = remember(lines, errorLine) {
+        buildAnnotatedString {
+            for (n in 1..lines) {
+                if (n > 1) append('\n')
+                if (n == errorLine) {
+                    withStyle(SpanStyle(color = Color(0xFFFF6B6B), fontWeight = FontWeight.Bold, background = Color(0x33FF6B6B))) { append(n.toString()) }
+                } else {
+                    append(n.toString())
+                }
+            }
+        }
+    }
     val mono = remember { TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 21.sp, color = PkCode.text) }
     var painted by remember { mutableStateOf(AnnotatedString("")) }
     LaunchedEffect(value.text) {

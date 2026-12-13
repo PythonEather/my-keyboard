@@ -4,4 +4,5 @@
     <files-path name="clips" path="clips/" />
     <files-path name="longtexts" path="longtexts/" />
     <cache-path name="updates" path="updates/" />
+    <cache-path name="shared_mods" path="mods/" />
 </paths>

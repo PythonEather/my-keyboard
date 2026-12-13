@@ -7,7 +7,8 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.2.0beta19 | 2026-12-13 | _not committed yet_ | |
+| 12.2.0beta20 | 2026-12-13 | _not committed yet_ | |
+| 12.2.0beta19 | 2026-12-13 | `324c181` | 12.2.0 beta 19: MCP tools for PocketKey mods |
 | 12.2.0beta18 | 2026-12-13 | `20bd909` | 12.2.0 beta 18: PocketKey lag fixes, auto run, find and replace, versions |
 | 12.2.0beta17 | 2026-12-13 | `abcdbfe` | 12.2.0 beta 17: PocketKey Tweak tab and a preview that matches the real keyboard |
 | 12.2.0beta16 | 2026-12-13 | `1688e51` | 12.2.0 beta 16: mesh editor (Mesh button; box, cylinder, wedge, plane; move, scale, extrude, delete, colour, undo; saves .glb and .mesh.json; MCP mesh_info) and slow-shader warnings |

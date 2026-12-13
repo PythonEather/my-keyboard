@@ -34,6 +34,16 @@ data class TypingGlowSettings(
     val thickness: Float = 4f
 )
 
+/** Ambient glow (12.2.0 beta 20): a soft light at the top of the keyboard, only in Dark and AMOLED looks and never over a wallpaper. */
+data class AmbientGlowSettings(
+    val on: Boolean = false,
+    /** 0 = the accent colour; otherwise the colour the user picked (opaque ARGB). */
+    val color: Int = 0,
+    val strength: Float = 0.5f,
+    /** How far down the light reaches, as a part of the keyboard height. */
+    val reach: Float = 0.4f
+)
+
 /** Key glow: coloured special keys (or an edge ring, or a glow from the bottom) in a colour the user picks, and their light on the keys around. */
 data class KeyGlowSettings(
     val on: Boolean = false,

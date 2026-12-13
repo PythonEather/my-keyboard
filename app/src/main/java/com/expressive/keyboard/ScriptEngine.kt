@@ -137,6 +137,8 @@ internal class ScriptStats {
     var slow = 0L
     var timeouts = 0L
     var errors = 0L
+    /** 12.2.0 beta 20: the speed meter of PocketKey. Per kind of call (frame, press, button, ...): calls, total nanoseconds, longest call in nanoseconds. */
+    val byEvent = HashMap<String, LongArray>()
 }
 
 private class Mod(val plugin: KeyboardPlugin) {
@@ -420,6 +422,14 @@ object ScriptHost {
     fun buttonsOf(pluginId: String): List<ScriptButton> = mods[pluginId]?.buttons?.values?.map { it.first }.orEmpty()
     fun panelsOf(pluginId: String): List<ScriptPanel> = mods[pluginId]?.panels?.values?.map { it.first }.orEmpty()
 
+    /** 12.2.0 beta 20: the numbers behind the speed meter of PocketKey; null when the mod is not running. */
+    internal fun speedOf(pluginId: String): PkModSpeed? {
+        val m = mods[pluginId] ?: return null
+        val s = m.stats
+        val rows = synchronized(s.byEvent) { s.byEvent.map { PkEventSpeed(it.key, it.value[0], it.value[1], it.value[2]) } }
+        return PkModSpeed(s.calls, s.totalMs, s.maxMs, s.slow, s.timeouts, s.errors, rows.sortedByDescending { it.totalNs })
+    }
+
     /** Сводка по вызовам мода: движок, лимит, число и время вызовов, медленные, таймауты. */
     fun diagnostics(pluginId: String): String? {
         val m = mods[pluginId] ?: return null
@@ -435,7 +445,7 @@ object ScriptHost {
             (GlSupport.statsLine()?.let { "\n" + it } ?: "")
     }
 
-    private fun record(m: Mod, t0: Long, what: String, failed: Boolean) {
+    private fun record(m: Mod, t0: Long, what: String, failed: Boolean, ns: Long = 0L) {
         val ms = SystemClock.uptimeMillis() - t0
         if (FrameCost.on) FrameCost.plugin(m.plugin.id, ms, what)
         if (GlSupport.perfVisible.value) {
@@ -443,6 +453,14 @@ object ScriptHost {
             GlSupport.statScriptCalls.incrementAndGet()
         }
         val s = m.stats
+        // 12.2.0 beta 20: the same call, counted per kind of call and in nanoseconds (the milliseconds above are too coarse for a frame handler)
+        synchronized(s.byEvent) {
+            val kind = what.substringBefore(':').ifEmpty { "other" }
+            val row = s.byEvent.getOrPut(kind) { LongArray(3) }
+            row[0]++
+            row[1] += ns
+            if (ns > row[2]) row[2] = ns
+        }
         s.calls++
         s.totalMs += ms
         if (ms > s.maxMs) {
@@ -480,6 +498,7 @@ object ScriptHost {
         // обычный вызов (300 мс) мод может расширить в манифесте: "callBudgetMs"; загрузка (2 с) остаётся как есть
         val budget = if (budgetMs == CALL_BUDGET_MS) maxOf(budgetMs, m.plugin.callBudgetMs.toLong()) else budgetMs
         val t0 = SystemClock.uptimeMillis()
+        val ns0 = System.nanoTime()
         // 12.1.0 alpha 25: only measuring (BridgeSplit); ordinary QuickJS calls, not loading, and only while timings are on
         val split = FrameCost.on && budgetMs == CALL_BUDGET_MS && m.runtime is QuickJsPluginRuntime && !BridgeSplit.counting
         val n0 = if (split) System.nanoTime() else 0L
@@ -487,13 +506,13 @@ object ScriptHost {
         return try {
             val r = m.runtime.execute(budget, block)
             if (split) { BridgeSplit.counting = false; BridgeSplit.call(System.nanoTime() - n0) }
-            record(m, t0, what, false)
+            record(m, t0, what, false, System.nanoTime() - ns0)
             // «три раза подряд»: вызов, уложившийся во время, обрывает серию
             m.timeouts = 0
             Result.success(r)
         } catch (t: Throwable) {
             if (split) { BridgeSplit.counting = false; BridgeSplit.call(System.nanoTime() - n0) }
-            record(m, t0, what, true)
+            record(m, t0, what, true, System.nanoTime() - ns0)
             log(m.plugin.id, "✕ " + describe(t) + (if (what.isNotEmpty()) "  [" + what + "]" else ""))
             // мод, который трижды подвесил клавиатуру, больше не получает событий и таймеров
             if (t is ScriptTimeout) {

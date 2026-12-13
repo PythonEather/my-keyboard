@@ -131,6 +131,22 @@ internal object PocketKeyStore {
         PluginRepository.importText(context, json.toString(2)).getOrThrow()
     }
 
+    /** 12.2.0 beta 20: a new mod from a recipe (a small ready script) instead of a template. */
+    fun createFromRecipe(context: Context, recipe: PkRecipes.Recipe, name: String): Result<KeyboardPlugin> = runCatching {
+        val title = name.trim().ifEmpty { recipe.title }
+        val id = PluginPackage.idFromName(title, PluginRepository.plugins.map { it.id }.toSet())
+        val json = JSONObject()
+            .put("id", id)
+            .put("name", title)
+            .put("version", "1.0")
+            .put("author", "PocketKey")
+            .put("description", recipe.title)
+            .put("icon", recipe.icon)
+            .put("permissions", JSONArray(recipe.permissions))
+            .put("script", PkRecipes.bodyOf(recipe))
+        PluginRepository.importText(context, json.toString(2)).getOrThrow()
+    }
+
     fun delete(context: Context, id: String) {
         clearDraft(context, id)
         runCatching { snapDir(context, id).deleteRecursively() }

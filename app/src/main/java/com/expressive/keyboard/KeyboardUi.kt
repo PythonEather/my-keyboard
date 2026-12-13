@@ -728,6 +728,8 @@ internal fun KeyboardScreen(
     ) {
         // слой мода под клавишами — первым, чтобы клавиши легли поверх (beta 24: не пока игра в своём окне, иначе слои рисовались бы дважды)
         if (!inGame) ScriptBackgroundLayer()
+        // 12.2.0 beta 20: the ambient glow lies under the keys, over the mod's background layer
+        AmbientGlowLayer(settings, palette)
         GlassMergeLayer(
             settings.glassMerge && LocalSkin.current?.usesGlass == true,
             palette.background,
