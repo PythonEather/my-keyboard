@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 9
+
+- The landscape Studio has an editor look: grey panels, square corners, smaller text and attached tabs.
+- Textures moved to the Studio's top toolbar.
+
 ## 12.2.0 beta 8
 
 - Textures screen redone in an editor style: toolbar, scene view, Inspector on the right and a Project strip below. The page no longer scrolls; only the Inspector and the paint tools do when they do not fit.

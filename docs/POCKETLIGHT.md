@@ -434,3 +434,8 @@ The previews are drawings, not the real renderer. No MCP change: `texture_info` 
 ## Textures layout (12.2.0 beta 8)
 
 - Textures screen redone in an editor style: toolbar, scene view, Inspector on the right and a Project strip below. The page no longer scrolls; only the Inspector and the paint tools do when they do not fit.
+
+## Studio look (12.2.0 beta 9)
+
+- The landscape Studio has an editor look: grey panels, square corners, smaller text and attached tabs.
+- Textures moved to the Studio's top toolbar.

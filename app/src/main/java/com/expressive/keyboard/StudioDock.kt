@@ -30,32 +30,34 @@ import androidx.compose.ui.unit.sp
 
 /** The dark colours of the docked editor: the greys of the Unity editor with a blue selection. */
 internal val StudioDark = darkColorScheme(
-    primary = Color(0xFF4C9BE8),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF2C5D87),
-    onPrimaryContainer = Color.White,
-    secondary = Color(0xFF9AA0A6),
-    onSecondary = Color.Black,
-    secondaryContainer = Color(0xFF3F4A56),
-    onSecondaryContainer = Color(0xFFE6E6E6),
+    primary = Color(0xFF4C7EBF),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFF3E5F96),
+    onPrimaryContainer = Color(0xFFFFFFFF),
+    secondary = Color(0xFFA8A8A8),
+    onSecondary = Color(0xFF000000),
+    secondaryContainer = Color(0xFF505050),
+    onSecondaryContainer = Color(0xFFEEEEEE),
     tertiary = Color(0xFFF2A33A),
-    background = Color(0xFF1E1E1E),
-    onBackground = Color(0xFFE6E6E6),
-    surface = Color(0xFF282828),
-    onSurface = Color(0xFFE6E6E6),
-    surfaceVariant = Color(0xFF3A3A3A),
-    onSurfaceVariant = Color(0xFF9AA0A6),
-    surfaceContainerLowest = Color(0xFF1E1E1E),
-    surfaceContainerLow = Color(0xFF242424),
-    surfaceContainer = Color(0xFF2B2B2B),
-    surfaceContainerHigh = Color(0xFF333333),
-    surfaceContainerHighest = Color(0xFF3A3A3A),
-    outline = Color(0xFF5A5A5A),
-    outlineVariant = Color(0xFF3F3F3F),
-    error = Color(0xFFFF6B6B),
-    onError = Color.Black,
-    errorContainer = Color(0xFF5A2323),
-    onErrorContainer = Color(0xFFFFDAD6)
+    background = Color(0xFF282828),
+    onBackground = Color(0xFFD8D8D8),
+    surface = Color(0xFF383838),
+    onSurface = Color(0xFFD8D8D8),
+    surfaceVariant = Color(0xFF454545),
+    onSurfaceVariant = Color(0xFFB4B4B4),
+    surfaceContainerLowest = Color(0xFF222222),
+    surfaceContainerLow = Color(0xFF303030),
+    surfaceContainer = Color(0xFF383838),
+    surfaceContainerHigh = Color(0xFF3C3C3C),
+    surfaceContainerHighest = Color(0xFF464646),
+    outline = Color(0xFF6A6A6A),
+    outlineVariant = Color(0xFF232323)
+)
+
+/** Editor style: square corners in the whole Studio. */
+internal val StudioShapes = androidx.compose.material3.Shapes(
+    extraSmall = RoundedCornerShape(2.dp), small = RoundedCornerShape(3.dp), medium = RoundedCornerShape(3.dp),
+    large = RoundedCornerShape(4.dp), extraLarge = RoundedCornerShape(4.dp)
 )
 
 /** A small tab or toggle of the docked editor: text on a flat button, blue when it is on. */
@@ -63,13 +65,13 @@ internal val StudioDark = darkColorScheme(
 internal fun StudioDockTab(label: String, selected: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Box(
-        Modifier.clip(RoundedCornerShape(4.dp)).background(if (selected) cs.primaryContainer else Color.Transparent)
+        Modifier.clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(if (selected) cs.surface else cs.surfaceContainerLowest)
             .clickable(onClick = onClick).padding(horizontal = 9.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             label, maxLines = 1, softWrap = false, fontSize = 13.sp,
-            color = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant
+            color = if (selected) cs.onSurface else cs.onSurfaceVariant
         )
     }
 }

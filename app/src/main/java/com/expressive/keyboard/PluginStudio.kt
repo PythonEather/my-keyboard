@@ -272,6 +272,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     var status by remember(id) { mutableStateOf<String?>(null) }
     var confirmClose by remember { mutableStateOf(false) }
     var versionsOpen by remember { mutableStateOf(false) }
+    var texturing by remember { mutableStateOf(false) }
     val vScroll = rememberScrollState()
     val lineHeightPx = with(density) { 18.sp.toPx() }
 
@@ -461,6 +462,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             )
             tab == 1 -> sceneContent()
             tab == 5 -> StudioFilesTab(
+                showTextures = !unity,
                 pkg = pkg, editable = editable, plugin = plugin,
                 onChange = { pkg = it },
                 onOpenMain = { tab = 0 },
@@ -538,6 +540,14 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 }
                 IconButton(onClick = { versionsOpen = true }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.History, tr("Versions"), Modifier.size(20.dp)) }
             }
+            // Textures sits in the toolbar, where it is easy to find
+            if (isPkg && editable) Row(
+                Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(ucs.surfaceVariant).clickable(enabled = loaded) { texturing = true }.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(Icons.Rounded.Image, null, Modifier.size(16.dp))
+                Text(uiL("Textures", "Текстуры"), fontSize = 12.sp, maxLines = 1)
+            }
             Spacer(Modifier.width(6.dp))
             val dockCodes = if (isPkg) listOf(1, 5, 0, 2, 3, 4) else listOf(1, 0, 2, 3, 4)
             Row(Modifier.widthIn(max = 330.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -550,6 +560,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
         onDismissRequest = { requestClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
+        if (texturing) TexturesDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { texturing = false })
         if (unity) {
             // beta 80: PocketLight's landscape Studio is full screen
             HideSystemBarsInDialog()
@@ -569,7 +580,13 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                     }
                 }
             }
-            MaterialTheme(colorScheme = StudioDark) {
+            val base = MaterialTheme.typography
+            val compactType = base.copy(
+                titleMedium = base.titleMedium.copy(fontSize = 14.sp), titleSmall = base.titleSmall.copy(fontSize = 12.sp),
+                bodyMedium = base.bodyMedium.copy(fontSize = 12.sp), bodySmall = base.bodySmall.copy(fontSize = 11.sp),
+                labelLarge = base.labelLarge.copy(fontSize = 12.sp)
+            )
+            MaterialTheme(colorScheme = StudioDark, shapes = StudioShapes, typography = compactType) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                         unityTopBar()
