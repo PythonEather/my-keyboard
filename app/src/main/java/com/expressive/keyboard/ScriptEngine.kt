@@ -628,6 +628,24 @@ object ScriptHost {
         renderTick++
     }
 
+    /**
+     * 12.2.0 beta 18: runs a NEW version of one plugin in place of the old one and leaves every other mod as it is (PocketKey Run and Tweak).
+     * False when that plugin is not running now, so the caller does a full reload.
+     */
+    fun replaceMod(context: Context, p: KeyboardPlugin): Boolean {
+        if (Looper.myLooper() != Looper.getMainLooper()) return false
+        val old = mods[p.id] ?: return false
+        stop(old)
+        stoppedMods.remove(p.id)
+        val fresh = loadOne(context.applicationContext, p)
+        val next = LinkedHashMap(mods)
+        if (fresh != null) next[p.id] = fresh else next.remove(p.id)
+        mods = next
+        publish()
+        renderTick++
+        return true
+    }
+
     /** 12.1.0 beta 5: a stopped plugin goes to the part guard: reload it (twice), then leave it off until the person turns it back on. */
     private fun guardPlugin(m: Mod, reason: String) {
         val ctx = appContext ?: return

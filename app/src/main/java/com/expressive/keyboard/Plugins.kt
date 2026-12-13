@@ -1344,6 +1344,27 @@ object PluginRepository {
         plugin
     }
 
+    /**
+     * 12.2.0 beta 18: puts a changed SCRIPT of one imported plugin in without reading every plugin file again and without restarting every
+     * other script (PocketKey Run, Tweak and auto run use it; importText did both on the main thread at every save, which made the editor
+     * stutter on a phone with many plugins). Returns null when it does not apply (not on the main thread, a built-in plugin, a plugin that
+     * is off or not known yet), and the caller then does the full importText. Only the script is swapped: dictionary, icons and the other
+     * parts of the manifest are not read again here.
+     */
+    fun swapScript(context: Context, raw: String): KeyboardPlugin? {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return null
+        val app = context.applicationContext
+        val plugin = runCatching { PluginParser.parse(raw, false) }.getOrNull() ?: return null
+        val old = plugins.firstOrNull { it.id == plugin.id } ?: return null
+        if (old.builtIn || plugin.id in disabled) return null
+        File(File(app.filesDir, DIR).apply { mkdirs() }, "${plugin.id}.json").writeText(raw)
+        plugins = plugins.map { if (it.id == plugin.id) plugin else it }
+        active = active.map { if (it.id == plugin.id) plugin else it }
+        // the mod is not running (it stopped, or the scripts are still waiting for the first load): the full reload reads the file just written
+        if (!ScriptHost.replaceMod(app, plugin)) reload(app)
+        return plugin
+    }
+
     fun delete(context: Context, id: String) {
         val app = context.applicationContext
         File(File(app.filesDir, DIR), "$id.json").delete()

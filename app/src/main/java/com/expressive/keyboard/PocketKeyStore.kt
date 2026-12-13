@@ -48,6 +48,51 @@ internal object PocketKeyStore {
         return PluginRepository.importText(context, json.toString(2))
     }
 
+    /**
+     * 12.2.0 beta 18: [save] for Run, Tweak and auto run. The script of this one mod is swapped in place; only when that does not apply
+     * (the mod is off, or not known yet) the old full import runs.
+     */
+    fun saveFast(context: Context, json: JSONObject, body: String): Result<KeyboardPlugin> = runCatching {
+        json.put("script", body)
+        val raw = json.toString(2)
+        PluginRepository.swapScript(context, raw) ?: PluginRepository.importText(context, raw).getOrThrow()
+    }
+
+    // ---- auto run and snapshots (12.2.0 beta 18) ------------------------------------------------------------------------------
+
+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences("pocketkey_prefs", Context.MODE_PRIVATE)
+    fun autoRun(context: Context): Boolean = prefs(context).getBoolean("auto_run", true)
+    fun setAutoRun(context: Context, on: Boolean) { prefs(context).edit().putBoolean("auto_run", on).apply() }
+
+    class Snap(val file: File, val time: Long, val size: Long)
+
+    const val MAX_SNAPS = 20
+
+    private fun snapDir(context: Context, id: String): File =
+        File(File(context.filesDir, "pocketkey_snapshots"), id.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+
+    /** The saved versions of a mod, newest first. */
+    fun snapshots(context: Context, id: String): List<Snap> =
+        snapDir(context, id).listFiles { f -> f.name.endsWith(".js") }.orEmpty()
+            .map { Snap(it, it.lastModified(), it.length()) }.sortedByDescending { it.time }
+
+    /** Keeps [text] as a version of the mod (the newest 20 stay). False when it is the same as the newest or too big. */
+    fun addSnapshot(context: Context, id: String, text: String): Boolean {
+        if (text.isEmpty() || text.length > 400_000) return false
+        val dir = snapDir(context, id).apply { mkdirs() }
+        val newest = snapshots(context, id).firstOrNull()
+        if (newest != null && runCatching { newest.file.readText() }.getOrNull() == text) return false
+        var stamp = System.currentTimeMillis()
+        var f = File(dir, "$stamp.js")
+        while (f.exists()) { stamp++; f = File(dir, "$stamp.js") }
+        if (runCatching { f.writeText(text) }.isFailure) return false
+        f.setLastModified(stamp)
+        snapshots(context, id).drop(MAX_SNAPS).forEach { it.file.delete() }
+        return true
+    }
+
+    fun readSnapshot(s: Snap): String? = runCatching { s.file.readText() }.getOrNull()
+
     fun create(context: Context, kind: Kind, name: String): Result<KeyboardPlugin> = runCatching {
         val title = name.trim().ifEmpty { kind.defaultName }
         val id = PluginPackage.idFromName(title, PluginRepository.plugins.map { it.id }.toSet())
@@ -65,6 +110,7 @@ internal object PocketKeyStore {
 
     fun delete(context: Context, id: String) {
         clearDraft(context, id)
+        runCatching { snapDir(context, id).deleteRecursively() }
         PluginRepository.delete(context, id)
     }
 
@@ -77,17 +123,25 @@ internal object PocketKeyStore {
         json.put("permissions", JSONArray(perms.toList()))
     }
 
-    /** Permissions the script clearly needs, found by reading it (a mod without one fails quietly, so PocketKey says so). */
+    private val NEED_READ_ON = Regex("""kb\.on\(\s*["'](key|word|suggest|start|selection|pick|autocorrect|voice|glide|press)["']""")
+    private val NEED_READ_CALL = Regex("""kb\.(textBefore|textAfter|selectedText|currentWord|cursor|allText)\b""")
+    private val NEED_SENSORS = Regex("""kb\.on\(\s*["'](tilt|gyro)["']""")
+    private val NEED_NETWORK = Regex("""kb\.(http|translate)\b""")
+    private val NEED_MIC = Regex("""kb\.audio\b|kb\.on\(\s*["']audio["']""")
+    private val NEED_CLIP = Regex("""kb\.clipboard\b|kb\.on\(\s*["']clipboard["']""")
+
+    /**
+     * Permissions the script clearly needs, found by reading it (a mod without one fails quietly, so PocketKey says so).
+     * 12.2.0 beta 18: the patterns are built once (they were built again at every key press in the editor).
+     */
     fun neededPermissions(body: String): Set<String> {
         if (body.length > 200_000) return emptySet()
         val need = LinkedHashSet<String>()
-        if (Regex("""kb\.on\(\s*["'](key|word|suggest|start|selection|pick|autocorrect|voice|glide|press)["']""").containsMatchIn(body) ||
-            Regex("""kb\.(textBefore|textAfter|selectedText|currentWord|cursor|allText)\b""").containsMatchIn(body)
-        ) need += "read_text"
-        if (Regex("""kb\.on\(\s*["'](tilt|gyro)["']""").containsMatchIn(body)) need += "sensors"
-        if (Regex("""kb\.(http|translate)\b""").containsMatchIn(body)) need += "network"
-        if (Regex("""kb\.audio\b|kb\.on\(\s*["']audio["']""").containsMatchIn(body)) need += "microphone"
-        if (Regex("""kb\.clipboard\b|kb\.on\(\s*["']clipboard["']""").containsMatchIn(body)) need += "clipboard"
+        if (NEED_READ_ON.containsMatchIn(body) || NEED_READ_CALL.containsMatchIn(body)) need += "read_text"
+        if (NEED_SENSORS.containsMatchIn(body)) need += "sensors"
+        if (NEED_NETWORK.containsMatchIn(body)) need += "network"
+        if (NEED_MIC.containsMatchIn(body)) need += "microphone"
+        if (NEED_CLIP.containsMatchIn(body)) need += "clipboard"
         return need
     }
 

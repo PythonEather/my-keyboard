@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 18
+
+- **PocketKey lag fixes.** Run, Tweak and auto run used to read every plugin file again and restart every script on the main thread at each save, which is what made Tweak and the editor stutter on a phone with many plugins. A save now swaps only the script of the mod you are editing. The editor also stopped doing work at every key press: the colours are made in the background a moment after the typing stops (the old colours move over the edit meanwhile), the permission check runs after a pause with patterns built once, the syntax check waits 0.9 s, the line numbers are not rebuilt each time, and the caret of the preview blinks by a switch instead of a 60 frames a second animation. Tweak and Preview share one preview, so going between them no longer builds the keyboard again.
+- **Auto run.** The mod is put in again 1.2 s after you stop typing, when the code has no syntax error. The **Auto run** chip over the editor turns it off.
+- **Find and replace** (the **Find** chip): find next with a count, replace one, replace all. Upper and lower case count as the same.
+- **Versions** (the **Versions** chip): every Run keeps a version of the mod, the newest 20 stay, and **Restore** brings one back (your current code is kept as a version first). **Save now** keeps one by hand.
+- New unit tests `PocketKeyToolsTest` (manual workflow Test PocketKey tweak). Not compiled, no test run, not tried on a phone.
+
 ## 12.2.0 beta 17
 
 - **PocketKey: Tweak tab** (between Code and Preview). It lists the numbers and colours written in the code near the caret. Open one and change it with your finger: drag the bar, tap + or -, or move the colour bars (hue, saturation, brightness, alpha). The code is rewritten at once, and the mod is put in again a third of a second after the finger stops, so the keyboard under the list shows the change live. **All** shows every number and colour of the script, and the x1 / x10 / x0.1 button sets the step size. Numbers in comments and strings, hex numbers (`0xFF`) and numbers that belong to a name are left alone.

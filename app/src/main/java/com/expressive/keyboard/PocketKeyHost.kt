@@ -541,11 +541,14 @@ private fun PkvFieldBox(
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val onTap by rememberUpdatedState(onCursor)
     val onLong by rememberUpdatedState(onWord)
-    val blink by rememberInfiniteTransition(label = "pkCaret").animateFloat(
-        initialValue = 1f, targetValue = 0f,
-        animationSpec = infiniteRepeatable(tween(600, easing = LinearEasing), RepeatMode.Reverse),
-        label = "pkCaretAlpha"
-    )
+    // 12.2.0 beta 18: the caret blinks twice a second by a switch; the old animation asked for a new frame 60 times a second
+    var caretOn by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(530L)
+            caretOn = !caretOn
+        }
+    }
     Surface(modifier, shape = RoundedCornerShape(32.dp), color = cs.surfaceContainerHigh) {
         Box(Modifier.padding(if (compact) 14.dp else 20.dp)) {
             Column(Modifier.fillMaxSize()) {
@@ -559,7 +562,7 @@ private fun PkvFieldBox(
                             .fillMaxWidth()
                             .drawBehind {
                                 val l = layout
-                                if (l != null && field.selected.isEmpty() && blink > 0.5f) {
+                                if (l != null && field.selected.isEmpty() && caretOn) {
                                     val at = (if (text.isEmpty()) 0 else field.start).coerceIn(0, shown.length)
                                     val r = l.getCursorRect(at)
                                     drawRect(accent, topLeft = Offset(r.left, r.top), size = Size(2.dp.toPx(), r.height))

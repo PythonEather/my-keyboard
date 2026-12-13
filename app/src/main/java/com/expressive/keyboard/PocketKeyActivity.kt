@@ -354,6 +354,13 @@ private fun PocketKeyEditorBody(id: String, doc: PocketKeyStore.Doc, onClose: ()
     var reloadTick by remember(id) { mutableIntStateOf(0) }
     var tweakStart by remember(id) { mutableIntStateOf(-1) }
     var tweakTick by remember(id) { mutableIntStateOf(0) }
+    var autoRun by remember(id) { mutableStateOf(PocketKeyStore.autoRun(context)) }
+    var findOpen by remember(id) { mutableStateOf(false) }
+    var findText by remember(id) { mutableStateOf("") }
+    var replText by remember(id) { mutableStateOf("") }
+    var focusTick by remember(id) { mutableIntStateOf(0) }
+    var snapsOpen by remember(id) { mutableStateOf(false) }
+    var needed by remember(id) { mutableStateOf(emptySet<String>()) }
     val dirty = tfv.text != installed
 
     // the draft is kept while typing; Run is what puts it into the mod
@@ -366,14 +373,20 @@ private fun PocketKeyEditorBody(id: String, doc: PocketKeyStore.Doc, onClose: ()
     // the syntax check runs while typing (the same QuickJS that runs the mod, compiling only)
     LaunchedEffect(tfv.text) {
         if (tfv.text.length > SyntaxCheck.LIVE_LIMIT) { problem = null; return@LaunchedEffect }
-        delay(500L)
+        delay(900L)
         val text = tfv.text
         problem = withContext(Dispatchers.Default) { runCatching { SyntaxCheck.check(text, lua = false) }.getOrNull() }
     }
     LaunchedEffect(tab) {
         if (tab != 0) { keyboard?.hide(); focus.clearFocus() }
     }
-    val missing = remember(tfv.text, permTick) { PocketKeyStore.neededPermissions(tfv.text) - PocketKeyStore.permissionsOf(doc.json) }
+    // 12.2.0 beta 18: the permission scan ran at every key press on the main thread; now it runs after a pause, in the background
+    LaunchedEffect(tfv.text) {
+        delay(500L)
+        val t = tfv.text
+        needed = withContext(Dispatchers.Default) { PocketKeyStore.neededPermissions(t) }
+    }
+    val missing = remember(needed, permTick) { needed - PocketKeyStore.permissionsOf(doc.json) }
 
     fun runMod() {
         val text = tfv.text
@@ -390,7 +403,8 @@ private fun PocketKeyEditorBody(id: String, doc: PocketKeyStore.Doc, onClose: ()
                 return@launch
             }
             ScriptHost.clearLog(id)
-            PocketKeyStore.save(context, doc.json, text)
+            withContext(Dispatchers.IO) { PocketKeyStore.addSnapshot(context, id, text) }
+            PocketKeyStore.saveFast(context, doc.json, text)
                 .onSuccess {
                     installed = text
                     PocketKeyStore.clearDraft(context, id)
@@ -407,13 +421,14 @@ private fun PocketKeyEditorBody(id: String, doc: PocketKeyStore.Doc, onClose: ()
     }
 
     // the Tweak tab puts the mod in again a third of a second after the finger stops: no tab switch, no keyboard change
-    suspend fun installQuiet() {
+    suspend fun installQuiet(openConsole: Boolean = true) {
         val text = tfv.text
+        if (text == installed) return
         val p = withContext(Dispatchers.Default) { runCatching { SyntaxCheck.check(text, lua = false) }.getOrNull() }
         problem = p
-        if (p != null) { consoleOpen = true; return }
+        if (p != null) { if (openConsole) consoleOpen = true; return }
         ScriptHost.clearLog(id)
-        PocketKeyStore.save(context, doc.json, text)
+        PocketKeyStore.saveFast(context, doc.json, text)
             .onSuccess {
                 installed = text
                 PocketKeyStore.clearDraft(context, id)
@@ -422,8 +437,15 @@ private fun PocketKeyEditorBody(id: String, doc: PocketKeyStore.Doc, onClose: ()
             }
             .onFailure {
                 runError = it.message ?: "error"
-                consoleOpen = true
+                if (openConsole) consoleOpen = true
             }
+    }
+    // auto run: the mod is put in again 1.2 s after the typing stops, when the code has no syntax error
+    LaunchedEffect(tfv.text, autoRun, tab) {
+        if (autoRun && tab == 0 && tfv.text != installed) {
+            delay(1200L)
+            installQuiet(openConsole = false)
+        }
     }
     LaunchedEffect(tweakTick) {
         if (tweakTick > 0) {
@@ -451,6 +473,37 @@ private fun PocketKeyEditorBody(id: String, doc: PocketKeyStore.Doc, onClose: ()
         val lit = PkLiterals.scan(src).firstOrNull { it.start == start && it.isColor } ?: return
         tweakStart = start
         setText(PkLiterals.replace(src, lit, color))
+    }
+
+    fun findNext() {
+        val src = tfv.text
+        val i = PkFind.next(src, findText, tfv.selection.max)
+        if (i >= 0) {
+            tfv = TextFieldValue(src, TextRange(i, i + findText.length))
+            focusTick++
+        }
+    }
+
+    fun replaceOne() {
+        val src = tfv.text
+        val sel = tfv.selection
+        if (!sel.collapsed && src.substring(sel.min, sel.max).equals(findText, ignoreCase = true)) {
+            tfv = TextFieldValue(PkFind.replaceAt(src, sel.min, sel.max - sel.min, replText), TextRange(sel.min + replText.length))
+        }
+        findNext()
+    }
+
+    fun replaceEvery() {
+        if (findText.isEmpty()) return
+        scope.launch(Dispatchers.IO) { PocketKeyStore.addSnapshot(context, id, tfv.text) }
+        tfv = TextFieldValue(PkFind.replaceAll(tfv.text, findText, replText), TextRange(0))
+    }
+
+    LaunchedEffect(focusTick) {
+        if (focusTick > 0) {
+            delay(60L)
+            keyboard?.hide()
+        }
     }
 
     fun insertAtCaret(s: String) {
@@ -521,28 +574,76 @@ private fun PocketKeyEditorBody(id: String, doc: PocketKeyStore.Doc, onClose: ()
         Spacer(Modifier.height(12.dp))
         if (tab == 0) {
             Column(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp)) {
-                PkCodeEditor(tfv, { onEdit(it) }, Modifier.weight(1f).fillMaxWidth())
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PkChip(uiL("Find", "Найти"), on = findOpen) { findOpen = !findOpen }
+                    PkChip(uiL("Versions", "Версии")) { snapsOpen = true }
+                    PkChip(uiL("Auto run", "Автозапуск"), on = autoRun) {
+                        autoRun = !autoRun
+                        PocketKeyStore.setAutoRun(context, autoRun)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                if (findOpen) {
+                    PkFindBar(
+                        find = findText, onFind = { findText = it },
+                        repl = replText, onRepl = { replText = it },
+                        count = remember(tfv.text, findText) { PkFind.count(tfv.text, findText) },
+                        onNext = { findNext() }, onReplace = { replaceOne() }, onAll = { replaceEvery() },
+                        onClose = { findOpen = false }
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                PkCodeEditor(tfv, { onEdit(it) }, Modifier.weight(1f).fillMaxWidth(), focusTick)
                 Spacer(Modifier.height(12.dp))
                 console()
                 Spacer(Modifier.height(8.dp))
                 PkSymbolRow { insertAtCaret(it) }
                 Spacer(Modifier.height(8.dp))
             }
-        } else if (tab == 1) {
-            val caretLine = remember(tfv.text, tfv.selection.start) { tfv.text.take(tfv.selection.start).count { it == '\n' } + 1 }
-            Column(Modifier.weight(1f).fillMaxWidth()) {
-                PktPane(
-                    source = tfv.text, caretLine = caretLine, selectedStart = tweakStart,
-                    onSelect = { tweakStart = it },
-                    onBump = { start, steps, mult -> tweakBump(start, steps, mult) },
-                    onColor = { start, color -> tweakColor(start, color) },
-                    modifier = Modifier.weight(0.42f).fillMaxWidth()
-                )
-                PocketKeyLivePreview(Modifier.weight(0.58f).fillMaxWidth(), reloadTick = reloadTick, compact = true, middle = console)
-            }
         } else {
-            PocketKeyLivePreview(Modifier.weight(1f).fillMaxWidth(), reloadTick = reloadTick, middle = console)
+            // 12.2.0 beta 18: Tweak and Preview share one preview, so switching between them does not build the keyboard again
+            Column(Modifier.weight(1f).fillMaxWidth()) {
+                if (tab == 1) {
+                    val caretLine = remember(tfv.text, tfv.selection.start) { tfv.text.take(tfv.selection.start).count { it == '\n' } + 1 }
+                    PktPane(
+                        source = tfv.text, caretLine = caretLine, selectedStart = tweakStart,
+                        onSelect = { tweakStart = it },
+                        onBump = { start, steps, mult -> tweakBump(start, steps, mult) },
+                        onColor = { start, color -> tweakColor(start, color) },
+                        modifier = Modifier.weight(0.42f).fillMaxWidth()
+                    )
+                }
+                PocketKeyLivePreview(
+                    Modifier.weight(if (tab == 1) 0.58f else 1f).fillMaxWidth(),
+                    reloadTick = reloadTick, compact = tab == 1, middle = console
+                )
+            }
         }
+    }
+
+    if (snapsOpen) {
+        var snaps by remember { mutableStateOf<List<PocketKeyStore.Snap>>(emptyList()) }
+        LaunchedEffect(snapsOpen) { snaps = withContext(Dispatchers.IO) { PocketKeyStore.snapshots(context, id) } }
+        PkSnapshotsDialog(
+            snaps = snaps,
+            onSaveNow = {
+                scope.launch {
+                    withContext(Dispatchers.IO) { PocketKeyStore.addSnapshot(context, id, tfv.text) }
+                    snaps = withContext(Dispatchers.IO) { PocketKeyStore.snapshots(context, id) }
+                }
+            },
+            onRestore = { snap ->
+                scope.launch {
+                    val old = withContext(Dispatchers.IO) {
+                        PocketKeyStore.addSnapshot(context, id, tfv.text)
+                        PocketKeyStore.readSnapshot(snap)
+                    }
+                    if (old != null) tfv = TextFieldValue(old, TextRange(0))
+                    snapsOpen = false
+                }
+            },
+            onDismiss = { snapsOpen = false }
+        )
     }
 
     if (info) {
@@ -664,18 +765,45 @@ private object PkCode {
     }
 }
 
-private class PkJsHighlight : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText = TransformedText(PkCode.paint(text.text), OffsetMapping.Identity)
+/**
+ * 12.2.0 beta 18: the colours come from [painted], a highlight made in the background a moment after the typing stops. While the text is
+ * newer than that, the old colours are moved over the change (PkShift), so a key press never waits for the regex run.
+ */
+private class PkJsHighlight(private val painted: AnnotatedString) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val now = text.text
+        if (painted.text == now) return TransformedText(painted, OffsetMapping.Identity)
+        if (painted.text.isEmpty() || now.length > 80_000) return TransformedText(AnnotatedString(now), OffsetMapping.Identity)
+        val edit = PkShift.of(painted.text, now)
+        val moved = buildAnnotatedString {
+            append(now)
+            for (sp in painted.spanStyles) {
+                val r = PkShift.map(edit, sp.start, sp.end) ?: continue
+                addStyle(sp.item, r.first, r.second)
+            }
+        }
+        return TransformedText(moved, OffsetMapping.Identity)
+    }
 }
 
 @Composable
-private fun PkCodeEditor(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, modifier: Modifier) {
+private fun PkCodeEditor(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, modifier: Modifier, focusTick: Int = 0) {
     val vScroll = rememberScrollState()
     val hScroll = rememberScrollState()
     val lines = remember(value.text) { value.text.count { it == '\n' } + 1 }
+    val gutter = remember(lines) { (1..lines).joinToString("\n") }
     val mono = remember { TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 21.sp, color = PkCode.text) }
-    val highlight = remember { PkJsHighlight() }
+    var painted by remember { mutableStateOf(AnnotatedString("")) }
+    LaunchedEffect(value.text) {
+        if (painted.text == value.text) return@LaunchedEffect
+        // the first colouring comes at once, later ones after a short pause in the typing
+        if (painted.text.isNotEmpty()) delay(90L)
+        val t = value.text
+        painted = withContext(Dispatchers.Default) { PkCode.paint(t) }
+    }
+    val highlight = remember(painted) { PkJsHighlight(painted) }
     val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(focusTick) { if (focusTick > 0) runCatching { focusRequester.requestFocus() } }
     val gutterWidth = (lines.toString().length * 9 + 30).dp
     Box(
         modifier.clip(RoundedCornerShape(36.dp)).background(PkCode.bg)
@@ -683,7 +811,7 @@ private fun PkCodeEditor(value: TextFieldValue, onChange: (TextFieldValue) -> Un
     ) {
         Row(Modifier.fillMaxSize().verticalScroll(vScroll).padding(vertical = 18.dp)) {
             Text(
-                (1..lines).joinToString("\n"),
+                gutter,
                 style = mono.copy(color = PkCode.gutter, textAlign = TextAlign.End),
                 modifier = Modifier.width(gutterWidth).padding(end = 12.dp)
             )
