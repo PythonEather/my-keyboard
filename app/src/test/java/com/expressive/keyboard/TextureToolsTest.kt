@@ -7,12 +7,59 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.ByteArrayInputStream
-import javax.imageio.ImageIO
 
 /** PocketLight Phase 6.2: the pure part of texture import and create (inspect, PNG writer, makers, resize, paint, sphere preview). */
 class TextureToolsTest {
-    private fun decode(png: ByteArray): java.awt.image.BufferedImage = ImageIO.read(ByteArrayInputStream(png))
+    /** A picture read back from PNG bytes. The Android unit-test classpath has no javax.imageio, so [decode] reads the PNG by hand. */
+    private class Decoded(val width: Int, val height: Int, private val argb: IntArray) {
+        fun getRGB(x: Int, y: Int): Int = argb[y * width + x]
+    }
+
+    /** Reads what [PngWriter] writes: 8 bit RGB (type 2) or RGBA (type 6), filter none, any number of IDAT chunks. */
+    private fun decode(png: ByteArray): Decoded {
+        fun be32(o: Int) = ((png[o].toInt() and 0xFF) shl 24) or ((png[o + 1].toInt() and 0xFF) shl 16) or
+            ((png[o + 2].toInt() and 0xFF) shl 8) or (png[o + 3].toInt() and 0xFF)
+        assertEquals(0x89, png[0].toInt() and 0xFF)
+        assertEquals("PNG", String(png, 1, 3, Charsets.US_ASCII))
+        var w = 0; var h = 0; var colorType = -1
+        val idat = java.io.ByteArrayOutputStream()
+        var o = 8
+        while (o + 8 <= png.size) {
+            val len = be32(o)
+            val type = String(png, o + 4, 4, Charsets.US_ASCII)
+            if (type == "IHDR") { w = be32(o + 8); h = be32(o + 12); assertEquals(8, png[o + 16].toInt()); colorType = png[o + 17].toInt() }
+            if (type == "IDAT") idat.write(png, o + 8, len)
+            if (type == "IEND") break
+            o += 12 + len
+        }
+        assertTrue("color type $colorType", colorType == 2 || colorType == 6)
+        val channels = if (colorType == 6) 4 else 3
+        val stride = w * channels + 1
+        val raw = ByteArray(stride * h)
+        val inf = java.util.zip.Inflater()
+        inf.setInput(idat.toByteArray())
+        var got = 0
+        while (!inf.finished() && got < raw.size) {
+            val n = inf.inflate(raw, got, raw.size - got)
+            if (n == 0 && (inf.needsInput() || inf.needsDictionary())) break
+            got += n
+        }
+        inf.end()
+        assertEquals(raw.size, got)
+        val px = IntArray(w * h)
+        for (y in 0 until h) {
+            assertEquals("filter of row $y", 0, raw[y * stride].toInt())
+            for (x in 0 until w) {
+                val i = y * stride + 1 + x * channels
+                val r = raw[i].toInt() and 0xFF
+                val g = raw[i + 1].toInt() and 0xFF
+                val b = raw[i + 2].toInt() and 0xFF
+                val a = if (channels == 4) raw[i + 3].toInt() and 0xFF else 0xFF
+                px[y * w + x] = (a shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        return Decoded(w, h, px)
+    }
 
     @Test fun pngRoundTripKeepsEveryPixel() {
         val px = IntArray(6 * 4) { (0xFF shl 24) or ((it * 10) shl 16) or ((it * 7) shl 8) or (it * 3) }
