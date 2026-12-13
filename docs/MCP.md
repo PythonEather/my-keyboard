@@ -42,6 +42,8 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `check_anim` | Try an animation state machine (read-only) |
 | `particle_kit` | 3D particles reference (read-only) |
 | `check_particles` | Try 3D particle emitters (read-only) |
+| `model_info` | Look at the models of a project (read-only) |
+| `import_model` | Import a model into a project (changes a project) |
 | `write_file` | write file (changes a project) |
 | `replace_in_file` | replace in file (changes a project) |
 | `edit_object` | edit object (changes a project) |
@@ -530,6 +532,87 @@ Arguments (JSON schema):
   },
   "required": [
     "particles"
+  ]
+}
+```
+
+### `model_info`
+
+Reads the model files of a project (.glb, .gltf, .obj) with the engine's own loader and reports triangles, vertices, parts, materials, bones, clips, pictures, the size in units and warnings for a cheap phone. Without path it reports up to 8 models.
+
+Call it after import_model, or before you place a model in a scene, to learn its size and its cost. A model made in centimetres comes out far too big: the report says so and names the fix (scale or fit in the models option). A .gltf is checked for its .bin and pictures, and the answer lists what is missing. The limits behind the warnings are rules of thumb for a Redmi 9C, not measurements: the Cost panel of the Scene tab shows what a model really costs. It changes nothing and needs no Write switch.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "One model file, for example models/fox.glb."
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `import_model`
+
+Adds model files to the models/ folder of a project: a .glb, or a .gltf with its .bin and pictures, or a .obj with its .mtl and pictures. Reads each model first with the engine's own loader and refuses one it cannot read. Names are made safe and the references inside the files are changed to match. With license, author and source it also writes models/<name>.license.json. Needs the Write switch on the phone.
+
+Send each file as base64 (a binary file) or as text (a .obj, .mtl or .gltf). One call carries about 700 KB of files, because the request body is limited to 1 MB and base64 adds a third; a bigger model goes in with the Import model button of the Files tab (up to 4 MB a file). Send all files of one model in the same call, so the .gltf finds its .bin and pictures. Send dry_run: true to get the report without saving anything. A file that is already there is replaced, and undo brings the old project back. Ask the user for the licence of a model you did not make: a model without a stated licence should stay out of a project that is shared. Use model_info afterwards to check the size.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "base64": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    "license": {
+      "type": "string"
+    },
+    "author": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string"
+    },
+    "dry_run": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "project",
+    "files"
   ]
 }
 ```

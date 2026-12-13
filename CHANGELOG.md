@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 4
+
+- Import model, in the Files tab of the Studio. Pick the files of a model (.glb, or .gltf with its .bin and pictures, or .obj with its .mtl and pictures) and see what is in it before it goes into the project: triangles, vertices, bones, clips, pictures, size in units, and warnings for a cheap phone. A model made in centimetres is flagged with the fix. Licence, author and source are kept next to the model in models/<name>.license.json.
+- AI (MCP): two new tools, model_info (read) and import_model (needs the Write switch, with a dry run).
+
 ## 12.2.0 beta 3
 
 - PocketKey, a new editor for QuickJS mods. Open it from the Plugins page. Start from a template (Theme effect, Key sounds, Mini game) or a blank mod, then write the code with line numbers, colours, a console that points to the broken line, and a symbol row for { } ( ) ; " =.

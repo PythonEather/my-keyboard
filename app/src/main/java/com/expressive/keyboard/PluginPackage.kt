@@ -134,6 +134,26 @@ object PluginPackage {
         return JsonOut.write(o, 0)
     }
 
+    /** The longest file Import model takes (12.2.0 beta 4). The project keeps it as base64 text inside its JSON, so a bigger one goes in a .zip instead. */
+    const val IMPORT_LIMIT = 4 * 1024 * 1024
+
+    /**
+     * 12.2.0 beta 4: a file of any kind (a model, a picture, a .bin). With [replace] false a file that is already there is an error;
+     * with true it is replaced. The manifest and the main script cannot be put this way.
+     */
+    fun putBytes(stored: String, path: String, data: ByteArray, replace: Boolean = false): String {
+        val clean = cleanPath(path) ?: throw IllegalArgumentException("\"$path\" is not a valid file name (letters, digits, _ . - and / only)")
+        require(clean != MANIFEST) { "plugin.json cannot be replaced this way" }
+        require(data.size <= IMPORT_LIMIT) { "\"$clean\" is ${data.size / 1024} KB, more than the ${IMPORT_LIMIT / 1024} KB limit" }
+        val o = parse(stored)
+        require(clean != mainPath(o)) { "\"$clean\" is the main script" }
+        val files = filesOf(o)
+        require(replace || !files.containsKey(clean)) { "\"$clean\" already exists" }
+        files[clean] = Base64.getEncoder().encodeToString(data)
+        o["files"] = files
+        return JsonOut.write(o, 0)
+    }
+
     /** Removes a file (not the manifest and not the main script). */
     fun remove(stored: String, path: String): String {
         val o = parse(stored)

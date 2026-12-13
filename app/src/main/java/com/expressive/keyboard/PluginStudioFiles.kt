@@ -79,6 +79,7 @@ internal fun StudioFilesTab(
     var viewing by remember { mutableStateOf<String?>(null) }
     viewing?.let { ModelViewDialog(it, pkg) { viewing = null } }
     var adding by remember { mutableStateOf<NewKind?>(null) }
+    var importing by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     var packing by remember { mutableStateOf(false) }
@@ -90,6 +91,7 @@ internal fun StudioFilesTab(
         )
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (editable) {
+                FilledTonalButton(onClick = { importing = true }) { Icon(Icons.Rounded.ViewInAr, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(uiL("Import model", "Импорт модели")) }
                 FilledTonalButton(onClick = { adding = NewKind.MAP }) { Icon(Icons.Rounded.Map, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("New map")) }
                 FilledTonalButton(onClick = { adding = NewKind.ENTITY }) { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("New entity")) }
                 FilledTonalButton(onClick = { adding = NewKind.FILE }) { Icon(Icons.Rounded.Description, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("New file")) }
@@ -183,6 +185,18 @@ internal fun StudioFilesTab(
         )
     }
 
+    if (importing) {
+        ImportModelDialog(
+            pkg = pkg,
+            pluginId = plugin.id,
+            onApply = { stored, count ->
+                onChange(stored)
+                importing = false
+                Toast.makeText(context, uiL("Files imported into models/: $count. Save the project to keep them.", "Файлов импортировано в models/: $count. Сохраните проект, чтобы они остались."), Toast.LENGTH_LONG).show()
+            },
+            onClose = { importing = false }
+        )
+    }
     editing?.let { path ->
         FileEditDialog(
             path = path, pkg = pkg, editable = editable,

@@ -1,0 +1,11 @@
+name: Test model import
+# Run by hand (Actions tab -> this workflow -> Run workflow). 12.2.0 beta 4: the Import model code, the plugin package and the
+# MCP tool list with its docs file (docs/MCP.md must match the tools). It does not stop the APK build.
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/android-setup
+      - run: ./gradlew testDebugUnitTest --tests '*ModelImportTest' --tests '*McpModelToolsTest' --tests '*PluginPackageTest' --tests '*McpDocsTest' --tests '*McpDispatcherTest' --stacktrace
