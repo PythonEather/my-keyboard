@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 15
+
+- Material list in the shader editor (the **Shader** button). It is on the left of the editor, and the **Materials** button in the editor's title bar hides and shows it. It lists the material slots and the objects of the scene file that is open in the Scene tab, with the shader of each. Tap a row to pick it; if it has a shader, that shader opens in the editor.
+- Buttons: **+ Material** (a new slot that names the open shader), **Use shader** (the open shader on the picked slot or object), **No shader** (takes it off) and **To slot** (the picked object uses the picked slot). A change goes into the scene text, so the scene changes at once; **Save scene** writes it into the project. Each change writes a `materials:` line to the Log tab.
+- AI (MCP): `set_material_slot` has a new `shader` argument (a shader file of the project, or an empty string to take it off).
+- New unit tests `MaterialListTest` and two in `McpShaderToolsTest` (run by the manual workflow Test shaders). Not compiled as an app and not tried on a phone yet.
+
 ## 12.2.0 beta 14
 
 - Four new nodes in the shader graph (**+ Node**): **Noise** (input scale: a soft random pattern, 0 to 1), **Gradient** (0 to 1 along the picture, no inputs), **Water** (inputs scale and speed: a moving wave pattern, 0 to 1; a graph that reaches it moves the scene every frame) and **Dissolve** (inputs value and amount: 1 where value is at least amount, otherwise 0). Each gives out one number.

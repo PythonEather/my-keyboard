@@ -530,3 +530,20 @@ Four new nodes for the shader graph of beta 13 (see Shader node graph above) and
 - **Log.** No new line. A graph made in the editor still writes `shader graph: made …`, and a graph shader that does not compile is reported like any shader (beta 11); `shader_status` shows what the phone's compiler did.
 - **Not built.** A material list, a warning for a slow shader, a picture of your own choice, nodes that take a position other than `uv`, a checked see-through (blended) alpha, and a button that sets `alphaCut` for you.
 - **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. New tests are in `ShaderGraphTest` (run by the manual workflow **Test shaders**). `docs/MCP.md` was changed by the same text replacement as the tool text, and `McpDocsTest` has not run on it. The graph canvas rows have no test. The noise has not been seen on the Redmi 9C.
+
+## Material list (12.2.0 beta 15)
+
+The shader editor (the **Shader** button of the docked Studio) has a **material list** on its left, like the material list of Unity. A **Materials** button in the title bar of the editor hides and shows it.
+
+- **What it lists.** The scene file that is open in the Scene tab (open one in the Files tab; with no scene file open the list says so). Under **Slots** are the material slots of the file (the `materials` table) with the shader each names and how many objects use it. Under **Objects** are the objects the file itself lists, each with the slot it names and the shader that applies to it. An object of a linked map is not in the scene file, so it is not in the list. Up to 300 objects are shown; the rest are counted.
+- **Pick a row.** Tap a slot or an object to pick it (it is marked). If the row has a shader file, that shader opens in the editor. A slot and an object can both be picked, one of each; the buttons below act on the row that was tapped last.
+- **+ Material.** Makes a slot that names the shader that is open in the editor, with the first free name `material1`, `material2` and so on, and picks it. At most 32 slots a file, as for `set_material_slot`.
+- **Use shader.** Puts the open shader on the picked slot (every object that names the slot gets it) or on the picked object. An object that named a slot takes the slot's values as its own first and lets go of the slot; the slot itself is not changed (the same rule as `set_object_shader`).
+- **No shader.** Takes the shader off the picked slot or object.
+- **To slot.** Makes the picked object name the picked slot. The values the object had of its own are replaced by the slot.
+- **Where the change goes.** Into the scene text the Scene tab shows, as a change in the Inspector does: the scene changes at once, and **Save scene** writes it into the project. The buttons are off when the Studio cannot be edited (a built-in plugin).
+- **MCP.** The existing write tool `set_material_slot` has a new `shader` argument (a shader file of the project; an empty string takes the shader off the slot). The file must be in the project and pass `check_shader`, as for `set_object_shader`. It needs the Write switch, has a dry run and keeps the old project for undo. The read tool `scene_materials` already showed a slot's shader. `docs/MCP.md` has the new text.
+- **Log.** Every change from the list writes a line that starts with `materials:` to the project's Log tab (the same text as the summary the MCP tools give).
+- **Not built.** A warning for a shader that would be slow on the Redmi 9C, a button that makes a new slot with colour or picture fields, renaming or deleting a slot, a list for a scene that is not open in the Scene tab, and objects of a linked map.
+- **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. New unit tests are `MaterialListTest` and two tests in `McpShaderToolsTest` (run by the manual workflow **Test shaders**). `docs/MCP.md` was changed by the same text replacement as the tool text, and `McpDocsTest` has not run on it. The list and its buttons (`PluginStudioMaterials.kt`) have no test.
+

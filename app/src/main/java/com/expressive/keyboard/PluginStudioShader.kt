@@ -58,7 +58,14 @@ internal fun ShaderEditorPanel(
     projectFiles: List<String>,
     editable: Boolean,
     onPkg: (String) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    // 12.2.0 beta 15: the material list on the left. [requestPath] (with a new [requestRev] each time) asks the panel to open a shader file;
+    // [onFile] says which shader file is open; the Materials button of the title bar shows only when [onToggleMaterials] is given.
+    requestPath: String? = null,
+    requestRev: Int = 0,
+    onFile: (String?) -> Unit = {},
+    materialsShown: Boolean = false,
+    onToggleMaterials: (() -> Unit)? = null
 ) {
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -202,6 +209,17 @@ internal fun ShaderEditorPanel(
             phone + textProblems.filter { w -> w.warning && phone.none { it.text == w.text } }
         })
 
+    // 12.2.0 beta 15: tell the material list which file is open, and open the file it asks for (the text typed so far goes into the project first)
+    val onFileNow by rememberUpdatedState(onFile)
+    LaunchedEffect(file) { onFileNow(file) }
+    LaunchedEffect(requestPath, requestRev) {
+        val r = requestPath
+        if (r != null && r in shaderFiles && r != path) {
+            if (file != null && editable && saved != null && (tfv.text != saved || graphDirty)) flush()
+            path = r
+        }
+    }
+
     val lineHeight = 17.sp
     val lineHeightPx = with(LocalDensity.current) { lineHeight.toPx() }
     val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = lineHeight, color = cs.onSurface)
@@ -240,6 +258,11 @@ internal fun ShaderEditorPanel(
                     }
                 }
             }
+            if (onToggleMaterials != null) Box(
+                Modifier.height(26.dp).clip(RoundedCornerShape(4.dp)).background(if (materialsShown) cs.primaryContainer else cs.surfaceVariant)
+                    .clickable { onToggleMaterials() }.padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center
+            ) { Text(uiL("Materials", "Материалы"), fontSize = 11.sp, color = if (materialsShown) cs.onPrimaryContainer else cs.onSurface, maxLines = 1) }
             IconButton(onClick = { if (file != null) flush() }, enabled = editable && file != null && saved != null && (text != saved || graphDirty), modifier = Modifier.size(32.dp)) {
                 Icon(Icons.Rounded.Save, uiL("Save into the project", "Сохранить в проект"), Modifier.size(18.dp))
             }

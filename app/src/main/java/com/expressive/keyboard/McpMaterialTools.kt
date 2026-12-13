@@ -45,6 +45,17 @@ internal object McpMaterials {
         return clean
     }
 
+    /** 12.2.0 beta 15: a shader file of the project by path ("" is allowed and means no shader). It must be in the project and pass ShaderHook.check, as for set_object_shader. */
+    private fun shaderFile(stored: String, raw: String): String? {
+        if (raw.isEmpty()) return null
+        val clean = ShaderHook.cleanPath(raw) ?: bad("\"$raw\" is not a shader file name (a .frag or .glsl file of the project).", "For example shaders/pulse.frag.")
+        if (PluginPackage.list(stored).none { it.path == clean }) throw McpError("E_NOT_FOUND", "No shader file \"$clean\" in this project.", "Write it with write_file first, then check it with check_shader.")
+        val text = PluginPackage.read(stored, clean) ?: throw McpError("E_FAILED", "\"$clean\" could not be read as text.", "Read it with read_file to see what is in it.")
+        val report = ShaderHook.check(text)
+        if (!report.ok) bad("The shader file has a problem: " + report.errors.joinToString(" "), "Fix it with write_file and run check_shader. Nothing was saved.")
+        return clean
+    }
+
     private fun colour(a: JSONObject, key: String): List<Float>? {
         if (!a.has(key)) return null
         val c = TextureMaker.parseColor(a.optString(key)) ?: bad("\"$key\" must look like #RRGGBB.", "For example \"#8B4A2B\".")
@@ -112,10 +123,11 @@ internal object McpMaterials {
                 if (v.isNaN() || v < 0.0 || v > 4.0) bad("\"specular\" must be a number from 0 to 4.", "For example 0.2.")
                 fields["specular"] = v.toFloat()
             }
+            if (a.has("shader")) fields["shader"] = shaderFile(stored, a.optString("shader"))
             val assign = ArrayList<String>()
             a.optJSONArray("objects")?.let { arr -> for (i in 0 until arr.length()) assign += arr.optString(i) }
             if (assign.any { it.isBlank() }) bad("\"objects\" must be a list of object ids.", "For example [\"wall1\", \"wall2\"].")
-            if (fields.isEmpty() && assign.isEmpty()) bad("Nothing to set.", "Send texture, color, emissive, shininess or specular for the slot, and/or objects to hand it to.")
+            if (fields.isEmpty() && assign.isEmpty()) bad("Nothing to set.", "Send texture, color, emissive, shininess, specular or shader for the slot, and/or objects to hand it to.")
             val edit = try { SceneMaterials.setSlot(path, sceneText(stored, path), name, fields, assign) } catch (e: IllegalArgumentException) {
                 bad("Not changed: ${e.message}", "Nothing was saved. Call scene_materials to see the file.")
             }
@@ -142,11 +154,11 @@ internal object McpMaterials {
         ) { a -> setObjectTexture(w, a) },
         McpTool(
             "set_material_slot", "Make or change a named material of a scene file",
-            "Makes the material slot `name` in a scene file (the `materials` field), or changes it, and can hand it to objects. A slot holds a picture and/or colour, emission, shininess and specular. Needs the Write switch on the phone.",
-            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"The scene file. Default: the first scene file."},"name":{"type":"string","description":"Letters, digits, _ and - only, up to 40, for example brick."},"texture":{"type":"string","description":"A picture of the project. An empty string means no picture."},"color":{"type":"string","description":"#RRGGBB. It multiplies the picture."},"emissive":{"type":"string","description":"#RRGGBB. The light the surface gives."},"shininess":{"type":"number","description":"1 to 512."},"specular":{"type":"number","description":"0 to 4."},"objects":{"type":"array","items":{"type":"string"},"description":"Ids of objects of the scene file that use the slot from now on."},"dry_run":{"type":"boolean"}},"required":["project","name"]}""",
+            "Makes the material slot `name` in a scene file (the `materials` field), or changes it, and can hand it to objects. A slot holds a picture and/or colour, emission, shininess, specular and a shader file. Needs the Write switch on the phone.",
+            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"The scene file. Default: the first scene file."},"name":{"type":"string","description":"Letters, digits, _ and - only, up to 40, for example brick."},"texture":{"type":"string","description":"A picture of the project. An empty string means no picture."},"color":{"type":"string","description":"#RRGGBB. It multiplies the picture."},"emissive":{"type":"string","description":"#RRGGBB. The light the surface gives."},"shininess":{"type":"number","description":"1 to 512."},"specular":{"type":"number","description":"0 to 4."},"shader":{"type":"string","description":"A shader file of the project, for example shaders/pulse.frag. An empty string takes the shader off the slot."},"objects":{"type":"array","items":{"type":"string"},"description":"Ids of objects of the scene file that use the slot from now on."},"dry_run":{"type":"boolean"}},"required":["project","name"]}""",
             "A slot is a named material: every object that names it shows its picture and values, and a change to the slot changes them all. Fields you send replace the same fields of the slot; fields you leave out stay as they were (a new slot starts empty). " +
-                "`objects` hands the slot to those objects and replaces the material values they had of their own. The picture must be a file of the project. A scene file holds up to ${SceneMaterials.MAX_SLOTS} slots. " +
-                "In a scene file an object names a slot like this: `\"material\": \"brick\"`; a game that loads the scene with kb.loadScene gets the slot's values on the object. With dry_run: true nothing is saved. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.",
+                "`objects` hands the slot to those objects and replaces the material values they had of their own. The picture must be a file of the project. A scene file holds up to ${SceneMaterials.MAX_SLOTS} slots. `shader` puts a shader file of the project on the slot, so every object that names the slot gets it; an empty string takes it off. The file must be in the project and must pass check_shader. " +
+                "In a scene file an object names a slot like this: `\"material\": \"brick\"`; a game that loads the scene with kb.loadScene gets the slot's values on the object. With dry_run: true nothing is saved. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`, `E_FAILED`.",
             readOnly = false
         ) { a -> setMaterialSlot(w, a) }
     )

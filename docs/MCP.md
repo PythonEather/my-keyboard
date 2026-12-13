@@ -788,9 +788,9 @@ Arguments (JSON schema):
 
 ### `set_material_slot`
 
-Makes the material slot `name` in a scene file (the `materials` field), or changes it, and can hand it to objects. A slot holds a picture and/or colour, emission, shininess and specular. Needs the Write switch on the phone.
+Makes the material slot `name` in a scene file (the `materials` field), or changes it, and can hand it to objects. A slot holds a picture and/or colour, emission, shininess, specular and a shader file. Needs the Write switch on the phone.
 
-A slot is a named material: every object that names it shows its picture and values, and a change to the slot changes them all. Fields you send replace the same fields of the slot; fields you leave out stay as they were (a new slot starts empty). `objects` hands the slot to those objects and replaces the material values they had of their own. The picture must be a file of the project. A scene file holds up to 32 slots. In a scene file an object names a slot like this: `"material": "brick"`; a game that loads the scene with kb.loadScene gets the slot's values on the object. With dry_run: true nothing is saved. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
+A slot is a named material: every object that names it shows its picture and values, and a change to the slot changes them all. Fields you send replace the same fields of the slot; fields you leave out stay as they were (a new slot starts empty). `objects` hands the slot to those objects and replaces the material values they had of their own. The picture must be a file of the project. A scene file holds up to 32 slots. `shader` puts a shader file of the project on the slot, so every object that names the slot gets it; an empty string takes it off. The file must be in the project and must pass check_shader. In a scene file an object names a slot like this: `"material": "brick"`; a game that loads the scene with kb.loadScene gets the slot's values on the object. With dry_run: true nothing is saved. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`, `E_FAILED`.
 
 Arguments (JSON schema):
 
@@ -828,6 +828,10 @@ Arguments (JSON schema):
     "specular": {
       "type": "number",
       "description": "0 to 4."
+    },
+    "shader": {
+      "type": "string",
+      "description": "A shader file of the project, for example shaders/pulse.frag. An empty string takes the shader off the slot."
     },
     "objects": {
       "type": "array",

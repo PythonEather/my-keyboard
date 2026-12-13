@@ -110,4 +110,30 @@ class McpShaderToolsTest {
         assertEquals("E_ARGS", codeOf { call(w, "set_object_shader", """{"project":"my.t","object":"nobody","shader":"shaders/pulse.frag"}""") })
         assertEquals(0, w.saves)
     }
+
+    // 12.2.0 beta 15: set_material_slot takes a shader
+    @Test fun aSlotTakesAShaderAndGivesItBack() {
+        val w = writer()
+        val said = call(w, "set_material_slot", """{"project":"my.t","name":"glow","shader":"shaders/pulse.frag","objects":["w1"]}""")
+        assertTrue(said, said.contains("glow"))
+        assertEquals(1, w.saves)
+        val listed = call(w, "scene_materials", """{"project":"my.t"}""")
+        assertTrue(listed, listed.contains("shader shaders/pulse.frag"))
+        call(w, "set_material_slot", """{"project":"my.t","name":"glow","shader":""}""")
+        assertEquals(2, w.saves)
+        assertFalse(sceneText(w), sceneText(w).contains("shaders/pulse.frag"))
+    }
+
+    @Test fun slotShaderBadCallsAreRefusedAndNothingIsSaved() {
+        val off = writer().also { it.on = false }
+        assertEquals("E_WRITE_OFF", codeOf { call(off, "set_material_slot", """{"project":"my.t","name":"glow","shader":"shaders/pulse.frag"}""") })
+        assertEquals(0, off.saves)
+        val w = writer()
+        assertEquals("E_ARGS", codeOf { call(w, "set_material_slot", """{"project":"my.t","name":"glow","shader":"main.lua"}""") })
+        assertEquals("E_NOT_FOUND", codeOf { call(w, "set_material_slot", """{"project":"my.t","name":"glow","shader":"shaders/none.frag"}""") })
+        assertEquals("E_ARGS", codeOf { call(w, "set_material_slot", """{"project":"my.t","name":"glow","shader":"shaders/bad.frag"}""") })
+        val dry = call(w, "set_material_slot", """{"project":"my.t","name":"glow","shader":"shaders/pulse.frag","dry_run":true}""")
+        assertTrue(dry, dry.startsWith("Dry run:"))
+        assertEquals(0, w.saves)
+    }
 }

@@ -439,10 +439,31 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     }
     // 12.2.0 beta 12: the shader editor, shown on the right of the docked scene while the Shader button is on
     val shaderPanelContent: @Composable () -> Unit = {
-        ShaderEditorPanel(
-            pkg = pkg, pluginId = plugin.id, projectFiles = projectFiles, editable = editable,
-            onPkg = { pkg = it }, onClose = { shaderOpen = false }
-        )
+        // 12.2.0 beta 15: the material list on the left of the editor (it works on the scene file that is open in the Scene tab)
+        var openShader by remember { mutableStateOf<String?>(null) }
+        var requestPath by remember { mutableStateOf<String?>(null) }
+        var requestRev by remember { mutableIntStateOf(0) }
+        var materialsShown by remember { mutableStateOf(true) }
+        Row(Modifier.fillMaxSize()) {
+            if (materialsShown) MaterialStrip(
+                pluginId = plugin.id,
+                sceneFile = sceneFilePath?.let { StudioSceneFile(it, sceneFileText, sceneFileRev) },
+                openShader = openShader,
+                shaderFiles = projectFiles.filter { ShaderHook.cleanPath(it) != null },
+                editable = editable,
+                onSceneText = { sceneFileText = it; sceneFileRev++ },
+                onOpenShader = { requestPath = it; requestRev++ },
+                modifier = Modifier.fillMaxHeight()
+            )
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                ShaderEditorPanel(
+                    pkg = pkg, pluginId = plugin.id, projectFiles = projectFiles, editable = editable,
+                    onPkg = { pkg = it }, onClose = { shaderOpen = false },
+                    requestPath = requestPath, requestRev = requestRev, onFile = { openShader = it },
+                    materialsShown = materialsShown, onToggleMaterials = { materialsShown = !materialsShown }
+                )
+            }
+        }
     }
     // the Scene tab (with the map preview of a package), also used by the docked editor, which keeps it composed under the other tabs
     val sceneContent: @Composable () -> Unit = {
