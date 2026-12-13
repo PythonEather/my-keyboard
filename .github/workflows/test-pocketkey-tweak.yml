@@ -1,0 +1,11 @@
+name: Test PocketKey tweak
+# Run by hand (Actions tab -> this workflow -> Run workflow). 12.2.0 beta 17: the PocketKey Tweak tab's rules (finding numbers and colours in a
+# mod's code, steps, colour maths) and the preview's text model (cursor, selection, composing text). It does not stop the APK build.
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/android-setup
+      - run: ./gradlew testDebugUnitTest --tests '*PocketKeyTweakTest' --stacktrace

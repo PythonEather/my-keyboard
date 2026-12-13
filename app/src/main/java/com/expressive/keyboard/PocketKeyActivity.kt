@@ -352,6 +352,8 @@ private fun PocketKeyEditorBody(id: String, doc: PocketKeyStore.Doc, onClose: ()
     var consoleOpen by remember(id) { mutableStateOf(false) }
     var permTick by remember(id) { mutableIntStateOf(0) }
     var reloadTick by remember(id) { mutableIntStateOf(0) }
+    var tweakStart by remember(id) { mutableIntStateOf(-1) }
+    var tweakTick by remember(id) { mutableIntStateOf(0) }
     val dirty = tfv.text != installed
 
     // the draft is kept while typing; Run is what puts it into the mod
@@ -369,7 +371,7 @@ private fun PocketKeyEditorBody(id: String, doc: PocketKeyStore.Doc, onClose: ()
         problem = withContext(Dispatchers.Default) { runCatching { SyntaxCheck.check(text, lua = false) }.getOrNull() }
     }
     LaunchedEffect(tab) {
-        if (tab == 1) { keyboard?.hide(); focus.clearFocus() }
+        if (tab != 0) { keyboard?.hide(); focus.clearFocus() }
     }
     val missing = remember(tfv.text, permTick) { PocketKeyStore.neededPermissions(tfv.text) - PocketKeyStore.permissionsOf(doc.json) }
 
@@ -394,7 +396,7 @@ private fun PocketKeyEditorBody(id: String, doc: PocketKeyStore.Doc, onClose: ()
                     PocketKeyStore.clearDraft(context, id)
                     runError = null
                     reloadTick++
-                    tab = 1
+                    tab = 2
                 }
                 .onFailure {
                     runError = it.message ?: "error"
@@ -402,6 +404,53 @@ private fun PocketKeyEditorBody(id: String, doc: PocketKeyStore.Doc, onClose: ()
                     consoleOpen = true
                 }
         }
+    }
+
+    // the Tweak tab puts the mod in again a third of a second after the finger stops: no tab switch, no keyboard change
+    suspend fun installQuiet() {
+        val text = tfv.text
+        val p = withContext(Dispatchers.Default) { runCatching { SyntaxCheck.check(text, lua = false) }.getOrNull() }
+        problem = p
+        if (p != null) { consoleOpen = true; return }
+        ScriptHost.clearLog(id)
+        PocketKeyStore.save(context, doc.json, text)
+            .onSuccess {
+                installed = text
+                PocketKeyStore.clearDraft(context, id)
+                runError = null
+                reloadTick++
+            }
+            .onFailure {
+                runError = it.message ?: "error"
+                consoleOpen = true
+            }
+    }
+    LaunchedEffect(tweakTick) {
+        if (tweakTick > 0) {
+            delay(330L)
+            installQuiet()
+        }
+    }
+
+    fun setText(t: String) {
+        val sel = tfv.selection
+        tfv = TextFieldValue(t, TextRange(sel.start.coerceAtMost(t.length), sel.end.coerceAtMost(t.length)))
+        tweakTick++
+    }
+
+    fun tweakBump(start: Int, steps: Int, mult: Double) {
+        val src = tfv.text
+        val lit = PkLiterals.scan(src).firstOrNull { it.start == start } ?: return
+        val n = PkLiterals.bump(src, lit, steps, mult) ?: return
+        tweakStart = start
+        setText(PkLiterals.replace(src, lit, n))
+    }
+
+    fun tweakColor(start: Int, color: String) {
+        val src = tfv.text
+        val lit = PkLiterals.scan(src).firstOrNull { it.start == start && it.isColor } ?: return
+        tweakStart = start
+        setText(PkLiterals.replace(src, lit, color))
     }
 
     fun insertAtCaret(s: String) {
@@ -479,6 +528,18 @@ private fun PocketKeyEditorBody(id: String, doc: PocketKeyStore.Doc, onClose: ()
                 PkSymbolRow { insertAtCaret(it) }
                 Spacer(Modifier.height(8.dp))
             }
+        } else if (tab == 1) {
+            val caretLine = remember(tfv.text, tfv.selection.start) { tfv.text.take(tfv.selection.start).count { it == '\n' } + 1 }
+            Column(Modifier.weight(1f).fillMaxWidth()) {
+                PktPane(
+                    source = tfv.text, caretLine = caretLine, selectedStart = tweakStart,
+                    onSelect = { tweakStart = it },
+                    onBump = { start, steps, mult -> tweakBump(start, steps, mult) },
+                    onColor = { start, color -> tweakColor(start, color) },
+                    modifier = Modifier.weight(0.42f).fillMaxWidth()
+                )
+                PocketKeyLivePreview(Modifier.weight(0.58f).fillMaxWidth(), reloadTick = reloadTick, compact = true, middle = console)
+            }
         } else {
             PocketKeyLivePreview(Modifier.weight(1f).fillMaxWidth(), reloadTick = reloadTick, middle = console)
         }
@@ -507,7 +568,7 @@ private fun PocketKeyEditorBody(id: String, doc: PocketKeyStore.Doc, onClose: ()
 private fun PkTabs(selected: Int, onSelect: (Int) -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(cs.surfaceContainerHigh).padding(4.dp)) {
-        listOf(uiL("Code", "Код"), uiL("Preview", "Просмотр")).forEachIndexed { i, label ->
+        listOf(uiL("Code", "Код"), uiL("Tweak", "Настройка"), uiL("Preview", "Просмотр")).forEachIndexed { i, label ->
             val on = i == selected
             val bg by animateColorAsState(if (on) cs.primary else Color.Transparent, label = "pkTab")
             Box(

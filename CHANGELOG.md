@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 17
+
+- **PocketKey: Tweak tab** (between Code and Preview). It lists the numbers and colours written in the code near the caret. Open one and change it with your finger: drag the bar, tap + or -, or move the colour bars (hue, saturation, brightness, alpha). The code is rewritten at once, and the mod is put in again a third of a second after the finger stops, so the keyboard under the list shows the change live. **All** shows every number and colour of the script, and the x1 / x10 / x0.1 button sets the step size. Numbers in comments and strings, hex numbers (`0xFF`) and numbers that belong to a name are left alone.
+- **PocketKey: the preview now behaves like the keyboard.** It has a text field with a real cursor, a selection and composing text (tap to place the cursor, long-press to select a word), a working clipboard that follows the system clipboard, suggestions, and the calls that used to be empty: `kb.textAfter()`, `kb.selected()`, `kb.cursor()`, delete, move and select. A mod that uses them now looks the same in the preview and on the real keyboard.
+- New unit tests `PocketKeyTweakTest` (manual workflow Test PocketKey tweak): number and colour scanning, steps, colour maths and the preview text model. Not compiled, no test run, not tried on a phone.
+
 ## 12.2.0 beta 16
 
 - **Mesh editor** (the new **Mesh** button of the Studio toolbar). Add a box, cylinder, wedge or plane, pick faces, then move, scale, extrude, delete and colour them, with undo and redo. Save writes `models/<name>.glb` (what a game loads) and `models/<name>.mesh.json` (what the editor opens again), and can put a new model into the scene.

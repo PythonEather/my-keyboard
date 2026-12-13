@@ -7,6 +7,55 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
+| 12.2.0beta17 | 2026-12-13 | _not committed yet_ | |
+| 12.2.0beta16 | 2026-12-13 | `1688e51` | 12.2.0 beta 16: mesh editor (Mesh button; box, cylinder, wedge, plane; move, scale, extrude, delete, colour, undo; saves .glb and .mesh.json; MCP mesh_info) and slow-shader warnings |
+| 12.2.0beta15 | 2026-12-13 | `b7ad4c7` | 12.2.0 beta 15: material list in the shader editor (slots and objects with their shader, + Material, Use shader, No shader, To slot; MCP set_material_slot shader) |
+| 12.2.0beta14 | 2026-12-13 | `2c7f92d` | 12.2.0 beta 14: shader graph nodes noise, gradient, water, dissolve and an alpha socket on the output |
+| 12.2.0beta13 | 2026-12-13 | `91cdaac` | 12.2.0 beta 13: shader node graph (+ New graph, Graph and Code views, nodes and wires, MCP shader_graph and write_shader_graph) |
+| 12.2.0beta12 | 2026-12-13 | `4b60c1a` | 12.2.0 beta 12: shader editor, code version (Shader button, live scene, problems with lines, MCP shader_status) |
+| 12.2.0beta11 | 2026-12-13 | `9afcd59` | 12.2.0 beta 11: material shaders in the engine (shader field, safe fallback, MCP check_shader and set_object_shader) |
+| 12.2.0beta10 | 2026-12-13 | `ec8fde7` | 12.2.0 beta 10: Import model in the toolbar, imported models go into the scene |
+| 12.2.0beta9 | 2026-12-13 | `5c00b3a` | 12.2.0 beta 9: Studio editor look, Textures in the toolbar |
+| 12.2.0beta8 | 2026-12-13 | `60f4795` | 12.2.0 beta 8: Textures screen in editor style, no page scroll |
+| 12.2.0beta7 | 2026-12-13 | `501542d` | 12.2.0 beta 7: Textures screen like an editor, floor preview |
+| 12.2.0beta6 | 2026-12-13 | `2bfdc26` | 12.2.0 beta 6: Textures onto objects (Picture row, material slots, 3 MCP tools) |
+| 12.2.0beta5 | 2026-12-13 | `c47666a` | 12.2.0 beta 5: Textures (texture_info, make_texture, Textures dialog) |
+| 12.2.0beta4 | 2026-12-13 | `aaa2555` | 12.2.0 beta 4: Import model (Phase 6.1) |
+| 12.2.0beta3 | 2026-12-13 | `15e0f7f` | 12.2.0 beta 3: PocketKey build fix |
+| 12.2.0beta2 | 2026-12-13 | `456d112` | 12.2.0 beta 2: PocketKey |
+| 12.2.0beta1 | 2026-12-13 | `83f0b99` | 12.2.0 beta 1 |
+| 12.1 | 2026-12-12 | `560f03b` | Release 12.1 |
+| 12.1.0beta93 | 2026-12-12 | `73436ee` | Apply beta93 patch |
+| 12.1.0beta92 | 2026-12-12 | `6e1a915` | Apply beta92 patch |
+| 12.1.0beta91 | 2026-12-12 | `861de03` | beta 91: new Settings home screen (hero card, quick switches, bento, list, chips) |
+| 12.1.0beta90 | 2026-12-12 | `9e09045` | beta 90: 30 new animation styles for the keyboard opening and the panels |
+| 12.1.0beta89 | 2026-12-12 | `ce50c41` | beta 89: Bangla Jatiya, Probhat and Avro phonetic layouts; closing a panel plays the panel's exit |
+| 12.1.0beta88 | 2026-12-12 | `7fe9a75` | beta 88: iOS and HyperOS 3 transitions (keyboard open, panels, settings pages) |
+| 12.1.0beta87 | 2026-12-12 | `d7c6e2f` | beta 87: simple mode for games (landscape, chosen apps) |
+| 12.1.0beta86 | 2026-12-12 | `b5648da` | beta 86: Key push and Shockwave keep the key place from layout |
+| 12.1.0beta85 | 2026-12-12 | `4fbef87` | beta 85: more of the UI in the baseline profile, compile status line in the deep profile |
+| 12.1.0beta84 | 2026-12-12 | `08be69b` | beta 84: sensors off the main thread, backup waits for a closed keyboard, idle key effects read no state, accessibility line in the profile |
+| 12.1.0beta83 | 2026-12-12 | `ebb34c1` | beta 83: deep profile paths and conditions, publish R8 mapping |
+| 12.1.0beta82 | 2026-12-12 | `ebbb545` | beta 82: deep profile in Diagnostics |
+| 12.1.0beta81 | 2026-12-12 | `a623fad` | beta 81: typeable preview, Vibration page fix, language buttons, What's new once |
+| 12.1.0beta80 | 2026-12-12 | `694227f` | beta 80: Plugin Studio removal note, PocketLight full screen, smaller What's new |
+| 12.1.0beta79 | 2026-12-12 | `bbb6965` | beta 79: PocketLight launch intro, stuck game picture fix, test switches removed |
+| 12.1.0beta78 | 2026-12-11 | `ed3301c` | beta 78: MCP play_project and stop_project |
+| 12.1.0beta77 | 2026-12-11 | `ee85005` | Beta 77: animation state machines and 3D particles |
+| 12.1.0beta76 | 2026-12-11 | `c864600` | 12.1.0beta76: pathfinding and save data |
+| 12.1.0beta75 | 2026-12-11 | `391ca79` | 12.1.0beta75: positional audio |
+| 12.1.0beta74 | 2026-12-11 | `ffecbe6` | 12.1.0beta74: UI kit with MCP tools |
+| 12.1.0beta73 | 2026-12-11 | `3670d84` | 12.1.0beta73: MCP write tools |
+| 12.1.0beta72 | 2026-12-11 | `78c3368` | 12.1.0beta72: relay public link |
+| 12.1.0beta71 | 2026-12-10 | `b285b25` | 12.1.0beta71: MCP server listens on IPv4 127.0.0.1, self-check |
+| 12.1.0beta70 | 2026-12-10 | `2ca067a` | 12.1.0beta70: MCP server (read-only) |
+| 12.1.0beta69 | 2026-12-10 | `79ce10a` | 12.1.0beta69: quality tiers |
+| 12.1.0beta68 | 2026-12-10 | `b7abf0f` | 12.1.0beta68: terrain collision, keep map object moves |
+| 12.1.0beta67 | 2026-12-10 | `a7c4e88` | 12.1.0beta67: sky and optional fog |
+| 12.1.0beta66 | 2026-12-10 | `a1c3389` | 12.1.0beta66: syntax check, faster editor, object cost, object library, terrain, scene map link |
+| 12.1.0beta65 | 2026-12-09 | `b8e167e` | 12.1.0beta65: new projects stay off the keyboard until Play |
+| 12.1.0beta64 | 2026-12-09 | `1e8b98f` | 12.1.0beta64: PocketLight start screen, 17 templates, project page, importer |
+| 12.1.0beta63 | 2026-12-09 | `9f4669f` | 12.1.0beta63: scene files, Save scene, kb.loadScene, paste chip over games |
 | 12.1.0beta62 | 2026-12-09 | `09c09bc` | 12.1.0beta62: version bump |
 | 12.1.0beta61 | 2026-12-09 | `09ccb36` | 12.1.0beta61: rotate and scale handles |
 | 12.1.0beta60 | 2026-12-09 | `c7bdb9b` | 12.1.0beta60: edit mode and play mode |
