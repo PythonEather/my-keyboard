@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 13
+
+- Shader node graph. The shader editor (the **Shader** button) has a new **+ New graph** button. It makes `shaders/graphN.frag` and its graph `shaders/graphN.graph.json` from a starter graph (the picture mixed with a colour). A shader that a graph makes has two views, **Graph** and **Code**.
+- Nodes and wires on the right: picture, colour, time, multiply, add, mix and the output. Drag the empty space to move the view and a node's title to move the node. Tap the dot on the right of a node, then a dot on the left of another, to wire them; tap a joined dot on the left to cut the wire. A wire that would make a loop is refused. An input with no wire has a number of its own.
+- The graph writes the shader for you and the scene changes while you edit it, as for typed code. The Code view shows the text the graph made (read only: the graph is the author). The graph file is saved into the project together with the shader.
+- The picture node is the object's own colour and picture. A picture of your own choice is not built yet.
+- AI (MCP): new read tool `shader_graph` and new tool `write_shader_graph` (needs the Write switch, has a dry run, one undo step for both files; never replaces a shader that no graph made).
+- New unit tests `ShaderGraphTest` (run by the manual workflow Test shaders). Not compiled as an app and not tried on a phone yet.
+
 ## 12.2.0 beta 12
 
 - Shader editor, code version. A new **Shader** button in the top toolbar of the landscape (docked) Studio opens the editor on the right of the real scene; the Hierarchy, Inspector and Project panels give way while it is open. The shader files of the project (`.frag`, `.glsl`) are its tabs.

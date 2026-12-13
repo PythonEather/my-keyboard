@@ -9,4 +9,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/android-setup
-      - run: ./gradlew testDebugUnitTest --tests '*ShaderHookTest' --tests '*McpShaderToolsTest' --tests '*McpMaterialToolsTest' --tests '*SceneMaterialSlotsTest' --tests '*SceneFileTest' --tests '*McpDocsTest' --tests '*McpDispatcherTest' --stacktrace
+      - run: ./gradlew testDebugUnitTest --tests '*ShaderHookTest' --tests '*ShaderGraphTest' --tests '*McpShaderToolsTest' --tests '*McpMaterialToolsTest' --tests '*SceneMaterialSlotsTest' --tests '*SceneFileTest' --tests '*McpDocsTest' --tests '*McpDispatcherTest' --stacktrace

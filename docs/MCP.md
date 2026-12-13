@@ -52,6 +52,8 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `check_shader` | Check the text of a shader file (read-only) |
 | `set_object_shader` | Put a shader on an object of a scene file (changes a project) |
 | `shader_status` | Say if the phone compiled a shader file (read-only) |
+| `shader_graph` | Read the node graph of a shader (read-only) |
+| `write_shader_graph` | Save a node graph and the shader it makes (changes a project) |
 | `write_file` | write file (changes a project) |
 | `replace_in_file` | replace in file (changes a project) |
 | `edit_object` | edit object (changes a project) |
@@ -937,6 +939,71 @@ Arguments (JSON schema):
   "required": [
     "project",
     "path"
+  ]
+}
+```
+
+### `shader_graph`
+
+Reads the node graph that makes a shader file: its nodes and wires, the graph file, and the shader text the graph makes. With graph it takes a graph you send and shows what it would make, without saving.
+
+A shader graph is a file `shaders/<name>.graph.json` that makes `shaders/<name>.frag`. The file is JSON: `{"format":"kb-shader-graph","version":1,"nodes":[{"id":1,"kind":"picture","x":10,"y":10}, …],"wires":[{"from":1,"to":3,"input":"a"}, …]}`. The node kinds are `picture` (the object's own colour and picture before lighting), `colour` (numbers `r`, `g`, `b`), `time` (seconds), `multiply` and `add` (inputs `a`, `b`), `mix` (inputs `a`, `b`, `t`) and `output` (input `colour`; exactly one in a graph). An input with no wire uses the number of the same name in its node; an output with no wire shows the object's own colour. A number and a colour can be mixed in one node: the number is used for each of r, g and b. A wire goes from the output of a node (`from`) into one input (`input`) of another (`to`); an input takes one wire and wires cannot make a loop. At most 40 nodes. `x` and `y` only place the node in the editor. The tool answers with the nodes and wires in words, the file text and the shader text the graph makes, and the result of the text check. It changes nothing and needs no Write switch. Errors: `E_NOT_FOUND`, `E_ARGS`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "The shader file a graph made, for example shaders/graph1.frag."
+    },
+    "graph": {
+      "type": "string",
+      "description": "Graph file text (JSON) to look at instead of a file."
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `write_shader_graph`
+
+Saves a node graph and the shader text it makes as two files of a project, in one step. Needs the Write switch on the phone.
+
+Writes `path` (the shader text the graph makes) and the graph file beside it, and keeps one undo step for both. The graph must pass the same checks as the editor: known kinds, one output node, wires into inputs that exist, no loop, and the shader text it makes must pass `check_shader`. A shader file that exists and was not made by a graph is never replaced: send a new path, or use `write_file` for code. A graph that was made before is replaced as a whole. The shader editor of the Studio, if it is open on this project, does not reload the files by itself: close it and open it again. This tool does not put the shader on an object: use `set_object_shader`, then `shader_status` to see if the phone compiled it. With dry_run: true nothing is saved and the answer shows what would be written. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "The shader file the graph makes, for example shaders/graph1.frag. The graph file is the same name with .graph.json."
+    },
+    "graph": {
+      "type": "string",
+      "description": "The graph file text (JSON). See shader_graph for the format."
+    },
+    "dry_run": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "project",
+    "path",
+    "graph"
   ]
 }
 ```

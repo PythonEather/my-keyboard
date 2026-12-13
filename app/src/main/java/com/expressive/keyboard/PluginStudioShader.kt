@@ -45,6 +45,11 @@ import kotlinx.coroutines.launch
  *    the renderer) when the scene has drawn the typed text. The line numbers in the gutter are red for an error and orange for a warning.
  *
  * The scene shows a shader only when an object names the file (`"material": { "shader": "shaders/pulse.frag" }`).
+ *
+ * 12.2.0 beta 13: a shader can also be made by a node graph (ShaderGraph.kt). Its graph is the file `shaders/<name>.graph.json` beside the
+ * `shaders/<name>.frag` it makes. For such a file the panel has two views, Graph and Code. Every change of the graph writes the shader text
+ * again, and from there the text goes to the scene and into the project as it does for typed text, so the code view is the generated text
+ * (read only: the graph is the author). The graph file goes into the project together with the shader text.
  */
 @Composable
 internal fun ShaderEditorPanel(
@@ -71,10 +76,35 @@ internal fun ShaderEditorPanel(
     var fed by remember(file) { mutableStateOf<String?>(null) }
     var writeError by remember(file) { mutableStateOf<String?>(null) }
 
-    /** Writes the text into the project. Returns false (and says why) when the project refuses it. */
-    fun flush(f: String, text: String): Boolean = try {
-        onPkgNow(PluginPackage.write(pkgNow, f, text))
-        saved = text
+    // 12.2.0 beta 13: a shader made by a graph has its graph in a file beside it
+    val graphPath = remember(file) { file?.let { ShaderGraph.graphPathOf(it) } }
+    val graphInProject = remember(file) { graphPath?.let { gp -> runCatching { PluginPackage.read(pkgNow, gp) }.getOrNull() } }
+    val graphLoaded = remember(file) { graphInProject?.let { t -> try { ShaderGraph.parse(t) } catch (e: IllegalArgumentException) { null } } }
+    val graphError = remember(file) { graphInProject?.let { t -> try { ShaderGraph.parse(t); null } catch (e: IllegalArgumentException) { e.message ?: "unreadable" } } }
+    var graph by remember(file) { mutableStateOf(graphLoaded) }
+    var savedGraph by remember(file) { mutableStateOf(graphInProject) }
+    var view by remember(file) { mutableStateOf(0) } // 0 the graph, 1 the code
+    val graphJson = remember(graph) { graph?.let { ShaderGraph.toJson(it) } }
+    val graphDirty = graphJson != null && graphJson != savedGraph
+
+    /** The project with what is typed and drawn so far put into it. Nothing is marked as saved here. */
+    fun withPending(base: String): String {
+        var p = base
+        val f = file
+        if (f != null && saved != null) {
+            if (tfv.text != saved) p = PluginPackage.write(p, f, tfv.text)
+            val gp = graphPath
+            val gj = graphJson
+            if (gp != null && gj != null && gj != savedGraph) p = ShaderGraph.putText(p, gp, gj)
+        }
+        return p
+    }
+
+    /** Writes the text (and the graph) into the project. Returns false (and says why) when the project refuses it. */
+    fun flush(): Boolean = try {
+        onPkgNow(withPending(pkgNow))
+        saved = tfv.text
+        graphJson?.let { savedGraph = it }
         writeError = null
         true
     } catch (e: Exception) {
@@ -82,8 +112,35 @@ internal fun ShaderEditorPanel(
         false
     }
 
+    /** A change of the graph: the shader text is made again from it. */
+    fun setGraph(g: ShaderGraph.Graph) {
+        graph = g
+        val f = file ?: return
+        val code = try { ShaderGraph.generate(g, ShaderGraph.graphPathOf(f) ?: f) } catch (e: IllegalArgumentException) { writeError = e.message; return }
+        if (code != tfv.text) tfv = TextFieldValue(code)
+    }
+
+    /** A new shader made by a graph: shaders/graphN.frag and shaders/graphN.graph.json, with the starter graph. Nothing that exists is changed. */
+    fun newGraph() {
+        if (!editable) return
+        try {
+            val frag = ShaderGraph.freshName(projectFiles)
+            val gp = ShaderGraph.graphPathOf(frag) ?: throw IllegalStateException("no graph file name for $frag")
+            val g0 = ShaderGraph.starter()
+            var p = withPending(pkgNow)
+            p = PluginPackage.add(p, frag, ShaderGraph.generate(g0, gp))
+            p = PluginPackage.add(p, gp, ShaderGraph.toJson(g0))
+            onPkgNow(p)
+            path = frag
+            writeError = null
+            ScriptHost.log(pluginId, "shader graph: made $frag with its graph $gp")
+        } catch (e: Exception) {
+            writeError = e.message ?: e.javaClass.simpleName
+        }
+    }
+
     // typing: the scene gets the text after a pause, the project after a longer one
-    LaunchedEffect(file, tfv.text) {
+    LaunchedEffect(file, tfv.text, graphJson) {
         val f = file ?: return@LaunchedEffect
         val t = tfv.text
         if (fed != t) {
@@ -93,20 +150,33 @@ internal fun ShaderEditorPanel(
             GlSupport.liveVersion++
             fed = t
         }
-        if (editable && saved != null && t != saved) {
+        if (editable && saved != null && (t != saved || graphDirty)) {
             delay(1200)
-            flush(f, t)
+            flush()
         }
     }
 
     // leaving the panel: what is typed goes into the project
     val fileNow by rememberUpdatedState(file)
     val textNow by rememberUpdatedState(tfv.text)
+    val graphPathNow by rememberUpdatedState(graphPath)
+    val graphJsonNow by rememberUpdatedState(graphJson)
+    val savedGraphNow by rememberUpdatedState(savedGraph)
     DisposableEffect(Unit) {
         onDispose {
             val f = fileNow
-            if (f != null && editable && saved != null && textNow != saved) {
-                runCatching { onPkgNow(PluginPackage.write(pkgNow, f, textNow)) }
+            if (f != null && editable && saved != null) {
+                val gp = graphPathNow
+                val gj = graphJsonNow
+                val textDirty = textNow != saved
+                val graphChanged = gp != null && gj != null && gj != savedGraphNow
+                if (textDirty || graphChanged) {
+                    runCatching {
+                        var p = if (textDirty) PluginPackage.write(pkgNow, f, textNow) else pkgNow
+                        if (gp != null && gj != null && graphChanged) p = ShaderGraph.putText(p, gp, gj)
+                        onPkgNow(p)
+                    }
+                }
             }
         }
     }
@@ -164,17 +234,32 @@ internal fun ShaderEditorPanel(
                     StudioDockTab(f, f == file) {
                         if (f != file) {
                             // the text typed so far goes into the project before the other file is opened
-                            val cur = file
-                            if (cur != null && editable && saved != null && tfv.text != saved) flush(cur, tfv.text)
+                            if (file != null && editable && saved != null && (tfv.text != saved || graphDirty)) flush()
                             path = f
                         }
                     }
                 }
             }
-            IconButton(onClick = { file?.let { flush(it, tfv.text) } }, enabled = editable && file != null && saved != null && text != saved, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = { if (file != null) flush() }, enabled = editable && file != null && saved != null && (text != saved || graphDirty), modifier = Modifier.size(32.dp)) {
                 Icon(Icons.Rounded.Save, uiL("Save into the project", "Сохранить в проект"), Modifier.size(18.dp))
             }
             IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.Close, uiL("Close the shader editor", "Закрыть редактор шейдеров"), Modifier.size(18.dp)) }
+        }
+
+        // ---- 12.2.0 beta 13: Graph and Code (for a shader a graph makes), and a new graph
+        Row(
+            Modifier.fillMaxWidth().background(cs.surfaceContainerHigh).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            if (graph != null) {
+                StudioDockTab(uiL("Graph", "Граф"), view == 0) { view = 0 }
+                StudioDockTab(uiL("Code", "Код"), view == 1) { view = 1 }
+            }
+            Spacer(Modifier.weight(1f))
+            if (editable) Box(
+                Modifier.height(26.dp).clip(RoundedCornerShape(4.dp)).background(cs.surfaceVariant).clickable { newGraph() }.padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center
+            ) { Text(uiL("+ New graph", "+ Новый граф"), fontSize = 12.sp, color = cs.onSurface, maxLines = 1) }
         }
 
         if (file == null) {
@@ -208,19 +293,25 @@ internal fun ShaderEditorPanel(
                 else -> uiL("The phone did not compile it. The scene keeps the last shader that worked.", "Телефон не скомпилировал. Сцена оставляет последний рабочий шейдер.")
             }
             Text(line, style = MaterialTheme.typography.labelSmall, color = if (waiting) cs.onSurfaceVariant else stateColor, maxLines = 3, modifier = Modifier.weight(1f))
-            val dirtyNow = editable && saved != null && text != saved
+            val dirtyNow = editable && saved != null && (text != saved || graphDirty)
             Text(
                 if (!editable) "" else if (dirtyNow) uiL("not in the project yet", "ещё не в проекте") else uiL("in the project", "в проекте"),
                 style = MaterialTheme.typography.labelSmall, color = if (dirtyNow) cs.tertiary else cs.outline, maxLines = 1
             )
         }
         writeError?.let { Text("⚠ $it", Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.labelSmall, color = cs.error) }
+        graphError?.let {
+            Text(
+                "⚠ " + uiL("The graph file ${graphPath ?: ""} cannot be used, so this shader is edited as code: ", "Файл графа ${graphPath ?: ""} не подходит, поэтому шейдер правится как код: ") + it,
+                Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.labelSmall, color = cs.error
+            )
+        }
         if (shownProblems.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().heightIn(max = 84.dp).verticalScroll(rememberScrollState()).padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 shownProblems.take(12).forEach { p ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(if (p.warning) cs.surfaceContainerHigh else cs.errorContainer)
-                            .clickable(enabled = p.line != null) { p.line?.let { goTo(it) } }.padding(horizontal = 8.dp, vertical = 3.dp),
+                            .clickable(enabled = p.line != null) { p.line?.let { if (graph != null) view = 1; goTo(it) } }.padding(horizontal = 8.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -233,8 +324,22 @@ internal fun ShaderEditorPanel(
             }
         }
 
+        val graphNow = graph
+        val codeEditable = editable && graphNow == null
+        if (graphNow != null && view == 0) {
+            // ---- 12.2.0 beta 13: the graph
+            ShaderGraphPane(graph = graphNow, editable = editable, onGraph = { setGraph(it) }, modifier = Modifier.weight(1f))
+            return@Column
+        }
+        if (graphNow != null) {
+            Text(
+                uiL("This text is made by the graph $graphPath. Change the graph. To write the code yourself, delete that file in the Files tab.", "Этот текст делает граф $graphPath. Меняйте граф. Чтобы писать код самому, удалите этот файл во вкладке Files."),
+                Modifier.padding(horizontal = 10.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant
+            )
+        }
+
         // ---- the keys a phone keyboard hides
-        if (editable) {
+        if (codeEditable) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 listOf("⇥" to "  ", "{" to "{", "}" to "}", "(" to "(", ")" to ")", ";" to ";", "=" to "=", "." to ".", "," to ",", "+" to "+", "-" to "-", "*" to "*", "/" to "/", "vec3" to "vec3(", "vec4" to "vec4(", "float" to "float ", "time" to "time").forEach { (label, ins) ->
                     Box(
@@ -269,8 +374,8 @@ internal fun ShaderEditorPanel(
             Box(Modifier.weight(1f).horizontalScroll(hScroll)) {
                 BasicTextField(
                     value = tfv,
-                    onValueChange = { if (editable) tfv = it },
-                    readOnly = !editable,
+                    onValueChange = { if (codeEditable) tfv = it },
+                    readOnly = !codeEditable,
                     textStyle = mono,
                     cursorBrush = SolidColor(cs.primary),
                     modifier = Modifier.padding(end = 24.dp).defaultMinSize(minWidth = 240.dp, minHeight = 240.dp)
