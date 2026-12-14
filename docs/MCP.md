@@ -55,6 +55,9 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `shader_status` | Say if the phone compiled a shader file (read-only) |
 | `shader_graph` | Read the node graph of a shader (read-only) |
 | `write_shader_graph` | Save a node graph and the shader it makes (changes a project) |
+| `sound_info` | Look at the sounds of a project (read-only) |
+| `make_sfx` | Make a sound effect (changes a project) |
+| `edit_sound` | Edit a sound (changes a project) |
 | `write_file` | write file (changes a project) |
 | `replace_in_file` | replace in file (changes a project) |
 | `edit_object` | edit object (changes a project) |
@@ -1044,6 +1047,141 @@ Arguments (JSON schema):
     "project",
     "path",
     "graph"
+  ]
+}
+```
+
+### `sound_info`
+
+Lists the sound files of a project, or with path measures one WAV: length, peak, loudness over time and a warning when it sounds like plain noise.
+
+Call it before and after you change a sound. It changes nothing and needs no Write switch. Errors: `E_NOT_FOUND`, `E_ARGS`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `make_sfx`
+
+Makes a sound effect with the Sound Lab synth and saves it as a WAV in the project. Use this for game sounds instead of generating samples in kb code. Needs the Write switch.
+
+length is in seconds (up to 10). pitch, punch, noise, decay and volume are 0 to 1; leave them out for the preset. The recipe is kept beside the sound as .sfx.json. Errors: `E_WRITE_OFF`, `E_ARGS`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "jump",
+        "laser",
+        "hit",
+        "explosion",
+        "coin",
+        "click"
+      ]
+    },
+    "path": {
+      "type": "string"
+    },
+    "length": {
+      "type": "number"
+    },
+    "pitch": {
+      "type": "number"
+    },
+    "punch": {
+      "type": "number"
+    },
+    "noise": {
+      "type": "number"
+    },
+    "decay": {
+      "type": "number"
+    },
+    "volume": {
+      "type": "number"
+    },
+    "seed": {
+      "type": "integer"
+    },
+    "replace": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "project",
+    "type"
+  ]
+}
+```
+
+### `edit_sound`
+
+Edits one WAV of a project: trim, fade_in, fade_out, reverse, echo, normalize, volume or speed. Needs the Write switch.
+
+trim uses start and end (0 to 1 of the length). volume and speed use amount (1 is unchanged); speed also changes the pitch. The file is replaced and its .sfx.json recipe is removed. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "op": {
+      "type": "string",
+      "enum": [
+        "trim",
+        "fade_in",
+        "fade_out",
+        "reverse",
+        "echo",
+        "normalize",
+        "volume",
+        "speed"
+      ]
+    },
+    "amount": {
+      "type": "number"
+    },
+    "start": {
+      "type": "number"
+    },
+    "end": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "project",
+    "path",
+    "op"
   ]
 }
 ```

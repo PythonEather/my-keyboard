@@ -1645,7 +1645,7 @@ object ScriptHost {
                 val bytes = android.util.Base64.decode(stored ?: src.substringAfter(','), android.util.Base64.DEFAULT)
                 require(bytes.size < 8 * 1024 * 1024) { "playAudio: file is larger than 8 MB" }
                 val dir = java.io.File(ctx.cacheDir, "mod_audio").apply { mkdirs() }
-                val f = java.io.File(dir, "${m.plugin.id.hashCode()}_${src.hashCode()}.bin")
+                val f = java.io.File(dir, "${m.plugin.id.hashCode()}_${src.hashCode()}_${raw.hashCode()}.bin")
                 if (!f.exists() || f.length() != bytes.size.toLong()) f.writeBytes(bytes)
                 f.absolutePath.also { p -> if (cacheKey != null) voiceFiles[cacheKey] = p }
             }

@@ -581,3 +581,7 @@ The **Mesh** button of the docked Studio opens an editor that makes low poly mod
 - The other write tools (`set_controls`, `edit_object`, `add_object`) still refuse `plugin.json`. The tool texts did not change, so `docs/MCP.md` did not change.
 
 **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. No new unit test.
+
+## Sound Lab (12.2.0 beta 22)
+
+Open it with **Sound** on the Studio toolbar. Sounds are saved as 16-bit mono WAV in `sounds/`; play one with `kb.playAudio("sounds/name.wav")`. A sound made with the sliders also keeps `name.sfx.json`, so it can be opened and changed again. Editing the wave drops that recipe. Imports are cut to 40 seconds and mixed to mono. Speed changes pitch and length together. MCP: `sound_info`, `make_sfx`, `edit_sound` (see MCP.md).

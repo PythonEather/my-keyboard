@@ -61,6 +61,7 @@ internal fun StudioFilesTab(
     onBuildZip: () -> Unit,
     plugin: KeyboardPlugin,
     showTextures: Boolean = true,
+    showSounds: Boolean = true,
     showImport: Boolean = true
 ) {
     val context = LocalContext.current
@@ -83,6 +84,8 @@ internal fun StudioFilesTab(
     var adding by remember { mutableStateOf<NewKind?>(null) }
     var importing by remember { mutableStateOf(false) }
     var texturing by remember { mutableStateOf(false) }
+    var soundLab by remember { mutableStateOf(false) }
+    if (soundLab) SoundLabDialog(pkg = pkg, pluginId = plugin.id, onChange = onChange, onClose = { soundLab = false })
     var removing by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     var packing by remember { mutableStateOf(false) }
@@ -96,6 +99,7 @@ internal fun StudioFilesTab(
             if (editable) {
                 if (showImport) FilledTonalButton(onClick = { importing = true }) { Icon(Icons.Rounded.ViewInAr, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(uiL("Import model", "Импорт модели")) }
                 if (showTextures) FilledTonalButton(onClick = { texturing = true }) { Icon(Icons.Rounded.Image, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(uiL("Textures", "Текстуры")) }
+                if (showSounds) FilledTonalButton(onClick = { soundLab = true }) { Text(uiL("Sound Lab", "Звуки")) }
                 FilledTonalButton(onClick = { adding = NewKind.MAP }) { Icon(Icons.Rounded.Map, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("New map")) }
                 FilledTonalButton(onClick = { adding = NewKind.ENTITY }) { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("New entity")) }
                 FilledTonalButton(onClick = { adding = NewKind.FILE }) { Icon(Icons.Rounded.Description, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("New file")) }

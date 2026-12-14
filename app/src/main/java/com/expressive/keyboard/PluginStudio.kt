@@ -273,6 +273,8 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     var confirmClose by remember { mutableStateOf(false) }
     var versionsOpen by remember { mutableStateOf(false) }
     var texturing by remember { mutableStateOf(false) }
+    // 12.2.0 beta 22: the Sound Lab
+    var soundLab by remember { mutableStateOf(false) }
     var importingModel by remember { mutableStateOf(false) }
     // 12.2.0 beta 16: the mesh editor (the Mesh button of the docked top bar)
     var meshEditing by remember { mutableStateOf(false) }
@@ -499,6 +501,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             tab == 1 -> sceneContent()
             tab == 5 -> StudioFilesTab(
                 showTextures = !unity,
+                showSounds = !unity,
                 showImport = !unity,
                 pkg = pkg, editable = editable, plugin = plugin,
                 onChange = { pkg = it },
@@ -577,29 +580,38 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 }
                 IconButton(onClick = { versionsOpen = true }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.History, tr("Versions"), Modifier.size(20.dp)) }
             }
+            // 12.2.0 beta 22: Sound comes first and keeps its label; on narrower screens the other tools show their icon only, so all of them fit
+            val compactTools = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 1100
+            if (isPkg && editable) Row(
+                Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(ucs.surfaceVariant).clickable(enabled = loaded) { soundLab = true }.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(Icons.Rounded.MusicNote, null, Modifier.size(16.dp))
+                Text(uiL("Sound", "Звук"), fontSize = 12.sp, maxLines = 1)
+            }
             // Textures sits in the toolbar, where it is easy to find
             if (isPkg && editable) Row(
                 Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(ucs.surfaceVariant).clickable(enabled = loaded) { texturing = true }.padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Icon(Icons.Rounded.Image, null, Modifier.size(16.dp))
-                Text(uiL("Textures", "Текстуры"), fontSize = 12.sp, maxLines = 1)
+                Icon(Icons.Rounded.Image, uiL("Textures", "Текстуры"), Modifier.size(16.dp))
+                if (!compactTools) Text(uiL("Textures", "Текстуры"), fontSize = 12.sp, maxLines = 1)
             }
             // beta 10: Import model sits in the toolbar too
             if (isPkg && editable) Row(
                 Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(ucs.surfaceVariant).clickable(enabled = loaded) { importingModel = true }.padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Icon(Icons.Rounded.ViewInAr, null, Modifier.size(16.dp))
-                Text(uiL("Import model", "Импорт модели"), fontSize = 12.sp, maxLines = 1)
+                Icon(Icons.Rounded.ViewInAr, uiL("Import model", "Импорт модели"), Modifier.size(16.dp))
+                if (!compactTools) Text(uiL("Import model", "Импорт модели"), fontSize = 12.sp, maxLines = 1)
             }
             // 12.2.0 beta 16: Mesh opens the mesh editor, where a model is made from shapes
             if (isPkg && editable) Row(
                 Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(ucs.surfaceVariant).clickable(enabled = loaded) { meshEditing = true }.padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Icon(Icons.Rounded.Edit, null, Modifier.size(16.dp))
-                Text(uiL("Mesh", "Сетка"), fontSize = 12.sp, maxLines = 1)
+                Icon(Icons.Rounded.Edit, uiL("Mesh", "Сетка"), Modifier.size(16.dp))
+                if (!compactTools) Text(uiL("Mesh", "Сетка"), fontSize = 12.sp, maxLines = 1)
             }
             // 12.2.0 beta 12: Shader opens the shader editor beside the scene
             if (isPkg && editable) Row(
@@ -607,8 +619,8 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                     .clickable(enabled = loaded) { shaderOpen = !shaderOpen; if (shaderOpen) tab = 1 }.padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Icon(Icons.Rounded.Code, null, Modifier.size(16.dp), tint = if (shaderOpen) ucs.onPrimary else ucs.onSurface)
-                Text(uiL("Shader", "Шейдер"), fontSize = 12.sp, maxLines = 1, color = if (shaderOpen) ucs.onPrimary else ucs.onSurface)
+                Icon(Icons.Rounded.Code, uiL("Shader", "Шейдер"), Modifier.size(16.dp), tint = if (shaderOpen) ucs.onPrimary else ucs.onSurface)
+                if (!compactTools) Text(uiL("Shader", "Шейдер"), fontSize = 12.sp, maxLines = 1, color = if (shaderOpen) ucs.onPrimary else ucs.onSurface)
             }
             Spacer(Modifier.width(6.dp))
             val dockCodes = if (isPkg) listOf(1, 5, 0, 2, 3, 4) else listOf(1, 0, 2, 3, 4)
@@ -623,6 +635,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
         if (texturing) TexturesDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { texturing = false })
+        if (soundLab) SoundLabDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { soundLab = false })
         if (meshEditing) MeshEditorDialog(
             pkg = pkg, pluginId = plugin.id,
             onSaved = { stored, glbPath ->

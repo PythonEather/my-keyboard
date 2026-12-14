@@ -1,0 +1,349 @@
+package com.expressive.keyboard
+
+import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaPlayer
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.max
+
+private val S_BACK = Color(0xFF232323)
+private val S_PANEL = Color(0xFF383838)
+private val S_VIEW = Color(0xFF282828)
+private val S_PICK = Color(0xFF3E5F96)
+private val S_TEXT = Color(0xFFD8D8D8)
+private val S_WAVE = Color(0xFFF2A33A)
+
+@Composable
+private fun SText(text: String, modifier: Modifier = Modifier, color: Color = S_TEXT) =
+    Text(text, modifier, color = color, fontSize = 12.sp, maxLines = 1)
+
+@Composable
+private fun SBtn(text: String, selected: Boolean = false, onClick: () -> Unit) {
+    Box(
+        Modifier.height(28.dp).background(if (selected) S_PICK else Color(0xFF505050), RoundedCornerShape(3.dp))
+            .clickable(onClick = onClick).padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) { SText(text, color = Color.White) }
+}
+
+@Composable
+private fun SSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit, onDone: () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically) {
+        SText(label, Modifier.width(56.dp))
+        Slider(value.coerceIn(range.start, range.endInclusive), onChange, Modifier.weight(1f), valueRange = range, onValueChangeFinished = onDone,
+            colors = SliderDefaults.colors(thumbColor = S_TEXT, activeTrackColor = S_PICK))
+    }
+}
+
+/** MP3, OGG, M4A and the rest: the phone's own decoder to 16-bit PCM. */
+private fun decodeFile(file: File): Sound {
+    SoundLab.readWav(file.readBytes())?.let { return SoundLab.fit(it) }
+    val ex = MediaExtractor()
+    var codec: MediaCodec? = null
+    try {
+        ex.setDataSource(file.absolutePath)
+        val track = (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+            ?: error("there is no audio in this file")
+        val format = ex.getTrackFormat(track)
+        ex.selectTrack(track)
+        val c = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
+        codec = c
+        c.configure(format, null, null, 0)
+        c.start()
+        var rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        val out = ByteArrayOutputStream()
+        val info = MediaCodec.BufferInfo()
+        var inputDone = false
+        var idle = 0
+        while (idle < 300) {
+            if (!inputDone) {
+                val i = c.dequeueInputBuffer(10_000L)
+                if (i >= 0) {
+                    val n = ex.readSampleData(c.getInputBuffer(i)!!, 0)
+                    if (n < 0) { c.queueInputBuffer(i, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM); inputDone = true }
+                    else { c.queueInputBuffer(i, 0, n, ex.sampleTime, 0); ex.advance() }
+                }
+            }
+            val o = c.dequeueOutputBuffer(info, 10_000L)
+            if (o >= 0) {
+                idle = 0
+                val buffer = c.getOutputBuffer(o)!!
+                val chunk = ByteArray(info.size)
+                buffer.position(info.offset)
+                buffer.get(chunk)
+                out.write(chunk)
+                c.releaseOutputBuffer(o, false)
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                // enough for the longest sound that is kept
+                if (out.size() > rate * channels * 2 * SoundLab.MAX_IMPORT_SECONDS) break
+            } else if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                rate = c.outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                channels = c.outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            } else idle++
+        }
+        require(out.size() > 0) { "the phone could not decode it" }
+        return SoundLab.fit(SoundLab.fromPcm16(out.toByteArray(), rate, channels))
+    } finally {
+        runCatching { codec?.stop() }
+        codec?.release()
+        ex.release()
+    }
+}
+
+private fun decodeBytes(context: Context, bytes: ByteArray): Sound {
+    val f = File(context.cacheDir, "soundlab_in.bin")
+    f.writeBytes(bytes)
+    return try { decodeFile(f) } finally { f.delete() }
+}
+
+@Composable
+internal fun SoundLabDialog(pkg: String, pluginId: String, onChange: (String) -> Unit, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var editMode by remember { mutableStateOf(false) }
+    var params by remember { mutableStateOf(SoundLab.preset("jump")) }
+    var sound by remember { mutableStateOf(SoundLab.render(SoundLab.preset("jump"))) }
+    var recipe by remember { mutableStateOf<SfxParams?>(SoundLab.preset("jump")) }
+    var history by remember { mutableStateOf(listOf<Pair<Sound, SfxParams?>>()) }
+    var name by remember { mutableStateOf("new_sound") }
+    var opened by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf("") }
+    var loop by remember { mutableStateOf(false) }
+    var start by remember { mutableFloatStateOf(0f) }
+    var end by remember { mutableFloatStateOf(1f) }
+    var speed by remember { mutableFloatStateOf(1f) }
+    var volume by remember { mutableFloatStateOf(1f) }
+    var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    val files = remember(pkg) { runCatching { PluginPackage.list(pkg) }.getOrDefault(emptyList()) }
+    val sounds = files.filter { it.path.substringAfterLast('.').lowercase() in listOf("wav", "mp3", "ogg", "m4a") }
+
+    fun stop() { player?.release(); player = null }
+    fun play(s: Sound) {
+        stop()
+        runCatching {
+            val f = File(context.cacheDir, "soundlab_play.wav")
+            f.writeBytes(SoundLab.wav(s))
+            val m = MediaPlayer()
+            player = m
+            m.setDataSource(f.absolutePath)
+            m.isLooping = loop
+            m.prepare()
+            m.start()
+        }.onFailure { message = "Could not play: ${it.message}" }
+    }
+    fun show(s: Sound, r: SfxParams?) {
+        history = (history + (sound to recipe)).takeLast(10)
+        sound = s
+        recipe = r
+        start = 0f; end = 1f; speed = 1f; volume = 1f
+    }
+    fun generate(p: SfxParams) {
+        params = p
+        scope.launch {
+            val s = withContext(Dispatchers.Default) { SoundLab.render(p) }
+            // a later slider change wins
+            if (params == p) { show(s, p); play(s) }
+        }
+    }
+    fun change(op: String, amount: Float = 1f) {
+        runCatching { SoundLab.edit(sound, op, amount, start, end) }
+            .onSuccess { show(it, null) }
+            .onFailure { message = it.message ?: it.toString() }
+    }
+    fun load(path: String, label: String, read: () -> Sound) {
+        message = "Opening $label…"
+        scope.launch {
+            runCatching { withContext(Dispatchers.Default) { read() } }
+                .onSuccess { s ->
+                    val saved = runCatching {
+                        val m = MiniJson.parse(PluginPackage.read(pkg, McpSounds.recipePath(path))!!) as Map<*, *>
+                        fun n(k: String) = (m[k] as Number).toFloat()
+                        SfxParams(m["type"] as String, n("length"), n("pitch"), n("punch"), n("noise"), n("decay"), n("volume"), (m["seed"] as Number).toInt())
+                    }.getOrNull()
+                    show(s, saved)
+                    if (saved != null) params = saved
+                    name = label.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9_-]"), "_").take(40)
+                    opened = if (path.isEmpty()) null else path
+                    editMode = saved == null
+                    message = ""
+                }
+                .onFailure { message = "Could not open $label: ${it.message}" }
+        }
+    }
+    fun save() {
+        val clean = name.replace(Regex("[^A-Za-z0-9_-]"), "_").take(40)
+        if (clean.isEmpty()) { message = "Type a name first"; return }
+        val path = "sounds/$clean.wav"
+        if (path != opened && files.any { it.path == path }) { message = "$path already exists: choose another name"; return }
+        runCatching { McpSounds.put(pkg, path, sound, recipe) }
+            .onSuccess {
+                onChange(it)
+                opened = path
+                message = "Added $path. Save the project to keep it."
+                ScriptHost.log(pluginId, "sound lab: saved $path")
+            }
+            .onFailure { message = it.message ?: it.toString() }
+    }
+
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) load("", uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "imported") {
+            val bytes = context.contentResolver.openInputStream(uri)!!.use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    require(out.size() <= 12 * 1024 * 1024) { "the file is over 12 MB" }
+                }
+                out.toByteArray()
+            }
+            decodeBytes(context, bytes)
+        }
+    }
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { uri: Uri? ->
+        if (uri != null) {
+            runCatching { context.contentResolver.openOutputStream(uri)!!.use { it.write(SoundLab.wav(sound)) } }
+                .onSuccess { message = "Exported" }
+                .onFailure { message = "Could not export: ${it.message}" }
+        }
+    }
+    DisposableEffect(Unit) { onDispose { player?.release(); player = null } }
+
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
+    ) {
+        Column(Modifier.fillMaxSize().background(S_BACK).systemBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                Modifier.fillMaxWidth().height(38.dp).background(S_PANEL).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically
+            ) {
+                SBtn("✕") { onClose() }
+                SText("Sound Lab")
+                SBtn(uiL("SFX maker", "Эффекты"), !editMode) { editMode = false }
+                SBtn(uiL("Edit wave", "Правка"), editMode) { editMode = true }
+                Spacer(Modifier.width(8.dp))
+                SBtn("▶ " + uiL("Play", "Играть"), true) { play(sound) }
+                SBtn("■ " + uiL("Stop", "Стоп")) { stop() }
+                SBtn(uiL("Loop", "Повтор"), loop) { loop = !loop; player?.isLooping = loop }
+                SBtn(uiL("Import", "Импорт")) { importer.launch(arrayOf("audio/*")) }
+                SBtn(uiL("Export WAV", "Экспорт WAV")) { exporter.launch("${name.ifBlank { "sound" }}.wav") }
+                SBtn(uiL("Save", "Сохранить"), true) { save() }
+            }
+            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.width(140.dp).fillMaxHeight().background(S_PANEL).verticalScroll(rememberScrollState()).padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SBtn("+ " + uiL("New sound", "Новый звук")) {
+                        opened = null
+                        name = "new_sound"
+                        editMode = false
+                        generate(SoundLab.preset(params.type))
+                    }
+                    for (e in sounds) {
+                        SText(
+                            e.path.substringAfterLast('/'),
+                            Modifier.fillMaxWidth().background(if (e.path == opened) S_PICK else Color.Transparent).clickable {
+                                val bytes = PluginPackage.bytes(pkg, e.path)
+                                if (bytes == null) message = "This big file is kept on disk. Use Import to open a copy."
+                                else load(e.path, e.path.substringAfterLast('/')) { decodeBytes(context, bytes) }
+                                Unit
+                            }.padding(6.dp)
+                        )
+                    }
+                }
+                Column(Modifier.weight(1f).fillMaxHeight().background(S_VIEW)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (editMode) {
+                            SBtn(uiL("Trim", "Обрезать")) { change("trim") }
+                            SBtn(uiL("Fade in", "Нарастание")) { change("fade_in") }
+                            SBtn(uiL("Fade out", "Затухание")) { change("fade_out") }
+                            SBtn(uiL("Reverse", "Реверс")) { change("reverse") }
+                            SBtn(uiL("Echo", "Эхо")) { change("echo") }
+                            SBtn(uiL("Normalize", "Нормализовать")) { change("normalize") }
+                            SBtn(uiL("Undo", "Отменить")) {
+                                history.lastOrNull()?.let { sound = it.first; recipe = it.second; it.second?.let { p -> params = p }; history = history.dropLast(1) }
+                            }
+                        } else {
+                            for (t in SoundLab.TYPES) SBtn(t.replaceFirstChar { it.uppercase() }, params.type == t) { generate(SoundLab.preset(t)) }
+                        }
+                    }
+                    Canvas(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp)) {
+                        val d = sound.data
+                        val columns = max(1, (size.width / 3f).toInt())
+                        for (c in 0 until columns) {
+                            var m = 0f
+                            var i = (c.toLong() * d.size / columns).toInt()
+                            val to = ((c + 1L) * d.size / columns).toInt()
+                            while (i < to) { m = max(m, abs(d[i])); i += 4 }
+                            val x = c * 3f + 1f
+                            val h = max(1f, m * size.height / 2f)
+                            val inside = !editMode || (c.toFloat() / columns in start..end)
+                            drawLine(if (inside) S_WAVE else Color(0xFF6A6A6A), Offset(x, size.height / 2f - h), Offset(x, size.height / 2f + h), strokeWidth = 2f)
+                        }
+                    }
+                    SText(String.format(java.util.Locale.US, "%.2f s · %d Hz mono", sound.seconds, sound.rate), Modifier.padding(6.dp))
+                }
+                Column(Modifier.width(220.dp).fillMaxHeight().background(S_PANEL).verticalScroll(rememberScrollState()).padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SText(uiL("Name", "Имя"))
+                    BasicTextField(
+                        name, { name = it.take(40) }, singleLine = true, textStyle = TextStyle(color = S_TEXT, fontSize = 12.sp), cursorBrush = SolidColor(S_TEXT),
+                        modifier = Modifier.fillMaxWidth().background(Color(0xFF2A2A2A), RoundedCornerShape(3.dp)).padding(6.dp)
+                    )
+                    if (editMode) {
+                        SSlider(uiL("Start", "Начало"), start, 0f..1f, { start = it.coerceAtMost(end - 0.01f) })
+                        SSlider(uiL("End", "Конец"), end, 0f..1f, { end = it.coerceAtLeast(start + 0.01f) })
+                        SSlider(uiL("Speed", "Скорость"), speed, 0.5f..2f, { speed = it })
+                        SBtn(uiL("Apply speed", "Применить скорость")) { change("speed", speed) }
+                        SSlider(uiL("Volume", "Громкость"), volume, 0f..2f, { volume = it })
+                        SBtn(uiL("Apply volume", "Применить громкость")) { change("volume", volume) }
+                    } else {
+                        val done = { generate(params) }
+                        SSlider(uiL("Length", "Длина"), params.length, 0.02f..3f, { params = params.copy(length = it) }, done)
+                        SSlider(uiL("Pitch", "Тон"), params.pitch, 0f..1f, { params = params.copy(pitch = it) }, done)
+                        SSlider(uiL("Punch", "Удар"), params.punch, 0f..1f, { params = params.copy(punch = it) }, done)
+                        SSlider(uiL("Noise", "Шум"), params.noise, 0f..1f, { params = params.copy(noise = it) }, done)
+                        SSlider(uiL("Decay", "Спад"), params.decay, 0f..1f, { params = params.copy(decay = it) }, done)
+                        SSlider(uiL("Volume", "Громкость"), params.volume, 0f..1f, { params = params.copy(volume = it) }, done)
+                        SBtn(uiL("Randomize", "Случайно"), true) { generate(SoundLab.random(params.type)) }
+                    }
+                }
+            }
+            SText(message, Modifier.fillMaxWidth().background(S_PANEL).padding(horizontal = 8.dp, vertical = 4.dp))
+        }
+    }
+}

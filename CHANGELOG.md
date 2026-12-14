@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 22
+
+- **Sound Lab.** A Sound button on the Studio toolbar: make effects (jump, laser, hit, explosion, coin, click) with sliders, edit the wave (trim, fades, reverse, echo, normalize, speed, volume), import audio, export WAV, save into the project's `sounds/` folder.
+- **MCP:** `sound_info`, `make_sfx`, `edit_sound`.
+- On narrower screens the other toolbar tools (Textures, Import model, Mesh, Shader) show their icon only.
+- A sound saved again under the same name no longer plays the old cached copy.
+- Not compiled, no test run, not tried on a phone.
+
 ## 12.2.0 beta 21
 
 - **Resolution follows the plugin's fps.** The governor that lowers the resolution (and the one that lowers the quality tier) now judges how long a frame takes against the fps the plugin asked for (30 when it sets none), not always against 60. A game that runs steadily at 30 to 40 fps is no longer stepped down for missing 60. A plugin with `fps = 60` keeps the 60 fps budget, and 3D layers are still drawn at up to 60 fps as before.
