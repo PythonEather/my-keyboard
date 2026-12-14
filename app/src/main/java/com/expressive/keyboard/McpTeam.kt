@@ -84,6 +84,7 @@ object McpTeam {
         var state = WAITING
         var client = ""
         var lastSeen = 0L
+        val label: String get() = if (name.isEmpty()) id else "$id $name"
     }
 
     private class Task(val title: String, var owner: String, var status: String, var at: Long, var note: String)
