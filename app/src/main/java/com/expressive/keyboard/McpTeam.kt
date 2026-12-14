@@ -72,10 +72,10 @@ object McpTeam {
     private val OPEN_NAMES = setOf("file_locks", "unlock_file", "team_board", "post_note", "read_notes", "add_task", "claim_task", "set_task")
 
     /** Tools that write a file: the permission depends on the path (see [pathPermission]). */
-    private val PATH_NAMES = setOf("write_file", "replace_in_file", "lock_file")
+    private val PATH_NAMES = setOf("write_file", "replace_in_file", "lock_file", "move_file", "delete_file")
     private val SCRIPT_NAMES = setOf("set_controls", "write_mod", "edit_mod")
     private val SCENE_NAMES = setOf("edit_object", "add_object", "set_object_texture", "set_object_shader", "set_material_slot")
-    private val ASSET_NAMES = setOf("import_model", "make_texture", "write_shader_graph", "make_sfx", "edit_sound")
+    private val ASSET_NAMES = setOf("import_model", "make_texture", "write_shader_graph", "make_sfx", "edit_sound", "remix_sound", "import_sound")
     private val PLAY_NAMES = setOf("set_enabled", "undo", "play_project", "stop_project", "run_mod", "restore_mod")
 
     private class Slot(val id: String, var name: String, var token: String) {
@@ -325,10 +325,16 @@ object McpTeam {
         }
     }
 
+    private val MEDIA_ENDINGS = setOf("wav", "ogg", "mp3", "m4a", "png", "jpg", "jpeg", "webp", "glb", "bin")
+
+    /** 12.2.0 beta 27: for move_file and delete_file, which also take sounds, pictures and models: those are assets, the rest follows [pathPermission]. */
+    fun filePermission(path: String): String =
+        if (path.substringAfterLast('.', "").lowercase() in MEDIA_ENDINGS) ASSETS else pathPermission(path)
+
     /** The permission this call needs, null when it needs none. [LOCKED] when slots may not call the tool at all. */
     fun need(tool: McpTool, args: JSONObject): String? = when (val k = kind(tool)) {
         OPEN -> null
-        PATH -> pathPermission(args.optString("path"))
+        PATH -> if (tool.name == "move_file" || tool.name == "delete_file") filePermission(args.optString("path")) else pathPermission(args.optString("path"))
         else -> k
     }
 

@@ -6,7 +6,8 @@ import java.util.Random
 import kotlin.math.*
 
 /* 12.2.0 beta 22, PocketLight Sound Lab: the synth, the edits and WAV. No Android classes, so MCP and the Studio share it.
- * 12.2.0 beta 23: type "custom", a sound made from a wave the user draws or an AI sends. */
+ * 12.2.0 beta 23: type "custom", a sound made from a wave the user draws or an AI sends.
+ * 12.2.0 beta 27: a safer synth (capped noise, powerup and whoosh, smoother AI waves, a better noise check) and mix for remix_sound. */
 
 class Sound(val data: FloatArray, val rate: Int) {
     val seconds: Float get() = data.size.toFloat() / rate
@@ -49,7 +50,13 @@ object SoundLab {
     const val MAX_IMPORT_SECONDS = 40f
     const val MAX_WAVE = 512
     const val MAX_HARMONICS = 16
-    val TYPES = listOf("jump", "laser", "hit", "explosion", "coin", "click")
+    /** 12.2.0 beta 27: the most noise a sound may mix in (a whoosh may use more) and the highest cutoff of that noise. Pure noise is the "TV with no signal" sound. */
+    const val NOISE_MAX = 0.7f
+    const val WHOOSH_NOISE_MAX = 0.9f
+    const val NOISE_CUTOFF_MAX = 2400f
+    /** A wave sent by an AI that crosses zero more often than this in one cycle is static, not a tone. */
+    const val MAX_WAVE_CROSSINGS = 40
+    val TYPES = listOf("jump", "laser", "hit", "explosion", "coin", "click", "powerup", "whoosh")
     /** The presets and the one that plays a wave of your own. */
     val KINDS = TYPES + "custom"
     val SHAPES = listOf("sine", "square", "saw", "triangle", "pulse")
@@ -61,6 +68,8 @@ object SoundLab {
         "explosion" -> SfxParams(type, 1.2f, 0.25f, 0.7f, 0.65f, 0.35f)
         "coin" -> SfxParams(type, 0.35f, 0.55f, 0.2f, 0f, 0.3f)
         "click" -> SfxParams(type, 0.06f, 0.5f, 0.3f, 0f, 0.7f)
+        "powerup" -> SfxParams(type, 0.5f, 0.5f, 0.2f, 0f, 0.3f)
+        "whoosh" -> SfxParams(type, 0.6f, 0.45f, 0f, 0.85f, 0.3f)
         "custom" -> SfxParams(type, 0.5f, 0.45f, 0.2f, 0f, 0.35f)
         else -> SfxParams("jump")
     }
@@ -110,6 +119,34 @@ object SoundLab {
         return centred.map { it / peak }
     }
 
+    /** 12.2.0 beta 27: rounds off the sharp corners of a wave (a wrap-around average of three neighbours, twice). */
+    fun smoothWave(points: List<Float>, passes: Int = 2): List<Float> {
+        require(points.size in 4..MAX_WAVE) { "A wave needs 4 to $MAX_WAVE points, not ${points.size}" }
+        require(points.all { it.isFinite() }) { "The wave has a value that is not a number" }
+        var w = points.map { it.coerceIn(-1f, 1f) }
+        repeat(passes) {
+            val prev = w
+            val n = prev.size
+            w = List(n) { i -> 0.25f * prev[(i + n - 1) % n] + 0.5f * prev[i] + 0.25f * prev[(i + 1) % n] }
+        }
+        return w
+    }
+
+    /** How many times one cycle of a wave crosses zero (the wrap-around counts). */
+    fun waveCrossings(wave: List<Float>): Int {
+        var c = 0
+        for (i in wave.indices) if ((wave[i] >= 0f) != (wave[(i + 1) % wave.size] >= 0f)) c++
+        return c
+    }
+
+    /** 12.2.0 beta 27: a wave an AI sends: smoothed, centred and scaled, and refused when it wiggles so much that it is static. */
+    fun safeWave(points: List<Float>): List<Float> {
+        val w = cleanWave(smoothWave(points))
+        val c = waveCrossings(w)
+        require(c <= MAX_WAVE_CROSSINGS) { "The wave crosses zero $c times in one cycle, which sounds like static" }
+        return w
+    }
+
     private fun cycle(t: FloatArray, x: Float): Float {
         val pos = x * t.size
         val i = pos.toInt().coerceIn(0, t.size - 1)
@@ -135,27 +172,31 @@ object SoundLab {
                 "click" -> 1000f * 2f.pow(p.pitch * 2f)
                 "custom" -> 60f * 2f.pow(p.pitch * 5f) * 2f.pow(p.sweep.coerceIn(-1f, 1f) * 2f * t)
                 "hit" -> 100f * 2f.pow(p.pitch * 2f) * (1f - 0.6f * t)
+                "powerup" -> 300f * 2f.pow(p.pitch * 2f) * 2f.pow(floor(t * 4f) / 4f)
+                "whoosh" -> 120f * 2f.pow(p.pitch)
                 "explosion" -> (40f + 80f * p.pitch) * (1f - 0.5f * t)
                 else -> 200f * 2f.pow(p.pitch * 2f) * (1f + 1.5f * t)
             }
             phase += f.toDouble() / RATE
             val x = (phase - floor(phase)).toFloat()
             val tone = when (p.type) {
-                "jump", "laser" -> if (x < 0.5f) 0.5f else -0.5f
+                "jump", "laser", "powerup" -> if (x < 0.5f) 0.5f else -0.5f
                 "hit" -> 4f * abs(x - 0.5f) - 1f
                 "custom" -> cycle(table!!, x)
                 else -> sin(2.0 * PI * x).toFloat()
             }
             // Noise always goes through a falling low-pass filter: raw white noise is the "TV with no signal" sound.
-            val cut = (300f + p.pitch * 3000f) * (1f - 0.9f * t) + 60f
+            val cut = if (p.type == "whoosh") (250f + p.pitch * 1500f) * sin(PI.toFloat() * t) + 120f
+                else min((300f + p.pitch * 3000f) * (1f - 0.9f * t) + 60f, NOISE_CUTOFF_MAX)
             val a = (2f * PI.toFloat() * cut) / (2f * PI.toFloat() * cut + RATE)
             low1 += a * (r.nextFloat() * 2f - 1f - low1)
             low2 += a * (low1 - low2)
             val rumble = (low2 * 4f).coerceIn(-1f, 1f)
             val attack = min(1f, i / (RATE * 0.004f))
             val release = min(1f, (n - i) / (RATE * 0.008f))
-            val env = attack * release * (1f - t).pow(1f + p.decay * 4f) * (1f + p.punch * max(0f, 1f - t * 8f))
-            val noise = p.noise.coerceIn(0f, 1f)
+            val fall = if (p.type == "whoosh") sin(PI.toFloat() * t).pow(1f + p.decay * 2f) else (1f - t).pow(1f + p.decay * 4f)
+            val env = attack * release * fall * (1f + p.punch * max(0f, 1f - t * 8f))
+            val noise = p.noise.coerceIn(0f, if (p.type == "whoosh") WHOOSH_NOISE_MAX else NOISE_MAX)
             out[i] = (tone * (1f - noise) + rumble * noise) * env
         }
         return scaled(Sound(out, RATE), p.volume.coerceIn(0f, 1f) * 0.95f)
@@ -166,6 +207,44 @@ object SoundLab {
     private fun scaled(s: Sound, to: Float): Sound {
         val m = peak(s)
         return if (m <= 0f) s else Sound(FloatArray(s.data.size) { s.data[it] * to / m }, s.rate)
+    }
+
+    /** 12.2.0 beta 27: a short fade at both ends (10 ms by default, at most a quarter of the sound each) so that a looped sound does not click. */
+    fun loopEnds(s: Sound, ms: Float = 10f): Sound {
+        val n = s.data.size
+        require(n > 0) { "The sound is empty" }
+        val k = min(max(1, (s.rate * ms / 1000f).toInt()), max(1, n / 4))
+        return Sound(FloatArray(n) { i -> s.data[i] * min(1f, min(i.toFloat() / k, (n - 1 - i).toFloat() / k)) }, s.rate)
+    }
+
+    /** 12.2.0 beta 27: cut down to a peak of 0.95 when louder, never made louder, so it cannot clip. */
+    private fun limited(s: Sound): Sound = if (peak(s) > 0.95f) scaled(s, 0.95f) else s
+
+    private fun resampled(s: Sound, rate: Int): Sound {
+        if (s.rate == rate) return s
+        val n = (s.data.size.toLong() * rate / s.rate).toInt().coerceAtLeast(1)
+        val step = s.rate.toDouble() / rate
+        return Sound(FloatArray(n) { at(s.data, it * step) }, rate)
+    }
+
+    /** One voice of a remix: the pitch changes by [pitch] (0.5 to 2, the length changes with it) and the loudness by [volume] (0 to 2). */
+    private fun voice(s: Sound, pitch: Float, volume: Float): Sound =
+        edit(edit(s, "speed", pitch.coerceIn(0.5f, 2f)), "volume", volume.coerceIn(0f, 2f))
+
+    /**
+     * 12.2.0 beta 27, remix_sound: [base] at [pitch] and [volume], with a second sound [layer] laid over it after [layerDelay] seconds.
+     * The result has the rate of [base] and is at most MAX_IMPORT_SECONDS long.
+     */
+    fun mix(base: Sound, pitch: Float = 1f, volume: Float = 1f, layer: Sound? = null, layerPitch: Float = 1f, layerVolume: Float = 0.8f, layerDelay: Float = 0f): Sound {
+        val a = voice(base, pitch, volume)
+        if (layer == null) return limited(a)
+        val b = resampled(voice(layer, layerPitch, layerVolume), a.rate)
+        val gap = (layerDelay.coerceIn(0f, 1f) * a.rate).toInt()
+        val total = min(max(a.data.size, gap + b.data.size).toLong(), (a.rate * MAX_IMPORT_SECONDS).toLong()).toInt()
+        val out = FloatArray(total)
+        for (i in a.data.indices) if (i < total) out[i] += a.data[i]
+        for (i in b.data.indices) if (gap + i < total) out[gap + i] += b.data[i]
+        return limited(Sound(out, a.rate))
     }
 
     /** trim uses start and end (0..1 of the sound); volume and speed use amount (1 = unchanged). */
@@ -272,12 +351,19 @@ object SoundLab {
         var sum = 0.0
         var clipped = 0
         var crossings = 0
+        var diff = 0.0
         for (i in 0 until n) {
             val v = s.data[i]
             sum += v.toDouble() * v
             if (abs(v) >= 0.999f) clipped++
-            if (i > 0 && (v >= 0f) != (s.data[i - 1] >= 0f)) crossings++
+            if (i > 0) {
+                if ((v >= 0f) != (s.data[i - 1] >= 0f)) crossings++
+                val d = (v - s.data[i - 1]).toDouble()
+                diff += d * d
+            }
         }
+        // 12.2.0 beta 27: how much of the energy is in the high frequencies (0.02 for a 1 kHz tone, about 2 for white noise)
+        val rough = if (sum > 0.0) diff / sum else 0.0
         val levels = " .:-=+*#"
         val wave = (0 until 32).map { c ->
             var m = 0f
@@ -287,6 +373,10 @@ object SoundLab {
         val noisy = crossings.toFloat() / n > 0.3f
         return String.format(java.util.Locale.US, "length %.2f s, %d Hz mono, peak %.2f, rms %.2f, clipped samples %d\nloudness over time: [%s]",
             s.seconds, s.rate, peak(s), sqrt(sum / n), clipped, wave) +
-            (if (noisy) "\nWarning: this sounds like plain noise. Lower noise or pitch." else "")
+            when {
+                noisy || rough > 0.6 -> "\nWarning: this sounds like plain noise. Lower noise or pitch."
+                rough > 0.25 -> "\nWarning: harsh and hissy, with a lot of high frequencies. Lower the pitch or noise, or use a smoother wave."
+                else -> ""
+            }
     }
 }

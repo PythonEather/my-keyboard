@@ -164,6 +164,26 @@ object PluginPackage {
         return JsonOut.write(o, 0)
     }
 
+    /**
+     * 12.2.0 beta 27: renames a file or moves it to another folder, keeping what is in it (a big file kept on disk too).
+     * With [replace] false a file that is already at [to] is an error. The manifest and the main script cannot be moved or replaced.
+     */
+    fun move(stored: String, from: String, to: String, replace: Boolean = false): String {
+        val clean = cleanPath(to) ?: throw IllegalArgumentException("\"$to\" is not a valid file name (letters, digits, _ . - and / only)")
+        val o = parse(stored)
+        val main = mainPath(o)
+        require(from != MANIFEST && from != main) { "The manifest and the main script cannot be moved" }
+        require(clean != MANIFEST && clean != main) { "\"$clean\" is a name the project keeps for itself" }
+        require(clean != from) { "The new name is the same as the old one" }
+        val files = filesOf(o)
+        require(files.containsKey(from)) { "There is no file \"$from\"" }
+        require(replace || !files.containsKey(clean)) { "\"$clean\" already exists" }
+        val raw = files.remove(from)
+        files[clean] = raw
+        o["files"] = files
+        return JsonOut.write(o, 0)
+    }
+
     /** The bytes of a stored file (a model, a picture, a text), for the Studio preview; null if it is missing or a big file kept on disk. */
     fun bytes(stored: String, path: String): ByteArray? {
         val o = parse(stored)

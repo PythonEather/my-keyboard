@@ -151,7 +151,7 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
             "PocketLight is a low-poly 3D game engine inside the Expressive Keyboard Pro Android app. Projects are plugin zips written in Lua or JavaScript with scene, map and entity files. " +
             "It is read-only unless the user turns Write on: start with pocketlight_status, then list_projects, then list_files, read_file, scene_objects, read_log and check_syntax. " +
             "PocketKey mods (the JavaScript mods of the PocketKey editor) have their own tools: list_mods, read_mod and mod_log, then edit_mod, write_mod and run_mod when Write is on. " +
-            "For sound effects use make_sfx and edit_sound instead of generating samples in kb code, unless the user asks for that; make_sfx type custom plays a wave you define yourself. " +
+            "For sound effects use make_sfx and edit_sound instead of generating samples in kb code, unless the user asks for that; make_sfx type custom plays a wave you define yourself, and import_sound adds ready-made WAV files that remix_sound can change. " +
             "When two AIs work on one project, each sends its own \"agent\" name: lock_file holds a file while you write it, and read_file gives a version you send back as if_version with write_file. " +
             "If the user gave you a team slot link, call team_board first: it shows who else works on the project. post_note and read_notes talk to the others, claim_task keeps two AIs off the same job, and a call your slot may not make answers E_DENIED. " +
             "When a call fails the answer has an E_ code and a hint; read_console shows the server's own log."

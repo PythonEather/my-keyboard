@@ -13,7 +13,7 @@ MCP (Model Context Protocol) lets an AI assistant call tools on your phone. Pock
 - A wrong token gets 401. After 10 wrong tokens in a minute every request gets 429 for the rest of the minute.
 - Tools that change a project work only while **Write** is on (MCP page, off by default). The public link goes through the PocketLight relay.
 - Team slots: the user can make up to 4 slots on the MCP page (A to D). Each slot has its own link, `/<slot token>/mcp`, and its own token. The first call on a slot is a request that the user accepts or rejects. A slot holds permissions: **scripts**, **scenes**, **assets** and **play**, and each permission belongs to one slot at a time. A slot sees only the tools its permissions allow, a refused call answers `E_DENIED`, and the slot's name goes on its notes, tasks and file locks. The main link is not a slot and keeps full access. The team tools (`team_board`, `post_note`, `read_notes`, `add_task`, `claim_task`, `set_task`) change only the team board, never a project, and need no Write switch.
-- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity), `edit_object`, `add_object` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `make_texture`, `write_shader_graph`, `make_sfx` and `edit_sound`. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod` and `restore_mod`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.
+- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity), `edit_object`, `add_object` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `make_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound` and `import_sound`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod` and `restore_mod`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.
 
 Test from Termux:
 
@@ -60,6 +60,10 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `sound_info` | Look at the sounds of a project (read-only) |
 | `make_sfx` | Make a sound effect (changes a project) |
 | `edit_sound` | Edit a sound (changes a project) |
+| `remix_sound` | Remix sounds from the library (changes a project) |
+| `import_sound` | Import ready-made WAV sounds (changes a project) |
+| `move_file` | Rename or move a file (changes a project) |
+| `delete_file` | Delete a file (changes a project) |
 | `write_file` | write file (changes a project) |
 | `replace_in_file` | replace in file (changes a project) |
 | `lock_file` | lock file (changes a project) |
@@ -1089,9 +1093,9 @@ Arguments (JSON schema):
 
 ### `make_sfx`
 
-Makes a sound effect with the Sound Lab synth and saves it as a WAV in the project: a preset (jump, laser, hit, explosion, coin, click) or type custom, which plays a wave you define. Use this for game sounds instead of generating samples in kb code. Needs the Write switch.
+Makes a sound effect with the Sound Lab synth and saves it as a WAV in the project: a preset (jump, laser, hit, explosion, coin, click, powerup, whoosh) or type custom, which plays a wave you define. Use this for game sounds instead of generating samples in kb code. Needs the Write switch.
 
-length is in seconds (up to 10). pitch, punch, noise, decay and volume are 0 to 1; leave them out for the preset. The recipe is kept beside the sound as .sfx.json. For type custom send the wave as one of: `wave` (the points of one cycle, 4 to 512 numbers from -1 to 1; it is centred and scaled for you and must not be flat), `harmonics` (1 to 16 strengths of sine waves, the first is the pitch itself, the next twice that, and so on) or `shape` (sine, square, saw, triangle, pulse); with none of them it plays a sine. The wave repeats at the pitch (0 is low, 1 is high), and sweep (-1 to 1) slides the pitch down or up by two octaves over the length. wave, harmonics, shape and sweep only work with type custom. The recipe keeps the wave, so the user can open the sound in the Sound Lab (Draw wave) and keep drawing on it. Errors: `E_WRITE_OFF`, `E_ARGS`.
+length is in seconds (up to 10). pitch, punch, decay and volume are 0 to 1. noise is 0 to 0.7 (0.9 for whoosh); more is cut down, because pure noise is the sound of a TV with no signal. Leave them out for the preset. The recipe is kept beside the sound as .sfx.json. For type custom send the wave as one of: `wave` (the points of one cycle, 4 to 512 numbers from -1 to 1; it is smoothed, centred and scaled for you, must not be flat and is refused when it crosses zero more than 40 times in a cycle, because that is static), `harmonics` (1 to 16 strengths of sine waves, the first is the pitch itself, the next twice that, and so on) or `shape` (sine, square, saw, triangle, pulse); with none of them it plays a sine. The wave repeats at the pitch (0 is low, 1 is high), and sweep (-1 to 1) slides the pitch down or up by two octaves over the length. wave, harmonics, shape and sweep only work with type custom. The recipe keeps the wave, so the user can open the sound in the Sound Lab (Draw wave) and keep drawing on it. Errors: `E_WRITE_OFF`, `E_ARGS`.
 
 Arguments (JSON schema):
 
@@ -1111,6 +1115,8 @@ Arguments (JSON schema):
         "explosion",
         "coin",
         "click",
+        "powerup",
+        "whoosh",
         "custom"
       ]
     },
@@ -1219,6 +1225,171 @@ Arguments (JSON schema):
     "project",
     "path",
     "op"
+  ]
+}
+```
+
+### `remix_sound`
+
+Makes a new sound from a WAV that is already in the project: it changes the pitch and the volume and can lay a second WAV over it. The first file is not changed. Needs the Write switch.
+
+path is the sound to start from, a .wav in the project (call sound_info to see which ones there are, and pick by file name). pitch is a ratio from 0.5 to 2 (2 is one octave up and half as long) and volume is 0 to 2. layer is a second .wav that is mixed on top, with layer_pitch (0.5 to 2), layer_volume (0 to 2, default 0.8) and layer_delay (seconds, 0 to 1). out is the new file (default: the name of path with _remix and a number); a file that exists is an error unless you send replace: true. The result is cut down to a peak of 0.95 when it would be louder, so it cannot clip. Sounds made from real recordings never turn into static this way, which is why a library of WAV files is the safest source. The sources change only when out is one of them. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "out": {
+      "type": "string"
+    },
+    "pitch": {
+      "type": "number"
+    },
+    "volume": {
+      "type": "number"
+    },
+    "layer": {
+      "type": "string"
+    },
+    "layer_pitch": {
+      "type": "number"
+    },
+    "layer_volume": {
+      "type": "number"
+    },
+    "layer_delay": {
+      "type": "number"
+    },
+    "replace": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "project",
+    "path"
+  ]
+}
+```
+
+### `import_sound`
+
+Adds ready-made 16-bit WAV sounds to the project's sounds folder, so remix_sound and kb.playAudio can use them. Stereo is mixed to mono, a rate above 44.1 kHz is lowered to it, and a sound longer than 40 s is refused. Needs the Write switch.
+
+Send each WAV as base64 with a name, for example { "name": "coin_soft.wav", "base64": "..." }. The file is saved as sounds/coin_soft.wav (letters, digits, _ . and - only; other characters become _). folder is another folder than sounds. loop: true fades the first and last 10 ms so the sound can be looped without a click, and the answer gives the loop length. Only 16-bit PCM WAV is read: convert an MP3, OGG or M4A to WAV first, or ask the user to open it with Import in the Sound Lab. A sound longer than 40 s, or over 2 MB as a 16-bit mono WAV, is refused. Up to 6 files in one call, and about 700 KB of files, because the request body is limited to 1 MB and base64 adds a third. A name that is already used is an error unless replace is true, and then a recipe (.sfx.json) beside it is dropped. Nothing is saved when one file is refused. Only use sounds the user has the right to use: ask for the licence of a pack you did not make. The answer measures each sound like sound_info does. undo brings back the previous version.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "base64": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "base64"
+        ]
+      }
+    },
+    "folder": {
+      "type": "string"
+    },
+    "replace": {
+      "type": "boolean"
+    },
+    "loop": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "project",
+    "files"
+  ]
+}
+```
+
+### `move_file`
+
+Renames a file or moves it to another folder of the project: a script, scene, sound, picture, model or any other file. Needs the Write switch.
+
+path is the file now and new_path is where it goes, for example path sounds/boom.wav and new_path sounds/big/boom_loud.wav (a new folder is made by the name). The ending must stay the same, and so must the kind of file: a script stays a script and a sound recipe stays .sfx.json. A file that already exists at new_path is an error unless you send replace: true. The recipe beside a .wav (.sfx.json) moves with it. plugin.json and the main script cannot be moved. Other files that mention the old path are not changed: the answer lists them, and you change them with replace_in_file. A file that another AI holds with lock_file is refused; send your agent name. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`, `E_CONFLICT`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "new_path": {
+      "type": "string"
+    },
+    "replace": {
+      "type": "boolean"
+    },
+    "agent": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project",
+    "path",
+    "new_path"
+  ]
+}
+```
+
+### `delete_file`
+
+Deletes one file of the project: a script, scene, sound, picture, model or any other file. Needs the Write switch.
+
+The recipe beside a .wav (.sfx.json) is deleted with it. plugin.json and the main script cannot be deleted. Other files that mention the path are not changed: the answer lists them. A file that another AI holds with lock_file is refused; send your agent name. Nothing is lost for good: the undo tool brings the old project back, with the file. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`, `E_CONFLICT`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "agent": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project",
+    "path"
   ]
 }
 ```

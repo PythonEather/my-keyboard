@@ -409,7 +409,7 @@ internal fun SoundLabDialog(pkg: String, pluginId: String, onChange: (String) ->
                         SSlider(uiL("Pitch", "Тон"), params.pitch, 0f..1f, { params = params.copy(pitch = it) }, done)
                         if (drawMode) SSlider(uiL("Sweep", "Сдвиг"), params.sweep, -1f..1f, { params = params.copy(sweep = it) }, done)
                         SSlider(uiL("Punch", "Удар"), params.punch, 0f..1f, { params = params.copy(punch = it) }, done)
-                        SSlider(uiL("Noise", "Шум"), params.noise, 0f..1f, { params = params.copy(noise = it) }, done)
+                        SSlider(uiL("Noise", "Шум"), params.noise, 0f..(if (params.type == "whoosh") SoundLab.WHOOSH_NOISE_MAX else SoundLab.NOISE_MAX), { params = params.copy(noise = it) }, done)
                         SSlider(uiL("Decay", "Спад"), params.decay, 0f..1f, { params = params.copy(decay = it) }, done)
                         SSlider(uiL("Volume", "Громкость"), params.volume, 0f..1f, { params = params.copy(volume = it) }, done)
                         SBtn(uiL("Randomize", "Случайно"), true) { generate(SoundLab.random(params.type).copy(wave = params.wave, sweep = params.sweep)) }

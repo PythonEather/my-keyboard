@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 27
+
+- **Safer Sound Lab, for AIs that cannot hear.** Noise is now capped at 0.7 (0.9 for a whoosh) and its filter at 2400 Hz, so a sound can no longer turn into the static of a TV with no signal, whatever an AI asks for. The Noise slider in the Studio is capped the same way. Two new presets, **Powerup** (four rising steps) and **Whoosh** (filtered noise that swells and fades), are buttons in the SFX maker and types of `make_sfx`.
+- **Waves from an AI are smoothed.** A `wave` sent to `make_sfx` is rounded off first and is refused when it crosses zero more than 40 times in a cycle (that is static, not a tone). `harmonics` and `shape` are not changed.
+- **A better noise check.** `sound_info` and the answer of every sound tool now warn about harsh, hissy sounds (a lot of high frequencies), not only plain noise.
+- **MCP: `remix_sound`.** Put ready-made WAV files in the project's `sounds/` folder and an AI can remix them without hearing anything: it takes one sound, changes its pitch (0.5 to 2) and volume (0 to 2), can lay a second sound over it (`layer`, with its own pitch, volume and delay) and saves a new file. The sources are not changed and the result is cut to a peak of 0.95, so it cannot clip.
+- **MCP: `import_sound`.** An AI can add ready-made sounds to a project without a file picker: it sends up to 6 16-bit WAV files as base64 text (about 700 KB in one call) and they are saved in `sounds/` (or another `folder`) as mono, at most 44.1 kHz, with safe file names that cannot leave the project. A sound longer than 40 s or over 2 MB is refused, and nothing is saved when one file in the call is refused. A name that is already used is replaced only with `replace: true`. `loop: true` fades the first and last 10 ms, so a looped sound does not click, and the answer gives the loop length. Needs the Write switch and the assets permission for team slots.
+- **MCP: `move_file` and `delete_file`.** An AI can rename a file, move it to another folder, or delete it. The ending and the kind of file stay the same on a move, the recipe beside a `.wav` goes with it, and plugin.json and the main script are refused. Both need the Write switch, respect `lock_file`, list the files that still mention the old path, and `undo` brings the project back. Team slots need the permission of the file; sounds, pictures and models count as **assets**.
+
 ## 12.2.0 beta 26
 
 - **MCP team: a dead AI no longer hides.** The page shows when each slot was last seen. A slot that is accepted but silent for longer than the stale time turns red with "silent, maybe out of usage". `team_board` shows the same ("seen 3 min ago") to the AIs.
