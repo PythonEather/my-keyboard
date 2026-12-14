@@ -112,6 +112,7 @@ class Scene3dInstancingTest {
         // a test has no preferences, so the limit is the old one; the app, with the switch on, gets the raised one
         assertEquals(SceneParser.MAX_OBJECTS, SceneParser.limit())
         assertEquals(256, SceneParser.MAX_OBJECTS)
-        assertEquals(2048, SceneParser.MAX_OBJECTS_INSTANCED)
+        assertEquals(4096, SceneParser.MAX_OBJECTS_INSTANCED)
+        assertEquals(32, SceneParser.MAX_MODELS)
     }
 }

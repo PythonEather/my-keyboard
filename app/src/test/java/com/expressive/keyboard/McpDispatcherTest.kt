@@ -123,7 +123,7 @@ class McpDispatcherTest {
     @Test fun readFileGivesAHeaderAndPages() {
         val (err, text) = call("read_file", """{"project":"my.game","path":"main.lua","from_line":3,"max_lines":2}""")
         assertFalse(err)
-        assertEquals("# main.lua lines 3-4 of 10\nline 3\nline 4", text)
+        assertEquals("# main.lua lines 3-4 of 10 version ${McpFileLocks.version(FakeCommands().mainText)}\nline 3\nline 4", text)
         assertTrue(call("read_file", """{"project":"my.game","path":"main.lua"}""").second.startsWith("# main.lua lines 1-10 of 10"))
     }
 

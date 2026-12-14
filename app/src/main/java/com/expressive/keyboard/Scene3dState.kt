@@ -359,13 +359,14 @@ class SceneSpec(val models: Map<String, SceneModelSpec>, val initial: SceneState
 
 object SceneParser {
     const val MAX_OBJECTS = 256
-    /** 12.1.0 alpha 17: what a scene may hold while instanced drawing is on. */
-    const val MAX_OBJECTS_INSTANCED = 2048
+    /** 12.1.0 alpha 17: what a scene may hold while instanced drawing is on (2048 until 12.2.0 beta 23, 4096 from beta 24). */
+    const val MAX_OBJECTS_INSTANCED = 4096
 
-    /** The most objects a scene holds now: 2048 with instanced drawing on, else 256. A phone without OpenGL ES 3.0 still draws only the first 256. */
+    /** The most objects a scene holds now: 4096 with instanced drawing on, else 256. A phone without OpenGL ES 3.0 still draws only the first 256. */
     fun limit(): Int = if (BetaPrefs.sceneInstancedOn) MAX_OBJECTS_INSTANCED else MAX_OBJECTS
     const val MAX_LIGHTS = 8
-    const val MAX_MODELS = 16
+    /** 12.2.0 beta 24: 32 models (16 before). */
+    const val MAX_MODELS = 32
     private val NAME = Regex("[A-Za-z0-9_.-]{1,40}")
 
     fun parse(raw: Any?): SceneSpec? {

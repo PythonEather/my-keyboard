@@ -663,7 +663,7 @@ internal class Scene3dRenderer(
         val lightsInUse = minOf(state.lights.size, lightLimit())
         for (k in 0 until lightsInUse) if (state.lights[k].directional) { sun = k; break }
         // 12.1.0: a switch (Diagnostics → Performance) keeps the old way of collecting the surfaces
-        // 12.1.0 alpha 17: with instanced drawing a scene may hold up to 2048 objects; without it (switch off, no OpenGL ES 3.0, no depth buffer) only the first 256 are drawn, as before
+        // 12.1.0 alpha 17: with instanced drawing a scene may hold up to 4096 objects (2048 before beta 24); without it (switch off, no OpenGL ES 3.0, no depth buffer) only the first 256 are drawn, as before
         val inst = depthBuffer && wantInstancing()
         val cap = if (inst) Int.MAX_VALUE else SceneParser.MAX_OBJECTS
         val tCollect = System.nanoTime()

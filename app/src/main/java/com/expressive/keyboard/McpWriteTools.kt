@@ -28,6 +28,8 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
         val project = arg(a, "project")
         synchronized(w) { run(a, project, w.stored(project) ?: fail("No project of yours with id \"$project\".", "Built-in plugins cannot be changed.")) }
     }
+    /** 12.2.0 beta 24: the name an AI gives itself, so locks know who is writing. */
+    fun agentOf(a: JSONObject) = a.optString("agent").trim().take(40)
     fun text(stored: String, path: String) = PluginPackage.read(stored, path) ?: fail("No text file \"$path\".", "Use list_files.")
     /** 12.2.0 beta 21: what a plugin.json written over MCP may not do. The id stays, and no permission is added (taking one out is fine). */
     fun guardManifest(project: String, stored: String, new: String) {
@@ -38,10 +40,11 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
         val added = perms(next) - before
         if (added.isNotEmpty()) fail("MCP cannot add permissions (${added.sorted().joinToString()}).", "Permissions stay yours: allow them in the Studio. Taking one out is allowed.")
     }
-    fun put(project: String, stored: String, path: String, new: String, manifest: Boolean = false): String {
+    fun put(project: String, stored: String, path: String, new: String, manifest: Boolean = false, agent: String = "", ifVersion: String = ""): String {
         if (path == "plugin.json" && !manifest) fail("plugin.json cannot be changed with this tool.", "Use write_file or replace_in_file for plugin.json.")
         val exists = PluginPackage.list(stored).any { it.path == path }
-        if (exists) text(stored, path)
+        val before = if (exists) text(stored, path) else null
+        McpFileLocks.guard(project, path, agent, ifVersion, before)
         if (path.endsWith(".lua") || path.endsWith(".js")) host.syntax(new, path.endsWith(".lua"))?.let { fail("Not saved, syntax error: $it", "Fix it and send again.") }
         if (path.endsWith(".json")) runCatching { if (new.trim().startsWith("[")) JSONArray(new) else JSONObject(new) }.onFailure { fail("Not saved, bad JSON: ${it.message}", "Fix it and send again.") }
         val next = if (path == "plugin.json") {
@@ -51,13 +54,15 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
             n
         } else if (exists) PluginPackage.write(stored, path, new) else PluginPackage.add(stored, path, new)
         w.save(project, stored, next)
-        return "Saved $path in $project. The undo tool brings back the previous version."
+        val version = McpFileLocks.version(new)
+        McpFileLocks.note(project, path, agent, version)
+        return "Saved $path in $project. The undo tool brings back the previous version. Version $version."
     }
     fun scene(a: JSONObject, project: String, stored: String, change: (JSONArray) -> Unit): String {
         val path = arg(a, "path")
         val root = JSONObject(text(stored, path))
         change(root.optJSONArray("objects") ?: JSONArray().also { root.put("objects", it) })
-        return put(project, stored, path, root.toString(2))
+        return put(project, stored, path, root.toString(2), agent = agentOf(a))
     }
     fun find(list: JSONArray, id: String) = (0 until list.length()).mapNotNull { list.optJSONObject(it) }.firstOrNull { it.optString("id") == id }
     val file = """"path":{"type":"string"}"""
@@ -134,22 +139,33 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
     }
     return listOf(
         uiHelp, setControls, audioKit, pathKit, readSaves, *McpMotion.tools(w).toTypedArray(), *McpModels.tools(w).toTypedArray(), *McpMeshes.tools(w).toTypedArray(), *McpTextures.tools(w).toTypedArray(), *McpMaterials.tools(w).toTypedArray(), *McpShaders.tools(w).toTypedArray(), *McpShaderGraphs.tools(w).toTypedArray(), *McpSounds.tools(w).toTypedArray(),
-        tool("write_file", "Creates or replaces a whole text file (script, scene, map, entity).", """$file,"text":{"type":"string"}""") { a, p, s ->
-            put(p, s, arg(a, "path"), arg(a, "text"), manifest = true)
+        tool("write_file", "Creates or replaces a whole text file (script, scene, map, entity).", """$file,"text":{"type":"string"},"if_version":{"type":"string"},"agent":{"type":"string"}""") { a, p, s ->
+            put(p, s, arg(a, "path"), arg(a, "text"), manifest = true, agent = agentOf(a), ifVersion = a.optString("if_version"))
         },
-        tool("replace_in_file", "Replaces one exact piece of text that occurs once in a file. Best for editing long scripts.", """$file,"old_str":{"type":"string"},"new_str":{"type":"string"}""") { a, p, s ->
+        tool("replace_in_file", "Replaces one exact piece of text that occurs once in a file. Best for editing long scripts.", """$file,"old_str":{"type":"string"},"new_str":{"type":"string"},"if_version":{"type":"string"},"agent":{"type":"string"}""") { a, p, s ->
             val path = arg(a, "path"); val old = arg(a, "old_str"); val now = text(s, path)
             val at = now.indexOf(old)
             if (old.isEmpty() || at < 0 || now.indexOf(old, at + 1) >= 0) fail("old_str must occur exactly once.", "Read the file and send a longer, exact piece.")
-            put(p, s, path, now.replaceRange(at, at + old.length, arg(a, "new_str")), manifest = true)
+            put(p, s, path, now.replaceRange(at, at + old.length, arg(a, "new_str")), manifest = true, agent = agentOf(a), ifVersion = a.optString("if_version"))
         },
-        tool("edit_object", "Moves, rotates, scales, hides or shows an object listed in a scene file.", """$file,"id":{"type":"string"},"pos":{"type":"array"},"rot":{"type":"array"},"scale":{},"visible":{"type":"boolean"}""") { a, p, s ->
+        tool("lock_file", "Holds a file for one AI so another AI cannot write it. Send your agent name. The hold ends after seconds (default 300, at most 900) or with unlock_file. Everyone can still read the file. It covers write_file, replace_in_file, edit_object, add_object and set_controls.", """$file,"agent":{"type":"string"},"seconds":{"type":"integer"}""") { a, p, _ ->
+            val agent = agentOf(a).ifEmpty { fail("Missing \"agent\".", "Send a short name for yourself, for example \"claude\".") }
+            val secs = (a.opt("seconds") as? Number)?.toInt() ?: McpFileLocks.DEFAULT_SECONDS
+            McpFileLocks.lock(p, arg(a, "path"), agent, secs)
+        },
+        tool("unlock_file", "Gives a file back after lock_file. Only the AI that holds it can do this. A hold also ends by itself.", """$file,"agent":{"type":"string"}""") { a, p, _ ->
+            McpFileLocks.unlock(p, arg(a, "path"), agentOf(a).ifEmpty { fail("Missing \"agent\".", "Send the name you used in lock_file.") })
+        },
+        tool("file_locks", "Shows which files of a project are held by which AI, and the last files written over MCP with their versions and who wrote them. Send path to look at one file.", """$file""") { a, p, _ ->
+            McpFileLocks.summary(p, a.optString("path"))
+        },
+        tool("edit_object", "Moves, rotates, scales, hides or shows an object listed in a scene file.", """$file,"id":{"type":"string"},"pos":{"type":"array"},"rot":{"type":"array"},"scale":{},"visible":{"type":"boolean"},"agent":{"type":"string"}""") { a, p, s ->
             scene(a, p, s) { list ->
                 val o = find(list, arg(a, "id")) ?: fail("That object is not in this scene file.", "It may come from the map or an entity: edit that file with replace_in_file.")
                 for (k in listOf("pos", "rot", "scale", "visible")) if (a.has(k)) o.put(k, a.get(k))
             }
         },
-        tool("add_object", "Adds an object to a scene file. Copy the fields of an existing object (id, model, pos).", """$file,"object":{"type":"object"}""") { a, p, s ->
+        tool("add_object", "Adds an object to a scene file. Copy the fields of an existing object (id, model, pos).", """$file,"object":{"type":"object"},"agent":{"type":"string"}""") { a, p, s ->
             scene(a, p, s) { list ->
                 val o = a.optJSONObject("object") ?: fail("Missing \"object\".", "Send an object with an id.")
                 val id = o.optString("id")

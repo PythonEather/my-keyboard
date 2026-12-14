@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 24
+
+- **MCP: two AIs on one project.** Before, two AIs that both read `main.lua` and both sent the whole file with `write_file` wiped each other's changes. `read_file` now prints the version of the file in its header. `write_file` and `replace_in_file` take it back as `if_version` and refuse the write with `E_CONFLICT` when the file changed since, and the answer names who wrote last. Nothing is saved when a write is refused.
+- **MCP: file locks.** New tools `lock_file`, `unlock_file` and `file_locks`. An AI holds one file for 5 minutes (up to 15) and a write by another AI is refused with the name of the holder. Locks end by themselves, are kept in memory only, and everyone can still read a locked file. `write_file`, `replace_in_file`, `edit_object`, `add_object` and `set_controls` check them. Each AI sends its own `agent` name.
+- **Bigger scenes.** A scene holds up to 32 models (it was 16) and up to 4096 objects with instanced drawing on (it was 2048). Without instanced drawing the limit is still 256 objects.
+- The lock and version code and the new limits are covered by unit tests. They were not compiled or run here: the build on GitHub does that. The bigger limits were not tried on a phone.
+
 ## 12.2.0 beta 23
 
 - **Custom waves in the Sound Lab.** A new **Draw wave** button. Draw one cycle of a wave with your finger on the pad and it repeats at the pitch you choose. Shape buttons (Sine, Square, Saw, Triangle, Pulse), Random, Smooth and Flip change the wave in one tap. Pitch, Sweep (the pitch slides down or up), Punch, Noise, Decay and Length shape the sound. The sound is made again when you lift your finger, and it plays. A saved custom sound keeps its recipe (`name.sfx.json`, with the wave), so you can open it later and keep drawing.

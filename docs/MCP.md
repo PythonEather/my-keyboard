@@ -60,6 +60,9 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `edit_sound` | Edit a sound (changes a project) |
 | `write_file` | write file (changes a project) |
 | `replace_in_file` | replace in file (changes a project) |
+| `lock_file` | lock file (changes a project) |
+| `unlock_file` | unlock file (changes a project) |
+| `file_locks` | file locks (changes a project) |
 | `edit_object` | edit object (changes a project) |
 | `add_object` | add object (changes a project) |
 | `set_enabled` | set enabled (changes a project) |
@@ -155,7 +158,7 @@ Arguments (JSON schema):
 
 Reads a text file of a project (a script, a scene file, a map, an entity, a manifest). Long files come in pieces: use from_line and max_lines to page. Binary files (models, pictures, sounds) cannot be read.
 
-Arguments: `project` and `path` (required), `from_line` (default 1), `max_lines` (default 300, at most 1000). The answer starts with a header line `# <path> lines A-B of N` so you know whether there is more. One answer is at most 60,000 characters.
+Arguments: `project` and `path` (required), `from_line` (default 1), `max_lines` (default 300, at most 1000). The answer starts with a header line `# <path> lines A-B of N version V` so you know whether there is more. V is the version of the whole file: send it back as `if_version` with write_file so a change made by another AI in the meantime is not wiped. One answer is at most 60,000 characters.
 
 Example: `{"name":"read_file","arguments":{"project":"my.game","path":"main.lua","from_line":1,"max_lines":200}}`
 
@@ -1232,6 +1235,12 @@ Arguments (JSON schema):
     },
     "text": {
       "type": "string"
+    },
+    "if_version": {
+      "type": "string"
+    },
+    "agent": {
+      "type": "string"
     }
   },
   "required": [
@@ -1262,6 +1271,96 @@ Arguments (JSON schema):
       "type": "string"
     },
     "new_str": {
+      "type": "string"
+    },
+    "if_version": {
+      "type": "string"
+    },
+    "agent": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `lock_file`
+
+Holds a file for one AI so another AI cannot write it. Send your agent name. The hold ends after seconds (default 300, at most 900) or with unlock_file. Everyone can still read the file. It covers write_file, replace_in_file, edit_object, add_object and set_controls. Needs the Write switch on the phone.
+
+Holds a file for one AI so another AI cannot write it. Send your agent name. The hold ends after seconds (default 300, at most 900) or with unlock_file. Everyone can still read the file. It covers write_file, replace_in_file, edit_object, add_object and set_controls.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "agent": {
+      "type": "string"
+    },
+    "seconds": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `unlock_file`
+
+Gives a file back after lock_file. Only the AI that holds it can do this. A hold also ends by itself. Needs the Write switch on the phone.
+
+Gives a file back after lock_file. Only the AI that holds it can do this. A hold also ends by itself.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "agent": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `file_locks`
+
+Shows which files of a project are held by which AI, and the last files written over MCP with their versions and who wrote them. Send path to look at one file. Needs the Write switch on the phone.
+
+Shows which files of a project are held by which AI, and the last files written over MCP with their versions and who wrote them. Send path to look at one file.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
       "type": "string"
     }
   },
@@ -1301,6 +1400,9 @@ Arguments (JSON schema):
     "scale": {},
     "visible": {
       "type": "boolean"
+    },
+    "agent": {
+      "type": "string"
     }
   },
   "required": [
@@ -1329,6 +1431,9 @@ Arguments (JSON schema):
     },
     "object": {
       "type": "object"
+    },
+    "agent": {
+      "type": "string"
     }
   },
   "required": [
@@ -1689,6 +1794,7 @@ A tool that fails still answers normally: the result has `isError: true` and its
 | `E_WRITE_OFF` | The tool changes something and the Write switch on the AI (MCP) page is off. |
 | `E_NOT_OPEN` | The tool needs the Studio open on the project (with its Scene tab on screen) and it is not. |
 | `E_BUSY` | Something is in the way: a play session is running (end it first), or the user has unsaved changes open in the PocketKey editor for that mod. |
+| `E_CONFLICT` | Another AI holds the file (see lock_file), or the file changed since you read it (the if_version you sent is out of date). Nothing was saved. |
 
 ## The console
 

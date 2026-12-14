@@ -66,12 +66,12 @@ A scene is a description of a 3D world drawn by the built-in engine. A plugin gi
 
 | Field | Contents | Limits and defaults |
 |---|---|---|
-| `models` | `{ name: "cube" }` or `{ name: { src, rotate, center, fit, scale, anims } }` | Up to 16 models |
+| `models` | `{ name: "cube" }` or `{ name: { src, rotate, center, fit, scale, anims } }` | Up to 32 models |
 | `camera` | `pos`, `yaw`, `pitch`, `roll`, `fov`, `near`, `far`, `target` | `fov` 5 to 170 (default 60), `pitch` -89.9 to 89.9, `near` 0.05, `far` 200. `target` makes `yaw` and `pitch` ignored |
 | `ambient` | A colour | Default `#333333` |
 | `lights` | `{ type: "sun", dir, color, intensity }` or `{ type: "point", pos, color, intensity, range }` | Up to 8 lights. `range` 0 fades with distance squared |
 | `fog` | `{ color, density }` | Exponential. `null` means none |
-| `objects` | `{ id, model, pos, rot, scale, visible, material, anim, pose }` | Up to 2048 (256 on a phone without OpenGL ES 3.0). No `id` means `o0`, `o1` and so on |
+| `objects` | `{ id, model, pos, rot, scale, visible, material, anim, pose }` | Up to 4096 (256 on a phone without OpenGL ES 3.0). No `id` means `o0`, `o1` and so on |
 
 Model sources: a built-in shape (`cube`, `plane`, `sphere`, `cylinder`, `quad`), or a file of the plugin: `.obj` (with its `.mtl`) or `.glb` / `.gltf` (with its `.bin` and pictures).
 

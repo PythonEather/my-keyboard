@@ -32,7 +32,8 @@ object McpErrors {
         "E_FAILED" to "The tool failed inside PocketLight. The console has the details.",
         "E_WRITE_OFF" to "The tool changes something and the Write switch on the AI (MCP) page is off.",
         "E_NOT_OPEN" to "The tool needs the Studio open on the project (with its Scene tab on screen) and it is not.",
-        "E_BUSY" to "Something is in the way: a play session is running (end it first), or the user has unsaved changes open in the PocketKey editor for that mod."
+        "E_BUSY" to "Something is in the way: a play session is running (end it first), or the user has unsaved changes open in the PocketKey editor for that mod.",
+        "E_CONFLICT" to "Another AI holds the file (see lock_file), or the file changed since you read it (the if_version you sent is out of date). Nothing was saved."
     )
 }
 
@@ -193,7 +194,7 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
         "read_file", "Read a text file",
         "Reads a text file of a project (a script, a scene file, a map, an entity, a manifest). Long files come in pieces: use from_line and max_lines to page. Binary files (models, pictures, sounds) cannot be read.",
         """{"type":"object","properties":{"project":{"type":"string","description":"The project id from list_projects."},"path":{"type":"string","description":"The file path from list_files, for example main.lua or scenes/house.json."},"from_line":{"type":"integer","description":"First line to return, counting from 1. Default 1."},"max_lines":{"type":"integer","description":"How many lines to return, 1 to 1000. Default 300."}},"required":["project","path"],"additionalProperties":false}""",
-        "Arguments: `project` and `path` (required), `from_line` (default 1), `max_lines` (default 300, at most 1000). The answer starts with a header line `# <path> lines A-B of N` so you know whether there is more. One answer is at most 60,000 characters.\n\nExample: `{\"name\":\"read_file\",\"arguments\":{\"project\":\"my.game\",\"path\":\"main.lua\",\"from_line\":1,\"max_lines\":200}}`\n\nErrors: `E_NOT_FOUND` (project or file), `E_BINARY`, `E_ARGS`."
+        "Arguments: `project` and `path` (required), `from_line` (default 1), `max_lines` (default 300, at most 1000). The answer starts with a header line `# <path> lines A-B of N version V` so you know whether there is more. V is the version of the whole file: send it back as `if_version` with write_file so a change made by another AI in the meantime is not wiped. One answer is at most 60,000 characters.\n\nExample: `{\"name\":\"read_file\",\"arguments\":{\"project\":\"my.game\",\"path\":\"main.lua\",\"from_line\":1,\"max_lines\":200}}`\n\nErrors: `E_NOT_FOUND` (project or file), `E_BINARY`, `E_ARGS`."
     ) { a ->
         val id = project(a)
         val path = str(a, "path")!!
@@ -208,7 +209,7 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
         val to = minOf(lines.size, from + count - 1)
         val body = lines.subList(from - 1, to).joinToString("\n")
         if (body.length > MAX_TEXT) throw McpError("E_TOO_BIG", "Lines $from-$to are ${body.length} characters, more than $MAX_TEXT.", "Ask for fewer lines: send a smaller max_lines.")
-        "# $path lines $from-$to of ${lines.size}\n$body"
+        "# $path lines $from-$to of ${lines.size} version ${McpFileLocks.version(text)}\n$body"
     }
 
     private fun sceneObjectsTool() = McpTool(
