@@ -1078,9 +1078,9 @@ Arguments (JSON schema):
 
 ### `make_sfx`
 
-Makes a sound effect with the Sound Lab synth and saves it as a WAV in the project. Use this for game sounds instead of generating samples in kb code. Needs the Write switch.
+Makes a sound effect with the Sound Lab synth and saves it as a WAV in the project: a preset (jump, laser, hit, explosion, coin, click) or type custom, which plays a wave you define. Use this for game sounds instead of generating samples in kb code. Needs the Write switch.
 
-length is in seconds (up to 10). pitch, punch, noise, decay and volume are 0 to 1; leave them out for the preset. The recipe is kept beside the sound as .sfx.json. Errors: `E_WRITE_OFF`, `E_ARGS`.
+length is in seconds (up to 10). pitch, punch, noise, decay and volume are 0 to 1; leave them out for the preset. The recipe is kept beside the sound as .sfx.json. For type custom send the wave as one of: `wave` (the points of one cycle, 4 to 512 numbers from -1 to 1; it is centred and scaled for you and must not be flat), `harmonics` (1 to 16 strengths of sine waves, the first is the pitch itself, the next twice that, and so on) or `shape` (sine, square, saw, triangle, pulse); with none of them it plays a sine. The wave repeats at the pitch (0 is low, 1 is high), and sweep (-1 to 1) slides the pitch down or up by two octaves over the length. wave, harmonics, shape and sweep only work with type custom. The recipe keeps the wave, so the user can open the sound in the Sound Lab (Draw wave) and keep drawing on it. Errors: `E_WRITE_OFF`, `E_ARGS`.
 
 Arguments (JSON schema):
 
@@ -1099,7 +1099,8 @@ Arguments (JSON schema):
         "hit",
         "explosion",
         "coin",
-        "click"
+        "click",
+        "custom"
       ]
     },
     "path": {
@@ -1125,6 +1126,31 @@ Arguments (JSON schema):
     },
     "seed": {
       "type": "integer"
+    },
+    "sweep": {
+      "type": "number"
+    },
+    "wave": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "harmonics": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "shape": {
+      "type": "string",
+      "enum": [
+        "sine",
+        "square",
+        "saw",
+        "triangle",
+        "pulse"
+      ]
     },
     "replace": {
       "type": "boolean"

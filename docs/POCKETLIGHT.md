@@ -585,3 +585,9 @@ The **Mesh** button of the docked Studio opens an editor that makes low poly mod
 ## Sound Lab (12.2.0 beta 22)
 
 Open it with **Sound** on the Studio toolbar. Sounds are saved as 16-bit mono WAV in `sounds/`; play one with `kb.playAudio("sounds/name.wav")`. A sound made with the sliders also keeps `name.sfx.json`, so it can be opened and changed again. Editing the wave drops that recipe. Imports are cut to 40 seconds and mixed to mono. Speed changes pitch and length together. MCP: `sound_info`, `make_sfx`, `edit_sound` (see MCP.md).
+
+### Custom waves (12.2.0 beta 23)
+
+**Draw wave** (next to SFX maker and Edit wave) is a pad for one cycle of a wave. Draw with a finger; the sound is made again when you lift it. Sine, Square, Saw, Triangle and Pulse put a basic wave on the pad, Random builds one from sine harmonics, Smooth softens it and Flip turns it upside down. The wave repeats at **Pitch** (0 is about 60 Hz, 1 about 1900 Hz) and **Sweep** slides the pitch two octaves down (-1) or up (1) over the length. Noise, Punch, Decay and Length work as in the presets. The wave is centred and scaled when it is played, so a drawn wave never thumps.
+
+A custom sound saves as `sounds/name.wav` plus `sounds/name.sfx.json` with `"type": "custom"`, `sweep` and `wave` (4 to 512 numbers from -1 to 1). Opening it in the Sound Lab goes straight to the pad. MCP: `make_sfx` with `type: "custom"` and one of `wave`, `harmonics` or `shape` (see MCP.md).

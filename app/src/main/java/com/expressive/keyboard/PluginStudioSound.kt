@@ -11,6 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -39,6 +42,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 private val S_BACK = Color(0xFF232323)
 private val S_PANEL = Color(0xFF383838)
@@ -136,6 +140,9 @@ internal fun SoundLabDialog(pkg: String, pluginId: String, onChange: (String) ->
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var editMode by remember { mutableStateOf(false) }
+    var drawMode by remember { mutableStateOf(false) }
+    var lastIdx by remember { mutableIntStateOf(-1) }
+    var lastVal by remember { mutableFloatStateOf(0f) }
     var params by remember { mutableStateOf(SoundLab.preset("jump")) }
     var sound by remember { mutableStateOf(SoundLab.render(SoundLab.preset("jump"))) }
     var recipe by remember { mutableStateOf<SfxParams?>(SoundLab.preset("jump")) }
@@ -190,16 +197,13 @@ internal fun SoundLabDialog(pkg: String, pluginId: String, onChange: (String) ->
         scope.launch {
             runCatching { withContext(Dispatchers.Default) { read() } }
                 .onSuccess { s ->
-                    val saved = runCatching {
-                        val m = MiniJson.parse(PluginPackage.read(pkg, McpSounds.recipePath(path))!!) as Map<*, *>
-                        fun n(k: String) = (m[k] as Number).toFloat()
-                        SfxParams(m["type"] as String, n("length"), n("pitch"), n("punch"), n("noise"), n("decay"), n("volume"), (m["seed"] as Number).toInt())
-                    }.getOrNull()
+                    val saved = runCatching { SfxParams.fromMap(MiniJson.parse(PluginPackage.read(pkg, McpSounds.recipePath(path))!!) as Map<*, *>) }.getOrNull()
                     show(s, saved)
                     if (saved != null) params = saved
                     name = label.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9_-]"), "_").take(40)
                     opened = if (path.isEmpty()) null else path
                     editMode = saved == null
+                    drawMode = saved?.type == "custom"
                     message = ""
                 }
                 .onFailure { message = "Could not open $label: ${it.message}" }
@@ -219,6 +223,25 @@ internal fun SoundLabDialog(pkg: String, pluginId: String, onChange: (String) ->
             }
             .onFailure { message = it.message ?: it.toString() }
     }
+
+    // the draw pad: a finger sets the points of one cycle of the wave; the sound is made again when the finger lifts
+    fun paint(o: Offset, w: Float, h: Float, first: Boolean) {
+        if (w <= 0f || h <= 0f) return
+        val base = params.wave ?: SoundLab.shape("sine")
+        val n = base.size
+        val i = (o.x / w * n).toInt().coerceIn(0, n - 1)
+        val v = (1f - 2f * o.y / h).coerceIn(-1f, 1f)
+        val fresh = first || lastIdx !in 0 until n
+        val a = if (fresh) i else lastIdx
+        val from = if (fresh) v else lastVal
+        val t = base.toMutableList()
+        for (k in min(a, i)..max(a, i)) t[k] = if (i == a) v else from + (v - from) * ((k - a).toFloat() / (i - a))
+        lastIdx = i
+        lastVal = v
+        params = params.copy(type = "custom", wave = t)
+    }
+    fun endStroke() { lastIdx = -1; generate(params) }
+    fun reshape(wave: List<Float>) = generate(params.copy(type = "custom", wave = wave))
 
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) load("", uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "imported") {
@@ -256,8 +279,13 @@ internal fun SoundLabDialog(pkg: String, pluginId: String, onChange: (String) ->
             ) {
                 SBtn("✕") { onClose() }
                 SText("Sound Lab")
-                SBtn(uiL("SFX maker", "Эффекты"), !editMode) { editMode = false }
-                SBtn(uiL("Edit wave", "Правка"), editMode) { editMode = true }
+                SBtn(uiL("SFX maker", "Эффекты"), !editMode && !drawMode) { editMode = false; drawMode = false }
+                SBtn(uiL("Draw wave", "Рисовать волну"), drawMode) {
+                    editMode = false
+                    drawMode = true
+                    if (params.type != "custom") generate(SoundLab.preset("custom").copy(volume = params.volume))
+                }
+                SBtn(uiL("Edit wave", "Правка"), editMode) { editMode = true; drawMode = false }
                 Spacer(Modifier.width(8.dp))
                 SBtn("▶ " + uiL("Play", "Играть"), true) { play(sound) }
                 SBtn("■ " + uiL("Stop", "Стоп")) { stop() }
@@ -298,8 +326,51 @@ internal fun SoundLabDialog(pkg: String, pluginId: String, onChange: (String) ->
                             SBtn(uiL("Undo", "Отменить")) {
                                 history.lastOrNull()?.let { sound = it.first; recipe = it.second; it.second?.let { p -> params = p }; history = history.dropLast(1) }
                             }
+                        } else if (drawMode) {
+                            for (shape in SoundLab.SHAPES) {
+                                val label = when (shape) {
+                                    "sine" -> uiL("Sine", "Синус")
+                                    "square" -> uiL("Square", "Квадрат")
+                                    "saw" -> uiL("Saw", "Пила")
+                                    "triangle" -> uiL("Triangle", "Треугольник")
+                                    else -> uiL("Pulse", "Импульс")
+                                }
+                                SBtn(label) { reshape(SoundLab.shape(shape)) }
+                            }
+                            SBtn(uiL("Random", "Случайно")) { reshape(SoundLab.randomWave()) }
+                            SBtn(uiL("Smooth", "Сгладить")) {
+                                val w = params.wave ?: SoundLab.shape("sine")
+                                val n = w.size
+                                reshape(List(n) { (w[(it - 1 + n) % n] + 2f * w[it] + w[(it + 1) % n]) / 4f })
+                            }
+                            SBtn(uiL("Flip", "Перевернуть")) { reshape((params.wave ?: SoundLab.shape("sine")).map { -it }) }
                         } else {
                             for (t in SoundLab.TYPES) SBtn(t.replaceFirstChar { it.uppercase() }, params.type == t) { generate(SoundLab.preset(t)) }
+                        }
+                    }
+                    if (drawMode) {
+                        val wave = params.wave ?: SoundLab.shape("sine")
+                        Canvas(
+                            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).background(Color(0xFF202020))
+                                .pointerInput(Unit) { detectTapGestures { o -> paint(o, size.width.toFloat(), size.height.toFloat(), true); endStroke() } }
+                                .pointerInput(Unit) {
+                                    detectDragGestures(
+                                        onDragStart = { o -> paint(o, size.width.toFloat(), size.height.toFloat(), true) },
+                                        onDrag = { change, _ -> change.consume(); paint(change.position, size.width.toFloat(), size.height.toFloat(), false) },
+                                        onDragEnd = { endStroke() },
+                                        onDragCancel = { endStroke() }
+                                    )
+                                }
+                        ) {
+                            drawLine(Color(0xFF555555), Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), strokeWidth = 1f)
+                            for (i in 0 until wave.size - 1) {
+                                drawLine(
+                                    S_WAVE,
+                                    Offset((i + 0.5f) / wave.size * size.width, (1f - wave[i].coerceIn(-1f, 1f)) / 2f * size.height),
+                                    Offset((i + 1.5f) / wave.size * size.width, (1f - wave[i + 1].coerceIn(-1f, 1f)) / 2f * size.height),
+                                    strokeWidth = 3f
+                                )
+                            }
                         }
                     }
                     Canvas(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp)) {
@@ -333,13 +404,15 @@ internal fun SoundLabDialog(pkg: String, pluginId: String, onChange: (String) ->
                         SBtn(uiL("Apply volume", "Применить громкость")) { change("volume", volume) }
                     } else {
                         val done = { generate(params) }
+                        if (drawMode) SText(uiL("Draw one cycle with a finger", "Нарисуйте один период пальцем"))
                         SSlider(uiL("Length", "Длина"), params.length, 0.02f..3f, { params = params.copy(length = it) }, done)
                         SSlider(uiL("Pitch", "Тон"), params.pitch, 0f..1f, { params = params.copy(pitch = it) }, done)
+                        if (drawMode) SSlider(uiL("Sweep", "Сдвиг"), params.sweep, -1f..1f, { params = params.copy(sweep = it) }, done)
                         SSlider(uiL("Punch", "Удар"), params.punch, 0f..1f, { params = params.copy(punch = it) }, done)
                         SSlider(uiL("Noise", "Шум"), params.noise, 0f..1f, { params = params.copy(noise = it) }, done)
                         SSlider(uiL("Decay", "Спад"), params.decay, 0f..1f, { params = params.copy(decay = it) }, done)
                         SSlider(uiL("Volume", "Громкость"), params.volume, 0f..1f, { params = params.copy(volume = it) }, done)
-                        SBtn(uiL("Randomize", "Случайно"), true) { generate(SoundLab.random(params.type)) }
+                        SBtn(uiL("Randomize", "Случайно"), true) { generate(SoundLab.random(params.type).copy(wave = params.wave, sweep = params.sweep)) }
                     }
                 }
             }

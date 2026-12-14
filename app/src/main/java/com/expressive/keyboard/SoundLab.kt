@@ -5,7 +5,8 @@ import java.nio.ByteOrder
 import java.util.Random
 import kotlin.math.*
 
-/* 12.2.0 beta 22, PocketLight Sound Lab: the synth, the edits and WAV. No Android classes, so MCP and the Studio share it. */
+/* 12.2.0 beta 22, PocketLight Sound Lab: the synth, the edits and WAV. No Android classes, so MCP and the Studio share it.
+ * 12.2.0 beta 23: type "custom", a sound made from a wave the user draws or an AI sends. */
 
 class Sound(val data: FloatArray, val rate: Int) {
     val seconds: Float get() = data.size.toFloat() / rate
@@ -13,17 +14,45 @@ class Sound(val data: FloatArray, val rate: Int) {
 
 data class SfxParams(
     val type: String = "jump", val length: Float = 0.4f, val pitch: Float = 0.5f, val punch: Float = 0.4f,
-    val noise: Float = 0f, val decay: Float = 0.4f, val volume: Float = 0.8f, val seed: Int = 1
+    val noise: Float = 0f, val decay: Float = 0.4f, val volume: Float = 0.8f, val seed: Int = 1,
+    /** Type "custom" only: how far the pitch slides over the sound, -1 (two octaves down) to 1 (two octaves up). */
+    val sweep: Float = 0f,
+    /** Type "custom" only: one cycle of the wave, 4 to 512 points from -1 to 1; null is a sine. */
+    val wave: List<Float>? = null
 ) {
-    fun toMap(): Map<String, Any?> = linkedMapOf("type" to type, "length" to length.toDouble(), "pitch" to pitch.toDouble(),
-        "punch" to punch.toDouble(), "noise" to noise.toDouble(), "decay" to decay.toDouble(), "volume" to volume.toDouble(), "seed" to seed)
+    fun toMap(): Map<String, Any?> {
+        val m = linkedMapOf<String, Any?>("type" to type, "length" to length.toDouble(), "pitch" to pitch.toDouble(),
+            "punch" to punch.toDouble(), "noise" to noise.toDouble(), "decay" to decay.toDouble(), "volume" to volume.toDouble(), "seed" to seed)
+        if (type == "custom") {
+            m["sweep"] = sweep.toDouble()
+            m["wave"] = (wave ?: SoundLab.shape("sine")).map { Math.round(it * 1000f) / 1000.0 }
+        }
+        return m
+    }
+
+    companion object {
+        /** A recipe read back from its .sfx.json; keys that an older recipe does not have get their default. */
+        fun fromMap(m: Map<*, *>): SfxParams {
+            fun n(k: String, d: Float) = (m[k] as? Number)?.toFloat() ?: d
+            val type = m["type"] as? String ?: throw IllegalArgumentException("The recipe has no type")
+            require(type in SoundLab.KINDS) { "Unknown type \"$type\"" }
+            val wave = (m["wave"] as? List<*>)?.map { (it as? Number)?.toFloat() ?: throw IllegalArgumentException("The wave has a value that is not a number") }
+            return SfxParams(type, n("length", 0.4f), n("pitch", 0.5f), n("punch", 0.4f), n("noise", 0f), n("decay", 0.4f), n("volume", 0.8f),
+                (m["seed"] as? Number)?.toInt() ?: 1, n("sweep", 0f), wave?.let { SoundLab.cleanWave(it) })
+        }
+    }
 }
 
 object SoundLab {
     const val RATE = 44100
     const val MAX_SFX_SECONDS = 10f
     const val MAX_IMPORT_SECONDS = 40f
+    const val MAX_WAVE = 512
+    const val MAX_HARMONICS = 16
     val TYPES = listOf("jump", "laser", "hit", "explosion", "coin", "click")
+    /** The presets and the one that plays a wave of your own. */
+    val KINDS = TYPES + "custom"
+    val SHAPES = listOf("sine", "square", "saw", "triangle", "pulse")
     val EDITS = listOf("trim", "fade_in", "fade_out", "reverse", "echo", "normalize", "volume", "speed")
 
     fun preset(type: String): SfxParams = when (type) {
@@ -32,6 +61,7 @@ object SoundLab {
         "explosion" -> SfxParams(type, 1.2f, 0.25f, 0.7f, 0.65f, 0.35f)
         "coin" -> SfxParams(type, 0.35f, 0.55f, 0.2f, 0f, 0.3f)
         "click" -> SfxParams(type, 0.06f, 0.5f, 0.3f, 0f, 0.7f)
+        "custom" -> SfxParams(type, 0.5f, 0.45f, 0.2f, 0f, 0.35f)
         else -> SfxParams("jump")
     }
 
@@ -43,6 +73,50 @@ object SoundLab {
             noise = if (p.noise > 0f) near(p.noise) else 0f, decay = near(p.decay), seed = r.nextInt(100000))
     }
 
+    /** One cycle of a basic wave, n points. */
+    fun shape(name: String, n: Int = 64): List<Float> = when (name) {
+        "sine" -> List(n) { sin(2.0 * PI * it / n).toFloat() }
+        "square" -> List(n) { if (it < n / 2) 1f else -1f }
+        "saw" -> List(n) { 2f * it / n - 1f }
+        "triangle" -> List(n) { val x = it.toFloat() / n; if (x < 0.5f) 4f * x - 1f else 3f - 4f * x }
+        "pulse" -> List(n) { if (it < n / 4) 1f else -1f }
+        else -> throw IllegalArgumentException("Unknown shape \"$name\"")
+    }
+
+    /** A wave built from sine harmonics: amounts[0] is the pitch itself, amounts[1] twice that, and so on. */
+    fun harmonics(amounts: List<Float>, n: Int = 128): List<Float> {
+        require(amounts.size in 1..MAX_HARMONICS) { "Send 1 to $MAX_HARMONICS harmonics, not ${amounts.size}" }
+        require(amounts.all { it.isFinite() }) { "A harmonic is not a number" }
+        return cleanWave(List(n) { i ->
+            var sum = 0.0
+            for ((h, a) in amounts.withIndex()) sum += a.coerceIn(-1f, 1f) * sin(2.0 * PI * (h + 1) * i / n)
+            sum.toFloat()
+        })
+    }
+
+    /** A bright-ish wave that is different each time. */
+    fun randomWave(r: Random = Random()): List<Float> =
+        harmonics(List(2 + r.nextInt(6)) { (if (it == 0) 0.5f + r.nextFloat() * 0.5f else r.nextFloat()) / (it + 1) })
+
+    /** Checks a drawn or sent wave: 4 to MAX_WAVE numbers, kept inside -1..1, centred (no offset, so no thump) and scaled so its peak is 1. */
+    fun cleanWave(points: List<Float>): List<Float> {
+        require(points.size in 4..MAX_WAVE) { "A wave needs 4 to $MAX_WAVE points, not ${points.size}" }
+        require(points.all { it.isFinite() }) { "The wave has a value that is not a number" }
+        val c = points.map { it.coerceIn(-1f, 1f) }
+        val mean = c.sum() / c.size
+        val centred = c.map { it - mean }
+        val peak = centred.maxOf { abs(it) }
+        require(peak > 0.01f) { "The wave is flat, so it would be silent" }
+        return centred.map { it / peak }
+    }
+
+    private fun cycle(t: FloatArray, x: Float): Float {
+        val pos = x * t.size
+        val i = pos.toInt().coerceIn(0, t.size - 1)
+        val j = if (i + 1 >= t.size) 0 else i + 1
+        return t[i] + (t[j] - t[i]) * (pos - i)
+    }
+
     fun render(p: SfxParams): Sound {
         val len = p.length.coerceIn(0.02f, MAX_SFX_SECONDS)
         val n = (len * RATE).toInt()
@@ -51,12 +125,15 @@ object SoundLab {
         var phase = 0.0
         var low1 = 0f
         var low2 = 0f
+        // a wave that cannot be used (flat) plays as a sine instead of failing
+        val table = if (p.type == "custom") (p.wave?.let { runCatching { cleanWave(it) }.getOrNull() } ?: shape("sine")).toFloatArray() else null
         for (i in 0 until n) {
             val t = i.toFloat() / n
             val f = when (p.type) {
                 "laser" -> 400f * 2f.pow(p.pitch * 2.5f) * (1f - 0.85f * t)
                 "coin" -> 700f * 2f.pow(p.pitch) * (if (t > 0.25f) 1.5f else 1f)
                 "click" -> 1000f * 2f.pow(p.pitch * 2f)
+                "custom" -> 60f * 2f.pow(p.pitch * 5f) * 2f.pow(p.sweep.coerceIn(-1f, 1f) * 2f * t)
                 "hit" -> 100f * 2f.pow(p.pitch * 2f) * (1f - 0.6f * t)
                 "explosion" -> (40f + 80f * p.pitch) * (1f - 0.5f * t)
                 else -> 200f * 2f.pow(p.pitch * 2f) * (1f + 1.5f * t)
@@ -66,6 +143,7 @@ object SoundLab {
             val tone = when (p.type) {
                 "jump", "laser" -> if (x < 0.5f) 0.5f else -0.5f
                 "hit" -> 4f * abs(x - 0.5f) - 1f
+                "custom" -> cycle(table!!, x)
                 else -> sin(2.0 * PI * x).toFloat()
             }
             // Noise always goes through a falling low-pass filter: raw white noise is the "TV with no signal" sound.

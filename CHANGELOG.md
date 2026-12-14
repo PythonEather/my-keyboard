@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 23
+
+- **Custom waves in the Sound Lab.** A new **Draw wave** button. Draw one cycle of a wave with your finger on the pad and it repeats at the pitch you choose. Shape buttons (Sine, Square, Saw, Triangle, Pulse), Random, Smooth and Flip change the wave in one tap. Pitch, Sweep (the pitch slides down or up), Punch, Noise, Decay and Length shape the sound. The sound is made again when you lift your finger, and it plays. A saved custom sound keeps its recipe (`name.sfx.json`, with the wave), so you can open it later and keep drawing.
+- **MCP: your own wave.** `make_sfx` has a new type, `custom`. An AI sends the wave as `wave` (the points of one cycle, 4 to 512 numbers from -1 to 1), as `harmonics` (up to 16 sine strengths) or as `shape`, plus `sweep`. The wave is centred and scaled for you, and a flat or broken wave is refused with a hint.
+- The six presets and older recipes work as before.
+- The wave maths and the MCP tool were compiled and run on a plain JVM here. The Studio screen (draw pad) is not compiled and not tried on a phone.
+
 ## 12.2.0 beta 22
 
 - **Sound Lab.** A Sound button on the Studio toolbar: make effects (jump, laser, hit, explosion, coin, click) with sliders, edit the wave (trim, fades, reverse, echo, normalize, speed, volume), import audio, export WAV, save into the project's `sounds/` folder.
