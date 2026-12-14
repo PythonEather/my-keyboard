@@ -83,7 +83,7 @@ class McpTool(
 )
 
 class McpToolbox(private val host: StudioCommands, private val console: McpConsole, private val writer: StudioWriter? = null, private val play: McpPlay = McpPlay(NoStudioPlayer), private val mods: PocketKeyMods = NoPocketKeyMods, private val docs: McpDocSource = NoDocSource) {
-    val tools: List<McpTool> = listOf(statusTool(), listProjectsTool(), listFilesTool(), readFileTool(), sceneObjectsTool(), readLogTool(), checkSyntaxTool(), readConsoleTool(), readDocsTool()) +
+    val tools: List<McpTool> = listOf(statusTool(), listProjectsTool(), listFilesTool(), readFileTool(), searchFilesTool(), sceneObjectsTool(), readLogTool(), checkSyntaxTool(), readConsoleTool(), readDocsTool()) +
         (writer?.let { mcpWriteTools(host, it, play, mods) } ?: emptyList()) +
         mcpTeamTools()
 
@@ -194,24 +194,78 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
 
     private fun readFileTool() = McpTool(
         "read_file", "Read a text file",
-        "Reads a text file of a project (a script, a scene file, a map, an entity, a manifest). Long files come in pieces: use from_line and max_lines to page. Binary files (models, pictures, sounds) cannot be read.",
-        """{"type":"object","properties":{"project":{"type":"string","description":"The project id from list_projects."},"path":{"type":"string","description":"The file path from list_files, for example main.lua or scenes/house.json."},"from_line":{"type":"integer","description":"First line to return, counting from 1. Default 1."},"max_lines":{"type":"integer","description":"How many lines to return, 1 to 1000. Default 300."}},"required":["project","path"],"additionalProperties":false}""",
-        "Arguments: `project` and `path` (required), `from_line` (default 1), `max_lines` (default 300, at most 1000). The answer starts with a header line `# <path> lines A-B of N version V` so you know whether there is more. V is the version of the whole file: send it back as `if_version` with write_file so a change made by another AI in the meantime is not wiped. One answer is at most 60,000 characters.\n\nExample: `{\"name\":\"read_file\",\"arguments\":{\"project\":\"my.game\",\"path\":\"main.lua\",\"from_line\":1,\"max_lines\":200}}`\n\nErrors: `E_NOT_FOUND` (project or file), `E_BINARY`, `E_ARGS`."
+        "Reads a text file of a project (a script, a scene file, a map, an entity, a manifest). Long files come in pieces: use from_line and max_lines to page. A file with one very long line (a map saved as one line) is read by character instead: send from_char and max_chars. Binary files (models, pictures, sounds) cannot be read.",
+        """{"type":"object","properties":{"project":{"type":"string","description":"The project id from list_projects."},"path":{"type":"string","description":"The file path from list_files, for example main.lua or scenes/house.json."},"from_line":{"type":"integer","description":"First line to return, counting from 1. Default 1."},"max_lines":{"type":"integer","description":"How many lines to return, 1 to 1000. Default 300."},"from_char":{"type":"integer","description":"First character to return, counting from 0. Use it for a file with one very long line. Default: read by line."},"max_chars":{"type":"integer","description":"How many characters to return with from_char, 1 to 60000. Default 20000."}},"required":["project","path"],"additionalProperties":false}""",
+        "Arguments: `project` and `path` (required), `from_line` (default 1), `max_lines` (default 300, at most 1000). The answer starts with a header line `# <path> lines A-B of N version V` so you know whether there is more. V is the version of the whole file: send it back as `if_version` with write_file so a change made by another AI in the meantime is not wiped. A map or any file with one very long line cannot be paged by line: send `from_char` (counting from 0) and `max_chars` (default 20000, at most 60000) and the header becomes `# <path> chars A-B of N version V`. One answer is at most 60,000 characters.\n\nExample: `{\"name\":\"read_file\",\"arguments\":{\"project\":\"my.game\",\"path\":\"main.lua\",\"from_line\":1,\"max_lines\":200}}`\n\nErrors: `E_NOT_FOUND` (project or file), `E_BINARY`, `E_ARGS`."
     ) { a ->
         val id = project(a)
         val path = str(a, "path")!!
         val entry = host.files(id).orEmpty().firstOrNull { it.path == path }
             ?: throw McpError("E_NOT_FOUND", "The project \"$id\" has no file \"$path\".", "Call list_files with project \"$id\" for the paths.")
         if (entry.kind == "binary") throw McpError("E_BINARY", "\"$path\" is a binary file (${entry.bytes} bytes), not text.", "Only scripts, scenes, maps, entities and other text files can be read.")
-        val from = int(a, "from_line", 1, 1, Int.MAX_VALUE)
-        val count = int(a, "max_lines", 300, 1, 1000)
         val text = host.readText(id, path) ?: throw McpError("E_FAILED", "\"$path\" could not be read.", "Try again; if it keeps failing, copy the console and report it.")
-        val lines = text.split("\n")
-        if (from > lines.size) throw McpError("E_ARGS", "from_line $from is past the end (the file has ${lines.size} lines).", "Send from_line from 1 to ${lines.size}.")
-        val to = minOf(lines.size, from + count - 1)
-        val body = lines.subList(from - 1, to).joinToString("\n")
-        if (body.length > MAX_TEXT) throw McpError("E_TOO_BIG", "Lines $from-$to are ${body.length} characters, more than $MAX_TEXT.", "Ask for fewer lines: send a smaller max_lines.")
-        "# $path lines $from-$to of ${lines.size} version ${McpFileLocks.version(text)}\n$body"
+        if (a.has("from_char") || a.has("max_chars")) {
+            val start = int(a, "from_char", 0, 0, Int.MAX_VALUE)
+            val size = int(a, "max_chars", 20_000, 1, MAX_TEXT)
+            if (start > text.length) throw McpError("E_ARGS", "from_char $start is past the end (the file has ${text.length} characters).", "Send from_char from 0 to ${text.length}.")
+            val stop = minOf(text.length, start + size)
+            "# $path chars $start-$stop of ${text.length} version ${McpFileLocks.version(text)}\n${text.substring(start, stop)}"
+        } else {
+            val from = int(a, "from_line", 1, 1, Int.MAX_VALUE)
+            val count = int(a, "max_lines", 300, 1, 1000)
+            val lines = text.split("\n")
+            if (from > lines.size) throw McpError("E_ARGS", "from_line $from is past the end (the file has ${lines.size} lines).", "Send from_line from 1 to ${lines.size}.")
+            val to = minOf(lines.size, from + count - 1)
+            val body = lines.subList(from - 1, to).joinToString("\n")
+            if (body.length > MAX_TEXT) throw McpError("E_TOO_BIG", "Lines $from-$to are ${body.length} characters, more than $MAX_TEXT.", "Ask for fewer lines: send a smaller max_lines. If one line alone is too long, read by character: send from_char and max_chars.")
+            "# $path lines $from-$to of ${lines.size} version ${McpFileLocks.version(text)}\n$body"
+        }
+    }
+
+    private fun searchFilesTool() = McpTool(
+        "search_files", "Search the text of a project",
+        "Finds text in the files of one project and lists every match with its file, line number and the line. Use it to find where to edit instead of reading a whole file. Binary files are skipped.",
+        """{"type":"object","properties":{"project":{"type":"string","description":"The project id from list_projects."},"query":{"type":"string","description":"The text to look for, or a regular expression when regex is true."},"regex":{"type":"boolean","description":"Treat query as a regular expression. Default false."},"ignore_case":{"type":"boolean","description":"Ignore upper and lower case. Default true."},"prefix":{"type":"string","description":"Only paths that start with this, for example maps/."},"context":{"type":"integer","description":"Lines to show before and after each match, 0 to 3. Default 0."},"max_results":{"type":"integer","description":"Most matches to show, 1 to 200. Default 40."}},"required":["project","query"],"additionalProperties":false}""",
+        "Arguments: `project` and `query` (required), `regex` (default false: query is plain text), `ignore_case` (default true), `prefix` (only paths that start with it, for example `maps/`), `context` (lines shown before and after each match, 0 to 3, default 0), `max_results` (1 to 200, default 40). A match is one line `path:line: text`, a context line is `path-line- text`, and a line longer than 200 characters is cut with its length. The first line of the answer says how many matches there are in all, so you know when the list was cut.\n\nExample: `{\"name\":\"search_files\",\"arguments\":{\"project\":\"my.game\",\"query\":\"function restoreMap\"}}`\n\nErrors: `E_NOT_FOUND` (project), `E_ARGS` (a missing query or a bad regular expression)."
+    ) { a ->
+        val id = project(a)
+        val query = str(a, "query")!!
+        val ignore = a.optBoolean("ignore_case", true)
+        val prefix = str(a, "prefix", false).orEmpty()
+        val around = int(a, "context", 0, 0, 3)
+        val most = int(a, "max_results", 40, 1, 200)
+        val rx = if (a.optBoolean("regex", false)) {
+            try {
+                Regex(query, if (ignore) setOf(RegexOption.IGNORE_CASE) else emptySet())
+            } catch (e: Exception) {
+                throw McpError("E_ARGS", "query is not a valid regular expression: ${e.message}", "Fix the expression, or send regex false to look for plain text.")
+            }
+        } else null
+        fun hit(line: String) = if (rx != null) rx.containsMatchIn(line) else line.contains(query, ignoreCase = ignore)
+        fun clip(line: String) = if (line.length > 200) line.take(200) + "... (${line.length} characters)" else line
+        val out = StringBuilder()
+        var total = 0
+        var shown = 0
+        var inFiles = 0
+        for (f in host.files(id).orEmpty()) {
+            if (f.kind == "binary" || !f.path.startsWith(prefix)) continue
+            val lines = (host.readText(id, f.path) ?: continue).split("\n")
+            var any = false
+            for ((i, line) in lines.withIndex()) {
+                if (!hit(line)) continue
+                any = true
+                total++
+                if (shown >= most || out.length > MAX_TEXT - 4000) continue
+                shown++
+                for (j in maxOf(0, i - around)..minOf(lines.size - 1, i + around)) {
+                    val sep = if (j == i) ":" else "-"
+                    out.append(f.path).append(sep).append(j + 1).append(sep).append(' ').append(clip(lines[j])).append('\n')
+                }
+                if (around > 0) out.append("--\n")
+            }
+            if (any) inFiles++
+        }
+        "# search_files in $id: $total matches in $inFiles files" + (if (shown < total) ", showing the first $shown (send a bigger max_results or a prefix)" else "") + "\n" + out
     }
 
     private fun sceneObjectsTool() = McpTool(

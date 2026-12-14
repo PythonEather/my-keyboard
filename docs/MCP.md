@@ -31,6 +31,7 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `list_projects` | List projects (read-only) |
 | `list_files` | List the files of a project (read-only) |
 | `read_file` | Read a text file (read-only) |
+| `search_files` | Search the text of a project (read-only) |
 | `scene_objects` | List the objects of a scene file (read-only) |
 | `read_log` | Read the script log of a project (read-only) |
 | `check_syntax` | Check a script for syntax mistakes (read-only) |
@@ -169,9 +170,9 @@ Arguments (JSON schema):
 
 ### `read_file`
 
-Reads a text file of a project (a script, a scene file, a map, an entity, a manifest). Long files come in pieces: use from_line and max_lines to page. Binary files (models, pictures, sounds) cannot be read.
+Reads a text file of a project (a script, a scene file, a map, an entity, a manifest). Long files come in pieces: use from_line and max_lines to page. A file with one very long line (a map saved as one line) is read by character instead: send from_char and max_chars. Binary files (models, pictures, sounds) cannot be read.
 
-Arguments: `project` and `path` (required), `from_line` (default 1), `max_lines` (default 300, at most 1000). The answer starts with a header line `# <path> lines A-B of N version V` so you know whether there is more. V is the version of the whole file: send it back as `if_version` with write_file so a change made by another AI in the meantime is not wiped. One answer is at most 60,000 characters.
+Arguments: `project` and `path` (required), `from_line` (default 1), `max_lines` (default 300, at most 1000). The answer starts with a header line `# <path> lines A-B of N version V` so you know whether there is more. V is the version of the whole file: send it back as `if_version` with write_file so a change made by another AI in the meantime is not wiped. A map or any file with one very long line cannot be paged by line: send `from_char` (counting from 0) and `max_chars` (default 20000, at most 60000) and the header becomes `# <path> chars A-B of N version V`. One answer is at most 60,000 characters.
 
 Example: `{"name":"read_file","arguments":{"project":"my.game","path":"main.lua","from_line":1,"max_lines":200}}`
 
@@ -198,11 +199,72 @@ Arguments (JSON schema):
     "max_lines": {
       "type": "integer",
       "description": "How many lines to return, 1 to 1000. Default 300."
+    },
+    "from_char": {
+      "type": "integer",
+      "description": "First character to return, counting from 0. Use it for a file with one very long line. Default: read by line."
+    },
+    "max_chars": {
+      "type": "integer",
+      "description": "How many characters to return with from_char, 1 to 60000. Default 20000."
     }
   },
   "required": [
     "project",
     "path"
+  ],
+  "additionalProperties": false
+}
+```
+
+### `search_files`
+
+Finds text in the files of one project and lists every match with its file, line number and the line. Use it to find where to edit instead of reading a whole file. Binary files are skipped.
+
+Arguments: `project` and `query` (required), `regex` (default false: query is plain text), `ignore_case` (default true), `prefix` (only paths that start with it, for example `maps/`), `context` (lines shown before and after each match, 0 to 3, default 0), `max_results` (1 to 200, default 40). A match is one line `path:line: text`, a context line is `path-line- text`, and a line longer than 200 characters is cut with its length. The first line of the answer says how many matches there are in all, so you know when the list was cut.
+
+Example: `{"name":"search_files","arguments":{"project":"my.game","query":"function restoreMap"}}`
+
+Errors: `E_NOT_FOUND` (project), `E_ARGS` (a missing query or a bad regular expression).
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string",
+      "description": "The project id from list_projects."
+    },
+    "query": {
+      "type": "string",
+      "description": "The text to look for, or a regular expression when regex is true."
+    },
+    "regex": {
+      "type": "boolean",
+      "description": "Treat query as a regular expression. Default false."
+    },
+    "ignore_case": {
+      "type": "boolean",
+      "description": "Ignore upper and lower case. Default true."
+    },
+    "prefix": {
+      "type": "string",
+      "description": "Only paths that start with this, for example maps/."
+    },
+    "context": {
+      "type": "integer",
+      "description": "Lines to show before and after each match, 0 to 3. Default 0."
+    },
+    "max_results": {
+      "type": "integer",
+      "description": "Most matches to show, 1 to 200. Default 40."
+    }
+  },
+  "required": [
+    "project",
+    "query"
   ],
   "additionalProperties": false
 }
@@ -1436,9 +1498,9 @@ Arguments (JSON schema):
 
 ### `write_file`
 
-Creates or replaces a whole text file (script, scene, map, entity). Needs the Write switch on the phone.
+Creates or replaces a whole text file (script, scene, map, entity). A file too big for one call goes in pieces: send the first with append false, then every next piece with append true, and give every piece except the last partial true. A partial piece is saved without the syntax or JSON check, and the last piece checks the whole file. The answer gives the length so far. Needs the Write switch on the phone.
 
-Creates or replaces a whole text file (script, scene, map, entity).
+Creates or replaces a whole text file (script, scene, map, entity). A file too big for one call goes in pieces: send the first with append false, then every next piece with append true, and give every piece except the last partial true. A partial piece is saved without the syntax or JSON check, and the last piece checks the whole file. The answer gives the length so far.
 
 Arguments (JSON schema):
 
@@ -1455,6 +1517,12 @@ Arguments (JSON schema):
     "text": {
       "type": "string"
     },
+    "append": {
+      "type": "boolean"
+    },
+    "partial": {
+      "type": "boolean"
+    },
     "if_version": {
       "type": "string"
     },
@@ -1470,9 +1538,9 @@ Arguments (JSON schema):
 
 ### `replace_in_file`
 
-Replaces one exact piece of text that occurs once in a file. Best for editing long scripts. Needs the Write switch on the phone.
+Replaces one exact piece of text that occurs once in a file. Best for editing long scripts. To change several places in one save, send edits (a list of old_str and new_str pairs) instead: they are applied in order, each old_str must occur exactly once in the text as it stands after the earlier ones, and the script is checked once at the end, so changes that only compile together can go together. If one edit fails nothing is saved. Needs the Write switch on the phone.
 
-Replaces one exact piece of text that occurs once in a file. Best for editing long scripts.
+Replaces one exact piece of text that occurs once in a file. Best for editing long scripts. To change several places in one save, send edits (a list of old_str and new_str pairs) instead: they are applied in order, each old_str must occur exactly once in the text as it stands after the earlier ones, and the script is checked once at the end, so changes that only compile together can go together. If one edit fails nothing is saved.
 
 Arguments (JSON schema):
 
@@ -1491,6 +1559,24 @@ Arguments (JSON schema):
     },
     "new_str": {
       "type": "string"
+    },
+    "edits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "old_str": {
+            "type": "string"
+          },
+          "new_str": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "old_str",
+          "new_str"
+        ]
+      }
     },
     "if_version": {
       "type": "string"

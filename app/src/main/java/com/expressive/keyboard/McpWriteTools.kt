@@ -40,13 +40,13 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
         val added = perms(next) - before
         if (added.isNotEmpty()) fail("MCP cannot add permissions (${added.sorted().joinToString()}).", "Permissions stay yours: allow them in the Studio. Taking one out is allowed.")
     }
-    fun put(project: String, stored: String, path: String, new: String, manifest: Boolean = false, agent: String = "", ifVersion: String = ""): String {
+    fun put(project: String, stored: String, path: String, new: String, manifest: Boolean = false, agent: String = "", ifVersion: String = "", check: Boolean = true): String {
         if (path == "plugin.json" && !manifest) fail("plugin.json cannot be changed with this tool.", "Use write_file or replace_in_file for plugin.json.")
         val exists = PluginPackage.list(stored).any { it.path == path }
         val before = if (exists) text(stored, path) else null
         McpFileLocks.guard(project, path, agent, ifVersion, before)
-        if (path.endsWith(".lua") || path.endsWith(".js")) host.syntax(new, path.endsWith(".lua"))?.let { fail("Not saved, syntax error: $it", "Fix it and send again.") }
-        if (path.endsWith(".json")) runCatching { if (new.trim().startsWith("[")) JSONArray(new) else JSONObject(new) }.onFailure { fail("Not saved, bad JSON: ${it.message}", "Fix it and send again.") }
+        if (check && (path.endsWith(".lua") || path.endsWith(".js"))) host.syntax(new, path.endsWith(".lua"))?.let { fail("Not saved, syntax error: $it", "Fix it and send again.") }
+        if (check && path.endsWith(".json")) runCatching { if (new.trim().startsWith("[")) JSONArray(new) else JSONObject(new) }.onFailure { fail("Not saved, bad JSON: ${it.message}", "Fix it and send again.") }
         val next = if (path == "plugin.json") {
             guardManifest(project, stored, new)
             val n = try { PluginPackage.write(stored, path, new) } catch (e: IllegalArgumentException) { fail("Not saved: ${e.message}", "Fix it and send again.") }
@@ -139,14 +139,41 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
     }
     return listOf(
         uiHelp, setControls, audioKit, pathKit, readSaves, *McpMotion.tools(w).toTypedArray(), *McpModels.tools(w).toTypedArray(), *McpMeshes.tools(w).toTypedArray(), *McpTextures.tools(w).toTypedArray(), *McpMaterials.tools(w).toTypedArray(), *McpShaders.tools(w).toTypedArray(), *McpShaderGraphs.tools(w).toTypedArray(), *McpSounds.tools(w).toTypedArray(), *McpFiles.tools(w).toTypedArray(),
-        tool("write_file", "Creates or replaces a whole text file (script, scene, map, entity).", """$file,"text":{"type":"string"},"if_version":{"type":"string"},"agent":{"type":"string"}""") { a, p, s ->
-            put(p, s, arg(a, "path"), arg(a, "text"), manifest = true, agent = agentOf(a), ifVersion = a.optString("if_version"))
+        tool("write_file", "Creates or replaces a whole text file (script, scene, map, entity). A file too big for one call goes in pieces: send the first with append false, then every next piece with append true, and give every piece except the last partial true. A partial piece is saved without the syntax or JSON check, and the last piece checks the whole file. The answer gives the length so far.", """$file,"text":{"type":"string"},"append":{"type":"boolean"},"partial":{"type":"boolean"},"if_version":{"type":"string"},"agent":{"type":"string"}""") { a, p, s ->
+            val path = arg(a, "path")
+            val partial = a.optBoolean("partial", false)
+            if (partial && path == "plugin.json") fail("plugin.json cannot be sent in pieces.", "Send it whole.")
+            val append = a.optBoolean("append", false)
+            val whole = if (append) (if (PluginPackage.list(s).any { it.path == path }) text(s, path) else "") + arg(a, "text") else arg(a, "text")
+            val saved = put(p, s, path, whole, manifest = true, agent = agentOf(a), ifVersion = a.optString("if_version"), check = !partial)
+            saved + (if (append || partial) " The file now has ${whole.length} characters." else "") +
+                (if (partial) " Not checked yet: send the last piece without partial to check the whole file." else "")
         },
-        tool("replace_in_file", "Replaces one exact piece of text that occurs once in a file. Best for editing long scripts.", """$file,"old_str":{"type":"string"},"new_str":{"type":"string"},"if_version":{"type":"string"},"agent":{"type":"string"}""") { a, p, s ->
-            val path = arg(a, "path"); val old = arg(a, "old_str"); val now = text(s, path)
-            val at = now.indexOf(old)
-            if (old.isEmpty() || at < 0 || now.indexOf(old, at + 1) >= 0) fail("old_str must occur exactly once.", "Read the file and send a longer, exact piece.")
-            put(p, s, path, now.replaceRange(at, at + old.length, arg(a, "new_str")), manifest = true, agent = agentOf(a), ifVersion = a.optString("if_version"))
+        tool("replace_in_file", "Replaces one exact piece of text that occurs once in a file. Best for editing long scripts. To change several places in one save, send edits (a list of old_str and new_str pairs) instead: they are applied in order, each old_str must occur exactly once in the text as it stands after the earlier ones, and the script is checked once at the end, so changes that only compile together can go together. If one edit fails nothing is saved.", """$file,"old_str":{"type":"string"},"new_str":{"type":"string"},"edits":{"type":"array","items":{"type":"object","properties":{"old_str":{"type":"string"},"new_str":{"type":"string"}},"required":["old_str","new_str"]}},"if_version":{"type":"string"},"agent":{"type":"string"}""") { a, p, s ->
+            val path = arg(a, "path")
+            var now = text(s, path)
+            val listed = a.opt("edits")
+            val pairs: List<Pair<String, String>> = if (listed != null) {
+                val arr = (listed as? JSONArray) ?: (listed as? String)?.let { runCatching { JSONArray(it) }.getOrNull() }
+                    ?: fail("edits must be a list of {old_str, new_str} pairs.", "Send \"edits\":[{\"old_str\":\"...\",\"new_str\":\"...\"}].")
+                if (arr.length() == 0 || arr.length() > 100) fail("edits must hold 1 to 100 pairs (got ${arr.length()}).", "Send fewer pairs per call.")
+                (0 until arr.length()).map { i ->
+                    val o = arr.optJSONObject(i) ?: fail("Edit ${i + 1} is not an object.", "Each edit is {\"old_str\":\"...\",\"new_str\":\"...\"}.")
+                    val old = o.opt("old_str") as? String ?: fail("Edit ${i + 1} has no text old_str.", "Each edit needs old_str and new_str as text.")
+                    val new = o.opt("new_str") as? String ?: fail("Edit ${i + 1} has no text new_str.", "Each edit needs old_str and new_str as text.")
+                    old to new
+                }
+            } else listOf(arg(a, "old_str") to arg(a, "new_str"))
+            for ((i, pair) in pairs.withIndex()) {
+                val old = pair.first
+                val at = now.indexOf(old)
+                if (old.isEmpty() || at < 0 || now.indexOf(old, at + 1) >= 0) {
+                    if (pairs.size == 1) fail("old_str must occur exactly once.", "Read the file and send a longer, exact piece.")
+                    fail("Edit ${i + 1} of ${pairs.size}: old_str must occur exactly once, in the text as it stands after the earlier edits. Nothing was saved.", "Read the file and send a longer, exact piece.")
+                }
+                now = now.replaceRange(at, at + old.length, pair.second)
+            }
+            put(p, s, path, now, manifest = true, agent = agentOf(a), ifVersion = a.optString("if_version"))
         },
         tool("lock_file", "Holds a file for one AI so another AI cannot write it. Send your agent name. The hold ends after seconds (default 300, at most 900) or with unlock_file. Everyone can still read the file. It covers write_file, replace_in_file, edit_object, add_object and set_controls.", """$file,"agent":{"type":"string"},"seconds":{"type":"integer"}""") { a, p, _ ->
             val agent = agentOf(a).ifEmpty { fail("Missing \"agent\".", "Send a short name for yourself, for example \"claude\".") }

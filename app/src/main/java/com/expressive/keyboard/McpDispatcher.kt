@@ -99,7 +99,7 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
 
     private fun call(id: Any, params: JSONObject, started: Long): Reply {
         val name = params.optString("name", "")
-        val args = params.optJSONObject("arguments") ?: JSONObject()
+        val args = params.optJSONObject("arguments") ?: (params.opt("arguments") as? String)?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() } ?: JSONObject()
         val shownIn = McpConsole.clip(args.toString())
         val tool = toolbox.find(name)
         if (tool == null) {
