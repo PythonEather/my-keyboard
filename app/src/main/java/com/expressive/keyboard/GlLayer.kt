@@ -874,6 +874,14 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         return if (item.auto) min(min(asked, GlThermal.fpsCap()), GlTier.current.fpsCap) else asked   // beta 69: the tier has a frame-rate ceiling too
     }
 
+    /**
+     * 12.2.0 beta 21: the frame rate the two governors (resolution and quality tier) judge the frame cost against. The layer is still drawn
+     * at [effectiveFps] (60 unless the heat or the tier asks for less), but a plugin that set a lower fps (30 when it sets none) gets the
+     * longer budget of that fps, so a game that runs steadily at 30 to 40 fps is not stepped down for missing 60. A plugin with fps = 60
+     * keeps the 16.7 ms budget.
+     */
+    private fun budgetFps(item: OverlayItem.Gl): Int = min(effectiveFps(item), item.fps.coerceIn(1, 60))
+
     /** 12.1.0 beta 26: a layer that starts (or a different one) takes the step it last settled on, not full resolution. */
     private fun rememberLevel(item: OverlayItem.Gl) {
         // compared without building a string, because this runs on every pass of the drawing loop
@@ -897,7 +905,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     private fun govern(item: OverlayItem.Gl, costNanos: Long) {
         if (item.auto) {
             GlThermal.poll(app)
-            governor.frame(costNanos / 1_000_000.0, 1000.0 / effectiveFps(item), item.minScale)
+            governor.frame(costNanos / 1_000_000.0, 1000.0 / budgetFps(item), item.minScale)
             val grain = if (smoothOn) 50f else 20f
             quality = ((governor.factor * GlThermal.scaleFactor() * grain).roundToInt() / grain).coerceIn(0.1f, 1f)
             // beta 26: a step that has held for four seconds or so is remembered for the next start of this layer
@@ -914,7 +922,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         if (item.auto) {
             quality = min(quality, GlTier.current.maxScale)
             if (GlTier.auto) {
-                val moved = tierGov.frame(costNanos / 1_000_000.0, 1000.0 / effectiveFps(item), governor.atFloor, governor.atFull)
+                val moved = tierGov.frame(costNanos / 1_000_000.0, 1000.0 / budgetFps(item), governor.atFloor, governor.atFull)
                 if (moved != 0) {
                     val why = if (moved < 0) "the resolution was at its lowest step and frames stayed over budget" else "frames stayed well under budget at full resolution"
                     GlTier.move(moved, why)?.let { GlTierStore.keep(app, it) }

@@ -563,3 +563,21 @@ The **Mesh** button of the docked Studio opens an editor that makes low poly mod
 **Slow-shader warnings.** The text check warns about `highp`, `discard`, loops, noise calls, two or more sin/cos/pow-type calls and two or more `texture2D` calls. They show in the shader editor, in `check_shader` and in the Log tab. They count words in the text and are not measurements.
 
 **Tested.** Nothing was compiled, no unit test was run and nothing was tried on a phone.
+
+
+## Frame budget and plugin.json over MCP (12.2.0 beta 21)
+
+**Frame budget.** The resolution governor and the quality tier governor compare the cost of a frame with a budget. Before beta 21 the budget was always 60 fps (16.7 ms). Now it is the fps of the layer (`fps`, 30 when the plugin sets none), or less when the heat limit or the tier's frame-rate ceiling asks for less. A plugin with `fps = 60` keeps the 16.7 ms budget. The layer is still drawn at up to 60 fps, so a game that is cheap enough still runs at 60.
+
+- **What it changes.** A game that runs steadily at 30 to 40 fps is no longer stepped down in resolution for missing 60.
+- **What it does not change.** The tier ceilings (Low: 70% resolution and 30 fps), a layer with `autoQuality: false` (not governed at all), and the shadow level of 3D scenes (it still judges frames against 60 fps).
+
+**plugin.json over MCP.** `write_file` and `replace_in_file` can change `plugin.json` of a project of yours. They need the Write switch, as before.
+
+- The `id` must stay the same.
+- MCP cannot add a permission. It can take one out. Permissions are allowed in the Studio.
+- A manifest the app would refuse is not saved, and the answer says why. Nothing is changed in that case.
+- The old manifest is kept for the `undo` tool. The plugin is reloaded the way any other saved change reloads it.
+- The other write tools (`set_controls`, `edit_object`, `add_object`) still refuse `plugin.json`. The tool texts did not change, so `docs/MCP.md` did not change.
+
+**Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. No new unit test.

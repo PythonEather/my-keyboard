@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 21
+
+- **Resolution follows the plugin's fps.** The governor that lowers the resolution (and the one that lowers the quality tier) now judges how long a frame takes against the fps the plugin asked for (30 when it sets none), not always against 60. A game that runs steadily at 30 to 40 fps is no longer stepped down for missing 60. A plugin with `fps = 60` keeps the 60 fps budget, and 3D layers are still drawn at up to 60 fps as before.
+- **plugin.json over MCP.** `write_file` and `replace_in_file` can now change `plugin.json` (needs the Write switch). The id must stay the same, MCP cannot add a permission (taking one out is fine), and a manifest the app would refuse is not saved. Undo brings the old one back.
+- Not compiled, no test run, not tried on a phone. A phone on the Low quality tier keeps that tier's 70% resolution ceiling and 30 fps ceiling.
+
 ## 12.2.0 beta 20
 
 - **Ambient glow** (Settings, Extra effects). A soft light at the top of the keyboard, under the keys. Only in Dark and AMOLED looks. The colour follows your accent colour or you pick one; strength and reach are sliders. It switches itself off when the keyboard has a photo or video wallpaper.

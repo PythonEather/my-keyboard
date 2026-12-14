@@ -90,6 +90,7 @@ internal class AndroidStudioWriter(private val app: Context) : StudioWriter {
     private fun install(project: String, text: String) {
         PluginRepository.importText(app, text, startOn = if (PluginRepository.isEnabled(project)) null else false).getOrThrow()
     }
+    override fun validate(stored: String) { PluginParser.parse(stored, false) }
     override fun save(project: String, old: String, new: String) { snaps.save(project, old); install(project, new) }
     override fun undo(project: String): Boolean {
         val last = snaps.list(project).firstOrNull() ?: return false

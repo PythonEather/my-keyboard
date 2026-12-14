@@ -8,6 +8,8 @@ interface StudioWriter {
     fun allowed(): Boolean
     /** The stored text of the user's own project, or null (missing or built in). */
     fun stored(project: String): String?
+    /** 12.2.0 beta 21: throws when the app would refuse to install this stored plugin (a manifest it cannot read). Changes nothing. */
+    fun validate(stored: String) {}
     /** Keeps a copy of the old text, then installs the new one without changing on/off. */
     fun save(project: String, old: String, new: String)
     fun undo(project: String): Boolean
@@ -27,13 +29,28 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
         synchronized(w) { run(a, project, w.stored(project) ?: fail("No project of yours with id \"$project\".", "Built-in plugins cannot be changed.")) }
     }
     fun text(stored: String, path: String) = PluginPackage.read(stored, path) ?: fail("No text file \"$path\".", "Use list_files.")
-    fun put(project: String, stored: String, path: String, new: String): String {
-        if (path == "plugin.json") fail("plugin.json cannot be changed over MCP.", "It holds the permissions; the user edits it in the Studio.")
+    /** 12.2.0 beta 21: what a plugin.json written over MCP may not do. The id stays, and no permission is added (taking one out is fine). */
+    fun guardManifest(project: String, stored: String, new: String) {
+        val next = runCatching { JSONObject(new) }.getOrNull() ?: fail("plugin.json must be a JSON object.", "Send { ... } with the id of the project.")
+        if (next.optString("id") != project) fail("The id cannot be changed over MCP.", "Keep \"id\": \"$project\".")
+        fun perms(o: JSONObject?): Set<String> = o?.optJSONArray("permissions")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() } ?: emptySet()
+        val before = perms(PluginPackage.read(stored, "plugin.json")?.let { runCatching { JSONObject(it) }.getOrNull() })
+        val added = perms(next) - before
+        if (added.isNotEmpty()) fail("MCP cannot add permissions (${added.sorted().joinToString()}).", "Permissions stay yours: allow them in the Studio. Taking one out is allowed.")
+    }
+    fun put(project: String, stored: String, path: String, new: String, manifest: Boolean = false): String {
+        if (path == "plugin.json" && !manifest) fail("plugin.json cannot be changed with this tool.", "Use write_file or replace_in_file for plugin.json.")
         val exists = PluginPackage.list(stored).any { it.path == path }
         if (exists) text(stored, path)
         if (path.endsWith(".lua") || path.endsWith(".js")) host.syntax(new, path.endsWith(".lua"))?.let { fail("Not saved, syntax error: $it", "Fix it and send again.") }
         if (path.endsWith(".json")) runCatching { if (new.trim().startsWith("[")) JSONArray(new) else JSONObject(new) }.onFailure { fail("Not saved, bad JSON: ${it.message}", "Fix it and send again.") }
-        w.save(project, stored, if (exists) PluginPackage.write(stored, path, new) else PluginPackage.add(stored, path, new))
+        val next = if (path == "plugin.json") {
+            guardManifest(project, stored, new)
+            val n = try { PluginPackage.write(stored, path, new) } catch (e: IllegalArgumentException) { fail("Not saved: ${e.message}", "Fix it and send again.") }
+            try { w.validate(n) } catch (e: Exception) { fail("Not saved, the app would refuse this plugin.json: ${e.message}", "Fix it and send again. The installed version did not change.") }
+            n
+        } else if (exists) PluginPackage.write(stored, path, new) else PluginPackage.add(stored, path, new)
+        w.save(project, stored, next)
         return "Saved $path in $project. The undo tool brings back the previous version."
     }
     fun scene(a: JSONObject, project: String, stored: String, change: (JSONArray) -> Unit): String {
@@ -118,13 +135,13 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
     return listOf(
         uiHelp, setControls, audioKit, pathKit, readSaves, *McpMotion.tools(w).toTypedArray(), *McpModels.tools(w).toTypedArray(), *McpMeshes.tools(w).toTypedArray(), *McpTextures.tools(w).toTypedArray(), *McpMaterials.tools(w).toTypedArray(), *McpShaders.tools(w).toTypedArray(), *McpShaderGraphs.tools(w).toTypedArray(),
         tool("write_file", "Creates or replaces a whole text file (script, scene, map, entity).", """$file,"text":{"type":"string"}""") { a, p, s ->
-            put(p, s, arg(a, "path"), arg(a, "text"))
+            put(p, s, arg(a, "path"), arg(a, "text"), manifest = true)
         },
         tool("replace_in_file", "Replaces one exact piece of text that occurs once in a file. Best for editing long scripts.", """$file,"old_str":{"type":"string"},"new_str":{"type":"string"}""") { a, p, s ->
             val path = arg(a, "path"); val old = arg(a, "old_str"); val now = text(s, path)
             val at = now.indexOf(old)
             if (old.isEmpty() || at < 0 || now.indexOf(old, at + 1) >= 0) fail("old_str must occur exactly once.", "Read the file and send a longer, exact piece.")
-            put(p, s, path, now.replaceRange(at, at + old.length, arg(a, "new_str")))
+            put(p, s, path, now.replaceRange(at, at + old.length, arg(a, "new_str")), manifest = true)
         },
         tool("edit_object", "Moves, rotates, scales, hides or shows an object listed in a scene file.", """$file,"id":{"type":"string"},"pos":{"type":"array"},"rot":{"type":"array"},"scale":{},"visible":{"type":"boolean"}""") { a, p, s ->
             scene(a, p, s) { list ->
