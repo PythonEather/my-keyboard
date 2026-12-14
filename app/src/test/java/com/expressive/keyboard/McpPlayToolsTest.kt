@@ -24,6 +24,11 @@ class McpPlayToolsTest {
         val timers = ArrayList<Timer>()
         var lastDelay = -1L
 
+        var background = false
+        var headlessPlays = 0
+
+        override fun backgroundOn() = background
+        override fun playHeadless(project: String): Int { headlessPlays++; session = next++; return session }
         override fun openProject() = open
         override fun sceneVisible() = visible
         override fun session() = session
@@ -65,6 +70,23 @@ class McpPlayToolsTest {
     private fun code(block: () -> Unit): String {
         try { block() } catch (e: McpError) { return e.code }
         throw AssertionError("expected an McpError")
+    }
+
+    @Test fun withTheBackgroundSwitchOnAProjectPlaysWithNoStudio() {
+        studio.open = null
+        studio.background = true
+        val text = playTool.run(args())
+        assertTrue(text, text.contains("in the background"))
+        assertEquals(1, studio.headlessPlays)
+        assertEquals(0, studio.plays)
+        stopTool.run(args())
+        assertEquals(1, studio.stops)
+    }
+
+    @Test fun withTheBackgroundSwitchOffTheStudioIsStillNeeded() {
+        studio.open = null
+        assertEquals("E_NOT_OPEN", code { playTool.run(args()) })
+        assertEquals(0, studio.headlessPlays)
     }
 
     @Test fun bothToolsAreListedWithDocsInTheToolbox() {

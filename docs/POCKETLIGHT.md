@@ -627,3 +627,9 @@ An AI can run out of usage in the middle of a job, and the phone cannot know: it
 - **Log.** Stale time, Release and Reassign write a line to the MCP console, like the other slot actions.
 - **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. New tests are in `McpTeamTest`.
 
+### Background play, read_docs and the rendering wiki (12.2.0 beta 28)
+
+- **Background play.** With the switch **Play in the background** on the MCP page (off by default) and no Studio open, `play_project` runs the project with no screen: the phone sends the frame events itself. This changes the beta 78 rule that the Studio has to be open. The 30 s limit, the Write switch and `stop_project` work as before. Nothing is drawn, and the project must be on.
+- **`read_docs`.** Serves `PLUGINS.md`, `docs/RENDERING.md` and `docs/POCKETLIGHT.md` from `app/src/main/assets/docs/`. The copies must equal the originals (`McpManualsTest`): after editing one, copy it there.
+- **Tested.** Nothing was compiled, no unit test was run and nothing was tried on a phone.
+

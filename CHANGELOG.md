@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 28
+
+- **MCP: play in the background.** A new switch on the MCP page, **Play in the background** (off by default, saved). With it on and no Studio open, `play_project` runs the project with no screen for up to 30 s and `stop_project` ends it. It still needs Write, and the project must be on. Nothing is drawn: have the script `kb.log` what you want to check. Opening the Studio during a run ends it.
+- **MCP: `read_docs`.** An AI can read the manuals inside the app one section at a time, or search them: `plugins` (the API), `rendering` and `pocketlight` (the file formats). It needs no Write switch.
+- **A rendering wiki, `docs/RENDERING.md`.** How the engine draws a frame: order of passes, lighting formulas, shadows, instancing, limits, quality tiers and what the engine does not do.
+- **The server instructions** now say that PocketLight uses Jolt Physics, that +Y is up, and to call `read_docs` before guessing.
+- **Manual fixes.** A scene holds up to 4096 objects and 32 models (the text said 2048 and 16).
+
 ## 12.2.0 beta 27
 
 - **Safer Sound Lab, for AIs that cannot hear.** Noise is now capped at 0.7 (0.9 for a whoosh) and its filter at 2400 Hz, so a sound can no longer turn into the static of a TV with no signal, whatever an AI asks for. The Noise slider in the Studio is capped the same way. Two new presets, **Powerup** (four rising steps) and **Whoosh** (filtered noise that swells and fades), are buttons in the SFX maker and types of `make_sfx`.

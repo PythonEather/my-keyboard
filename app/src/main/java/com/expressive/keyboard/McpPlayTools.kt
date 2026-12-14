@@ -9,7 +9,11 @@ import java.util.Locale
  * with read_log. The run always ends by itself: Stop is pressed for it when the time is up.
  *
  *  - The Studio must already be open on that project with its Scene tab on screen. That is where a game runs (the Studio sends the frame
- *    events and opens the game's screen), so there is nothing to Play without it. Nothing is started in the background.
+ *    events and opens the game's screen), so there is nothing to Play without it.
+ *  - 12.2.0 beta 28: unless the user switched on "Play in the background" (MCP page). Then, with no Studio open, play_project runs the project
+ *    with no screen at all: the phone sends its frame events itself (see ScriptHost.headlessStart). The scripts, timers, physics, sound and
+ *    log run as in the Studio; nothing is drawn, because there is no GL surface. The project must be on (set_enabled). The 30 s limit and
+ *    the rules below stay the same. A Studio that the user opens during the run takes over and ends it.
  *  - play_project needs the Write switch (it runs the project's script, with its sound and vibration). stop_project does not: ending a run
  *    is always allowed, also after Write was switched off.
  *  - MCP only ends a run it started. A Play that the user pressed in the Studio is never stopped by a tool, and the time limit never
@@ -36,6 +40,15 @@ interface StudioPlayer {
 
     /** Presses Stop (back to edit mode). */
     fun stop()
+
+    /** 12.2.0 beta 28: true when the user switched on "Play in the background" on the MCP page. */
+    fun backgroundOn(): Boolean = false
+
+    /**
+     * 12.2.0 beta 28: plays [project] with no Studio on screen and returns the number of the new session. Used only when [openProject] is null and
+     * [backgroundOn] is true. Throws [McpError] when the project is not running or the phone does not answer. [stop] ends it.
+     */
+    fun playHeadless(project: String): Int = throw McpError("E_UNAVAILABLE", "This phone cannot play in the background from here.", "Update the app.")
 
     /** Calls [r] once, after [ms] milliseconds, on another thread. The returned function cancels it. */
     fun later(ms: Long, r: () -> Unit): () -> Unit
@@ -83,18 +96,24 @@ class McpPlay(private val p: StudioPlayer) {
     @Synchronized
     fun start(project: String, seconds: Int): String {
         dropStale()
-        val open = p.openProject() ?: throw McpError(
-            "E_NOT_OPEN", "The Studio is not open on a project.",
-            "On the phone: PocketLight, Open Studio, Edit in Studio on $project, and leave the Scene tab on screen. Then call play_project again."
-        )
-        if (open != project) throw McpError(
-            "E_NOT_OPEN", "The Studio has \"$open\" open, not \"$project\".",
-            "Open $project in the Studio, or send project \"$open\"."
-        )
-        if (!p.sceneVisible()) throw McpError(
-            "E_NOT_OPEN", "The Studio is open, but its Scene tab is not on screen, and a game runs only there.",
-            "Tap the Scene tab on the phone and call play_project again."
-        )
+        val open = p.openProject()
+        // 12.2.0 beta 28: with the background switch on and no Studio open, the project is played with no screen at all
+        val background = open == null && p.backgroundOn()
+        if (!background) {
+            if (open == null) throw McpError(
+                "E_NOT_OPEN", "The Studio is not open on a project.",
+                "On the phone: PocketLight, Open Studio, Edit in Studio on $project, and leave the Scene tab on screen. Then call play_project again. " +
+                    "Or ask the user to switch on \"Play in the background\" on the AI (MCP) page: then no Studio is needed."
+            )
+            if (open != project) throw McpError(
+                "E_NOT_OPEN", "The Studio has \"$open\" open, not \"$project\".",
+                "Open $project in the Studio, or send project \"$open\"."
+            )
+            if (!p.sceneVisible()) throw McpError(
+                "E_NOT_OPEN", "The Studio is open, but its Scene tab is not on screen, and a game runs only there.",
+                "Tap the Scene tab on the phone and call play_project again."
+            )
+        }
         if (p.session() != 0) {
             val mine = run
             if (mine != null) {
@@ -103,15 +122,16 @@ class McpPlay(private val p: StudioPlayer) {
             }
             throw McpError("E_BUSY", "A play session that was started in the Studio is running.", "Press Stop in the Studio first. A tool never ends a session you started yourself.")
         }
-        p.log(project, "mcp: play requested ($seconds s limit)")
-        val id = p.play()
+        p.log(project, "mcp: play requested ($seconds s limit" + (if (background) ", in the background" else "") + ")")
+        val id = if (background) p.playHeadless(project) else p.play()
         val started = p.nowMs()
         val cancel = p.later(seconds * 1000L) { timeUp(id, seconds) }
         run = Run(project, id, started, started + seconds * 1000L, cancel)
-        p.log(project, "mcp: play started, it stops by itself after $seconds s")
-        return "Playing $project for up to $seconds s. It stops by itself; stop_project ends it sooner. " +
+        p.log(project, "mcp: play started" + (if (background) " in the background" else "") + ", it stops by itself after $seconds s")
+        return "Playing $project" + (if (background) " in the background (no Studio needed)" else "") + " for up to $seconds s. It stops by itself; stop_project ends it sooner. " +
             "Read what happened with read_log (lines that start with \"mcp:\" mark the start and the end of the run), " +
-            "and use scene_objects or the log again after a few seconds to see the game move."
+            "and read the log again after a few seconds to see the game move." +
+            (if (background) " Nothing is drawn in the background: have the script kb.log what you want to check, then read_log." else "")
     }
 
     private fun timeUp(session: Int, seconds: Int) {
@@ -166,14 +186,16 @@ fun mcpPlayTools(w: StudioWriter, play: McpPlay): List<McpTool> {
 
     val playProject = McpTool(
         "play_project", "Play a project for up to 30 seconds",
-        "Presses Play in the Studio for a project and lets it run for up to ${McpPlay.MAX_SECONDS} seconds, then presses Stop by itself. The Studio must be open on that project with its Scene tab on screen. Needs the Write switch on the phone.",
-        """{"type":"object","properties":{"project":{"type":"string","description":"The project id from list_projects. The Studio must have it open."},"seconds":{"type":"integer","description":"How long to let it run, 1 to 30. Default 30."}},"required":["project"]}""",
+        "Presses Play in the Studio for a project and lets it run for up to ${McpPlay.MAX_SECONDS} seconds, then presses Stop by itself. The Studio must be open on that project with its Scene tab on screen, unless the user switched on Play in the background (MCP page). Needs the Write switch on the phone.",
+        """{"type":"object","properties":{"project":{"type":"string","description":"The project id from list_projects. The Studio must have it open, unless Play in the background is on."},"seconds":{"type":"integer","description":"How long to let it run, 1 to 30. Default 30."}},"required":["project"]}""",
         "Use it to try a project the way a player would, then read what happened with `read_log` (and `scene_objects` for where things are). " +
             "The answer comes back at once; the game keeps running on the phone until the time is up or you call `stop_project`. " +
             "Before Play the Studio is in edit mode: the game stands still and is silent. Play starts it again from its edit state, with its timers, sound and vibration, exactly as the Play button does.\n\n" +
-            "Rules: the user has to have the project open in the Studio (PocketLight, Open Studio, Edit in Studio) with the Scene tab on screen, because a game only runs there; the tool never opens anything in the background. " +
+            "Rules: the user has to have the project open in the Studio (PocketLight, Open Studio, Edit in Studio) with the Scene tab on screen, because a game only runs there. " +
+            "The one exception is the switch Play in the background on the AI (MCP) page (off by default): with it on and no Studio open, the project is played with no screen at all, so you can play and stop without the user in the scene. " +
+            "The project must be on (`set_enabled`); nothing is drawn, so make the script `kb.log` what you want to check and use `read_log` (`scene_objects` reads the scene file, not the running game). If the user opens the Studio during a background run, the Studio takes over and the run ends. " +
             "A Play that the user pressed in the Studio is never ended by a tool (`E_BUSY`). The limit is 30 seconds for every run, so ask for fewer seconds when a short look is enough.\n\n" +
-            "Log lines in the project's own log: `mcp: play requested (N s limit)`, `mcp: play started, it stops by itself after N s` and `mcp: play stopped (why) after N s`. " +
+            "Log lines in the project's own log: `mcp: play requested (N s limit)`, `mcp: play started, it stops by itself after N s` (a background run says `in the background` in both) and `mcp: play stopped (why) after N s`. " +
             "The why is `the N s limit`, `stop_project`, or the MCP switch being turned off; if the user pressed Stop in the Studio first the note says `stopped in the Studio`.\n\n" +
             "Example: `{\"name\":\"play_project\",\"arguments\":{\"project\":\"my.game\",\"seconds\":20}}`, wait about 20 seconds, then `read_log` with `project` `my.game`.",
         readOnly = false

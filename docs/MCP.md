@@ -35,6 +35,7 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `read_log` | Read the script log of a project (read-only) |
 | `check_syntax` | Check a script for syntax mistakes (read-only) |
 | `read_console` | Read the MCP console (read-only) |
+| `read_docs` | Read the PocketLight manuals (read-only) |
 | `ui_kit` | In-game UI kit reference (read-only) |
 | `set_controls` | set controls (changes a project) |
 | `audio_kit` | Positional audio reference (read-only) |
@@ -342,6 +343,45 @@ Arguments (JSON schema):
     "max_lines": {
       "type": "integer",
       "description": "How many of the newest entries, 1 to 200. Default 30."
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+### `read_docs`
+
+Reads the manuals that come with the app, so you can learn how PocketLight works instead of guessing: the plugin API (`plugins`), how the engine draws a frame (`rendering`) and the project file formats (`pocketlight`). Needs no Write switch.
+
+PocketLight is a low-poly 3D engine. It uses Jolt Physics (`kb.physics`), +Y is up, the world is right-handed, and scripts are Lua or JavaScript. Read the manual before you guess how something works.
+
+Start with no arguments: the list of manuals. Then `doc` alone gives the outline with section numbers, and `doc` with `topic` gives one section (a number, or a word of its heading). `query` searches every line of the manuals, or only `doc`, and shows the section of each hit. A long section comes in parts of about 24,000 characters, and the answer ends with the `offset` to continue from. Ask for sections, not everything: that keeps the cost low.
+
+If you are lost, read the `rendering` manual first: it says what the engine does and does not do.
+
+Examples: `{"name":"read_docs","arguments":{}}`, `{"name":"read_docs","arguments":{"doc":"plugins","topic":"Physics"}}` and `{"name":"read_docs","arguments":{"query":"kb.physics"}}`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "doc": {
+      "type": "string",
+      "description": "Which manual: plugins, rendering or pocketlight. Leave out to list them."
+    },
+    "topic": {
+      "type": "string",
+      "description": "One section of the manual: its number from the outline, or a word of its heading, for example Physics."
+    },
+    "query": {
+      "type": "string",
+      "description": "Search the lines of the manuals for this text instead (all of them, or only doc)."
+    },
+    "offset": {
+      "type": "integer",
+      "description": "Where to continue a long section, from the continues line of the last answer. Default 0."
     }
   },
   "additionalProperties": false
@@ -1673,13 +1713,13 @@ Arguments (JSON schema):
 
 ### `play_project`
 
-Presses Play in the Studio for a project and lets it run for up to 30 seconds, then presses Stop by itself. The Studio must be open on that project with its Scene tab on screen. Needs the Write switch on the phone.
+Presses Play in the Studio for a project and lets it run for up to 30 seconds, then presses Stop by itself. The Studio must be open on that project with its Scene tab on screen, unless the user switched on Play in the background (MCP page). Needs the Write switch on the phone.
 
 Use it to try a project the way a player would, then read what happened with `read_log` (and `scene_objects` for where things are). The answer comes back at once; the game keeps running on the phone until the time is up or you call `stop_project`. Before Play the Studio is in edit mode: the game stands still and is silent. Play starts it again from its edit state, with its timers, sound and vibration, exactly as the Play button does.
 
-Rules: the user has to have the project open in the Studio (PocketLight, Open Studio, Edit in Studio) with the Scene tab on screen, because a game only runs there; the tool never opens anything in the background. A Play that the user pressed in the Studio is never ended by a tool (`E_BUSY`). The limit is 30 seconds for every run, so ask for fewer seconds when a short look is enough.
+Rules: the user has to have the project open in the Studio (PocketLight, Open Studio, Edit in Studio) with the Scene tab on screen, because a game only runs there. The one exception is the switch Play in the background on the AI (MCP) page (off by default): with it on and no Studio open, the project is played with no screen at all, so you can play and stop without the user in the scene. The project must be on (`set_enabled`); nothing is drawn, so make the script `kb.log` what you want to check and use `read_log` (`scene_objects` reads the scene file, not the running game). If the user opens the Studio during a background run, the Studio takes over and the run ends. A Play that the user pressed in the Studio is never ended by a tool (`E_BUSY`). The limit is 30 seconds for every run, so ask for fewer seconds when a short look is enough.
 
-Log lines in the project's own log: `mcp: play requested (N s limit)`, `mcp: play started, it stops by itself after N s` and `mcp: play stopped (why) after N s`. The why is `the N s limit`, `stop_project`, or the MCP switch being turned off; if the user pressed Stop in the Studio first the note says `stopped in the Studio`.
+Log lines in the project's own log: `mcp: play requested (N s limit)`, `mcp: play started, it stops by itself after N s` (a background run says `in the background` in both) and `mcp: play stopped (why) after N s`. The why is `the N s limit`, `stop_project`, or the MCP switch being turned off; if the user pressed Stop in the Studio first the note says `stopped in the Studio`.
 
 Example: `{"name":"play_project","arguments":{"project":"my.game","seconds":20}}`, wait about 20 seconds, then `read_log` with `project` `my.game`.
 
@@ -1691,7 +1731,7 @@ Arguments (JSON schema):
   "properties": {
     "project": {
       "type": "string",
-      "description": "The project id from list_projects. The Studio must have it open."
+      "description": "The project id from list_projects. The Studio must have it open, unless Play in the background is on."
     },
     "seconds": {
       "type": "integer",

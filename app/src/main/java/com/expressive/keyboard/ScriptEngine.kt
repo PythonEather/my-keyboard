@@ -937,6 +937,57 @@ object ScriptHost {
     /** 12.1.0 beta 78: the project the docked Studio has open right now (it sets this while it is on screen), or null. Used by the MCP play tools. */
     fun studioProject(): String? = studioPlugin
 
+    // 12.2.0 beta 28: background play for the MCP play tools. With no Studio on screen nothing sends the game's frame events, so a small loop on the main
+    // thread does it (about 60 a second) and opens the game's screen the way the Studio does. It only ever runs for a play_project call and ends with it.
+    @Volatile private var headless: String? = null
+    private var headlessLast = 0L
+    private var headlessOpenAt = 0L
+    private val headlessTick = object : Runnable {
+        override fun run() {
+            val id = headless ?: return
+            val now = SystemClock.uptimeMillis()
+            // the Studio calls studioOpen twice a second: it opens the screen once per load and wakes the timers that were parked
+            if (now - headlessOpenAt >= 500L) { headlessOpenAt = now; studioOpen(id, true) }
+            val dt = now - headlessLast
+            if (dt >= 15L) {
+                headlessLast = now
+                if (StudioRuntime.playing && wantsFrames) studioFrame(dt.coerceAtMost(250L))
+            }
+            if (headless != null) main.postDelayed(this, 16L)
+        }
+    }
+
+    /** The project that a background run is playing, or null. */
+    fun headlessProject(): String? = headless
+
+    /**
+     * Plays [project] with no Studio on screen (main thread). Returns null when it started, otherwise why it could not. The project has to be
+     * running already (it is a plugin that is on), because a project that is off is not loaded and there is nothing to play.
+     */
+    fun headlessStart(project: String): String? {
+        if (headless != null) return "A background run is already going."
+        if (studioPlugin != null) return "The Studio is open, so the Studio plays."
+        if (mods[project] == null) return "$project is not running. Call set_enabled with on true, wait a second, and call play_project again."
+        StudioRuntime.reset()
+        headless = project
+        headlessLast = SystemClock.uptimeMillis()
+        headlessOpenAt = headlessLast
+        studioOpen(project, true)
+        studioPlay()
+        main.postDelayed(headlessTick, 16L)
+        return null
+    }
+
+    /** Ends a background run (main thread): back to the edit state, the game's screen closed, nothing left on. */
+    fun headlessStop() {
+        if (headless == null) return
+        headless = null
+        main.removeCallbacks(headlessTick)
+        studioStop()
+        studioEnd()
+        StudioRuntime.reset()
+    }
+
     /**
      * 12.1.0 beta 78: runs [block] on the main thread and waits up to [waitMs] for it. Returns false when it did not finish in time (the block may
      * still run later). A failure inside [block] is thrown again on the calling thread.
@@ -972,7 +1023,9 @@ object ScriptHost {
         private set
 
     /** Called by the open Studio a few times a second; it opens the screen only once for each load of the plugin. */
-    fun studioOpen(pluginId: String) {
+    fun studioOpen(pluginId: String, fromHeadless: Boolean = false) {
+        // 12.2.0 beta 28: a Studio that opens takes the screen from a background run and ends it
+        if (!fromHeadless && headless != null) headlessStop()
         studioPlugin = pluginId
         val m = mods[pluginId] ?: return
         if (studioRuns(m) && m.parked.isNotEmpty()) {

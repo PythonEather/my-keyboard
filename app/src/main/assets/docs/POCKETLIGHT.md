@@ -1,0 +1,635 @@
+# PocketLight contract, version 1
+
+Status: approved by the author on 2026-12-08. Beta 53 builds the `engine` header field, `kb.engine()` and the `version` field of map and entity files (marked **Built in beta 53**). Everything else here describes what the app already does, or is a proposal until built. Decisions made by the author are marked **Decided**.
+
+It describes what the engine does today (read from `PLUGINS.md` and the source at beta 52) and calls that **engine 1**. Lines marked **Proposal** are new ideas, not facts. Lines marked **Open** need a decision from the author.
+
+## 1. What a contract means here
+
+- A thing marked **stable** keeps working the same way in every later version of engine 1. It is never removed and never changes meaning.
+- The app may add new things to engine 1. A plugin that does not use them is not affected.
+- A change that would break a stable thing waits for engine 2.
+- A thing marked **experimental** may change in any beta. Authors use it at their own risk.
+
+## 2. The plugin header
+
+Fields the app reads today (`Plugins.kt`):
+
+| Field | Meaning |
+|---|---|
+| `id` | 2 to 64 characters: letters, digits, `. _ -`. Installing the same `id` again updates the plugin |
+| `name` | Name shown in the list |
+| `version`, `author`, `description` | Shown in the list |
+| `permissions` | What the plugin may do (`screen`, `network`, `sensors` and others, see `PLUGINS.md`) |
+| `scriptEngine` | `quickjs` (default) or `lua` |
+| `callBudgetMs` | Time one script call gets: 300 (default) to 10000 |
+| `display` | `fullscreen`, `landscape`, `landscape-right` or `floating` |
+| `orientation` | `portrait`, `landscape` or `any` (game screens only) |
+
+The header has no engine version today. `kb.supports(name)` checks single features one by one.
+
+**Built in beta 53: the `engine` field.**
+
+- `"engine": 1` is a whole number in the header.
+- A missing field means 1, so every old plugin keeps running as it does today.
+- **Decided:** an app that knows only engine 1 and meets `"engine": 2` refuses the plugin with a clear message telling the user to update the app ("this plugin needs a newer Expressive Keyboard Pro"). It does not run it.
+- Old app versions read only the fields they know, so they should ignore a new `engine` field. This is read from the code and not tested on an old build.
+- `kb.engine()` returns the number the app supports, so a script can check it.
+- The field is checked before anything else in the header, so a plugin made for a newer engine gets the update message and not a complaint about its new fields.
+- A value that is not a whole number of 1 or more (`0`, `1.5`, `"1"`, `true`) is refused with `engine: expected a whole number, 1 or more`.
+
+## 3. Script languages
+
+Decided by the author:
+
+- Lua is the main language of PocketLight.
+- QuickJS keeps everything it has now and keeps getting bug fixes. PocketLight features made for Lua do not come to QuickJS.
+- No existing plugin is removed or broken.
+
+**Proposal:** a QuickJS plugin that calls a Lua-only function gets a clear "Lua-only" message in the Script log, and `kb.supports(...)` returns `false` for it. Names that already work this way: `luaMath`, `luaSlice` (Lua only) and `packedLists` (QuickJS only).
+
+**Decided:** 12.1.0 is the "current" QuickJS line. QuickJS keeps what it has in 12.1.0 and gets bug fixes. New PocketLight features are Lua only.
+
+## 4. The scene (stable in engine 1, proposal)
+
+A scene is a description of a 3D world drawn by the built-in engine. A plugin gives it to a `gl` layer as `scene: { ... }` in `kb.overlay`, and changes it later with `kb.scene(id, patch)`.
+
+### World rules
+
+- Right-handed, **+Y is up**.
+- A camera with yaw 0 and pitch 0 looks toward **-Z**. Positive yaw turns it to the left.
+- Angles are in degrees.
+- An object's rotation `[x, y, z]` is applied as Y, then X, then Z (yaw, pitch, roll).
+- Sizes are in the author's own units.
+
+### Scene fields
+
+| Field | Contents | Limits and defaults |
+|---|---|---|
+| `models` | `{ name: "cube" }` or `{ name: { src, rotate, center, fit, scale, anims } }` | Up to 32 models |
+| `camera` | `pos`, `yaw`, `pitch`, `roll`, `fov`, `near`, `far`, `target` | `fov` 5 to 170 (default 60), `pitch` -89.9 to 89.9, `near` 0.05, `far` 200. `target` makes `yaw` and `pitch` ignored |
+| `ambient` | A colour | Default `#333333` |
+| `lights` | `{ type: "sun", dir, color, intensity }` or `{ type: "point", pos, color, intensity, range }` | Up to 8 lights. `range` 0 fades with distance squared |
+| `fog` | `{ color, density }` | Exponential. `null` means none |
+| `objects` | `{ id, model, pos, rot, scale, visible, material, anim, pose }` | Up to 4096 (256 on a phone without OpenGL ES 3.0). No `id` means `o0`, `o1` and so on |
+
+Model sources: a built-in shape (`cube`, `plane`, `sphere`, `cylinder`, `quad`), or a file of the plugin: `.obj` (with its `.mtl`) or `.glb` / `.gltf` (with its `.bin` and pictures).
+
+### Material fields
+
+`color`, `emissive`, `specular` (0 to 4), `shininess` (1 to 512), `texture`, `unlit`, `doubleSided`, `alphaCut` (0 to 1), `shader` (a `.frag` or `.glsl` file of the plugin, see Material shaders at the end of this file). Whatever a material does not name comes from the model. Lighting is per pixel (Blinn-Phong).
+
+### Changing a scene: `kb.scene(id, patch)`
+
+- Returns `true`, or `false` for an unknown layer.
+- `camera` fields are merged one by one.
+- `ambient`, `fog` and `lights` are replaced.
+- `objects` is either a map `id -> fields` (an unknown id with a `model` adds an object, `null` removes one) or a list that replaces all objects.
+- A new `kb.overlay` starts the scene again from its description.
+
+### Animation
+
+`anim` and `pose` work on `.glb` / `.gltf` models with a skin. Up to 64 bones per skin, 4 bones per vertex, 64 clips per file. Not in engine 1: morph targets, normal maps, bloom and other post effects.
+
+## 5. Map and entity files (stable in engine 1, proposal)
+
+A plugin with files can keep worlds in separate JSON files. This exists today (11.2.45, `WorldFiles.kt`).
+
+```
+plugin.json   main.lua (or main.js)
+maps/valley.json         where things stand, plus an optional camera, lights, fog and ground
+entities/villager.json   a thing that is placed many times: model, size, clip, any numbers the game wants
+models/villager.glb      the models (.glb, .gltf, .obj)
+```
+
+- A map has `"format": "kb-map"`. An entity has `"format": "kb-entity"`.
+- A map object names an `entity` or a `model`, with `pos`, `rot`, `scale`, `anim`. Every other key is handed to the script untouched in `data`. The object's value wins over the entity's.
+- Limits: 4,000,000 characters per file, up to 100,000 objects per map, `id` unique inside a map.
+- Reading: `kb.loadMap(path)` and `kb.loadEntity(name)`. A problem (missing entity, bad object) goes into `problems` and the log, and the rest of the map still loads.
+- Check with `kb.supports("worldFiles")`.
+
+**Gap found:** neither file type has a version number.
+
+**Decided, built in beta 53:** add `"version": 1` to both `kb-map` and `kb-entity`. A missing one means 1, so every existing file keeps working. The `version` of an entity is no longer handed to the script in `data`.
+
+**Built in beta 53:** a file with a higher `version` than the app knows follows the same rule as the header: nothing is read from it, and the `problems` list says which file needs a newer app (a map gives no objects; an entity is `nil` and its objects are left out). A `version` that is not a whole number is a problem in the list, but the file is still read as version 1, so a file that already used the word for something else keeps working. Only a whole number above 1 is refused.
+
+`kb-map` stays what it is: where things stand on a map. The Phase 4 editor does not save into it (see the next section).
+
+## 5a. The scene file (new, Phase 4 editor saves here)
+
+**Decided:** the Phase 4 editor saves into a separate scene file, not into `kb-map`.
+
+**Built in beta 63** (the shape below is what the Studio writes):
+
+```
+scenes/house.json
+{
+  "format": "kb-scene", "version": 1, "name": "House",
+  "models": { ... }, "camera": { ... }, "ambient": "#222233",
+  "lights": [ ... ], "fog": { ... },
+  "objects": [ ... ]
+}
+```
+
+- The fields are exactly the scene fields in section 4, so one description works in code and in a file. A plugin loads it with `kb.loadScene(path)` and passes the result to `kb.overlay` as `scene`. `format`, `version` and `name` are not handed to the script. A problem goes to the log; a file that is not a scene (or has a newer `version`) throws a message the log shows.
+- Same file rules as the world files: text, up to 4,000,000 characters, path letters, digits and `_ . / -`.
+- Check with `kb.supports("sceneFiles")`.
+- In the docked Studio, **Save scene** (toolbar) writes the scene as it stands now into `scenes/<name>.json` of a plugin with files; a second press writes the same file. Tap a scene file in the Project panel (or the eye in the Files tab) to show it with the real renderer without running the plugin. Drag a model into an open scene file and it is added to the file. Changes in a scene file are kept with **Save scene**, and the plugin keeps the file with **Update plugin**.
+- An object may name an `entity` as in a map, so entities are shared between maps and scenes.
+
+**Decided, built in beta 66:** a scene file may have an optional `"map": "maps/valley.json"` link. The scene places the camera, lights and fog, and the map places the many small things. A scene without the link works alone.
+
+- `kb.loadScene` and the Studio follow the link: the map's objects are added after the file's own, a ground plane is made when the map has a `size` or a `ground` colour (id `ground`), and the map's models get names of their own in `models`. An object of the file that has the same id as one of the map keeps the file's. The map's camera, lights and fog are not used.
+- An object with `"entity": "villager"` and no `"model"` takes its model from the entity file. Its size is the entity's `scale` times the object's own `scale`, and an `anim` the entity names is used when the object has none. An object that has both `entity` and `model` uses its own model. An entity object without an `id` is called `e<n>`.
+- A missing map or entity file is a problem in the log; the rest of the file still loads.
+- **Save scene** in the Studio writes the `map` link and the `entity` names back, not the map's objects, and writes an entity object's size relative to the entity's. So an object that comes from the map is edited in the map file, not in the scene file.
+- Check with `kb.supports("sceneMapLink")`.
+
+**Built in 12.2.0 beta 6:** a scene file may hold **material slots**, named materials that objects share:
+
+```
+"materials": { "brick": { "texture": "textures/brick.png", "color": [0.8, 0.4, 0.2], "shininess": 16 } },
+"objects": [ { "id": "wall1", "model": "box", "material": "brick" }, { "id": "wall2", "model": "box", "material": "brick" } ]
+```
+
+- A slot holds the same fields as an object's `material` (`color`, `emissive`, `specular`, `shininess`, `texture`, `unlit`, `doubleSided`, `alphaCut`, `reflect`, `mirror`, `shader`). An object's `material` is either a slot name (a string) or its own values (an object), as before.
+- `kb.loadScene` and the Studio give an object that names a slot the slot's values, so a game sees an ordinary `material` on the object. The `materials` field itself is not handed to the script. A slot name that `materials` does not list is a problem in the log and the Studio file list; that object then has no material of its own.
+- Slot names are letters, digits, `_` and `-`, up to 40; a file holds up to 32 slots.
+- **Save scene** writes the slot name and the `materials` table back. An object whose material was changed by hand (a colour, a picture) is written with its own values and is no longer linked to the slot.
+- Only a scene file has slots. The `scene` of code written in a script has no `materials` field. There is no `kb.supports` flag for slots yet.
+
+## 5c. Terrain files (new, 12.1.0 beta 66)
+
+```
+terrain/hills.json
+{ "format": "kb-terrain", "version": 1, "name": "Hills", "size": [64, 64], "res": [65, 65],
+  "color": [0.30, 0.55, 0.25], "heights": [ ...65 x 65 numbers, row by row (z), left to right (x)... ] }
+```
+
+- A terrain is a model file: `models: { ground: "terrain/hills.json" }`, then `{ id: "land", model: "ground" }`. It is centred on the origin in x and z; the heights are in y, in metres. One colour (the object's `material.color` changes it). Normals are smooth; the picture repeats every 8 metres, so a `material.texture` tiles.
+- `size` is metres (above 0, at most 100,000); `res` is the points on each side (2 to 200); `heights` must hold `res[0] * res[1]` numbers (each limited to ±10,000). A file that does not read is a problem in the log and the Studio file list.
+- The Studio's **Terrain** panel makes one (Hills, Flat, Island, Valley; size, detail, highest point) into the open scene file and paints the selected one with Raise, Lower, Smooth and Flatten brushes. A terrain lives in a scene file, so open or save one first. The brush changes the heights in memory and shows at once; Save scene keeps the link and the heights are written to the file; Update plugin installs them. The brush needs a terrain with rotation 0, 0, 0.
+- Check with `kb.supports("terrainFiles")`.
+
+### Terrain collision (12.1.0 beta 68)
+
+Collision is not automatic. Give the physics world the same ground the scene draws, with the object's `pos` and `scale` (a rotated terrain is not supported):
+
+```lua
+local place = { pos = { 0, 0, 0 }, scale = { 1, 1, 1 } }
+local world = kb.physics.create({})
+kb.physics.addMesh(world, kb.terrainMesh("terrain/hills.json", place))
+local y = kb.terrainHeight("terrain/hills.json", 3, -2, place)   -- nil outside the terrain
+```
+
+A character or body added above the ground then lands on it. A game without `kb.physics` can set its height from `kb.terrainHeight`. Check `kb.supports("terrainCollision")`.
+
+## 5f. Quality tiers (new, 12.1.0 beta 69)
+
+The keyboard keeps one **quality tier** for every 3D layer: Low, Medium or High. A game cannot set it (the phone's owner can, in Diagnostics → Graphics quality), but it can read it and build lighter content on a lower tier.
+
+| Tier | Lights per pixel | Highest resolution | Highest frame rate | Draw distance (scenes that set none) | Sun shadow |
+|---|---|---|---|---|---|
+| Low | 2 | x0.70 | 30 fps | 100 m | cheap |
+| Medium | 4 | x1.00 | 60 fps | none | cheap |
+| High | 8 | x1.00 | 60 fps | none | full |
+
+- `kb.quality()` returns `"low"`, `"medium"` or `"high"`. In Auto the tier can change while the game runs, so ask again when it matters (for example when a scene is built). Check `kb.supports("qualityTiers")`.
+- A scene's own `drawDistance` is cut to the tier's when the tier has one. Lights beyond the tier's count are not shaded (the first lights of the list count first, so put the sun first).
+- Auto: the first start uses the phone's memory (2 GB or less: Low; up to about 3.5 GB: Medium; more: High). One step down when the resolution is already at its lowest step (or locked) and frames stay over 90% of the frame budget for about 300 frames. One step up after a long calm run (under 55% of the budget at full resolution, 1800 frames at least; a step up that is followed by a step down doubles the wait, up to 14,400). The tier it settled on is kept for the next start.
+- The cheap sun shadow is part of the shader, so a change of it applies when the 3D program is built (the next time a game screen opens). Lights, resolution, frame rate and draw distance change at once.
+
+## 5e. Sky and fog (new, 12.1.0 beta 67)
+
+- A scene field `skybox` draws a sky behind everything: `"skybox": true`, `"skybox": "sunset"` (presets `day`, `sunset`, `night`, `overcast`), or `"skybox": { "preset": "day", "top": "#336", "horizon": "#cde", "bottom": "#554", "sun": true }`. It is a gradient from `bottom` (below the horizon) through `horizon` to `top`; with `sun` (default true) the glow of the first `directional` light is drawn where the sun is. `false` turns it off. It can be changed with `kb.scene` patches. It is a gradient and not a picture: a six-picture cubemap is not built yet.
+- Fog stays what it was (`fog: { color, density }`, `null` for none). For fog that melts into the sky use the preset's horizon colour as the fog colour.
+- The Studio's **Sky and fog** panel (docked editor) switches fog and sky on and off, sets how thick the fog is and picks a sky preset (the fog takes the horizon colour). The Baseplate and Flat terrain templates start with a day sky.
+
+## 5d. The object library and the Cost panel (new, 12.1.0 beta 66)
+
+- The **Object library** in the Inspector holds ready-made things (Tree, Bush, Rock, House, Wall, Fence, Lamp post, Crate, Barrel, Car, Tower, Bridge, Platform, Ramp, Table), each a few cubes, cylinders and spheres with colours, so nothing is loaded. Tapping one puts it where the camera looks (on the terrain if there is one) as objects named `<item><n>_<part>`. In an open scene file it is written into the file text; in a running scene it is live only, and Save scene keeps it.
+- The **Cost** panel (docked editor only) shows the time the renderer spends sending each object: a running average per frame, the share of all measured objects, triangles and draw calls. Objects drawn together as instances share the call's time equally. **Exact (slower)** waits for the graphics chip after every object (glFinish), so the time includes its work, but the scene runs slowly and every wait has a fixed cost of its own on a tile-based chip: compare objects, do not add them up. The panel switches itself off when the Studio closes.
+
+## 5b. Templates (new, 12.1.0 beta 64)
+
+A template is a project: a plugin with its files. A project made from one is a normal plugin, so nothing about running it is special.
+
+- The built-in map templates (Baseplate, Flat terrain, Village, Castle, Suburban, Racing, Pirate island, Western, City, Obby, Starting place, Capture the flag, Arena, Combat, Room, Empty map) are a `scenes/main.json` of basic shapes (cube, plane, sphere, cylinder; at most 240 objects) and a short script that loads it with `kb.loadScene`. The Starter game is a main script, a map file and an entity file (section 5).
+- Your own template is a plugin with a `template.json` file: `{ "format": "kb-template", "version": 1, "name": "...", "description": "...", "engine": 1 }`. The Studio's **Make template** writes it.
+- The importer (a plugin `.zip` or `.json`, kept as a template) refuses an engine number newer than the app's, a scene file that does not read, and a template over 6 MB of text. It warns about a script and about permissions. It never runs the script.
+
+## 6. Capability checks
+
+`kb.supports(name)` is the way to ask "does this phone and this app have it". Names that belong to the scene and games today: `scene3d`, `scene3dSkin`, `sceneDrawDistance`, `glInstancing`, `glTextures`, `glCull`, `glBigMesh`, `glTiles`, `worldFiles`, `sceneFiles`, `sceneMapLink`, `terrainFiles`, `terrainCollision`, `qualityTiers`, `physics`, `screenOrientation`.
+
+**Proposal:** keep `kb.supports` for single features and `engine` for the contract as a whole. A name never changes meaning once it is stable.
+
+## 7. Stable, experimental and outside the contract
+
+**Proposal for stable (engine 1):**
+
+- Header fields in section 2.
+- Everything the app shipped at beta 53 and the old-format map and entity files: they are kept in `app/src/test/resources/compat` and a test loads them on every push (beta 54).
+- Scene fields, world rules and `kb.scene` rules in section 4 (not the options below).
+- Map and entity files in section 5, and the scene file in section 5a once it is built.
+- `kb.supports`, `kb.loadMap`, `kb.loadEntity`, `kb.loadScene`.
+
+**Proposal for experimental:**
+
+- Scene options `shadows`, `gi`, `culling`, `drawDistance`, `ao`, `autoQuality`, and the material fields `reflect` and `mirror`.
+- Sharing depth with a shader (the `uViewProj` family of uniforms).
+- `kb.physics` (Jolt). **Decided:** experimental for now.
+- Tile sets for big meshes (`glTiles`).
+
+**Outside the contract (the app's own business):**
+
+- The `.plpack` model packs and ETC1 copies. They live inside the app, authors never see them, and a plugin works the same with or without a pack.
+- The report text, Diagnostics test switches and benchmark lines.
+- Plugin Studio screens.
+
+## 8. Decisions for the author
+
+- [x] `engine` field: whole number, missing means 1 (section 2)
+- [x] An app that meets a higher `engine`: refuse with a message telling the user to update the app (decided)
+- [x] Add `"version": 1` to `kb-map` and `kb-entity` (decided)
+- [x] A file with a higher `version`: refuse it and say which file needs a newer app (built in beta 53)
+- [x] The editor saves into a separate scene file, not `kb-map` (decided)
+- [x] A scene file may link to a map with an optional `"map"` field (decided). The rest of the shape in section 5a is a proposal until built
+- [x] 12.1.0 is the QuickJS "current" line (decided)
+- [x] The stable and experimental lists in section 7, with `kb.physics` experimental for now (decided)
+- [x] This file lives at `docs/POCKETLIGHT.md` in the fork (decided)
+- [x] `PLUGINS.md` points to `docs/POCKETLIGHT.md` (built in beta 53, in the `engine` row of Common fields)
+
+## In-game UI kit (`kb.ui`, Lua only, beta 74)
+
+```lua
+local ui = kb.ui.new("hud")
+ui:slider("steer", { x = 12, y = -12 })
+ui:pedal("gas",    { x = -12, y = -12, label = "GAS" })
+ui:pedal("brake",  { x = -76, y = -12, label = "BRAKE" })
+ui:gauge("speed",  { x = -12, y = 12, r = 34, max = 200, label = "km/h" })
+
+-- put ui:layer() after the gl layer, once:  kb.overlay({ glLayer, ui:layer() })
+ui:start()
+-- later: ui:value("steer") is -1..1, ui:down("gas"), ui:set("speed", 80), ui:stop()
+```
+
+Also `ui:button(id, { x, y, r, label, press = function() end })` and `ui:stick(id, { x, y, r })` (returns x, y). A negative `x` or `y` counts from the right or bottom edge. `ui:start()` captures all touches over the keyboard until `ui:stop()`.
+
+## Positional audio (`kb.audioListener`, Lua and JS, beta 75)
+
+```lua
+-- each frame, with the camera
+kb.audioListener({ x = cam.x, y = cam.y, z = cam.z, yaw = cam.yaw })
+
+local id = kb.playAudio("engine.ogg", {
+  loop = true, gapless = true,
+  pos = { x = 0, y = 0, z = -20 },   -- a place in the scene
+  doppler = 1,                       -- 0 off, 1 real physics, up to 4
+  refDistance = 2, rolloff = 1,      -- full volume up to 2 units, then it fades
+  maxDistance = 80,                  -- silent beyond this (default 20)
+})
+
+-- each frame, move the source
+kb.setAudio(id, { pos = { x = car.x, y = car.y, z = car.z } })
+```
+
+The listener and the sources live in the same world as the 3D scene: +Y is up, yaw 0 faces -Z, a positive yaw turns left, and one unit is one metre for the doppler effect. The engine works out pan, volume and pitch for every positional sound. Height does not move a sound sideways, a sound closer than one unit to the listener is pulled to the centre, and a teleport does not count as speed for the doppler pitch. `pos = false` takes a sound out of the world again. Check `kb.supports("positionalAudio")`. The MCP tool `audio_kit` shows this reference and the audio lines of a project.
+
+## Pathfinding (`kb.path`, Lua only, beta 76)
+
+A* on a grid or on waypoints. There is no navmesh: you say what is blocked, the engine finds the way. A search is capped, so it cannot freeze a frame.
+
+```lua
+local grid = kb.path.grid({ width = 64, height = 64, cell = 2, x = -64, z = -64 })   -- 64 x 64 cells of 2 units
+grid:blockRect(10, 10, 20, 14)               -- a wall, in world units
+grid:fill(function(cx, cz, x, z) return heightAt(x, z) > 30 end)   -- or block cells by a rule of your own (heightAt is your function)
+grid:cost(0, 0, 4)                           -- a cell that costs 4 times as much to walk (mud)
+
+local path, err = grid:find(npc.x, npc.z, player.x, player.z)   -- err: "no path", "goal blocked", "limit" ...
+if path then
+  for i = 2, #path do walkTo(path[i].x, path[i].z) end          -- path[1] is where you start
+end
+
+local graph = kb.path.graph()                -- waypoints: a road network, a patrol route
+local a, b = graph:node(0, 0, 0), graph:node(20, 0, 0)
+graph:link(a, b)
+local route = graph:find(graph:nearest(npc.x, npc.y, npc.z), b)
+```
+
+Rules: a diagonal step never cuts a corner. With `smooth` (default) the path keeps only the corners, and a straight piece never crosses a blocked cell or a cell with a cost above 1. The search is a cheap one on purpose: one search on a 64 x 64 grid is a small part of a millisecond, so search when the target moves, not on every frame. For a big map use a bigger `cell` or search a few characters per frame. Check `kb.supports("pathfinding")`. The MCP tool `path_kit` shows this reference and the `kb.path` lines of a project.
+
+## Save data (`kb.saves`, Lua and JS, beta 76)
+
+```lua
+kb.saves.save("run1", { level = 3, hp = 40, items = { "key", "map" } }, "Level 3")
+local d = kb.saves.load("run1", { level = 1 })        -- the fallback when there is no such slot
+
+local place = kb.saves.highScore("lap", 28.5, { name = "Ann", lower = true })   -- 1, 2, 3 ... or 0
+for i, e in ipairs(kb.saves.highScores("lap")) do print(i, e.score, e.name) end
+
+local text = kb.saves.exportText()                     -- every slot and board as one text
+kb.saves.importText(text)                              -- keeps the newer save of each slot
+```
+
+Slots and boards live in a separate file that Android's backup includes, so progress can survive a reinstall. A name is 1 to 40 letters, digits, space, `.` `_` `-`. A value is up to about 256 KB and a plugin has at most 100 slots and boards. The format is the same for JavaScript and Lua plugins. `kb.storage` stays the simple store for settings. Check `kb.supports("saveData")`. The MCP tool `read_saves` lists the slots and boards of a project and shows the data of one slot, so you can see what a game really saved.
+
+## Animation state machines (`anim = { machine }`, beta 77)
+
+A small state machine on top of the clips of a skinned model: states that play one clip or blend several by a number, transitions that fade when a rule holds, and layers that play on some bones only. The game does not call anything per frame except to send numbers (`anim = { params = { speed = 2.4 } }`, `anim = { trigger = "jump" }`); the renderer asks for the pose when it draws. The full syntax and an example are in PLUGINS.md ("Animation state machines").
+
+- Limits: 4 layers, 16 states and 64 transitions per layer, 8 clips in a blend state, 16 parameters, 4 states at the same time in a layer while fades overlap. A bad definition is cut down to these, and the log says what was dropped.
+- Log lines: `anim: machine with N layers ...`, the first 12 changes of state, and every mistake in a definition.
+- Studio: the Inspector shows the current state under the clip chips.
+- MCP: `anim_kit` (reference, and the machine lines of a project) and `check_anim` (plays a definition against a list of events and prints the states over time).
+- Tested on a computer: 16 tests on the machine (blend weights, fades, exit rules, triggers, layers with masks, limits). Not tested: the wiring into the renderer on a phone.
+
+## 3D particles (`particles`, beta 77)
+
+Emitters in a scene patch. The engine keeps the particles in pools made once, so there is no script call and no garbage per particle, and it draws them through the instanced path as camera-facing quads. The syntax and the fields are in PLUGINS.md ("3D particles").
+
+| | Low | Medium | High |
+|---|---|---|---|
+| Emitters | 16 | 16 | 16 |
+| Particles per emitter | 64 | 128 | 256 |
+| Particles in a scene | 160 | 400 | 800 |
+| Spawn rate | 50% | 80% | 100% |
+
+- Why caps: the likely cost on a cheap phone is overdraw (big see-through quads on top of each other), not the processor. So the caps follow the quality tier from beta 69, the quads are small by default, there is no additive blending, and a governor thins the spawn rate when the particles cost more than about 2 ms of processor time a frame.
+- Log lines: `particles: emitter smoke ...` when one starts, a note when a cap cuts a request, and a note when the governor thins or restores the rate.
+- MCP: `particle_kit` (reference, and the particle lines of a project) and `check_particles` (simulates emitters for a few seconds on each tier and prints how many would be alive).
+- Example: "Particle stress test" (assets/examples/particles_stress.lua), with sliders for emitters, rate, size and shape.
+- Tested on a computer: 27 tests on the pools, the caps, the governor, the sprites and the patch rules. Not tested: the drawing on a phone, and the draw cost, which is not measured at all yet. The caps are a first guess, to be set with the stress test on the Redmi 9C.
+- Not covered: particles are not saved in scene files, are not shown in the Studio's CPU preview, and are not drawn on the old drawing path (Diagnostics).
+
+## MCP Play and Stop (`play_project`, `stop_project`, beta 78)
+
+An AI assistant connected through MCP can try a project the way a player would: press Play in the Studio, let it run, read the log, and Stop.
+
+- `play_project` presses Play for up to 30 seconds (the default and the most) and presses Stop by itself when the time is up. The Studio has to be open on that project with its Scene tab on screen, because a game runs only there; the tool never opens anything in the background. It needs the Write switch.
+- `stop_project` ends a run that `play_project` started and says whether anything is playing. It does not need the Write switch.
+- Only a run started over MCP is ended by MCP. A Play you press yourself in the Studio is left alone (`E_BUSY`), and the time limit never stops a session that is not the one it started.
+- A run ends by itself when the time is up, when `stop_project` is called, when the MCP switch is turned off, or when you press Stop in the Studio.
+- Log lines in the project's own log: `mcp: play requested (N s limit)`, `mcp: play started, it stops by itself after N s`, `mcp: play stopped (why) after N s`, and `mcp: play ended after N s (stopped in the Studio)`.
+- Errors: `E_WRITE_OFF` (Write is off), `E_NOT_OPEN` (the Studio is not open on that project or its Scene tab is not showing), `E_BUSY` (something is already playing), `E_ARGS` (seconds outside 1 to 30). The full list is in docs/MCP.md.
+- Tested on a computer: 15 tests with a fake Studio and a fake clock (Write switch, Studio not open, time limit, early stop, your own session left alone, switch off). Not tested: the real Studio on a phone.
+
+## Launching PocketLight (beta 79)
+
+The PocketLight button on Plugins and mods plays a short intro and opens the Studio start screen (templates and projects). There is no separate PocketLight page and no alpha warning. A game's 3D layers that stand over the keys are removed when the game's screen closes; see `screen closed:` in the plugin log.
+
+The rendering test switches no longer exist: 60 fps layers, 16 bit lighting, fast sun shadows, four lights at most, skip and sort objects and a physics world made ahead are always on. A layer is always drawn at the scale its plugin asks for, the resolution governor is always allowed to step it down, and the quality tier (Diagnostics, Graphics quality) is the way to change how heavy it is.
+
+## Full screen (beta 80)
+
+The intro, the start screen and the landscape Studio hide the status bar and the navigation bar while they are open. A swipe from the edge of the screen shows the bars for a moment. The bars come back when PocketLight closes.
+
+## Import model (12.2.0 beta 4)
+
+The Files tab of the Studio has an **Import model** button. Pick every file of a model at once: a `.glb`, or a `.gltf` with its `.bin` and pictures, or a `.obj` with its `.mtl` and pictures. The files go into `models/`, one file up to 4 MB, up to 24 files in one pick. A project keeps them inside itself as base64 text, so use **Pack models** afterwards as before.
+
+- **Names.** A file name is made of letters, digits, `_` and `-` and one dot. `my model (1).GLB` becomes `my_model__1.glb`. A name that is renamed is also renamed inside the `.gltf`, `.obj` and `.mtl` files that name it, so the model still finds its `.bin` and pictures. Two files with the same name get `_2`, `_3`.
+- **The report.** Before anything is written, the engine's own loader (`ObjParser`, `GltfParser`, the code a game uses) reads each model and the dialog shows triangles, vertices, parts, materials, bones, clips (with their length), pictures (with their size), the size in units (x, y, z) and the files the model asks for and the project does not have. A model it cannot read has no Import button and the dialog says why.
+- **Warnings.** They are rules of thumb for a Redmi 9C, not measurements. The Cost panel of the Scene tab shows what a model really costs. 5,000 triangles or more: a lot if the model is placed many times. 20,000 or more: heavy. More than 64 bones: the model is drawn in its rest pose and does not animate. A longest side over 30 units (a model made in centimetres): add `scale: 0.01`, or `fit: <size>`, to its entry in `models`. A longest side under 0.1: add `fit`. A picture over 1024 pixels: about width x height x 4 bytes of graphics memory as a plain picture. A file over 1 MB: it makes the project slower to open and save.
+- **Licence.** For a model you did not make, fill in licence, author and source. They are written to `models/<name>.license.json` (`{ "format": "kb-model-credit", "version": 1, "model": ..., "license": ..., "author": ..., "source": ... }`, only the fields you filled in). A model without a stated licence should stay out of a project you share. Not built yet: listing these on the Licenses screen.
+- **Replacing.** A file that is already in `models/` is replaced, and the dialog marks it in red before you press Import. Nothing is saved until the project is saved, like every other Files tab change.
+- **Log.** The Log tab shows `import: N files into models/ (...)` and one line per model (`import: models/fox.glb 1728 triangles, 24 bones, 3 clips, 1 warnings`).
+- **MCP.** `model_info` (read, no Write switch) reports the same numbers for the models already in a project. `import_model` (needs Write) adds files sent as base64 or text, reads them first, refuses a model that cannot be read, keeps the old project for undo, and with `dry_run: true` shows the report and saves nothing. One call carries about 700 KB of files (the request body is limited to 1 MB); a bigger model goes in with the button. Errors: `E_WRITE_OFF`, `E_ARGS` (bad files, a model that cannot be read), `E_NOT_FOUND`. The full text is in docs/MCP.md.
+- **Tested on a computer** (the Test model import workflow, started by hand): file names, PNG and JPEG sizes read from the header, `putBytes`, an `.obj` read with the engine's parser, a broken `.glb` coming back with an error, renamed files renamed inside a `.gltf`, the credit file, both MCP tools with a fake writer (save, dry run, Write switch off, unreadable model, bad arguments), and docs/MCP.md against the tool list. **Not tested:** the dialog on a phone, a real `.glb` (such as the Fox), a model over 1 MB, and the warning limits against real frame times.
+
+## Textures (12.2.0 beta 5)
+
+The Files tab of the Studio has a **Textures** button. It opens one screen for pictures.
+
+- **Preview sphere.** A lit sphere shows the picture you pick, a colour that multiplies it, a smoothness slider and an emission colour. It follows the maths of the game's fragment shader (colour times picture, ambient plus light, a Blinn-Phong highlight, emission added) with the renderer's defaults (specular 0.2, shininess 32). It is a drawing, not the real renderer: the light is fixed and the sphere is seen from the front. Smoothness 0 to 1 is the shininess 1 to 512 on a square scale; the screen shows the real number. These settings are a preview only: the sphere's colour, smoothness and emission are not written to an object. What goes onto an object is the picture, from the Scene tab (see "Picture on an object and material slots", 12.2.0 beta 6).
+- **What a picture costs.** For a `.png` or `.jpg` the screen shows the size in pixels, the file size, the memory as plain RGBA without mipmaps (4 bytes a pixel), what ETC1 would take (only for a picture without transparency), and whether it has transparency. Warnings are rules of thumb for a Redmi 9C, not measurements: more than 1024 pixels on a side, a size that is not a power of two, a file over 1 MB, and transparency (ETC1 has no alpha; ETC2 and ASTC copies of such pictures were never checked). A `.webp` is listed but its size is not read.
+- **Resize.** Offers 1024, 512, 256 and 128 pixels (only sizes smaller than the picture) and saves a smaller PNG beside the original, for example `textures/brick_512.png`. It never replaces the original. A picture over 16 million pixels is refused.
+- **Add pictures from the phone.** Pick `.png`, `.jpg`, `.jpeg` or `.webp` files (up to 4 MB each, 12 at a time). The screen shows the report first; **Add** puts them into `textures/`. A name that is taken gets `_2`, `_3`.
+- **Create.** *Flat colour* and *Gradient* (top to bottom or left to right) make a PNG of 64 to 512 pixels. *Paint* is a small canvas (32, 64 or 128 pixels) with a brush (1, 3 or 7 pixels), fill, eight colours and a `#RRGGBB` field, undo (12 steps), clear, and a 2 x 2 tile preview to see seams. Each one saves a PNG into `textures/`.
+- **Nothing is saved until the project is saved,** like every other Files tab change.
+- **Log.** The Log tab shows `texture: added textures/brick.png (12 KB)`, `texture: made flat textures/flat.png (1 KB)`, `texture: resized textures/brick.png to 512 textures/brick_512.png (...)`, `texture: painted ...`.
+- **MCP.** `texture_info` (read, no Write switch) gives the same numbers for the pictures of a project. `make_texture` (needs Write) makes a flat or gradient PNG of 4 to 1024 pixels a side, by default in `textures/`; it does not replace a file unless `replace: true`, and undo brings the old project back. Both are in `docs/MCP.md`.
+- **Tests.** `TextureToolsTest` and `McpTextureToolsTest` are written (the PNG writer, the size and transparency read from headers, the warnings, the flat and gradient makers, the file names, resize, the paint canvas, the sphere preview, and both MCP tools with a fake writer). The manual workflow **Test textures** runs them with `McpDocsTest` (docs/MCP.md must match the tools). **Not done yet:** that workflow has not been run on GitHub, the Textures screen has not been compiled as an Android app, and nothing was tried on a phone.
+
+## Picture on an object and material slots (12.2.0 beta 6)
+
+Both ways of putting a picture from the Textures screen into a scene are built. Both work in the Scene tab of the Studio, on the selected object, and both are kept by **Save scene**.
+
+- **Picture on the selected object.** The object's properties have a **Picture** row: *model's own* (no override), *none* (no picture), and one chip for each picture of the project (`textures/` first). Tap one and the object gets it at once. It writes `"material": { "texture": "textures/brick.png" }` on the object. A picture that is new in the project (made or added in the Textures screen) is shown by the scene after **Update plugin** installs it; the choice is kept either way.
+- **Material slot.** The properties also have a **Material slot** row, for an open scene file. *Save as slot* keeps the selected object's material (picture, colour and the rest) under a name in the file's `materials`. A slot name appears as a chip on every object: tap it and the object uses that slot. Saving with the name of an existing slot changes the slot, and every object that uses it changes too. Changing an object's picture or colour by hand lets that object go of the slot. The file format is in section 5a.
+- **Objects of a map.** An object that comes from a linked map is not written into the scene file, so it cannot take a slot. The Studio says so. (A picture or colour on such an object is not kept either; that was already so for colour.)
+- **Log.** The Log tab shows `texture: wall1 <- textures/brick.png`, `texture: wall1 uses slot brick`, `texture: slot brick made from wall1`.
+- **MCP.** `scene_materials` (read, no Write switch) lists the slots of a scene file (picture, colour, how many objects use each) and the objects that have a picture or a slot. `set_object_texture` (needs Write) puts a picture of the project on one object, or `""` for none, or `reset` for the model's own; an object that used a slot takes the slot's values first and lets go of it. `set_material_slot` (needs Write) makes or changes a slot (`texture`, `color`, `emissive`, `shininess`, `specular`; fields not sent stay) and can hand it to objects with `objects`. Both write tools have `dry_run`, keep the old project for undo, and write the scene file in the Studio's layout. They change only objects the scene file itself lists. All three are in `docs/MCP.md`.
+- **Tests.** `SceneMaterialSlotsTest` (a slot read, written back, let go of when changed by hand, unknown names, the text edits and the file check) and `McpMaterialToolsTest` (the three tools with a fake writer, Write switch off, dry run, bad arguments) are written. The manual workflow **Test materials** runs them with `McpDocsTest` and `SceneFileTest`.
+- **Not done.** Nothing here has been compiled as an Android app, run on GitHub or tried on a phone. `docs/MCP.md` was written from the tool list by a script that reproduces the existing `texture_info` and `make_texture` entries exactly, but `McpDocsTest` has not run on it. Not built: a `kb.supports` flag for slots, a UI to rename or delete a slot (an MCP call or the file text does it), applying the sphere's colour, smoothness and emission from the Textures screen, and slots for the objects of a map.
+
+## Textures screen (12.2.0 beta 7)
+
+- Textures screen laid out like an editor: preview and picture thumbnails on the left, material settings on the right (one column in portrait).
+- New floor preview next to the sphere, with 1x and 3x repeat (preview only). The first picture is selected when the screen opens.
+
+The previews are drawings, not the real renderer. No MCP change: `texture_info` and `make_texture` work as before.
+
+## Textures layout (12.2.0 beta 8)
+
+- Textures screen redone in an editor style: toolbar, scene view, Inspector on the right and a Project strip below. The page no longer scrolls; only the Inspector and the paint tools do when they do not fit.
+
+## Studio look (12.2.0 beta 9)
+
+- The landscape Studio has an editor look: grey panels, square corners, smaller text and attached tabs.
+- Textures moved to the Studio's top toolbar.
+
+## Import model goes into the scene (12.2.0 beta 10)
+
+- **Toolbar.** **Import model** is in the top toolbar of the landscape Studio, next to Textures. In the portrait Studio the button stays in the Files tab. The dialog is the same as in beta 4.
+- **Into the scene.** After **Import**, every model that was not in `models/` before is put into the scene, one at a time, in the middle of the Scene view (the same code as dragging it from the Project panel, so it lands on the floor and snaps if Snap is on). With a scene file open, the model and the object are written into the file's text (**Save scene** keeps them). With the plugin's own scene made by code, the model and the object are written into the code and **Save & Run** loads them; this needs the code switch of the Scene tab to be on. A model that replaces a file already in `models/` is not added again.
+- **Seen at once.** The imported files are handed to the Studio's renderer, so a scene file shows the model without **Update plugin**. The plugin itself still needs **Update plugin** (or Save & Run) to have the files.
+- **No scene open.** The Scene tab says so, and the model stays in `models/`. It is not kept for a scene opened later.
+- **Log.** The Log tab shows `import: models/fox.glb: <what happened>` for each model, or `import: no scene is open, so the model was not added to one`.
+- **Not built.** An MCP option to add the model to a scene (`import_model` only copies files), a choice of where the model lands, and an undo for the add other than the Studio's own undo.
+- **Tested.** Nothing: not compiled as an Android app, no unit test was run for this change, and nothing was tried on a phone.
+
+## Material shaders (12.2.0 beta 11)
+
+A material may name its own shader: a text file of the project that decides the colour of the surface before the engine lights it.
+
+```json
+{ "id": "crate", "model": "box", "material": { "shader": "shaders/pulse.frag" } }
+```
+
+`shader` works in an object's `material`, in a material slot (`materials`) and in a `kb.scene` patch. It must be a project path that ends in `.frag` or `.glsl`; any other value is dropped.
+
+- **The file.** One function, nothing else is required:
+
+  ```glsl
+  vec4 shade(vec4 base, vec3 world, vec3 normal, vec2 uv, float time)
+  ```
+
+  `base` is the colour before lighting (the object's colour times its picture), `world` and `normal` are the position and the direction of the surface in the world, `uv` is the picture coordinate and `time` is seconds (it starts again every hour). Return the colour to light. The lights, the sun shadow, the reflection, the emission, the fog and `alphaCut` stay the engine's, so the object still looks lit and sits in the scene.
+- **Do not write** `#version`, `main` or your own `uniform float uTime`: the engine writes the header and declares `uTime`. The file is at most 16000 characters. You may add your own helper functions and constants before `shade`.
+- **Example** (a crate that pulses orange):
+
+  ```glsl
+  vec4 shade(vec4 base, vec3 world, vec3 normal, vec2 uv, float time) {
+    float pulse = 0.5 + 0.5 * sin(time * 3.0);
+    vec3 tint = mix(base.rgb, vec3(1.0, 0.3, 0.1), pulse * 0.6);
+    return vec4(tint, base.a);
+  }
+  ```
+- **Cost.** An object with a shader is drawn on its own, never in an instanced group, so give shaders to a few objects. It still casts a shadow like any object, and it receives the sun shadow because the lighting is the engine's. `highp` and `discard` in the file are fine but cost time on the Redmi 9C.
+- **Errors.** A shader that does not exist, does not pass the text check or does not compile is written to the Log tab once, for example `scene: shader shaders/pulse.frag did not compile: ERROR line 3: ...` (the line is the line of your file). The object then keeps the built-in look. A new version that does not compile leaves the last version that did.
+- **When a change shows.** The engine reads shader files when the plugin is updated, like models and pictures: save the file, then **Update plugin** or **Save & Run**. Typing with a live preview is not built yet.
+- **MCP.** `check_shader` (read) checks the text of a shader file or of code you send. `set_object_shader` (needs Write) puts a shader file on one object of a scene file, or an empty string takes it off. The shader file itself is written with `write_file`. Both are in `docs/MCP.md`, and `scene_materials` now shows the shader of a slot or an object.
+- **Not built.** A shader button in the top toolbar and an editor with the scene next to it (beta 12), the node graph (beta 13), a `kb.supports` flag, shaders in instanced groups, a shader for the sky or a GL layer through a material, and a `shader` argument for `set_material_slot` (a slot can hold one when the scene file text says so).
+- **Tested.** Nothing was compiled as an Android app, no unit test was run for this change, and nothing was tried on a phone. `ShaderHookTest` and `McpShaderToolsTest` are written; the manual workflow **Test shaders** runs them with `McpDocsTest` and `SceneFileTest`. `docs/MCP.md` was written from the tool list by a script that reproduces an existing entry exactly, but `McpDocsTest` has not run on it.
+
+## Shader editor (12.2.0 beta 12)
+
+The code version of the shader editor. It edits the shader files of beta 11 (see Material shaders above) with the real scene next to it.
+
+- **Open it.** In the landscape (docked) Studio of a project you can edit, press **Shader** in the top toolbar (next to Textures and Import model). The scene stays on the left; the editor is on the right. The Hierarchy, Inspector and Project panels give way while it is open. Press **Shader** again or the close button to bring them back. The portrait Studio has no shader editor.
+- **Files.** Every `.frag` and `.glsl` file of the project is a tab. A project with none shows how to start one: make `shaders/pulse.frag` in the Files tab with the function `vec4 shade(vec4 base, vec3 world, vec3 normal, vec2 uv, float time)`.
+- **Live.** 0.3 s after the last key the typed text is given to the scene (as a painted terrain is) and the scene draws again. The scene shows the file only on an object whose material names it (`"material": { "shader": "shaders/pulse.frag" }`). If the typed text does not compile, the renderer keeps the last version that did, or the built-in shader if none ever did.
+- **Into the project.** 1.5 s after the last key the text is written into the project in the Studio. It is not installed by that: Save & Run or Update plugin installs the project, as for any file. The text also goes into the project when another shader file is picked or the editor closes. The label under the title says "in the project" or "not in the project yet".
+- **Problems.** The text check (`ShaderHook.check`) shows at once. When the scene has drawn the typed text, the phone's compiler answer replaces it: the problems come with their line of your file, a red gutter number for an error, an orange one for a warning. Tap a problem to put the cursor on its line. A line the engine writes itself (not part of your file) is shown without a line number.
+- **Time.** A shader that reads its `time` argument or `uTime` keeps the scene drawing every frame, so it animates in the editor and in the game.
+- **Keys.** A row above the code has tab, brackets, `;`, `=`, operators, `vec3`, `vec4`, `float` and `time`.
+- **Log.** A shader that does not compile is written to the Log tab once, as in beta 11.
+- **MCP.** `shader_status` (read-only) says what the phone's compiler did with a shader file: compiled and linked, or the problems with their lines. The phone compiles a shader the first time a scene draws an object that names it, so the Scene tab of the Studio must be open on that scene (or the plugin running) first. The answer is for the text tried last, and the Studio forgets it when it closes. Reading and writing the shader file itself is `read_file` and `write_file`; `check_shader` still reads the text only.
+- **Not built.** A node graph (beta 13), colours for the code, completion, starter shaders, a button that makes a shader file, the shader editor in the portrait Studio, and a `kb.supports` flag.
+- **Tested.** Nothing was compiled as an Android app, no unit test was run for this change, and nothing was tried on a phone. `McpShaderToolsTest` has the new tool in its list assertion. There is no test of `ShaderStatus`, `StudioShaders`, `ShaderHook.problems`, `ShaderHook.usesTime` or the editor panel. `docs/MCP.md` was changed by hand to match `McpDocs.render` and is not checked by `McpDocsTest`.
+
+## Shader node graph (12.2.0 beta 13)
+
+A shader can be made by a graph of nodes instead of typed code. The graph is a file beside the shader it makes: `shaders/<name>.graph.json` makes `shaders/<name>.frag`. The editor writes the `.frag` again at every change of the graph, so the engine only ever sees an ordinary shader file (see Material shaders above): a bad graph can do no more than a bad shader can.
+
+- **Start.** In the shader editor press **+ New graph**. It makes `shaders/graphN.frag` and `shaders/graphN.graph.json` (the first free N) from a starter graph: the picture mixed half and half with a colour. No file that exists is changed.
+- **Two views.** For a shader a graph makes, the editor has **Graph** and **Code**. The Code view shows the text the graph made and is read only. To write the code yourself, delete the graph file in the Files tab; the `.frag` then opens as ordinary code. A graph file that cannot be read is not used: the editor says why and edits the `.frag` as code.
+- **Nodes.** `picture` is the object's own colour and picture before lighting (`base.rgb`, the same `base` that `shade` gets; a picture of your own choice needs a sampler in the renderer and is not built). `colour` has r, g, b. `time` is seconds. `multiply` and `add` have a and b. `mix` has a, b and t. `output` takes the colour; every graph has exactly one. A number next to a colour is used for each of r, g and b. An input with no wire uses the number shown in its node; an output with no wire shows the object's own colour. The alpha stays the object's own. At most 40 nodes.
+- **Moving around.** Drag the empty space to move the view. Drag the title of a node to move it; tapping a title picks the node (**Delete** then works; the output cannot be deleted). **+ Node** adds a node.
+- **Wiring.** Tap the dot on the right of a node (it lights up), then a dot on the left of another node. An input takes one wire; a new one replaces the old. Tap a joined dot on the left to cut its wire. A wire that would make a loop is refused, and the line under the buttons says so.
+- **Live.** The shader text goes to the scene and into the project exactly as typed code does in beta 12 (scene after 0.3 s, project after 1.2 s, and when the file is changed or the editor closes). The graph file is written together with the `.frag`, in one step. The state line and the problem list of beta 12 show above both views.
+- **Time.** A graph whose time node reaches the output makes a shader that reads `time`, so the scene is drawn every frame. A time node that leads nowhere is not written into the shader.
+- **MCP.** `shader_graph` (read-only) shows the nodes and wires of a graph, its file and the shader text it makes, or what a graph you send would make. `write_shader_graph` (needs Write, has a dry run) saves a graph and its shader in one undo step; it checks the graph like the editor does and never replaces a shader that no graph made. Both are in `docs/MCP.md`.
+- **Log.** Making a graph in the editor writes `shader graph: made …` to the Log tab. A graph shader that does not compile is reported like any shader (beta 11).
+- **Not built.** More nodes (noise, gradient, water, dissolve), a picture of your own choice, a material list, a warning for a slow shader, a button to put a graph shader on an object (name it in the scene file or use `set_object_shader`), turning a hand-written shader into a graph, undo inside the graph editor, and the portrait Studio.
+- **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. `ShaderGraphTest` is written (the generator, the editing rules, the file format and both MCP tools) and runs in the manual workflow **Test shaders**. `docs/MCP.md` was written from the tool text by a script that reproduces an existing entry exactly, but `McpDocsTest` has not run on it. The graph canvas itself (gestures, layout, the number boxes) has no test.
+
+## Shader graph: more nodes and an alpha socket (12.2.0 beta 14)
+
+Four new nodes for the shader graph of beta 13 (see Shader node graph above) and an alpha socket on the output. Everything else works as in beta 13; a graph file from beta 13 opens as before.
+
+- **Noise.** Input `scale` (a number, default 5). Gives out a soft random pattern (value noise) of the picture coordinate times `scale`, 0 to 1. The shader file gets two small helper functions (`kbHash`, `kbNoise`) before `shade`, once, only when a noise node leads to the output.
+- **Gradient.** No inputs. Gives out `uv.y`: 0 to 1 along the v direction of the picture. Which way that is on screen depends on how the model's picture coordinates run.
+- **Water.** Inputs `scale` (default 6) and `speed` (default 1). Gives out `0.5 + 0.25 * sin(uv.x * scale + time * speed) + 0.25 * sin(uv.y * scale * 1.3 - time * speed * 0.7)`, 0 to 1, a moving wave pattern. A graph that reaches a water node reads the time, so the scene is drawn every frame (a water node that leads nowhere is not written).
+- **Dissolve.** Inputs `value` (default 0.5) and `amount` (default 0.5). Gives out `step(amount, value)`: 1 where `value` is at least `amount`, otherwise 0. Wire a noise into `value` and the dissolve into the output's `alpha`; change `amount` to move the edge.
+- **Output alpha.** The output has a second socket, `alpha`. Nothing wired: the object's own alpha (`base.a`), as in beta 13. A colour wired into it uses its first channel. **The engine only drops a pixel whose alpha is below the material's `alphaCut`, so a dissolve cuts nothing while `alphaCut` is 0.** Set `alphaCut` on the material, for example `{ "shader": "shaders/graph1.frag", "alphaCut": 0.5 }`. When the alpha is wired, the made shader text has a comment that says so. On an object the engine draws as solid, the alpha only matters for the `alphaCut` test. The engine blends only the objects it draws as translucent (`Scene3dRenderer.kt` turns `GL_BLEND` on for them); what a graph alpha does on such an object was not looked at and was not tried.
+- **Cost on the Redmi 9C.** An object with `alphaCut` above 0 costs what any `alphaCut` costs (the engine's own alpha test). Noise does four hashes for each pixel and water two `sin`; neither is measured on the phone.
+- **MCP.** No new tool. The text of `shader_graph` (and so `docs/MCP.md`) lists the new kinds, their inputs and the alpha input; `write_shader_graph` accepts them.
+- **Log.** No new line. A graph made in the editor still writes `shader graph: made …`, and a graph shader that does not compile is reported like any shader (beta 11); `shader_status` shows what the phone's compiler did.
+- **Not built.** A material list, a warning for a slow shader, a picture of your own choice, nodes that take a position other than `uv`, a checked see-through (blended) alpha, and a button that sets `alphaCut` for you.
+- **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. New tests are in `ShaderGraphTest` (run by the manual workflow **Test shaders**). `docs/MCP.md` was changed by the same text replacement as the tool text, and `McpDocsTest` has not run on it. The graph canvas rows have no test. The noise has not been seen on the Redmi 9C.
+
+## Material list (12.2.0 beta 15)
+
+The shader editor (the **Shader** button of the docked Studio) has a **material list** on its left, like the material list of Unity. A **Materials** button in the title bar of the editor hides and shows it.
+
+- **What it lists.** The scene file that is open in the Scene tab (open one in the Files tab; with no scene file open the list says so). Under **Slots** are the material slots of the file (the `materials` table) with the shader each names and how many objects use it. Under **Objects** are the objects the file itself lists, each with the slot it names and the shader that applies to it. An object of a linked map is not in the scene file, so it is not in the list. Up to 300 objects are shown; the rest are counted.
+- **Pick a row.** Tap a slot or an object to pick it (it is marked). If the row has a shader file, that shader opens in the editor. A slot and an object can both be picked, one of each; the buttons below act on the row that was tapped last.
+- **+ Material.** Makes a slot that names the shader that is open in the editor, with the first free name `material1`, `material2` and so on, and picks it. At most 32 slots a file, as for `set_material_slot`.
+- **Use shader.** Puts the open shader on the picked slot (every object that names the slot gets it) or on the picked object. An object that named a slot takes the slot's values as its own first and lets go of the slot; the slot itself is not changed (the same rule as `set_object_shader`).
+- **No shader.** Takes the shader off the picked slot or object.
+- **To slot.** Makes the picked object name the picked slot. The values the object had of its own are replaced by the slot.
+- **Where the change goes.** Into the scene text the Scene tab shows, as a change in the Inspector does: the scene changes at once, and **Save scene** writes it into the project. The buttons are off when the Studio cannot be edited (a built-in plugin).
+- **MCP.** The existing write tool `set_material_slot` has a new `shader` argument (a shader file of the project; an empty string takes the shader off the slot). The file must be in the project and pass `check_shader`, as for `set_object_shader`. It needs the Write switch, has a dry run and keeps the old project for undo. The read tool `scene_materials` already showed a slot's shader. `docs/MCP.md` has the new text.
+- **Log.** Every change from the list writes a line that starts with `materials:` to the project's Log tab (the same text as the summary the MCP tools give).
+- **Not built.** A warning for a shader that would be slow on the Redmi 9C, a button that makes a new slot with colour or picture fields, renaming or deleting a slot, a list for a scene that is not open in the Scene tab, and objects of a linked map.
+- **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. New unit tests are `MaterialListTest` and two tests in `McpShaderToolsTest` (run by the manual workflow **Test shaders**). `docs/MCP.md` was changed by the same text replacement as the tool text, and `McpDocsTest` has not run on it. The list and its buttons (`PluginStudioMaterials.kt`) have no test.
+
+
+## Mesh editor and slow-shader warnings (12.2.0 beta 16)
+
+The **Mesh** button of the docked Studio opens an editor that makes low poly models.
+
+- **Shapes.** Box, Cylinder (8 sides), Wedge and Plane, each 1 unit big.
+- **Picking.** Tap a face. **Multi** picks several, **Piece** picks everything joined to the picked faces, plus **All** and **None**. One finger turns the view, two fingers zoom, **Frame** centres on the picked faces.
+- **Tools.** Move and scale by buttons, extrude out or in, delete, and 12 colours. Undo and redo keep 60 steps.
+- **Files.** Save writes `models/<name>.glb` and `models/<name>.mesh.json`. It does not replace a `.glb` that this editor did not make. Save the project afterwards to keep the files.
+- **Not built.** Vertex editing, parts and pivots, duplicate and mirror, animation, textures.
+- **MCP.** `mesh_info` reads the meshes. No tool edits a mesh yet.
+- **Log.** Lines that start with `mesh:`.
+
+**Slow-shader warnings.** The text check warns about `highp`, `discard`, loops, noise calls, two or more sin/cos/pow-type calls and two or more `texture2D` calls. They show in the shader editor, in `check_shader` and in the Log tab. They count words in the text and are not measurements.
+
+**Tested.** Nothing was compiled, no unit test was run and nothing was tried on a phone.
+
+
+## Frame budget and plugin.json over MCP (12.2.0 beta 21)
+
+**Frame budget.** The resolution governor and the quality tier governor compare the cost of a frame with a budget. Before beta 21 the budget was always 60 fps (16.7 ms). Now it is the fps of the layer (`fps`, 30 when the plugin sets none), or less when the heat limit or the tier's frame-rate ceiling asks for less. A plugin with `fps = 60` keeps the 16.7 ms budget. The layer is still drawn at up to 60 fps, so a game that is cheap enough still runs at 60.
+
+- **What it changes.** A game that runs steadily at 30 to 40 fps is no longer stepped down in resolution for missing 60.
+- **What it does not change.** The tier ceilings (Low: 70% resolution and 30 fps), a layer with `autoQuality: false` (not governed at all), and the shadow level of 3D scenes (it still judges frames against 60 fps).
+
+**plugin.json over MCP.** `write_file` and `replace_in_file` can change `plugin.json` of a project of yours. They need the Write switch, as before.
+
+- The `id` must stay the same.
+- MCP cannot add a permission. It can take one out. Permissions are allowed in the Studio.
+- A manifest the app would refuse is not saved, and the answer says why. Nothing is changed in that case.
+- The old manifest is kept for the `undo` tool. The plugin is reloaded the way any other saved change reloads it.
+- The other write tools (`set_controls`, `edit_object`, `add_object`) still refuse `plugin.json`. The tool texts did not change, so `docs/MCP.md` did not change.
+
+**Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. No new unit test.
+
+## Sound Lab (12.2.0 beta 22)
+
+Open it with **Sound** on the Studio toolbar. Sounds are saved as 16-bit mono WAV in `sounds/`; play one with `kb.playAudio("sounds/name.wav")`. A sound made with the sliders also keeps `name.sfx.json`, so it can be opened and changed again. Editing the wave drops that recipe. Imports are cut to 40 seconds and mixed to mono. Speed changes pitch and length together. MCP: `sound_info`, `make_sfx`, `edit_sound` (see MCP.md).
+
+### Custom waves (12.2.0 beta 23)
+
+**Draw wave** (next to SFX maker and Edit wave) is a pad for one cycle of a wave. Draw with a finger; the sound is made again when you lift it. Sine, Square, Saw, Triangle and Pulse put a basic wave on the pad, Random builds one from sine harmonics, Smooth softens it and Flip turns it upside down. The wave repeats at **Pitch** (0 is about 60 Hz, 1 about 1900 Hz) and **Sweep** slides the pitch two octaves down (-1) or up (1) over the length. Noise, Punch, Decay and Length work as in the presets. The wave is centred and scaled when it is played, so a drawn wave never thumps.
+
+A custom sound saves as `sounds/name.wav` plus `sounds/name.sfx.json` with `"type": "custom"`, `sweep` and `wave` (4 to 512 numbers from -1 to 1). Opening it in the Sound Lab goes straight to the pad. MCP: `make_sfx` with `type: "custom"` and one of `wave`, `harmonics` or `shape` (see MCP.md).
+
+### Safer sounds, remix and file tools (12.2.0 beta 27)
+
+An AI cannot hear, so the Sound Lab now stops the worst mistakes by itself. Noise is capped at 0.7 (0.9 for a whoosh) and its filter at 2400 Hz, so a sound can no longer become the static of a TV with no signal. Two new presets, **Powerup** (four rising steps) and **Whoosh** (filtered noise that swells and fades), are buttons in the SFX maker and types of `make_sfx`. A custom `wave` sent by an AI is smoothed first and refused when it crosses zero more than 40 times in a cycle. The `sound_info` report also warns about harsh and hissy sounds, not only plain noise.
+
+**Remix.** Put ready-made WAV files in the project's `sounds/` folder (an AI sends them with `import_sound`, or import them in the Sound Lab, which uses the phone's decoder for MP3, OGG and M4A). `remix_sound` takes one of them, changes its pitch (0.5 to 2) and volume (0 to 2), can lay a second sound over it (`layer`, with `layer_pitch`, `layer_volume` and `layer_delay`) and saves a new file, `name_remix1.wav` unless `out` is given. The sources are not changed and the result is cut to a peak of 0.95, so it cannot clip.
+
+**Import sound.** `import_sound` takes up to 6 16-bit WAV files as base64 text, about 700 KB in one call, because the request body is limited to 1 MB. Each is saved as `sounds/<name>.wav` (or in `folder`): letters, digits, `_`, `.` and `-` only, so a name cannot leave the project; stereo becomes mono and a rate above 44.1 kHz is lowered to it. A sound longer than 40 s, or over 2 MB as a 16-bit mono WAV, is refused, and so is anything that is not 16-bit PCM WAV (MP3, OGG and M4A go in with Import in the Sound Lab). When one file of a call is refused nothing is saved. A name that is already there is replaced only with `replace: true`, and its `.sfx.json` recipe is dropped. `loop: true` fades the first and last 10 ms and the answer gives the loop length. Only import sounds you have the right to use.
+
+**Files.** `move_file` renames a file or moves it to another folder (the ending and the kind of file stay the same, and the `.sfx.json` recipe goes with its `.wav`). `delete_file` deletes one. plugin.json and the main script are refused. Both need the Write switch, respect `lock_file`, answer with the files that still mention the old path, and `undo` brings the project back. For team slots they need the permission of the file; sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb`, `.bin`) count as **assets**.
+
+
+## AI team (12.2.0 beta 25)
+
+Two or more AI assistants can work on one project without overwriting each other. On the **AI (MCP)** page you make up to 4 slots (A to D). A slot has its own link and token, so the phone knows who is calling; a name an AI sends about itself is not trusted. Two or three slots work as well as four, and the main link keeps full access.
+
+- **Accept.** The first call on a slot is a request. You tap Accept or Reject on the page. Reject kills the token.
+- **Permissions.** Four switches per slot: **scripts** (`.lua`, `.js`, `plugin.json`, `set_controls`, `write_mod`, `edit_mod`), **scenes** (other text files, `edit_object`, `add_object`, texture and shader on an object or a material slot), **assets** (`.frag`, `.vert`, `.glsl`, `.mesh.json`, `.sfx.json`, `import_model`, `make_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound`, and `move_file` and `delete_file` on sounds, pictures and models) and **play** (`play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod`, `restore_mod`). A permission belongs to one slot at a time; turning it on for a second slot asks whether to take it from the first. Reading is open to every slot. A slot sees only the tools its permissions allow, and a call it may not make answers `E_DENIED` with the letter of the slot that holds the permission.
+- **Board.** The AIs do not talk to each other; they talk to the phone. `team_board` shows slots, tasks and new notes. `post_note` and `read_notes` pass short notes. `add_task`, `claim_task` and `set_task` keep two AIs off the same job: the first call that reaches the phone gets it, the other is told who has it, and a claim with no update for 10 minutes can be taken over. The phone never pushes anything into an AI app: you tell each AI to check the board.
+- **Other controls.** Pause a slot, make a new token for it, remove it, copy its link (and its public link when the relay is on). The page shows tasks and the newest notes and has a note box for you.
+- **Saved.** Slots and permissions are kept in the device-only `pocketlight_mcp` preferences, like the token. Notes and tasks stay in memory only.
+- **MCP.** `team_board`, `post_note`, `read_notes`, `add_task`, `claim_task`, `set_task` (read-only in the sense of the Write switch: they change only the board). New error code `E_DENIED`. See `docs/MCP.md`.
+- **Log.** Every slot action on the page (added, accepted, rejected, removed, permission on, off or taken, paused, resumed, new token) is one line in the MCP console, never with a token.
+- **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. `McpTeamTest` is written (slots, permissions, the board and the dispatcher for a slot); the build on GitHub runs it with `McpDocsTest`, which checks `docs/MCP.md` against the tool list. Not checked: that the public relay accepts the slot tokens (they have the same shape as the main token, but the relay worker is not in this repo).
+
+### Stale claims, Release and Reassign (12.2.0 beta 26)
+
+An AI can run out of usage in the middle of a job, and the phone cannot know: it only sees that the AI stopped calling. Beta 26 makes that visible and gives you a way out.
+
+- **Last seen.** Every slot shows when it last called. An accepted slot that is silent for longer than the stale time turns red.
+- **Stale time.** A job that is being worked on and has had no update for the stale time is marked STALE and any other AI can take it over with `claim_task`. You pick 5, 10, 20 or 30 minutes on the page (default 10); it is saved with the slots.
+- **Release and Reassign.** Buttons on each job on the page. Release frees the job. Reassign gives it to a slot (the job is then assigned to that slot and cannot be claimed by another). The AI that had the job and the AI that gets it each receive a note.
+- **MCP.** No new tool. `team_board` now shows "seen ... ago" for each slot and marks a stale job. The text of `claim_task` says the stale time can be changed (docs/MCP.md changed with it). Habit for the AIs: call `set_task` with `doing` and a note after each step ("walls done, doors left"); it refreshes the timer and tells a successor where to continue.
+- **Log.** Stale time, Release and Reassign write a line to the MCP console, like the other slot actions.
+- **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. New tests are in `McpTeamTest`.
+
+### Background play, read_docs and the rendering wiki (12.2.0 beta 28)
+
+- **Background play.** With the switch **Play in the background** on the MCP page (off by default) and no Studio open, `play_project` runs the project with no screen: the phone sends the frame events itself. This changes the beta 78 rule that the Studio has to be open. The 30 s limit, the Write switch and `stop_project` work as before. Nothing is drawn, and the project must be on.
+- **`read_docs`.** Serves `PLUGINS.md`, `docs/RENDERING.md` and `docs/POCKETLIGHT.md` from `app/src/main/assets/docs/`. The copies must equal the originals (`McpManualsTest`): after editing one, copy it there.
+- **Tested.** Nothing was compiled, no unit test was run and nothing was tried on a phone.
+

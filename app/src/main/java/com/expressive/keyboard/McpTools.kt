@@ -82,8 +82,8 @@ class McpTool(
     val run: (JSONObject) -> String
 )
 
-class McpToolbox(private val host: StudioCommands, private val console: McpConsole, private val writer: StudioWriter? = null, private val play: McpPlay = McpPlay(NoStudioPlayer), private val mods: PocketKeyMods = NoPocketKeyMods) {
-    val tools: List<McpTool> = listOf(statusTool(), listProjectsTool(), listFilesTool(), readFileTool(), sceneObjectsTool(), readLogTool(), checkSyntaxTool(), readConsoleTool()) +
+class McpToolbox(private val host: StudioCommands, private val console: McpConsole, private val writer: StudioWriter? = null, private val play: McpPlay = McpPlay(NoStudioPlayer), private val mods: PocketKeyMods = NoPocketKeyMods, private val docs: McpDocSource = NoDocSource) {
+    val tools: List<McpTool> = listOf(statusTool(), listProjectsTool(), listFilesTool(), readFileTool(), sceneObjectsTool(), readLogTool(), checkSyntaxTool(), readConsoleTool(), readDocsTool()) +
         (writer?.let { mcpWriteTools(host, it, play, mods) } ?: emptyList()) +
         mcpTeamTools()
 
@@ -314,6 +314,28 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
             val n = Regex("^line (\\d+):").find(problem)?.groupValues?.get(1)?.toIntOrNull()
             val at = if (n != null) source.split("\n").getOrNull(n - 1)?.trim()?.take(160) else null
             "$path: $problem" + (if (at != null) "\n  $n | $at" else "")
+        }
+    }
+
+    /** 12.2.0 beta 28: the manuals in the app, one section at a time (see McpManuals.kt). */
+    private fun readDocsTool() = McpTool(
+        "read_docs", "Read the PocketLight manuals",
+        "Reads the manuals that come with the app, so you can learn how PocketLight works instead of guessing: the plugin API (`plugins`), how the engine draws a frame (`rendering`) and the project file formats (`pocketlight`). Needs no Write switch.",
+        """{"type":"object","properties":{"doc":{"type":"string","description":"Which manual: plugins, rendering or pocketlight. Leave out to list them."},"topic":{"type":"string","description":"One section of the manual: its number from the outline, or a word of its heading, for example Physics."},"query":{"type":"string","description":"Search the lines of the manuals for this text instead (all of them, or only doc)."},"offset":{"type":"integer","description":"Where to continue a long section, from the continues line of the last answer. Default 0."}},"additionalProperties":false}""",
+        "PocketLight is a low-poly 3D engine. It uses Jolt Physics (`kb.physics`), +Y is up, the world is right-handed, and scripts are Lua or JavaScript. Read the manual before you guess how something works.\n\nStart with no arguments: the list of manuals. Then `doc` alone gives the outline with section numbers, and `doc` with `topic` gives one section (a number, or a word of its heading). `query` searches every line of the manuals, or only `doc`, and shows the section of each hit. A long section comes in parts of about 24,000 characters, and the answer ends with the `offset` to continue from. Ask for sections, not everything: that keeps the cost low.\n\nIf you are lost, read the `rendering` manual first: it says what the engine does and does not do.\n\nExamples: `{\"name\":\"read_docs\",\"arguments\":{}}`, `{\"name\":\"read_docs\",\"arguments\":{\"doc\":\"plugins\",\"topic\":\"Physics\"}}` and `{\"name\":\"read_docs\",\"arguments\":{\"query\":\"kb.physics\"}}`."
+    ) { a ->
+        val doc = str(a, "doc", false)?.lowercase()
+        val topic = str(a, "topic", false)
+        val query = str(a, "query", false)
+        val offset = int(a, "offset", 0, 0, 10_000_000)
+        val names = docs.names()
+        if (names.isEmpty()) throw McpError("E_UNAVAILABLE", "No manuals are built into this app.", "Update the app.")
+        if (doc != null && doc !in names) throw McpError("E_NOT_FOUND", "There is no manual \"$doc\".", "The manuals are: ${names.joinToString(", ")}.")
+        when {
+            query != null -> McpManuals.search(docs, doc, query)
+            doc == null -> McpManuals.listing(docs)
+            topic == null -> McpManuals.outline(doc, docs.read(doc).orEmpty())
+            else -> McpManuals.section(doc, docs.read(doc).orEmpty(), topic, offset)
         }
     }
 

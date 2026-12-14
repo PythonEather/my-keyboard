@@ -111,14 +111,22 @@ internal class AndroidStudioPlayer : StudioPlayer {
         }
     }
 
-    override fun openProject(): String? = ScriptHost.studioProject()
+    override fun openProject(): String? = if (ScriptHost.headlessProject() != null) null else ScriptHost.studioProject()
+    override fun backgroundOn(): Boolean = McpRuntime.backgroundPlay
+    override fun playHeadless(project: String): Int {
+        var problem: String? = null
+        mainOrFail("Play in the background") { problem = ScriptHost.headlessStart(project) }
+        val why = problem
+        if (why != null) throw McpError("E_UNAVAILABLE", why, "Check list_projects, set_enabled and the project's log, then try again.")
+        return session()
+    }
     override fun sceneVisible(): Boolean = StudioRuntime.sceneVisible
     override fun session(): Int = if (StudioRuntime.session) StudioRuntime.sessionId else 0
     override fun play(): Int {
         mainOrFail("Play") { ScriptHost.studioPlay() }
         return session()
     }
-    override fun stop() = mainOrFail("Stop") { ScriptHost.studioStop() }
+    override fun stop() = mainOrFail("Stop") { if (ScriptHost.headlessProject() != null) ScriptHost.headlessStop() else ScriptHost.studioStop() }
 
     @Synchronized
     override fun later(ms: Long, r: () -> Unit): () -> Unit {
@@ -139,6 +147,26 @@ internal class AndroidStudioPlayer : StudioPlayer {
     @Synchronized fun close() { timer?.shutdownNow(); timer = null }
 }
 
+/** 12.2.0 beta 28: the manuals that read_docs serves are files in the app's assets (assets/docs/). They are read once and kept. */
+internal class AndroidDocSource(private val app: Context) : McpDocSource {
+    private val cache = HashMap<String, String>()
+
+    @Synchronized
+    override fun read(name: String): String? {
+        cache[name]?.let { return it }
+        val file = McpManuals.FILES[name] ?: return null
+        val text = try {
+            app.assets.open("docs/$file").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } catch (e: Exception) {
+            return null
+        }
+        cache[name] = text
+        return text
+    }
+
+    override fun names(): List<String> = McpManuals.KEYS.filter { read(it) != null }
+}
+
 /** 12.2.0 beta 25: the team slots are saved in the same device-only file as the token. */
 internal class PrefsTeamStore(c: Context) : TeamStore {
     private val prefs = c.applicationContext.getSharedPreferences("pocketlight_mcp", Context.MODE_PRIVATE)
@@ -149,6 +177,21 @@ internal class PrefsTeamStore(c: Context) : TeamStore {
 internal object McpRuntime {
     /** Not saved: writing is off again after the app restarts. */
     var writeOn by mutableStateOf(false)
+
+    /** 12.2.0 beta 28: saved. The user lets play_project run a project with no Studio open (see McpPlayTools.kt). Off by default; play_project still needs Write. */
+    var backgroundPlay by mutableStateOf(false)
+        private set
+
+    fun loadBackgroundPlay(c: Context) { backgroundPlay = prefs(c).getBoolean("bgPlay", false) }
+
+    fun setBackgroundPlay(c: Context, value: Boolean) {
+        prefs(c).edit().putBoolean("bgPlay", value).apply()
+        backgroundPlay = value
+        // switching it off ends a run that has no Studio: nothing may keep playing that the switch no longer allows
+        if (!value && ScriptHost.headlessProject() != null) {
+            try { play?.shutdown("background play was switched off") } catch (e: Exception) { console.problem("play_project", "background", "E_FAILED", e.toString(), "Press Stop in the Studio.") }
+        }
+    }
 
     private const val PREFS = "pocketlight_mcp"
     private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
@@ -280,9 +323,10 @@ internal object McpRuntime {
         val app = c.applicationContext
         token(app)
         McpTeam.attach(PrefsTeamStore(app))
+        loadBackgroundPlay(app)
         val androidPlayer = AndroidStudioPlayer()
         val mcpPlay = McpPlay(androidPlayer)
-        val toolbox = McpToolbox(AndroidStudioCommands(app), console, AndroidStudioWriter(app), mcpPlay, AndroidPocketKeyMods(app))
+        val toolbox = McpToolbox(AndroidStudioCommands(app), console, AndroidStudioWriter(app), mcpPlay, AndroidPocketKeyMods(app), AndroidDocSource(app))
         val dispatcher = McpDispatcher(toolbox, console) { BuildConfig.VERSION_NAME }
         val s = McpServer(dispatcher, console, { tokenValue }, slotFor = { given -> slotDispatcherFor(given) })
         try {

@@ -111,6 +111,18 @@ internal fun McpPanel() {
             confirmButton = { TextButton(onClick = { McpRuntime.writeOn = true; askWrite = false }) { Text(uiL("Allow", "Разрешить")) } },
             dismissButton = { TextButton(onClick = { askWrite = false }) { Text(uiL("Cancel", "Отмена")) } }
         )
+        // 12.2.0 beta 28: play_project and stop_project without the Studio on screen
+        LaunchedEffect(Unit) { McpRuntime.loadBackgroundPlay(context) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(uiL("Play in the background", "Запуск в фоне"), color = Color.White, fontSize = 14.sp)
+                Text(
+                    uiL("play_project and stop_project work with no Studio on screen: up to 30 s, nothing is drawn. Still needs Write.", "play_project и stop_project работают без Studio на экране: до 30 с, картинка не рисуется. Нужна запись."),
+                    color = MCP_MUTED, fontSize = 12.sp
+                )
+            }
+            Switch(checked = McpRuntime.backgroundPlay, onCheckedChange = { McpRuntime.setBackgroundPlay(context, it) })
+        }
         McpRuntime.error?.let { Text(it, color = MCP_BAD, fontSize = 13.sp) }
         if (on) {
             val check = remember(tick) { McpRuntime.selfCheck }
