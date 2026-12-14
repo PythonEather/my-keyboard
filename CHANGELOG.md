@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 25
+
+- **MCP: an AI team.** On the AI (MCP) page you can make up to 4 slots (A to D). Each slot has its own link and token, so the phone knows which AI is calling. The first call on a slot is a request: you tap Accept or Reject (Reject kills the token). Each slot gets permissions by job with switches: write scripts, write scenes and maps, models and textures and shaders and sounds, and play and undo. A permission belongs to one slot at a time, and turning it on for a second slot asks if you want to take it. A slot sees only the tools its permissions allow, and a call it may not make answers `E_DENIED`. You can pause a slot, make a new token for it or remove it. Two or three slots work as well as four. The main link from before keeps full access.
+- **MCP: the team board.** The AIs do not talk to each other, they talk to the phone. New tools: `team_board`, `post_note`, `read_notes`, `add_task`, `claim_task` and `set_task`. When two AIs claim the same job (for example `town`), the first call that reaches the phone gets it and the other one is told who has it. A claim with no update for 10 minutes can be taken over. The page shows the tasks and the newest notes and has a note box for you. An AI reads the board when you tell it to check it in its own app: the phone does not push anything into an AI app.
+- **The public link works with slots.** Each slot gets its own public link through the relay, so the relay itself did not change.
+- The team code is covered by unit tests. They were not compiled or run here: the build on GitHub does that. The new card on the MCP page was not compiled and not tried on a phone.
+
 ## 12.2.0 beta 24
 
 - **MCP: two AIs on one project.** Before, two AIs that both read `main.lua` and both sent the whole file with `write_file` wiped each other's changes. `read_file` now prints the version of the file in its header. `write_file` and `replace_in_file` take it back as `if_version` and refuse the write with `E_CONFLICT` when the file changed since, and the answer names who wrote last. Nothing is saved when a write is refused.

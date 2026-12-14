@@ -33,7 +33,8 @@ object McpErrors {
         "E_WRITE_OFF" to "The tool changes something and the Write switch on the AI (MCP) page is off.",
         "E_NOT_OPEN" to "The tool needs the Studio open on the project (with its Scene tab on screen) and it is not.",
         "E_BUSY" to "Something is in the way: a play session is running (end it first), or the user has unsaved changes open in the PocketKey editor for that mod.",
-        "E_CONFLICT" to "Another AI holds the file (see lock_file), or the file changed since you read it (the if_version you sent is out of date). Nothing was saved."
+        "E_CONFLICT" to "Another AI holds the file (see lock_file), or the file changed since you read it (the if_version you sent is out of date). Nothing was saved.",
+        "E_DENIED" to "A team slot is not allowed to do this: it was not accepted yet, it is paused, or it does not hold the permission the tool needs."
     )
 }
 
@@ -83,7 +84,8 @@ class McpTool(
 
 class McpToolbox(private val host: StudioCommands, private val console: McpConsole, private val writer: StudioWriter? = null, private val play: McpPlay = McpPlay(NoStudioPlayer), private val mods: PocketKeyMods = NoPocketKeyMods) {
     val tools: List<McpTool> = listOf(statusTool(), listProjectsTool(), listFilesTool(), readFileTool(), sceneObjectsTool(), readLogTool(), checkSyntaxTool(), readConsoleTool()) +
-        (writer?.let { mcpWriteTools(host, it, play, mods) } ?: emptyList())
+        (writer?.let { mcpWriteTools(host, it, play, mods) } ?: emptyList()) +
+        mcpTeamTools()
 
     fun find(name: String): McpTool? = tools.firstOrNull { it.name == name }
 

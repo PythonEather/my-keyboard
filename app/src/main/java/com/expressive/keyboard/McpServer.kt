@@ -59,7 +59,9 @@ class McpServer(
     private val console: McpConsole,
     /** The token right now: read for every request, so a new token works at once and the old one dies at once. */
     private val token: () -> String,
-    private val throttle: McpThrottle = McpThrottle()
+    private val throttle: McpThrottle = McpThrottle(),
+    /** The dispatcher of the team slot whose token is given, or null (beta 25). The main token is checked first. */
+    private val slotFor: (String) -> McpDispatcher? = { null }
 ) {
     @Volatile var port: Int = 0
         private set
@@ -218,7 +220,8 @@ class McpServer(
             return
         }
         val given = if (viaPath) parts[0] else req.headers["authorization"].orEmpty().removePrefix("Bearer ").removePrefix("bearer ").trim()
-        if (!sameToken(given, token())) {
+        val target: McpDispatcher? = if (sameToken(given, token())) dispatcher else slotFor(given)
+        if (target == null) {
             val startsBlock = throttle.fail()
             // one line for the first failures, and one when the block starts; never the token
             if (throttle.count() <= 3 || startsBlock) {
@@ -235,7 +238,7 @@ class McpServer(
             reply(out, 405, json("""{"error":"use POST"}"""), allow = "POST")
             return
         }
-        val r = dispatcher.handle(String(req.body, Charsets.UTF_8))
+        val r = target.handle(String(req.body, Charsets.UTF_8))
         if (r.body == null) reply(out, r.status, "") else reply(out, r.status, r.body)
     }
 

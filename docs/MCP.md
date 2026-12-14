@@ -12,6 +12,8 @@ MCP (Model Context Protocol) lets an AI assistant call tools on your phone. Pock
 - One JSON-RPC request per POST, one JSON answer. Methods: `initialize`, `ping`, `tools/list`, `tools/call`. Protocol versions `2025-06-18`, `2025-03-26`, `2024-11-05`.
 - A wrong token gets 401. After 10 wrong tokens in a minute every request gets 429 for the rest of the minute.
 - Tools that change a project work only while **Write** is on (MCP page, off by default). The public link goes through the PocketLight relay.
+- Team slots: the user can make up to 4 slots on the MCP page (A to D). Each slot has its own link, `/<slot token>/mcp`, and its own token. The first call on a slot is a request that the user accepts or rejects. A slot holds permissions: **scripts**, **scenes**, **assets** and **play**, and each permission belongs to one slot at a time. A slot sees only the tools its permissions allow, a refused call answers `E_DENIED`, and the slot's name goes on its notes, tasks and file locks. The main link is not a slot and keeps full access. The team tools (`team_board`, `post_note`, `read_notes`, `add_task`, `claim_task`, `set_task`) change only the team board, never a project, and need no Write switch.
+- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity), `edit_object`, `add_object` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `make_texture`, `write_shader_graph`, `make_sfx` and `edit_sound`. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod` and `restore_mod`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.
 
 Test from Termux:
 
@@ -78,6 +80,12 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `edit_mod` | Change one piece of a PocketKey mod (changes a project) |
 | `restore_mod` | Bring back a saved version of a mod (changes a project) |
 | `run_mod` | Restart a PocketKey mod and read its log (changes a project) |
+| `team_board` | Team board (read-only) |
+| `post_note` | Post a note (read-only) |
+| `read_notes` | Read notes (read-only) |
+| `add_task` | Add a task (read-only) |
+| `claim_task` | Claim a task (read-only) |
+| `set_task` | Set task state (read-only) |
 
 ### `pocketlight_status`
 
@@ -1779,6 +1787,157 @@ Arguments (JSON schema):
 }
 ```
 
+### `team_board`
+
+Shows the AI team: the slots (letter, name, state, permissions), the tasks and who does them, and how many new notes wait for you. Call it first when you work with other AIs.
+
+Takes no arguments. The user makes the slots on the MCP page. A slot link tells the phone who you are, so your name on notes, tasks and locks is the real one. The main link has full access and shows up as `main`. The team tools change only the team board, never a project, and they need no Write switch.
+
+Example: `{"name":"team_board","arguments":{}}`
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "additionalProperties": false
+}
+```
+
+### `post_note`
+
+Sends a short note (up to 500 characters) to one slot, to all, to `boss` (the user) or to `main` (an AI on the main link). The phone keeps the newest 100 notes in memory. A note never gives anybody a permission.
+
+Use it to tell another AI what you finished or what you need, for example `{"name":"post_note","arguments":{"to":"B","text":"town is done, wall_h3 needs a door script"}}`. An AI reads a note only when the user tells it to check the board in its own app: the phone never pushes anything into an AI app. The note carries your slot name, taken from your link.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "to": {
+      "type": "string",
+      "description": "A slot letter, all, boss or main. Default all."
+    },
+    "text": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "text"
+  ]
+}
+```
+
+### `read_notes`
+
+Reads the notes sent to you or to all. By default only the new ones, oldest first, and they count as read.
+
+Example: `{"name":"read_notes","arguments":{}}`. A note you sent to all is not shown to you. When more new notes wait than `limit`, the answer says so and the next call shows the rest.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "all": {
+      "type": "boolean",
+      "description": "Show older notes too, without marking anything read."
+    },
+    "limit": {
+      "type": "integer",
+      "description": "1 to 50, default 20."
+    }
+  }
+}
+```
+
+### `add_task`
+
+Adds a job to the team board. Send `for` (a slot letter) to give it to one slot, or leave it out so anyone can claim it.
+
+Example: `{"name":"add_task","arguments":{"name":"roads","for":"B"}}`. A name is compared without capitals and extra spaces, up to 60 characters. The board holds 50 tasks.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "for": {
+      "type": "string",
+      "description": "A slot letter, or main."
+    }
+  },
+  "required": [
+    "name"
+  ]
+}
+```
+
+### `claim_task`
+
+Takes a job before you start it. The first call that reaches the phone gets it, and any other AI that claims the same name is told who has it. A claim with no update for 10 minutes can be taken over. A name that is not on the board yet is created for you.
+
+Call it before you build something that another AI could build too, for example `{"name":"claim_task","arguments":{"name":"town"}}`. When the answer is `E_CONFLICT`, pick another job or send a note to the holder. Call `set_task` with `done` when you finish. A claim does not lock any file: permissions and `lock_file` still decide who may write.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name"
+  ]
+}
+```
+
+### `set_task`
+
+Changes the state of a task to todo, doing or done. Only its owner changes it (an AI on the main link may change any task). `todo` gives the task back, `done` finishes it and posts a note to all.
+
+Example: `{"name":"set_task","arguments":{"name":"town","status":"done","note":"40 objects, wall_h3 needs a door script"}}`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "todo",
+        "doing",
+        "done"
+      ]
+    },
+    "note": {
+      "type": "string",
+      "description": "Up to 200 characters, shown on the board."
+    }
+  },
+  "required": [
+    "name",
+    "status"
+  ]
+}
+```
+
 ## Errors
 
 A tool that fails still answers normally: the result has `isError: true` and its text starts with an error code, then the message, then a hint. A call to a tool that does not exist is a JSON-RPC error (`-32602`); a method that does not exist is `-32601`; a body that is not JSON is `-32700`.
@@ -1795,6 +1954,7 @@ A tool that fails still answers normally: the result has `isError: true` and its
 | `E_NOT_OPEN` | The tool needs the Studio open on the project (with its Scene tab on screen) and it is not. |
 | `E_BUSY` | Something is in the way: a play session is running (end it first), or the user has unsaved changes open in the PocketKey editor for that mod. |
 | `E_CONFLICT` | Another AI holds the file (see lock_file), or the file changed since you read it (the if_version you sent is out of date). Nothing was saved. |
+| `E_DENIED` | A team slot is not allowed to do this: it was not accepted yet, it is paused, or it does not hold the permission the tool needs. |
 
 ## The console
 

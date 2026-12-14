@@ -139,6 +139,13 @@ internal class AndroidStudioPlayer : StudioPlayer {
     @Synchronized fun close() { timer?.shutdownNow(); timer = null }
 }
 
+/** 12.2.0 beta 25: the team slots are saved in the same device-only file as the token. */
+internal class PrefsTeamStore(c: Context) : TeamStore {
+    private val prefs = c.applicationContext.getSharedPreferences("pocketlight_mcp", Context.MODE_PRIVATE)
+    override fun read(): String? = prefs.getString("team", null)
+    override fun write(text: String) { prefs.edit().putString("team", text).apply() }
+}
+
 internal object McpRuntime {
     /** Not saved: writing is off again after the app restarts. */
     var writeOn by mutableStateOf(false)
@@ -179,6 +186,9 @@ internal object McpRuntime {
     private var dispatcher: McpDispatcher? = null
     private var play: McpPlay? = null
     private var player: AndroidStudioPlayer? = null
+    private var toolbox: McpToolbox? = null
+    private val slotDispatchers = HashMap<String, McpDispatcher>()
+    private val slotRelays = HashMap<String, McpRelay>()
 
     fun relayWanted(c: Context): Boolean = prefs(c).getBoolean("relay", false)
 
@@ -192,13 +202,39 @@ internal object McpRuntime {
     private fun stopRelay() {
         relay?.stop()
         relay = null
+        for (r in slotRelays.values) r.stop()
+        slotRelays.clear()
         relayState = ""
     }
+
+    /** 12.2.0 beta 25: loads the saved team slots (also while the server is off, so the page can show them). */
+    fun attachTeam(c: Context) { McpTeam.attach(PrefsTeamStore(c)) }
+
+    /** The page calls this after a slot was made, removed or got a new token: the public links of the slots follow. */
+    @Synchronized fun teamChanged(c: Context) { restartRelay(c) }
+
+    fun slotLink(slot: McpSlotInfo): String = "http://127.0.0.1:${if (port > 0) port else McpServer.DEFAULT_PORT}/${slot.token}/mcp"
+
+    fun slotPublicLink(slot: McpSlotInfo): String = "https://${McpRelay.HOST}/${slot.token}/mcp"
+
+    @Synchronized private fun dispatcherOfSlot(id: String): McpDispatcher? {
+        val tb = toolbox ?: return null
+        return slotDispatchers.getOrPut(id) { McpDispatcher(tb, console, id) { BuildConfig.VERSION_NAME } }
+    }
+
+    private fun slotDispatcherFor(token: String): McpDispatcher? = McpTeam.slotIdByToken(token)?.let { dispatcherOfSlot(it) }
 
     private fun restartRelay(c: Context) {
         stopRelay()
         val d = dispatcher ?: return
-        if (relayWanted(c)) relay = McpRelay(d, console, token(c)) { relayState = it }.also { it.start() }
+        if (relayWanted(c)) {
+            relay = McpRelay(d, console, token(c)) { relayState = it }.also { it.start() }
+            // each slot gets its own connection under its own token, so the relay (which routes by token) needs no change
+            for (s in McpTeam.all()) {
+                val sd = dispatcherOfSlot(s.id) ?: continue
+                slotRelays[s.id] = McpRelay(sd, console, s.token) {}.also { it.start() }
+            }
+        }
     }
 
     @Volatile private var tokenValue: String = ""
@@ -243,11 +279,12 @@ internal object McpRuntime {
         if (server != null) return
         val app = c.applicationContext
         token(app)
+        McpTeam.attach(PrefsTeamStore(app))
         val androidPlayer = AndroidStudioPlayer()
         val mcpPlay = McpPlay(androidPlayer)
         val toolbox = McpToolbox(AndroidStudioCommands(app), console, AndroidStudioWriter(app), mcpPlay, AndroidPocketKeyMods(app))
         val dispatcher = McpDispatcher(toolbox, console) { BuildConfig.VERSION_NAME }
-        val s = McpServer(dispatcher, console, { tokenValue })
+        val s = McpServer(dispatcher, console, { tokenValue }, slotFor = { given -> slotDispatcherFor(given) })
         try {
             port = s.start(McpServer.DEFAULT_PORT)
             address = s.address
@@ -255,6 +292,7 @@ internal object McpRuntime {
             on = true
             error = null
             this.dispatcher = dispatcher
+            this.toolbox = toolbox
             this.play = mcpPlay
             this.player = androidPlayer
             restartRelay(app)
@@ -275,6 +313,8 @@ internal object McpRuntime {
         player = null
         stopRelay()
         dispatcher = null
+        toolbox = null
+        slotDispatchers.clear()
         server?.stop(reason)
         server = null
         on = false

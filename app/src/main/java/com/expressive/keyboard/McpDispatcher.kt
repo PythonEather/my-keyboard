@@ -18,7 +18,11 @@ import org.json.JSONObject
  *
  * No Android classes here, so it is unit-tested on a plain JVM.
  */
-class McpDispatcher(private val toolbox: McpToolbox, private val console: McpConsole, private val appVersion: () -> String) {
+/**
+ * [slotId] is the team slot (A to D, see McpTeam.kt) this dispatcher answers for, or null for the main link. A slot sees only the tools its
+ * permissions allow, a call it may not make answers E_DENIED, and its name goes into "agent" (locks) and "_slot" (the team tools).
+ */
+class McpDispatcher(private val toolbox: McpToolbox, private val console: McpConsole, private val slotId: String? = null, private val appVersion: () -> String) {
     class Reply(val status: Int, val body: String?)
 
     fun handle(raw: String): Reply {
@@ -66,6 +70,7 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
                 val wanted = params.optString("protocolVersion", "")
                 val version = if (wanted in SUPPORTED) wanted else SUPPORTED[0]
                 console.info("rpc", "initialize", "client ${clientName(params)}, protocol $version")
+                slotId?.let { McpTeam.hello(it, clientName(params)) }
                 ok(id, JSONObject()
                     .put("protocolVersion", version)
                     .put("capabilities", JSONObject().put("tools", JSONObject().put("listChanged", false)))
@@ -74,9 +79,10 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
             }
             "ping" -> { console.info("rpc", "ping"); ok(id, JSONObject()) }
             "tools/list" -> {
-                console.info("rpc", "tools/list", "${toolbox.tools.size} tools")
+                val shown = if (slotId == null) toolbox.tools else toolbox.tools.filter { McpTeam.listed(slotId, it) }
+                console.info("rpc", "tools/list", "${shown.size} tools")
                 ok(id, JSONObject().put("tools", JSONArray().also { arr ->
-                    for (t in toolbox.tools) arr.put(
+                    for (t in shown) arr.put(
                         JSONObject().put("name", t.name).put("title", t.title).put("description", t.description)
                             .put("inputSchema", JSONObject(t.schema))
                             .put("annotations", JSONObject().put("title", t.title).put("readOnlyHint", t.readOnly))
@@ -101,6 +107,13 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
             return Reply(200, error(id, -32602, "Unknown tool: $name"))
         }
         return try {
+            if (slotId != null) {
+                McpTeam.check(slotId, tool, args)
+                args.put("_slot", slotId)
+                args.put("agent", McpTeam.agentName(slotId))
+            } else {
+                args.remove("_slot")
+            }
             val out = tool.run(args)
             val ms = (System.nanoTime() - started) / 1_000_000
             console.add(McpLine(System.currentTimeMillis(), "call", name, true, ms, shownIn, McpConsole.clip(out)))
@@ -140,6 +153,7 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
             "PocketKey mods (the JavaScript mods of the PocketKey editor) have their own tools: list_mods, read_mod and mod_log, then edit_mod, write_mod and run_mod when Write is on. " +
             "For sound effects use make_sfx and edit_sound instead of generating samples in kb code, unless the user asks for that; make_sfx type custom plays a wave you define yourself. " +
             "When two AIs work on one project, each sends its own \"agent\" name: lock_file holds a file while you write it, and read_file gives a version you send back as if_version with write_file. " +
+            "If the user gave you a team slot link, call team_board first: it shows who else works on the project. post_note and read_notes talk to the others, claim_task keeps two AIs off the same job, and a call your slot may not make answers E_DENIED. " +
             "When a call fails the answer has an E_ code and a hint; read_console shows the server's own log."
     }
 }

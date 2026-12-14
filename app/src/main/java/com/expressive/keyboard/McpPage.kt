@@ -171,6 +171,8 @@ internal fun McpPanel() {
             OutlinedButton(onClick = { askNewToken = true }) { Text(uiL("New token", "Новый токен"), fontSize = 13.sp) }
         }
 
+        McpTeamCard()
+
         Column(
             Modifier.fillMaxWidth().background(MCP_CARD, RoundedCornerShape(12.dp)).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
