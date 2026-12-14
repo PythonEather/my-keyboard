@@ -363,4 +363,71 @@ class McpTeamTest {
         assertFalse(claim.first)
         assertEquals("A", McpTeam.taskList().first { it.title == "town" }.owner)
     }
+
+    // ------------------------------------------------------------------------------------------------ beta 26: stale time, last seen, release, reassign
+
+    @Test fun theStaleTimeIsSetByTheUserAndSurvivesARestart() {
+        val store = MemStore()
+        McpTeam.attach(store)
+        assertEquals(McpTeam.STALE_SECONDS, McpTeam.staleSeconds)
+        McpTeam.setStale(5)
+        assertEquals(McpTeam.MIN_STALE, McpTeam.staleSeconds)
+        McpTeam.setStale(999_999)
+        assertEquals(McpTeam.MAX_STALE, McpTeam.staleSeconds)
+        McpTeam.setStale(300)
+        McpTeam.attach(store)
+        assertEquals(300, McpTeam.staleSeconds)
+    }
+
+    @Test fun aShorterStaleTimeLetsAnotherAITakeOverSooner() {
+        McpTeam.create("Claude")
+        McpTeam.create("Mistral")
+        McpTeam.setStale(120)
+        McpTeam.claim("A", "town")
+        now += 100_000L
+        assertEquals("E_CONFLICT", codeOf { McpTeam.claim("B", "town") })
+        assertFalse(McpTeam.taskList().first().stale)
+        now += 21_000L
+        assertTrue(McpTeam.taskList().first().stale)
+        assertTrue(McpTeam.claim("B", "town").startsWith("Yours now"))
+        assertFalse(McpTeam.taskList().first().stale)
+    }
+
+    @Test fun theBoardTextShowsWhenASlotWasSeenAndWhichClaimIsStale() {
+        accepted("Claude")
+        McpTeam.claim("A", "town")
+        now += 60_000L
+        val fresh = McpTeam.boardText("A")
+        assertTrue(fresh.contains("seen 60s ago"))
+        assertFalse(fresh.contains("STALE"))
+        now += 600_000L
+        assertTrue(McpTeam.boardText("A").contains("STALE: claim_task takes it over"))
+    }
+
+    @Test fun theUserReleasesATaskAndTheAIThatHadItIsTold() {
+        McpTeam.create("Claude")
+        McpTeam.create("Mistral")
+        McpTeam.claim("A", "town")
+        assertTrue(McpTeam.release("Town"))
+        val t = McpTeam.taskList().first()
+        assertEquals("", t.owner)
+        assertEquals("todo", t.status)
+        assertTrue(McpTeam.readNotes("A", false, 20).contains("released"))
+        assertTrue(McpTeam.claim("B", "town").startsWith("Yours"))
+        assertFalse(McpTeam.release("walls"))
+    }
+
+    @Test fun theUserGivesATaskToASlotAndBothAIsAreTold() {
+        McpTeam.create("Claude")
+        McpTeam.create("Mistral")
+        McpTeam.claim("A", "roads")
+        assertTrue(McpTeam.reassign("roads", "B"))
+        assertEquals("B", McpTeam.taskList().first().owner)
+        assertTrue(McpTeam.readNotes("A", false, 20).contains("Stop work"))
+        assertTrue(McpTeam.readNotes("B", false, 20).contains("gave you"))
+        assertEquals("E_CONFLICT", codeOf { McpTeam.claim("A", "roads") })
+        assertTrue(McpTeam.claim("B", "roads").startsWith("Yours"))
+        assertFalse(McpTeam.reassign("roads", "Z"))
+        assertFalse(McpTeam.reassign("walls", "A"))
+    }
 }

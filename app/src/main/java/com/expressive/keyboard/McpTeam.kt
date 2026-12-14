@@ -40,11 +40,13 @@ class McpSlotInfo(
 
 class McpNote(val id: Int, val from: String, val to: String, val text: String, val at: Long)
 
-class McpTaskInfo(val title: String, val owner: String, val status: String, val at: Long, val note: String)
+class McpTaskInfo(val title: String, val owner: String, val status: String, val at: Long, val note: String, val stale: Boolean = false)
 
 object McpTeam {
     const val MAX_SLOTS = 4
     const val STALE_SECONDS = 600
+    const val MIN_STALE = 60
+    const val MAX_STALE = 3600
 
     const val SCRIPTS = "scripts"
     const val SCENES = "scenes"
@@ -93,6 +95,12 @@ object McpTeam {
     private var noteCounter = 0
     private var store: TeamStore? = null
 
+    /**
+     * How long a claim may stay without an update before another AI can take it over and the page shows it as stale (beta 26). The user sets
+     * it on the MCP page; it is saved with the slots.
+     */
+    @Volatile var staleSeconds: Int = STALE_SECONDS
+
     /** Replaced in tests. */
     @Volatile var clock: () -> Long = { System.currentTimeMillis() }
 
@@ -111,6 +119,7 @@ object McpTeam {
     fun attach(s: TeamStore?) {
         store = s
         list.clear()
+        staleSeconds = STALE_SECONDS
         val text = s?.read() ?: return
         runCatching { load(JSONObject(text)) }
     }
@@ -120,12 +129,14 @@ object McpTeam {
     fun reset() {
         list.clear(); notes.clear(); tasks.clear(); cursors.clear()
         noteCounter = 0
+        staleSeconds = STALE_SECONDS
         store = null
         clock = { System.currentTimeMillis() }
         tokenMaker = { makeToken() }
     }
 
     private fun load(root: JSONObject) {
+        root.optInt("stale", STALE_SECONDS).let { if (it in MIN_STALE..MAX_STALE) staleSeconds = it }
         val arr = root.optJSONArray("slots") ?: return
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
@@ -158,7 +169,7 @@ object McpTeam {
             )
         }
         val s = store ?: return
-        runCatching { s.write(JSONObject().put("slots", arr).toString()) }
+        runCatching { s.write(JSONObject().put("slots", arr).put("stale", staleSeconds).toString()) }
     }
 
     private fun find(id: String): Slot? = list.firstOrNull { it.id == id }
@@ -438,7 +449,7 @@ object McpTeam {
         return "Added task \"${title.trim().take(80)}\"" + (if (owner.isEmpty()) ". Anyone can claim it with claim_task." else " for $owner.")
     }
 
-    /** A job is taken by the first call that reaches the phone. A claim with no update for [STALE_SECONDS] seconds can be taken over. */
+    /** A job is taken by the first call that reaches the phone. A claim with no update for [staleSeconds] seconds can be taken over. */
     @Synchronized
     fun claim(who: String, title: String): String {
         val k = key(title)
@@ -449,7 +460,7 @@ object McpTeam {
         if (t == null) {
             makeRoom()
             tasks[k] = Task(shown, who, "doing", now, "")
-            return "Yours: \"$shown\". Nobody else can claim it until you call set_task with done, or until ${STALE_SECONDS / 60} minutes pass with no update from you."
+            return "Yours: \"$shown\". Nobody else can claim it until you call set_task with done, or until ${staleText()} pass with no update from you."
         }
         if (t.owner == who) {
             if (t.status == "done") return "You already finished \"${t.title}\"."
@@ -464,11 +475,11 @@ object McpTeam {
             return "Yours: \"${t.title}\"."
         }
         if (t.status == "todo") conflict("\"${t.title}\" is assigned to ${t.owner}.", "Pick another job, or send a note to ${t.owner} with post_note.")
-        if (now - t.at > STALE_SECONDS * 1000L) {
+        if (now - t.at > staleSeconds * 1000L) {
             val before = t.owner
             t.owner = who; t.at = now
-            addNote("system", before, "$who took over \"${t.title}\" because it had no update for ${STALE_SECONDS / 60} minutes.")
-            return "Yours now: \"${t.title}\". $before had it but sent no update for ${STALE_SECONDS / 60} minutes."
+            addNote("system", before, "$who took over \"${t.title}\" because it had no update for ${staleText()}.")
+            return "Yours now: \"${t.title}\". $before had it but sent no update for ${staleText()}."
         }
         conflict("${t.owner} is already doing \"${t.title}\" (last update ${ago(t.at, now)}).", "Pick another job, or send a note to ${t.owner} with post_note.")
     }
@@ -489,7 +500,48 @@ object McpTeam {
     }
 
     @Synchronized
-    fun taskList(): List<McpTaskInfo> = tasks.values.map { McpTaskInfo(it.title, it.owner, it.status, it.at, it.note) }
+    fun taskList(): List<McpTaskInfo> {
+        val now = clock()
+        return tasks.values.map { McpTaskInfo(it.title, it.owner, it.status, it.at, it.note, isStale(it, now)) }
+    }
+
+    /** A claim that is being worked on and has had no update for [staleSeconds] seconds. */
+    private fun isStale(t: Task, now: Long) = t.status == "doing" && t.owner.isNotEmpty() && now - t.at > staleSeconds * 1000L
+
+    private fun staleText(): String = if (staleSeconds % 60 == 0) "${staleSeconds / 60} minutes" else "$staleSeconds seconds"
+
+    /** The user sets the stale time (the page offers 5, 10, 20 and 30 minutes). It is kept between 1 and 60 minutes. */
+    @Synchronized
+    fun setStale(seconds: Int) {
+        staleSeconds = seconds.coerceIn(MIN_STALE, MAX_STALE)
+        save()
+    }
+
+    /** The user frees a task (the page's Release button): no owner, back to todo. The AI that had it is told by a note. False when there is no such task. */
+    @Synchronized
+    fun release(title: String): Boolean {
+        val t = tasks[key(title)] ?: return false
+        val before = t.owner
+        t.owner = ""
+        t.status = "todo"
+        t.at = clock()
+        if (before.isNotEmpty() && before != "main") addNote("boss", before, "The user released \"${t.title}\". It is free again, stop work on it.")
+        return true
+    }
+
+    /** The user gives a task to a slot (the page's Reassign button). False when there is no such task or slot. */
+    @Synchronized
+    fun reassign(title: String, to: String): Boolean {
+        val t = tasks[key(title)] ?: return false
+        val slot = find(to) ?: return false
+        val before = t.owner
+        t.owner = slot.id
+        t.status = "todo"
+        t.at = clock()
+        if (before.isNotEmpty() && before != slot.id && before != "main") addNote("boss", before, "The user gave \"${t.title}\" to ${slot.id}. Stop work on it.")
+        addNote("boss", slot.id, "The user gave you \"${t.title}\". Call claim_task to start it.")
+        return true
+    }
 
     @Synchronized
     fun clearBoard() {
@@ -513,7 +565,8 @@ object McpTeam {
                     else -> "no AI connected yet"
                 }
                 sb.append("- ").append(s.label).append(": ").append(state).append(", ")
-                    .append(if (s.perms.isEmpty()) "read only" else "can write " + s.perms.joinToString(", ")).append("\n")
+                    .append(if (s.perms.isEmpty()) "read only" else "can write " + s.perms.joinToString(", "))
+                    .append(if (s.lastSeen > 0L) ", seen " + ago(s.lastSeen, now) else "").append("\n")
             }
         }
         if (tasks.isEmpty()) sb.append("No tasks.\n") else {
@@ -522,6 +575,7 @@ object McpTeam {
                 sb.append("- ").append(t.title).append(": ").append(t.status)
                 if (t.owner.isNotEmpty()) sb.append(", ").append(t.owner)
                 sb.append(", ").append(ago(t.at, now))
+                if (isStale(t, now)) sb.append(", STALE: claim_task takes it over")
                 if (t.note.isNotEmpty()) sb.append(", ").append(t.note)
                 sb.append("\n")
             }

@@ -604,3 +604,15 @@ Two or more AI assistants can work on one project without overwriting each other
 - **MCP.** `team_board`, `post_note`, `read_notes`, `add_task`, `claim_task`, `set_task` (read-only in the sense of the Write switch: they change only the board). New error code `E_DENIED`. See `docs/MCP.md`.
 - **Log.** Every slot action on the page (added, accepted, rejected, removed, permission on, off or taken, paused, resumed, new token) is one line in the MCP console, never with a token.
 - **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. `McpTeamTest` is written (slots, permissions, the board and the dispatcher for a slot); the build on GitHub runs it with `McpDocsTest`, which checks `docs/MCP.md` against the tool list. Not checked: that the public relay accepts the slot tokens (they have the same shape as the main token, but the relay worker is not in this repo).
+
+### Stale claims, Release and Reassign (12.2.0 beta 26)
+
+An AI can run out of usage in the middle of a job, and the phone cannot know: it only sees that the AI stopped calling. Beta 26 makes that visible and gives you a way out.
+
+- **Last seen.** Every slot shows when it last called. An accepted slot that is silent for longer than the stale time turns red.
+- **Stale time.** A job that is being worked on and has had no update for the stale time is marked STALE and any other AI can take it over with `claim_task`. You pick 5, 10, 20 or 30 minutes on the page (default 10); it is saved with the slots.
+- **Release and Reassign.** Buttons on each job on the page. Release frees the job. Reassign gives it to a slot (the job is then assigned to that slot and cannot be claimed by another). The AI that had the job and the AI that gets it each receive a note.
+- **MCP.** No new tool. `team_board` now shows "seen ... ago" for each slot and marks a stale job. The text of `claim_task` says the stale time can be changed (docs/MCP.md changed with it). Habit for the AIs: call `set_task` with `doing` and a note after each step ("walls done, doors left"); it refreshes the timer and tells a successor where to continue.
+- **Log.** Stale time, Release and Reassign write a line to the MCP console, like the other slot actions.
+- **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. New tests are in `McpTeamTest`.
+

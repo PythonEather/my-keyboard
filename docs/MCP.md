@@ -1883,7 +1883,7 @@ Arguments (JSON schema):
 
 ### `claim_task`
 
-Takes a job before you start it. The first call that reaches the phone gets it, and any other AI that claims the same name is told who has it. A claim with no update for 10 minutes can be taken over. A name that is not on the board yet is created for you.
+Takes a job before you start it. The first call that reaches the phone gets it, and any other AI that claims the same name is told who has it. A claim with no update for the stale time (10 minutes unless the user changed it) can be taken over. A name that is not on the board yet is created for you.
 
 Call it before you build something that another AI could build too, for example `{"name":"claim_task","arguments":{"name":"town"}}`. When the answer is `E_CONFLICT`, pick another job or send a note to the holder. Call `set_task` with `done` when you finish. A claim does not lock any file: permissions and `lock_file` still decide who may write.
 

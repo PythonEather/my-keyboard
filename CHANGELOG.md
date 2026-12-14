@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 26
+
+- **MCP team: a dead AI no longer hides.** The page shows when each slot was last seen. A slot that is accepted but silent for longer than the stale time turns red with "silent, maybe out of usage". `team_board` shows the same ("seen 3 min ago") to the AIs.
+- **Stale claims.** A job that is being worked on and has had no update for the stale time is marked STALE on the page (red) and on `team_board`, and any other AI can take it over with `claim_task`. You choose the stale time on the page: 5, 10, 20 or 30 minutes (10 is the default, and it is saved).
+- **Release and Reassign.** Each job on the page has a Release button (the job is free again) and a Reassign button (give it to a slot). The AI that had it gets a note, and the AI that gets it gets a note too. A job given to a slot cannot be claimed by another one.
+- **Checkpoints.** An AI that calls `set_task` with `doing` and a note ("walls done, doors left") refreshes the timer and leaves a trail for whoever takes over. No tool changed; only the text of `claim_task` says the stale time can be changed.
+- The new code is covered by unit tests in `McpTeamTest`. They were not compiled or run here: the build on GitHub does that. The new page controls were not compiled and not tried on a phone.
+
 ## 12.2.0 beta 25
 
 - **MCP: an AI team.** On the AI (MCP) page you can make up to 4 slots (A to D). Each slot has its own link and token, so the phone knows which AI is calling. The first call on a slot is a request: you tap Accept or Reject (Reject kills the token). Each slot gets permissions by job with switches: write scripts, write scenes and maps, models and textures and shaders and sounds, and play and undo. A permission belongs to one slot at a time, and turning it on for a second slot asks if you want to take it. A slot sees only the tools its permissions allow, and a call it may not make answers `E_DENIED`. You can pause a slot, make a new token for it or remove it. Two or three slots work as well as four. The main link from before keeps full access.

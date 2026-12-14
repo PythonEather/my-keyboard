@@ -46,6 +46,7 @@ private val TEAM_ITEM = Color(0xFF1A1A22)
 private val TEAM_BLUE = Color(0xFF8CB4F0)
 private val TEAM_MUTED = Color(0xFFA1A1AA)
 private val TEAM_OK = Color(0xFF86D9A0)
+private val TEAM_BAD = Color(0xFFFF8A80)
 
 private fun teamCopy(context: Context, label: String, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -55,6 +56,13 @@ private fun teamCopy(context: Context, label: String, text: String) {
 
 /** Every change the user makes to the team is one line in the console (never a token). */
 private fun teamLog(what: String, output: String) = McpRuntime.console.info("team", what, output)
+
+/** "12 min ago" for the page; "never" when the AI has not called yet. */
+private fun seenText(at: Long): String {
+    if (at <= 0L) return uiL("never", "никогда")
+    val s = ((McpTeam.clock() - at) / 1000).coerceAtLeast(0)
+    return if (s < 120) uiL("${s}s ago", "$s с назад") else uiL("${s / 60} min ago", "${s / 60} мин назад")
+}
 
 private fun permLabel(p: String): String = when (p) {
     McpTeam.SCRIPTS -> uiL("Write scripts (.lua, .js)", "Писать скрипты (.lua, .js)")
@@ -74,6 +82,7 @@ internal fun McpTeamCard() {
     var removeId by remember { mutableStateOf<String?>(null) }
     var noteTo by remember { mutableStateOf("all") }
     var noteText by remember { mutableStateOf("") }
+    var reassignFor by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(1000)
@@ -108,10 +117,24 @@ internal fun McpTeamCard() {
             Text(uiL("No tasks or notes yet. The AIs use the tools team_board, post_note, read_notes and claim_task.", "Задач и заметок пока нет. ИИ используют инструменты team_board, post_note, read_notes и claim_task."), color = TEAM_MUTED, fontSize = 12.sp)
         }
         for (t in tasks.takeLast(10)) {
-            Text(
-                "• ${t.title}: ${t.status}" + (if (t.owner.isNotEmpty()) " (${t.owner})" else ""),
-                color = if (t.status == "done") TEAM_OK else Color.White, fontSize = 12.sp
+            TeamTask(
+                t,
+                onRelease = { McpTeam.release(t.title); teamLog("task released", t.title); tick++ },
+                onReassign = { reassignFor = t.title }
             )
+        }
+        Text(
+            uiL(
+                "A job with no update for this long is stale, and another AI may take it over:",
+                "Задача без обновлений так долго считается зависшей, и другой ИИ может её забрать:"
+            ),
+            color = TEAM_MUTED, fontSize = 12.sp
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (m in listOf(5, 10, 20, 30)) {
+                if (McpTeam.staleSeconds == m * 60) Button(onClick = {}) { Text("$m min", fontSize = 12.sp) }
+                else OutlinedButton(onClick = { McpTeam.setStale(m * 60); teamLog("stale time", "$m min"); tick++ }) { Text("$m min", fontSize = 12.sp) }
+            }
         }
         for (n in notes) {
             Text("${n.from} → ${n.to}: ${n.text}", color = TEAM_MUTED, fontSize = 12.sp)
@@ -177,6 +200,27 @@ internal fun McpTeamCard() {
             dismissButton = { TextButton(onClick = { takeFor = null }) { Text(uiL("Cancel", "Отмена")) } }
         )
     }
+    reassignFor?.let { title ->
+        AlertDialog(
+            onDismissRequest = { reassignFor = null },
+            title = { Text(uiL("Give \"$title\" to", "Отдать \"$title\"")) },
+            text = {
+                if (slots.isEmpty()) Text(uiL("There are no slots yet.", "Слотов пока нет."))
+                else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (s in slots) {
+                        OutlinedButton(onClick = {
+                            McpTeam.reassign(title, s.id)
+                            teamLog("task reassigned", "$title to slot ${s.id}")
+                            reassignFor = null
+                            tick++
+                        }) { Text(s.id) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { reassignFor = null }) { Text(uiL("Cancel", "Отмена")) } }
+        )
+    }
     removeId?.let { id ->
         AlertDialog(
             onDismissRequest = { removeId = null },
@@ -216,6 +260,11 @@ private fun TeamSlot(s: McpSlotInfo, onChange: () -> Unit, onTake: (String, Stri
         }
         Text(s.label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         Text(status, color = statusColor, fontSize = 12.sp)
+        val silent = s.state == McpTeam.ACCEPTED && !s.paused && s.lastSeen > 0L && McpTeam.clock() - s.lastSeen > McpTeam.staleSeconds * 1000L
+        Text(
+            uiL("Last seen: ", "Был в сети: ") + seenText(s.lastSeen) + (if (silent) "  " + uiL("(silent, maybe out of usage)", "(молчит, возможно кончился лимит)") else ""),
+            color = if (silent) TEAM_BAD else TEAM_MUTED, fontSize = 11.sp
+        )
         if (s.state == McpTeam.PENDING) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { McpTeam.accept(s.id); teamLog("slot accepted", s.label); onChange() }) { Text(uiL("Accept", "Принять"), fontSize = 13.sp) }
@@ -264,6 +313,23 @@ private fun TeamSlot(s: McpSlotInfo, onChange: () -> Unit, onTake: (String, Stri
                 onChange()
             }) { Text(uiL("New token", "Новый токен"), fontSize = 12.sp) }
             TextButton(onClick = { onRemove(s.id) }) { Text(uiL("Remove", "Удалить"), fontSize = 12.sp) }
+        }
+    }
+}
+
+@Composable
+private fun TeamTask(t: McpTaskInfo, onRelease: () -> Unit, onReassign: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            "• ${t.title}: ${t.status}" + (if (t.owner.isNotEmpty()) " (${t.owner})" else "") +
+                (if (t.stale) "  " + uiL("STALE", "ЗАВИСЛА") else "") + "  · " + seenText(t.at),
+            color = if (t.stale) TEAM_BAD else if (t.status == "done") TEAM_OK else Color.White, fontSize = 12.sp
+        )
+        if (t.status != "done") {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (t.owner.isNotEmpty()) TextButton(onClick = onRelease) { Text(uiL("Release", "Освободить"), fontSize = 12.sp) }
+                TextButton(onClick = onReassign) { Text(uiL("Reassign", "Передать"), fontSize = 12.sp) }
+            }
         }
     }
 }
