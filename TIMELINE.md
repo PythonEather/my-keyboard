@@ -7,6 +7,7 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
+| 12.2.0beta35 | 2026-12-15 | _not committed yet_ | |
 | 12.2.0beta34 | 2026-12-15 | _not committed yet_ | |
 | 12.2.0beta33 | 2026-12-15 | _not committed yet_ | |
 | 12.2.0beta32 | 2026-12-15 | _not committed yet_ | |

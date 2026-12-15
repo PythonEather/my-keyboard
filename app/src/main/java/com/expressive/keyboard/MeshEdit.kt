@@ -730,7 +730,7 @@ internal object MeshJson {
 
     private fun round4(v: Float): Double = Math.round(v * 10000.0) / 10000.0
 
-    fun write(mesh: EditMesh, name: String): String {
+    fun write(mesh: EditMesh, name: String, clips: List<MeshClip> = emptyList()): String {
         val m = LinkedHashMap<String, Any?>()
         val plain = mesh.hasDefaultParts()
         m["format"] = FORMAT
@@ -746,6 +746,8 @@ internal object MeshJson {
             if (f.part != 0) o["p"] = f.part
             o
         }
+        // 12.2.0 beta 35: the animation clips of the mesh (MeshAnim), only when there are some
+        if (clips.isNotEmpty()) m["clips"] = MeshAnim.toJson(clips)
         return JsonOut.write(m, 1) + "\n"
     }
 
@@ -1009,7 +1011,7 @@ internal object MeshInfo {
     /** Faces with no area, which the .glb leaves out. */
     fun flatFaces(mesh: EditMesh): List<Int> = mesh.faces.indices.filter { mesh.area(it) < 1e-8f }
 
-    fun lines(path: String, mesh: EditMesh, glbBytes: Int?): List<String> {
+    fun lines(path: String, mesh: EditMesh, glbBytes: Int?, clips: List<MeshClip> = emptyList()): List<String> {
         val out = ArrayList<String>()
         out += "$path (editable mesh)"
         if (mesh.isEmpty()) { out += "It has no faces yet."; return out }
@@ -1025,6 +1027,7 @@ internal object MeshInfo {
                     (if (p.parent >= 0) ", sits on " + mesh.parts[p.parent].name else "") + ")"
             }
         }
+        out += MeshAnim.lines(clips)
         val flat = flatFaces(mesh)
         if (flat.isNotEmpty()) out += "Warning: ${flat.size} face${if (flat.size == 1) " has" else "s have"} no area (numbers ${flat.take(8).joinToString(", ")}${if (flat.size > 8) ", ..." else ""}); the .glb leaves ${if (flat.size == 1) "it" else "them"} out."
         if (mesh.triangleCount > ModelInspector.TRIANGLES_BIG) out += "Warning: ${mesh.triangleCount} triangles is a lot for a Redmi 9C (rule of thumb, not a measurement). The Cost panel of the Scene tab shows the real cost."

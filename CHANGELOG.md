@@ -2,6 +2,16 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 35
+
+- **Model editor: the lit view is drawn by the GPU.** The picture now comes from the same GL scene renderer the keyboard and the games use, on a thread of its own, with the sun, a fill light, ambient light and the sun's real shadow. The **GPU view** button switches it off and **Shadow** switches the shadow off. If the GPU view cannot start or draws nothing in five seconds, the editor says why and shows the beta 34 CPU picture instead.
+- **Model editor: pick Points or Edges.** **A tap picks: Faces, Points, Edges.** Points and edges can be moved by the Step, points can be welded, and **Delete faces** removes the faces that use the picked points. With many points only the ones of the picked faces are shown.
+- **Model editor: Bevel.** **Bevel edges** cuts picked edges into a slanted strip as wide as the Step row. **Sharp edges** and **Outline** under Bevel do it for the sharp edges of the picked faces (every face when none are picked) or for the outline of the picked faces. An edge needs two faces, and both of its ends must meet three faces (the edges of a box); the others are left and counted.
+- **Model editor: Bake shadow.** Darkens corners and gaps in the face colours (strength 0.5, 1 or 1.5; picked faces or all). The shadow is in the saved model and costs nothing in the game. Undo takes it back.
+- **Model editor: Animate tab.** Clips with keys on the parts: Length (0.5 to 4 s), Loop, Play with speed 0.5x, 1x or 2x, a time slider, move, turn and scale of the chosen part by a tap, Key here, Delete key, Close loop, Clear part, Delete clip. The view shows the pose of the clip. A part sits on its parent, so a turret follows the hull and also turns by its own keys. Clips are saved in the `.mesh.json` file and are not in the `.glb` yet (a game cannot play them).
+- **MCP: `mesh_edit` has new steps:** `bevel`, `shadow`, `move_points`, `weld`, `delete_points`, `clip`, `key`, `delete_key`, `clear_track`, `delete_clip`. Clips survive later `mesh_edit` calls. **`mesh_info`** lists the clips and, with `points: true`, the numbered points. **`mesh_view`** has `clip` and `time` and draws the pose.
+- Not compiled, not run and not tried on a phone: the build on GitHub does that. The GPU view (`MeshGl.kt`) and the editor screen need a test on the Redmi 9C. No new unit tests; the existing mesh tests and `McpDocsTest` run in `test-mesh.yml`.
+
 ## 12.2.0 beta 34
 
 - **Studio: the scene tabs take less room.** The row "Running scene" and the maps (a project with map files) was a row of big chips with a tall touch margin. It is now one thin strip of small tabs, the same as the docked editor's, so the scene and the viewport get the space back.
