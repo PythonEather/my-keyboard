@@ -30,7 +30,7 @@ import kotlin.math.sqrt
 internal class MeshFace(val ids: IntArray, val color: Int, val part: Int = 0)
 
 /** A named group of faces. The pivot is in model coordinates; [parent] is the number of another part, or -1 for none. */
-internal class MeshPart(val name: String, val px: Float, val py: Float, val pz: Float, val parent: Int = -1)
+internal class MeshPart(val name: String, val px: Float, val py: Float, val pz: Float, val parent: Int = -1, val mods: List<MeshMod> = emptyList())
 
 internal class EditMesh(
     /** x, y, z of every point */
@@ -51,7 +51,7 @@ internal class EditMesh(
     fun partNumber(name: String): Int = parts.indexOfFirst { it.name.equals(name, ignoreCase = true) }
 
     /** True while the parts are what a new mesh has: one part called body, with its pivot on the origin. */
-    fun hasDefaultParts(): Boolean = parts.size == 1 && parts[0].name == "body" && parts[0].px == 0f && parts[0].py == 0f && parts[0].pz == 0f && parts[0].parent == -1
+    fun hasDefaultParts(): Boolean = parts.size == 1 && parts[0].name == "body" && parts[0].px == 0f && parts[0].py == 0f && parts[0].pz == 0f && parts[0].parent == -1 && parts[0].mods.isEmpty()
 
     /** Triangles that the face list makes when every face is cut into a fan. */
     val triangleCount: Int get() = faces.sumOf { max(0, it.ids.size - 2) }
@@ -262,7 +262,7 @@ internal object MeshOps {
             val own = m.facesOf(i)
             if (own.isEmpty() || !own.all { it in picked }) p else {
                 val n = f(floatArrayOf(p.px, p.py, p.pz))
-                MeshPart(p.name, n[0], n[1], n[2], p.parent)
+                MeshPart(p.name, n[0], n[1], n[2], p.parent, p.mods)
             }
         }
     }
@@ -664,7 +664,7 @@ internal object MeshOps {
         require(part in m.parts.indices) { "there is no part number $part" }
         val p = m.parts[part]
         if (p.px == x && p.py == y && p.pz == z) return st
-        return withParts(st, m.parts.mapIndexed { i, q -> if (i == part) MeshPart(q.name, x, y, z, q.parent) else q })
+        return withParts(st, m.parts.mapIndexed { i, q -> if (i == part) MeshPart(q.name, x, y, z, q.parent, q.mods) else q })
     }
 
     /** A part's parent (-1 for none). A part cannot be its own parent or the parent of its own parent. */
@@ -680,7 +680,7 @@ internal object MeshOps {
             up = m.parts[up].parent
             steps++
         }
-        return withParts(st, m.parts.mapIndexed { i, q -> if (i == part) MeshPart(q.name, q.px, q.py, q.pz, parent) else q })
+        return withParts(st, m.parts.mapIndexed { i, q -> if (i == part) MeshPart(q.name, q.px, q.py, q.pz, parent, q.mods) else q })
     }
 }
 
@@ -738,7 +738,10 @@ internal object MeshJson {
         m["version"] = if (plain) 1 else 2
         m["name"] = name
         if (!plain) m["parts"] = mesh.parts.map { p ->
-            linkedMapOf<String, Any?>("name" to p.name, "pivot" to listOf(round4(p.px), round4(p.py), round4(p.pz)), "parent" to p.parent)
+            val o = linkedMapOf<String, Any?>("name" to p.name, "pivot" to listOf(round4(p.px), round4(p.py), round4(p.pz)), "parent" to p.parent)
+            // 12.2.0 beta 38: the modifiers of the part (MeshMods), only when it has some
+            if (p.mods.isNotEmpty()) o["mods"] = MeshMods.toJson(p.mods)
+            o
         }
         m["vertices"] = List(mesh.vertexCount) { listOf(round4(mesh.pos[it * 3]), round4(mesh.pos[it * 3 + 1]), round4(mesh.pos[it * 3 + 2])) }
         m["faces"] = mesh.faces.map { f ->
@@ -828,7 +831,7 @@ internal object MeshJson {
             }
             require(parent == -1 || (parent in 0 until list.size && parent != i)) { "part \"$name\" has a parent (number $parent) that does not exist" }
             require(out.none { it.name.equals(name, ignoreCase = true) }) { "two parts are called \"$name\"" }
-            out += MeshPart(name, xyz[0], xyz[1], xyz[2], parent)
+            out += MeshPart(name, xyz[0], xyz[1], xyz[2], parent, MeshMods.fromJson(o["mods"], name))
         }
         for ((i, part) in out.withIndex()) {
             var up = part.parent
@@ -858,10 +861,13 @@ internal object MeshJson {
  * turn round its pivot. Parts with no faces (and no part with faces below them) are left out.
  */
 internal object MeshGlb {
-    private class Group(val color: Int) {
+    /** [key] is a colour (0xRRGGBB), or [MeshCamo.KEY] plus the number of a camo picture; a camo group also has UV coordinates. */
+    private class Group(val key: Int, val camoSize: Float = 0f) {
         val pos = FloatList()
         val nrm = FloatList()
+        val uv = FloatList()
         val idx = IntList()
+        val isCamo: Boolean get() = key >= MeshCamo.KEY
         val count: Int get() = pos.size / 3
     }
 
@@ -869,15 +875,22 @@ internal object MeshGlb {
     fun write(mesh: EditMesh, name: String, clips: List<MeshClip>): ByteArray =
         if (clips.isEmpty()) write(mesh, name) else MeshGlbAnim.write(mesh, name, clips)
 
-    fun write(mesh: EditMesh, name: String): ByteArray {
+    fun write(plain: EditMesh, name: String): ByteArray {
+        // 12.2.0 beta 38: the modifiers of the parts are applied first; a part with a camo modifier gets UV coordinates and a camouflage picture
+        val mesh = MeshMods.bake(plain)
         val parts = mesh.parts
         val groups = Array(parts.size) { LinkedHashMap<Int, Group>() }
+        val pack = MeshCamo.Pack()
+        val camo = IntArray(parts.size) { -1 }
+        val camoSize = FloatArray(parts.size)
+        for (i in parts.indices) parts[i].mods.firstOrNull { it.type == "camo" }?.let { camo[i] = pack.idOf(it); camoSize[i] = it.size }
         for (f in mesh.faces) {
             val ids = f.ids
             if (ids.size < 3) continue
             val pi = if (f.part in parts.indices) f.part else 0
             val pv = parts[pi]
-            val g = groups[pi].getOrPut(f.color) { Group(f.color) }
+            val gkey = if (camo[pi] >= 0) MeshCamo.KEY + camo[pi] else f.color
+            val g = groups[pi].getOrPut(gkey) { Group(gkey, camoSize[pi]) }
             for (k in 1 until ids.size - 1) {
                 val a = ids[0] * 3
                 val b = ids[k] * 3
@@ -891,7 +904,11 @@ internal object MeshGlb {
                 if (len < 1e-12f) continue // a triangle with no area is left out
                 nx /= len; ny /= len; nz /= len
                 val first = g.count
-                for (p in intArrayOf(a, b, c)) { g.pos.add3(mesh.pos[p] - pv.px, mesh.pos[p + 1] - pv.py, mesh.pos[p + 2] - pv.pz); g.nrm.add3(nx, ny, nz) }
+                for (p in intArrayOf(a, b, c)) {
+                    g.pos.add3(mesh.pos[p] - pv.px, mesh.pos[p + 1] - pv.py, mesh.pos[p + 2] - pv.pz)
+                    g.nrm.add3(nx, ny, nz)
+                    if (g.isCamo) MeshCamo.addUv(g.uv, mesh.pos[p], mesh.pos[p + 1], mesh.pos[p + 2], nx, ny, nz, g.camoSize)
+                }
                 g.idx.add(first); g.idx.add(first + 1); g.idx.add(first + 2)
             }
         }
@@ -907,7 +924,8 @@ internal object MeshGlb {
         }
 
         var binSize = 0
-        for (list in used) for (g in list) binSize += g.count * 12 * 2 + g.idx.size * 4
+        for (list in used) for (g in list) binSize += g.count * 12 * 2 + g.idx.size * 4 + (if (g.isCamo) g.count * 8 else 0)
+        binSize += pack.bytes()
         val bin = ByteBuffer.allocate(binSize).order(ByteOrder.LITTLE_ENDIAN)
 
         val views = ArrayList<Any?>()
@@ -928,6 +946,8 @@ internal object MeshGlb {
                 val idxOffset = bin.position()
                 val idxArr = g.idx.toArray()
                 for (i in idxArr) bin.putInt(i)
+                val uvOffset = bin.position()
+                if (g.isCamo) for (x in g.uv.toArray()) bin.putFloat(x)
 
                 val mn = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
                 val mx = floatArrayOf(-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
@@ -944,21 +964,33 @@ internal object MeshGlb {
                 accessors += linkedMapOf<String, Any?>("bufferView" to v0, "componentType" to 5126, "count" to g.count, "type" to "VEC3", "min" to mn.toList(), "max" to mx.toList())
                 accessors += linkedMapOf<String, Any?>("bufferView" to v0 + 1, "componentType" to 5126, "count" to g.count, "type" to "VEC3")
                 accessors += linkedMapOf<String, Any?>("bufferView" to v0 + 2, "componentType" to 5125, "count" to idxArr.size, "type" to "SCALAR")
-                val mat = materialOf.getOrPut(g.color) {
-                    // the colour is written as it is typed in the editor, not turned into a linear colour: the engine reads baseColorFactor as it stands
-                    val r = (g.color shr 16 and 0xFF) / 255.0
-                    val gr = (g.color shr 8 and 0xFF) / 255.0
-                    val b = (g.color and 0xFF) / 255.0
-                    materials += linkedMapOf<String, Any?>(
-                        "name" to "c" + MeshJson.colorText(g.color).removePrefix("#"),
-                        "pbrMetallicRoughness" to linkedMapOf<String, Any?>(
-                            "baseColorFactor" to listOf(Math.round(r * 10000) / 10000.0, Math.round(gr * 10000) / 10000.0, Math.round(b * 10000) / 10000.0, 1),
-                            "metallicFactor" to 0, "roughnessFactor" to 1
+                var uvAccessor = -1
+                if (g.isCamo) {
+                    views += linkedMapOf<String, Any?>("buffer" to 0, "byteOffset" to uvOffset, "byteLength" to g.count * 8, "target" to 34962)
+                    uvAccessor = accessors.size
+                    accessors += linkedMapOf<String, Any?>("bufferView" to views.size - 1, "componentType" to 5126, "count" to g.count, "type" to "VEC2")
+                }
+                val mat = materialOf.getOrPut(g.key) {
+                    if (g.isCamo) {
+                        materials += MeshCamo.material(g.key - MeshCamo.KEY)
+                    } else {
+                        // the colour is written as it is typed in the editor, not turned into a linear colour: the engine reads baseColorFactor as it stands
+                        val r = (g.key shr 16 and 0xFF) / 255.0
+                        val gr = (g.key shr 8 and 0xFF) / 255.0
+                        val b = (g.key and 0xFF) / 255.0
+                        materials += linkedMapOf<String, Any?>(
+                            "name" to "c" + MeshJson.colorText(g.key).removePrefix("#"),
+                            "pbrMetallicRoughness" to linkedMapOf<String, Any?>(
+                                "baseColorFactor" to listOf(Math.round(r * 10000) / 10000.0, Math.round(gr * 10000) / 10000.0, Math.round(b * 10000) / 10000.0, 1),
+                                "metallicFactor" to 0, "roughnessFactor" to 1
+                            )
                         )
-                    )
+                    }
                     materials.size - 1
                 }
-                prims += linkedMapOf<String, Any?>("attributes" to linkedMapOf<String, Any?>("POSITION" to a0, "NORMAL" to a0 + 1), "indices" to a0 + 2, "material" to mat, "mode" to 4)
+                val attrs = linkedMapOf<String, Any?>("POSITION" to a0, "NORMAL" to a0 + 1)
+                if (uvAccessor >= 0) attrs["TEXCOORD_0"] = uvAccessor
+                prims += linkedMapOf<String, Any?>("attributes" to attrs, "indices" to a0 + 2, "material" to mat, "mode" to 4)
             }
             meshOf[pi] = meshes.size
             meshes += linkedMapOf<String, Any?>("name" to (if (parts.size == 1) name else parts[pi].name), "primitives" to prims)
@@ -996,6 +1028,7 @@ internal object MeshGlb {
             "bufferViews" to views,
             "buffers" to listOf(linkedMapOf<String, Any?>("byteLength" to binSize))
         )
+        root.putAll(MeshCamo.writeImages(pack, bin, views))
         var json = JsonOut.write(root, 0).toByteArray(Charsets.UTF_8)
         val jsonPadded = (json.size + 3) and 3.inv()
         if (jsonPadded != json.size) { val p = json.copyOf(jsonPadded); for (i in json.size until jsonPadded) p[i] = 0x20; json = p }
@@ -1031,6 +1064,7 @@ internal object MeshInfo {
                     (if (p.parent >= 0) ", sits on " + mesh.parts[p.parent].name else "") + ")"
             }
         }
+        MeshMods.describe(mesh)?.let { out += "Modifiers (the .glb and the Lit view show their result, the faces stay as you made them): $it" }
         out += MeshAnim.lines(clips)
         val flat = flatFaces(mesh)
         if (flat.isNotEmpty()) out += "Warning: ${flat.size} face${if (flat.size == 1) " has" else "s have"} no area (numbers ${flat.take(8).joinToString(", ")}${if (flat.size > 8) ", ..." else ""}); the .glb leaves ${if (flat.size == 1) "it" else "them"} out."

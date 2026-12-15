@@ -2,6 +2,16 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 38
+
+- **Model editor: modifiers.** Mirror, Array, Solidify, Subdivide (flat or smooth) and Camo stay on a part as a list, so they can be taken off again. The Lit view, the saved `.glb` and the MCP pictures show the result; **Apply** makes it real faces. Faces stay as you made them in the file.
+- **Model editor: camo.** A camouflage picture (woodland, desert or winter, a new pattern with one tap, the size of one tile in units) is laid over a whole part with UV coordinates and saved inside the `.glb`, in the plain and in the rigged file.
+- **Model editor: Knife, Bridge and Merge.** Knife cuts a face between two points or two edges. Bridge joins two faces with the same number of corners by a ring of faces. Merge joins points that are closer than a distance (the doubled points that Mirror and Array leave).
+- **Model editor: handles on points.** With Pick: Points the Move, Turn and Scale handles work on the picked points, so one corner can be dragged along an axis.
+- **Model editor: easing for clips.** Each key can move to the next one linear, smooth, in, out or step. The `.glb` plays the same.
+- **Model editor: Copy pose, Paste and Paste mirrored** in the Animate tab, and **Loop cut** (pick one edge and cut the strip of four-sided faces that it crosses).
+- **MCP: `mesh_edit`** has the new steps `modifier`, `remove_modifier`, `clear_modifiers`, `apply_modifiers`, `knife`, `bridge`, `merge`, `copy_pose` and `loop_cut`, and `ease` on `key`. `mesh_read`, `mesh_render` and `mesh_view` show the part with its modifiers applied, and `mesh_info` lists them.
+
 ## 12.2.0 beta 36
 
 - **PocketLight Studio: the Running scene page scrolls again.** In landscape the map picture was as tall as the screen and took every swipe. It now keeps to 60% of the screen height and sits in the middle; a swipe beside it scrolls the page.

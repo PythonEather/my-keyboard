@@ -87,6 +87,11 @@ import kotlin.math.roundToInt
  * timeline with keys for each part (move, turn, scale), play with speed, loop, and the pose of the clip shown in the view. Clips are saved in
  * the mesh file; they are not in the .glb yet.
  *
+ * 12.2.0 beta 38: easing for clips, Copy pose, Loop cut, and the rest of the modelling tools. Knife cuts a face between two points or two edges, Bridge
+ * joins two faces with a ring of faces, Merge joins points that are close. Modifiers (MeshMods.kt) stay on a part as a list: Mirror, Array, Solidify,
+ * Subdivide and Camo (a camouflage picture with UV coordinates). The Lit view and the saved .glb show their result while the faces stay as you
+ * made them; Apply makes them real faces. The handles also work on picked points (Pick: Points).
+ *
  * Save writes two files into models/: `<name>.mesh.json` (what this editor opens again) and `<name>.glb` (what a game loads). A new model
  * can be put into the scene at once, the way Import model does it. The rules for faces, files and the .glb are in MeshEdit.kt.
  */
@@ -112,6 +117,12 @@ private val DURATIONS = listOf(0.5f, 1f, 2f, 4f)
 
 /** The speeds of the Play button. */
 private val SPEEDS = listOf(0.5f, 1f, 2f)
+
+/** The distances (units) of Merge: points closer than this are joined. */
+private val MERGE_DISTANCES = listOf(0.01f, 0.05f, 0.1f, 0.25f)
+
+/** The sizes (units one picture tile covers) of a camo modifier. */
+private val CAMO_SIZES = listOf(0.5f, 1f, 1.5f, 3f)
 
 /** More points than this are not all drawn and tapped: only the points of the picked faces are. */
 private const val MAX_SHOWN_POINTS = 3000
@@ -272,6 +283,11 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
     var pickMode by remember { mutableIntStateOf(0) } // 0 faces, 1 points, 2 edges
     var ptSel by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var edgeSel by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var poseCopy by remember { mutableStateOf<FloatArray?>(null) }
+    var modAxis by remember { mutableIntStateOf(0) }
+    var mergeDist by remember { mutableFloatStateOf(0.05f) }
+    var camoSize by remember { mutableFloatStateOf(1.5f) }
+    var camoSeed by remember { mutableIntStateOf(1) }
     var shadowStrength by remember { mutableFloatStateOf(1f) }
     var busy by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) } // 0 model, 1 animate
@@ -293,10 +309,13 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
     val animClip = if (tab == 1) clips.getOrNull(clipIdx) else null
     val shownTime = (animTime * 20f).roundToInt() / 20f
     val shown = remember(state.mesh, animClip, shownTime) { if (animClip != null) MeshAnim.pose(state.mesh, animClip, shownTime) else state.mesh }
-    LaunchedEffect(shown, cam, viewPx, lit, sunLight, gpuShown) {
+    // 12.2.0 beta 38: the Lit view draws the mesh with the modifiers of its parts applied (then the pose of the clip); picking and the lines stay on the plain faces
+    val bakedBase = remember(state.mesh) { try { MeshMods.bake(state.mesh) } catch (e: IllegalArgumentException) { state.mesh } }
+    val litMesh = remember(bakedBase, animClip, shownTime) { if (animClip != null) MeshAnim.pose(bakedBase, animClip, shownTime) else bakedBase }
+    LaunchedEffect(litMesh, cam, viewPx, lit, sunLight, gpuShown) {
         if (!lit || gpuShown || viewPx.width < 8 || viewPx.height < 8) return@LaunchedEffect
         val sz = MeshLit.sizeFor(viewPx.width, viewPx.height)
-        val meshNow = shown
+        val meshNow = litMesh
         val camNow = cam
         val light = if (sunLight) MeshLit.SUN else MeshLit.CAMERA
         val made = withContext(litDispatcher) {
@@ -388,6 +407,31 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
             if (made === before.mesh) { message = uiL("Nothing here to darken.", "Здесь нечего затемнять."); return@launch }
             change { MeshState(made, it.sel) }
             message = uiL("Shadow baked into the colours. Undo takes it back.", "Тень запечена в цвета. Отмена вернёт всё назад.")
+        }
+    }
+
+    /** 12.2.0 beta 38: cuts the faces across the one picked edge. */
+    fun loopCut(key: Long) {
+        val r = try { MeshLoop.cut(state.mesh, MeshPoints.edgeA(key), MeshPoints.edgeB(key)) } catch (e: IllegalArgumentException) { message = e.message; return }
+        change { MeshState(r.mesh, r.picked) }
+        message = uiL("Cut through ${r.cut} faces.", "Разрезано граней: ${r.cut}.")
+    }
+
+    /** 12.2.0 beta 38: one of the cutting tools (MeshCut); the faces it made are picked and the note says what was done. */
+    fun cutTool(f: (EditMesh) -> MeshCut.Result) {
+        val r = try { f(state.mesh) } catch (e: IllegalArgumentException) { message = e.message; return }
+        change { MeshState(r.mesh, r.picked) }
+        message = r.note + "."
+        ScriptHost.log(pluginId, "mesh: ${r.note}")
+    }
+
+    /** Puts [mod] on the end of the modifiers of the chosen part. */
+    fun addMod(mod: MeshMod) {
+        val ap = activePart.coerceIn(0, state.mesh.parts.size - 1)
+        change(true) { MeshMods.add(it, ap, mod) }
+        if (message == null) {
+            message = uiL("${mod.label()} is on ${state.mesh.parts[ap].name}. The Lit view shows it.", "${mod.label()} на детали ${state.mesh.parts[ap].name}. Смотрите в режиме Lit.")
+            ScriptHost.log(pluginId, "mesh: modifier ${mod.label()} on part ${state.mesh.parts[ap].name}")
         }
     }
 
@@ -588,7 +632,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                             }
                             if (gpuShown) {
                                 MeshGlLayer(
-                                    Modifier.fillMaxSize(), shown, cam, if (sunLight) MeshLit.SUN else MeshLit.CAMERA, gpuShadow,
+                                    Modifier.fillMaxSize(), litMesh, cam, if (sunLight) MeshLit.SUN else MeshLit.CAMERA, gpuShadow,
                                     onHost = { gpuHost = it }, onProblem = { gpuProblem = it }
                                 )
                             }
@@ -600,8 +644,9 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                         awaitEachGesture {
                                             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                                             val mode = gizmoMode
-                                            if (mode == MeshGizmo.OFF || state.sel.isEmpty() || tab != 0 || pickMode != 0) return@awaitEachGesture
-                                            val c = MeshGizmo.center(state.mesh, state.sel) ?: return@awaitEachGesture
+                                            val onPoints = pickMode == 1
+                                            if (mode == MeshGizmo.OFF || tab != 0 || pickMode == 2 || (onPoints && ptSel.isEmpty()) || (!onPoints && state.sel.isEmpty())) return@awaitEachGesture
+                                            val c = (if (onPoints) MeshGizmo.centerOfPoints(state.mesh, ptSel) else MeshGizmo.center(state.mesh, state.sel)) ?: return@awaitEachGesture
                                             val lay = MeshGizmo.layout(mode, c, MeshView(cam, size.width.toFloat(), size.height.toFloat())) ?: return@awaitEachGesture
                                             val h = MeshGizmo.hit(lay, down.position.x, down.position.y, 28.dp.toPx())
                                             if (h < 0) return@awaitEachGesture
@@ -619,7 +664,8 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                                     if (!active && d.getDistance() < 6f) continue
                                                     active = true
                                                     state = try {
-                                                        MeshGizmo.apply(before, lay, h, d.x, d.y, snap, step, angle, c)
+                                                        if (onPoints) MeshState(MeshGizmo.applyPoints(before.mesh, ptSel, lay, h, d.x, d.y, snap, step, angle, c), before.sel)
+                                                        else MeshGizmo.apply(before, lay, h, d.x, d.y, snap, step, angle, c)
                                                     } catch (e: IllegalArgumentException) {
                                                         message = e.message
                                                         before
@@ -776,8 +822,8 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                     }
                                 }
                                 // the handles on the picked faces
-                                if (gizmoMode != MeshGizmo.OFF && sel.isNotEmpty() && tab == 0 && pickMode == 0) {
-                                    val gc = MeshGizmo.center(mesh, sel)
+                                if (gizmoMode != MeshGizmo.OFF && tab == 0 && ((pickMode == 0 && sel.isNotEmpty()) || (pickMode == 1 && ptSel.isNotEmpty()))) {
+                                    val gc = if (pickMode == 1) MeshGizmo.centerOfPoints(mesh, ptSel) else MeshGizmo.center(mesh, sel)
                                     val lay = if (gc != null) MeshGizmo.layout(gizmoMode, gc, view) else null
                                     if (gc != null && lay != null) {
                                         val p1 = FloatArray(3)
@@ -814,6 +860,10 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                     (if (viewName == "free") uiL("Free view", "Свободный вид") else uiL("View: ", "Вид: ") + viewTitle(viewName)) +
                                         (if (cam.ortho) uiL(" (flat)", " (плоский)") else uiL(" (perspective)", " (перспектива)")),
                                     fontSize = 11.sp, color = Color(0xCCFFFFFF)
+                                )
+                                if (tab == 0 && m.parts.any { it.mods.isNotEmpty() }) Text(
+                                    uiL("Modifiers: the Lit view shows their result.", "Модификаторы: результат виден в режиме Lit."),
+                                    fontSize = 11.sp, color = Color(0xFF80CBC4)
                                 )
                                 if (tab == 0 && pickMode != 0) Text(
                                     if (pickMode == 1) uiL("${ptSel.size} points picked", "выбрано точек: ${ptSel.size}") else uiL("${edgeSel.size} edges picked", "выбрано рёбер: ${edgeSel.size}"),
@@ -908,6 +958,22 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                         clipIdx = 0; animTime = 0f; playing = false; dirty = true
                                     }
                                 }
+                                val here = MeshAnim.keyAt(clip, partName, animTime)
+                                MeshLabel(uiL("Easing from this key to the next", "Плавность до следующего ключа"))
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    MeshAnim.EASES.forEachIndexed { i, name ->
+                                        MeshBtn(name, enabled = here != null, selected = here?.ease == i) { setClip(MeshAnim.setEase(clip, partName, animTime, i)) }
+                                    }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    MeshBtn(uiL("Copy pose", "Копировать позу"), Modifier.weight(1f)) { poseCopy = MeshAnim.sample(track, animTime) }
+                                    MeshBtn(uiL("Paste", "Вставить"), Modifier.weight(1f), enabled = poseCopy != null) {
+                                        poseCopy?.let { c -> editPose { v -> c.copyInto(v) } }
+                                    }
+                                    MeshBtn(uiL("Paste mirrored", "Зеркально"), Modifier.weight(1f), enabled = poseCopy != null) {
+                                        poseCopy?.let { c -> editPose { v -> MeshAnim.mirrorPose(c).copyInto(v) } }
+                                    }
+                                }
                                 MeshLabel(uiL("Each tap sets a key for the picked part at this time (Step moves, Turn degrees turn, 10 % scales). Keys are not part of Undo.", "Каждое нажатие ставит ключ выбранной детали в это время (шаг двигает, градусы поворачивают, 10 % меняют размер). Ключи не входят в Отмену."))
                                 MeshLabel(uiL("Move (Step)", "Двигать (шаг)"))
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -940,7 +1006,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                     MeshBtn(uiL("All +", "Всё +"), Modifier.weight(1f)) { editPose { for (q in 6..8) it[q] *= SCALE_FACTOR } }
                                     MeshBtn(uiL("Reset", "Сброс"), Modifier.weight(1f)) { editPose { for (q in 0..8) it[q] = MeshAnim.REST[q] } }
                                 }
-                                MeshLabel(uiL("The clips are saved in the mesh file. A game cannot play them yet: the .glb has no animation (a later beta).", "Клипы сохраняются в файле сетки. Игра пока не может их играть: в .glb нет анимации (в одной из следующих бет)."))
+                                MeshLabel(uiL("The clips are saved in the mesh file and in the .glb, so a game can play them by name.", "Клипы сохраняются в файле сетки и в .glb: игра может играть их по имени."))
                                 return@Column
                             }
                             val any = state.sel.isNotEmpty()
@@ -1033,6 +1099,26 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                         MeshBtn(uiL("Pick sharp", "Острые"), Modifier.weight(1f), enabled = !state.mesh.isEmpty()) { edgeSel = MeshPoints.sharp(state.mesh, state.sel, 35f).toSet() }
                                         MeshBtn(uiL("Pick outline", "Контур"), Modifier.weight(1f), enabled = any) { edgeSel = MeshPoints.outline(state.mesh, state.sel).toSet() }
                                     }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        MeshBtn(uiL("Loop cut (pick one edge)", "Разрез петлёй (одно ребро)"), Modifier.weight(1f), enabled = edgeSel.size == 1) { loopCut(edgeSel.first()) }
+                                    }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    MeshBtn(uiL("Knife (2 points)", "Нож (2 точки)"), Modifier.weight(1f), enabled = pickMode == 1 && ptSel.size == 2) {
+                                        val l = ptSel.toList()
+                                        cutTool { MeshCut.knifePoints(it, l[0], l[1]) }
+                                    }
+                                    MeshBtn(uiL("Knife (2 edges)", "Нож (2 ребра)"), Modifier.weight(1f), enabled = pickMode == 2 && edgeSel.size == 2) {
+                                        val l = edgeSel.toList()
+                                        cutTool { MeshCut.knifeEdges(it, l[0], l[1]) }
+                                    }
+                                }
+                                MeshLabel(uiL("Merge (joins the picked points, or all points, that are closer than this)", "Слияние (соединяет выбранные точки, или все, ближе этого расстояния)"))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    for (d in MERGE_DISTANCES) MeshBtn(d.toString(), Modifier.weight(1f), selected = mergeDist == d) { mergeDist = d }
+                                    MeshBtn(uiL("Merge", "Слить"), Modifier.weight(1.4f), enabled = !state.mesh.isEmpty()) {
+                                        cutTool { MeshCut.mergeNear(it, if (pts.isEmpty()) null else pts, mergeDist) }
+                                    }
                                 }
                                 if (vc > MAX_SHOWN_POINTS) MeshLabel(uiL("Many points: only those of the picked faces are shown.", "Много точек: показаны только точки выбранных граней."))
                             }
@@ -1077,6 +1163,13 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                 MeshBtn(uiL("Out", "Наружу"), Modifier.weight(1f), enabled = any) { change { MeshOps.extrude(it, step) } }
                                 MeshBtn(uiL("In", "Внутрь"), Modifier.weight(1f), enabled = any) { change { MeshOps.extrude(it, -step) } }
                                 MeshBtn(uiL("Delete", "Удалить"), Modifier.weight(1f), enabled = any) { change { MeshOps.delete(it) } }
+                            }
+                            MeshLabel(uiL("Bridge (pick two faces with the same number of corners: a ring of faces joins them and they go)", "Мост (две грани с одинаковым числом углов: кольцо граней соединяет их, сами грани убираются)"))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn(uiL("Bridge", "Мост"), Modifier.weight(1f), enabled = state.sel.size == 2) {
+                                    val l = state.sel.sorted()
+                                    cutTool { MeshCut.bridge(it, l[0], l[1]) }
+                                }
                             }
                             MeshLabel(uiL("Inset (a panel on each picked face, the border is the step)", "Врезка (панель на каждой выбранной грани, рамка равна шагу)"))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1163,6 +1256,47 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                         if (i != ap) DropdownMenuItem(text = { Text(state.mesh.parts[i].name) }, onClick = { parentMenu = false; change { MeshOps.setParent(it, ap, i) } })
                                     }
                                 }
+                            }
+                            MeshLabel(uiL("Modifiers of the chosen part (they stay on the part; the Lit view and the .glb show the result, Apply makes it real)", "Модификаторы выбранной детали (остаются на детали; результат виден в Lit и в .glb, Применить делает его настоящим)"))
+                            val apMods = state.mesh.parts[ap].mods
+                            MeshLabel(if (apMods.isEmpty()) uiL("None on ${state.mesh.parts[ap].name}.", "На ${state.mesh.parts[ap].name} нет модификаторов.") else state.mesh.parts[ap].name + ": " + apMods.joinToString(", ") { it.label() })
+                            MeshLabel(uiL("Axis (mirror and array)", "Ось (зеркало и массив)"))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                for ((i, ax) in listOf("X", "Y", "Z").withIndex()) MeshBtn(ax, Modifier.weight(1f), selected = modAxis == i) { modAxis = i }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn(uiL("Mirror", "Зеркало"), Modifier.weight(1f)) { addMod(MeshMod("mirror", axis = modAxis)) }
+                                MeshBtn(uiL("Array", "Массив"), Modifier.weight(1f)) {
+                                    val off = FloatArray(3)
+                                    off[modAxis] = step
+                                    addMod(MeshMod("array", count = arrayCount, offset = off))
+                                }
+                                MeshBtn(uiL("Solidify", "Толщина"), Modifier.weight(1f)) { addMod(MeshMod("solidify", thickness = step)) }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn(uiL("Subdivide", "Деление"), Modifier.weight(1f)) { addMod(MeshMod("subdivide", levels = 1, smooth = false)) }
+                                MeshBtn(uiL("Smooth", "Сглажено"), Modifier.weight(1f)) { addMod(MeshMod("subdivide", levels = 1, smooth = true)) }
+                                MeshBtn(uiL("Smooth 2", "Сглажено 2"), Modifier.weight(1f)) { addMod(MeshMod("subdivide", levels = 2, smooth = true)) }
+                            }
+                            MeshLabel(uiL("Camo (a camouflage picture over the whole part; the size is how many units one tile covers)", "Камуфляж (картинка на всей детали; размер задаёт, сколько единиц занимает один квадрат)"))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                for (cs2 in CAMO_SIZES) MeshBtn(cs2.toString(), Modifier.weight(1f), selected = camoSize == cs2) { camoSize = cs2 }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                for ((pname, pcolors) in MeshMods.PRESETS) MeshBtn(pname, Modifier.weight(1f)) { addMod(MeshMod("camo", colors = pcolors, size = camoSize, seed = camoSeed)) }
+                                MeshBtn(uiL("New pattern", "Другой узор"), Modifier.weight(1.3f)) {
+                                    camoSeed += 1
+                                    val old = apMods.firstOrNull { it.type == "camo" }
+                                    if (old != null) addMod(MeshMod("camo", colors = old.colors, size = old.size, seed = camoSeed))
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn(uiL("Remove last", "Убрать последний"), Modifier.weight(1f), enabled = apMods.isNotEmpty()) { change(true) { MeshMods.remove(it, ap) } }
+                                MeshBtn(uiL("Clear", "Очистить"), Modifier.weight(1f), enabled = apMods.isNotEmpty()) { change(true) { MeshMods.clear(it, ap) } }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn(uiL("Apply this part", "Применить деталь"), Modifier.weight(1f), enabled = apMods.any { it.isGeometry }) { change { MeshMods.apply(it, ap) } }
+                                MeshBtn(uiL("Apply all", "Применить все"), Modifier.weight(1f), enabled = state.mesh.parts.any { p -> p.mods.any { it.isGeometry } }) { change { MeshMods.apply(it, null) } }
                             }
                             MeshLabel(uiL("Colour (new shapes use it; a tap paints the picked faces)", "Цвет (новые фигуры берут его; нажатие красит выбранные грани)"))
                             for (rowColors in PALETTE.chunked(6)) {

@@ -24,10 +24,13 @@ internal object MeshGlbAnim {
     /** Samples of one track at most. */
     private const val MAX_SAMPLES = 512
 
-    private class Group(val color: Int) {
+    /** [key] is a colour (0xRRGGBB), or [MeshCamo.KEY] plus the number of a camo picture; a camo group also has UV coordinates. */
+    private class Group(val key: Int, val camoSize: Float = 0f) {
         val pos = FloatList()
         val nrm = FloatList()
+        val uv = FloatList()
         val idx = IntList()
+        val isCamo: Boolean get() = key >= MeshCamo.KEY
         val count: Int get() = pos.size / 3
     }
 
@@ -54,7 +57,7 @@ internal object MeshGlbAnim {
         return if (len < 1e-9f) floatArrayOf(0f, 0f, 0f, 1f) else floatArrayOf(q[0] / len, q[1] / len, q[2] / len, q[3] / len)
     }
 
-    /** The times one track is written at: its keys, the start and the end of the clip, and extra samples inside wide turning segments (keys have no easing yet). */
+    /** The times one track is written at: its keys, the start and the end of the clip, and extra samples inside eased and wide turning segments (eased segments and wide turns). */
     internal fun timesOf(clip: MeshClip, track: MeshTrack): FloatArray {
         val set = java.util.TreeSet<Float>()
         set.add(0f)
@@ -66,10 +69,11 @@ internal object MeshGlbAnim {
             val b = keys[i + 1]
             var turn = 0f
             for (c in 0 until 3) turn = max(turn, abs(b.rot[c] - a.rot[c]))
-            val steps = when {
-                turn > 100f -> ceil(turn / 45f).toInt()
-                else -> 1
-            }.coerceIn(1, 12)
+            var steps = if (turn > 100f) ceil(turn / 45f).toInt() else 1
+            if (a.ease in 1..3) steps = max(steps, 8)
+            steps = steps.coerceIn(1, 12)
+            // a step holds the pose: one sample just before the next key, so the jump is short
+            if (a.ease == 4 && b.t - a.t > 0.002f) set.add(b.t - 0.001f)
             for (s in 1 until steps) set.add(a.t + (b.t - a.t) * s / steps)
         }
         val out = ArrayList<Float>()
@@ -77,15 +81,22 @@ internal object MeshGlbAnim {
         return out.take(MAX_SAMPLES).toFloatArray()
     }
 
-    fun write(mesh: EditMesh, name: String, clips: List<MeshClip>): ByteArray {
+    fun write(plain: EditMesh, name: String, clips: List<MeshClip>): ByteArray {
+        // 12.2.0 beta 38: the modifiers are applied first (a copy of a part is part of the same part, so it moves with it); camo parts get UV and a picture
+        val mesh = MeshMods.bake(plain)
         val parts = mesh.parts
         val groups = Array(parts.size) { LinkedHashMap<Int, Group>() }
+        val pack = MeshCamo.Pack()
+        val camo = IntArray(parts.size) { -1 }
+        val camoSize = FloatArray(parts.size)
+        for (i in parts.indices) parts[i].mods.firstOrNull { it.type == "camo" }?.let { camo[i] = pack.idOf(it); camoSize[i] = it.size }
         for (f in mesh.faces) {
             val ids = f.ids
             if (ids.size < 3) continue
             val pi = if (f.part in parts.indices) f.part else 0
             val pv = parts[pi]
-            val g = groups[pi].getOrPut(f.color) { Group(f.color) }
+            val gkey = if (camo[pi] >= 0) MeshCamo.KEY + camo[pi] else f.color
+            val g = groups[pi].getOrPut(gkey) { Group(gkey, camoSize[pi]) }
             for (k in 1 until ids.size - 1) {
                 val a = ids[0] * 3
                 val b = ids[k] * 3
@@ -99,7 +110,11 @@ internal object MeshGlbAnim {
                 if (len < 1e-12f) continue
                 nx /= len; ny /= len; nz /= len
                 val first = g.count
-                for (p in intArrayOf(a, b, c)) { g.pos.add3(mesh.pos[p] - pv.px, mesh.pos[p + 1] - pv.py, mesh.pos[p + 2] - pv.pz); g.nrm.add3(nx, ny, nz) }
+                for (p in intArrayOf(a, b, c)) {
+                    g.pos.add3(mesh.pos[p] - pv.px, mesh.pos[p + 1] - pv.py, mesh.pos[p + 2] - pv.pz)
+                    g.nrm.add3(nx, ny, nz)
+                    if (g.isCamo) MeshCamo.addUv(g.uv, mesh.pos[p], mesh.pos[p + 1], mesh.pos[p + 2], nx, ny, nz, g.camoSize)
+                }
                 g.idx.add(first); g.idx.add(first + 1); g.idx.add(first + 2)
             }
         }
@@ -150,7 +165,8 @@ internal object MeshGlbAnim {
         }
 
         var binSize = 0
-        for (list in used) for (g in list) binSize += g.count * (12 + 12 + 8 + 16) + g.idx.size * 4
+        for (list in used) for (g in list) binSize += g.count * (12 + 12 + 8 + 16) + g.idx.size * 4 + (if (g.isCamo) g.count * 8 else 0)
+        binSize += pack.bytes()
         for (c in clipData) for (t in c.tracks) binSize += t.times.size * (4 + 12 + 16 + 12)
         val bin = ByteBuffer.allocate(binSize).order(ByteOrder.LITTLE_ENDIAN)
 
@@ -174,6 +190,8 @@ internal object MeshGlbAnim {
                 for (i in 0 until g.count) { bin.putShort(joint.toShort()); bin.putShort(0); bin.putShort(0); bin.putShort(0) }
                 val weightOffset = bin.position()
                 for (i in 0 until g.count) { bin.putFloat(1f); bin.putFloat(0f); bin.putFloat(0f); bin.putFloat(0f) }
+                val uvOffset = bin.position()
+                if (g.isCamo) for (x in g.uv.toArray()) bin.putFloat(x)
 
                 val mn = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
                 val mx = floatArrayOf(-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
@@ -194,23 +212,32 @@ internal object MeshGlbAnim {
                 accessors += linkedMapOf<String, Any?>("bufferView" to v0 + 2, "componentType" to 5125, "count" to idxArr.size, "type" to "SCALAR")
                 accessors += linkedMapOf<String, Any?>("bufferView" to v0 + 3, "componentType" to 5123, "count" to g.count, "type" to "VEC4")
                 accessors += linkedMapOf<String, Any?>("bufferView" to v0 + 4, "componentType" to 5126, "count" to g.count, "type" to "VEC4")
-                val mat = materialOf.getOrPut(g.color) {
-                    val r = (g.color shr 16 and 0xFF) / 255.0
-                    val gr = (g.color shr 8 and 0xFF) / 255.0
-                    val b = (g.color and 0xFF) / 255.0
-                    materials += linkedMapOf<String, Any?>(
-                        "name" to "c" + MeshJson.colorText(g.color).removePrefix("#"),
-                        "pbrMetallicRoughness" to linkedMapOf<String, Any?>(
-                            "baseColorFactor" to listOf(Math.round(r * 10000) / 10000.0, Math.round(gr * 10000) / 10000.0, Math.round(b * 10000) / 10000.0, 1),
-                            "metallicFactor" to 0, "roughnessFactor" to 1
+                var uvAccessor = -1
+                if (g.isCamo) {
+                    views += linkedMapOf<String, Any?>("buffer" to 0, "byteOffset" to uvOffset, "byteLength" to g.count * 8, "target" to 34962)
+                    uvAccessor = accessors.size
+                    accessors += linkedMapOf<String, Any?>("bufferView" to views.size - 1, "componentType" to 5126, "count" to g.count, "type" to "VEC2")
+                }
+                val mat = materialOf.getOrPut(g.key) {
+                    if (g.isCamo) {
+                        materials += MeshCamo.material(g.key - MeshCamo.KEY)
+                    } else {
+                        val r = (g.key shr 16 and 0xFF) / 255.0
+                        val gr = (g.key shr 8 and 0xFF) / 255.0
+                        val b = (g.key and 0xFF) / 255.0
+                        materials += linkedMapOf<String, Any?>(
+                            "name" to "c" + MeshJson.colorText(g.key).removePrefix("#"),
+                            "pbrMetallicRoughness" to linkedMapOf<String, Any?>(
+                                "baseColorFactor" to listOf(Math.round(r * 10000) / 10000.0, Math.round(gr * 10000) / 10000.0, Math.round(b * 10000) / 10000.0, 1),
+                                "metallicFactor" to 0, "roughnessFactor" to 1
+                            )
                         )
-                    )
+                    }
                     materials.size - 1
                 }
-                prims += linkedMapOf<String, Any?>(
-                    "attributes" to linkedMapOf<String, Any?>("POSITION" to a0, "NORMAL" to a0 + 1, "JOINTS_0" to a0 + 3, "WEIGHTS_0" to a0 + 4),
-                    "indices" to a0 + 2, "material" to mat, "mode" to 4
-                )
+                val attrs = linkedMapOf<String, Any?>("POSITION" to a0, "NORMAL" to a0 + 1, "JOINTS_0" to a0 + 3, "WEIGHTS_0" to a0 + 4)
+                if (uvAccessor >= 0) attrs["TEXCOORD_0"] = uvAccessor
+                prims += linkedMapOf<String, Any?>("attributes" to attrs, "indices" to a0 + 2, "material" to mat, "mode" to 4)
             }
         }
         val meshes = listOf(linkedMapOf<String, Any?>("name" to name, "primitives" to prims))
@@ -284,6 +311,7 @@ internal object MeshGlbAnim {
             "buffers" to listOf(linkedMapOf<String, Any?>("byteLength" to binSize))
         )
         if (animations.isNotEmpty()) root["animations"] = animations
+        root.putAll(MeshCamo.writeImages(pack, bin, views))
         var json = JsonOut.write(root, 0).toByteArray(Charsets.UTF_8)
         val jsonPadded = (json.size + 3) and 3.inv()
         if (jsonPadded != json.size) { val p = json.copyOf(jsonPadded); for (i in json.size until jsonPadded) p[i] = 0x20; json = p }

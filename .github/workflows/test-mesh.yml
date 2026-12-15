@@ -9,4 +9,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/android-setup
-      - run: ./gradlew testDebugUnitTest --tests '*MeshEditTest' --tests '*MeshViewsTest' --tests '*MeshGizmoTest' --tests '*MeshInsetTest' --tests '*MeshLitTest' --tests '*McpMeshToolsTest' --tests '*ShaderHookTest' --tests '*ShaderGraphTest' --tests '*PluginPackageTest' --tests '*McpDocsTest' --tests '*McpDispatcherTest' --stacktrace
+      - run: ./gradlew testDebugUnitTest --tests '*MeshEditTest' --tests '*MeshViewsTest' --tests '*MeshGizmoTest' --tests '*MeshInsetTest' --tests '*MeshModsTest' --tests '*MeshLitTest' --tests '*McpMeshToolsTest' --tests '*ShaderHookTest' --tests '*ShaderGraphTest' --tests '*PluginPackageTest' --tests '*McpDocsTest' --tests '*McpDispatcherTest' --stacktrace

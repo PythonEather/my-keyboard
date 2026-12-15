@@ -19,7 +19,8 @@ import kotlin.math.min
  *
  * No Android classes here, so it is unit-testable on a plain JVM.
  */
-internal class MeshKey(val t: Float, val pos: FloatArray, val rot: FloatArray, val scale: FloatArray)
+/** [ease] is how the part moves from this key to the next one: a number of [MeshAnim.EASES]. */
+internal class MeshKey(val t: Float, val pos: FloatArray, val rot: FloatArray, val scale: FloatArray, val ease: Int = 0)
 
 internal class MeshTrack(val part: String, val keys: List<MeshKey>)
 
@@ -39,6 +40,31 @@ internal object MeshAnim {
 
     /** Two keys closer than this many seconds are the same key. */
     const val SAME = 0.01f
+
+    /** 12.2.0 beta 38: the easing of a segment. step holds the pose until the next key. */
+    val EASES = listOf("linear", "smooth", "in", "out", "step")
+
+    fun eased(ease: Int, k: Float): Float = when (ease) {
+        1 -> k * k * (3f - 2f * k)
+        2 -> k * k
+        3 -> k * (2f - k)
+        4 -> if (k >= 1f) 1f else 0f
+        else -> k
+    }
+
+    /** The key of [part] at [t] (within [SAME]), or null. */
+    fun keyAt(clip: MeshClip, part: String, t: Float): MeshKey? = clip.trackOf(part)?.keys?.firstOrNull { abs(it.t - t) <= SAME }
+
+    /** The clip with the easing of the key at [t] changed; the same clip when there is no key there. */
+    fun setEase(clip: MeshClip, part: String, t: Float, ease: Int): MeshClip {
+        val old = clip.trackOf(part) ?: return clip
+        val hit = keyAt(clip, part, t) ?: return clip
+        val keys = old.keys.map { if (it === hit) MeshKey(it.t, it.pos, it.rot, it.scale, ease.coerceIn(0, EASES.size - 1)) else it }
+        return clip.withTracks(clip.tracks.map { if (it === old) MeshTrack(old.part, keys) else it })
+    }
+
+    /** A pose seen in a mirror across the plane x = 0: what the part on the other side does. */
+    fun mirrorPose(v: FloatArray): FloatArray = floatArrayOf(-v[0], v[1], v[2], v[3], -v[4], -v[5], v[6], v[7], v[8])
 
     val REST = floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 1f, 1f, 1f)
 
@@ -66,7 +92,7 @@ internal object MeshAnim {
         val a = keys[i]
         val b = keys[i + 1]
         val span = b.t - a.t
-        val k = if (span < 1e-6f) 0f else ((t - a.t) / span).coerceIn(0f, 1f)
+        val k = if (span < 1e-6f) 0f else eased(a.ease, ((t - a.t) / span).coerceIn(0f, 1f))
         val fa = flat(a)
         val fb = flat(b)
         return FloatArray(9) { fa[it] + (fb[it] - fa[it]) * k }
@@ -74,7 +100,7 @@ internal object MeshAnim {
 
     private fun flat(k: MeshKey): FloatArray = floatArrayOf(k.pos[0], k.pos[1], k.pos[2], k.rot[0], k.rot[1], k.rot[2], k.scale[0], k.scale[1], k.scale[2])
 
-    private fun key(t: Float, v: FloatArray): MeshKey = MeshKey(t, floatArrayOf(v[0], v[1], v[2]), floatArrayOf(v[3], v[4], v[5]), floatArrayOf(v[6], v[7], v[8]))
+    private fun key(t: Float, v: FloatArray, ease: Int): MeshKey = MeshKey(t, floatArrayOf(v[0], v[1], v[2]), floatArrayOf(v[3], v[4], v[5]), floatArrayOf(v[6], v[7], v[8]), ease)
 
     /** The clip with a key for [part] at [t] (a key that is already there, within [SAME], is replaced). [v] is 9 numbers like [sample] gives. */
     fun setKey(clip: MeshClip, part: String, t: Float, v: FloatArray): MeshClip {
@@ -84,7 +110,7 @@ internal object MeshAnim {
         val old = clip.trackOf(part)
         val keys = (old?.keys ?: emptyList()).filter { abs(it.t - time) > SAME }.toMutableList()
         require(keys.size < MAX_KEYS) { "a track holds at most $MAX_KEYS keys" }
-        keys += key(time, v)
+        keys += key(time, v, keyAt(clip, part, time)?.ease ?: 0)
         keys.sortBy { it.t }
         val track = MeshTrack(old?.part ?: part, keys)
         val tracks = if (old == null) clip.tracks + track else clip.tracks.map { if (it === old) track else it }
@@ -108,7 +134,7 @@ internal object MeshAnim {
     fun withDuration(clip: MeshClip, seconds: Float): MeshClip {
         val d = seconds.coerceIn(MIN_DURATION, MAX_DURATION)
         val tracks = clip.tracks.map { tr ->
-            val moved = tr.keys.map { if (it.t > d) MeshKey(d, it.pos, it.rot, it.scale) else it }
+            val moved = tr.keys.map { if (it.t > d) MeshKey(d, it.pos, it.rot, it.scale, it.ease) else it }
             // keys that landed on the same time after the cut: the later one wins
             val out = ArrayList<MeshKey>()
             for (k in moved) { if (out.isNotEmpty() && abs(out.last().t - k.t) <= SAME) out[out.size - 1] = k else out += k }
@@ -213,7 +239,11 @@ internal object MeshAnim {
             "tracks" to c.tracks.map { tr ->
                 linkedMapOf<String, Any?>(
                     "part" to tr.part,
-                    "keys" to tr.keys.map { k -> linkedMapOf<String, Any?>("t" to round4(k.t), "pos" to list3(k.pos), "rot" to list3(k.rot), "scale" to list3(k.scale)) }
+                    "keys" to tr.keys.map { k ->
+                        val m = linkedMapOf<String, Any?>("t" to round4(k.t), "pos" to list3(k.pos), "rot" to list3(k.rot), "scale" to list3(k.scale))
+                        if (k.ease != 0) m["ease"] = EASES[k.ease]
+                        m
+                    }
                 )
             }
         )
@@ -255,7 +285,7 @@ internal object MeshAnim {
                     val t = (ko["t"] as? Number)?.toFloat() ?: throw IllegalArgumentException("clip \"$name\" key $q has no time \"t\"")
                     val sc = three(ko["scale"], 1f, "scale of key $q")
                     require(sc.all { it > 0f }) { "clip \"$name\" key $q has a scale that is not more than 0" }
-                    keys += MeshKey(min(max(t, 0f), dur), three(ko["pos"], 0f, "pos of key $q"), three(ko["rot"], 0f, "rot of key $q"), sc)
+                    keys += MeshKey(min(max(t, 0f), dur), three(ko["pos"], 0f, "pos of key $q"), three(ko["rot"], 0f, "rot of key $q"), sc, max(EASES.indexOf(ko["ease"] as? String), 0))
                 }
                 keys.sortBy { it.t }
                 if (keys.isNotEmpty()) tracks += MeshTrack(part, keys)

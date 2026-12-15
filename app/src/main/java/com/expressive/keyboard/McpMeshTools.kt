@@ -113,6 +113,16 @@ internal object McpMeshes {
         return out
     }
 
+    /** The part a modifier step works on: "part" by name, else the part of the first picked face, else the first part. */
+    private fun modPart(st: MeshState, o: JSONObject, label: String): Int {
+        if (o.has("part") && !o.isNull("part")) return partOf(st.mesh, o.optString("part"), label)
+        val first = st.sel.filter { it in st.mesh.faces.indices }.minOrNull()
+        return if (first == null) 0 else st.mesh.faces[first].part.coerceIn(0, st.mesh.parts.size - 1)
+    }
+
+    private fun axisOf(o: JSONObject, label: String): Int =
+        when (o.optString("axis").lowercase()) { "x" -> 0; "y" -> 1; "z" -> 2; else -> bad("$label: \"axis\" must be x, y or z.", "For example \"axis\": \"x\".") }
+
     /** The number of the clip [o] names in "clip". */
     private fun clipNumber(clips: List<MeshClip>, o: JSONObject, label: String): Int {
         val name = o.optString("clip")
@@ -274,7 +284,106 @@ internal object McpMeshes {
                         val rot = if (o.has("rot") && !o.isNull("rot")) vec(o, "rot", label, null) else floatArrayOf(cur[3], cur[4], cur[5])
                         val sc = if (o.has("scale") && !o.isNull("scale")) vec(o, "scale", label, null, single = true) else floatArrayOf(cur[6], cur[7], cur[8])
                         clips = replaceClip(clips, ci, MeshAnim.setKey(c, part, t, floatArrayOf(pos[0], pos[1], pos[2], rot[0], rot[1], rot[2], sc[0], sc[1], sc[2])))
+                        if (o.has("ease")) {
+                            val ease = MeshAnim.EASES.indexOf(o.optString("ease"))
+                            if (ease < 0) bad("$label: \"ease\" must be ${MeshAnim.EASES.joinToString(", ")}.", "For example \"ease\": \"smooth\".")
+                            clips = replaceClip(clips, ci, MeshAnim.setEase(clips[ci], part, t, ease))
+                        }
                         st
+                    }
+                    "copy_pose" -> {
+                        val ci = clipNumber(clips, o, label)
+                        val c = clips[ci]
+                        val from = st.mesh.parts[partOf(st.mesh, o.optString("part"), label)].name
+                        val to = if (o.has("to_part")) st.mesh.parts[partOf(st.mesh, o.optString("to_part"), label)].name else from
+                        val t = num(o, "t", label, null)
+                        val toT = num(o, "to_t", label, t)
+                        var v = MeshAnim.sample(c.trackOf(from), t)
+                        if (o.optBoolean("flip", false)) v = MeshAnim.mirrorPose(v)
+                        clips = replaceClip(clips, ci, MeshAnim.setKey(c, to, toT, v))
+                        st
+                    }
+                    "loop_cut" -> {
+                        val e = o.optJSONArray("edge")
+                        if (e == null || e.length() != 2) bad("$label needs \"edge\": [a, b].", "Call mesh_info with points: true to see the points.")
+                        val r = MeshLoop.cut(st.mesh, e.optInt(0, -1), e.optInt(1, -1), num(o, "ratio", label, 0.5f))
+                        notes.add("$label: loop cut through ${r.cut} faces")
+                        MeshState(r.mesh, r.picked)
+                    }
+                    "modifier" -> {
+                        val pi = modPart(st, o, label)
+                        val type = o.optString("type")
+                        val mod = when (type) {
+                            "mirror" -> MeshMod("mirror", axis = axisOf(o, label), at = num(o, "at", label, 0f))
+                            "array" -> {
+                                val count = num(o, "count", label, null)
+                                if (count != Math.floor(count.toDouble()).toFloat()) bad("$label: \"count\" must be a whole number from 2 to ${MeshOps.MAX_ARRAY}.", "count 4 gives the part and 3 copies.")
+                                MeshMod("array", count = count.toInt(), offset = vec(o, "offset", label, null))
+                            }
+                            "solidify" -> MeshMod("solidify", thickness = num(o, "thickness", label, 0.05f))
+                            "subdivide" -> {
+                                val levels = num(o, "levels", label, 1f)
+                                if (levels != Math.floor(levels.toDouble()).toFloat()) bad("$label: \"levels\" must be 1 or 2.", "For example \"levels\": 2.")
+                                MeshMod("subdivide", levels = levels.toInt(), smooth = o.optBoolean("smooth", false))
+                            }
+                            "camo" -> {
+                                val colors: List<Int> = if (o.has("colors") && !o.isNull("colors")) {
+                                    val l = o.optJSONArray("colors") ?: bad("$label: \"colors\" must be a list of colours.", "For example \"colors\": [\"#5E6B3A\", \"#2F3B22\", \"#7A5C34\"]. The first one is the base.")
+                                    (0 until l.length()).map { k -> MeshJson.parseColor(l.optString(k)) ?: bad("$label: colour ${k + 1} of \"colors\" must look like #RRGGBB.", "For example \"#5E6B3A\".") }
+                                } else {
+                                    MeshMods.presetColors(o.optString("preset").ifBlank { "woodland" }) ?: bad("$label: \"preset\" must be woodland, desert or winter.", "Or send \"colors\", 2 to 5 colours; the first one is the base.")
+                                }
+                                MeshMod("camo", colors = colors, size = num(o, "size", label, 1.5f), seed = num(o, "seed", label, 1f).toInt())
+                            }
+                            else -> bad("$label: \"type\" must be mirror, array, solidify, subdivide or camo (got \"$type\").", "For example { \"op\": \"modifier\", \"type\": \"mirror\", \"axis\": \"x\" }.")
+                        }
+                        notes.add("$label: ${mod.label()} is on part ${st.mesh.parts[pi].name}")
+                        MeshMods.add(st, pi, mod)
+                    }
+                    "remove_modifier" -> {
+                        val pi = modPart(st, o, label)
+                        val index = if (o.has("index") && !o.isNull("index")) num(o, "index", label, null).toInt() else null
+                        MeshMods.remove(st, pi, index)
+                    }
+                    "clear_modifiers" -> MeshMods.clear(st, modPart(st, o, label))
+                    "apply_modifiers" -> {
+                        val only = if (o.has("part") && !o.isNull("part")) partOf(st.mesh, o.optString("part"), label) else null
+                        val done = MeshMods.apply(st, only)
+                        notes.add("$label: the faces were numbered again, ${done.mesh.faces.size} faces now")
+                        done
+                    }
+                    "knife" -> {
+                        val r = if (o.has("points") && !o.isNull("points")) {
+                            val l = pointList(o, st, label)
+                            if (l.size != 2) bad("$label: \"points\" must hold two point numbers.", "For example { \"op\": \"knife\", \"points\": [0, 2] }: two corners of one face that are not next to each other.")
+                            MeshCut.knifePoints(st.mesh, l[0], l[1])
+                        } else {
+                            val e = o.optJSONArray("edges")
+                            val p0 = e?.optJSONArray(0)
+                            val p1 = e?.optJSONArray(1)
+                            if (e == null || e.length() != 2 || p0 == null || p1 == null || p0.length() != 2 || p1.length() != 2) bad("$label needs \"points\": [a, b] or \"edges\": [[a, b], [c, d]].", "Call mesh_info with points: true to see the points. For example { \"op\": \"knife\", \"edges\": [[0, 1], [2, 3]] }.")
+                            MeshCut.knifeEdges(st.mesh, MeshPoints.edgeKey(p0.optInt(0, -1), p0.optInt(1, -1)), MeshPoints.edgeKey(p1.optInt(0, -1), p1.optInt(1, -1)), num(o, "ratio", label, 0.5f))
+                        }
+                        notes.add("$label: ${r.note}")
+                        MeshState(r.mesh, r.picked)
+                    }
+                    "bridge" -> {
+                        val l: List<Int> = if (o.has("faces") && !o.isNull("faces")) {
+                            val arr = o.optJSONArray("faces") ?: bad("$label: \"faces\" must be two face numbers.", "For example \"faces\": [4, 9].")
+                            (0 until arr.length()).map { k -> arr.optInt(k, -1) }
+                        } else {
+                            st.sel.sorted()
+                        }
+                        if (l.size != 2) bad("$label needs two faces.", "Send \"faces\": [a, b] or pick exactly two faces with a select step first.")
+                        val r = MeshCut.bridge(st.mesh, l[0], l[1])
+                        notes.add("$label: ${r.note}")
+                        MeshState(r.mesh, r.picked)
+                    }
+                    "merge" -> {
+                        val only = if (o.has("points") && !o.isNull("points")) pointList(o, st, label) else null
+                        val r = MeshCut.mergeNear(st.mesh, only, num(o, "distance", label, 0.01f))
+                        notes.add("$label: ${r.note}")
+                        MeshState(r.mesh, emptySet())
                     }
                     "delete_key" -> {
                         val ci = clipNumber(clips, o, label)
@@ -295,7 +404,7 @@ internal object McpMeshes {
                         clips = clips.filterIndexed { k, _ -> k != ci }
                         st
                     }
-                    else -> bad("Step ${i + 1}: \"op\" must be add, select, move, scale, rotate, extrude, inset, paint, delete, mirror, array, part, bevel, shadow, move_points, weld, delete_points, clip, key, delete_key, clear_track or delete_clip (got \"$kind\").", "Send { \"op\": \"add\", \"shape\": \"box\" }.")
+                    else -> bad("Step ${i + 1}: \"op\" must be add, select, move, scale, rotate, extrude, inset, paint, delete, mirror, array, part, bevel, shadow, move_points, weld, delete_points, clip, key, delete_key, clear_track, delete_clip, copy_pose, loop_cut, modifier, remove_modifier, clear_modifiers, apply_modifiers, knife, bridge or merge (got \"$kind\").", "Send { \"op\": \"add\", \"shape\": \"box\" }.")
                 }
             } catch (e: IllegalArgumentException) {
                 bad("$label: ${e.message}", "Nothing was saved. Fix the step and send the list again.")
@@ -382,11 +491,13 @@ internal object McpMeshes {
         if (text == null) throw McpError("E_FAILED", "$path is kept on disk as a big file, so it cannot be read here.", "Make the mesh again with mesh_edit (fresh: true).")
         val mesh = try { MeshJson.read(text) } catch (e: IllegalArgumentException) { throw McpError("E_FAILED", "$path could not be read (${e.message}).", "Fix the file or make it again with mesh_edit (fresh: true).") }
         val clipName = a.optString("clip")
-        val shown = if (clipName.isBlank()) mesh else {
+        // 12.2.0 beta 38: the picture shows the part with its modifiers applied
+        val baked = try { MeshMods.bake(mesh) } catch (e: IllegalArgumentException) { mesh }
+        val shown = if (clipName.isBlank()) baked else {
             val clips = try { MeshAnim.readClips(text) } catch (e: IllegalArgumentException) { throw McpError("E_FAILED", "The clips of $path could not be read (${e.message}).", "Fix the file or make it again with mesh_edit (fresh: true).") }
             val clip = clips.firstOrNull { it.name.equals(clipName, ignoreCase = true) } ?: throw McpError("E_NOT_FOUND", "No clip \"$clipName\" in $path.", "Call mesh_info to list the clips of the mesh.")
             val at = if (a.has("time") && !a.isNull("time")) (finite(a.opt("time"))?.toFloat() ?: bad("\"time\" must be a number of seconds.", "For example \"time\": 0.5.")) else 0f
-            MeshAnim.pose(mesh, clip, MeshAnim.wrap(clip, at))
+            MeshAnim.pose(baked, clip, MeshAnim.wrap(clip, at))
         }
         if (mode == "lit") return MeshLit.text(MeshLit.Cache(), shown, preset, cols, light, path)
         return MeshViews.render(shown, preset, cols, mode == "parts", path)
@@ -403,8 +514,8 @@ internal object McpMeshes {
         ) { a -> meshInfo(w, a) },
         McpTool(
             "mesh_edit", "Build or change a mesh with a list of steps",
-            "Builds or changes an editable mesh (models/<name>.mesh.json) with a list of steps and saves it with the .glb beside it, like Save in the mesh editor: add a shape of a size at a place, pick faces, move, scale, rotate, mirror, array, extrude, inset, paint, delete, bevel edges, bake shadows, move single points, make parts with pivots and make animation clips with keyframes on the parts. Needs the Write switch on the phone.",
-            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"The mesh file, for example models/tank.mesh.json. It is made when it is not there yet."},"ops":{"type":"array","maxItems":$MAX_OPS,"items":{"type":"object","properties":{"op":{"type":"string","enum":["add","select","move","scale","rotate","extrude","inset","paint","delete","mirror","array","part","bevel","shadow","move_points","weld","delete_points","clip","key","delete_key","clear_track","delete_clip"]}},"required":["op"]}},"fresh":{"type":"boolean","description":"Start a new mesh even when the file exists (undo brings the old one back)."}},"required":["project","path","ops"]}""",
+            "Builds or changes an editable mesh (models/<name>.mesh.json) with a list of steps and saves it with the .glb beside it, like Save in the mesh editor: add a shape of a size at a place, pick faces, move, scale, rotate, mirror, array, extrude, inset, paint, delete, bevel edges, bake shadows, move single points, cut with a knife, bridge faces, merge points, put modifiers (mirror, array, solidify, subdivide, camo) on parts, make parts with pivots and make animation clips with keyframes on the parts. Needs the Write switch on the phone.",
+            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"The mesh file, for example models/tank.mesh.json. It is made when it is not there yet."},"ops":{"type":"array","maxItems":$MAX_OPS,"items":{"type":"object","properties":{"op":{"type":"string","enum":["add","select","move","scale","rotate","extrude","inset","paint","delete","mirror","array","part","bevel","shadow","move_points","weld","delete_points","clip","key","delete_key","clear_track","delete_clip","copy_pose","loop_cut","modifier","remove_modifier","clear_modifiers","apply_modifiers","knife","bridge","merge"]}},"required":["op"]}},"fresh":{"type":"boolean","description":"Start a new mesh even when the file exists (undo brings the old one back)."}},"required":["project","path","ops"]}""",
             "path is models/<name>.mesh.json. If it exists the steps change it; if not, a new mesh starts empty. fresh: true starts a new mesh in place of an existing one. ops is a list of up to $MAX_OPS steps, run in order; if one fails nothing is saved and the error names the step (1 is the first). " +
                 "Every step has op and works on the picked faces; a new shape is picked at once. Units are the model's own units (the editor's grid is 1 unit). " +
                 "Steps: add { shape: box|cylinder|wedge|plane, size: [x, y, z] or one number (default 1; a box is 1 unit big), at: [x, y, z], rotate: [x, y, z] degrees, color: \"#RRGGBB\" (default: the colour of the last add, else grey), part: name of an existing part }; " +
@@ -420,7 +531,9 @@ internal object McpMeshes {
                 "bevel { width, edges: \"sharp\" (default) or \"outline\" or [[a, b], ...], angle: degrees (default 35) } cuts the corner of edges into a slanted strip that is width units wide, so the edge catches the light. sharp bevels the edges of the picked faces (of every face when none are picked) where two faces meet at angle degrees or more, outline bevels the edge round the picked faces, and a list names edges by the numbers of their two points (see mesh_info with points: true). An edge can be bevelled when two faces share it and each end of it meets exactly three faces, like the edges of a box or a wedge; the answer counts the edges that were done and the ones that were left. Bevel renumbers the points and lets the picked faces go; " +
                 "shadow { strength: more than 0 and at most 2, default 1 } bakes a soft shadow into the colours of the picked faces (of every face when none are picked): a face that has other faces close in front of it, in a corner or a gap, gets darker, but never below 30 % of its colour. The shadow is part of the saved colours, so it costs nothing in the game, and paint brings a colour back; " +
                 "move_points { points: [numbers], by: [x, y, z] } moves single points and stretches the faces that use them; weld { points: [numbers] } joins two or more points into one point in their middle and drops a face that is left with fewer than three points; delete_points { points: [numbers] } deletes the faces that use the points. Weld and delete_points renumber the points and let the picked faces go. " +
-                "Animation (a clip is a named animation of the parts, kept in the mesh file and shown by the timeline of the editor; it is not in the .glb yet, so a game cannot play it): clip { name, duration: seconds from 0.1 to 60 (default 1), loop: true or false (default true) } makes a clip, or changes the length and the loop of a clip that exists; key { clip, part, t: seconds, pos: [x, y, z], rot: [x, y, z], scale: [x, y, z] } sets the pose of a part at the time t: pos is how far the part moved from where it stands, rot how many degrees it turned round its pivot (x first, then y, then z) and scale how much it grew (more than 0, or one number); a value you leave out keeps what the part has at that time, so { op: \"key\", clip: \"drive\", part: \"turret\", t: 2, rot: [0, 90, 0] } is enough; between two keys every number slides in a straight line, and before the first and after the last key the part keeps that pose; delete_key { clip, part, t }; clear_track { clip, part } removes every key of a part; delete_clip { clip }. A mesh holds up to 16 clips and a part up to 64 keys in a clip; a part that turns carries the parts that sit on it. " +
+                "Animation (a clip is a named animation of the parts, kept in the mesh file and shown by the timeline of the editor; it is saved in the .glb too, so a game can play it by name): clip { name, duration: seconds from 0.1 to 60 (default 1), loop: true or false (default true) } makes a clip, or changes the length and the loop of a clip that exists; key { clip, part, t: seconds, pos: [x, y, z], rot: [x, y, z], scale: [x, y, z] } sets the pose of a part at the time t: pos is how far the part moved from where it stands, rot how many degrees it turned round its pivot (x first, then y, then z) and scale how much it grew (more than 0, or one number); a value you leave out keeps what the part has at that time, so { op: \"key\", clip: \"drive\", part: \"turret\", t: 2, rot: [0, 90, 0] } is enough; between two keys every number slides in a straight line, and before the first and after the last key the part keeps that pose; delete_key { clip, part, t }; clear_track { clip, part } removes every key of a part; delete_clip { clip }. key also takes ease: linear (default), smooth, in, out or step, for the way from that key to the next; copy_pose { clip, part, t, to_part (default the same), to_t (default t), flip } sets a key with the pose of another part or time, flip mirrors it left to right; loop_cut { edge: [a, b], ratio: 0.01 to 0.99 (default 0.5) } cuts the strip of four-sided faces that the edge crosses. " +
+                "Modelling tools: knife { points: [a, b] } cuts the face that has both points as corners, not next to each other, in two, or knife { edges: [[a, b], [c, d]], ratio: 0.01 to 0.99 (default 0.5) } cuts a face between a point on each of two of its edges (the faces on the other side of those edges get the new point too); bridge { faces: [i, j] } (default the two picked faces) joins two faces that have the same number of corners with a ring of faces and takes the two faces away; merge { distance: more than 0 and at most 10 (default 0.01), points: [numbers] (default every point) } joins the points that are closer than the distance into one point in their middle, which closes the seam of a mirror or an array. Knife and bridge pick the faces they made; bridge and merge renumber the points. Modifiers are a list on a part. The .glb, the Lit view, mesh_view, mesh_read and mesh_render show the result, and the mesh file keeps the faces as they are, so a modifier can come off again: modifier { part: name (default the part of the first picked face, else body), type: mirror, array, solidify, subdivide or camo } with mirror { axis: x|y|z, at } (a mirror image of the whole part), array { count: 2 to 64, offset: [x, y, z] } (count - 1 more copies), solidify { thickness } (a second skin inside the first, so a plane becomes a plate and a box a hollow box), subdivide { levels: 1 or 2, smooth: true or false } (every face cut into four-sided faces; smooth rounds the shape the way Catmull-Clark does) and camo { preset: woodland, desert or winter (default woodland), or colors: [2 to 5 colours, the first is the base], size: units one picture tile covers (default 1.5), seed: whole number } (a camouflage picture laid over the whole part with its own UV, in place of the face colours of that part). Modifiers run in order, so mirror then array copies the mirrored part too; a part holds up to 6 and one camo, and the result may have up to 60000 faces. remove_modifier { part, index (default the last) }, clear_modifiers { part } and apply_modifiers { part (default every part) } makes the result real faces and takes the modifiers off (camo stays; the faces are numbered again and none is picked). " +
+                "A mesh holds up to 16 clips and a part up to 64 keys in a clip; a part that turns carries the parts that sit on it. " +
                 "Example, a tank: [{\"op\":\"add\",\"shape\":\"box\",\"size\":[2,0.5,3.4],\"at\":[0,0.6,0],\"color\":\"#5E8C45\"},{\"op\":\"add\",\"shape\":\"box\",\"size\":[1.2,0.4,1.4],\"at\":[0,1.05,0]},{\"op\":\"part\",\"name\":\"turret\",\"pivot\":\"bottom\",\"parent\":\"body\"},{\"op\":\"add\",\"shape\":\"cylinder\",\"size\":[0.12,1.6,0.12],\"at\":[0,1.1,1.4],\"rotate\":[90,0,0],\"color\":\"#3F5F2F\"},{\"op\":\"part\",\"name\":\"gun\",\"pivot\":[0,1.1,0.6],\"parent\":\"turret\"}]. " +
                 "The answer says how many faces, parts and clips the mesh has. Look at it with mesh_info and model_info, and put it in a scene with add_object. The file mesh_edit writes can be opened in the mesh editor on the phone. A .glb that the mesh editor did not make is never replaced.",
             readOnly = false

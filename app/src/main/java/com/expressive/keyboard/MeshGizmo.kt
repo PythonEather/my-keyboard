@@ -12,6 +12,9 @@ import kotlin.math.sqrt
  *  - Turn: a ring for each axis with a dot on it. Dragging the dot round the ring turns the picked faces round that axis.
  *  - Scale: a square at the end of each arm (that axis only) and one in the middle (all three together).
  *
+ * 12.2.0 beta 38: the same handles work on picked points (Pick: Points). [centerOfPoints] is where they sit and [applyPoints] moves, turns or
+ * scales the picked points only (a face that uses them stretches), so a single corner can be dragged along an axis.
+ *
  * This file is the maths and nothing else: where the handles are on the screen ([layout]), which one a finger touched ([hit]) and what the
  * mesh looks like after a drag ([apply]). The screen code (PluginStudioMesh.kt) draws the handles and feeds it the finger. The drag always
  * starts from the state before it (so the faces do not drift) and the editor puts one step on the undo list when the finger lifts.
@@ -51,6 +54,17 @@ internal object MeshGizmo {
         var cz = 0f
         for (v in used) { cx += mesh.pos[v * 3]; cy += mesh.pos[v * 3 + 1]; cz += mesh.pos[v * 3 + 2] }
         return floatArrayOf(cx / used.size, cy / used.size, cz / used.size)
+    }
+
+    /** The middle of the points [pts] (the point Scale and Turn work round), or null when none of them exists. */
+    fun centerOfPoints(mesh: EditMesh, pts: Collection<Int>): FloatArray? {
+        val list = pts.filter { it in 0 until mesh.vertexCount }.distinct()
+        if (list.isEmpty()) return null
+        var cx = 0f
+        var cy = 0f
+        var cz = 0f
+        for (v in list) { cx += mesh.pos[v * 3]; cy += mesh.pos[v * 3 + 1]; cz += mesh.pos[v * 3 + 2] }
+        return floatArrayOf(cx / list.size, cy / list.size, cz / list.size)
     }
 
     /**
@@ -117,6 +131,56 @@ internal object MeshGizmo {
             }
         }
         return Layout(mode, cx, cy, len, hx, hy, dx, dy, per)
+    }
+
+    /** What [apply] does, for the picked points [pts] of [before]: the mesh after the drag. The faces keep their points, so nothing is renumbered. */
+    fun applyPoints(before: EditMesh, pts: Collection<Int>, l: Layout, h: Int, ddx: Float, ddy: Float, snap: Boolean, step: Float, angleStep: Float, c: FloatArray): EditMesh {
+        val list = pts.filter { it in 0 until before.vertexCount }.distinct()
+        if (list.isEmpty()) return before
+        val pos = before.pos.copyOf()
+        fun scaleAll(sx: Float, sy: Float, sz: Float) {
+            for (v in list) {
+                pos[v * 3] = c[0] + (before.pos[v * 3] - c[0]) * sx
+                pos[v * 3 + 1] = c[1] + (before.pos[v * 3 + 1] - c[1]) * sy
+                pos[v * 3 + 2] = c[2] + (before.pos[v * 3 + 2] - c[2]) * sz
+            }
+        }
+        if (h == CENTER) {
+            var f = 2.0.pow(((ddx - ddy) / ARM).toDouble()).toFloat()
+            if (snap) f = round(f * 10f) / 10f
+            f = f.coerceIn(0.1f, 20f)
+            scaleAll(f, f, f)
+            return EditMesh(pos, before.faces, before.parts)
+        }
+        if (h !in 0..2 || l.perUnit[h] <= 0f) return before
+        val amount = (ddx * l.dx[h] + ddy * l.dy[h]) / l.perUnit[h]
+        when (l.mode) {
+            MOVE -> {
+                var d = amount
+                if (snap && step > 0f) d = round(d / step) * step
+                for (v in list) pos[v * 3 + h] += d
+            }
+            SCALE -> {
+                var f = 1f + amount
+                if (snap) f = round(f * 10f) / 10f
+                f = f.coerceIn(0.1f, 20f)
+                val s = floatArrayOf(1f, 1f, 1f)
+                s[h] = f
+                scaleAll(s[0], s[1], s[2])
+            }
+            TURN -> {
+                var deg = Math.toDegrees(amount.toDouble()).toFloat()
+                if (snap && angleStep > 0f) deg = round(deg / angleStep) * angleStep
+                val t = FloatArray(3)
+                t[h] = deg
+                for (v in list) {
+                    val r = MeshMath.rotate(before.pos[v * 3] - c[0], before.pos[v * 3 + 1] - c[1], before.pos[v * 3 + 2] - c[2], t[0], t[1], t[2])
+                    pos[v * 3] = c[0] + r[0]; pos[v * 3 + 1] = c[1] + r[1]; pos[v * 3 + 2] = c[2] + r[2]
+                }
+            }
+            else -> return before
+        }
+        return EditMesh(pos, before.faces, before.parts)
     }
 
     /** The handle under (px, py) within [radius] pixels: 0 to 2 an axis, [CENTER] the middle square of Scale, -1 nothing. The nearest wins. */
