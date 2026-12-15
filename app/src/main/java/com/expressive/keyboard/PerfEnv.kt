@@ -14,6 +14,9 @@ internal object PerfEnv {
         return longArrayOf(heapMb, stat("art.gc.gc-count"), stat("art.gc.gc-time"))
     }
 
+    /** 12.2.0 beta 31: bytes the app has allocated since the process started (ART's counter, all threads); 0 when the phone does not give it. */
+    fun allocBytes(): Long = stat("art.gc.bytes-allocated")
+
     private fun stat(name: String): Long = try {
         Debug.getRuntimeStat(name)?.toLongOrNull() ?: 0L
     } catch (e: Throwable) {

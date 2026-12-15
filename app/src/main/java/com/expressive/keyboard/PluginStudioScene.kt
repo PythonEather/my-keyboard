@@ -1,7 +1,10 @@
 package com.expressive.keyboard
 
 import android.graphics.Bitmap
+import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -562,13 +565,11 @@ private fun SceneViewport(
      * beta 66: a new terrain: its file is written into the plugin's files, and it is added to the open scene file as a model and an
      * object. A terrain lives in a scene file, so one has to be open.
      */
-    fun createTerrain(shape: Int, size: Float, res: Int, height: Float) {
+    fun addTerrain(label: String, d: Terrain.Data) {
         val sf = sceneFile
         if (sf == null) { note = tr("A terrain is kept with a scene file. Open one first (Save scene makes one)."); return }
         if (currentSpec.models.size >= SceneParser.MAX_MODELS) { note = tr("A scene holds at most {0} models.", SceneParser.MAX_MODELS); return }
-        val label = listOf("Hills", "Flat", "Island", "Valley").getOrElse(shape) { "Terrain" }
         val path = Terrain.freePath(label.lowercase(), projectFiles)
-        val d = Terrain.create(label, size, res, height, 0.5f, (System.nanoTime() and 0x7FFFFFFFL).toInt(), shape)
         val text = StudioTerrain.put(plugin.id, path, d)
         GlTextureFiles.registerBytes(plugin.id, path, text.toByteArray(Charsets.UTF_8))
         onSaveSceneFile(path, text)
@@ -585,8 +586,28 @@ private fun SceneViewport(
         st.objects[id] = SceneObject(id, key)
         onSceneFileText(sceneFileTextOf(plugin, sf, SceneFile.nameOf(sf.path), models, st, projectText))
         pendingSelect = id
-        note = tr("Made the terrain «{0}» ({1} m). Pick a brush to paint it; Save scene keeps it, Update plugin installs it.", id, size.toInt())
+        note = tr("Made the terrain «{0}» ({1} m). Pick a brush to paint it; Save scene keeps it, Update plugin installs it.", id, d.sizeX.toInt())
     }
+
+    fun createTerrain(shape: Int, size: Float, res: Int, height: Float, stretch: Boolean = false) {
+        val label = listOf("Hills", "Flat", "Island", "Valley").getOrElse(shape) { "Terrain" }
+        val d = Terrain.create(label, size, res, height, 0.5f, (System.nanoTime() and 0x7FFFFFFFL).toInt(), shape)
+        d.uvStretch = stretch
+        addTerrain(label, d)
+    }
+
+    /**
+     * 12.2.0 beta 31: a terrain from a height map picture (black is the ground level, white is [height] metres high). The picture is made smaller
+     * when it is bigger than 1024 pixels on a side. It is added to the open scene file like a terrain from [createTerrain].
+     */
+    fun importTerrain(bytes: ByteArray, fileName: String, size: Float, res: Int, height: Float, stretch: Boolean) {
+        if (sceneFile == null) { note = tr("A terrain is kept with a scene file. Open one first (Save scene makes one)."); return }
+        val pic = try { HeightMapDecoder.decode(bytes) } catch (e: Exception) { null }
+        if (pic == null) { note = tr("That file could not be read as a picture (.png, .jpg or .webp)."); return }
+        val label = fileName.substringBeforeLast('.').ifBlank { "Heightmap" }
+        addTerrain(label, TerrainImport.fromPicture(pic, label, size, size, res, 0f, height, false, 1, stretch))
+    }
+
 
     /**
      * beta 67: fog and sky. In an open scene file they are written into the file text; in a running scene they change live only
@@ -1110,7 +1131,8 @@ private fun SceneViewport(
             TerrainPanel(
                 canCreate = sceneFile != null, selectedIsTerrain = selTerrain, brush = brush, onBrush = { brush = it; if (it >= 0) note = null },
                 radius = brushRadius, onRadius = { brushRadius = it }, strength = brushStrength, onStrength = { brushStrength = it },
-                onCreate = { shape, size, res, height -> createTerrain(shape, size, res, height) }
+                onCreate = { shape, size, res, height, stretch -> createTerrain(shape, size, res, height, stretch) },
+                onImport = { bytes, name, size, res, height, stretch -> importTerrain(bytes, name, size, res, height, stretch) }
             )
             ObjectCostPanel(selected) { selected = it; note = null }
         }
@@ -1316,7 +1338,8 @@ private fun ObjectLibraryPanel(onPlace: (ObjectLibrary.Item) -> Unit) {
 private fun TerrainPanel(
     canCreate: Boolean, selectedIsTerrain: Boolean, brush: Int, onBrush: (Int) -> Unit,
     radius: Float, onRadius: (Float) -> Unit, strength: Float, onStrength: (Float) -> Unit,
-    onCreate: (Int, Float, Int, Float) -> Unit
+    onCreate: (Int, Float, Int, Float, Boolean) -> Unit,
+    onImport: (ByteArray, String, Float, Int, Float, Boolean) -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
@@ -1324,6 +1347,28 @@ private fun TerrainPanel(
     var size by remember { mutableFloatStateOf(64f) }
     var res by remember { mutableIntStateOf(65) }
     var height by remember { mutableFloatStateOf(10f) }
+    // 12.2.0 beta 31: one picture over the whole terrain, and a height map picture from the phone
+    var stretch by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            val bytes = runCatching {
+                context.contentResolver.openInputStream(uri)!!.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        require(out.size() <= 12 * 1024 * 1024) { "the file is over 12 MB" }
+                    }
+                    out.toByteArray()
+                }
+            }.getOrNull() ?: ByteArray(0)
+            val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "heightmap"
+            onImport(bytes, name, size, res, height, stretch)
+        }
+    }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Terrain"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
@@ -1349,7 +1394,12 @@ private fun TerrainPanel(
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(4f, 10f, 25f, 60f).forEach { v -> FilterChip(selected = height == v, onClick = { height = v }, label = { Text(v.toInt().toString()) }) }
             }
-            Button(onClick = { onCreate(shape, size, res, height) }, enabled = canCreate) { Text(tr("Make terrain")) }
+            FilterChip(selected = stretch, onClick = { stretch = !stretch }, label = { Text(tr("One picture over all")) })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { onCreate(shape, size, res, height, stretch) }, enabled = canCreate) { Text(tr("Make terrain")) }
+                OutlinedButton(onClick = { picker.launch(arrayOf("image/*")) }, enabled = canCreate) { Text(tr("Import height map")) }
+            }
+            Text(tr("A height map is a grey picture: black is the ground level, white is the highest point above. Size, detail and highest point are read from the chips above."), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
             Text(tr("Brush"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             if (!selectedIsTerrain) Text(tr("Select a terrain in the scene to paint it."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

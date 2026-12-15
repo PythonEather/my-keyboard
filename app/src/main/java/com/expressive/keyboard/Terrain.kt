@@ -4,11 +4,15 @@ package com.expressive.keyboard
  * 12.1.0 beta 66, PocketLight Phase 4: terrain. A terrain is a grid of heights kept in a file of the plugin:
  *
  *   terrain/<n>.json   { "format": "kb-terrain", "version": 1, "name": "Hills", "size": [64, 64], "res": [33, 33],
- *                        "color": [0.30, 0.55, 0.25], "heights": [ ... 33 x 33 numbers, row by row (z), each row left to right (x) ... ] }
+ *                        "color": [0.30, 0.55, 0.25], "uv": "tile", "heights": [ ... 33 x 33 numbers, row by row (z), each row left to right (x) ... ] }
  *
  * A scene uses it like any model file: `models: { ground: "terrain/hills.json" }`. The model is centred on the origin in x and z,
  * its heights are in y (metres), and it is drawn with one colour (the object's `material.color` changes it). The Plugin Studio
  * makes the file and paints it with brushes (raise, lower, smooth, flatten).
+ *
+ * 12.2.0 beta 31: `"uv": "stretch"` (optional, `"tile"` is the default) lets one picture cover the whole terrain, the left edge of the picture
+ * on the -x edge and the top of the picture on the -z edge, instead of repeating every 8 metres. A height map picture can be turned into a
+ * terrain ([TerrainImport]), and the slope of the land can be asked ([worldNormal], [worldSlope]).
  *
  * No Android classes here, so it is unit-tested on a plain JVM.
  */
@@ -38,12 +42,14 @@ object Terrain {
         val sizeX: Float, val sizeZ: Float,
         val resX: Int, val resZ: Int,
         val heights: FloatArray,
-        val color: FloatArray = floatArrayOf(0.30f, 0.55f, 0.25f)
+        val color: FloatArray = floatArrayOf(0.30f, 0.55f, 0.25f),
+        /** 12.2.0 beta 31: one picture over the whole terrain (uv 0..1) instead of a picture that repeats every 8 metres. */
+        var uvStretch: Boolean = false
     ) {
         val stepX: Float get() = sizeX / (resX - 1)
         val stepZ: Float get() = sizeZ / (resZ - 1)
         fun at(ix: Int, iz: Int): Float = heights[iz.coerceIn(0, resZ - 1) * resX + ix.coerceIn(0, resX - 1)]
-        fun copy() = Data(name, sizeX, sizeZ, resX, resZ, heights.copyOf(), color.copyOf())
+        fun copy() = Data(name, sizeX, sizeZ, resX, resZ, heights.copyOf(), color.copyOf(), uvStretch)
         fun minH(): Float = heights.minOrNull() ?: 0f
         fun maxH(): Float = heights.maxOrNull() ?: 0f
     }
@@ -58,6 +64,7 @@ object Terrain {
         sb.append("  \"size\": [").append(num(d.sizeX)).append(", ").append(num(d.sizeZ)).append("],\n")
         sb.append("  \"res\": [").append(d.resX).append(", ").append(d.resZ).append("],\n")
         sb.append("  \"color\": [").append(num(d.color[0])).append(", ").append(num(d.color[1])).append(", ").append(num(d.color[2])).append("],\n")
+        if (d.uvStretch) sb.append("  \"uv\": \"stretch\",\n")
         sb.append("  \"heights\": [")
         for (i in d.heights.indices) {
             if (i > 0) sb.append(if (i % d.resX == 0) ",\n    " else ", ") else sb.append("\n    ")
@@ -99,7 +106,7 @@ object Terrain {
         val h = FloatArray(raw.size) { ((raw[it] as? Number)?.toFloat() ?: 0f).takeIf { x -> x.isFinite() }?.coerceIn(-LIMIT_H, LIMIT_H) ?: 0f }
         val c = SceneValues.color(v["color"], floatArrayOf(0.30f, 0.55f, 0.25f, 1f))
         val name = (v["name"] as? String)?.take(60)?.takeIf { it.isNotBlank() } ?: nameOf(path)
-        return Data(name, sx, sz, rx, rz, h, floatArrayOf(c[0], c[1], c[2]))
+        return Data(name, sx, sz, rx, rz, h, floatArrayOf(c[0], c[1], c[2]), v["uv"] == "stretch")
     }
 
     /** What is wrong with a terrain file, for the Studio file list. */
@@ -236,6 +243,63 @@ object Terrain {
     }
 
     /**
+     * 12.2.0 beta 31: how steep the land is at (x, z), in the terrain's own metres: [dh/dx, dh/dz] (metres of height for each metre
+     * across). The slope of the grid points is blended between them, the same way the drawn normals are made, so it changes smoothly
+     * and a tank that tilts by it does not jump at the edge of a square. Null outside the terrain.
+     */
+    fun gradientAt(d: Data, x: Float, z: Float): FloatArray? {
+        val fx = (x / d.sizeX + 0.5f) * (d.resX - 1)
+        val fz = (z / d.sizeZ + 0.5f) * (d.resZ - 1)
+        if (!(fx >= 0f && fz >= 0f && fx <= d.resX - 1f && fz <= d.resZ - 1f)) return null
+        val ix = Math.min(fx.toInt(), d.resX - 2)
+        val iz = Math.min(fz.toInt(), d.resZ - 2)
+        val tx = fx - ix
+        val tz = fz - iz
+        var gx = 0f
+        var gz = 0f
+        for (k in 0 until 4) {
+            val cx = ix + (k and 1)
+            val cz = iz + (k shr 1)
+            val w = (if ((k and 1) == 0) 1f - tx else tx) * (if ((k shr 1) == 0) 1f - tz else tz)
+            gx += w * (d.at(cx + 1, cz) - d.at(cx - 1, cz)) / ((if (cx == 0 || cx == d.resX - 1) 1f else 2f) * d.stepX)
+            gz += w * (d.at(cx, cz + 1) - d.at(cx, cz - 1)) / ((if (cz == 0 || cz == d.resZ - 1) 1f else 2f) * d.stepZ)
+        }
+        return floatArrayOf(gx, gz)
+    }
+
+    /** beta 31: [dh/dx, dh/dz] at the world point (x, z) for a terrain object at [pos] with size [scale] (not rotated); null outside it. */
+    private fun worldGradient(d: Data, x: Float, z: Float, pos: FloatArray, scale: FloatArray): FloatArray? {
+        if (scale[0] == 0f || scale[1] == 0f || scale[2] == 0f) return null
+        val g = gradientAt(d, (x - pos[0]) / scale[0], (z - pos[2]) / scale[2]) ?: return null
+        return floatArrayOf(g[0] * scale[1] / scale[0], g[1] * scale[1] / scale[2])
+    }
+
+    /** beta 31: the unit normal of the land at the world point (x, z) as x, y, z (y is up); null outside the terrain. For a tank's pitch and roll. */
+    fun worldNormal(d: Data, x: Float, z: Float, pos: FloatArray, scale: FloatArray): FloatArray? {
+        val g = worldGradient(d, x, z, pos, scale) ?: return null
+        val len = Math.sqrt((g[0] * g[0] + 1f + g[1] * g[1]).toDouble()).toFloat()
+        return floatArrayOf(-g[0] / len, 1f / len, -g[1] / len)
+    }
+
+    /** beta 31: the slope of the land at the world point (x, z) in degrees (0 is flat, 90 is a wall); null outside the terrain. */
+    fun worldSlope(d: Data, x: Float, z: Float, pos: FloatArray, scale: FloatArray): Float? {
+        val g = worldGradient(d, x, z, pos, scale) ?: return null
+        return Math.toDegrees(Math.atan(Math.sqrt((g[0] * g[0] + g[1] * g[1]).toDouble()))).toFloat()
+    }
+
+    /** beta 31: the steepest slope of the whole terrain in degrees, read at every grid point (for a report). */
+    fun steepestSlope(d: Data): Float {
+        var best = 0.0
+        for (iz in 0 until d.resZ) for (ix in 0 until d.resX) {
+            val gx = (d.at(ix + 1, iz) - d.at(ix - 1, iz)) / ((if (ix == 0 || ix == d.resX - 1) 1f else 2f) * d.stepX)
+            val gz = (d.at(ix, iz + 1) - d.at(ix, iz - 1)) / ((if (iz == 0 || iz == d.resZ - 1) 1f else 2f) * d.stepZ)
+            val a = Math.atan(Math.sqrt((gx * gx + gz * gz).toDouble()))
+            if (a > best) best = a
+        }
+        return Math.toDegrees(best).toFloat()
+    }
+
+    /**
      * Where a ray ([o] + t * [dir], in the terrain's own metres) first meets the land, as x, y, z; null when it misses.
      * [dir] need not be a unit vector.
      */
@@ -325,7 +389,7 @@ object Terrain {
 
     // ------------------------------------------------------------------------------------------------ the model
 
-    /** The mesh of a terrain: one part, two triangles for each square of the grid, smooth normals, uv in tiles of 8 metres. */
+    /** The mesh of a terrain: one part, two triangles for each square of the grid, smooth normals, uv in tiles of 8 metres (or 0..1 with uv stretch). */
     fun toModel(d: Data): ModelData {
         val b = PartBuilder(ModelMaterial("terrain", floatArrayOf(d.color[0], d.color[1], d.color[2], 1f), floatArrayOf(0f, 0f, 0f), 0.05f, 8f))
         val sx = d.stepX
@@ -336,7 +400,10 @@ object Terrain {
             val dhx = (d.at(ix + 1, iz) - d.at(ix - 1, iz)) / ((if (ix == 0 || ix == d.resX - 1) 1f else 2f) * sx)
             val dhz = (d.at(ix, iz + 1) - d.at(ix, iz - 1)) / ((if (iz == 0 || iz == d.resZ - 1) 1f else 2f) * sz)
             val len = Math.sqrt((dhx * dhx + 1f + dhz * dhz).toDouble()).toFloat()
-            b.vertex(x, d.at(ix, iz), z, -dhx / len, 1f / len, -dhz / len, x / 8f, z / 8f)
+            // 12.2.0 beta 31: with uv "stretch" the picture covers the whole terrain (0..1), else it repeats every 8 metres
+            val u = if (d.uvStretch) ix / (d.resX - 1f) else x / 8f
+            val vv = if (d.uvStretch) iz / (d.resZ - 1f) else z / 8f
+            b.vertex(x, d.at(ix, iz), z, -dhx / len, 1f / len, -dhz / len, u, vv)
         }
         for (iz in 0 until d.resZ - 1) for (ix in 0 until d.resX - 1) {
             val a = iz * d.resX + ix

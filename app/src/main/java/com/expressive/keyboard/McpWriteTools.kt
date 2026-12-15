@@ -138,7 +138,7 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
         put(p, s, "controls.lua", "-- written by the MCP tool set_controls\nlocal ui = kb.ui.new(\"hud\")\n${lines.joinToString("\n")}\nreturn ui\n") + " " + reference
     }
     return listOf(
-        uiHelp, setControls, audioKit, pathKit, readSaves, *McpMotion.tools(w).toTypedArray(), *McpModels.tools(w).toTypedArray(), *McpMeshes.tools(w).toTypedArray(), *McpTextures.tools(w).toTypedArray(), *McpMaterials.tools(w).toTypedArray(), *McpShaders.tools(w).toTypedArray(), *McpShaderGraphs.tools(w).toTypedArray(), *McpSounds.tools(w).toTypedArray(), *McpFiles.tools(w).toTypedArray(),
+        uiHelp, setControls, audioKit, pathKit, readSaves, *McpMotion.tools(w).toTypedArray(), *McpModels.tools(w).toTypedArray(), *McpMeshes.tools(w).toTypedArray(), *McpTextures.tools(w).toTypedArray(), *McpTerrains.tools(w).toTypedArray(), *McpMaterials.tools(w).toTypedArray(), *McpShaders.tools(w).toTypedArray(), *McpShaderGraphs.tools(w).toTypedArray(), *McpSounds.tools(w).toTypedArray(), *McpFiles.tools(w).toTypedArray(),
         tool("write_file", "Creates or replaces a whole text file (script, scene, map, entity). A file too big for one call goes in pieces: send the first with append false, then every next piece with append true, and give every piece except the last partial true. A partial piece is saved without the syntax or JSON check, and the last piece checks the whole file. The answer gives the length so far.", """$file,"text":{"type":"string"},"append":{"type":"boolean"},"partial":{"type":"boolean"},"if_version":{"type":"string"},"agent":{"type":"string"}""") { a, p, s ->
             val path = arg(a, "path")
             val partial = a.optBoolean("partial", false)

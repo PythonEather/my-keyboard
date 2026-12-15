@@ -352,6 +352,7 @@ internal object Diag {
             append(GlTier.line()).append('\n')
             GlPlayStats.line()?.let { append(it).append('\n') }
             PerfRecorder.reportBlock()?.let { append('\n').append(it).append("\n\n") }
+            PerfTicks.reportBlock()?.let { append(it).append("\n\n") }
             PackStore.line()?.let { append(it).append('\n') }
             PackStore.pictureLine()?.let { append(it).append('\n') }
             ShaderTimes.line()?.let { append(it).append('\n') }

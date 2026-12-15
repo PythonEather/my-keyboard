@@ -2116,23 +2116,33 @@ object ScriptHost {
         }
         // changes the 3D scene of the gl layer with this id (scene: { ... } in the element), see PLUGINS.md "3D scenes": the renderer picks the change up on its next frame
         val sceneCall = { a: Array<Any?> ->
+            val pushT0 = System.nanoTime()
             val gid = str(a, 0)
             val patch = fromJs(a.getOrNull(1)) as? Map<*, *>
             if (gid.isEmpty() || patch == null) false
             else {
                 val named = GlSupport.patchScene(GlSupport.liveKey(id, gid), patch)
-                if (named == null) false else { registerSceneTexturesTimed(m, named); true }
+                if (named == null) false else {
+                    registerSceneTexturesTimed(m, named)
+                    // 12.2.0 beta 31: the time of this call and the objects it carried, for the tick recorder (PerfTicks)
+                    val carried = patch["objects"]
+                    PerfTicks.push(System.nanoTime() - pushT0, (carried as? Map<*, *>)?.size ?: (carried as? List<*>)?.size ?: 0, 0)
+                    true
+                }
             }
         }
         // 12.1.0 beta 15: from a Lua plugin the patch is read straight from the flat arguments into the scene (no map and list per object).
         // Anything but (text, table) goes the old way, and so does a call with the switch off.
         val sceneFlat = fun(r: FlatReader, argc: Int): Any? {
             if (argc != 2 || r.peekTag() != FlatReader.W_STR) return ScriptBinding.NOT_HANDLED
+            val pushT0 = System.nanoTime()
             r.readTag()
             val gid = r.readText()
             if (gid.isEmpty() || r.peekTag() != FlatReader.W_MAP) return ScriptBinding.NOT_HANDLED
             val named = GlSupport.patchSceneFlat(GlSupport.liveKey(id, gid), r) ?: return false
             registerSceneTexturesTimed(m, named)
+            // 12.2.0 beta 31: the time of this call and the objects it carried (SceneFlatPatch counted them), for the tick recorder (PerfTicks)
+            PerfTicks.push(System.nanoTime() - pushT0, SceneFlatPatch.lastObjects, SceneFlatPatch.lastCreated)
             return true
         }
         kb["scene"] = ScriptBinding("scene", sceneFlat) { a -> sceneCall(a) }
@@ -2193,6 +2203,22 @@ object ScriptHost {
             val (pos, scale) = placeOf(a.getOrNull(3))
             Terrain.worldHeight(d, x, z, pos, scale)?.toDouble()
         }
+        // 12.2.0 beta 31: how the land leans at a point. terrainNormal gives { x, y, z } (a unit vector, y is up) for a tank's pitch and roll;
+        // terrainSlope gives degrees (0 flat, 90 a wall). Both are nil outside the terrain, and read the same file and place as terrainHeight.
+        def(kb, "terrainNormal") { a ->
+            val d = terrain("terrainNormal", str(a, 0))
+            val x = (a.getOrNull(1) as? Number)?.toFloat() ?: throw IllegalArgumentException("terrainNormal(path, x, z): x is a number")
+            val z = (a.getOrNull(2) as? Number)?.toFloat() ?: throw IllegalArgumentException("terrainNormal(path, x, z): z is a number")
+            val (pos, scale) = placeOf(a.getOrNull(3))
+            Terrain.worldNormal(d, x, z, pos, scale)?.let { n -> linkedMapOf<String, Any?>("x" to n[0].toDouble(), "y" to n[1].toDouble(), "z" to n[2].toDouble()) }
+        }
+        def(kb, "terrainSlope") { a ->
+            val d = terrain("terrainSlope", str(a, 0))
+            val x = (a.getOrNull(1) as? Number)?.toFloat() ?: throw IllegalArgumentException("terrainSlope(path, x, z): x is a number")
+            val z = (a.getOrNull(2) as? Number)?.toFloat() ?: throw IllegalArgumentException("terrainSlope(path, x, z): z is a number")
+            val (pos, scale) = placeOf(a.getOrNull(3))
+            Terrain.worldSlope(d, x, z, pos, scale)?.toDouble()
+        }
         // 12.1.0 beta 53: the PocketLight engine number of this app (docs/POCKETLIGHT.md). A plugin that needs more asks for it in "engine".
         def(kb, "engine") { PocketLightContract.ENGINE }
         // 12.1.0 beta 69: the quality tier in force now: "low", "medium" or "high" (it can change while the game runs)
@@ -2200,7 +2226,7 @@ object ScriptHost {
         def(kb, "supports") { a ->
             when (str(a, 0)) {
                 "shader", "postEffect" -> ModShaders.supported
-                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "qualityTiers", "uiKit", "positionalAudio", "saveData", "animMachine", "particles3d", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "screenOrientation" -> true
+                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "terrainNormal", "qualityTiers", "uiKit", "positionalAudio", "saveData", "animMachine", "particles3d", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "screenOrientation" -> true
                 "labelBlur" -> android.os.Build.VERSION.SDK_INT >= 31
                 "particles", "keyEffects", "pointer" -> true
                 "sensors" -> ModSensors.available(ctx)

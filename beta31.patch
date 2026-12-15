@@ -1,0 +1,2760 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 68b3952..749bbc9 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,20 @@
+ 
+ Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
+ 
++## 12.2.0 beta 31
++
++- **Tick recorder.** A new always-on recorder (`PerfTicks`) writes down how often a game's script runs and what a run costs. For every tick of the `frame` event: the time since the tick before, the step the ticker chose, the cost, how much of it was the `kb.scene` call and how much the rest of the script, and whether a rest after a slow tick held it back. For every `kb.scene` call: its time, the objects it carried and how many were new. Once a second it reads the app's allocation counter, so the allocation per second and per tick can be read (a phone without the counter shows "not measured").
++- **Why the scene updated 15 times a second.** The beta 30 report of a game showed a new scene every 66 ms. That is one step of `ScriptFrameTicker`, which runs the scripts at 60, 30 or 15 ticks a second by their smoothed cost (steps at 6 ms and 14 ms). The tick recorder now measures the step and the cost, so the verdict can say whether the ticker's own throttle holds a game back. Beta 31 only measures; no step was changed.
++- **Verdict and report.** The tick lines end the `read_perf` verdict, and a new "Script ticks" block follows the "Bottleneck finder" block of the diagnostic report. `read_perf` has a new view, `ticks`, with one row per second. `mark_perf` with `reset` empties the tick recorder too.
++- **All layers.** With two layers or more the verdict adds what they cost together and names a layer that draws no objects but keeps its thread busy.
++- **Fewer new objects for a list of `objects`.** A script that sends `objects` as a list (it replaces every object) made a new object, with its default position, rotation and scale, for every entry of every push. An id the list names again is now read into its old object (`SceneObject.recycle`), which is set back to the defaults first, so the scene is the same as before. The tick recorder counts such an object as read again, not as new. A script that sends `objects` as a map of ids, which patches the objects in place, is not affected. Covered by `SceneRecycleTest`.
++- **Fixed: screen label.** The layers block called a layer "not on the game screen" whenever its last frame was drawn off the game screen, so a report shared after closing the game was wrong. It now says where most of the frames were drawn.
++- **Height map import.** A grey picture becomes a terrain: black is the lowest ground, white the highest. In the Studio's Terrain panel, Import height map picks a picture from the phone and adds the terrain to the open scene file, with the size, detail and highest point chips deciding the result. An AI does the same with the MCP tool `import_heightmap` from a picture of the project (size, points, black and white heights, invert, smoothing).
++- **Terrain from MCP.** `make_terrain` makes hills, flat, island or valley land, `edit_terrain` raises, lowers, smooths and flattens it with strokes, and `terrain_info` reads it back: size, heights, the steepest slope, a small picture of the land in digits, and the height, slope and normal at chosen points. `import_texture` puts .png, .jpg and .webp pictures into a project as base64. The three terrain tools belong to the scenes permission and `import_texture` to the assets permission.
++- **One picture over the whole terrain.** A terrain file can say `"uv": "stretch"`, so a ground picture covers all of it instead of repeating every 8 metres. The Terrain panel has a chip for it and the MCP terrain tools take `uv`.
++- **Slope and normal for scripts.** `kb.terrainNormal(path, x, z, place)` returns the unit normal `{ x, y, z }` of the ground and `kb.terrainSlope(path, x, z, place)` its slope in degrees, both smooth between the grid points and nil outside the terrain. `kb.supports("terrainNormal")`.
++- The new code is covered by unit tests (`PerfTicksTest`, `PerfRecorderTest`, `TerrainImportTest`, `McpTerrainToolsTest`), `docs/MCP.md` and `docs/POCKETLIGHT.md` were updated. They were not compiled or run here: the build on GitHub does that.
++
+ ## 12.2.0 beta 30
+ 
+ - **Flight recorder.** Every frame a 3D layer draws is now recorded, with no switch to turn on: the gap, the draw time, where the GL thread spent it (scene collect, sort and group, scene snapshot, buffer swap), draw calls, objects, resolution, heat and the idle passes of the loop. Each layer keeps a histogram, one row per second for the last 5 minutes (with heap and garbage collection) and its 24 worst frames, each with a cause.
+diff --git a/PLUGINS.md b/PLUGINS.md
+index 386b95d..9a57642 100644
+--- a/PLUGINS.md
++++ b/PLUGINS.md
+@@ -788,6 +788,7 @@ An entity (`"format": "kb-entity"`): `{ "name": "villager", "model": "models/vil
+ - `kb.loadScene("scenes/house.json")` (12.1.0 beta 63) reads a scene file saved by the Plugin Studio (`"format": "kb-scene"`, `"version": 1`) and returns the scene fields (`models`, `camera`, `ambient`, `lights`, `fog`, `objects`, …), ready to pass as `scene` of a `gl` element in `kb.overlay`. Since beta 66 the file's `"map": "maps/valley.json"` link and `"entity": "name"` objects are followed (`kb.supports("sceneMapLink")`), and a `terrain/<n>.json` file can be a model (`kb.supports("terrainFiles")`, see docs/POCKETLIGHT.md section 5c). Check `kb.supports("sceneFiles")`. In the Studio, **Save scene** writes the scene you see into `scenes/<name>.json`.
+ - `kb.quality()` (12.1.0 beta 69, `kb.supports("qualityTiers")`): the quality tier in force now, `"low"`, `"medium"` or `"high"`; it can change while the game runs (see docs/POCKETLIGHT.md section 5f).
+ - `kb.terrainMesh(path, { pos, scale })` and `kb.terrainHeight(path, x, z, { pos, scale })` (12.1.0 beta 68, `kb.supports("terrainCollision")`): collision lists for `kb.physics.addMesh`, and the ground height under a point (see docs/POCKETLIGHT.md section 5c).
++- `kb.terrainNormal(path, x, z, { pos, scale })` and `kb.terrainSlope(path, x, z, { pos, scale })` (12.2.0 beta 31, `kb.supports("terrainNormal")`): the unit normal `{ x, y, z }` of the ground under a point, and its slope in degrees (0 flat, 90 a wall); nil outside the terrain (see docs/POCKETLIGHT.md section 5c).
+ - Templates (12.1.0 beta 64): a plugin with a `template.json` file (`"format": "kb-template"`, `"version": 1`, a name, a description, an engine number) is a template in the PocketLight start screen. A project made from a template is a normal plugin. See `docs/POCKETLIGHT.md`, section 5b.
+ - The files are not merged into one mesh: the script decides what to draw and when, so a big map can be drawn from several smaller meshes.
+   The keyboard does not load map tiles by itself yet (planned for 11.2.46).
+diff --git a/TIMELINE.md b/TIMELINE.md
+index 199db8e..d994d45 100644
+--- a/TIMELINE.md
++++ b/TIMELINE.md
+@@ -7,6 +7,7 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
+ <!-- timeline:start -->
+ | Version | Date | Commit | Commit message |
+ |---|---|---|---|
++| 12.2.0beta31 | 2026-12-15 | _not committed yet_ | |
+ | 12.2.0beta30 | 2026-12-15 | _not committed yet_ | |
+ | 12.2.0beta29 | 2026-12-14 | _not committed yet_ | |
+ | 12.2.0beta28 | 2026-12-14 | `90ebcd2` | 12.2.0 beta 28: background play, read_docs, rendering wiki |
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index e758a4e..b436f74 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -26,8 +26,8 @@ android {
+         applicationId = "com.pythoneather.expressivekeyboardpro"
+         minSdk = 26
+         targetSdk = 35
+-        versionCode = 243
+-        versionName = "12.2.0beta30"
++        versionCode = 244
++        versionName = "12.2.0beta31"
+         // QuickJS is compiled with optimizations in every build type: debug builds used -O0 and ran scripts several times slower
+         externalNativeBuild {
+             ndkBuild {
+diff --git a/app/src/main/assets/docs/PLUGINS.md b/app/src/main/assets/docs/PLUGINS.md
+index 386b95d..9a57642 100644
+--- a/app/src/main/assets/docs/PLUGINS.md
++++ b/app/src/main/assets/docs/PLUGINS.md
+@@ -788,6 +788,7 @@ An entity (`"format": "kb-entity"`): `{ "name": "villager", "model": "models/vil
+ - `kb.loadScene("scenes/house.json")` (12.1.0 beta 63) reads a scene file saved by the Plugin Studio (`"format": "kb-scene"`, `"version": 1`) and returns the scene fields (`models`, `camera`, `ambient`, `lights`, `fog`, `objects`, …), ready to pass as `scene` of a `gl` element in `kb.overlay`. Since beta 66 the file's `"map": "maps/valley.json"` link and `"entity": "name"` objects are followed (`kb.supports("sceneMapLink")`), and a `terrain/<n>.json` file can be a model (`kb.supports("terrainFiles")`, see docs/POCKETLIGHT.md section 5c). Check `kb.supports("sceneFiles")`. In the Studio, **Save scene** writes the scene you see into `scenes/<name>.json`.
+ - `kb.quality()` (12.1.0 beta 69, `kb.supports("qualityTiers")`): the quality tier in force now, `"low"`, `"medium"` or `"high"`; it can change while the game runs (see docs/POCKETLIGHT.md section 5f).
+ - `kb.terrainMesh(path, { pos, scale })` and `kb.terrainHeight(path, x, z, { pos, scale })` (12.1.0 beta 68, `kb.supports("terrainCollision")`): collision lists for `kb.physics.addMesh`, and the ground height under a point (see docs/POCKETLIGHT.md section 5c).
++- `kb.terrainNormal(path, x, z, { pos, scale })` and `kb.terrainSlope(path, x, z, { pos, scale })` (12.2.0 beta 31, `kb.supports("terrainNormal")`): the unit normal `{ x, y, z }` of the ground under a point, and its slope in degrees (0 flat, 90 a wall); nil outside the terrain (see docs/POCKETLIGHT.md section 5c).
+ - Templates (12.1.0 beta 64): a plugin with a `template.json` file (`"format": "kb-template"`, `"version": 1`, a name, a description, an engine number) is a template in the PocketLight start screen. A project made from a template is a normal plugin. See `docs/POCKETLIGHT.md`, section 5b.
+ - The files are not merged into one mesh: the script decides what to draw and when, so a big map can be drawn from several smaller meshes.
+   The keyboard does not load map tiles by itself yet (planned for 11.2.46).
+diff --git a/app/src/main/assets/docs/POCKETLIGHT.md b/app/src/main/assets/docs/POCKETLIGHT.md
+index 45837e4..24983e2 100644
+--- a/app/src/main/assets/docs/POCKETLIGHT.md
++++ b/app/src/main/assets/docs/POCKETLIGHT.md
+@@ -164,7 +164,7 @@ scenes/house.json
+ ```
+ terrain/hills.json
+ { "format": "kb-terrain", "version": 1, "name": "Hills", "size": [64, 64], "res": [65, 65],
+-  "color": [0.30, 0.55, 0.25], "heights": [ ...65 x 65 numbers, row by row (z), left to right (x)... ] }
++  "color": [0.30, 0.55, 0.25], "uv": "tile", "heights": [ ...65 x 65 numbers, row by row (z), left to right (x)... ] }
+ ```
+ 
+ - A terrain is a model file: `models: { ground: "terrain/hills.json" }`, then `{ id: "land", model: "ground" }`. It is centred on the origin in x and z; the heights are in y, in metres. One colour (the object's `material.color` changes it). Normals are smooth; the picture repeats every 8 metres, so a `material.texture` tiles.
+@@ -172,6 +172,12 @@ terrain/hills.json
+ - The Studio's **Terrain** panel makes one (Hills, Flat, Island, Valley; size, detail, highest point) into the open scene file and paints the selected one with Raise, Lower, Smooth and Flatten brushes. A terrain lives in a scene file, so open or save one first. The brush changes the heights in memory and shows at once; Save scene keeps the link and the heights are written to the file; Update plugin installs them. The brush needs a terrain with rotation 0, 0, 0.
+ - Check with `kb.supports("terrainFiles")`.
+ 
++### Height maps, pictures and the MCP tools (12.2.0 beta 31)
++
++- **uv.** `"uv": "stretch"` in a terrain file puts one picture over the whole terrain (the left of the picture on the -x edge, the top on the -z edge). Without it (`"tile"`, the default) the picture repeats every 8 metres. Put the picture on the terrain object with `material.texture`.
++- **Height map.** A grey picture becomes a terrain: black is the lowest ground, white the highest, and the top of the picture is the -z edge. In the Studio's **Terrain** panel, **Import height map** picks a picture from the phone and adds the terrain to the open scene file, with the size, detail and highest point chips deciding the result (a picture over 1024 pixels on a side is read smaller). **One picture over all** sets `"uv": "stretch"` for the next terrain.
++- **MCP.** `make_terrain` (hills, flat, island, valley), `import_heightmap` (a picture of the project: size, size_z, res, height, low, invert, smooth, uv), `edit_terrain` (strokes: raise, lower, smooth, flatten) and `terrain_info` (size, heights, the steepest slope, a picture of the land in digits, and height, slope and normal at points). `import_texture` puts .png, .jpg and .webp pictures into a project as base64, so a height map or a ground picture can arrive that way. `make_terrain`, `import_heightmap` and `edit_terrain` need the scenes permission, `import_texture` the assets permission. See docs/MCP.md.
++
+ ### Terrain collision (12.1.0 beta 68)
+ 
+ Collision is not automatic. Give the physics world the same ground the scene draws, with the object's `pos` and `scale` (a rotated terrain is not supported):
+@@ -185,6 +191,15 @@ local y = kb.terrainHeight("terrain/hills.json", 3, -2, place)   -- nil outside
+ 
+ A character or body added above the ground then lands on it. A game without `kb.physics` can set its height from `kb.terrainHeight`. Check `kb.supports("terrainCollision")`.
+ 
++### Slope and normal (12.2.0 beta 31)
++
++```lua
++local n = kb.terrainNormal("terrain/hills.json", x, z, place)   -- { x =, y =, z = }, a unit vector, y is up; nil outside the terrain
++local deg = kb.terrainSlope("terrain/hills.json", x, z, place)   -- 0 is flat, 90 is a wall; nil outside the terrain
++```
++
++Both read the same file and `place` as `kb.terrainHeight`. The normal is blended smoothly between the grid points (the drawn normals are made the same way), so a vehicle that tilts by it does not jump at the edge of a square. Leave `place` out for a terrain at the origin with size 1. Check `kb.supports("terrainNormal")`.
++
+ ## 5f. Quality tiers (new, 12.1.0 beta 69)
+ 
+ The keyboard keeps one **quality tier** for every 3D layer: Low, Medium or High. A game cannot set it (the phone's owner can, in Diagnostics → Graphics quality), but it can read it and build lighter content on a lower tier.
+@@ -221,7 +236,7 @@ A template is a project: a plugin with its files. A project made from one is a n
+ 
+ ## 6. Capability checks
+ 
+-`kb.supports(name)` is the way to ask "does this phone and this app have it". Names that belong to the scene and games today: `scene3d`, `scene3dSkin`, `sceneDrawDistance`, `glInstancing`, `glTextures`, `glCull`, `glBigMesh`, `glTiles`, `worldFiles`, `sceneFiles`, `sceneMapLink`, `terrainFiles`, `terrainCollision`, `qualityTiers`, `physics`, `screenOrientation`.
++`kb.supports(name)` is the way to ask "does this phone and this app have it". Names that belong to the scene and games today: `scene3d`, `scene3dSkin`, `sceneDrawDistance`, `glInstancing`, `glTextures`, `glCull`, `glBigMesh`, `glTiles`, `worldFiles`, `sceneFiles`, `sceneMapLink`, `terrainFiles`, `terrainCollision`, `terrainNormal`, `qualityTiers`, `physics`, `screenOrientation`.
+ 
+ **Proposal:** keep `kb.supports` for single features and `engine` for the contract as a whole. A name never changes meaning once it is stable.
+ 
+@@ -644,3 +659,15 @@ An AI can run out of usage in the middle of a job, and the phone cannot know: it
+ - **Report.** The diagnostic report has a new "Bottleneck finder" block: verdict, where the time went, the worst frames and the last 20 seconds.
+ - **Log.** The recorder writes nothing to the console; its numbers are read with `read_perf`.
+ - **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. New tests are in `PerfRecorderTest`.
++
++### Tick recorder (12.2.0 beta 31)
++
++- **Why.** Beta 30 could say that a game's scene reached the GL thread only 15 times a second and that "the script" was the bottleneck, but not how often the script ran, what a run cost, or why it was so rare. The beta 30 report of Block Front showed a new scene every 66 ms, which is exactly one step of the script ticker.
++- **The ticker.** `ScriptFrameTicker` (Overlay.kt) is what calls the scripts' `frame` event. It chooses a step from the smoothed cost of a tick: 15 ms (60 a second) up to 6 ms, 32 ms (30 a second) above 6 ms, 66 ms (15 a second) above 14 ms. After a tick over 8 ms it also rests for twice the tick's length. So a game whose tick costs more than 14 ms is held to 15 scene updates a second by the ticker, whatever the GL thread could do. Beta 31 only measures this; it changes no step.
++- **The recorder (`PerfTicks`).** Always on, no switch. For every tick it writes the time since the tick before, the step the ticker chose, the tick's cost, how much of the cost was the `kb.scene` call (the rest is the script: its simulation, the Lua that builds the objects table and every other host call) and whether a rest held the tick back. For every `kb.scene` call, inside a tick or not, it writes the time, the objects the patch carried and how many of them were new. Once a second it reads ART's allocation counter (`art.gc.bytes-allocated`, the whole app, all threads), so the allocation per second and per tick can be read; a phone that does not give the counter shows "not measured".
++- **The verdict.** The tick lines end the `read_perf` verdict and the "Script ticks" block of the diagnostic report. A tick rate under 27 a second with the ticker on its slowest step for half the ticks is named as the ticker's own throttle, with the smoothed cost that caused it.
++- **MCP.** `read_perf` has a new view, `ticks`: the same lines plus one row per second (ticks, cost, kb.scene calls and time, objects per call, step, allocation). It works before the first 3D frame. `mark_perf` with `reset` empties the tick recorder too.
++- **All layers.** With two layers or more, the verdict adds what they cost together and names a layer that draws no objects but keeps its thread busy 10% of the time or more. Each layer draws on its own `mod-gl` thread; the threads share the GPU and the CPU cores.
++- **Fixed: the screen label.** The layers block said "not on the game screen" for a layer whenever its last frame was drawn off the game screen, so a report shared after closing the game was wrong. It now says where most of the frames were drawn.
++- **Objects sent as a list.** `objects = { {id=..., model=...}, ... }` (a list) replaces every object of the scene. Before beta 31 each entry made a new object; now an id the list names again is read into its old object, set back to the defaults first, so what is drawn is the same. `objects = { id = {...} }` (a map) patches objects in place and was never affected. The tick lines count an object read again as not new.
++- **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. New tests are in `SceneRecycleTest`, `PerfTicksTest` and `PerfRecorderTest`.
+diff --git a/app/src/main/java/com/expressive/keyboard/Diagnostics.kt b/app/src/main/java/com/expressive/keyboard/Diagnostics.kt
+index ccec1a6..ec60abf 100644
+--- a/app/src/main/java/com/expressive/keyboard/Diagnostics.kt
++++ b/app/src/main/java/com/expressive/keyboard/Diagnostics.kt
+@@ -352,6 +352,7 @@ internal object Diag {
+             append(GlTier.line()).append('\n')
+             GlPlayStats.line()?.let { append(it).append('\n') }
+             PerfRecorder.reportBlock()?.let { append('\n').append(it).append("\n\n") }
++            PerfTicks.reportBlock()?.let { append(it).append("\n\n") }
+             PackStore.line()?.let { append(it).append('\n') }
+             PackStore.pictureLine()?.let { append(it).append('\n') }
+             ShaderTimes.line()?.let { append(it).append('\n') }
+diff --git a/app/src/main/java/com/expressive/keyboard/HeightMapDecoder.kt b/app/src/main/java/com/expressive/keyboard/HeightMapDecoder.kt
+new file mode 100644
+index 0000000..5bd2df4
+--- /dev/null
++++ b/app/src/main/java/com/expressive/keyboard/HeightMapDecoder.kt
+@@ -0,0 +1,35 @@
++package com.expressive.keyboard
++
++import android.graphics.BitmapFactory
++
++/**
++ * 12.2.0 beta 31: reads a .png, .jpg or .webp file as a grey picture for a height map. A picture bigger than [MAX_SIDE] pixels on a side is
++ * read at a smaller size (the same way the texture loader does it), so a photo from the camera does not fill the memory. The grey is the
++ * brightness of the pixel (0.299 red, 0.587 green, 0.114 blue). Android decodes 8 bits a channel, so a 16-bit height map has 256 levels.
++ */
++internal object HeightMapDecoder {
++    const val MAX_SIDE = 1024
++
++    fun decode(bytes: ByteArray): GrayPicture? {
++        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
++        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
++        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
++        var sample = 1
++        while (bounds.outWidth / sample > MAX_SIDE || bounds.outHeight / sample > MAX_SIDE) sample *= 2
++        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
++        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
++        try {
++            val w = bmp.width
++            val h = bmp.height
++            val px = IntArray(w * h)
++            bmp.getPixels(px, 0, w, 0, 0, w, h)
++            val g = FloatArray(w * h) {
++                val c = px[it]
++                (0.299f * ((c shr 16) and 255) + 0.587f * ((c shr 8) and 255) + 0.114f * (c and 255)) / 255f
++            }
++            return GrayPicture(w, h, g)
++        } finally {
++            bmp.recycle()
++        }
++    }
++}
+diff --git a/app/src/main/java/com/expressive/keyboard/McpDocs.kt b/app/src/main/java/com/expressive/keyboard/McpDocs.kt
+index 012009a..17b4b8b 100644
+--- a/app/src/main/java/com/expressive/keyboard/McpDocs.kt
++++ b/app/src/main/java/com/expressive/keyboard/McpDocs.kt
+@@ -23,7 +23,7 @@ object McpDocs {
+         sb.append("- A wrong token gets 401. After ${McpThrottle.LIMIT} wrong tokens in a minute every request gets 429 for the rest of the minute.\n")
+         sb.append("- Tools that change a project work only while **Write** is on (MCP page, off by default). The public link goes through the PocketLight relay.\n")
+         sb.append("- Team slots: the user can make up to 4 slots on the MCP page (A to D). Each slot has its own link, `/<slot token>/mcp`, and its own token. The first call on a slot is a request that the user accepts or rejects. A slot holds permissions: **scripts**, **scenes**, **assets** and **play**, and each permission belongs to one slot at a time. A slot sees only the tools its permissions allow, a refused call answers `E_DENIED`, and the slot's name goes on its notes, tasks and file locks. The main link is not a slot and keeps full access. The team tools (`team_board`, `post_note`, `read_notes`, `add_task`, `claim_task`, `set_task`) change only the team board, never a project, and need no Write switch.\n")
+-        sb.append("- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity), `edit_object`, `add_object` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `make_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound` and `import_sound`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod` and `restore_mod`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.\n\n")
++        sb.append("- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity, terrain), `edit_object`, `add_object`, `make_terrain`, `import_heightmap`, `edit_terrain` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `make_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound` and `import_texture`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod` and `restore_mod`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.\n\n")
+         sb.append("Test from Termux:\n\n```\n")
+         sb.append("curl -s -X POST http://127.0.0.1:8765/<token>/mcp \\\n")
+         sb.append("  -H 'Content-Type: application/json' \\\n")
+diff --git a/app/src/main/java/com/expressive/keyboard/McpPerfTools.kt b/app/src/main/java/com/expressive/keyboard/McpPerfTools.kt
+index f1c700d..8a63de5 100644
+--- a/app/src/main/java/com/expressive/keyboard/McpPerfTools.kt
++++ b/app/src/main/java/com/expressive/keyboard/McpPerfTools.kt
+@@ -33,7 +33,7 @@ object NoDiagSource : McpDiagSource {
+ }
+ 
+ private const val REPORT_PART = 24_000
+-private val PERF_VIEWS = setOf("verdict", "layers", "worst", "timeline", "all", "report")
++private val PERF_VIEWS = setOf("verdict", "layers", "worst", "timeline", "ticks", "all", "report")
+ 
+ fun mcpPerfTools(diag: McpDiagSource): List<McpTool> {
+     fun fail(message: String, hint: String): Nothing = throw McpError("E_ARGS", message, hint)
+@@ -55,12 +55,12 @@ fun mcpPerfTools(diag: McpDiagSource): List<McpTool> {
+ 
+     val readPerf = McpTool(
+         "read_perf", "Read the performance recorder",
+-        "Reads what the 3D layers recorded while a game ran on the phone: a verdict that names the bottleneck (GPU, scene preparation, draw calls or the script), where the GL thread's time went, the worst frames with a cause each, a timeline with one row per second, or the whole diagnostic report. The recorder is always on and needs no Write switch.",
+-        """{"type":"object","properties":{"view":{"type":"string","enum":["verdict","layers","worst","timeline","all","report"],"description":"What to read: verdict (default), layers, worst, timeline, all (verdict, layers, worst and the last 20 seconds) or report (the whole diagnostic report, in parts)."},"layer":{"type":"string","description":"One 3D layer, for example world. Default: the layer that costs the most."},"seconds":{"type":"integer","description":"For timeline: how many of the newest seconds, 5 to 300. Default 30."},"offset":{"type":"integer","description":"For report: where to continue a long report, from the continues line of the last answer. Default 0."}},"additionalProperties":false}""",
+-        "Use it when a game is slow, or when you cannot tell whether it is. You play blind, and this is how you see. The recorder fills while a 3D game draws on the phone (the game screen, or the Studio's Scene tab) and nothing has to be switched on. A run that `play_project` makes in the background draws nothing, so it leaves nothing to read.\n\nStart with `verdict`. It says in plain words whether the GL thread is the limit or is waiting, and which part is the bottleneck: the GPU (the buffer swap waits), CPU scene preparation (too many objects), draw calls, or the script (the loop has nothing new to draw). Then `layers` shows where each millisecond of the draw went (scene, collect, sort and groups, snapshot, swap), `worst` lists the slowest frames with a cause each (and says when the garbage collector ran in that second), and `timeline` gives one row per second with fps, frame and draw times, objects, resolution, heat, heap and collections, so you see when it got bad. `report` returns the whole diagnostic report that Share diagnostic report sends, in parts of about 24,000 characters; the answer ends with the offset to continue from. Many lines of that report fill only while Collect timings is on (Diagnostics page), and the answer says whether it is.\n\nTo measure one thing: `mark_perf` with `reset` true, let the game run for 30 seconds with the camera moving, then `read_perf`. Compare two runs only with the same resolution setting. A gap of 100 ms or more after idle passes is a still scene with nothing to draw, so it is counted apart and never as a slow frame.\n\nExamples: `{\"name\":\"read_perf\",\"arguments\":{}}`, `{\"name\":\"read_perf\",\"arguments\":{\"view\":\"timeline\",\"seconds\":60}}` and `{\"name\":\"read_perf\",\"arguments\":{\"view\":\"report\"}}`.\n\nErrors: `E_ARGS` for an unknown view, `E_UNAVAILABLE` when the report cannot be built."
++        "Reads what the 3D layers recorded while a game ran on the phone: a verdict that names the bottleneck (GPU, scene preparation, draw calls or the script), where the GL thread's time went, the worst frames with a cause each, a timeline with one row per second, how often the game's script ticks and how long a tick takes, or the whole diagnostic report. The recorder is always on and needs no Write switch.",
++        """{"type":"object","properties":{"view":{"type":"string","enum":["verdict","layers","worst","timeline","ticks","all","report"],"description":"What to read: verdict (default), layers, worst, timeline, ticks (how often the script ticks, what a tick costs and the ticker's step), all (verdict, layers, worst and the last 20 seconds) or report (the whole diagnostic report, in parts)."},"layer":{"type":"string","description":"One 3D layer, for example world. Default: the layer that costs the most."},"seconds":{"type":"integer","description":"For timeline and ticks: how many of the newest seconds, 5 to 300. Default 30."},"offset":{"type":"integer","description":"For report: where to continue a long report, from the continues line of the last answer. Default 0."}},"additionalProperties":false}""",
++        "Use it when a game is slow, or when you cannot tell whether it is. You play blind, and this is how you see. The recorder fills while a 3D game draws on the phone (the game screen, or the Studio's Scene tab) and nothing has to be switched on. A run that `play_project` makes in the background draws nothing, so it leaves nothing to read.\n\nStart with `verdict`. It says in plain words whether the GL thread is the limit or is waiting, and which part is the bottleneck: the GPU (the buffer swap waits), CPU scene preparation (too many objects), draw calls, or the script (the loop has nothing new to draw). Then `layers` shows where each millisecond of the draw went (scene, collect, sort and groups, snapshot, swap), `worst` lists the slowest frames with a cause each (and says when the garbage collector ran in that second), and `timeline` gives one row per second with fps, frame and draw times, objects, resolution, heat, heap and collections, so you see when it got bad. `ticks` is about the script and not the GL thread: how many times a second the game's script ticks, what a tick costs (the kb.scene call and the rest of the script apart), the step the ticker chose (it holds a game to 15 ticks a second when a tick is expensive), the objects per kb.scene call and the allocation per second. The verdict adds the same lines at its end, so read `ticks` when the verdict says the script. `report` returns the whole diagnostic report that Share diagnostic report sends, in parts of about 24,000 characters; the answer ends with the offset to continue from. Many lines of that report fill only while Collect timings is on (Diagnostics page), and the answer says whether it is.\n\nTo measure one thing: `mark_perf` with `reset` true, let the game run for 30 seconds with the camera moving, then `read_perf`. Compare two runs only with the same resolution setting. A gap of 100 ms or more after idle passes is a still scene with nothing to draw, so it is counted apart and never as a slow frame.\n\nExamples: `{\"name\":\"read_perf\",\"arguments\":{}}`, `{\"name\":\"read_perf\",\"arguments\":{\"view\":\"timeline\",\"seconds\":60}}` and `{\"name\":\"read_perf\",\"arguments\":{\"view\":\"report\"}}`.\n\nErrors: `E_ARGS` for an unknown view, `E_UNAVAILABLE` when the report cannot be built."
+     ) { a ->
+         val view = (text(a, "view") ?: "verdict").lowercase()
+-        if (view !in PERF_VIEWS) fail("Unknown view \"$view\".", "Send verdict, layers, worst, timeline, all or report.")
++        if (view !in PERF_VIEWS) fail("Unknown view \"$view\".", "Send verdict, layers, worst, timeline, ticks, all or report.")
+         val layer = text(a, "layer")
+         val seconds = whole(a, "seconds", 30, 5, PerfRecorder.MAX_SECONDS)
+         val offset = whole(a, "offset", 0, 0, 100_000_000)
+@@ -73,15 +73,23 @@ fun mcpPerfTools(diag: McpDiagSource): List<McpTool> {
+             val stop = minOf(full.length, offset + REPORT_PART)
+             val tail = if (stop < full.length) "\n# continues: send offset $stop for the next part" else "\n# end of the report"
+             "# report chars $offset-$stop of ${full.length}\n" + head + full.substring(offset, stop) + tail
++        } else if (view == "ticks") {
++            // 12.2.0 beta 31: the script's ticks need no 3D frame, so this view works before the first frame too
++            head + PerfTicks.ticksText() + (if (PerfTicks.tickCount() > 0L) "\n\n" + PerfTicks.timelineText(seconds) else "") + (if (marks.isEmpty()) "" else "\n$marks")
+         } else if (PerfRecorder.frameCount() == 0L) {
+-            head + PerfRecorder.EMPTY_TEXT + (if (marks.isEmpty()) "" else "\n$marks")
+-        } else when (view) {
+-            "layers" -> head + PerfRecorder.layersText(layer)
+-            "worst" -> head + PerfRecorder.worstText(20, layer)
+-            "timeline" -> head + PerfRecorder.timelineText(seconds, layer) + (if (marks.isEmpty()) "" else "\n$marks")
+-            "all" -> head + PerfRecorder.verdictText(layer) + "\n\n" + PerfRecorder.layersText(layer) + "\n\n" + PerfRecorder.worstText(10, layer) + "\n\n" +
+-                PerfRecorder.timelineText(20, layer) + (if (marks.isEmpty()) "" else "\n$marks")
+-            else -> head + PerfRecorder.verdictText(layer)
++            val t = PerfTicks.verdictText()
++            head + PerfRecorder.EMPTY_TEXT + (if (t.isEmpty()) "" else "\n\n$t") + (if (marks.isEmpty()) "" else "\n$marks")
++        } else {
++            val ticks = PerfTicks.verdictText()
++            val ticksBlock = if (ticks.isEmpty()) "" else "\n\n$ticks"
++            when (view) {
++                "layers" -> head + PerfRecorder.layersText(layer)
++                "worst" -> head + PerfRecorder.worstText(20, layer)
++                "timeline" -> head + PerfRecorder.timelineText(seconds, layer) + (if (marks.isEmpty()) "" else "\n$marks")
++                "all" -> head + PerfRecorder.verdictText(layer) + ticksBlock + "\n\n" + PerfRecorder.layersText(layer) + "\n\n" + PerfRecorder.worstText(10, layer) + "\n\n" +
++                    PerfRecorder.timelineText(20, layer) + (if (marks.isEmpty()) "" else "\n$marks")
++                else -> head + PerfRecorder.verdictText(layer) + ticksBlock
++            }
+         }
+     }
+ 
+diff --git a/app/src/main/java/com/expressive/keyboard/McpTeam.kt b/app/src/main/java/com/expressive/keyboard/McpTeam.kt
+index 5c35515..c5d5fd3 100644
+--- a/app/src/main/java/com/expressive/keyboard/McpTeam.kt
++++ b/app/src/main/java/com/expressive/keyboard/McpTeam.kt
+@@ -74,8 +74,8 @@ object McpTeam {
+     /** Tools that write a file: the permission depends on the path (see [pathPermission]). */
+     private val PATH_NAMES = setOf("write_file", "replace_in_file", "lock_file", "move_file", "delete_file")
+     private val SCRIPT_NAMES = setOf("set_controls", "write_mod", "edit_mod")
+-    private val SCENE_NAMES = setOf("edit_object", "add_object", "set_object_texture", "set_object_shader", "set_material_slot")
+-    private val ASSET_NAMES = setOf("import_model", "make_texture", "write_shader_graph", "make_sfx", "edit_sound", "remix_sound", "import_sound")
++    private val SCENE_NAMES = setOf("edit_object", "add_object", "set_object_texture", "set_object_shader", "set_material_slot", "make_terrain", "import_heightmap", "edit_terrain")
++    private val ASSET_NAMES = setOf("import_model", "make_texture", "write_shader_graph", "make_sfx", "edit_sound", "remix_sound", "import_sound", "import_texture")
+     private val PLAY_NAMES = setOf("set_enabled", "undo", "play_project", "stop_project", "run_mod", "restore_mod")
+ 
+     private class Slot(val id: String, var name: String, var token: String) {
+diff --git a/app/src/main/java/com/expressive/keyboard/McpTerrainTools.kt b/app/src/main/java/com/expressive/keyboard/McpTerrainTools.kt
+new file mode 100644
+index 0000000..095d55c
+--- /dev/null
++++ b/app/src/main/java/com/expressive/keyboard/McpTerrainTools.kt
+@@ -0,0 +1,344 @@
++package com.expressive.keyboard
++
++import org.json.JSONArray
++import org.json.JSONObject
++
++/*
++ * 12.2.0 beta 31, PocketLight terrain: the MCP tools.
++ *
++ *  - terrain_info reads the terrain files of a project (size, heights, slope, a picture in digits). It changes nothing.
++ *  - make_terrain makes hills, flat, island or valley land; import_heightmap makes land from a grey picture of the project;
++ *    edit_terrain changes the heights with brush strokes. They write terrain/<name>.json, need the Write switch and keep the old project for undo.
++ *  - import_texture puts ready-made pictures (base64) into the project, for a height map or a ground picture.
++ *
++ * The picture reader is the phone's own ([HeightMapDecoder]); a test puts another one in [decoder]. No other Android class here.
++ */
++internal object McpTerrains {
++    /** Reads a picture as a grey picture. Only a test changes it. */
++    var decoder: (ByteArray) -> GrayPicture? = { HeightMapDecoder.decode(it) }
++
++    /** Terrain files listed by one terrain_info call without a path. */
++    const val MAX_SHOWN = 12
++
++    /** Points one terrain_info call may read. */
++    const val MAX_POINTS = 20
++
++    /** Strokes one edit_terrain call may carry. */
++    const val MAX_STROKES = 100
++
++    /** Pictures in one import_texture call. */
++    const val IMPORT_MAX_FILES = 4
++
++    /** The most one imported picture may be, in bytes (the request body is limited to 1 MB, and base64 adds a third). */
++    const val IMPORT_MAX_BYTES = 700_000
++
++    private const val MAX_SIZE_M = 5000f
++
++    private fun bad(message: String, hint: String): Nothing = throw McpError("E_ARGS", message, hint)
++
++    private fun project(w: StudioWriter, a: JSONObject): Pair<String, String> {
++        val id = a.optString("project")
++        if (id.isBlank()) bad("Missing argument \"project\".", "Add \"project\" (a string). Call list_projects for the ids.")
++        val stored = w.stored(id) ?: throw McpError("E_NOT_FOUND", "No project of yours with id \"$id\".", "Call list_projects for the ids. Built-in plugins cannot be read this way.")
++        return id to stored
++    }
++
++    private fun writable(w: StudioWriter) {
++        if (!w.allowed()) throw McpError("E_WRITE_OFF", "Writing is switched off.", "Ask the user to turn on Write on the AI (MCP) page.")
++    }
++
++    /** A number argument: null when it is not given, an E_ARGS error when it is not a number. */
++    private fun number(o: JSONObject, key: String): Double? {
++        if (!o.has(key) || o.isNull(key)) return null
++        val v = (o.opt(key) as? Number)?.toDouble()
++        if (v == null || !v.isFinite()) bad("\"$key\" must be a number.", "Send \"$key\" as a number, for example 10.")
++        return v
++    }
++
++    private fun floatArg(o: JSONObject, key: String, def: Float, min: Float, max: Float): Float {
++        val v = number(o, key) ?: return def
++        if (v < min || v > max) bad("\"$key\" must be from ${fmt(min)} to ${fmt(max)} (got ${fmt(v.toFloat())}).", "Send a number in that range.")
++        return v.toFloat()
++    }
++
++    private fun intArg(o: JSONObject, key: String, def: Int, min: Int, max: Int): Int {
++        val v = number(o, key) ?: return def
++        if (v != Math.floor(v) || v < min || v > max) bad("\"$key\" must be a whole number from $min to $max (got ${fmt(v.toFloat())}).", "Send a whole number in that range.")
++        return v.toInt()
++    }
++
++    private fun fmt(f: Float): String {
++        val s = String.format(java.util.Locale.US, "%.2f", f).trimEnd('0').trimEnd('.')
++        return if (s == "-0" || s.isEmpty()) "0" else s
++    }
++
++    private fun uvOf(a: JSONObject): Boolean = when (val u = a.optString("uv", "tile")) {
++        "tile" -> false
++        "stretch" -> true
++        else -> bad("\"uv\" must be \"tile\" or \"stretch\" (got \"$u\").", "tile repeats a picture every 8 metres, stretch puts one picture over the whole terrain.")
++    }
++
++    /** The path for a new terrain file: terrain/<name>.json, a free one when [a] names none. */
++    private fun newPath(a: JSONObject, existing: Set<String>, fallbackName: String): String {
++        val wanted = a.optString("path")
++        if (wanted.isBlank()) return Terrain.freePath(a.optString("name").ifBlank { fallbackName }, existing)
++        val clean = PluginPackage.cleanPath(wanted) ?: bad("\"$wanted\" is not a valid file name.", "Use letters, digits, _ . - and / only, for example terrain/hills.json.")
++        if (!Terrain.isTerrainPath(clean)) bad("\"path\" must look like terrain/<name>.json (got \"$clean\").", "For example terrain/hills.json.")
++        if (clean in existing && !a.optBoolean("replace", false)) bad("\"$clean\" already exists.", "Send replace: true to replace it (undo brings the old project back), or leave path out for a free name.")
++        return clean
++    }
++
++    /** An existing terrain file of the project, read. */
++    private fun readTerrain(stored: String, rawPath: String): Pair<String, Terrain.Data> {
++        if (rawPath.isBlank()) bad("Missing argument \"path\".", "Send the terrain file, for example terrain/hills.json.")
++        val path = PluginPackage.cleanPath(rawPath) ?: bad("\"$rawPath\" is not a valid file name.", "For example terrain/hills.json.")
++        if (!Terrain.isTerrainPath(path)) bad("\"$path\" is not a terrain file name.", "A terrain file looks like terrain/<name>.json.")
++        val text = PluginPackage.read(stored, path) ?: throw McpError("E_NOT_FOUND", "No terrain file \"$path\" in this project.", "Call terrain_info without path for the terrain files, or make one with make_terrain.")
++        val problems = ArrayList<String>()
++        val d = Terrain.parse(path, text, problems) ?: bad("\"$path\" cannot be used: ${problems.firstOrNull() ?: "it is not a terrain file"}", "Fix the file or make a new one with make_terrain.")
++        return path to d
++    }
++
++    private fun report(d: Terrain.Data, path: String): String =
++        "$path: ${d.resX} x ${d.resZ} points, ${fmt(d.sizeX)} x ${fmt(d.sizeZ)} m (a point every ${fmt(d.stepX)} m), heights ${fmt(d.minH())} to ${fmt(d.maxH())} m, " +
++            "steepest slope ${fmt(Terrain.steepestSlope(d))} degrees. " + (if (d.uvStretch) "A picture covers the whole terrain." else "A picture repeats every 8 m.")
++
++    private fun describe(d: Terrain.Data, path: String): String =
++        report(d, path) + "\nHeights as digits (0 lowest, 9 highest, the top row is the -z edge, the left column the -x edge):\n" + TerrainImport.sketch(d)
++
++    private fun howToUse(path: String): String =
++        "To use it, name it in the models of a scene file and add an object with that model (read_docs pocketlight, Terrain files). A script reads the ground with kb.terrainHeight, kb.terrainNormal and kb.terrainSlope(\"$path\", x, z)."
++
++    /** Writes [d] to [path] and keeps the old project for undo. */
++    private fun put(w: StudioWriter, id: String, stored: String, path: String, d: Terrain.Data) {
++        val saved = try {
++            PluginPackage.putBytes(stored, path, Terrain.toText(d).toByteArray(Charsets.UTF_8), replace = true)
++        } catch (e: IllegalArgumentException) {
++            bad("Not saved: ${e.message}", "Nothing was changed.")
++        }
++        w.save(id, stored, saved)
++    }
++
++    private fun colorOf(a: JSONObject, d: Terrain.Data) {
++        val raw = a.optString("color")
++        if (raw.isBlank()) return
++        val c = TextureMaker.parseColor(raw) ?: bad("\"color\" must look like #RRGGBB.", "For example \"#4D8C40\".")
++        d.color[0] = ((c shr 16) and 255) / 255f
++        d.color[1] = ((c shr 8) and 255) / 255f
++        d.color[2] = (c and 255) / 255f
++    }
++
++    private fun terrainInfo(w: StudioWriter, a: JSONObject): String {
++        val (_, stored) = project(w, a)
++        val wanted = a.optString("path")
++        if (wanted.isBlank()) {
++            val files = PluginPackage.list(stored).map { it.path }.filter { Terrain.isTerrainPath(it) }
++            if (files.isEmpty()) return "This project has no terrain files. Make one with make_terrain, or from a picture with import_heightmap."
++            val out = ArrayList<String>()
++            for (p in files.take(MAX_SHOWN)) {
++                val problems = ArrayList<String>()
++                val d = PluginPackage.read(stored, p)?.let { Terrain.parse(p, it, problems) }
++                out += if (d != null) report(d, p) else "$p: cannot be used (${problems.firstOrNull() ?: "it could not be read"})"
++            }
++            if (files.size > MAX_SHOWN) out += "${files.size - MAX_SHOWN} more terrain files are not shown. Send path to look at one."
++            return out.joinToString("\n")
++        }
++        val (path, d) = readTerrain(stored, wanted)
++        val lines = ArrayList<String>()
++        lines += describe(d, path)
++        val at = a.optJSONArray("at")
++        if (at != null) {
++            if (at.length() > MAX_POINTS) bad("at has ${at.length()} points; the most is $MAX_POINTS.", "Send fewer points, or call again.")
++            val one = floatArrayOf(1f, 1f, 1f)
++            val origin = floatArrayOf(0f, 0f, 0f)
++            for (i in 0 until at.length()) {
++                val pt = at.optJSONArray(i)
++                val x = (pt?.opt(0) as? Number)?.toFloat()
++                val z = (pt?.opt(1) as? Number)?.toFloat()
++                if (x == null || z == null || !x.isFinite() || !z.isFinite()) bad("Point ${i + 1} of at must be [x, z], two numbers.", "For example [10, -4].")
++                val h = Terrain.worldHeight(d, x, z, origin, one)
++                val n = Terrain.worldNormal(d, x, z, origin, one)
++                val s = Terrain.worldSlope(d, x, z, origin, one)
++                lines += if (h == null || n == null || s == null) "(${fmt(x)}, ${fmt(z)}): outside the terrain"
++                else "(${fmt(x)}, ${fmt(z)}): height ${fmt(h)} m, slope ${fmt(s)} degrees, normal (${fmt(n[0])}, ${fmt(n[1])}, ${fmt(n[2])})"
++            }
++        }
++        return lines.joinToString("\n")
++    }
++
++    private fun makeTerrain(w: StudioWriter, a: JSONObject): String {
++        writable(w)
++        return synchronized(w) {
++            val (id, stored) = project(w, a)
++            val shapeName = a.optString("shape", "hills")
++            val shape = when (shapeName) {
++                "hills" -> Terrain.SHAPE_HILLS
++                "flat" -> Terrain.SHAPE_FLAT
++                "island" -> Terrain.SHAPE_ISLAND
++                "valley" -> Terrain.SHAPE_VALLEY
++                else -> bad("\"shape\" must be hills, flat, island or valley (got \"$shapeName\").", "Leave it out for hills.")
++            }
++            val size = floatArg(a, "size", 64f, 1f, MAX_SIZE_M)
++            val res = intArg(a, "res", 65, Terrain.MIN_RES, Terrain.MAX_RES)
++            val height = floatArg(a, "height", 10f, 0f, 1000f)
++            val rough = floatArg(a, "roughness", 0.5f, 0f, 1f)
++            val seed = intArg(a, "seed", 1, 0, Int.MAX_VALUE)
++            val stretch = uvOf(a)
++            val existing = PluginPackage.list(stored).map { it.path }.toSet()
++            val path = newPath(a, existing, shapeName)
++            val d = Terrain.create(a.optString("name").ifBlank { shapeName }, size, res, height, rough, seed, shape)
++            d.uvStretch = stretch
++            colorOf(a, d)
++            put(w, id, stored, path, d)
++            "Made " + describe(d, path) + "\n" + howToUse(path) + "\nThe undo tool brings back the previous version."
++        }
++    }
++
++    private fun importHeightmap(w: StudioWriter, a: JSONObject): String {
++        writable(w)
++        return synchronized(w) {
++            val (id, stored) = project(w, a)
++            val rawPic = a.optString("picture")
++            if (rawPic.isBlank()) bad("Missing argument \"picture\".", "Send the path of a picture of the project, for example textures/hills.png. Put one there with import_texture first.")
++            val picPath = PluginPackage.cleanPath(rawPic) ?: bad("\"$rawPic\" is not a valid file name.", "For example textures/hills.png.")
++            if (!TextureInspector.isPicture(picPath)) bad("\"$picPath\" is not a picture (.png, .jpg, .jpeg or .webp).", "Send a picture file of the project.")
++            if (PluginPackage.list(stored).none { it.path == picPath }) throw McpError("E_NOT_FOUND", "No picture \"$picPath\" in this project.", "Call list_files, or put the picture there with import_texture.")
++            val bytes = PluginPackage.bytes(stored, picPath)
++                ?: throw McpError("E_NOT_FOUND", "\"$picPath\" is a big file kept on disk, so it cannot be read here.", "Use a smaller picture, or ask the user to import it with Import height map in the Studio's Terrain panel.")
++            val pic = (try { decoder(bytes) } catch (e: Exception) { null })
++                ?: bad("\"$picPath\" could not be read as a picture.", "Use a .png, .jpg or .webp file that opens on the phone.")
++            val size = floatArg(a, "size", 64f, 1f, MAX_SIZE_M)
++            val sizeZ = floatArg(a, "size_z", size, 1f, MAX_SIZE_M)
++            val res = intArg(a, "res", 129, Terrain.MIN_RES, Terrain.MAX_RES)
++            val high = floatArg(a, "height", 10f, -1000f, 1000f)
++            val low = floatArg(a, "low", 0f, -1000f, 1000f)
++            val smooth = intArg(a, "smooth", 1, 0, TerrainImport.MAX_SMOOTH)
++            val stem = picPath.substringAfterLast('/').substringBeforeLast('.')
++            val existing = PluginPackage.list(stored).map { it.path }.toSet()
++            val path = newPath(a, existing, stem)
++            val d = TerrainImport.fromPicture(pic, a.optString("name").ifBlank { stem }, size, sizeZ, res, low, high, a.optBoolean("invert", false), smooth, uvOf(a))
++            put(w, id, stored, path, d)
++            "Made " + describe(d, path) + "\nFrom $picPath (${pic.width} x ${pic.height} pixels). A picture has 256 grey levels, so the heights move in steps of " +
++                fmt(Math.abs(high - low) / 255f) + " m before smoothing ($smooth pass${if (smooth == 1) "" else "es"}).\n" + howToUse(path) + "\nThe undo tool brings back the previous version."
++        }
++    }
++
++    private fun editTerrain(w: StudioWriter, a: JSONObject): String {
++        writable(w)
++        return synchronized(w) {
++            val (id, stored) = project(w, a)
++            val (path, d) = readTerrain(stored, a.optString("path"))
++            val list = a.optJSONArray("strokes") ?: bad("Missing argument \"strokes\".", "Send a list, for example [{\"kind\":\"raise\",\"x\":0,\"z\":0,\"radius\":10,\"amount\":3}].")
++            if (list.length() < 1 || list.length() > MAX_STROKES) bad("Send 1 to $MAX_STROKES strokes (got ${list.length()}).", "Split the work over several calls.")
++            var changed = 0
++            for (i in 0 until list.length()) {
++                val o = list.optJSONObject(i) ?: bad("Stroke ${i + 1} is not an object.", "Send { \"kind\": \"raise\", \"x\": 0, \"z\": 0 }.")
++                val kindName = o.optString("kind")
++                val kind = when (kindName) {
++                    "raise" -> Terrain.BRUSH_RAISE
++                    "lower" -> Terrain.BRUSH_LOWER
++                    "smooth" -> Terrain.BRUSH_SMOOTH
++                    "flatten" -> Terrain.BRUSH_FLATTEN
++                    else -> bad("Stroke ${i + 1}: \"kind\" must be raise, lower, smooth or flatten (got \"$kindName\").", "Send kind as one of those four words.")
++                }
++                val x = (number(o, "x") ?: bad("Stroke ${i + 1} has no \"x\".", "x and z are metres from the centre of the terrain.")).toFloat()
++                val z = (number(o, "z") ?: bad("Stroke ${i + 1} has no \"z\".", "x and z are metres from the centre of the terrain.")).toFloat()
++                val radius = floatArg(o, "radius", 8f, 0.5f, 5000f)
++                val did = when (kind) {
++                    Terrain.BRUSH_RAISE, Terrain.BRUSH_LOWER -> Terrain.brush(d, kind, x, z, radius, 1f, floatArg(o, "amount", 1f, 0f, 1000f), 0f)
++                    Terrain.BRUSH_SMOOTH -> Terrain.brush(d, kind, x, z, radius, floatArg(o, "strength", 0.5f, 0f, 1f), 0f, 0f)
++                    else -> {
++                        val level = (number(o, "level") ?: bad("Stroke ${i + 1} (flatten) has no \"level\".", "level is the height in metres to pull the ground toward.")).toFloat()
++                        Terrain.brush(d, kind, x, z, radius, floatArg(o, "strength", 1f, 0f, 1f), 0f, level)
++                    }
++                }
++                if (did) changed++
++            }
++            put(w, id, stored, path, d)
++            "Edited $path: $changed of ${list.length()} strokes changed the ground.\n" + describe(d, path) + "\nThe undo tool brings back the previous version."
++        }
++    }
++
++    /** "png", "jpg" or "webp" from the first bytes of a file, else null. */
++    private fun pictureKind(b: ByteArray): String? {
++        if (b.size >= 8 && b[0] == 0x89.toByte() && b[1] == 'P'.code.toByte() && b[2] == 'N'.code.toByte() && b[3] == 'G'.code.toByte()) return "png"
++        if (b.size >= 4 && b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte() && b[2] == 0xFF.toByte()) return "jpg"
++        if (b.size >= 12 && String(b, 0, 4, Charsets.ISO_8859_1) == "RIFF" && String(b, 8, 4, Charsets.ISO_8859_1) == "WEBP") return "webp"
++        return null
++    }
++
++    private fun importTexture(w: StudioWriter, a: JSONObject): String {
++        writable(w)
++        return synchronized(w) {
++            val (id, stored) = project(w, a)
++            val list: JSONArray = a.optJSONArray("files") ?: bad("Missing argument \"files\".", "Send { \"files\": [ { \"name\": \"ground.png\", \"base64\": \"...\" } ] }.")
++            if (list.length() < 1 || list.length() > IMPORT_MAX_FILES) bad("Send 1 to $IMPORT_MAX_FILES files (got ${list.length()}).", "Split the pictures over several calls.")
++            val folder = a.optString("folder").trim().trim('/').ifBlank { "textures" }
++            val replace = a.optBoolean("replace")
++            val used = PluginPackage.list(stored).map { it.path }.toMutableSet()
++            var next = stored
++            val lines = ArrayList<String>()
++            for (i in 0 until list.length()) {
++                val o = list.optJSONObject(i) ?: bad("File ${i + 1} is not an object.", "Send { \"name\": \"ground.png\", \"base64\": \"...\" }.")
++                val name = o.optString("name")
++                if (name.isBlank()) bad("File ${i + 1} has no name.", "Send \"name\", for example \"ground.png\".")
++                val b64 = o.optString("base64")
++                if (b64.isEmpty()) bad("File \"$name\" has no \"base64\".", "Send the bytes of the picture as standard base64.")
++                val bytes = try {
++                    java.util.Base64.getMimeDecoder().decode(b64.substringAfter("base64,", b64))
++                } catch (e: IllegalArgumentException) {
++                    bad("File \"$name\": base64 is not valid.", "Send the bytes as standard base64.")
++                }
++                if (bytes.size > IMPORT_MAX_BYTES) bad("\"$name\" is ${bytes.size / 1000} KB, more than the ${IMPORT_MAX_BYTES / 1000} KB limit.", "Make the picture smaller first (a height map of 512 x 512 is plenty).")
++                val kind = pictureKind(bytes) ?: bad("\"$name\" is not a .png, .jpg or .webp picture.", "Convert it first. Other picture types cannot be read here.")
++                val stem = name.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.').replace(Regex("[^A-Za-z0-9_.-]"), "_").replace("..", "_").trim('.', '_').ifBlank { "picture" + (i + 1) }
++                val path = PluginPackage.cleanPath("$folder/$stem.$kind") ?: bad("\"$folder/$stem.$kind\" is not a valid file name.", "Use letters, digits, _ . - and / only in folder.")
++                if (path in used && !replace) bad("\"$path\" already exists.", "Send replace: true to overwrite it, or another name.")
++                next = try { PluginPackage.putBytes(next, path, bytes, replace = true) } catch (e: IllegalArgumentException) { bad("Not imported: ${e.message}", "Nothing was changed.") }
++                used += path
++                lines += TextureInspector.inspect(path, bytes)?.lines()?.joinToString("\n") ?: "$path: $kind file ${ModelReport.sizeText(bytes.size)}. The size could not be read from its header."
++            }
++            w.save(id, stored, next)
++            "Imported ${lines.size} picture${if (lines.size == 1) "" else "s"} into $id. Use one as a height map with import_heightmap, or on an object with set_object_texture. The undo tool brings back the previous version.\n" +
++                lines.joinToString("\n") + "\nKeep only pictures the user has the right to use."
++        }
++    }
++
++    fun tools(w: StudioWriter): List<McpTool> = listOf(
++        McpTool(
++            "terrain_info", "Look at a terrain",
++            "Reads the terrain files of a project (terrain/<name>.json): size, points, lowest and highest ground, the steepest slope and a small picture of the heights in digits. With at it also gives the height, slope and normal at points. It changes nothing.",
++            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"One terrain file, for example terrain/hills.json."},"at":{"type":"array","items":{"type":"array","items":{"type":"number"}},"description":"Points [x, z] in metres from the centre of the terrain."}},"required":["project"]}""",
++            "Use it to see land you cannot look at. Without path it lists up to 12 terrain files. With path it reports one terrain and draws it as 16 rows of 16 digits: 0 is the lowest ground and 9 the highest, the top row is the -z edge and the left column the -x edge. at is a list of up to 20 points, each [x, z] in metres from the centre of the terrain (read with the terrain at the origin and size 1). Each point gives the ground height, the slope in degrees (0 is flat, 90 is a wall) and the normal, or says that it is outside the terrain. Needs no Write switch.",
++            readOnly = true
++        ) { a -> terrainInfo(w, a) },
++        McpTool(
++            "make_terrain", "Make a terrain",
++            "Makes a terrain file (terrain/<name>.json): hills, flat, island or valley land with a size, a number of points and a highest point. The same seed gives the same land. Needs the Write switch on the phone.",
++            """{"type":"object","properties":{"project":{"type":"string"},"shape":{"type":"string","enum":["hills","flat","island","valley"]},"size":{"type":"number"},"res":{"type":"integer"},"height":{"type":"number"},"roughness":{"type":"number"},"seed":{"type":"integer"},"color":{"type":"string"},"uv":{"type":"string","enum":["tile","stretch"]},"name":{"type":"string"},"path":{"type":"string"},"replace":{"type":"boolean"}},"required":["project"]}""",
++            "shape is hills (the default), flat, island or valley. size is the metres across, 1 to 5000 (default 64). res is the points on a side, 2 to 200 (default 65); every point is a vertex, so 129 points make about 16,600 vertices. height is the highest point in metres (default 10). roughness is 0 to 1 (default 0.5) and seed a whole number (default 1). color is #RRGGBB for the ground. uv is tile (a picture repeats every 8 metres, the default) or stretch (one picture covers the whole terrain). Without path the file is terrain/<name>.json, with a number added when the name is taken; with path you choose the file, and a file that is already there is only replaced when you send replace: true. The answer reports the land and draws it in digits. To use it, name it in the models of a scene file (read_docs pocketlight, Terrain files) and add an object that uses that model; a picture goes on it with set_object_texture. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.",
++            readOnly = false
++        ) { a -> makeTerrain(w, a) },
++        McpTool(
++            "import_heightmap", "Make a terrain from a height map picture",
++            "Makes a terrain file from a grey picture of the project (.png, .jpg or .webp): black is the lowest ground and white the highest. Needs the Write switch on the phone.",
++            """{"type":"object","properties":{"project":{"type":"string"},"picture":{"type":"string"},"size":{"type":"number"},"size_z":{"type":"number"},"res":{"type":"integer"},"height":{"type":"number"},"low":{"type":"number"},"invert":{"type":"boolean"},"smooth":{"type":"integer"},"uv":{"type":"string","enum":["tile","stretch"]},"name":{"type":"string"},"path":{"type":"string"},"replace":{"type":"boolean"}},"required":["project","picture"]}""",
++            "picture is the path of a picture of the project, for example textures/hills.png; put one there first with import_texture or the Textures button of the Files tab. The top of the picture becomes the -z edge of the terrain and the left of the picture the -x edge. size is the metres across (default 64) and size_z the other side (default the same as size). res is the points on a side, 2 to 200 (default 129); a picture larger than 1024 pixels on a side is read at a smaller size. height is the height of white in metres (default 10) and low the height of black (default 0); invert swaps them. smooth is 0 to 8 light blur passes (default 1): a picture has only 256 grey levels, so a tall terrain shows steps, and smoothing rounds them. uv is tile or stretch as in make_terrain; stretch lets a ground picture cover the whole land. name, path and replace work as in make_terrain. The answer reports the land and draws it in digits. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.",
++            readOnly = false
++        ) { a -> importHeightmap(w, a) },
++        McpTool(
++            "edit_terrain", "Shape a terrain with strokes",
++            "Changes the heights of a terrain file with brush strokes: raise, lower, smooth or flatten. Needs the Write switch on the phone.",
++            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string"},"strokes":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["raise","lower","smooth","flatten"]},"x":{"type":"number"},"z":{"type":"number"},"radius":{"type":"number"},"amount":{"type":"number"},"strength":{"type":"number"},"level":{"type":"number"}},"required":["kind","x","z"]}}},"required":["project","path","strokes"]}""",
++            "path is the terrain file. strokes is a list of up to 100 strokes, applied in order: { kind, x, z, radius, amount, strength, level }. x and z are metres from the centre of the terrain. kind is raise or lower (amount is the metres moved at the centre of the stroke, default 1), smooth (strength 0 to 1, default 0.5) or flatten (level is the height to pull toward, required; strength 0 to 1, default 1). radius is in metres (default 8) and a stroke fades out toward its edge. The file is written again with the same size, points, colour and uv. The answer says how many strokes changed the ground and draws the land in digits. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.",
++            readOnly = false
++        ) { a -> editTerrain(w, a) },
++        McpTool(
++            "import_texture", "Import pictures",
++            "Adds ready-made pictures (.png, .jpg or .webp) to the project's textures folder, sent as base64. A height map or a ground picture can come this way. Needs the Write switch on the phone.",
++            """{"type":"object","properties":{"project":{"type":"string"},"files":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"base64":{"type":"string"}},"required":["name","base64"]}},"folder":{"type":"string"},"replace":{"type":"boolean"}},"required":["project","files"]}""",
++            "Send each picture as base64 with a name, for example { name: 'ground.png', base64: '...' }. The kind of picture is read from the first bytes of the file and the file gets the matching ending (.png, .jpg or .webp), so a wrong ending in the name does not matter. Only letters, digits, _ . and - are kept in the name. folder is another folder than textures. Up to 4 files in one call, and about 700 KB of files, because the request body is limited to 1 MB and base64 adds a third; a file over 700,000 bytes is refused. A name that is already used is an error unless replace is true. Nothing is saved when one file is refused. The answer gives the size in pixels and what the picture costs, as texture_info does. Use a picture as a height map with import_heightmap, or on an object with set_object_texture. Only use pictures the user has the right to use. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.",
++            readOnly = false
++        ) { a -> importTexture(w, a) }
++    )
++}
+diff --git a/app/src/main/java/com/expressive/keyboard/McpWriteTools.kt b/app/src/main/java/com/expressive/keyboard/McpWriteTools.kt
+index 9e95031..1b0311c 100644
+--- a/app/src/main/java/com/expressive/keyboard/McpWriteTools.kt
++++ b/app/src/main/java/com/expressive/keyboard/McpWriteTools.kt
+@@ -138,7 +138,7 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
+         put(p, s, "controls.lua", "-- written by the MCP tool set_controls\nlocal ui = kb.ui.new(\"hud\")\n${lines.joinToString("\n")}\nreturn ui\n") + " " + reference
+     }
+     return listOf(
+-        uiHelp, setControls, audioKit, pathKit, readSaves, *McpMotion.tools(w).toTypedArray(), *McpModels.tools(w).toTypedArray(), *McpMeshes.tools(w).toTypedArray(), *McpTextures.tools(w).toTypedArray(), *McpMaterials.tools(w).toTypedArray(), *McpShaders.tools(w).toTypedArray(), *McpShaderGraphs.tools(w).toTypedArray(), *McpSounds.tools(w).toTypedArray(), *McpFiles.tools(w).toTypedArray(),
++        uiHelp, setControls, audioKit, pathKit, readSaves, *McpMotion.tools(w).toTypedArray(), *McpModels.tools(w).toTypedArray(), *McpMeshes.tools(w).toTypedArray(), *McpTextures.tools(w).toTypedArray(), *McpTerrains.tools(w).toTypedArray(), *McpMaterials.tools(w).toTypedArray(), *McpShaders.tools(w).toTypedArray(), *McpShaderGraphs.tools(w).toTypedArray(), *McpSounds.tools(w).toTypedArray(), *McpFiles.tools(w).toTypedArray(),
+         tool("write_file", "Creates or replaces a whole text file (script, scene, map, entity). A file too big for one call goes in pieces: send the first with append false, then every next piece with append true, and give every piece except the last partial true. A partial piece is saved without the syntax or JSON check, and the last piece checks the whole file. The answer gives the length so far.", """$file,"text":{"type":"string"},"append":{"type":"boolean"},"partial":{"type":"boolean"},"if_version":{"type":"string"},"agent":{"type":"string"}""") { a, p, s ->
+             val path = arg(a, "path")
+             val partial = a.optBoolean("partial", false)
+diff --git a/app/src/main/java/com/expressive/keyboard/Overlay.kt b/app/src/main/java/com/expressive/keyboard/Overlay.kt
+index 93a7e69..1fc09f8 100644
+--- a/app/src/main/java/com/expressive/keyboard/Overlay.kt
++++ b/app/src/main/java/com/expressive/keyboard/Overlay.kt
+@@ -501,15 +501,23 @@ internal fun ScriptFrameTicker() {
+         var last = withFrameMillis { it }
+         var costMs = 0f
+         var restUntil = 0L
++        // 12.2.0 beta 31: the tick recorder (PerfTicks) reads the allocation counter once a second
++        if (PerfTicks.alloc == null) PerfTicks.alloc = { PerfEnv.allocBytes() }
+         while (true) {
+             val now = withFrameMillis { it }
+             val dt = now - last
+             // кадр скрипта дорогой: 30 кадров/с, а если очень дорогой — 15, чтобы набор и настройки не стояли
++            // (12.2.0 beta 31: PerfTicks mirrors these two limits, 14 ms and 6 ms, and the steps 66, 32 and 15; change both together)
+             val step = if (costMs > 14f) 66L else if (costMs > 6f) 32L else 15L
+             if (dt >= step && now >= restUntil) {
++                // how long the rest after the tick before held this one back beyond the step (for PerfTicks)
++                val heldMs = (restUntil - (last + step)).coerceAtLeast(0L).coerceAtMost(dt)
+                 last = now
+                 val t0 = android.os.SystemClock.uptimeMillis()
++                PerfTicks.begin()
++                val tickNs0 = System.nanoTime()
+                 ScriptHost.frame(dt.coerceAtMost(250L))
++                PerfTicks.tick(dt, step, System.nanoTime() - tickNs0, costMs.toDouble(), heldMs)
+                 val cost = android.os.SystemClock.uptimeMillis() - t0
+                 costMs = costMs * 0.9f + cost * 0.1f
+                 // 12.1.0: one frame over the soft budget is followed by a rest as long as twice the frame, so touch and typing get the main thread
+diff --git a/app/src/main/java/com/expressive/keyboard/PerfEnv.kt b/app/src/main/java/com/expressive/keyboard/PerfEnv.kt
+index 0df22cb..1a167cb 100644
+--- a/app/src/main/java/com/expressive/keyboard/PerfEnv.kt
++++ b/app/src/main/java/com/expressive/keyboard/PerfEnv.kt
+@@ -14,6 +14,9 @@ internal object PerfEnv {
+         return longArrayOf(heapMb, stat("art.gc.gc-count"), stat("art.gc.gc-time"))
+     }
+ 
++    /** 12.2.0 beta 31: bytes the app has allocated since the process started (ART's counter, all threads); 0 when the phone does not give it. */
++    fun allocBytes(): Long = stat("art.gc.bytes-allocated")
++
+     private fun stat(name: String): Long = try {
+         Debug.getRuntimeStat(name)?.toLongOrNull() ?: 0L
+     } catch (e: Throwable) {
+diff --git a/app/src/main/java/com/expressive/keyboard/PerfRecorder.kt b/app/src/main/java/com/expressive/keyboard/PerfRecorder.kt
+index 2127263..06593e2 100644
+--- a/app/src/main/java/com/expressive/keyboard/PerfRecorder.kt
++++ b/app/src/main/java/com/expressive/keyboard/PerfRecorder.kt
+@@ -79,6 +79,8 @@ object PerfRecorder {
+         var heatMax = 0
+         var tier = ""
+         var onGame = false
++        /** 12.2.0 beta 31: how many of the frames were drawn on the game screen (onGame is only the state of the last frame). */
++        var gameFrames = 0L
+     }
+ 
+     /** One slow frame with where its time went. [prepMs] is collect plus sort and groups. */
+@@ -126,6 +128,7 @@ object PerfRecorder {
+         l.lastMs = now
+         l.tier = tier
+         l.onGame = onGameScreen
++        if (onGameScreen) l.gameFrames++
+         if (heat > l.heatMax) l.heatMax = heat
+         l.scaleSum += scalePct
+         val draw = drawNs / 1e6
+@@ -220,6 +223,7 @@ object PerfRecorder {
+         spikes.clear()
+         marks.clear()
+         envSec = -1L
++        PerfTicks.reset()
+     }
+ 
+     @Synchronized
+@@ -233,7 +237,7 @@ object PerfRecorder {
+     fun statusLine(): String {
+         if (layers.isEmpty()) return "Recorder: " + (if (on) "on" else "off") + ", no 3D frames yet."
+         return "Recorder: " + (if (on) "on" else "off") + ", " + frameCount() + " 3D frames in " + layers.size + " layer(s): " +
+-            layers.values.joinToString(", ") { it.id + (if (it.onGame) " (game screen)" else "") } + ", " + marks.size + " mark(s)."
++            layers.values.joinToString(", ") { it.id + (if (it.gameFrames * 2L > it.total.n.toLong()) " (game screen)" else "") } + ", " + marks.size + " mark(s)."
+     }
+ 
+     // ------------------------------------------------------------------------------------------------ the numbers
+@@ -368,6 +372,34 @@ object PerfRecorder {
+         return out
+     }
+ 
++    /**
++     * 12.2.0 beta 31: what the layers cost together. Each layer draws on its own thread ("mod-gl", one per layer), so a second layer does not take
++     * time from the first one's thread, but the threads share the GPU and the CPU cores. Beta 30 judged every layer alone and said nothing of a
++     * second layer that draws no objects and still costs. Only for two layers or more.
++     */
++    fun diagnoseAll(all: List<Facts>): List<String> {
++        val out = ArrayList<String>()
++        if (all.size < 2) return out
++        var totalMs = 0.0
++        val parts = ArrayList<String>()
++        for (f in all) {
++            val perSec = f.drawAvg * f.fps
++            totalMs += perSec
++            parts.add(f.layer + " " + f0(perSec) + " ms")
++        }
++        out.add("All layers together spend " + f0(totalMs) + " ms of draw time per second (" + parts.joinToString(", ") + "). Each layer draws on its own thread, and the threads share the GPU and the CPU cores.")
++        for (f in all) {
++            val own = f.drawAvg * f.fps / 1000.0
++            if (f.objsAvg < 1.0 && own >= 0.10) {
++                out.add(
++                    "Layer " + f.layer + " draws no objects, yet its thread is busy " + share(own) + "% of the time (" + f1(f.drawAvg) + " ms per frame at " + f0(f.fps) +
++                        " fps). Test with it off: its cost is shared with the layers that matter."
++                )
++            }
++        }
++        return out
++    }
++
+     /** What a slow frame was, from its own numbers. */
+     fun cause(s: Spike): String = when {
+         s.gapMs > 0.0 && s.swapMs >= 0.5 * s.gapMs -> "GPU stall (the swap waited)"
+@@ -390,6 +422,10 @@ object PerfRecorder {
+             val lines = diagnose(factsOf(l))
+             for (i in lines.indices) sb.append(if (i == 0) "" else "  ").append(lines[i]).append('\n')
+         }
++        if (layerId == null) {
++            val together = diagnoseAll(picked.map { factsOf(it) })
++            for (line in together) sb.append("  ").append(line).append('\n')
++        }
+         return sb.toString().trimEnd()
+     }
+ 
+@@ -403,7 +439,7 @@ object PerfRecorder {
+         for (l in picked) {
+             val f = factsOf(l)
+             val rest = maxOf(0.0, f.drawAvg - f.sceneAvg - f.snapAvg - f.swapAvg)
+-            sb.append(l.id).append(if (l.onGame) " (game screen" else " (not on the game screen").append(", tier ").append(f.tier).append("): ")
++            sb.append(l.id).append(" (").append(screenWord(l)).append(", tier ").append(f.tier).append("): ")
+                 .append(f.frames).append(" frames over ").append(f0(f.seconds)).append(" s\n")
+             sb.append("  frame: avg ").append(f1(f.gapAvg)).append(" ms, p95 ").append(f.gapP95).append(", p99 ").append(f.gapP99).append(", worst ").append(f0(f.gapMax))
+                 .append(", over 34 ms ").append(f1(f.over34Pct)).append("%, over 50 ms ").append(f.over50).append(", idle gaps ").append(f.idleGaps).append('\n')
+@@ -417,6 +453,17 @@ object PerfRecorder {
+         return sb.toString().trimEnd()
+     }
+ 
++    /** 12.2.0 beta 31: where the frames were drawn. Beta 30 printed the state of the last frame, so a report shared after closing the game said "not on the game screen". */
++    private fun screenWord(l: Layer): String {
++        val n = l.total.n.toLong()
++        val pct = if (n > 0L) (100L * l.gameFrames / n).toInt() else 0
++        return when {
++            pct >= 95 -> "on the game screen"
++            pct <= 5 -> "not on the game screen"
++            else -> "on the game screen for $pct% of its frames"
++        }
++    }
++
+     private fun gcNote(l: Layer?, atMs: Long): String {
+         if (l == null) return ""
+         val sec = atMs / 1000L
+diff --git a/app/src/main/java/com/expressive/keyboard/PerfTicks.kt b/app/src/main/java/com/expressive/keyboard/PerfTicks.kt
+new file mode 100644
+index 0000000..5874f6d
+--- /dev/null
++++ b/app/src/main/java/com/expressive/keyboard/PerfTicks.kt
+@@ -0,0 +1,354 @@
++package com.expressive.keyboard
++
++import java.util.Locale
++
++/*
++ * 12.2.0 beta 31: the tick recorder. It sits beside the flight recorder ([PerfRecorder]) and answers the question that one cannot: how often does the
++ * game's script run, how long does one run take, and where inside it does the time go?
++ *
++ * A "tick" is one call of the scripts' "frame" event. [ScriptFrameTicker] (Overlay.kt) makes it. The ticker slows itself down when a tick is
++ * expensive (above 6 ms on average it runs 30 ticks a second, above 14 ms only 15), so a game whose script is a little too slow is held to 15
++ * scene updates a second by the ticker itself, whatever the GL thread could do. Beta 30 could not see this: it saw the scene arrive every 66 ms
++ * and could only say "the script". This recorder writes down the step the ticker chose for every tick, so it is measured and not guessed.
++ *
++ * What it records (always on, no switch, a few clock reads per tick):
++ *  - per tick: the time since the tick before it, the step the ticker chose, how long the tick took, how much of that was the kb.scene call
++ *    (everything else is the rest of the script: its simulation, the Lua that builds the objects table, every other host call), and whether a rest
++ *    after the previous slow tick delayed it;
++ *  - per kb.scene call (inside a tick or not): its time, the objects it carried and how many of them were new;
++ *  - once a second: the app's allocated bytes (ART's counter, all threads), so the allocation per second and per tick can be read.
++ *
++ * It is written on the main thread (the ticker and the script both run there) and read from other threads, so every entry point is synchronized.
++ * No Android classes here, so it is unit-tested on a plain JVM (PerfTicksTest).
++ */
++object PerfTicks {
++    /** Ticks and pushes are recorded while this is true. */
++    @Volatile @JvmField var on = true
++
++    /** The clock in milliseconds. A test replaces it. */
++    @Volatile @JvmField var clock: () -> Long = { System.currentTimeMillis() }
++
++    /** Bytes the app has allocated since the process started (PerfEnv.allocBytes), or 0 when the phone does not say. Set by the ticker; null in tests. */
++    @Volatile @JvmField var alloc: (() -> Long)? = null
++
++    const val MAX_SECONDS = 300
++    const val MIN_TICKS = 30L
++
++    // These mirror ScriptFrameTicker (Overlay.kt). If the ticker's steps change, change them here too.
++    private const val STEP_SLOW_MS = 66L
++    private const val STEP_MID_MS = 32L
++    private const val SLOW_COST_MS = 14
++    private const val MID_COST_MS = 6
++    private const val REST_COST_MS = 8
++
++    private class Bucket(val sec: Long, val allocAt: Long) {
++        var ticks = 0
++        var costMs = 0.0
++        var costMax = 0.0
++        var pushInTickMs = 0.0
++        var stepSum = 0L
++        var pushes = 0
++        var pushMs = 0.0
++        var pushMax = 0.0
++        var objects = 0L
++        var created = 0L
++    }
++
++    /** The numbers the verdict reads. Times are in milliseconds, averages are per tick (or per push where the name says so). */
++    class Facts(
++        val ticks: Long, val seconds: Double,
++        val gapAvg: Double, val gapP95: Int, val gapMax: Long,
++        val costAvg: Double, val costP95: Int, val costMax: Double, val pushInTickAvg: Double,
++        val pushes: Long, val pushAvg: Double, val pushMax: Double, val pushesPerTick: Double, val objectsPerPush: Double, val createdPerPush: Double,
++        val slowShare: Double, val midShare: Double, val fastShare: Double, val smoothedAvg: Double, val heldShare: Double, val heldAvg: Double,
++        val allocMbPerSec: Double
++    ) {
++        /** Ticks per second, from the time between ticks (pauses of the game are not counted). */
++        val perSecond: Double get() = if (gapAvg > 0.0) 1000.0 / gapAvg else 0.0
++
++        /** The tick's time outside the kb.scene call. */
++        val scriptAvg: Double get() = maxOf(0.0, costAvg - pushInTickAvg)
++
++        /** Megabytes allocated per tick, or -1 when the allocation counter is not available. */
++        val allocMbPerTick: Double get() = if (allocMbPerSec >= 0.0 && perSecond > 0.0) allocMbPerSec / perSecond else -1.0
++    }
++
++    private val total = Bucket(-1L, 0L)
++    private val buckets = ArrayList<Bucket>()
++    private val gapHist = IntArray(500)
++    private val costHist = IntArray(300)
++    private var gaps = 0L
++    private var gapSum = 0.0
++    private var gapMax = 0L
++    private var stepSlow = 0L
++    private var stepMid = 0L
++    private var stepFast = 0L
++    private var smoothSum = 0.0
++    private var held = 0L
++    private var heldSum = 0L
++    private var firstMs = 0L
++    private var lastMs = 0L
++    private var inTick = false
++    private var pendingPushNs = 0L
++
++    // ------------------------------------------------------------------------------------------------ recording
++
++    /** The ticker is about to call the scripts' frame event. kb.scene calls until [tick] count as part of this tick. */
++    @Synchronized
++    fun begin() {
++        if (!on) return
++        inTick = true
++        pendingPushNs = 0L
++    }
++
++    /**
++     * The ticker has made the call. [dtMs] is the time since the tick before it, [stepMs] the step the ticker had chosen (15, 32 or 66), [durNs] how
++     * long the call took, [smoothedCostMs] the ticker's smoothed tick cost that chose the step, and [heldMs] how long a rest after the tick before
++     * held this one back beyond the step.
++     */
++    @Synchronized
++    fun tick(dtMs: Long, stepMs: Long, durNs: Long, smoothedCostMs: Double, heldMs: Long) {
++        inTick = false
++        if (!on) return
++        val now = clock()
++        if (firstMs == 0L) firstMs = now
++        lastMs = now
++        val cost = durNs / 1e6
++        val inPush = pendingPushNs / 1e6
++        pendingPushNs = 0L
++        val b = bucketFor(now)
++        addTick(total, cost, inPush, stepMs)
++        addTick(b, cost, inPush, stepMs)
++        costHist[minOf(cost.toInt(), costHist.size - 1)]++
++        if (dtMs in 1L..1999L) {
++            gaps++
++            gapSum += dtMs.toDouble()
++            if (dtMs > gapMax) gapMax = dtMs
++            gapHist[minOf(dtMs.toInt(), gapHist.size - 1)]++
++        }
++        if (stepMs >= 50L) stepSlow++ else if (stepMs >= 25L) stepMid++ else stepFast++
++        smoothSum += smoothedCostMs
++        if (heldMs > 0L) {
++            held++
++            heldSum += heldMs
++        }
++    }
++
++    /** One kb.scene call: how long it took, how many objects the patch carried and how many of those were new (0 when not known). */
++    @Synchronized
++    fun push(ns: Long, objects: Int, created: Int) {
++        if (!on) return
++        val ms = ns / 1e6
++        if (inTick) pendingPushNs += ns
++        val b = bucketFor(clock())
++        addPush(total, ms, objects, created)
++        addPush(b, ms, objects, created)
++    }
++
++    private fun addTick(a: Bucket, cost: Double, inPush: Double, stepMs: Long) {
++        a.ticks++
++        a.costMs += cost
++        if (cost > a.costMax) a.costMax = cost
++        a.pushInTickMs += inPush
++        a.stepSum += stepMs
++    }
++
++    private fun addPush(a: Bucket, ms: Double, objects: Int, created: Int) {
++        a.pushes++
++        a.pushMs += ms
++        if (ms > a.pushMax) a.pushMax = ms
++        a.objects += objects.toLong()
++        a.created += created.toLong()
++    }
++
++    private fun allocNow(): Long = try { alloc?.invoke() ?: 0L } catch (e: Throwable) { 0L }
++
++    private fun bucketFor(now: Long): Bucket {
++        val sec = now / 1000L
++        val last = if (buckets.isEmpty()) null else buckets[buckets.size - 1]
++        if (last != null && last.sec == sec) return last
++        val b = Bucket(sec, allocNow())
++        buckets.add(b)
++        if (buckets.size > MAX_SECONDS) buckets.removeAt(0)
++        return b
++    }
++
++    @Synchronized
++    fun reset() {
++        buckets.clear()
++        java.util.Arrays.fill(gapHist, 0)
++        java.util.Arrays.fill(costHist, 0)
++        gaps = 0L; gapSum = 0.0; gapMax = 0L
++        stepSlow = 0L; stepMid = 0L; stepFast = 0L
++        smoothSum = 0.0; held = 0L; heldSum = 0L
++        firstMs = 0L; lastMs = 0L
++        inTick = false; pendingPushNs = 0L
++        total.ticks = 0; total.costMs = 0.0; total.costMax = 0.0; total.pushInTickMs = 0.0; total.stepSum = 0L
++        total.pushes = 0; total.pushMs = 0.0; total.pushMax = 0.0; total.objects = 0L; total.created = 0L
++    }
++
++    @Synchronized
++    fun tickCount(): Long = total.ticks.toLong()
++
++    // ------------------------------------------------------------------------------------------------ the numbers
++
++    private fun percentile(hist: IntArray, count: Long, q: Double): Int {
++        if (count <= 0L) return 0
++        val need = count * q
++        var seen = 0L
++        for (i in hist.indices) {
++            seen += hist[i]
++            if (seen.toDouble() >= need) return i
++        }
++        return hist.size - 1
++    }
++
++    /** Megabytes allocated per second over the recorded seconds, or -1 when the counter gave nothing. */
++    private fun allocRate(): Double {
++        if (buckets.size < 2) return -1.0
++        val a = buckets[0]
++        val z = buckets[buckets.size - 1]
++        val secs = z.sec - a.sec
++        if (secs < 3L || a.allocAt <= 0L || z.allocAt <= a.allocAt) return -1.0
++        return (z.allocAt - a.allocAt) / 1048576.0 / secs
++    }
++
++    /** The facts of the recording, or null when no tick was recorded. */
++    @Synchronized
++    fun facts(): Facts? {
++        val t = total
++        if (t.ticks == 0) return null
++        val n = t.ticks.toDouble()
++        val g = if (gaps > 0L) gaps.toDouble() else 1.0
++        val p = if (t.pushes > 0) t.pushes.toDouble() else 1.0
++        val sum = (stepSlow + stepMid + stepFast).toDouble().coerceAtLeast(1.0)
++        return Facts(
++            t.ticks.toLong(), (lastMs - firstMs) / 1000.0,
++            gapSum / g, percentile(gapHist, gaps, 0.95), gapMax,
++            t.costMs / n, percentile(costHist, t.ticks.toLong(), 0.95), t.costMax, t.pushInTickMs / n,
++            t.pushes.toLong(), t.pushMs / p, t.pushMax, t.pushes / n, t.objects / p, t.created / p,
++            stepSlow / sum, stepMid / sum, stepFast / sum, smoothSum / n, held / n, if (held > 0L) heldSum.toDouble() / held else 0.0,
++            allocRate()
++        )
++    }
++
++    private fun f1(v: Double) = String.format(Locale.US, "%.1f", v)
++    private fun f0(v: Double) = String.format(Locale.US, "%.0f", v)
++    private fun share(v: Double) = f0(v * 100.0)
++
++    // ------------------------------------------------------------------------------------------------ the verdict
++
++    /** The rules. Pure: they read only [f], so the tests feed them ticks and check the words. */
++    fun diagnose(f: Facts): List<String> {
++        val out = ArrayList<String>()
++        out.add(
++            "Script ticks: " + f0(f.perSecond) + " per second (a tick every " + f1(f.gapAvg) + " ms on average, p95 " + f.gapP95 + " ms, worst " + f.gapMax +
++                " ms; " + f.ticks + " ticks in " + f0(f.seconds) + " s)"
++        )
++        if (f.ticks < MIN_TICKS) {
++            out.add("Only " + f.ticks + " ticks so far: too few to judge. Play longer, then read again.")
++            return out
++        }
++        out.add(
++            "A tick costs " + f1(f.costAvg) + " ms on average (p95 " + f.costP95 + " ms, worst " + f0(f.costMax) + " ms) = kb.scene call " + f1(f.pushInTickAvg) +
++                " ms + the rest of the script " + f1(f.scriptAvg) + " ms. The rest holds the simulation, the Lua that builds the objects table and every other host call; " +
++                "the Lua profile of the report says which functions."
++        )
++        out.add(
++            "The ticker's step: " + share(f.fastShare) + "% of ticks on 15 ms (60 per second), " + share(f.midShare) + "% on 32 ms (30 per second), " + share(f.slowShare) +
++                "% on 66 ms (15 per second). Its smoothed tick cost averaged " + f1(f.smoothedAvg) + " ms: above " + MID_COST_MS + " ms it steps down to 32 ms, above " +
++                SLOW_COST_MS + " ms to 66 ms."
++        )
++        when {
++            f.perSecond >= 27.0 -> out.add("The script ticks " + f0(f.perSecond) + " times a second, so the ticker is not what holds the scene back.")
++            f.slowShare >= 0.5 -> out.add(
++                "Bottleneck: the ticker's own throttle. It ran on its slowest step (" + STEP_SLOW_MS + " ms) for " + share(f.slowShare) + "% of the ticks because the smoothed tick cost " +
++                    "averaged " + f1(f.smoothedAvg) + " ms. The scene can then change at most 15 times a second, however fast the GL thread is. A tick that costs under " +
++                    SLOW_COST_MS + " ms lets the ticker speed up to 30 a second, under " + MID_COST_MS + " ms to 60."
++            )
++            f.slowShare + f.midShare >= 0.5 -> out.add(
++                "The ticker ran on a slow step (" + STEP_MID_MS + " ms or " + STEP_SLOW_MS + " ms) for " + share(f.slowShare + f.midShare) + "% of the ticks, because the smoothed tick cost averaged " +
++                    f1(f.smoothedAvg) + " ms. A cheaper tick lets it run faster."
++            )
++            else -> out.add(
++                "The ticker was on its fast step, yet ticks come only " + f0(f.perSecond) + " times a second: something else keeps the main thread busy between ticks " +
++                    "(read the UI frame and main-thread-stuck lines of the report)."
++            )
++        }
++        if (f.heldShare >= 0.2) {
++            out.add(
++                "After a tick over " + REST_COST_MS + " ms the ticker also rests for twice the tick's length: " + share(f.heldShare) + "% of the ticks were held back by it, " +
++                    f0(f.heldAvg) + " ms extra on average."
++            )
++        }
++        if (f.pushes > 0L) {
++            out.add(
++                "kb.scene: " + f.pushes + " calls (" + f1(f.pushesPerTick) + " per tick), " + f1(f.pushAvg) + " ms on average, worst " + f0(f.pushMax) + " ms; " +
++                    f0(f.objectsPerPush) + " objects per call, " + f1(f.createdPerPush) + " of them new (the rest were updated in place)."
++            )
++        }
++        if (f.allocMbPerSec >= 0.0) {
++            out.add(
++                "Allocation: " + f1(f.allocMbPerSec) + " MB per second for the whole app (all threads), about " + String.format(Locale.US, "%.2f", f.allocMbPerTick) +
++                    " MB per tick. The garbage collector runs more often the faster this is."
++            )
++        } else {
++            out.add("Allocation: the phone gave no allocation counter, so it is not measured.")
++        }
++        return out
++    }
++
++    // ------------------------------------------------------------------------------------------------ the text
++
++    private fun emptyText(): String {
++        val pushes = synchronized(this) { total.pushes }
++        return "No script ticks recorded yet. They are recorded while a game or mod that listens to the frame event runs on the phone (the keyboard or the game screen)." +
++            (if (pushes > 0) " kb.scene was called $pushes times outside ticks (timers or touch)." else "")
++    }
++
++    /** The verdict on the ticks, or an empty text when nothing was recorded (so a caller can leave it out). */
++    @Synchronized
++    fun verdictText(): String {
++        val f = facts() ?: return ""
++        val lines = diagnose(f)
++        val sb = StringBuilder()
++        for (i in lines.indices) sb.append(if (i == 0) "" else "  ").append(lines[i]).append('\n')
++        return sb.toString().trimEnd()
++    }
++
++    /** The same, for a read that asks for the ticks on purpose: says so when nothing was recorded. */
++    @Synchronized
++    fun ticksText(): String = verdictText().ifEmpty { emptyText() }
++
++    /** One row per second, newest last. */
++    @Synchronized
++    fun timelineText(seconds: Int = 30): String {
++        if (buckets.isEmpty()) return emptyText()
++        val nowSec = clock() / 1000L
++        val from = maxOf(0, buckets.size - seconds.coerceIn(1, MAX_SECONDS))
++        val sb = StringBuilder()
++        sb.append("Ticks per second, newest last (ago = seconds back, cost and push in ms, step = the ticker's step in ms, objs = objects per kb.scene call, alloc in MB, whole app):\n")
++        sb.append(" ago  ticks  cost avg  cost max  push calls  push avg  objs  step  alloc\n")
++        for (i in from until buckets.size) {
++            val b = buckets[i]
++            val n = if (b.ticks > 0) b.ticks.toDouble() else 1.0
++            val p = if (b.pushes > 0) b.pushes.toDouble() else 1.0
++            val next = if (i + 1 < buckets.size) buckets[i + 1] else null
++            val mb = if (next != null && b.allocAt > 0L && next.allocAt >= b.allocAt) (next.allocAt - b.allocAt) / 1048576.0 else -1.0
++            sb.append(
++                String.format(
++                    Locale.US, "%4ds %6d %9.1f %9.1f %11d %9.1f %5.0f %5.0f %6s", nowSec - b.sec, b.ticks, b.costMs / n, b.costMax, b.pushes, b.pushMs / p,
++                    b.objects / p, b.stepSum / n, if (mb >= 0.0) String.format(Locale.US, "%.1f", mb) else "-"
++                )
++            ).append('\n')
++        }
++        return sb.toString().trimEnd()
++    }
++
++    /** The block for the diagnostic report. Null when no tick was recorded. */
++    @Synchronized
++    fun reportBlock(): String? {
++        if (total.ticks == 0) return null
++        return "Script ticks (every call of the frame event, nothing skipped, no switch needed):\n" + verdictText() + "\n\n" + timelineText(15)
++    }
++}
+diff --git a/app/src/main/java/com/expressive/keyboard/PluginStudioScene.kt b/app/src/main/java/com/expressive/keyboard/PluginStudioScene.kt
+index 113e5b8..42d6a7b 100644
+--- a/app/src/main/java/com/expressive/keyboard/PluginStudioScene.kt
++++ b/app/src/main/java/com/expressive/keyboard/PluginStudioScene.kt
+@@ -1,7 +1,10 @@
+ package com.expressive.keyboard
+ 
+ import android.graphics.Bitmap
++import android.net.Uri
+ import android.widget.Toast
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.contract.ActivityResultContracts
+ import androidx.compose.foundation.Canvas
+ import androidx.compose.foundation.Image
+ import androidx.compose.foundation.background
+@@ -562,13 +565,11 @@ private fun SceneViewport(
+      * beta 66: a new terrain: its file is written into the plugin's files, and it is added to the open scene file as a model and an
+      * object. A terrain lives in a scene file, so one has to be open.
+      */
+-    fun createTerrain(shape: Int, size: Float, res: Int, height: Float) {
++    fun addTerrain(label: String, d: Terrain.Data) {
+         val sf = sceneFile
+         if (sf == null) { note = tr("A terrain is kept with a scene file. Open one first (Save scene makes one)."); return }
+         if (currentSpec.models.size >= SceneParser.MAX_MODELS) { note = tr("A scene holds at most {0} models.", SceneParser.MAX_MODELS); return }
+-        val label = listOf("Hills", "Flat", "Island", "Valley").getOrElse(shape) { "Terrain" }
+         val path = Terrain.freePath(label.lowercase(), projectFiles)
+-        val d = Terrain.create(label, size, res, height, 0.5f, (System.nanoTime() and 0x7FFFFFFFL).toInt(), shape)
+         val text = StudioTerrain.put(plugin.id, path, d)
+         GlTextureFiles.registerBytes(plugin.id, path, text.toByteArray(Charsets.UTF_8))
+         onSaveSceneFile(path, text)
+@@ -585,9 +586,29 @@ private fun SceneViewport(
+         st.objects[id] = SceneObject(id, key)
+         onSceneFileText(sceneFileTextOf(plugin, sf, SceneFile.nameOf(sf.path), models, st, projectText))
+         pendingSelect = id
+-        note = tr("Made the terrain «{0}» ({1} m). Pick a brush to paint it; Save scene keeps it, Update plugin installs it.", id, size.toInt())
++        note = tr("Made the terrain «{0}» ({1} m). Pick a brush to paint it; Save scene keeps it, Update plugin installs it.", id, d.sizeX.toInt())
++    }
++
++    fun createTerrain(shape: Int, size: Float, res: Int, height: Float, stretch: Boolean = false) {
++        val label = listOf("Hills", "Flat", "Island", "Valley").getOrElse(shape) { "Terrain" }
++        val d = Terrain.create(label, size, res, height, 0.5f, (System.nanoTime() and 0x7FFFFFFFL).toInt(), shape)
++        d.uvStretch = stretch
++        addTerrain(label, d)
+     }
+ 
++    /**
++     * 12.2.0 beta 31: a terrain from a height map picture (black is the ground level, white is [height] metres high). The picture is made smaller
++     * when it is bigger than 1024 pixels on a side. It is added to the open scene file like a terrain from [createTerrain].
++     */
++    fun importTerrain(bytes: ByteArray, fileName: String, size: Float, res: Int, height: Float, stretch: Boolean) {
++        if (sceneFile == null) { note = tr("A terrain is kept with a scene file. Open one first (Save scene makes one)."); return }
++        val pic = try { HeightMapDecoder.decode(bytes) } catch (e: Exception) { null }
++        if (pic == null) { note = tr("That file could not be read as a picture (.png, .jpg or .webp)."); return }
++        val label = fileName.substringBeforeLast('.').ifBlank { "Heightmap" }
++        addTerrain(label, TerrainImport.fromPicture(pic, label, size, size, res, 0f, height, false, 1, stretch))
++    }
++
++
+     /**
+      * beta 67: fog and sky. In an open scene file they are written into the file text; in a running scene they change live only
+      * (Save scene keeps them).
+@@ -1110,7 +1131,8 @@ private fun SceneViewport(
+             TerrainPanel(
+                 canCreate = sceneFile != null, selectedIsTerrain = selTerrain, brush = brush, onBrush = { brush = it; if (it >= 0) note = null },
+                 radius = brushRadius, onRadius = { brushRadius = it }, strength = brushStrength, onStrength = { brushStrength = it },
+-                onCreate = { shape, size, res, height -> createTerrain(shape, size, res, height) }
++                onCreate = { shape, size, res, height, stretch -> createTerrain(shape, size, res, height, stretch) },
++                onImport = { bytes, name, size, res, height, stretch -> importTerrain(bytes, name, size, res, height, stretch) }
+             )
+             ObjectCostPanel(selected) { selected = it; note = null }
+         }
+@@ -1316,7 +1338,8 @@ private fun ObjectLibraryPanel(onPlace: (ObjectLibrary.Item) -> Unit) {
+ private fun TerrainPanel(
+     canCreate: Boolean, selectedIsTerrain: Boolean, brush: Int, onBrush: (Int) -> Unit,
+     radius: Float, onRadius: (Float) -> Unit, strength: Float, onStrength: (Float) -> Unit,
+-    onCreate: (Int, Float, Int, Float) -> Unit
++    onCreate: (Int, Float, Int, Float, Boolean) -> Unit,
++    onImport: (ByteArray, String, Float, Int, Float, Boolean) -> Unit
+ ) {
+     val cs = MaterialTheme.colorScheme
+     var open by remember { mutableStateOf(false) }
+@@ -1324,6 +1347,28 @@ private fun TerrainPanel(
+     var size by remember { mutableFloatStateOf(64f) }
+     var res by remember { mutableIntStateOf(65) }
+     var height by remember { mutableFloatStateOf(10f) }
++    // 12.2.0 beta 31: one picture over the whole terrain, and a height map picture from the phone
++    var stretch by remember { mutableStateOf(false) }
++    val context = LocalContext.current
++    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
++        if (uri != null) {
++            val bytes = runCatching {
++                context.contentResolver.openInputStream(uri)!!.use { input ->
++                    val out = java.io.ByteArrayOutputStream()
++                    val buf = ByteArray(16 * 1024)
++                    while (true) {
++                        val n = input.read(buf)
++                        if (n < 0) break
++                        out.write(buf, 0, n)
++                        require(out.size() <= 12 * 1024 * 1024) { "the file is over 12 MB" }
++                    }
++                    out.toByteArray()
++                }
++            }.getOrNull() ?: ByteArray(0)
++            val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "heightmap"
++            onImport(bytes, name, size, res, height, stretch)
++        }
++    }
+     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+         Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
+             Text(tr("Terrain"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+@@ -1349,7 +1394,12 @@ private fun TerrainPanel(
+             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                 listOf(4f, 10f, 25f, 60f).forEach { v -> FilterChip(selected = height == v, onClick = { height = v }, label = { Text(v.toInt().toString()) }) }
+             }
+-            Button(onClick = { onCreate(shape, size, res, height) }, enabled = canCreate) { Text(tr("Make terrain")) }
++            FilterChip(selected = stretch, onClick = { stretch = !stretch }, label = { Text(tr("One picture over all")) })
++            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                Button(onClick = { onCreate(shape, size, res, height, stretch) }, enabled = canCreate) { Text(tr("Make terrain")) }
++                OutlinedButton(onClick = { picker.launch(arrayOf("image/*")) }, enabled = canCreate) { Text(tr("Import height map")) }
++            }
++            Text(tr("A height map is a grey picture: black is the ground level, white is the highest point above. Size, detail and highest point are read from the chips above."), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+             Text(tr("Brush"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+             if (!selectedIsTerrain) Text(tr("Select a terrain in the scene to paint it."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+diff --git a/app/src/main/java/com/expressive/keyboard/Scene3dState.kt b/app/src/main/java/com/expressive/keyboard/Scene3dState.kt
+index 790b9db..83b0709 100644
+--- a/app/src/main/java/com/expressive/keyboard/Scene3dState.kt
++++ b/app/src/main/java/com/expressive/keyboard/Scene3dState.kt
+@@ -144,6 +144,27 @@ class SceneObject(
+      */
+     fun copy(): SceneObject = SceneObject(id, model, pos, rot, scale, visible, material, anim, pose)
+ 
++    /**
++     * 12.2.0 beta 31: makes this object, which an earlier list of `objects` named by the same id, look like one that SceneParser.objects has just
++     * made (the same defaults as the constructor), so the new list is read into it and not into a new object.
++     * pos, rot and scale get the shared default arrays: nothing writes into the arrays of a scene object (a patch puts a new array, see above), so
++     * sharing them is safe. Material, anim and pose are new objects as in the constructor, because an animation state is changed by its machine.
++     * rev is new, so a copy for drawing made from the old state is made again.
++     */
++    internal fun recycle(newModel: String) {
++        model = newModel
++        pos = DEF_POS
++        rot = DEF_ROT
++        scale = DEF_SCALE
++        visible = true
++        material = SceneMaterial()
++        anim = AnimPlayState()
++        pose = LinkedHashMap()
++        srcRev = -1
++        mCache = null
++        rev = nextRev()
++    }
++
+     fun apply(m: Map<*, *>) {
+         if (m["model"] is String) model = m["model"] as String
+         if (m.containsKey("pos")) pos = SceneValues.vec3(m["pos"], pos)
+@@ -158,6 +179,10 @@ class SceneObject(
+ 
+     companion object {
+         private val revCounter = java.util.concurrent.atomic.AtomicInteger()
++        // 12.2.0 beta 31: the defaults of a recycled object (see recycle). Never written into.
++        private val DEF_POS = floatArrayOf(0f, 0f, 0f)
++        private val DEF_ROT = floatArrayOf(0f, 0f, 0f)
++        private val DEF_SCALE = floatArrayOf(1f, 1f, 1f)
+         fun nextRev(): Int = revCounter.incrementAndGet()
+     }
+ 
+@@ -311,8 +336,13 @@ class SceneState(
+                 applyObjectEntry(id, v)
+             }
+             is List<*> -> {
++                // 12.2.0 beta 31: the old objects wait in [spare] while the list is read, so an id the list names again is read into its old object
++                // (SceneParser.objects takes it from there) and not into a new one. What is left over is dropped, as before.
++                spare.clear()
++                spare.putAll(objects)
+                 objects.clear()
+-                SceneParser.objects(o).forEach { objects[it.id] = it }
++                SceneParser.objects(o, spare).forEach { objects[it.id] = it }
++                spare.clear()
+                 texList = null
+             }
+         }
+@@ -335,6 +365,9 @@ class SceneState(
+         }
+     }
+ 
++    /** 12.2.0 beta 31: the objects of the scene before a list of `objects` replaced them, only while that list is read (see applyObjectsValue). */
++    private val spare = HashMap<String, SceneObject>()
++
+     /** 12.1.0 beta 15: the pictures the objects name, kept until a patch could change them (a new or removed object, or a `texture` in a material). */
+     private var texList: List<String>? = null
+ 
+@@ -435,7 +468,14 @@ object SceneParser {
+ 
+     fun lights(v: Any?): List<SceneLight> = (v as? List<*>)?.mapNotNull { SceneLight.parse(it) }?.take(MAX_LIGHTS) ?: emptyList()
+ 
+-    fun objects(list: List<*>?): List<SceneObject> {
++    /** 12.2.0 beta 31, for PerfTicks: of the objects the last list made, how many were new objects and how many were old ones read again (see `spare`). */
++    @JvmField var lastBuilt = 0
++    @JvmField var lastRecycled = 0
++
++    /** [spare]: objects of the scene that this list replaces, by id. One the list names again is made new in place (SceneObject.recycle). */
++    fun objects(list: List<*>?, spare: MutableMap<String, SceneObject>? = null): List<SceneObject> {
++        lastBuilt = 0
++        lastRecycled = 0
+         if (list == null) return emptyList()
+         val out = ArrayList<SceneObject>()
+         val seen = HashSet<String>()
+@@ -447,7 +487,16 @@ object SceneParser {
+             var id = m["id"]?.toString()?.take(40)?.takeIf { it.isNotBlank() } ?: "o$i"
+             if (!seen.add(id)) id = "o$i"
+             seen.add(id)
+-            out.add(SceneObject(id, model).also { it.apply(m) })
++            val old = spare?.remove(id)
++            if (old != null) {
++                old.recycle(model)
++                old.apply(m)
++                out.add(old)
++                lastRecycled++
++            } else {
++                out.add(SceneObject(id, model).also { it.apply(m) })
++                lastBuilt++
++            }
+         }
+         return out
+     }
+diff --git a/app/src/main/java/com/expressive/keyboard/SceneFlatPatch.kt b/app/src/main/java/com/expressive/keyboard/SceneFlatPatch.kt
+index a99b8dc..3d1dd25 100644
+--- a/app/src/main/java/com/expressive/keyboard/SceneFlatPatch.kt
++++ b/app/src/main/java/com/expressive/keyboard/SceneFlatPatch.kt
+@@ -13,7 +13,16 @@ package com.expressive.keyboard
+  * The caller has checked that the next value is a map ([FlatReader.peekTag] is W_MAP). No Android class here.
+  */
+ internal object SceneFlatPatch {
++    /**
++     * 12.2.0 beta 31, for PerfTicks: how many objects the last patch carried and how many of them were new (an id the scene did not have yet). The
++     * thread that called [apply] reads them right after it, so they need no lock.
++     */
++    @JvmField var lastObjects = 0
++    @JvmField var lastCreated = 0
++
+     fun apply(r: FlatReader, s: SceneState) {
++        lastObjects = 0
++        lastCreated = 0
+         r.readTag()
+         val n = r.readVarint()
+         var rest: LinkedHashMap<String, Any?>? = null
+@@ -33,16 +42,23 @@ internal object SceneFlatPatch {
+ 
+     private fun readObjects(r: FlatReader, s: SceneState) {
+         if (r.peekTag() != FlatReader.W_MAP) {
++            // a list of objects (it replaces all of them): SceneParser counted how many were new objects and how many were read into old ones
+             s.applyObjectsValue(r.readValue())
++            lastObjects += SceneParser.lastBuilt + SceneParser.lastRecycled
++            lastCreated += SceneParser.lastBuilt
+             return
+         }
+         r.readTag()
+         val n = r.readVarint()
++        lastObjects += n
+         for (i in 0 until n) {
+             val id = r.readText()
+             val existing = s.objects[id]
+             if (existing != null && r.peekTag() == FlatReader.W_MAP) readFields(r, s, existing)
+-            else s.applyObjectEntry(id, r.readValue())
++            else {
++                if (existing == null) lastCreated++
++                s.applyObjectEntry(id, r.readValue())
++            }
+         }
+     }
+ 
+diff --git a/app/src/main/java/com/expressive/keyboard/ScriptEngine.kt b/app/src/main/java/com/expressive/keyboard/ScriptEngine.kt
+index 53b72a1..a45f226 100644
+--- a/app/src/main/java/com/expressive/keyboard/ScriptEngine.kt
++++ b/app/src/main/java/com/expressive/keyboard/ScriptEngine.kt
+@@ -2116,23 +2116,33 @@ object ScriptHost {
+         }
+         // changes the 3D scene of the gl layer with this id (scene: { ... } in the element), see PLUGINS.md "3D scenes": the renderer picks the change up on its next frame
+         val sceneCall = { a: Array<Any?> ->
++            val pushT0 = System.nanoTime()
+             val gid = str(a, 0)
+             val patch = fromJs(a.getOrNull(1)) as? Map<*, *>
+             if (gid.isEmpty() || patch == null) false
+             else {
+                 val named = GlSupport.patchScene(GlSupport.liveKey(id, gid), patch)
+-                if (named == null) false else { registerSceneTexturesTimed(m, named); true }
++                if (named == null) false else {
++                    registerSceneTexturesTimed(m, named)
++                    // 12.2.0 beta 31: the time of this call and the objects it carried, for the tick recorder (PerfTicks)
++                    val carried = patch["objects"]
++                    PerfTicks.push(System.nanoTime() - pushT0, (carried as? Map<*, *>)?.size ?: (carried as? List<*>)?.size ?: 0, 0)
++                    true
++                }
+             }
+         }
+         // 12.1.0 beta 15: from a Lua plugin the patch is read straight from the flat arguments into the scene (no map and list per object).
+         // Anything but (text, table) goes the old way, and so does a call with the switch off.
+         val sceneFlat = fun(r: FlatReader, argc: Int): Any? {
+             if (argc != 2 || r.peekTag() != FlatReader.W_STR) return ScriptBinding.NOT_HANDLED
++            val pushT0 = System.nanoTime()
+             r.readTag()
+             val gid = r.readText()
+             if (gid.isEmpty() || r.peekTag() != FlatReader.W_MAP) return ScriptBinding.NOT_HANDLED
+             val named = GlSupport.patchSceneFlat(GlSupport.liveKey(id, gid), r) ?: return false
+             registerSceneTexturesTimed(m, named)
++            // 12.2.0 beta 31: the time of this call and the objects it carried (SceneFlatPatch counted them), for the tick recorder (PerfTicks)
++            PerfTicks.push(System.nanoTime() - pushT0, SceneFlatPatch.lastObjects, SceneFlatPatch.lastCreated)
+             return true
+         }
+         kb["scene"] = ScriptBinding("scene", sceneFlat) { a -> sceneCall(a) }
+@@ -2193,6 +2203,22 @@ object ScriptHost {
+             val (pos, scale) = placeOf(a.getOrNull(3))
+             Terrain.worldHeight(d, x, z, pos, scale)?.toDouble()
+         }
++        // 12.2.0 beta 31: how the land leans at a point. terrainNormal gives { x, y, z } (a unit vector, y is up) for a tank's pitch and roll;
++        // terrainSlope gives degrees (0 flat, 90 a wall). Both are nil outside the terrain, and read the same file and place as terrainHeight.
++        def(kb, "terrainNormal") { a ->
++            val d = terrain("terrainNormal", str(a, 0))
++            val x = (a.getOrNull(1) as? Number)?.toFloat() ?: throw IllegalArgumentException("terrainNormal(path, x, z): x is a number")
++            val z = (a.getOrNull(2) as? Number)?.toFloat() ?: throw IllegalArgumentException("terrainNormal(path, x, z): z is a number")
++            val (pos, scale) = placeOf(a.getOrNull(3))
++            Terrain.worldNormal(d, x, z, pos, scale)?.let { n -> linkedMapOf<String, Any?>("x" to n[0].toDouble(), "y" to n[1].toDouble(), "z" to n[2].toDouble()) }
++        }
++        def(kb, "terrainSlope") { a ->
++            val d = terrain("terrainSlope", str(a, 0))
++            val x = (a.getOrNull(1) as? Number)?.toFloat() ?: throw IllegalArgumentException("terrainSlope(path, x, z): x is a number")
++            val z = (a.getOrNull(2) as? Number)?.toFloat() ?: throw IllegalArgumentException("terrainSlope(path, x, z): z is a number")
++            val (pos, scale) = placeOf(a.getOrNull(3))
++            Terrain.worldSlope(d, x, z, pos, scale)?.toDouble()
++        }
+         // 12.1.0 beta 53: the PocketLight engine number of this app (docs/POCKETLIGHT.md). A plugin that needs more asks for it in "engine".
+         def(kb, "engine") { PocketLightContract.ENGINE }
+         // 12.1.0 beta 69: the quality tier in force now: "low", "medium" or "high" (it can change while the game runs)
+@@ -2200,7 +2226,7 @@ object ScriptHost {
+         def(kb, "supports") { a ->
+             when (str(a, 0)) {
+                 "shader", "postEffect" -> ModShaders.supported
+-                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "qualityTiers", "uiKit", "positionalAudio", "saveData", "animMachine", "particles3d", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "screenOrientation" -> true
++                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "terrainNormal", "qualityTiers", "uiKit", "positionalAudio", "saveData", "animMachine", "particles3d", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "screenOrientation" -> true
+                 "labelBlur" -> android.os.Build.VERSION.SDK_INT >= 31
+                 "particles", "keyEffects", "pointer" -> true
+                 "sensors" -> ModSensors.available(ctx)
+diff --git a/app/src/main/java/com/expressive/keyboard/Terrain.kt b/app/src/main/java/com/expressive/keyboard/Terrain.kt
+index b2a3fc0..599ff80 100644
+--- a/app/src/main/java/com/expressive/keyboard/Terrain.kt
++++ b/app/src/main/java/com/expressive/keyboard/Terrain.kt
+@@ -4,12 +4,16 @@ package com.expressive.keyboard
+  * 12.1.0 beta 66, PocketLight Phase 4: terrain. A terrain is a grid of heights kept in a file of the plugin:
+  *
+  *   terrain/<n>.json   { "format": "kb-terrain", "version": 1, "name": "Hills", "size": [64, 64], "res": [33, 33],
+- *                        "color": [0.30, 0.55, 0.25], "heights": [ ... 33 x 33 numbers, row by row (z), each row left to right (x) ... ] }
++ *                        "color": [0.30, 0.55, 0.25], "uv": "tile", "heights": [ ... 33 x 33 numbers, row by row (z), each row left to right (x) ... ] }
+  *
+  * A scene uses it like any model file: `models: { ground: "terrain/hills.json" }`. The model is centred on the origin in x and z,
+  * its heights are in y (metres), and it is drawn with one colour (the object's `material.color` changes it). The Plugin Studio
+  * makes the file and paints it with brushes (raise, lower, smooth, flatten).
+  *
++ * 12.2.0 beta 31: `"uv": "stretch"` (optional, `"tile"` is the default) lets one picture cover the whole terrain, the left edge of the picture
++ * on the -x edge and the top of the picture on the -z edge, instead of repeating every 8 metres. A height map picture can be turned into a
++ * terrain ([TerrainImport]), and the slope of the land can be asked ([worldNormal], [worldSlope]).
++ *
+  * No Android classes here, so it is unit-tested on a plain JVM.
+  */
+ object Terrain {
+@@ -38,12 +42,14 @@ object Terrain {
+         val sizeX: Float, val sizeZ: Float,
+         val resX: Int, val resZ: Int,
+         val heights: FloatArray,
+-        val color: FloatArray = floatArrayOf(0.30f, 0.55f, 0.25f)
++        val color: FloatArray = floatArrayOf(0.30f, 0.55f, 0.25f),
++        /** 12.2.0 beta 31: one picture over the whole terrain (uv 0..1) instead of a picture that repeats every 8 metres. */
++        var uvStretch: Boolean = false
+     ) {
+         val stepX: Float get() = sizeX / (resX - 1)
+         val stepZ: Float get() = sizeZ / (resZ - 1)
+         fun at(ix: Int, iz: Int): Float = heights[iz.coerceIn(0, resZ - 1) * resX + ix.coerceIn(0, resX - 1)]
+-        fun copy() = Data(name, sizeX, sizeZ, resX, resZ, heights.copyOf(), color.copyOf())
++        fun copy() = Data(name, sizeX, sizeZ, resX, resZ, heights.copyOf(), color.copyOf(), uvStretch)
+         fun minH(): Float = heights.minOrNull() ?: 0f
+         fun maxH(): Float = heights.maxOrNull() ?: 0f
+     }
+@@ -58,6 +64,7 @@ object Terrain {
+         sb.append("  \"size\": [").append(num(d.sizeX)).append(", ").append(num(d.sizeZ)).append("],\n")
+         sb.append("  \"res\": [").append(d.resX).append(", ").append(d.resZ).append("],\n")
+         sb.append("  \"color\": [").append(num(d.color[0])).append(", ").append(num(d.color[1])).append(", ").append(num(d.color[2])).append("],\n")
++        if (d.uvStretch) sb.append("  \"uv\": \"stretch\",\n")
+         sb.append("  \"heights\": [")
+         for (i in d.heights.indices) {
+             if (i > 0) sb.append(if (i % d.resX == 0) ",\n    " else ", ") else sb.append("\n    ")
+@@ -99,7 +106,7 @@ object Terrain {
+         val h = FloatArray(raw.size) { ((raw[it] as? Number)?.toFloat() ?: 0f).takeIf { x -> x.isFinite() }?.coerceIn(-LIMIT_H, LIMIT_H) ?: 0f }
+         val c = SceneValues.color(v["color"], floatArrayOf(0.30f, 0.55f, 0.25f, 1f))
+         val name = (v["name"] as? String)?.take(60)?.takeIf { it.isNotBlank() } ?: nameOf(path)
+-        return Data(name, sx, sz, rx, rz, h, floatArrayOf(c[0], c[1], c[2]))
++        return Data(name, sx, sz, rx, rz, h, floatArrayOf(c[0], c[1], c[2]), v["uv"] == "stretch")
+     }
+ 
+     /** What is wrong with a terrain file, for the Studio file list. */
+@@ -235,6 +242,63 @@ object Terrain {
+         return linkedMapOf("vertices" to vertices, "indices" to indices)
+     }
+ 
++    /**
++     * 12.2.0 beta 31: how steep the land is at (x, z), in the terrain's own metres: [dh/dx, dh/dz] (metres of height for each metre
++     * across). The slope of the grid points is blended between them, the same way the drawn normals are made, so it changes smoothly
++     * and a tank that tilts by it does not jump at the edge of a square. Null outside the terrain.
++     */
++    fun gradientAt(d: Data, x: Float, z: Float): FloatArray? {
++        val fx = (x / d.sizeX + 0.5f) * (d.resX - 1)
++        val fz = (z / d.sizeZ + 0.5f) * (d.resZ - 1)
++        if (!(fx >= 0f && fz >= 0f && fx <= d.resX - 1f && fz <= d.resZ - 1f)) return null
++        val ix = Math.min(fx.toInt(), d.resX - 2)
++        val iz = Math.min(fz.toInt(), d.resZ - 2)
++        val tx = fx - ix
++        val tz = fz - iz
++        var gx = 0f
++        var gz = 0f
++        for (k in 0 until 4) {
++            val cx = ix + (k and 1)
++            val cz = iz + (k shr 1)
++            val w = (if ((k and 1) == 0) 1f - tx else tx) * (if ((k shr 1) == 0) 1f - tz else tz)
++            gx += w * (d.at(cx + 1, cz) - d.at(cx - 1, cz)) / ((if (cx == 0 || cx == d.resX - 1) 1f else 2f) * d.stepX)
++            gz += w * (d.at(cx, cz + 1) - d.at(cx, cz - 1)) / ((if (cz == 0 || cz == d.resZ - 1) 1f else 2f) * d.stepZ)
++        }
++        return floatArrayOf(gx, gz)
++    }
++
++    /** beta 31: [dh/dx, dh/dz] at the world point (x, z) for a terrain object at [pos] with size [scale] (not rotated); null outside it. */
++    private fun worldGradient(d: Data, x: Float, z: Float, pos: FloatArray, scale: FloatArray): FloatArray? {
++        if (scale[0] == 0f || scale[1] == 0f || scale[2] == 0f) return null
++        val g = gradientAt(d, (x - pos[0]) / scale[0], (z - pos[2]) / scale[2]) ?: return null
++        return floatArrayOf(g[0] * scale[1] / scale[0], g[1] * scale[1] / scale[2])
++    }
++
++    /** beta 31: the unit normal of the land at the world point (x, z) as x, y, z (y is up); null outside the terrain. For a tank's pitch and roll. */
++    fun worldNormal(d: Data, x: Float, z: Float, pos: FloatArray, scale: FloatArray): FloatArray? {
++        val g = worldGradient(d, x, z, pos, scale) ?: return null
++        val len = Math.sqrt((g[0] * g[0] + 1f + g[1] * g[1]).toDouble()).toFloat()
++        return floatArrayOf(-g[0] / len, 1f / len, -g[1] / len)
++    }
++
++    /** beta 31: the slope of the land at the world point (x, z) in degrees (0 is flat, 90 is a wall); null outside the terrain. */
++    fun worldSlope(d: Data, x: Float, z: Float, pos: FloatArray, scale: FloatArray): Float? {
++        val g = worldGradient(d, x, z, pos, scale) ?: return null
++        return Math.toDegrees(Math.atan(Math.sqrt((g[0] * g[0] + g[1] * g[1]).toDouble()))).toFloat()
++    }
++
++    /** beta 31: the steepest slope of the whole terrain in degrees, read at every grid point (for a report). */
++    fun steepestSlope(d: Data): Float {
++        var best = 0.0
++        for (iz in 0 until d.resZ) for (ix in 0 until d.resX) {
++            val gx = (d.at(ix + 1, iz) - d.at(ix - 1, iz)) / ((if (ix == 0 || ix == d.resX - 1) 1f else 2f) * d.stepX)
++            val gz = (d.at(ix, iz + 1) - d.at(ix, iz - 1)) / ((if (iz == 0 || iz == d.resZ - 1) 1f else 2f) * d.stepZ)
++            val a = Math.atan(Math.sqrt((gx * gx + gz * gz).toDouble()))
++            if (a > best) best = a
++        }
++        return Math.toDegrees(best).toFloat()
++    }
++
+     /**
+      * Where a ray ([o] + t * [dir], in the terrain's own metres) first meets the land, as x, y, z; null when it misses.
+      * [dir] need not be a unit vector.
+@@ -325,7 +389,7 @@ object Terrain {
+ 
+     // ------------------------------------------------------------------------------------------------ the model
+ 
+-    /** The mesh of a terrain: one part, two triangles for each square of the grid, smooth normals, uv in tiles of 8 metres. */
++    /** The mesh of a terrain: one part, two triangles for each square of the grid, smooth normals, uv in tiles of 8 metres (or 0..1 with uv stretch). */
+     fun toModel(d: Data): ModelData {
+         val b = PartBuilder(ModelMaterial("terrain", floatArrayOf(d.color[0], d.color[1], d.color[2], 1f), floatArrayOf(0f, 0f, 0f), 0.05f, 8f))
+         val sx = d.stepX
+@@ -336,7 +400,10 @@ object Terrain {
+             val dhx = (d.at(ix + 1, iz) - d.at(ix - 1, iz)) / ((if (ix == 0 || ix == d.resX - 1) 1f else 2f) * sx)
+             val dhz = (d.at(ix, iz + 1) - d.at(ix, iz - 1)) / ((if (iz == 0 || iz == d.resZ - 1) 1f else 2f) * sz)
+             val len = Math.sqrt((dhx * dhx + 1f + dhz * dhz).toDouble()).toFloat()
+-            b.vertex(x, d.at(ix, iz), z, -dhx / len, 1f / len, -dhz / len, x / 8f, z / 8f)
++            // 12.2.0 beta 31: with uv "stretch" the picture covers the whole terrain (0..1), else it repeats every 8 metres
++            val u = if (d.uvStretch) ix / (d.resX - 1f) else x / 8f
++            val vv = if (d.uvStretch) iz / (d.resZ - 1f) else z / 8f
++            b.vertex(x, d.at(ix, iz), z, -dhx / len, 1f / len, -dhz / len, u, vv)
+         }
+         for (iz in 0 until d.resZ - 1) for (ix in 0 until d.resX - 1) {
+             val a = iz * d.resX + ix
+diff --git a/app/src/main/java/com/expressive/keyboard/TerrainImport.kt b/app/src/main/java/com/expressive/keyboard/TerrainImport.kt
+new file mode 100644
+index 0000000..0ef84ad
+--- /dev/null
++++ b/app/src/main/java/com/expressive/keyboard/TerrainImport.kt
+@@ -0,0 +1,84 @@
++package com.expressive.keyboard
++
++/*
++ * 12.2.0 beta 31, PocketLight terrain: a height map picture becomes a terrain file.
++ *
++ * A height map is a grey picture: black is the lowest ground, white is the highest. [GrayPicture] holds one as plain numbers 0..1, so
++ * this part needs no Android class and is unit-tested on a plain JVM. [HeightMapDecoder] makes a GrayPicture from a .png, .jpg or
++ * .webp file on the phone. The top of the picture becomes the -z edge of the terrain and the left of the picture the -x edge.
++ */
++class GrayPicture(val width: Int, val height: Int, val values: FloatArray) {
++    init { require(width > 0 && height > 0 && values.size == width * height) { "a picture of $width x $height needs ${width.toLong() * height} values" } }
++
++    /** The picture at (u, v), both 0..1, blended between the four pixels around it. */
++    fun sample(u: Float, v: Float): Float {
++        val fx = (u.coerceIn(0f, 1f)) * (width - 1)
++        val fy = (v.coerceIn(0f, 1f)) * (height - 1)
++        val x0 = Math.min(fx.toInt(), Math.max(width - 2, 0))
++        val y0 = Math.min(fy.toInt(), Math.max(height - 2, 0))
++        val x1 = Math.min(x0 + 1, width - 1)
++        val y1 = Math.min(y0 + 1, height - 1)
++        val tx = fx - x0
++        val ty = fy - y0
++        val a = values[y0 * width + x0]; val b = values[y0 * width + x1]
++        val c = values[y1 * width + x0]; val e = values[y1 * width + x1]
++        val top = a + (b - a) * tx
++        val bottom = c + (e - c) * tx
++        return top + (bottom - top) * ty
++    }
++}
++
++object TerrainImport {
++    /** The most smoothing passes. A picture has 256 grey levels, so a tall terrain made from it shows steps; smoothing rounds them. */
++    const val MAX_SMOOTH = 8
++
++    /**
++     * A terrain from a height map. The terrain is [sizeX] by [sizeZ] metres with [res] points on each side (2..[Terrain.MAX_RES]); black
++     * is at [low] metres and white at [high] metres ([invert] swaps them). [smooth] passes of a light blur follow (0 keeps the picture as
++     * it is). [stretch] makes a picture on the terrain cover all of it.
++     */
++    fun fromPicture(
++        p: GrayPicture, name: String, sizeX: Float, sizeZ: Float, res: Int,
++        low: Float, high: Float, invert: Boolean, smooth: Int, stretch: Boolean
++    ): Terrain.Data {
++        val n = res.coerceIn(Terrain.MIN_RES, Terrain.MAX_RES)
++        val h = FloatArray(n * n)
++        for (iz in 0 until n) for (ix in 0 until n) {
++            var g = p.sample(ix / (n - 1f), iz / (n - 1f))
++            if (invert) g = 1f - g
++            h[iz * n + ix] = (low + (high - low) * g).coerceIn(-Terrain.LIMIT_H, Terrain.LIMIT_H)
++        }
++        val d = Terrain.Data(name.take(60).ifBlank { "Terrain" }, sizeX.coerceIn(1f, Terrain.MAX_SIZE), sizeZ.coerceIn(1f, Terrain.MAX_SIZE), n, n, h)
++        d.uvStretch = stretch
++        repeat(smooth.coerceIn(0, MAX_SMOOTH)) { blur(d) }
++        return d
++    }
++
++    /** One light blur: every point moves a quarter of the way to the mean of its four neighbours (read as they were before the pass). */
++    private fun blur(d: Terrain.Data) {
++        val before = d.heights.copyOf()
++        for (iz in 0 until d.resZ) for (ix in 0 until d.resX) {
++            fun at(x: Int, z: Int) = before[z.coerceIn(0, d.resZ - 1) * d.resX + x.coerceIn(0, d.resX - 1)]
++            val avg = (at(ix - 1, iz) + at(ix + 1, iz) + at(ix, iz - 1) + at(ix, iz + 1)) / 4f
++            val i = iz * d.resX + ix
++            d.heights[i] = before[i] + (avg - before[i]) * 0.5f
++        }
++    }
++
++    /** A small picture of a terrain in text, for an AI that cannot see it: [cols] by [cols] digits, 0 is the lowest ground and 9 the highest. */
++    fun sketch(d: Terrain.Data, cols: Int = 16): String {
++        val lo = d.minH()
++        val span = d.maxH() - lo
++        val sb = StringBuilder()
++        for (r in 0 until cols) {
++            for (c in 0 until cols) {
++                val x = (c / (cols - 1f) - 0.5f) * d.sizeX
++                val z = (r / (cols - 1f) - 0.5f) * d.sizeZ
++                val t = if (span <= 1e-6f) 0f else (Terrain.heightAt(d, x, z) - lo) / span
++                sb.append(Math.min(9, (t * 10f).toInt()).coerceAtLeast(0))
++            }
++            if (r < cols - 1) sb.append('\n')
++        }
++        return sb.toString()
++    }
++}
+diff --git a/app/src/test/java/com/expressive/keyboard/McpTerrainToolsTest.kt b/app/src/test/java/com/expressive/keyboard/McpTerrainToolsTest.kt
+new file mode 100644
+index 0000000..3184610
+--- /dev/null
++++ b/app/src/test/java/com/expressive/keyboard/McpTerrainToolsTest.kt
+@@ -0,0 +1,137 @@
++package com.expressive.keyboard
++
++import org.json.JSONArray
++import org.json.JSONObject
++import org.junit.After
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/** 12.2.0 beta 31: the MCP tools terrain_info, make_terrain, import_heightmap, edit_terrain and import_texture, with a fake writer. */
++class McpTerrainToolsTest {
++    private class FakeWriter(var text: String?, var on: Boolean = true) : StudioWriter {
++        override fun allowed() = on
++        override fun stored(project: String): String? = if (project == "my.t") text else null
++        override fun save(project: String, old: String, new: String) { text = new }
++        override fun undo(project: String) = false
++        override fun setEnabled(project: String, on: Boolean) {}
++    }
++
++    private fun writer() = FakeWriter(PluginPackage.newPlugin("my.t", "T", true))
++
++    private fun call(w: FakeWriter, name: String, args: String): String = McpTerrains.tools(w).first { it.name == name }.run(JSONObject(args))
++
++    private fun codeOf(block: () -> Unit): String? = try { block(); null } catch (e: McpError) { e.code }
++
++    private fun terrainOf(w: FakeWriter, path: String): Terrain.Data = Terrain.parse(path, PluginPackage.read(w.text!!, path)!!)!!
++
++    @After fun putTheRealDecoderBack() { McpTerrains.decoder = { HeightMapDecoder.decode(it) } }
++
++    @Test
++    fun theToolsHaveDescriptionDocAndSchema() {
++        val tools = McpTerrains.tools(writer())
++        assertEquals(listOf("terrain_info", "make_terrain", "import_heightmap", "edit_terrain", "import_texture"), tools.map { it.name })
++        for (t in tools) { assertTrue(t.description.isNotBlank()); assertTrue(t.doc.isNotBlank()); JSONObject(t.schema) }
++        assertTrue(tools[0].readOnly)
++        assertTrue(tools.drop(1).none { it.readOnly })
++    }
++
++    @Test
++    fun makeATerrainAndTheNextOneGetsAnotherName() {
++        val w = writer()
++        val said = call(w, "make_terrain", """{"project":"my.t","shape":"hills","size":32,"res":17,"height":6,"color":"#336699","uv":"stretch"}""")
++        assertTrue(said.startsWith("Made terrain/hills.json"))
++        val d = terrainOf(w, "terrain/hills.json")
++        assertEquals(17, d.resX)
++        assertEquals(32f, d.sizeX, 0f)
++        assertTrue(d.uvStretch)
++        assertEquals(0x33 / 255f, d.color[0], 1e-4f)
++        assertTrue(d.maxH() <= 6.01f)
++        call(w, "make_terrain", """{"project":"my.t","size":32,"res":17}""")
++        assertNotNull(PluginPackage.read(w.text!!, "terrain/hills2.json"))
++        assertTrue(call(w, "terrain_info", """{"project":"my.t"}""").contains("terrain/hills2.json"))
++    }
++
++    @Test
++    fun badArgumentsAndASwitchedOffWriter() {
++        val w = writer()
++        assertEquals("E_ARGS", codeOf { call(w, "make_terrain", """{"project":"my.t","shape":"moon"}""") })
++        assertEquals("E_ARGS", codeOf { call(w, "make_terrain", """{"project":"my.t","res":1}""") })
++        assertEquals("E_ARGS", codeOf { call(w, "make_terrain", """{"project":"my.t","path":"models/a.json"}""") })
++        assertEquals("E_NOT_FOUND", codeOf { call(w, "make_terrain", """{"project":"nope"}""") })
++        call(w, "make_terrain", """{"project":"my.t","path":"terrain/a.json","res":9}""")
++        assertEquals("E_ARGS", codeOf { call(w, "make_terrain", """{"project":"my.t","path":"terrain/a.json","res":9}""") })
++        call(w, "make_terrain", """{"project":"my.t","path":"terrain/a.json","res":9,"replace":true}""")
++        w.on = false
++        assertEquals("E_WRITE_OFF", codeOf { call(w, "make_terrain", """{"project":"my.t"}""") })
++        assertEquals("E_WRITE_OFF", codeOf { call(w, "edit_terrain", """{"project":"my.t","path":"terrain/a.json","strokes":[]}""") })
++        // reading needs no Write switch
++        assertTrue(call(w, "terrain_info", """{"project":"my.t"}""").contains("terrain/a.json"))
++    }
++
++    @Test
++    fun aHeightMapPictureBecomesALandAndABadOneIsRefused() {
++        val w = writer()
++        w.text = PluginPackage.putBytes(w.text!!, "textures/h.png", byteArrayOf(1, 2, 3))
++        McpTerrains.decoder = { GrayPicture(4, 4, FloatArray(16) { (it % 4) / 3f }) }
++        val said = call(w, "import_heightmap", """{"project":"my.t","picture":"textures/h.png","size":40,"res":9,"height":8,"smooth":0}""")
++        assertTrue(said.startsWith("Made terrain/h.json"))
++        val d = terrainOf(w, "terrain/h.json")
++        assertEquals(0f, d.at(0, 3), 1e-4f)
++        assertEquals(8f, d.at(8, 3), 1e-4f)
++        assertEquals(40f, d.sizeZ, 0f)
++        assertEquals("E_NOT_FOUND", codeOf { call(w, "import_heightmap", """{"project":"my.t","picture":"textures/none.png"}""") })
++        assertEquals("E_ARGS", codeOf { call(w, "import_heightmap", """{"project":"my.t","picture":"scripts/a.lua"}""") })
++        assertEquals("E_ARGS", codeOf { call(w, "import_heightmap", """{"project":"my.t"}""") })
++        McpTerrains.decoder = { null }
++        assertEquals("E_ARGS", codeOf { call(w, "import_heightmap", """{"project":"my.t","picture":"textures/h.png","name":"again"}""") })
++    }
++
++    @Test
++    fun strokesShapeTheLand() {
++        val w = writer()
++        call(w, "make_terrain", """{"project":"my.t","shape":"flat","size":16,"res":17,"path":"terrain/f.json"}""")
++        val before = terrainOf(w, "terrain/f.json")
++        val said = call(w, "edit_terrain", """{"project":"my.t","path":"terrain/f.json","strokes":[{"kind":"raise","x":0,"z":0,"radius":4,"amount":3},{"kind":"flatten","x":6,"z":6,"radius":3,"level":0}]}""")
++        assertTrue(said.startsWith("Edited terrain/f.json: "))
++        val d = terrainOf(w, "terrain/f.json")
++        assertEquals(before.heights[8 * 17 + 8] + 3f, d.at(8, 8), 0.01f)
++        assertEquals(17, d.resX)
++        assertEquals(16f, d.sizeX, 0f)
++        assertEquals("E_ARGS", codeOf { call(w, "edit_terrain", """{"project":"my.t","path":"terrain/f.json","strokes":[{"kind":"flatten","x":0,"z":0}]}""") })
++        assertEquals("E_ARGS", codeOf { call(w, "edit_terrain", """{"project":"my.t","path":"terrain/f.json","strokes":[{"kind":"melt","x":0,"z":0}]}""") })
++        assertEquals("E_ARGS", codeOf { call(w, "edit_terrain", """{"project":"my.t","path":"terrain/f.json","strokes":[]}""") })
++        assertEquals("E_NOT_FOUND", codeOf { call(w, "edit_terrain", """{"project":"my.t","path":"terrain/none.json","strokes":[{"kind":"raise","x":0,"z":0}]}""") })
++    }
++
++    @Test
++    fun theInfoToolReadsPointsAndSaysWhenOneIsOutside() {
++        val w = writer()
++        call(w, "make_terrain", """{"project":"my.t","shape":"hills","size":16,"res":17,"path":"terrain/i.json"}""")
++        val said = call(w, "terrain_info", """{"project":"my.t","path":"terrain/i.json","at":[[0,0],[100,0]]}""")
++        assertTrue(said.contains("slope"))
++        assertTrue(said.contains("(100, 0): outside the terrain"))
++        assertEquals("E_ARGS", codeOf { call(w, "terrain_info", """{"project":"my.t","path":"terrain/i.json","at":[[1]]}""") })
++        assertTrue(call(writer(), "terrain_info", """{"project":"my.t"}""").startsWith("This project has no terrain files"))
++    }
++
++    @Test
++    fun picturesComeInAsBase64AndOtherFilesAreRefused() {
++        val w = writer()
++        val png = PngWriter.encode(2, 2, IntArray(4) { 0xFF336699.toInt() })
++        val b64 = java.util.Base64.getEncoder().encodeToString(png)
++        fun files(name: String, data: String) = JSONArray().put(JSONObject().put("name", name).put("base64", data))
++        val said = JSONObject().put("project", "my.t").put("files", files("Ground Map!.jpg", b64)).let { McpTerrains.tools(w).first { t -> t.name == "import_texture" }.run(it) }
++        assertTrue(said.contains("textures/Ground_Map.png"))
++        assertTrue(PluginPackage.list(w.text!!).any { it.path == "textures/Ground_Map.png" })
++        val again = JSONObject().put("project", "my.t").put("files", files("Ground Map!.png", b64))
++        assertEquals("E_ARGS", codeOf { McpTerrains.tools(w).first { t -> t.name == "import_texture" }.run(again) })
++        again.put("replace", true)
++        McpTerrains.tools(w).first { t -> t.name == "import_texture" }.run(again)
++        val notPicture = JSONObject().put("project", "my.t").put("files", files("a.png", java.util.Base64.getEncoder().encodeToString("hello world".toByteArray())))
++        assertEquals("E_ARGS", codeOf { McpTerrains.tools(w).first { t -> t.name == "import_texture" }.run(notPicture) })
++        val outside = JSONObject().put("project", "my.t").put("folder", "../outside").put("files", files("b.png", b64))
++        assertEquals("E_ARGS", codeOf { McpTerrains.tools(w).first { t -> t.name == "import_texture" }.run(outside) })
++    }
++}
+diff --git a/app/src/test/java/com/expressive/keyboard/PerfRecorderTest.kt b/app/src/test/java/com/expressive/keyboard/PerfRecorderTest.kt
+index 0d9021c..b9d9df7 100644
+--- a/app/src/test/java/com/expressive/keyboard/PerfRecorderTest.kt
++++ b/app/src/test/java/com/expressive/keyboard/PerfRecorderTest.kt
+@@ -118,4 +118,50 @@ class PerfRecorderTest {
+         assertTrue(block, block.startsWith("Bottleneck finder"))
+         assertTrue(block, block.contains("run two"))
+     }
++
++    // ---- 12.2.0 beta 31
++
++    /** Records [n] frames of [layer] with no objects and a draw of [drawMs]; the last one is drawn off the game screen when [lastOnGame] is false. */
++    private fun emptyFrames(n: Int, layer: String, gapMs: Double, drawMs: Double, lastOnGame: Boolean) {
++        for (i in 0 until n) {
++            now += 17L
++            PerfRecorder.frame(
++                layer, ns(gapMs), ns(drawMs), ns(drawMs * 0.7), ns(0.1), ns(0.1), 0L, ns(1.0),
++                1, 0, 10, 0, 100, 0, "medium", if (i == n - 1) lastOnGame else true
++            )
++        }
++    }
++
++    @Test
++    fun aSecondLayerThatDrawsNothingButCostsIsNamed() {
++        frames(80, layer = "world", gapMs = { 16.7 }, drawMs = 6.0)
++        emptyFrames(80, "fx", 18.9, 6.2, true)
++        val v = PerfRecorder.verdictText()
++        assertTrue(v, v.contains("All layers together spend"))
++        assertTrue(v, v.contains("Layer fx draws no objects"))
++        assertFalse(v, v.contains("Layer world draws no objects"))
++    }
++
++    @Test
++    fun oneLayerGetsNoAllLayersLine() {
++        frames(80, gapMs = { 16.7 }, drawMs = 6.0)
++        assertFalse(PerfRecorder.verdictText().contains("All layers together"))
++    }
++
++    @Test
++    fun theScreenLabelCountsFramesAndNotJustTheLastOne() {
++        emptyFrames(100, "world", 16.7, 5.0, false)
++        val t = PerfRecorder.layersText()
++        assertTrue(t, t.contains("(on the game screen,"))
++        assertFalse(t, t.contains("not on the game screen"))
++    }
++
++    @Test
++    fun aLayerNeverOnTheGameScreenSaysSo() {
++        for (i in 0 until 50) {
++            now += 17L
++            PerfRecorder.frame("studio", ns(16.7), ns(5.0), ns(3.0), ns(0.1), ns(0.1), 0L, ns(1.0), 1, 10, 10, 0, 100, 0, "high", false)
++        }
++        assertTrue(PerfRecorder.layersText().contains("(not on the game screen,"))
++    }
+ }
+diff --git a/app/src/test/java/com/expressive/keyboard/PerfTicksTest.kt b/app/src/test/java/com/expressive/keyboard/PerfTicksTest.kt
+new file mode 100644
+index 0000000..a7c436e
+--- /dev/null
++++ b/app/src/test/java/com/expressive/keyboard/PerfTicksTest.kt
+@@ -0,0 +1,187 @@
++package com.expressive.keyboard
++
++import org.junit.After
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Before
++import org.junit.Test
++
++/** 12.2.0 beta 31: the tick recorder (how often the script ticks, what a tick costs, the ticker's step). Plain JVM, no Android classes. */
++class PerfTicksTest {
++    private var now = 1_000_000L
++
++    @Before
++    fun setUp() {
++        PerfTicks.on = true
++        PerfTicks.alloc = null
++        PerfTicks.clock = { now }
++        PerfTicks.reset()
++    }
++
++    @After
++    fun tearDown() {
++        PerfTicks.reset()
++        PerfTicks.alloc = null
++        PerfTicks.clock = { System.currentTimeMillis() }
++    }
++
++    private fun ns(ms: Double): Long = (ms * 1_000_000.0).toLong()
++
++    /**
++     * Records [n] ticks: [dtMs] since the tick before, the ticker on [stepMs], each tick taking [costMs] of which [pushMs] was one kb.scene call
++     * (0: none) carrying [objects] objects, [created] of them new. [heldEvery] > 0 makes every that-many-th tick follow a rest of 20 ms.
++     */
++    private fun ticks(
++        n: Int, dtMs: Long, stepMs: Long, costMs: Double, smoothedMs: Double, pushMs: Double = 0.0, objects: Int = 0, created: Int = 0, heldEvery: Int = 0
++    ) {
++        for (i in 0 until n) {
++            now += dtMs
++            PerfTicks.begin()
++            if (pushMs > 0.0) PerfTicks.push(ns(pushMs), objects, created)
++            val held = if (heldEvery > 0 && i % heldEvery == 0) 20L else 0L
++            PerfTicks.tick(dtMs, stepMs, ns(costMs), smoothedMs, held)
++        }
++    }
++
++    @Test
++    fun nothingRecordedSaysSo() {
++        assertNull(PerfTicks.facts())
++        assertEquals(0L, PerfTicks.tickCount())
++        assertEquals("", PerfTicks.verdictText())
++        assertTrue(PerfTicks.ticksText().contains("No script ticks recorded yet"))
++        assertNull(PerfTicks.reportBlock())
++    }
++
++    @Test
++    fun tooFewTicksAreNotJudged() {
++        ticks(10, 17L, 15L, 3.0, 3.0)
++        assertTrue(PerfTicks.verdictText().contains("too few to judge"))
++    }
++
++    @Test
++    fun theTickIsSplitIntoTheSceneCallAndTheRestOfTheScript() {
++        ticks(100, 67L, 66L, 15.0, 15.0, pushMs = 2.0, objects = 500, created = 3)
++        val f = PerfTicks.facts()!!
++        assertEquals(100L, f.ticks)
++        assertEquals(15.0, f.costAvg, 0.05)
++        assertEquals(2.0, f.pushInTickAvg, 0.05)
++        assertEquals(13.0, f.scriptAvg, 0.1)
++        assertEquals(100L, f.pushes)
++        assertEquals(1.0, f.pushesPerTick, 0.001)
++        assertEquals(500.0, f.objectsPerPush, 0.001)
++        assertEquals(3.0, f.createdPerPush, 0.001)
++    }
++
++    @Test
++    fun aTickerStuckOnTheSlowStepIsNamedAsTheBottleneck() {
++        ticks(120, 67L, 66L, 15.0, 15.1, pushMs = 2.0, objects = 500, created = 3)
++        val f = PerfTicks.facts()!!
++        assertEquals(14.9, f.perSecond, 0.2)
++        assertEquals(1.0, f.slowShare, 0.001)
++        val v = PerfTicks.verdictText()
++        assertTrue(v, v.contains("Bottleneck: the ticker's own throttle"))
++        assertTrue(v, v.contains("66 ms"))
++        assertTrue(v, v.contains("100% on 66 ms"))
++        assertTrue(v, v.contains("kb.scene call 2.0 ms + the rest of the script 13.0 ms"))
++    }
++
++    @Test
++    fun aFastTickerIsNotBlamed() {
++        ticks(120, 16L, 15L, 4.0, 4.0, pushMs = 1.0, objects = 100)
++        val v = PerfTicks.verdictText()
++        assertTrue(v, v.contains("not what holds the scene back"))
++        assertFalse(v, v.contains("Bottleneck"))
++    }
++
++    @Test
++    fun aMidStepIsReportedWithoutCallingItTheSlowestStep() {
++        ticks(120, 40L, 32L, 9.0, 9.0)
++        val v = PerfTicks.verdictText()
++        assertTrue(v, v.contains("slow step"))
++        assertFalse(v, v.contains("slowest step"))
++    }
++
++    @Test
++    fun fastStepButFewTicksPointsAtTheMainThread() {
++        ticks(120, 80L, 15L, 3.0, 3.0)
++        val v = PerfTicks.verdictText()
++        assertTrue(v, v.contains("main thread busy"))
++    }
++
++    @Test
++    fun aSceneCallOutsideATickIsNotPartOfTheTick() {
++        PerfTicks.push(ns(3.0), 10, 0)
++        ticks(40, 17L, 15L, 4.0, 4.0)
++        val f = PerfTicks.facts()!!
++        assertEquals(0.0, f.pushInTickAvg, 0.0001)
++        assertEquals(1L, f.pushes)
++        assertEquals(4.0, f.costAvg, 0.05)
++    }
++
++    @Test
++    fun restsAfterSlowTicksAreCounted() {
++        ticks(100, 50L, 32L, 10.0, 10.0, heldEvery = 2)
++        val f = PerfTicks.facts()!!
++        assertEquals(0.5, f.heldShare, 0.001)
++        assertEquals(20.0, f.heldAvg, 0.001)
++        assertTrue(PerfTicks.verdictText().contains("held back"))
++    }
++
++    @Test
++    fun allocationPerSecondAndPerTickComeFromTheCounter() {
++        var bytes = 0L
++        PerfTicks.alloc = { bytes }
++        for (i in 0 until 100) {
++            now += 100L
++            bytes += 5L * 1048576L
++            PerfTicks.begin()
++            PerfTicks.tick(100L, 66L, ns(10.0), 10.0, 0L)
++        }
++        val f = PerfTicks.facts()!!
++        // the counter read when the first second began (5 MB) and when the last began (500 MB), 10 seconds apart
++        assertEquals(49.5, f.allocMbPerSec, 0.01)
++        assertEquals(4.95, f.allocMbPerTick, 0.01)
++        assertTrue(PerfTicks.verdictText().contains("Allocation: 49.5 MB per second"))
++    }
++
++    @Test
++    fun withoutACounterAllocationIsSaidToBeUnmeasured() {
++        ticks(60, 17L, 15L, 4.0, 4.0)
++        val f = PerfTicks.facts()!!
++        assertTrue(f.allocMbPerSec < 0.0)
++        assertTrue(PerfTicks.verdictText().contains("no allocation counter"))
++    }
++
++    @Test
++    fun theTimelineHasARowPerSecondAndTheReportBlockHoldsTheVerdict() {
++        ticks(200, 50L, 32L, 8.0, 8.0, pushMs = 1.0, objects = 50)
++        val t = PerfTicks.timelineText(10)
++        assertTrue(t, t.contains("ticks  cost avg"))
++        assertTrue(t.lines().size >= 4)
++        val block = PerfTicks.reportBlock()
++        assertNotNull(block)
++        assertTrue(block!!.startsWith("Script ticks (every call of the frame event"))
++    }
++
++    @Test
++    fun resetEmptiesTheTicksAndSoDoesTheFlightRecorderReset() {
++        ticks(50, 17L, 15L, 4.0, 4.0)
++        PerfTicks.reset()
++        assertEquals(0L, PerfTicks.tickCount())
++        ticks(50, 17L, 15L, 4.0, 4.0)
++        PerfRecorder.reset()
++        assertEquals(0L, PerfTicks.tickCount())
++        assertNull(PerfTicks.facts())
++    }
++
++    @Test
++    fun nothingIsRecordedWhileItIsOff() {
++        PerfTicks.on = false
++        ticks(50, 17L, 15L, 4.0, 4.0, pushMs = 1.0)
++        PerfTicks.on = true
++        assertEquals(0L, PerfTicks.tickCount())
++    }
++}
+diff --git a/app/src/test/java/com/expressive/keyboard/SceneRecycleTest.kt b/app/src/test/java/com/expressive/keyboard/SceneRecycleTest.kt
+new file mode 100644
+index 0000000..a06cabb
+--- /dev/null
++++ b/app/src/test/java/com/expressive/keyboard/SceneRecycleTest.kt
+@@ -0,0 +1,74 @@
++package com.expressive.keyboard
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNotEquals
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertSame
++import org.junit.Test
++
++/**
++ * 12.2.0 beta 31: a list of `objects` replaces all objects of a scene, but an id the list names again is read into its old object (SceneObject.recycle)
++ * and not into a new one. The scene must look exactly as if every object were new. Plain JVM, no Android classes.
++ */
++class SceneRecycleTest {
++    private fun obj(id: String, vararg kv: Pair<String, Any?>): Map<String, Any?> = mapOf<String, Any?>("id" to id, "model" to "cube") + kv
++
++    private fun text(s: SceneState): String = s.objects.values.joinToString("\n") { o ->
++        listOf(o.id, o.model, o.pos.joinToString(","), o.rot.joinToString(","), o.scale.joinToString(","), o.visible, o.material.color?.joinToString(",")).joinToString(" ")
++    }
++
++    @Test
++    fun anIdNamedAgainKeepsItsObjectAndFieldsLeftOutGoBackToTheDefaults() {
++        val s = SceneState()
++        s.applyObjectsValue(listOf(obj("a", "pos" to listOf(1.0, 2.0, 3.0), "visible" to false, "scale" to listOf(2.0, 2.0, 2.0)), obj("b")))
++        val a1 = s.objects["a"]!!
++        val rev1 = a1.rev
++        s.applyObjectsValue(listOf(obj("a"), obj("c")))
++        assertSame(a1, s.objects["a"])
++        assertEquals("a cube 0.0,0.0,0.0 0.0,0.0,0.0 1.0,1.0,1.0 true null\nc cube 0.0,0.0,0.0 0.0,0.0,0.0 1.0,1.0,1.0 true null", text(s))
++        assertNull(s.objects["b"])
++        assertNotNull(s.objects["c"])
++        assertNotEquals(rev1, a1.rev)
++        assertEquals(1, SceneParser.lastBuilt)
++        assertEquals(1, SceneParser.lastRecycled)
++    }
++
++    @Test
++    fun theSceneLooksLikeOneBuiltFromNothing() {
++        val first = listOf(obj("a", "pos" to listOf(5.0, 5.0, 5.0), "material" to mapOf("color" to "#ff0000")), obj("b", "rot" to listOf(0.0, 90.0, 0.0)))
++        val second = listOf(obj("b", "pos" to listOf(1.0, 0.0, 0.0)), obj("a", "scale" to 3.0), obj("d", "visible" to false))
++        val recycled = SceneState()
++        recycled.applyObjectsValue(first)
++        recycled.applyObjectsValue(second)
++        val fresh = SceneState()
++        fresh.applyObjectsValue(second)
++        assertEquals(text(fresh), text(recycled))
++        assertEquals(fresh.objects.keys.toList(), recycled.objects.keys.toList())
++    }
++
++    @Test
++    fun theSharedDefaultsStayZeroAndOneWhenAnObjectIsPatchedLater() {
++        val s = SceneState()
++        s.applyObjectsValue(listOf(obj("a")))
++        s.applyObjectsValue(listOf(obj("a")))
++        s.applyObjectsValue(mapOf("a" to mapOf("pos" to listOf(9.0, 9.0, 9.0), "scale" to listOf(4.0, 4.0, 4.0))))
++        s.applyObjectsValue(listOf(obj("a"), obj("y")))
++        for (id in listOf("a", "y")) {
++            val o = s.objects[id]!!
++            assertEquals("0.0,0.0,0.0", o.pos.joinToString(","))
++            assertEquals("1.0,1.0,1.0", o.scale.joinToString(","))
++        }
++    }
++
++    @Test
++    fun aDuplicateIdIsStillRenamedAndAnEmptyListClearsTheScene() {
++        val s = SceneState()
++        s.applyObjectsValue(listOf(obj("a"), obj("a"), obj("b")))
++        assertEquals(listOf("a", "o1", "b"), s.objects.keys.toList())
++        s.applyObjectsValue(listOf(obj("a"), obj("a"), obj("b")))
++        assertEquals(listOf("a", "o1", "b"), s.objects.keys.toList())
++        s.applyObjectsValue(emptyList<Any>())
++        assertEquals(0, s.objects.size)
++    }
++}
+diff --git a/app/src/test/java/com/expressive/keyboard/TerrainImportTest.kt b/app/src/test/java/com/expressive/keyboard/TerrainImportTest.kt
+new file mode 100644
+index 0000000..6ec90c5
+--- /dev/null
++++ b/app/src/test/java/com/expressive/keyboard/TerrainImportTest.kt
+@@ -0,0 +1,115 @@
++package com.expressive.keyboard
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/** 12.2.0 beta 31: a height map picture becomes a terrain; the slope and normal of the land; the uv switch. */
++class TerrainImportTest {
++    /** Black at the left edge, white at the right edge. */
++    private fun ramp(w: Int, h: Int) = GrayPicture(w, h, FloatArray(w * h) { (it % w) / (w - 1f) })
++
++    /** A plane that rises 0.5 m for every metre in x: 17 points, 16 m, one metre apart. */
++    private fun slope(): Terrain.Data = Terrain.Data("s", 16f, 16f, 17, 17, FloatArray(17 * 17) { 0.5f * ((it % 17) - 8) })
++
++    @Test
++    fun blackIsLowAndWhiteIsHigh() {
++        val d = TerrainImport.fromPicture(ramp(5, 5), "r", 40f, 40f, 9, 0f, 10f, false, 0, false)
++        assertEquals(9, d.resX)
++        assertEquals(0f, d.at(0, 4), 1e-4f)
++        assertEquals(10f, d.at(8, 4), 1e-4f)
++        assertEquals(5f, d.at(4, 0), 1e-3f)
++    }
++
++    @Test
++    fun invertAndTheRangeMoveTheHeights() {
++        val inv = TerrainImport.fromPicture(ramp(5, 5), "r", 40f, 40f, 9, 0f, 10f, true, 0, false)
++        assertEquals(10f, inv.at(0, 4), 1e-4f)
++        assertEquals(0f, inv.at(8, 4), 1e-4f)
++        val ranged = TerrainImport.fromPicture(ramp(5, 5), "r", 40f, 40f, 9, -2f, 6f, false, 0, false)
++        assertEquals(-2f, ranged.at(0, 0), 1e-4f)
++        assertEquals(6f, ranged.at(8, 0), 1e-4f)
++    }
++
++    @Test
++    fun theTopOfThePictureIsTheFirstRow() {
++        val p = GrayPicture(4, 4, FloatArray(16) { if (it < 4) 1f else 0f })
++        val d = TerrainImport.fromPicture(p, "t", 30f, 30f, 5, 0f, 8f, false, 0, false)
++        assertEquals(8f, d.at(2, 0), 1e-4f)
++        assertEquals(0f, d.at(2, 4), 1e-4f)
++    }
++
++    @Test
++    fun smoothingRoundsAStepAndTheDetailIsKeptInRange() {
++        val step = GrayPicture(8, 8, FloatArray(64) { if (it % 8 < 4) 0f else 1f })
++        val raw = TerrainImport.fromPicture(step, "s", 32f, 32f, 9, 0f, 10f, false, 0, false)
++        val soft = TerrainImport.fromPicture(step, "s", 32f, 32f, 9, 0f, 10f, false, 4, false)
++        fun biggestJump(d: Terrain.Data): Float { var m = 0f; for (i in 0 until d.resX - 1) m = Math.max(m, Math.abs(d.at(i + 1, 4) - d.at(i, 4))); return m }
++        assertTrue(biggestJump(soft) < biggestJump(raw))
++        assertEquals(Terrain.MAX_RES, TerrainImport.fromPicture(step, "s", 32f, 32f, 5000, 0f, 1f, false, 0, false).resX)
++    }
++
++    @Test
++    fun aStretchedTerrainKeepsItsUvInTheFile() {
++        val d = TerrainImport.fromPicture(ramp(4, 4), "s", 20f, 20f, 5, 0f, 3f, false, 0, true)
++        assertTrue(d.uvStretch)
++        val text = Terrain.toText(d)
++        assertTrue(text.contains("\"uv\": \"stretch\""))
++        assertTrue(Terrain.parse("terrain/s.json", text)!!.uvStretch)
++        assertTrue(!Terrain.parse("terrain/h.json", Terrain.toText(Terrain.create("h", 16f, 9, 3f, 0.5f, 1, Terrain.SHAPE_HILLS)))!!.uvStretch)
++        assertTrue(d.copy().uvStretch)
++    }
++
++    @Test
++    fun theSketchUsesDigitsFromZeroToNine() {
++        val d = TerrainImport.fromPicture(ramp(8, 8), "r", 32f, 32f, 17, 0f, 10f, false, 0, false)
++        val rows = TerrainImport.sketch(d, 10).lines()
++        assertEquals(10, rows.size)
++        assertEquals('0', rows[0][0])
++        assertEquals('9', rows[0][9])
++        assertTrue(TerrainImport.sketch(Terrain.create("f", 16f, 9, 0f, 0.5f, 1, Terrain.SHAPE_FLAT), 4).all { it == '0' || it == '\n' })
++    }
++
++    @Test
++    fun aSlopeGivesItsGradientNormalAndAngle() {
++        val d = slope()
++        val g = Terrain.gradientAt(d, 2.3f, -1.1f)!!
++        assertEquals(0.5f, g[0], 1e-4f)
++        assertEquals(0f, g[1], 1e-4f)
++        val one = floatArrayOf(1f, 1f, 1f)
++        val zero = floatArrayOf(0f, 0f, 0f)
++        assertEquals(26.565f, Terrain.worldSlope(d, 2.3f, -1.1f, zero, one)!!, 0.01f)
++        val n = Terrain.worldNormal(d, 2.3f, -1.1f, zero, one)!!
++        assertEquals(-0.4472f, n[0], 1e-3f)
++        assertEquals(0.8944f, n[1], 1e-3f)
++        assertEquals(0f, n[2], 1e-4f)
++        assertEquals(1f, n[0] * n[0] + n[1] * n[1] + n[2] * n[2], 1e-4f)
++    }
++
++    @Test
++    fun flatLandIsFlatAndTheSizeOfTheObjectChangesTheAngle() {
++        val flat = Terrain.Data("f", 16f, 16f, 17, 17, FloatArray(17 * 17))
++        val one = floatArrayOf(1f, 1f, 1f)
++        val zero = floatArrayOf(0f, 0f, 0f)
++        assertEquals(0f, Terrain.worldSlope(flat, 1f, 1f, zero, one)!!, 1e-4f)
++        assertEquals(1f, Terrain.worldNormal(flat, 1f, 1f, zero, one)!![1], 1e-4f)
++        // twice as tall: 1 m of height for every metre across, so 45 degrees
++        assertEquals(45f, Terrain.worldSlope(slope(), 0f, 0f, zero, floatArrayOf(1f, 2f, 1f))!!, 0.01f)
++        // twice as wide: 0.25 m of height for every metre across
++        assertEquals(Math.toDegrees(Math.atan(0.25)).toFloat(), Terrain.worldSlope(slope(), 0f, 0f, zero, floatArrayOf(2f, 1f, 2f))!!, 0.01f)
++    }
++
++    @Test
++    fun outsideTheTerrainThereIsNoSlopeAndTheSteepestIsFound() {
++        val d = slope()
++        val one = floatArrayOf(1f, 1f, 1f)
++        val zero = floatArrayOf(0f, 0f, 0f)
++        assertNull(Terrain.worldSlope(d, 50f, 0f, zero, one))
++        assertNull(Terrain.worldNormal(d, 0f, -50f, zero, one))
++        assertNull(Terrain.gradientAt(d, 9f, 0f))
++        assertNotNull(Terrain.gradientAt(d, 8f, 8f))
++        assertEquals(26.565f, Terrain.steepestSlope(d), 0.01f)
++    }
++}
+diff --git a/docs/MCP.md b/docs/MCP.md
+index 298dc8a..dc8a07b 100644
+--- a/docs/MCP.md
++++ b/docs/MCP.md
+@@ -13,7 +13,7 @@ MCP (Model Context Protocol) lets an AI assistant call tools on your phone. Pock
+ - A wrong token gets 401. After 10 wrong tokens in a minute every request gets 429 for the rest of the minute.
+ - Tools that change a project work only while **Write** is on (MCP page, off by default). The public link goes through the PocketLight relay.
+ - Team slots: the user can make up to 4 slots on the MCP page (A to D). Each slot has its own link, `/<slot token>/mcp`, and its own token. The first call on a slot is a request that the user accepts or rejects. A slot holds permissions: **scripts**, **scenes**, **assets** and **play**, and each permission belongs to one slot at a time. A slot sees only the tools its permissions allow, a refused call answers `E_DENIED`, and the slot's name goes on its notes, tasks and file locks. The main link is not a slot and keeps full access. The team tools (`team_board`, `post_note`, `read_notes`, `add_task`, `claim_task`, `set_task`) change only the team board, never a project, and need no Write switch.
+-- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity), `edit_object`, `add_object` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `make_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound` and `import_sound`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod` and `restore_mod`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.
++- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity, terrain), `edit_object`, `add_object`, `make_terrain`, `import_heightmap`, `edit_terrain` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `make_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound` and `import_texture`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod` and `restore_mod`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.
+ 
+ Test from Termux:
+ 
+@@ -54,6 +54,11 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
+ | `mesh_info` | Look at the editable meshes of a project (read-only) |
+ | `texture_info` | Look at the pictures of a project (read-only) |
+ | `make_texture` | Make a flat colour or gradient picture (changes a project) |
++| `terrain_info` | Look at a terrain (read-only) |
++| `make_terrain` | Make a terrain (changes a project) |
++| `import_heightmap` | Make a terrain from a height map picture (changes a project) |
++| `edit_terrain` | Shape a terrain with strokes (changes a project) |
++| `import_texture` | Import pictures (changes a project) |
+ | `scene_materials` | Look at the material slots and pictures of a scene file (read-only) |
+ | `set_object_texture` | Put a picture on an object of a scene file (changes a project) |
+ | `set_material_slot` | Make or change a named material of a scene file (changes a project) |
+@@ -455,11 +460,11 @@ Arguments (JSON schema):
+ 
+ ### `read_perf`
+ 
+-Reads what the 3D layers recorded while a game ran on the phone: a verdict that names the bottleneck (GPU, scene preparation, draw calls or the script), where the GL thread's time went, the worst frames with a cause each, a timeline with one row per second, or the whole diagnostic report. The recorder is always on and needs no Write switch.
++Reads what the 3D layers recorded while a game ran on the phone: a verdict that names the bottleneck (GPU, scene preparation, draw calls or the script), where the GL thread's time went, the worst frames with a cause each, a timeline with one row per second, how often the game's script ticks and how long a tick takes, or the whole diagnostic report. The recorder is always on and needs no Write switch.
+ 
+ Use it when a game is slow, or when you cannot tell whether it is. You play blind, and this is how you see. The recorder fills while a 3D game draws on the phone (the game screen, or the Studio's Scene tab) and nothing has to be switched on. A run that `play_project` makes in the background draws nothing, so it leaves nothing to read.
+ 
+-Start with `verdict`. It says in plain words whether the GL thread is the limit or is waiting, and which part is the bottleneck: the GPU (the buffer swap waits), CPU scene preparation (too many objects), draw calls, or the script (the loop has nothing new to draw). Then `layers` shows where each millisecond of the draw went (scene, collect, sort and groups, snapshot, swap), `worst` lists the slowest frames with a cause each (and says when the garbage collector ran in that second), and `timeline` gives one row per second with fps, frame and draw times, objects, resolution, heat, heap and collections, so you see when it got bad. `report` returns the whole diagnostic report that Share diagnostic report sends, in parts of about 24,000 characters; the answer ends with the offset to continue from. Many lines of that report fill only while Collect timings is on (Diagnostics page), and the answer says whether it is.
++Start with `verdict`. It says in plain words whether the GL thread is the limit or is waiting, and which part is the bottleneck: the GPU (the buffer swap waits), CPU scene preparation (too many objects), draw calls, or the script (the loop has nothing new to draw). Then `layers` shows where each millisecond of the draw went (scene, collect, sort and groups, snapshot, swap), `worst` lists the slowest frames with a cause each (and says when the garbage collector ran in that second), and `timeline` gives one row per second with fps, frame and draw times, objects, resolution, heat, heap and collections, so you see when it got bad. `ticks` is about the script and not the GL thread: how many times a second the game's script ticks, what a tick costs (the kb.scene call and the rest of the script apart), the step the ticker chose (it holds a game to 15 ticks a second when a tick is expensive), the objects per kb.scene call and the allocation per second. The verdict adds the same lines at its end, so read `ticks` when the verdict says the script. `report` returns the whole diagnostic report that Share diagnostic report sends, in parts of about 24,000 characters; the answer ends with the offset to continue from. Many lines of that report fill only while Collect timings is on (Diagnostics page), and the answer says whether it is.
+ 
+ To measure one thing: `mark_perf` with `reset` true, let the game run for 30 seconds with the camera moving, then `read_perf`. Compare two runs only with the same resolution setting. A gap of 100 ms or more after idle passes is a still scene with nothing to draw, so it is counted apart and never as a slow frame.
+ 
+@@ -480,10 +485,11 @@ Arguments (JSON schema):
+         "layers",
+         "worst",
+         "timeline",
++        "ticks",
+         "all",
+         "report"
+       ],
+-      "description": "What to read: verdict (default), layers, worst, timeline, all (verdict, layers, worst and the last 20 seconds) or report (the whole diagnostic report, in parts)."
++      "description": "What to read: verdict (default), layers, worst, timeline, ticks (how often the script ticks, what a tick costs and the ticker's step), all (verdict, layers, worst and the last 20 seconds) or report (the whole diagnostic report, in parts)."
+     },
+     "layer": {
+       "type": "string",
+@@ -491,7 +497,7 @@ Arguments (JSON schema):
+     },
+     "seconds": {
+       "type": "integer",
+-      "description": "For timeline: how many of the newest seconds, 5 to 300. Default 30."
++      "description": "For timeline and ticks: how many of the newest seconds, 5 to 300. Default 30."
+     },
+     "offset": {
+       "type": "integer",
+@@ -987,6 +993,284 @@ Arguments (JSON schema):
+ }
+ ```
+ 
++### `terrain_info`
++
++Reads the terrain files of a project (terrain/<name>.json): size, points, lowest and highest ground, the steepest slope and a small picture of the heights in digits. With at it also gives the height, slope and normal at points. It changes nothing.
++
++Use it to see land you cannot look at. Without path it lists up to 12 terrain files. With path it reports one terrain and draws it as 16 rows of 16 digits: 0 is the lowest ground and 9 the highest, the top row is the -z edge and the left column the -x edge. at is a list of up to 20 points, each [x, z] in metres from the centre of the terrain (read with the terrain at the origin and size 1). Each point gives the ground height, the slope in degrees (0 is flat, 90 is a wall) and the normal, or says that it is outside the terrain. Needs no Write switch.
++
++Arguments (JSON schema):
++
++```json
++{
++  "type": "object",
++  "properties": {
++    "project": {
++      "type": "string"
++    },
++    "path": {
++      "type": "string",
++      "description": "One terrain file, for example terrain/hills.json."
++    },
++    "at": {
++      "type": "array",
++      "items": {
++        "type": "array",
++        "items": {
++          "type": "number"
++        }
++      },
++      "description": "Points [x, z] in metres from the centre of the terrain."
++    }
++  },
++  "required": [
++    "project"
++  ]
++}
++```
++
++### `make_terrain`
++
++Makes a terrain file (terrain/<name>.json): hills, flat, island or valley land with a size, a number of points and a highest point. The same seed gives the same land. Needs the Write switch on the phone.
++
++shape is hills (the default), flat, island or valley. size is the metres across, 1 to 5000 (default 64). res is the points on a side, 2 to 200 (default 65); every point is a vertex, so 129 points make about 16,600 vertices. height is the highest point in metres (default 10). roughness is 0 to 1 (default 0.5) and seed a whole number (default 1). color is #RRGGBB for the ground. uv is tile (a picture repeats every 8 metres, the default) or stretch (one picture covers the whole terrain). Without path the file is terrain/<name>.json, with a number added when the name is taken; with path you choose the file, and a file that is already there is only replaced when you send replace: true. The answer reports the land and draws it in digits. To use it, name it in the models of a scene file (read_docs pocketlight, Terrain files) and add an object that uses that model; a picture goes on it with set_object_texture. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
++
++Arguments (JSON schema):
++
++```json
++{
++  "type": "object",
++  "properties": {
++    "project": {
++      "type": "string"
++    },
++    "shape": {
++      "type": "string",
++      "enum": [
++        "hills",
++        "flat",
++        "island",
++        "valley"
++      ]
++    },
++    "size": {
++      "type": "number"
++    },
++    "res": {
++      "type": "integer"
++    },
++    "height": {
++      "type": "number"
++    },
++    "roughness": {
++      "type": "number"
++    },
++    "seed": {
++      "type": "integer"
++    },
++    "color": {
++      "type": "string"
++    },
++    "uv": {
++      "type": "string",
++      "enum": [
++        "tile",
++        "stretch"
++      ]
++    },
++    "name": {
++      "type": "string"
++    },
++    "path": {
++      "type": "string"
++    },
++    "replace": {
++      "type": "boolean"
++    }
++  },
++  "required": [
++    "project"
++  ]
++}
++```
++
++### `import_heightmap`
++
++Makes a terrain file from a grey picture of the project (.png, .jpg or .webp): black is the lowest ground and white the highest. Needs the Write switch on the phone.
++
++picture is the path of a picture of the project, for example textures/hills.png; put one there first with import_texture or the Textures button of the Files tab. The top of the picture becomes the -z edge of the terrain and the left of the picture the -x edge. size is the metres across (default 64) and size_z the other side (default the same as size). res is the points on a side, 2 to 200 (default 129); a picture larger than 1024 pixels on a side is read at a smaller size. height is the height of white in metres (default 10) and low the height of black (default 0); invert swaps them. smooth is 0 to 8 light blur passes (default 1): a picture has only 256 grey levels, so a tall terrain shows steps, and smoothing rounds them. uv is tile or stretch as in make_terrain; stretch lets a ground picture cover the whole land. name, path and replace work as in make_terrain. The answer reports the land and draws it in digits. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
++
++Arguments (JSON schema):
++
++```json
++{
++  "type": "object",
++  "properties": {
++    "project": {
++      "type": "string"
++    },
++    "picture": {
++      "type": "string"
++    },
++    "size": {
++      "type": "number"
++    },
++    "size_z": {
++      "type": "number"
++    },
++    "res": {
++      "type": "integer"
++    },
++    "height": {
++      "type": "number"
++    },
++    "low": {
++      "type": "number"
++    },
++    "invert": {
++      "type": "boolean"
++    },
++    "smooth": {
++      "type": "integer"
++    },
++    "uv": {
++      "type": "string",
++      "enum": [
++        "tile",
++        "stretch"
++      ]
++    },
++    "name": {
++      "type": "string"
++    },
++    "path": {
++      "type": "string"
++    },
++    "replace": {
++      "type": "boolean"
++    }
++  },
++  "required": [
++    "project",
++    "picture"
++  ]
++}
++```
++
++### `edit_terrain`
++
++Changes the heights of a terrain file with brush strokes: raise, lower, smooth or flatten. Needs the Write switch on the phone.
++
++path is the terrain file. strokes is a list of up to 100 strokes, applied in order: { kind, x, z, radius, amount, strength, level }. x and z are metres from the centre of the terrain. kind is raise or lower (amount is the metres moved at the centre of the stroke, default 1), smooth (strength 0 to 1, default 0.5) or flatten (level is the height to pull toward, required; strength 0 to 1, default 1). radius is in metres (default 8) and a stroke fades out toward its edge. The file is written again with the same size, points, colour and uv. The answer says how many strokes changed the ground and draws the land in digits. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
++
++Arguments (JSON schema):
++
++```json
++{
++  "type": "object",
++  "properties": {
++    "project": {
++      "type": "string"
++    },
++    "path": {
++      "type": "string"
++    },
++    "strokes": {
++      "type": "array",
++      "items": {
++        "type": "object",
++        "properties": {
++          "kind": {
++            "type": "string",
++            "enum": [
++              "raise",
++              "lower",
++              "smooth",
++              "flatten"
++            ]
++          },
++          "x": {
++            "type": "number"
++          },
++          "z": {
++            "type": "number"
++          },
++          "radius": {
++            "type": "number"
++          },
++          "amount": {
++            "type": "number"
++          },
++          "strength": {
++            "type": "number"
++          },
++          "level": {
++            "type": "number"
++          }
++        },
++        "required": [
++          "kind",
++          "x",
++          "z"
++        ]
++      }
++    }
++  },
++  "required": [
++    "project",
++    "path",
++    "strokes"
++  ]
++}
++```
++
++### `import_texture`
++
++Adds ready-made pictures (.png, .jpg or .webp) to the project's textures folder, sent as base64. A height map or a ground picture can come this way. Needs the Write switch on the phone.
++
++Send each picture as base64 with a name, for example { name: 'ground.png', base64: '...' }. The kind of picture is read from the first bytes of the file and the file gets the matching ending (.png, .jpg or .webp), so a wrong ending in the name does not matter. Only letters, digits, _ . and - are kept in the name. folder is another folder than textures. Up to 4 files in one call, and about 700 KB of files, because the request body is limited to 1 MB and base64 adds a third; a file over 700,000 bytes is refused. A name that is already used is an error unless replace is true. Nothing is saved when one file is refused. The answer gives the size in pixels and what the picture costs, as texture_info does. Use a picture as a height map with import_heightmap, or on an object with set_object_texture. Only use pictures the user has the right to use. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
++
++Arguments (JSON schema):
++
++```json
++{
++  "type": "object",
++  "properties": {
++    "project": {
++      "type": "string"
++    },
++    "files": {
++      "type": "array",
++      "items": {
++        "type": "object",
++        "properties": {
++          "name": {
++            "type": "string"
++          },
++          "base64": {
++            "type": "string"
++          }
++        },
++        "required": [
++          "name",
++          "base64"
++        ]
++      }
++    },
++    "folder": {
++      "type": "string"
++    },
++    "replace": {
++      "type": "boolean"
++    }
++  },
++  "required": [
++    "project",
++    "files"
++  ]
++}
++```
++
+ ### `scene_materials`
+ 
+ Reads a scene file (scenes/<name>.json) and lists its material slots (name, picture, colour, how many objects use each) and the objects that have a picture or a slot. Without path it reads the first scene file.
+diff --git a/docs/POCKETLIGHT.md b/docs/POCKETLIGHT.md
+index 45837e4..24983e2 100644
+--- a/docs/POCKETLIGHT.md
++++ b/docs/POCKETLIGHT.md
+@@ -164,7 +164,7 @@ scenes/house.json
+ ```
+ terrain/hills.json
+ { "format": "kb-terrain", "version": 1, "name": "Hills", "size": [64, 64], "res": [65, 65],
+-  "color": [0.30, 0.55, 0.25], "heights": [ ...65 x 65 numbers, row by row (z), left to right (x)... ] }
++  "color": [0.30, 0.55, 0.25], "uv": "tile", "heights": [ ...65 x 65 numbers, row by row (z), left to right (x)... ] }
+ ```
+ 
+ - A terrain is a model file: `models: { ground: "terrain/hills.json" }`, then `{ id: "land", model: "ground" }`. It is centred on the origin in x and z; the heights are in y, in metres. One colour (the object's `material.color` changes it). Normals are smooth; the picture repeats every 8 metres, so a `material.texture` tiles.
+@@ -172,6 +172,12 @@ terrain/hills.json
+ - The Studio's **Terrain** panel makes one (Hills, Flat, Island, Valley; size, detail, highest point) into the open scene file and paints the selected one with Raise, Lower, Smooth and Flatten brushes. A terrain lives in a scene file, so open or save one first. The brush changes the heights in memory and shows at once; Save scene keeps the link and the heights are written to the file; Update plugin installs them. The brush needs a terrain with rotation 0, 0, 0.
+ - Check with `kb.supports("terrainFiles")`.
+ 
++### Height maps, pictures and the MCP tools (12.2.0 beta 31)
++
++- **uv.** `"uv": "stretch"` in a terrain file puts one picture over the whole terrain (the left of the picture on the -x edge, the top on the -z edge). Without it (`"tile"`, the default) the picture repeats every 8 metres. Put the picture on the terrain object with `material.texture`.
++- **Height map.** A grey picture becomes a terrain: black is the lowest ground, white the highest, and the top of the picture is the -z edge. In the Studio's **Terrain** panel, **Import height map** picks a picture from the phone and adds the terrain to the open scene file, with the size, detail and highest point chips deciding the result (a picture over 1024 pixels on a side is read smaller). **One picture over all** sets `"uv": "stretch"` for the next terrain.
++- **MCP.** `make_terrain` (hills, flat, island, valley), `import_heightmap` (a picture of the project: size, size_z, res, height, low, invert, smooth, uv), `edit_terrain` (strokes: raise, lower, smooth, flatten) and `terrain_info` (size, heights, the steepest slope, a picture of the land in digits, and height, slope and normal at points). `import_texture` puts .png, .jpg and .webp pictures into a project as base64, so a height map or a ground picture can arrive that way. `make_terrain`, `import_heightmap` and `edit_terrain` need the scenes permission, `import_texture` the assets permission. See docs/MCP.md.
++
+ ### Terrain collision (12.1.0 beta 68)
+ 
+ Collision is not automatic. Give the physics world the same ground the scene draws, with the object's `pos` and `scale` (a rotated terrain is not supported):
+@@ -185,6 +191,15 @@ local y = kb.terrainHeight("terrain/hills.json", 3, -2, place)   -- nil outside
+ 
+ A character or body added above the ground then lands on it. A game without `kb.physics` can set its height from `kb.terrainHeight`. Check `kb.supports("terrainCollision")`.
+ 
++### Slope and normal (12.2.0 beta 31)
++
++```lua
++local n = kb.terrainNormal("terrain/hills.json", x, z, place)   -- { x =, y =, z = }, a unit vector, y is up; nil outside the terrain
++local deg = kb.terrainSlope("terrain/hills.json", x, z, place)   -- 0 is flat, 90 is a wall; nil outside the terrain
++```
++
++Both read the same file and `place` as `kb.terrainHeight`. The normal is blended smoothly between the grid points (the drawn normals are made the same way), so a vehicle that tilts by it does not jump at the edge of a square. Leave `place` out for a terrain at the origin with size 1. Check `kb.supports("terrainNormal")`.
++
+ ## 5f. Quality tiers (new, 12.1.0 beta 69)
+ 
+ The keyboard keeps one **quality tier** for every 3D layer: Low, Medium or High. A game cannot set it (the phone's owner can, in Diagnostics → Graphics quality), but it can read it and build lighter content on a lower tier.
+@@ -221,7 +236,7 @@ A template is a project: a plugin with its files. A project made from one is a n
+ 
+ ## 6. Capability checks
+ 
+-`kb.supports(name)` is the way to ask "does this phone and this app have it". Names that belong to the scene and games today: `scene3d`, `scene3dSkin`, `sceneDrawDistance`, `glInstancing`, `glTextures`, `glCull`, `glBigMesh`, `glTiles`, `worldFiles`, `sceneFiles`, `sceneMapLink`, `terrainFiles`, `terrainCollision`, `qualityTiers`, `physics`, `screenOrientation`.
++`kb.supports(name)` is the way to ask "does this phone and this app have it". Names that belong to the scene and games today: `scene3d`, `scene3dSkin`, `sceneDrawDistance`, `glInstancing`, `glTextures`, `glCull`, `glBigMesh`, `glTiles`, `worldFiles`, `sceneFiles`, `sceneMapLink`, `terrainFiles`, `terrainCollision`, `terrainNormal`, `qualityTiers`, `physics`, `screenOrientation`.
+ 
+ **Proposal:** keep `kb.supports` for single features and `engine` for the contract as a whole. A name never changes meaning once it is stable.
+ 
+@@ -644,3 +659,15 @@ An AI can run out of usage in the middle of a job, and the phone cannot know: it
+ - **Report.** The diagnostic report has a new "Bottleneck finder" block: verdict, where the time went, the worst frames and the last 20 seconds.
+ - **Log.** The recorder writes nothing to the console; its numbers are read with `read_perf`.
+ - **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. New tests are in `PerfRecorderTest`.
++
++### Tick recorder (12.2.0 beta 31)
++
++- **Why.** Beta 30 could say that a game's scene reached the GL thread only 15 times a second and that "the script" was the bottleneck, but not how often the script ran, what a run cost, or why it was so rare. The beta 30 report of Block Front showed a new scene every 66 ms, which is exactly one step of the script ticker.
++- **The ticker.** `ScriptFrameTicker` (Overlay.kt) is what calls the scripts' `frame` event. It chooses a step from the smoothed cost of a tick: 15 ms (60 a second) up to 6 ms, 32 ms (30 a second) above 6 ms, 66 ms (15 a second) above 14 ms. After a tick over 8 ms it also rests for twice the tick's length. So a game whose tick costs more than 14 ms is held to 15 scene updates a second by the ticker, whatever the GL thread could do. Beta 31 only measures this; it changes no step.
++- **The recorder (`PerfTicks`).** Always on, no switch. For every tick it writes the time since the tick before, the step the ticker chose, the tick's cost, how much of the cost was the `kb.scene` call (the rest is the script: its simulation, the Lua that builds the objects table and every other host call) and whether a rest held the tick back. For every `kb.scene` call, inside a tick or not, it writes the time, the objects the patch carried and how many of them were new. Once a second it reads ART's allocation counter (`art.gc.bytes-allocated`, the whole app, all threads), so the allocation per second and per tick can be read; a phone that does not give the counter shows "not measured".
++- **The verdict.** The tick lines end the `read_perf` verdict and the "Script ticks" block of the diagnostic report. A tick rate under 27 a second with the ticker on its slowest step for half the ticks is named as the ticker's own throttle, with the smoothed cost that caused it.
++- **MCP.** `read_perf` has a new view, `ticks`: the same lines plus one row per second (ticks, cost, kb.scene calls and time, objects per call, step, allocation). It works before the first 3D frame. `mark_perf` with `reset` empties the tick recorder too.
++- **All layers.** With two layers or more, the verdict adds what they cost together and names a layer that draws no objects but keeps its thread busy 10% of the time or more. Each layer draws on its own `mod-gl` thread; the threads share the GPU and the CPU cores.
++- **Fixed: the screen label.** The layers block said "not on the game screen" for a layer whenever its last frame was drawn off the game screen, so a report shared after closing the game was wrong. It now says where most of the frames were drawn.
++- **Objects sent as a list.** `objects = { {id=..., model=...}, ... }` (a list) replaces every object of the scene. Before beta 31 each entry made a new object; now an id the list names again is read into its old object, set back to the defaults first, so what is drawn is the same. `objects = { id = {...} }` (a map) patches objects in place and was never affected. The tick lines count an object read again as not new.
++- **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. New tests are in `SceneRecycleTest`, `PerfTicksTest` and `PerfRecorderTest`.
+diff --git a/release-notes/12.2.0beta31.md b/release-notes/12.2.0beta31.md
+new file mode 100644
+index 0000000..cdf97a0
+--- /dev/null
++++ b/release-notes/12.2.0beta31.md
+@@ -0,0 +1,13 @@
++**Expressive Keyboard Pro 12.2.0 beta 31**
++
++- **Tick recorder.** A new always-on recorder writes down how often a game's script runs and what a run costs: for every tick the time since the tick before, the step the ticker chose, the cost split into the `kb.scene` call and the rest of the script, and whether a rest held it back. For every `kb.scene` call it writes the time, the objects carried and how many were new. Once a second it reads the app's allocation counter (a phone without it shows "not measured").
++- **Why the scene updated 15 times a second.** The beta 30 report of a game showed a new scene every 66 ms, one step of the script ticker, which runs scripts at 60, 30 or 15 ticks a second by their smoothed cost. Beta 31 measures the step and the cost so the verdict can say whether the ticker's own throttle holds a game back. No step was changed.
++- **Verdict and report.** The tick lines end the `read_perf` verdict, and a new "Script ticks" block follows the "Bottleneck finder" block of the diagnostic report. `read_perf` has a new view, `ticks`. `mark_perf` with `reset` empties the tick recorder too.
++- **All layers.** With two layers or more the verdict adds what they cost together and names a layer that draws no objects but keeps its thread busy.
++- **Fewer new objects for a list of `objects`.** A script that sends `objects` as a list (it replaces every object) made a new object for every entry of every push. An id the list names again is now read into its old object, set back to the defaults first, so the scene is the same as before. A script that sends `objects` as a map of ids is not affected.
++- **Fixed: screen label.** A layer was called "not on the game screen" whenever its last frame was drawn off the game screen. It now says where most of the frames were drawn.
++- **Height map import.** A grey picture becomes a terrain: black is the lowest ground, white the highest. In the Studio's Terrain panel, Import height map picks a picture from the phone and adds the terrain to the open scene file, with the size, detail and highest point chips deciding the result. An AI does the same with the MCP tool `import_heightmap` from a picture of the project (size, points, black and white heights, invert, smoothing).
++- **Terrain from MCP.** `make_terrain` makes hills, flat, island or valley land, `edit_terrain` raises, lowers, smooths and flattens it with strokes, and `terrain_info` reads it back: size, heights, the steepest slope, a small picture of the land in digits, and the height, slope and normal at chosen points. `import_texture` puts .png, .jpg and .webp pictures into a project as base64. The three terrain tools belong to the scenes permission and `import_texture` to the assets permission.
++- **One picture over the whole terrain.** A terrain file can say `"uv": "stretch"`, so a ground picture covers all of it instead of repeating every 8 metres. The Terrain panel has a chip for it and the MCP terrain tools take `uv`.
++- **Slope and normal for scripts.** `kb.terrainNormal(path, x, z, place)` returns the unit normal `{ x, y, z }` of the ground and `kb.terrainSlope(path, x, z, place)` its slope in degrees, both smooth between the grid points and nil outside the terrain. `kb.supports("terrainNormal")`.
++- The new code is covered by unit tests (`PerfTicksTest`, `PerfRecorderTest`, `TerrainImportTest`, `McpTerrainToolsTest`), `docs/MCP.md` and `docs/POCKETLIGHT.md` were updated. They were not compiled or run here: the build on GitHub does that.

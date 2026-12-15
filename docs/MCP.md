@@ -13,7 +13,7 @@ MCP (Model Context Protocol) lets an AI assistant call tools on your phone. Pock
 - A wrong token gets 401. After 10 wrong tokens in a minute every request gets 429 for the rest of the minute.
 - Tools that change a project work only while **Write** is on (MCP page, off by default). The public link goes through the PocketLight relay.
 - Team slots: the user can make up to 4 slots on the MCP page (A to D). Each slot has its own link, `/<slot token>/mcp`, and its own token. The first call on a slot is a request that the user accepts or rejects. A slot holds permissions: **scripts**, **scenes**, **assets** and **play**, and each permission belongs to one slot at a time. A slot sees only the tools its permissions allow, a refused call answers `E_DENIED`, and the slot's name goes on its notes, tasks and file locks. The main link is not a slot and keeps full access. The team tools (`team_board`, `post_note`, `read_notes`, `add_task`, `claim_task`, `set_task`) change only the team board, never a project, and need no Write switch.
-- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity), `edit_object`, `add_object` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `make_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound` and `import_sound`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod` and `restore_mod`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.
+- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity, terrain), `edit_object`, `add_object`, `make_terrain`, `import_heightmap`, `edit_terrain` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `make_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound` and `import_texture`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod` and `restore_mod`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.
 
 Test from Termux:
 
@@ -54,6 +54,11 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `mesh_info` | Look at the editable meshes of a project (read-only) |
 | `texture_info` | Look at the pictures of a project (read-only) |
 | `make_texture` | Make a flat colour or gradient picture (changes a project) |
+| `terrain_info` | Look at a terrain (read-only) |
+| `make_terrain` | Make a terrain (changes a project) |
+| `import_heightmap` | Make a terrain from a height map picture (changes a project) |
+| `edit_terrain` | Shape a terrain with strokes (changes a project) |
+| `import_texture` | Import pictures (changes a project) |
 | `scene_materials` | Look at the material slots and pictures of a scene file (read-only) |
 | `set_object_texture` | Put a picture on an object of a scene file (changes a project) |
 | `set_material_slot` | Make or change a named material of a scene file (changes a project) |
@@ -455,11 +460,11 @@ Arguments (JSON schema):
 
 ### `read_perf`
 
-Reads what the 3D layers recorded while a game ran on the phone: a verdict that names the bottleneck (GPU, scene preparation, draw calls or the script), where the GL thread's time went, the worst frames with a cause each, a timeline with one row per second, or the whole diagnostic report. The recorder is always on and needs no Write switch.
+Reads what the 3D layers recorded while a game ran on the phone: a verdict that names the bottleneck (GPU, scene preparation, draw calls or the script), where the GL thread's time went, the worst frames with a cause each, a timeline with one row per second, how often the game's script ticks and how long a tick takes, or the whole diagnostic report. The recorder is always on and needs no Write switch.
 
 Use it when a game is slow, or when you cannot tell whether it is. You play blind, and this is how you see. The recorder fills while a 3D game draws on the phone (the game screen, or the Studio's Scene tab) and nothing has to be switched on. A run that `play_project` makes in the background draws nothing, so it leaves nothing to read.
 
-Start with `verdict`. It says in plain words whether the GL thread is the limit or is waiting, and which part is the bottleneck: the GPU (the buffer swap waits), CPU scene preparation (too many objects), draw calls, or the script (the loop has nothing new to draw). Then `layers` shows where each millisecond of the draw went (scene, collect, sort and groups, snapshot, swap), `worst` lists the slowest frames with a cause each (and says when the garbage collector ran in that second), and `timeline` gives one row per second with fps, frame and draw times, objects, resolution, heat, heap and collections, so you see when it got bad. `report` returns the whole diagnostic report that Share diagnostic report sends, in parts of about 24,000 characters; the answer ends with the offset to continue from. Many lines of that report fill only while Collect timings is on (Diagnostics page), and the answer says whether it is.
+Start with `verdict`. It says in plain words whether the GL thread is the limit or is waiting, and which part is the bottleneck: the GPU (the buffer swap waits), CPU scene preparation (too many objects), draw calls, or the script (the loop has nothing new to draw). Then `layers` shows where each millisecond of the draw went (scene, collect, sort and groups, snapshot, swap), `worst` lists the slowest frames with a cause each (and says when the garbage collector ran in that second), and `timeline` gives one row per second with fps, frame and draw times, objects, resolution, heat, heap and collections, so you see when it got bad. `ticks` is about the script and not the GL thread: how many times a second the game's script ticks, what a tick costs (the kb.scene call and the rest of the script apart), the step the ticker chose (it holds a game to 15 ticks a second when a tick is expensive), the objects per kb.scene call and the allocation per second. The verdict adds the same lines at its end, so read `ticks` when the verdict says the script. `report` returns the whole diagnostic report that Share diagnostic report sends, in parts of about 24,000 characters; the answer ends with the offset to continue from. Many lines of that report fill only while Collect timings is on (Diagnostics page), and the answer says whether it is.
 
 To measure one thing: `mark_perf` with `reset` true, let the game run for 30 seconds with the camera moving, then `read_perf`. Compare two runs only with the same resolution setting. A gap of 100 ms or more after idle passes is a still scene with nothing to draw, so it is counted apart and never as a slow frame.
 
@@ -480,10 +485,11 @@ Arguments (JSON schema):
         "layers",
         "worst",
         "timeline",
+        "ticks",
         "all",
         "report"
       ],
-      "description": "What to read: verdict (default), layers, worst, timeline, all (verdict, layers, worst and the last 20 seconds) or report (the whole diagnostic report, in parts)."
+      "description": "What to read: verdict (default), layers, worst, timeline, ticks (how often the script ticks, what a tick costs and the ticker's step), all (verdict, layers, worst and the last 20 seconds) or report (the whole diagnostic report, in parts)."
     },
     "layer": {
       "type": "string",
@@ -491,7 +497,7 @@ Arguments (JSON schema):
     },
     "seconds": {
       "type": "integer",
-      "description": "For timeline: how many of the newest seconds, 5 to 300. Default 30."
+      "description": "For timeline and ticks: how many of the newest seconds, 5 to 300. Default 30."
     },
     "offset": {
       "type": "integer",
@@ -983,6 +989,284 @@ Arguments (JSON schema):
     "project",
     "kind",
     "color"
+  ]
+}
+```
+
+### `terrain_info`
+
+Reads the terrain files of a project (terrain/<name>.json): size, points, lowest and highest ground, the steepest slope and a small picture of the heights in digits. With at it also gives the height, slope and normal at points. It changes nothing.
+
+Use it to see land you cannot look at. Without path it lists up to 12 terrain files. With path it reports one terrain and draws it as 16 rows of 16 digits: 0 is the lowest ground and 9 the highest, the top row is the -z edge and the left column the -x edge. at is a list of up to 20 points, each [x, z] in metres from the centre of the terrain (read with the terrain at the origin and size 1). Each point gives the ground height, the slope in degrees (0 is flat, 90 is a wall) and the normal, or says that it is outside the terrain. Needs no Write switch.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "One terrain file, for example terrain/hills.json."
+    },
+    "at": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      },
+      "description": "Points [x, z] in metres from the centre of the terrain."
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `make_terrain`
+
+Makes a terrain file (terrain/<name>.json): hills, flat, island or valley land with a size, a number of points and a highest point. The same seed gives the same land. Needs the Write switch on the phone.
+
+shape is hills (the default), flat, island or valley. size is the metres across, 1 to 5000 (default 64). res is the points on a side, 2 to 200 (default 65); every point is a vertex, so 129 points make about 16,600 vertices. height is the highest point in metres (default 10). roughness is 0 to 1 (default 0.5) and seed a whole number (default 1). color is #RRGGBB for the ground. uv is tile (a picture repeats every 8 metres, the default) or stretch (one picture covers the whole terrain). Without path the file is terrain/<name>.json, with a number added when the name is taken; with path you choose the file, and a file that is already there is only replaced when you send replace: true. The answer reports the land and draws it in digits. To use it, name it in the models of a scene file (read_docs pocketlight, Terrain files) and add an object that uses that model; a picture goes on it with set_object_texture. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "shape": {
+      "type": "string",
+      "enum": [
+        "hills",
+        "flat",
+        "island",
+        "valley"
+      ]
+    },
+    "size": {
+      "type": "number"
+    },
+    "res": {
+      "type": "integer"
+    },
+    "height": {
+      "type": "number"
+    },
+    "roughness": {
+      "type": "number"
+    },
+    "seed": {
+      "type": "integer"
+    },
+    "color": {
+      "type": "string"
+    },
+    "uv": {
+      "type": "string",
+      "enum": [
+        "tile",
+        "stretch"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "replace": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `import_heightmap`
+
+Makes a terrain file from a grey picture of the project (.png, .jpg or .webp): black is the lowest ground and white the highest. Needs the Write switch on the phone.
+
+picture is the path of a picture of the project, for example textures/hills.png; put one there first with import_texture or the Textures button of the Files tab. The top of the picture becomes the -z edge of the terrain and the left of the picture the -x edge. size is the metres across (default 64) and size_z the other side (default the same as size). res is the points on a side, 2 to 200 (default 129); a picture larger than 1024 pixels on a side is read at a smaller size. height is the height of white in metres (default 10) and low the height of black (default 0); invert swaps them. smooth is 0 to 8 light blur passes (default 1): a picture has only 256 grey levels, so a tall terrain shows steps, and smoothing rounds them. uv is tile or stretch as in make_terrain; stretch lets a ground picture cover the whole land. name, path and replace work as in make_terrain. The answer reports the land and draws it in digits. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "picture": {
+      "type": "string"
+    },
+    "size": {
+      "type": "number"
+    },
+    "size_z": {
+      "type": "number"
+    },
+    "res": {
+      "type": "integer"
+    },
+    "height": {
+      "type": "number"
+    },
+    "low": {
+      "type": "number"
+    },
+    "invert": {
+      "type": "boolean"
+    },
+    "smooth": {
+      "type": "integer"
+    },
+    "uv": {
+      "type": "string",
+      "enum": [
+        "tile",
+        "stretch"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "replace": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "project",
+    "picture"
+  ]
+}
+```
+
+### `edit_terrain`
+
+Changes the heights of a terrain file with brush strokes: raise, lower, smooth or flatten. Needs the Write switch on the phone.
+
+path is the terrain file. strokes is a list of up to 100 strokes, applied in order: { kind, x, z, radius, amount, strength, level }. x and z are metres from the centre of the terrain. kind is raise or lower (amount is the metres moved at the centre of the stroke, default 1), smooth (strength 0 to 1, default 0.5) or flatten (level is the height to pull toward, required; strength 0 to 1, default 1). radius is in metres (default 8) and a stroke fades out toward its edge. The file is written again with the same size, points, colour and uv. The answer says how many strokes changed the ground and draws the land in digits. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "strokes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "raise",
+              "lower",
+              "smooth",
+              "flatten"
+            ]
+          },
+          "x": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          },
+          "radius": {
+            "type": "number"
+          },
+          "amount": {
+            "type": "number"
+          },
+          "strength": {
+            "type": "number"
+          },
+          "level": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "x",
+          "z"
+        ]
+      }
+    }
+  },
+  "required": [
+    "project",
+    "path",
+    "strokes"
+  ]
+}
+```
+
+### `import_texture`
+
+Adds ready-made pictures (.png, .jpg or .webp) to the project's textures folder, sent as base64. A height map or a ground picture can come this way. Needs the Write switch on the phone.
+
+Send each picture as base64 with a name, for example { name: 'ground.png', base64: '...' }. The kind of picture is read from the first bytes of the file and the file gets the matching ending (.png, .jpg or .webp), so a wrong ending in the name does not matter. Only letters, digits, _ . and - are kept in the name. folder is another folder than textures. Up to 4 files in one call, and about 700 KB of files, because the request body is limited to 1 MB and base64 adds a third; a file over 700,000 bytes is refused. A name that is already used is an error unless replace is true. Nothing is saved when one file is refused. The answer gives the size in pixels and what the picture costs, as texture_info does. Use a picture as a height map with import_heightmap, or on an object with set_object_texture. Only use pictures the user has the right to use. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "base64": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "base64"
+        ]
+      }
+    },
+    "folder": {
+      "type": "string"
+    },
+    "replace": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "project",
+    "files"
   ]
 }
 ```

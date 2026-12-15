@@ -79,6 +79,8 @@ object PerfRecorder {
         var heatMax = 0
         var tier = ""
         var onGame = false
+        /** 12.2.0 beta 31: how many of the frames were drawn on the game screen (onGame is only the state of the last frame). */
+        var gameFrames = 0L
     }
 
     /** One slow frame with where its time went. [prepMs] is collect plus sort and groups. */
@@ -126,6 +128,7 @@ object PerfRecorder {
         l.lastMs = now
         l.tier = tier
         l.onGame = onGameScreen
+        if (onGameScreen) l.gameFrames++
         if (heat > l.heatMax) l.heatMax = heat
         l.scaleSum += scalePct
         val draw = drawNs / 1e6
@@ -220,6 +223,7 @@ object PerfRecorder {
         spikes.clear()
         marks.clear()
         envSec = -1L
+        PerfTicks.reset()
     }
 
     @Synchronized
@@ -233,7 +237,7 @@ object PerfRecorder {
     fun statusLine(): String {
         if (layers.isEmpty()) return "Recorder: " + (if (on) "on" else "off") + ", no 3D frames yet."
         return "Recorder: " + (if (on) "on" else "off") + ", " + frameCount() + " 3D frames in " + layers.size + " layer(s): " +
-            layers.values.joinToString(", ") { it.id + (if (it.onGame) " (game screen)" else "") } + ", " + marks.size + " mark(s)."
+            layers.values.joinToString(", ") { it.id + (if (it.gameFrames * 2L > it.total.n.toLong()) " (game screen)" else "") } + ", " + marks.size + " mark(s)."
     }
 
     // ------------------------------------------------------------------------------------------------ the numbers
@@ -368,6 +372,34 @@ object PerfRecorder {
         return out
     }
 
+    /**
+     * 12.2.0 beta 31: what the layers cost together. Each layer draws on its own thread ("mod-gl", one per layer), so a second layer does not take
+     * time from the first one's thread, but the threads share the GPU and the CPU cores. Beta 30 judged every layer alone and said nothing of a
+     * second layer that draws no objects and still costs. Only for two layers or more.
+     */
+    fun diagnoseAll(all: List<Facts>): List<String> {
+        val out = ArrayList<String>()
+        if (all.size < 2) return out
+        var totalMs = 0.0
+        val parts = ArrayList<String>()
+        for (f in all) {
+            val perSec = f.drawAvg * f.fps
+            totalMs += perSec
+            parts.add(f.layer + " " + f0(perSec) + " ms")
+        }
+        out.add("All layers together spend " + f0(totalMs) + " ms of draw time per second (" + parts.joinToString(", ") + "). Each layer draws on its own thread, and the threads share the GPU and the CPU cores.")
+        for (f in all) {
+            val own = f.drawAvg * f.fps / 1000.0
+            if (f.objsAvg < 1.0 && own >= 0.10) {
+                out.add(
+                    "Layer " + f.layer + " draws no objects, yet its thread is busy " + share(own) + "% of the time (" + f1(f.drawAvg) + " ms per frame at " + f0(f.fps) +
+                        " fps). Test with it off: its cost is shared with the layers that matter."
+                )
+            }
+        }
+        return out
+    }
+
     /** What a slow frame was, from its own numbers. */
     fun cause(s: Spike): String = when {
         s.gapMs > 0.0 && s.swapMs >= 0.5 * s.gapMs -> "GPU stall (the swap waited)"
@@ -390,6 +422,10 @@ object PerfRecorder {
             val lines = diagnose(factsOf(l))
             for (i in lines.indices) sb.append(if (i == 0) "" else "  ").append(lines[i]).append('\n')
         }
+        if (layerId == null) {
+            val together = diagnoseAll(picked.map { factsOf(it) })
+            for (line in together) sb.append("  ").append(line).append('\n')
+        }
         return sb.toString().trimEnd()
     }
 
@@ -403,7 +439,7 @@ object PerfRecorder {
         for (l in picked) {
             val f = factsOf(l)
             val rest = maxOf(0.0, f.drawAvg - f.sceneAvg - f.snapAvg - f.swapAvg)
-            sb.append(l.id).append(if (l.onGame) " (game screen" else " (not on the game screen").append(", tier ").append(f.tier).append("): ")
+            sb.append(l.id).append(" (").append(screenWord(l)).append(", tier ").append(f.tier).append("): ")
                 .append(f.frames).append(" frames over ").append(f0(f.seconds)).append(" s\n")
             sb.append("  frame: avg ").append(f1(f.gapAvg)).append(" ms, p95 ").append(f.gapP95).append(", p99 ").append(f.gapP99).append(", worst ").append(f0(f.gapMax))
                 .append(", over 34 ms ").append(f1(f.over34Pct)).append("%, over 50 ms ").append(f.over50).append(", idle gaps ").append(f.idleGaps).append('\n')
@@ -415,6 +451,17 @@ object PerfRecorder {
             sb.append("  picture: resolution ").append(f0(f.scaleAvg)).append("% on average, heat level ").append(f.heatMax).append('\n')
         }
         return sb.toString().trimEnd()
+    }
+
+    /** 12.2.0 beta 31: where the frames were drawn. Beta 30 printed the state of the last frame, so a report shared after closing the game said "not on the game screen". */
+    private fun screenWord(l: Layer): String {
+        val n = l.total.n.toLong()
+        val pct = if (n > 0L) (100L * l.gameFrames / n).toInt() else 0
+        return when {
+            pct >= 95 -> "on the game screen"
+            pct <= 5 -> "not on the game screen"
+            else -> "on the game screen for $pct% of its frames"
+        }
     }
 
     private fun gcNote(l: Layer?, atMs: Long): String {

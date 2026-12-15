@@ -13,7 +13,16 @@ package com.expressive.keyboard
  * The caller has checked that the next value is a map ([FlatReader.peekTag] is W_MAP). No Android class here.
  */
 internal object SceneFlatPatch {
+    /**
+     * 12.2.0 beta 31, for PerfTicks: how many objects the last patch carried and how many of them were new (an id the scene did not have yet). The
+     * thread that called [apply] reads them right after it, so they need no lock.
+     */
+    @JvmField var lastObjects = 0
+    @JvmField var lastCreated = 0
+
     fun apply(r: FlatReader, s: SceneState) {
+        lastObjects = 0
+        lastCreated = 0
         r.readTag()
         val n = r.readVarint()
         var rest: LinkedHashMap<String, Any?>? = null
@@ -33,16 +42,23 @@ internal object SceneFlatPatch {
 
     private fun readObjects(r: FlatReader, s: SceneState) {
         if (r.peekTag() != FlatReader.W_MAP) {
+            // a list of objects (it replaces all of them): SceneParser counted how many were new objects and how many were read into old ones
             s.applyObjectsValue(r.readValue())
+            lastObjects += SceneParser.lastBuilt + SceneParser.lastRecycled
+            lastCreated += SceneParser.lastBuilt
             return
         }
         r.readTag()
         val n = r.readVarint()
+        lastObjects += n
         for (i in 0 until n) {
             val id = r.readText()
             val existing = s.objects[id]
             if (existing != null && r.peekTag() == FlatReader.W_MAP) readFields(r, s, existing)
-            else s.applyObjectEntry(id, r.readValue())
+            else {
+                if (existing == null) lastCreated++
+                s.applyObjectEntry(id, r.readValue())
+            }
         }
     }
 

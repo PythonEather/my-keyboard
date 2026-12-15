@@ -164,13 +164,19 @@ scenes/house.json
 ```
 terrain/hills.json
 { "format": "kb-terrain", "version": 1, "name": "Hills", "size": [64, 64], "res": [65, 65],
-  "color": [0.30, 0.55, 0.25], "heights": [ ...65 x 65 numbers, row by row (z), left to right (x)... ] }
+  "color": [0.30, 0.55, 0.25], "uv": "tile", "heights": [ ...65 x 65 numbers, row by row (z), left to right (x)... ] }
 ```
 
 - A terrain is a model file: `models: { ground: "terrain/hills.json" }`, then `{ id: "land", model: "ground" }`. It is centred on the origin in x and z; the heights are in y, in metres. One colour (the object's `material.color` changes it). Normals are smooth; the picture repeats every 8 metres, so a `material.texture` tiles.
 - `size` is metres (above 0, at most 100,000); `res` is the points on each side (2 to 200); `heights` must hold `res[0] * res[1]` numbers (each limited to ±10,000). A file that does not read is a problem in the log and the Studio file list.
 - The Studio's **Terrain** panel makes one (Hills, Flat, Island, Valley; size, detail, highest point) into the open scene file and paints the selected one with Raise, Lower, Smooth and Flatten brushes. A terrain lives in a scene file, so open or save one first. The brush changes the heights in memory and shows at once; Save scene keeps the link and the heights are written to the file; Update plugin installs them. The brush needs a terrain with rotation 0, 0, 0.
 - Check with `kb.supports("terrainFiles")`.
+
+### Height maps, pictures and the MCP tools (12.2.0 beta 31)
+
+- **uv.** `"uv": "stretch"` in a terrain file puts one picture over the whole terrain (the left of the picture on the -x edge, the top on the -z edge). Without it (`"tile"`, the default) the picture repeats every 8 metres. Put the picture on the terrain object with `material.texture`.
+- **Height map.** A grey picture becomes a terrain: black is the lowest ground, white the highest, and the top of the picture is the -z edge. In the Studio's **Terrain** panel, **Import height map** picks a picture from the phone and adds the terrain to the open scene file, with the size, detail and highest point chips deciding the result (a picture over 1024 pixels on a side is read smaller). **One picture over all** sets `"uv": "stretch"` for the next terrain.
+- **MCP.** `make_terrain` (hills, flat, island, valley), `import_heightmap` (a picture of the project: size, size_z, res, height, low, invert, smooth, uv), `edit_terrain` (strokes: raise, lower, smooth, flatten) and `terrain_info` (size, heights, the steepest slope, a picture of the land in digits, and height, slope and normal at points). `import_texture` puts .png, .jpg and .webp pictures into a project as base64, so a height map or a ground picture can arrive that way. `make_terrain`, `import_heightmap` and `edit_terrain` need the scenes permission, `import_texture` the assets permission. See docs/MCP.md.
 
 ### Terrain collision (12.1.0 beta 68)
 
@@ -184,6 +190,15 @@ local y = kb.terrainHeight("terrain/hills.json", 3, -2, place)   -- nil outside 
 ```
 
 A character or body added above the ground then lands on it. A game without `kb.physics` can set its height from `kb.terrainHeight`. Check `kb.supports("terrainCollision")`.
+
+### Slope and normal (12.2.0 beta 31)
+
+```lua
+local n = kb.terrainNormal("terrain/hills.json", x, z, place)   -- { x =, y =, z = }, a unit vector, y is up; nil outside the terrain
+local deg = kb.terrainSlope("terrain/hills.json", x, z, place)   -- 0 is flat, 90 is a wall; nil outside the terrain
+```
+
+Both read the same file and `place` as `kb.terrainHeight`. The normal is blended smoothly between the grid points (the drawn normals are made the same way), so a vehicle that tilts by it does not jump at the edge of a square. Leave `place` out for a terrain at the origin with size 1. Check `kb.supports("terrainNormal")`.
 
 ## 5f. Quality tiers (new, 12.1.0 beta 69)
 
@@ -221,7 +236,7 @@ A template is a project: a plugin with its files. A project made from one is a n
 
 ## 6. Capability checks
 
-`kb.supports(name)` is the way to ask "does this phone and this app have it". Names that belong to the scene and games today: `scene3d`, `scene3dSkin`, `sceneDrawDistance`, `glInstancing`, `glTextures`, `glCull`, `glBigMesh`, `glTiles`, `worldFiles`, `sceneFiles`, `sceneMapLink`, `terrainFiles`, `terrainCollision`, `qualityTiers`, `physics`, `screenOrientation`.
+`kb.supports(name)` is the way to ask "does this phone and this app have it". Names that belong to the scene and games today: `scene3d`, `scene3dSkin`, `sceneDrawDistance`, `glInstancing`, `glTextures`, `glCull`, `glBigMesh`, `glTiles`, `worldFiles`, `sceneFiles`, `sceneMapLink`, `terrainFiles`, `terrainCollision`, `terrainNormal`, `qualityTiers`, `physics`, `screenOrientation`.
 
 **Proposal:** keep `kb.supports` for single features and `engine` for the contract as a whole. A name never changes meaning once it is stable.
 
@@ -644,3 +659,15 @@ An AI can run out of usage in the middle of a job, and the phone cannot know: it
 - **Report.** The diagnostic report has a new "Bottleneck finder" block: verdict, where the time went, the worst frames and the last 20 seconds.
 - **Log.** The recorder writes nothing to the console; its numbers are read with `read_perf`.
 - **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. New tests are in `PerfRecorderTest`.
+
+### Tick recorder (12.2.0 beta 31)
+
+- **Why.** Beta 30 could say that a game's scene reached the GL thread only 15 times a second and that "the script" was the bottleneck, but not how often the script ran, what a run cost, or why it was so rare. The beta 30 report of Block Front showed a new scene every 66 ms, which is exactly one step of the script ticker.
+- **The ticker.** `ScriptFrameTicker` (Overlay.kt) is what calls the scripts' `frame` event. It chooses a step from the smoothed cost of a tick: 15 ms (60 a second) up to 6 ms, 32 ms (30 a second) above 6 ms, 66 ms (15 a second) above 14 ms. After a tick over 8 ms it also rests for twice the tick's length. So a game whose tick costs more than 14 ms is held to 15 scene updates a second by the ticker, whatever the GL thread could do. Beta 31 only measures this; it changes no step.
+- **The recorder (`PerfTicks`).** Always on, no switch. For every tick it writes the time since the tick before, the step the ticker chose, the tick's cost, how much of the cost was the `kb.scene` call (the rest is the script: its simulation, the Lua that builds the objects table and every other host call) and whether a rest held the tick back. For every `kb.scene` call, inside a tick or not, it writes the time, the objects the patch carried and how many of them were new. Once a second it reads ART's allocation counter (`art.gc.bytes-allocated`, the whole app, all threads), so the allocation per second and per tick can be read; a phone that does not give the counter shows "not measured".
+- **The verdict.** The tick lines end the `read_perf` verdict and the "Script ticks" block of the diagnostic report. A tick rate under 27 a second with the ticker on its slowest step for half the ticks is named as the ticker's own throttle, with the smoothed cost that caused it.
+- **MCP.** `read_perf` has a new view, `ticks`: the same lines plus one row per second (ticks, cost, kb.scene calls and time, objects per call, step, allocation). It works before the first 3D frame. `mark_perf` with `reset` empties the tick recorder too.
+- **All layers.** With two layers or more, the verdict adds what they cost together and names a layer that draws no objects but keeps its thread busy 10% of the time or more. Each layer draws on its own `mod-gl` thread; the threads share the GPU and the CPU cores.
+- **Fixed: the screen label.** The layers block said "not on the game screen" for a layer whenever its last frame was drawn off the game screen, so a report shared after closing the game was wrong. It now says where most of the frames were drawn.
+- **Objects sent as a list.** `objects = { {id=..., model=...}, ... }` (a list) replaces every object of the scene. Before beta 31 each entry made a new object; now an id the list names again is read into its old object, set back to the defaults first, so what is drawn is the same. `objects = { id = {...} }` (a map) patches objects in place and was never affected. The tick lines count an object read again as not new.
+- **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. New tests are in `SceneRecycleTest`, `PerfTicksTest` and `PerfRecorderTest`.

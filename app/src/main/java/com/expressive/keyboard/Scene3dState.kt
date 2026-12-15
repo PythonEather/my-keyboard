@@ -144,6 +144,27 @@ class SceneObject(
      */
     fun copy(): SceneObject = SceneObject(id, model, pos, rot, scale, visible, material, anim, pose)
 
+    /**
+     * 12.2.0 beta 31: makes this object, which an earlier list of `objects` named by the same id, look like one that SceneParser.objects has just
+     * made (the same defaults as the constructor), so the new list is read into it and not into a new object.
+     * pos, rot and scale get the shared default arrays: nothing writes into the arrays of a scene object (a patch puts a new array, see above), so
+     * sharing them is safe. Material, anim and pose are new objects as in the constructor, because an animation state is changed by its machine.
+     * rev is new, so a copy for drawing made from the old state is made again.
+     */
+    internal fun recycle(newModel: String) {
+        model = newModel
+        pos = DEF_POS
+        rot = DEF_ROT
+        scale = DEF_SCALE
+        visible = true
+        material = SceneMaterial()
+        anim = AnimPlayState()
+        pose = LinkedHashMap()
+        srcRev = -1
+        mCache = null
+        rev = nextRev()
+    }
+
     fun apply(m: Map<*, *>) {
         if (m["model"] is String) model = m["model"] as String
         if (m.containsKey("pos")) pos = SceneValues.vec3(m["pos"], pos)
@@ -158,6 +179,10 @@ class SceneObject(
 
     companion object {
         private val revCounter = java.util.concurrent.atomic.AtomicInteger()
+        // 12.2.0 beta 31: the defaults of a recycled object (see recycle). Never written into.
+        private val DEF_POS = floatArrayOf(0f, 0f, 0f)
+        private val DEF_ROT = floatArrayOf(0f, 0f, 0f)
+        private val DEF_SCALE = floatArrayOf(1f, 1f, 1f)
         fun nextRev(): Int = revCounter.incrementAndGet()
     }
 
@@ -311,8 +336,13 @@ class SceneState(
                 applyObjectEntry(id, v)
             }
             is List<*> -> {
+                // 12.2.0 beta 31: the old objects wait in [spare] while the list is read, so an id the list names again is read into its old object
+                // (SceneParser.objects takes it from there) and not into a new one. What is left over is dropped, as before.
+                spare.clear()
+                spare.putAll(objects)
                 objects.clear()
-                SceneParser.objects(o).forEach { objects[it.id] = it }
+                SceneParser.objects(o, spare).forEach { objects[it.id] = it }
+                spare.clear()
                 texList = null
             }
         }
@@ -334,6 +364,9 @@ class SceneState(
             texList = null
         }
     }
+
+    /** 12.2.0 beta 31: the objects of the scene before a list of `objects` replaced them, only while that list is read (see applyObjectsValue). */
+    private val spare = HashMap<String, SceneObject>()
 
     /** 12.1.0 beta 15: the pictures the objects name, kept until a patch could change them (a new or removed object, or a `texture` in a material). */
     private var texList: List<String>? = null
@@ -435,7 +468,14 @@ object SceneParser {
 
     fun lights(v: Any?): List<SceneLight> = (v as? List<*>)?.mapNotNull { SceneLight.parse(it) }?.take(MAX_LIGHTS) ?: emptyList()
 
-    fun objects(list: List<*>?): List<SceneObject> {
+    /** 12.2.0 beta 31, for PerfTicks: of the objects the last list made, how many were new objects and how many were old ones read again (see `spare`). */
+    @JvmField var lastBuilt = 0
+    @JvmField var lastRecycled = 0
+
+    /** [spare]: objects of the scene that this list replaces, by id. One the list names again is made new in place (SceneObject.recycle). */
+    fun objects(list: List<*>?, spare: MutableMap<String, SceneObject>? = null): List<SceneObject> {
+        lastBuilt = 0
+        lastRecycled = 0
         if (list == null) return emptyList()
         val out = ArrayList<SceneObject>()
         val seen = HashSet<String>()
@@ -447,7 +487,16 @@ object SceneParser {
             var id = m["id"]?.toString()?.take(40)?.takeIf { it.isNotBlank() } ?: "o$i"
             if (!seen.add(id)) id = "o$i"
             seen.add(id)
-            out.add(SceneObject(id, model).also { it.apply(m) })
+            val old = spare?.remove(id)
+            if (old != null) {
+                old.recycle(model)
+                old.apply(m)
+                out.add(old)
+                lastRecycled++
+            } else {
+                out.add(SceneObject(id, model).also { it.apply(m) })
+                lastBuilt++
+            }
         }
         return out
     }

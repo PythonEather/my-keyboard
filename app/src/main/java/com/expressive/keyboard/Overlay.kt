@@ -501,15 +501,23 @@ internal fun ScriptFrameTicker() {
         var last = withFrameMillis { it }
         var costMs = 0f
         var restUntil = 0L
+        // 12.2.0 beta 31: the tick recorder (PerfTicks) reads the allocation counter once a second
+        if (PerfTicks.alloc == null) PerfTicks.alloc = { PerfEnv.allocBytes() }
         while (true) {
             val now = withFrameMillis { it }
             val dt = now - last
             // кадр скрипта дорогой: 30 кадров/с, а если очень дорогой — 15, чтобы набор и настройки не стояли
+            // (12.2.0 beta 31: PerfTicks mirrors these two limits, 14 ms and 6 ms, and the steps 66, 32 and 15; change both together)
             val step = if (costMs > 14f) 66L else if (costMs > 6f) 32L else 15L
             if (dt >= step && now >= restUntil) {
+                // how long the rest after the tick before held this one back beyond the step (for PerfTicks)
+                val heldMs = (restUntil - (last + step)).coerceAtLeast(0L).coerceAtMost(dt)
                 last = now
                 val t0 = android.os.SystemClock.uptimeMillis()
+                PerfTicks.begin()
+                val tickNs0 = System.nanoTime()
                 ScriptHost.frame(dt.coerceAtMost(250L))
+                PerfTicks.tick(dt, step, System.nanoTime() - tickNs0, costMs.toDouble(), heldMs)
                 val cost = android.os.SystemClock.uptimeMillis() - t0
                 costMs = costMs * 0.9f + cost * 0.1f
                 // 12.1.0: one frame over the soft budget is followed by a rest as long as twice the frame, so touch and typing get the main thread

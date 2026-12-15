@@ -118,4 +118,50 @@ class PerfRecorderTest {
         assertTrue(block, block.startsWith("Bottleneck finder"))
         assertTrue(block, block.contains("run two"))
     }
+
+    // ---- 12.2.0 beta 31
+
+    /** Records [n] frames of [layer] with no objects and a draw of [drawMs]; the last one is drawn off the game screen when [lastOnGame] is false. */
+    private fun emptyFrames(n: Int, layer: String, gapMs: Double, drawMs: Double, lastOnGame: Boolean) {
+        for (i in 0 until n) {
+            now += 17L
+            PerfRecorder.frame(
+                layer, ns(gapMs), ns(drawMs), ns(drawMs * 0.7), ns(0.1), ns(0.1), 0L, ns(1.0),
+                1, 0, 10, 0, 100, 0, "medium", if (i == n - 1) lastOnGame else true
+            )
+        }
+    }
+
+    @Test
+    fun aSecondLayerThatDrawsNothingButCostsIsNamed() {
+        frames(80, layer = "world", gapMs = { 16.7 }, drawMs = 6.0)
+        emptyFrames(80, "fx", 18.9, 6.2, true)
+        val v = PerfRecorder.verdictText()
+        assertTrue(v, v.contains("All layers together spend"))
+        assertTrue(v, v.contains("Layer fx draws no objects"))
+        assertFalse(v, v.contains("Layer world draws no objects"))
+    }
+
+    @Test
+    fun oneLayerGetsNoAllLayersLine() {
+        frames(80, gapMs = { 16.7 }, drawMs = 6.0)
+        assertFalse(PerfRecorder.verdictText().contains("All layers together"))
+    }
+
+    @Test
+    fun theScreenLabelCountsFramesAndNotJustTheLastOne() {
+        emptyFrames(100, "world", 16.7, 5.0, false)
+        val t = PerfRecorder.layersText()
+        assertTrue(t, t.contains("(on the game screen,"))
+        assertFalse(t, t.contains("not on the game screen"))
+    }
+
+    @Test
+    fun aLayerNeverOnTheGameScreenSaysSo() {
+        for (i in 0 until 50) {
+            now += 17L
+            PerfRecorder.frame("studio", ns(16.7), ns(5.0), ns(3.0), ns(0.1), ns(0.1), 0L, ns(1.0), 1, 10, 10, 0, 100, 0, "high", false)
+        }
+        assertTrue(PerfRecorder.layersText().contains("(not on the game screen,"))
+    }
 }

@@ -33,7 +33,7 @@ object NoDiagSource : McpDiagSource {
 }
 
 private const val REPORT_PART = 24_000
-private val PERF_VIEWS = setOf("verdict", "layers", "worst", "timeline", "all", "report")
+private val PERF_VIEWS = setOf("verdict", "layers", "worst", "timeline", "ticks", "all", "report")
 
 fun mcpPerfTools(diag: McpDiagSource): List<McpTool> {
     fun fail(message: String, hint: String): Nothing = throw McpError("E_ARGS", message, hint)
@@ -55,12 +55,12 @@ fun mcpPerfTools(diag: McpDiagSource): List<McpTool> {
 
     val readPerf = McpTool(
         "read_perf", "Read the performance recorder",
-        "Reads what the 3D layers recorded while a game ran on the phone: a verdict that names the bottleneck (GPU, scene preparation, draw calls or the script), where the GL thread's time went, the worst frames with a cause each, a timeline with one row per second, or the whole diagnostic report. The recorder is always on and needs no Write switch.",
-        """{"type":"object","properties":{"view":{"type":"string","enum":["verdict","layers","worst","timeline","all","report"],"description":"What to read: verdict (default), layers, worst, timeline, all (verdict, layers, worst and the last 20 seconds) or report (the whole diagnostic report, in parts)."},"layer":{"type":"string","description":"One 3D layer, for example world. Default: the layer that costs the most."},"seconds":{"type":"integer","description":"For timeline: how many of the newest seconds, 5 to 300. Default 30."},"offset":{"type":"integer","description":"For report: where to continue a long report, from the continues line of the last answer. Default 0."}},"additionalProperties":false}""",
-        "Use it when a game is slow, or when you cannot tell whether it is. You play blind, and this is how you see. The recorder fills while a 3D game draws on the phone (the game screen, or the Studio's Scene tab) and nothing has to be switched on. A run that `play_project` makes in the background draws nothing, so it leaves nothing to read.\n\nStart with `verdict`. It says in plain words whether the GL thread is the limit or is waiting, and which part is the bottleneck: the GPU (the buffer swap waits), CPU scene preparation (too many objects), draw calls, or the script (the loop has nothing new to draw). Then `layers` shows where each millisecond of the draw went (scene, collect, sort and groups, snapshot, swap), `worst` lists the slowest frames with a cause each (and says when the garbage collector ran in that second), and `timeline` gives one row per second with fps, frame and draw times, objects, resolution, heat, heap and collections, so you see when it got bad. `report` returns the whole diagnostic report that Share diagnostic report sends, in parts of about 24,000 characters; the answer ends with the offset to continue from. Many lines of that report fill only while Collect timings is on (Diagnostics page), and the answer says whether it is.\n\nTo measure one thing: `mark_perf` with `reset` true, let the game run for 30 seconds with the camera moving, then `read_perf`. Compare two runs only with the same resolution setting. A gap of 100 ms or more after idle passes is a still scene with nothing to draw, so it is counted apart and never as a slow frame.\n\nExamples: `{\"name\":\"read_perf\",\"arguments\":{}}`, `{\"name\":\"read_perf\",\"arguments\":{\"view\":\"timeline\",\"seconds\":60}}` and `{\"name\":\"read_perf\",\"arguments\":{\"view\":\"report\"}}`.\n\nErrors: `E_ARGS` for an unknown view, `E_UNAVAILABLE` when the report cannot be built."
+        "Reads what the 3D layers recorded while a game ran on the phone: a verdict that names the bottleneck (GPU, scene preparation, draw calls or the script), where the GL thread's time went, the worst frames with a cause each, a timeline with one row per second, how often the game's script ticks and how long a tick takes, or the whole diagnostic report. The recorder is always on and needs no Write switch.",
+        """{"type":"object","properties":{"view":{"type":"string","enum":["verdict","layers","worst","timeline","ticks","all","report"],"description":"What to read: verdict (default), layers, worst, timeline, ticks (how often the script ticks, what a tick costs and the ticker's step), all (verdict, layers, worst and the last 20 seconds) or report (the whole diagnostic report, in parts)."},"layer":{"type":"string","description":"One 3D layer, for example world. Default: the layer that costs the most."},"seconds":{"type":"integer","description":"For timeline and ticks: how many of the newest seconds, 5 to 300. Default 30."},"offset":{"type":"integer","description":"For report: where to continue a long report, from the continues line of the last answer. Default 0."}},"additionalProperties":false}""",
+        "Use it when a game is slow, or when you cannot tell whether it is. You play blind, and this is how you see. The recorder fills while a 3D game draws on the phone (the game screen, or the Studio's Scene tab) and nothing has to be switched on. A run that `play_project` makes in the background draws nothing, so it leaves nothing to read.\n\nStart with `verdict`. It says in plain words whether the GL thread is the limit or is waiting, and which part is the bottleneck: the GPU (the buffer swap waits), CPU scene preparation (too many objects), draw calls, or the script (the loop has nothing new to draw). Then `layers` shows where each millisecond of the draw went (scene, collect, sort and groups, snapshot, swap), `worst` lists the slowest frames with a cause each (and says when the garbage collector ran in that second), and `timeline` gives one row per second with fps, frame and draw times, objects, resolution, heat, heap and collections, so you see when it got bad. `ticks` is about the script and not the GL thread: how many times a second the game's script ticks, what a tick costs (the kb.scene call and the rest of the script apart), the step the ticker chose (it holds a game to 15 ticks a second when a tick is expensive), the objects per kb.scene call and the allocation per second. The verdict adds the same lines at its end, so read `ticks` when the verdict says the script. `report` returns the whole diagnostic report that Share diagnostic report sends, in parts of about 24,000 characters; the answer ends with the offset to continue from. Many lines of that report fill only while Collect timings is on (Diagnostics page), and the answer says whether it is.\n\nTo measure one thing: `mark_perf` with `reset` true, let the game run for 30 seconds with the camera moving, then `read_perf`. Compare two runs only with the same resolution setting. A gap of 100 ms or more after idle passes is a still scene with nothing to draw, so it is counted apart and never as a slow frame.\n\nExamples: `{\"name\":\"read_perf\",\"arguments\":{}}`, `{\"name\":\"read_perf\",\"arguments\":{\"view\":\"timeline\",\"seconds\":60}}` and `{\"name\":\"read_perf\",\"arguments\":{\"view\":\"report\"}}`.\n\nErrors: `E_ARGS` for an unknown view, `E_UNAVAILABLE` when the report cannot be built."
     ) { a ->
         val view = (text(a, "view") ?: "verdict").lowercase()
-        if (view !in PERF_VIEWS) fail("Unknown view \"$view\".", "Send verdict, layers, worst, timeline, all or report.")
+        if (view !in PERF_VIEWS) fail("Unknown view \"$view\".", "Send verdict, layers, worst, timeline, ticks, all or report.")
         val layer = text(a, "layer")
         val seconds = whole(a, "seconds", 30, 5, PerfRecorder.MAX_SECONDS)
         val offset = whole(a, "offset", 0, 0, 100_000_000)
@@ -73,15 +73,23 @@ fun mcpPerfTools(diag: McpDiagSource): List<McpTool> {
             val stop = minOf(full.length, offset + REPORT_PART)
             val tail = if (stop < full.length) "\n# continues: send offset $stop for the next part" else "\n# end of the report"
             "# report chars $offset-$stop of ${full.length}\n" + head + full.substring(offset, stop) + tail
+        } else if (view == "ticks") {
+            // 12.2.0 beta 31: the script's ticks need no 3D frame, so this view works before the first frame too
+            head + PerfTicks.ticksText() + (if (PerfTicks.tickCount() > 0L) "\n\n" + PerfTicks.timelineText(seconds) else "") + (if (marks.isEmpty()) "" else "\n$marks")
         } else if (PerfRecorder.frameCount() == 0L) {
-            head + PerfRecorder.EMPTY_TEXT + (if (marks.isEmpty()) "" else "\n$marks")
-        } else when (view) {
-            "layers" -> head + PerfRecorder.layersText(layer)
-            "worst" -> head + PerfRecorder.worstText(20, layer)
-            "timeline" -> head + PerfRecorder.timelineText(seconds, layer) + (if (marks.isEmpty()) "" else "\n$marks")
-            "all" -> head + PerfRecorder.verdictText(layer) + "\n\n" + PerfRecorder.layersText(layer) + "\n\n" + PerfRecorder.worstText(10, layer) + "\n\n" +
-                PerfRecorder.timelineText(20, layer) + (if (marks.isEmpty()) "" else "\n$marks")
-            else -> head + PerfRecorder.verdictText(layer)
+            val t = PerfTicks.verdictText()
+            head + PerfRecorder.EMPTY_TEXT + (if (t.isEmpty()) "" else "\n\n$t") + (if (marks.isEmpty()) "" else "\n$marks")
+        } else {
+            val ticks = PerfTicks.verdictText()
+            val ticksBlock = if (ticks.isEmpty()) "" else "\n\n$ticks"
+            when (view) {
+                "layers" -> head + PerfRecorder.layersText(layer)
+                "worst" -> head + PerfRecorder.worstText(20, layer)
+                "timeline" -> head + PerfRecorder.timelineText(seconds, layer) + (if (marks.isEmpty()) "" else "\n$marks")
+                "all" -> head + PerfRecorder.verdictText(layer) + ticksBlock + "\n\n" + PerfRecorder.layersText(layer) + "\n\n" + PerfRecorder.worstText(10, layer) + "\n\n" +
+                    PerfRecorder.timelineText(20, layer) + (if (marks.isEmpty()) "" else "\n$marks")
+                else -> head + PerfRecorder.verdictText(layer) + ticksBlock
+            }
         }
     }
 
