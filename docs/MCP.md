@@ -13,7 +13,7 @@ MCP (Model Context Protocol) lets an AI assistant call tools on your phone. Pock
 - A wrong token gets 401. After 10 wrong tokens in a minute every request gets 429 for the rest of the minute.
 - Tools that change a project work only while **Write** is on (MCP page, off by default). The public link goes through the PocketLight relay.
 - Team slots: the user can make up to 4 slots on the MCP page (A to D). Each slot has its own link, `/<slot token>/mcp`, and its own token. The first call on a slot is a request that the user accepts or rejects. A slot holds permissions: **scripts**, **scenes**, **assets** and **play**, and each permission belongs to one slot at a time. A slot sees only the tools its permissions allow, a refused call answers `E_DENIED`, and the slot's name goes on its notes, tasks and file locks. The main link is not a slot and keeps full access. The team tools (`team_board`, `post_note`, `read_notes`, `add_task`, `claim_task`, `set_task`) change only the team board, never a project, and need no Write switch.
-- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity, terrain), `edit_object`, `add_object`, `make_terrain`, `import_heightmap`, `edit_terrain` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `make_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound` and `import_texture`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod` and `restore_mod`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.
+- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity, terrain), `edit_object`, `add_object`, `make_terrain`, `import_heightmap`, `edit_terrain` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `mesh_edit`, `make_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound` and `import_texture`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod` and `restore_mod`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.
 
 Test from Termux:
 
@@ -52,6 +52,7 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `model_info` | Look at the models of a project (read-only) |
 | `import_model` | Import a model into a project (changes a project) |
 | `mesh_info` | Look at the editable meshes of a project (read-only) |
+| `mesh_edit` | Build or change a mesh with a list of steps (changes a project) |
 | `texture_info` | Look at the pictures of a project (read-only) |
 | `make_texture` | Make a flat colour or gradient picture (changes a project) |
 | `terrain_info` | Look at a terrain (read-only) |
@@ -882,9 +883,9 @@ Arguments (JSON schema):
 
 ### `mesh_info`
 
-Reads the editable meshes of a project (models/<name>.mesh.json, made by the Mesh button of the Studio) and reports faces, triangles, points, colours, the size in units, whether the .glb beside it is saved, and warnings. Without path it reports up to 8 meshes.
+Reads the editable meshes of a project (models/<name>.mesh.json, made by the Mesh button of the Studio or by mesh_edit) and reports faces, triangles, points, colours, parts, the size in units, whether the .glb beside it is saved, and warnings. Without path it reports up to 8 meshes.
 
-Call it to see what a model made in the mesh editor holds before you put it in a scene. The .glb that a game loads is made from the mesh file when the user saves in the editor; call model_info on that .glb for the engine's own report (parts, materials, size). A mesh file that cannot be read is listed with the reason. It changes nothing and needs no Write switch. This version only reads: no tool edits a mesh yet.
+Call it to see what a model made in the mesh editor holds before you put it in a scene. The .glb that a game loads is made from the mesh file when the user saves in the editor or when mesh_edit runs; call model_info on that .glb for the engine's own report (parts, materials, size). A mesh file that cannot be read is listed with the reason. It changes nothing and needs no Write switch. To change a mesh, call mesh_edit.
 
 Arguments (JSON schema):
 
@@ -902,6 +903,66 @@ Arguments (JSON schema):
   },
   "required": [
     "project"
+  ]
+}
+```
+
+### `mesh_edit`
+
+Builds or changes an editable mesh (models/<name>.mesh.json) with a list of steps and saves it with the .glb beside it, like Save in the mesh editor: add a shape of a size at a place, pick faces, move, scale, rotate, mirror, array, extrude, paint, delete, and make parts with pivots. Needs the Write switch on the phone.
+
+path is models/<name>.mesh.json. If it exists the steps change it; if not, a new mesh starts empty. fresh: true starts a new mesh in place of an existing one. ops is a list of up to 200 steps, run in order; if one fails nothing is saved and the error names the step (1 is the first). Every step has op and works on the picked faces; a new shape is picked at once. Units are the model's own units (the editor's grid is 1 unit). Steps: add { shape: box|cylinder|wedge|plane, size: [x, y, z] or one number (default 1; a box is 1 unit big), at: [x, y, z], rotate: [x, y, z] degrees, color: "#RRGGBB" (default: the colour of the last add, else grey), part: name of an existing part }; select { all: true } or { none: true } or { piece: true } (the whole shape that holds the picked faces) or { part: name } or { faces: [numbers] }; move { by: [x, y, z] }; scale { by: [x, y, z] or one number }, round the middle of the picked faces; rotate { degrees: [x, y, z], about: [x, y, z] (optional, default the middle of the picked faces) }, turning round x first, then y, then z; extrude { dist } along the face, negative goes in; paint { color }; delete; mirror { axis: x|y|z, at: number (default 0) } copies the picked faces to the other side of that plane, as a mirror image that is picked afterwards; array { count: 2 to 64, offset: [x, y, z] } makes count - 1 more copies of the picked faces, each one offset further, and picks all of them; part { name, pivot: "middle" | "bottom" | "origin" | [x, y, z], parent: part name or "" for none } puts the picked faces into the part (made when it is new; the pivot of a new part is the middle of its faces unless you send one). A model always has the part body. The .glb has one node for each part: a part turns round its pivot and its parent part carries it, so a turret on a hull is { op: "part", name: "turret", pivot: "bottom", parent: "body" }. Example, a tank: [{"op":"add","shape":"box","size":[2,0.5,3.4],"at":[0,0.6,0],"color":"#5E8C45"},{"op":"add","shape":"box","size":[1.2,0.4,1.4],"at":[0,1.05,0]},{"op":"part","name":"turret","pivot":"bottom","parent":"body"},{"op":"add","shape":"cylinder","size":[0.12,1.6,0.12],"at":[0,1.1,1.4],"rotate":[90,0,0],"color":"#3F5F2F"},{"op":"part","name":"gun","pivot":[0,1.1,0.6],"parent":"turret"}]. The answer says how many faces and parts the mesh has. Look at it with mesh_info and model_info, and put it in a scene with add_object. The file mesh_edit writes can be opened in the mesh editor on the phone. A .glb that the mesh editor did not make is never replaced.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "The mesh file, for example models/tank.mesh.json. It is made when it is not there yet."
+    },
+    "ops": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "add",
+              "select",
+              "move",
+              "scale",
+              "rotate",
+              "extrude",
+              "paint",
+              "delete",
+              "mirror",
+              "array",
+              "part"
+            ]
+          }
+        },
+        "required": [
+          "op"
+        ]
+      }
+    },
+    "fresh": {
+      "type": "boolean",
+      "description": "Start a new mesh even when the file exists (undo brings the old one back)."
+    }
+  },
+  "required": [
+    "project",
+    "path",
+    "ops"
   ]
 }
 ```

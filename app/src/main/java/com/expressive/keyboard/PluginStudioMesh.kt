@@ -38,6 +38,10 @@ import androidx.compose.ui.window.DialogProperties
  * Tools work on the picked faces: Add a shape, Move and Scale with the step buttons (the Step row says how far one tap moves), Extrude,
  * Delete, and Colour. Undo and Redo go back and forth through the changes (picking a face is not a change).
  *
+ * 12.2.0 beta 32: Rotate (a degree step), Mirror (a copy across the x, y or z plane), Array (one copy after another) and Parts. A part is a
+ * named group of faces with a pivot; the part chips pick a part's faces, new shapes go into the chosen part, and a pivot shows as a small
+ * cross. Parts are what a turret, a gun or a wheel turn on once the animation editor comes.
+ *
  * Save writes two files into models/: `<name>.mesh.json` (what this editor opens again) and `<name>.glb` (what a game loads). A new model
  * can be put into the scene at once, the way Import model does it. The rules for faces, files and the .glb are in MeshEdit.kt.
  */
@@ -48,6 +52,12 @@ private val PALETTE = listOf(
 )
 
 private val STEPS = listOf(0.05f, 0.1f, 0.25f, 0.5f, 1f)
+
+/** The degrees one tap of a Turn button turns. */
+private val ANGLES = listOf(5f, 15f, 45f, 90f)
+
+/** How many pieces an Array makes (the original and its copies). */
+private val ARRAY_COUNTS = listOf(2, 3, 4, 8)
 
 /** Scale tools change the size by this factor (and by 1 / this factor to go back). */
 private const val SCALE_FACTOR = 1.1f
@@ -89,6 +99,11 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
     var saving by remember { mutableStateOf(false) }
     var openMenu by remember { mutableStateOf(false) }
     var confirmClose by remember { mutableStateOf(false) }
+    var angle by remember { mutableFloatStateOf(15f) }
+    var arrayCount by remember { mutableIntStateOf(4) }
+    var activePart by remember { mutableIntStateOf(0) }
+    var namingPart by remember { mutableStateOf(false) }
+    var parentMenu by remember { mutableStateOf(false) }
 
     fun requestClose() { if (dirty && !state.mesh.isEmpty()) confirmClose = true else onClose() }
 
@@ -113,7 +128,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
     /** A new shape; the view moves to it only when it is the first one (later it would jump away from what you are building). */
     fun addShape(kind: String) {
         val wasEmpty = state.mesh.isEmpty()
-        change { MeshOps.add(it, MeshPrims.build(kind, color)) }
+        change { MeshOps.add(it, MeshPrims.build(kind, color), activePart.coerceIn(0, it.mesh.parts.size - 1)) }
         if (wasEmpty) frame()
     }
 
@@ -236,7 +251,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                             val sel = state.sel
                                             if (hit < 0) { if (!multi) pickOnly(emptySet()) }
                                             else if (multi) pickOnly(if (hit in sel) sel - hit else sel + hit)
-                                            else pickOnly(setOf(hit))
+                                            else { pickOnly(setOf(hit)); activePart = state.mesh.faces[hit].part }
                                         }
                                     }
                             ) {
@@ -273,6 +288,17 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                     if (pf.index in sel) {
                                         drawPath(path, Color(0xFFFFC107).copy(alpha = 0.40f))
                                         drawPath(path, Color(0xFFFFC107), style = Stroke(width = 3f))
+                                    }
+                                }
+                                // the pivot of every part, a small cross (orange for the chosen part)
+                                if (!mesh.hasDefaultParts()) {
+                                    val chosen = activePart.coerceIn(0, mesh.parts.size - 1)
+                                    for (pi in mesh.parts.indices) {
+                                        val pt = mesh.parts[pi]
+                                        val pc = if (pi == chosen) Color(0xFFFF9800) else Color(0xFFB0BEC5)
+                                        line(pt.px - 0.2f, pt.py, pt.pz, pt.px + 0.2f, pt.py, pt.pz, pc, 3f)
+                                        line(pt.px, pt.py - 0.2f, pt.pz, pt.px, pt.py + 0.2f, pt.pz, pc, 3f)
+                                        line(pt.px, pt.py, pt.pz - 0.2f, pt.px, pt.py, pt.pz + 0.2f, pc, 3f)
                                     }
                                 }
                             }
@@ -349,6 +375,76 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                 MeshBtn(uiL("In", "Внутрь"), Modifier.weight(1f), enabled = any) { change { MeshOps.extrude(it, -step) } }
                                 MeshBtn(uiL("Delete", "Удалить"), Modifier.weight(1f), enabled = any) { change { MeshOps.delete(it) } }
                             }
+                            MeshLabel(uiL("Turn (degrees a tap, round the middle of the picked faces)", "Повернуть (градусов за нажатие, вокруг центра выбранных граней)"))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                for (a in ANGLES) MeshBtn(a.toInt().toString(), Modifier.weight(1f), selected = angle == a) { angle = a }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn("X −", Modifier.weight(1f), enabled = any) { change { MeshOps.rotate(it, -angle, 0f, 0f) } }
+                                MeshBtn("Y −", Modifier.weight(1f), enabled = any) { change { MeshOps.rotate(it, 0f, -angle, 0f) } }
+                                MeshBtn("Z −", Modifier.weight(1f), enabled = any) { change { MeshOps.rotate(it, 0f, 0f, -angle) } }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn("X +", Modifier.weight(1f), enabled = any) { change { MeshOps.rotate(it, angle, 0f, 0f) } }
+                                MeshBtn("Y +", Modifier.weight(1f), enabled = any) { change { MeshOps.rotate(it, 0f, angle, 0f) } }
+                                MeshBtn("Z +", Modifier.weight(1f), enabled = any) { change { MeshOps.rotate(it, 0f, 0f, angle) } }
+                            }
+                            MeshLabel(uiL("Mirror (a copy across the x, y or z plane through the origin)", "Зеркало (копия через плоскость x, y или z через начало)"))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn("X", Modifier.weight(1f), enabled = any) { change { MeshOps.mirror(it, 0) } }
+                                MeshBtn("Y", Modifier.weight(1f), enabled = any) { change { MeshOps.mirror(it, 1) } }
+                                MeshBtn("Z", Modifier.weight(1f), enabled = any) { change { MeshOps.mirror(it, 2) } }
+                            }
+                            MeshLabel(uiL("Array (pieces in all, each one step further)", "Массив (всего штук, каждая на шаг дальше)"))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                for (c in ARRAY_COUNTS) MeshBtn(c.toString(), Modifier.weight(1f), selected = arrayCount == c) { arrayCount = c }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn("−X", Modifier.weight(1f), enabled = any) { change { MeshOps.array(it, arrayCount, -step, 0f, 0f) } }
+                                MeshBtn("−Y", Modifier.weight(1f), enabled = any) { change { MeshOps.array(it, arrayCount, 0f, -step, 0f) } }
+                                MeshBtn("−Z", Modifier.weight(1f), enabled = any) { change { MeshOps.array(it, arrayCount, 0f, 0f, -step) } }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn("+X", Modifier.weight(1f), enabled = any) { change { MeshOps.array(it, arrayCount, step, 0f, 0f) } }
+                                MeshBtn("+Y", Modifier.weight(1f), enabled = any) { change { MeshOps.array(it, arrayCount, 0f, step, 0f) } }
+                                MeshBtn("+Z", Modifier.weight(1f), enabled = any) { change { MeshOps.array(it, arrayCount, 0f, 0f, step) } }
+                            }
+                            MeshLabel(uiL("Parts (a chip picks the part's faces; new shapes go into it)", "Детали (нажатие выбирает грани детали; новые фигуры идут в неё)"))
+                            val ap = activePart.coerceIn(0, state.mesh.parts.size - 1)
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                for (i in state.mesh.parts.indices) MeshBtn(state.mesh.parts[i].name, selected = i == ap) {
+                                    activePart = i
+                                    pickOnly(state.mesh.facesOf(i).toSet())
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn(uiL("New part", "Новая деталь"), Modifier.weight(1f), enabled = any) { namingPart = true }
+                                MeshBtn(uiL("Move picked here", "Выбранное сюда"), Modifier.weight(1f), enabled = any) { change { MeshOps.moveToPart(it, ap) } }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn(uiL("Pivot: middle", "Ось: центр"), Modifier.weight(1f)) {
+                                    change { val q = MeshOps.pivotSpot(it.mesh, ap, "middle"); MeshOps.setPivot(it, ap, q[0], q[1], q[2]) }
+                                }
+                                MeshBtn(uiL("Pivot: bottom", "Ось: низ"), Modifier.weight(1f)) {
+                                    change { val q = MeshOps.pivotSpot(it.mesh, ap, "bottom"); MeshOps.setPivot(it, ap, q[0], q[1], q[2]) }
+                                }
+                                MeshBtn(uiL("Pivot: 0", "Ось: 0"), Modifier.weight(1f)) {
+                                    change { val q = MeshOps.pivotSpot(it.mesh, ap, "origin"); MeshOps.setPivot(it, ap, q[0], q[1], q[2]) }
+                                }
+                            }
+                            val parentNow = state.mesh.parts[ap].parent
+                            Box(Modifier.fillMaxWidth()) {
+                                MeshBtn(
+                                    uiL("Sits on: ", "Стоит на: ") + (if (parentNow >= 0) (state.mesh.parts.getOrNull(parentNow)?.name ?: "-") else uiL("nothing", "ничём")),
+                                    Modifier.fillMaxWidth()
+                                ) { parentMenu = true }
+                                DropdownMenu(expanded = parentMenu, onDismissRequest = { parentMenu = false }) {
+                                    DropdownMenuItem(text = { Text(uiL("Nothing", "Ничём")) }, onClick = { parentMenu = false; change { MeshOps.setParent(it, ap, -1) } })
+                                    for (i in state.mesh.parts.indices) {
+                                        if (i != ap) DropdownMenuItem(text = { Text(state.mesh.parts[i].name) }, onClick = { parentMenu = false; change { MeshOps.setParent(it, ap, i) } })
+                                    }
+                                }
+                            }
                             MeshLabel(uiL("Colour (new shapes use it; a tap paints the picked faces)", "Цвет (новые фигуры берут его; нажатие красит выбранные грани)"))
                             for (rowColors in PALETTE.chunked(6)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -400,6 +496,31 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                 },
                 confirmButton = { TextButton(onClick = { saving = false; save(nameText, addToScene) }) { Text(uiL("Save", "Сохранить")) } },
                 dismissButton = { TextButton(onClick = { saving = false }) { Text(uiL("Cancel", "Отмена")) } }
+            )
+        }
+        if (namingPart) {
+            var partText by remember { mutableStateOf(MeshOps.freePartName(state.mesh, "part")) }
+            AlertDialog(
+                onDismissRequest = { namingPart = false },
+                title = { Text(uiL("New part from the picked faces", "Новая деталь из выбранных граней")) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(partText, { partText = it }, singleLine = true, label = { Text(uiL("Name", "Имя")) })
+                        Text(
+                            uiL("Its pivot goes to the middle of the faces. Move it with the Pivot buttons.", "Ось встанет в центр граней. Её можно передвинуть кнопками Ось."),
+                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        namingPart = false
+                        val before = state.mesh.parts.size
+                        change { MeshOps.addPart(it, partText) }
+                        if (state.mesh.parts.size > before) activePart = state.mesh.parts.size - 1
+                    }) { Text(uiL("Make", "Создать")) }
+                },
+                dismissButton = { TextButton(onClick = { namingPart = false }) { Text(uiL("Cancel", "Отмена")) } }
             )
         }
         if (confirmClose) {

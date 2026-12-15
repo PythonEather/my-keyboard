@@ -2,6 +2,16 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 32
+
+- **Model editor: Turn.** The mesh editor can rotate the picked faces by 5, 15, 45 or 90 degrees a tap round x, y or z, round the middle of the picked faces. A box turned round x becomes a sloped plate, the shape the Leopard's front armour needs.
+- **Model editor: Mirror.** A copy of the picked faces goes across the x, y or z plane through the origin. The copy is a mirror image whose faces still look outwards, points on the plane are shared so the two halves join without a seam, and the copy is picked afterwards.
+- **Model editor: Array.** 2, 3, 4 or 8 pieces in all of the picked faces, each one step further in the direction you tap (the Step row sets the distance). One road wheel and an array of 8 is one side of a tank.
+- **Model editor: parts and pivots.** A part is a named group of faces with a pivot, and a model always has the part `body`. The Parts block has a chip for each part (it picks the part's faces), **New part** (from the picked faces), **Move picked here**, **Pivot** (middle, bottom or origin of the part) and **Sits on** (the parent part, never a loop). New shapes go into the chosen part, tapping a face chooses its part, and a pivot shows as a small cross (orange for the chosen part). Moving, scaling or turning every face of a part moves its pivot with it. Up to 32 parts.
+- **The .glb has a node for each part.** A model with parts becomes a tree of nodes: a node sits at its part's pivot, the parent part is the parent node, and all parts share one material for each colour. A model with one part is one node as before, so old meshes and old `.glb` files are unchanged. The `.mesh.json` file keeps the parts, and an older file without parts opens as one part called `body`.
+- **MCP: `mesh_edit`.** An AI can now build and change a mesh with a list of up to 200 steps: `add` (a shape with a size, a place, a turn, a colour and a part), `select`, `move`, `scale`, `rotate`, `extrude`, `paint`, `delete`, `mirror`, `array` and `part` (name, pivot and parent). It saves the `.mesh.json` and the `.glb` beside it like Save in the editor, names the failing step and saves nothing when a step fails, and never replaces a `.glb` the editor did not make. It needs the Write switch and the assets permission. `mesh_info` now lists the parts.
+- The new code is covered by unit tests (`MeshEditTest`, `McpMeshToolsTest`), `docs/MCP.md` and `docs/POCKETLIGHT.md` were updated. They were not compiled or run here: the build on GitHub does that.
+
 ## 12.2.0 beta 31
 
 - **Tick recorder.** A new always-on recorder (`PerfTicks`) writes down how often a game's script runs and what a run costs. For every tick of the `frame` event: the time since the tick before, the step the ticker chose, the cost, how much of it was the `kb.scene` call and how much the rest of the script, and whether a rest after a slow tick held it back. For every `kb.scene` call: its time, the objects it carried and how many were new. Once a second it reads the app's allocation counter, so the allocation per second and per tick can be read (a phone without the counter shows "not measured").

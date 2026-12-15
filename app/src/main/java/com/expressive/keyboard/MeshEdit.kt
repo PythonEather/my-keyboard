@@ -7,29 +7,50 @@ import kotlin.math.max
 import kotlin.math.sqrt
 
 /*
- * 12.2.0 beta 16, PocketLight Model editor: the mesh the editor works on, what it can do to the faces you picked, how it is saved.
+ * 12.2.0 beta 32 (first made in beta 16), PocketLight Model editor: the mesh the editor works on, what it can do to the faces you picked, how it is saved.
  *
- *  - [EditMesh]: points and faces. A face is a list of point numbers, counter-clockwise seen from outside, and one colour. Points are shared
- *    between faces, so moving a face stretches the faces that touch it (a box gets taller when you pull its top).
+ *  - [EditMesh]: points, faces and parts. A face is a list of point numbers, counter-clockwise seen from outside, one colour and the number of
+ *    the part it belongs to. Points are shared between faces, so moving a face stretches the faces that touch it (a box gets taller when you
+ *    pull its top). A [MeshPart] is a named group of faces with a pivot (the point it turns around later) and an optional parent part, so a
+ *    turret can sit on a hull. Every mesh has at least one part, "body".
  *  - [MeshPrims]: box, cylinder, wedge and plane, each 1 unit big and centred on the origin.
- *  - [MeshOps]: add a shape, move, scale, extrude, delete, colour, and "piece" (all faces joined to the picked ones). Every operation takes a
+ *  - [MeshOps]: add a shape, move, scale, rotate, mirror, array (copies in a row), extrude, delete, colour, "piece" (all faces joined to the picked ones)
+ *    and the part tools (make a part, move faces into a part, pivot, parent). Every operation takes a
  *    [MeshState] (mesh and the picked faces) and gives a new one; nothing is changed in place, so [MeshHistory] can keep the old ones for undo.
  *  - [MeshJson]: the editable copy of a mesh, `models/<name>.mesh.json`.
- *  - [MeshGlb]: the .glb the game loads, `models/<name>.glb`: one mesh with one primitive and one material for each colour.
+ *  - [MeshGlb]: the .glb the game loads, `models/<name>.glb`: one mesh with one primitive and one material for each colour. A mesh with more
+ *    than one part becomes one node for each part (the node moves to the part's pivot, the parent part is the parent node).
  *  - [MeshInfo]: the plain English report that the editor and the MCP tool mesh_info show.
  *
  * No Android classes here, so it can run on a plain JVM.
  */
 
 /** One face: the point numbers (counter-clockwise seen from outside) and the colour as 0xRRGGBB. */
-internal class MeshFace(val ids: IntArray, val color: Int)
+internal class MeshFace(val ids: IntArray, val color: Int, val part: Int = 0)
+
+/** A named group of faces. The pivot is in model coordinates; [parent] is the number of another part, or -1 for none. */
+internal class MeshPart(val name: String, val px: Float, val py: Float, val pz: Float, val parent: Int = -1)
 
 internal class EditMesh(
     /** x, y, z of every point */
     val pos: FloatArray,
-    val faces: List<MeshFace>
+    val faces: List<MeshFace>,
+    /** At least one part. Part 0 is where new shapes go unless another part is asked for. */
+    val parts: List<MeshPart> = DEFAULT_PARTS
 ) {
     val vertexCount: Int get() = pos.size / 3
+
+    /** The same parts and new points and faces. */
+    fun with(pos: FloatArray, faces: List<MeshFace>): EditMesh = EditMesh(pos, faces, parts)
+
+    /** The numbers of the faces that belong to [part]. */
+    fun facesOf(part: Int): List<Int> = faces.indices.filter { faces[it].part == part }
+
+    /** The part with this name (ignoring case), or -1. */
+    fun partNumber(name: String): Int = parts.indexOfFirst { it.name.equals(name, ignoreCase = true) }
+
+    /** True while the parts are what a new mesh has: one part called body, with its pivot on the origin. */
+    fun hasDefaultParts(): Boolean = parts.size == 1 && parts[0].name == "body" && parts[0].px == 0f && parts[0].py == 0f && parts[0].pz == 0f && parts[0].parent == -1
 
     /** Triangles that the face list makes when every face is cut into a fan. */
     val triangleCount: Int get() = faces.sumOf { max(0, it.ids.size - 2) }
@@ -80,9 +101,11 @@ internal class EditMesh(
     }
 
     companion object {
+        val DEFAULT_PARTS = listOf(MeshPart("body", 0f, 0f, 0f))
         val EMPTY = EditMesh(FloatArray(0), emptyList())
         const val MAX_VERTICES = 20_000
         const val MAX_FACES = 10_000
+        const val MAX_PARTS = 32
     }
 }
 
@@ -155,6 +178,46 @@ internal object MeshPrims {
         }
         return EditMesh(pos, ids.map { MeshFace(it, color) })
     }
+
+    /**
+     * A shape of a given [size] (x, y, z), turned by [rotate] degrees (x, then y, then z) round its middle and put at [at]. The numbers of a
+     * shape from [build] are for a shape 1 unit big, so a size of (2, 0.5, 1) gives a plank. [part] is the part its faces belong to.
+     */
+    fun place(kind: String, color: Int, size: FloatArray, rotate: FloatArray, at: FloatArray, part: Int = 0): EditMesh {
+        require(size.size == 3 && size.all { it > 0f && it.isFinite() }) { "every size must be more than 0 (a negative size would turn the faces inside out; use mirror for a mirror image)" }
+        val s = build(kind, color)
+        val pos = s.pos.copyOf()
+        for (v in 0 until s.vertexCount) {
+            val r = MeshMath.rotate(pos[v * 3] * size[0], pos[v * 3 + 1] * size[1], pos[v * 3 + 2] * size[2], rotate[0], rotate[1], rotate[2])
+            pos[v * 3] = r[0] + at[0]; pos[v * 3 + 1] = r[1] + at[1]; pos[v * 3 + 2] = r[2] + at[2]
+        }
+        return EditMesh(pos, s.faces.map { MeshFace(it.ids, it.color, part) })
+    }
+}
+
+internal object MeshMath {
+    /** The point (x, y, z) turned round the x axis, then the y axis, then the z axis; angles in degrees. */
+    fun rotate(x: Float, y: Float, z: Float, rxDeg: Float, ryDeg: Float, rzDeg: Float): FloatArray {
+        var px = x.toDouble()
+        var py = y.toDouble()
+        var pz = z.toDouble()
+        if (rxDeg != 0f) {
+            val a = Math.toRadians(rxDeg.toDouble()); val c = Math.cos(a); val sn = Math.sin(a)
+            val ny = py * c - pz * sn; val nz = py * sn + pz * c
+            py = ny; pz = nz
+        }
+        if (ryDeg != 0f) {
+            val a = Math.toRadians(ryDeg.toDouble()); val c = Math.cos(a); val sn = Math.sin(a)
+            val nx = px * c + pz * sn; val nz = -px * sn + pz * c
+            px = nx; pz = nz
+        }
+        if (rzDeg != 0f) {
+            val a = Math.toRadians(rzDeg.toDouble()); val c = Math.cos(a); val sn = Math.sin(a)
+            val nx = px * c - py * sn; val ny = px * sn + py * c
+            px = nx; py = ny
+        }
+        return floatArrayOf(px.toFloat(), py.toFloat(), pz.toFloat())
+    }
 }
 
 internal object MeshOps {
@@ -171,14 +234,47 @@ internal object MeshOps {
         return used
     }
 
-    /** A new shape joins the mesh and is picked, so it can be moved at once. It sits on the origin. */
-    fun add(st: MeshState, shape: EditMesh): MeshState {
+    /** minX, minY, minZ, maxX, maxY, maxZ of the points in [used]. */
+    private fun boxOf(m: EditMesh, used: Collection<Int>): FloatArray {
+        val b = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
+        for (v in used) for (a in 0 until 3) {
+            val x = m.pos[v * 3 + a]
+            if (x < b[a]) b[a] = x
+            if (x > b[3 + a]) b[3 + a] = x
+        }
+        return b
+    }
+
+    /** The box of the picked faces (minX, minY, minZ, maxX, maxY, maxZ), or null when none is picked. */
+    fun selectionBox(st: MeshState): FloatArray? {
+        val sel = validSel(st)
+        return if (sel.isEmpty()) null else boxOf(st.mesh, usedBy(st.mesh, sel))
+    }
+
+    /**
+     * The parts whose faces are all picked turn their pivot with the faces, so a part that is moved, scaled or turned as a whole keeps its
+     * pivot in the same place on it. [f] says where a point goes.
+     */
+    private fun partsAfter(m: EditMesh, sel: Collection<Int>, f: (FloatArray) -> FloatArray): List<MeshPart> {
+        val picked = sel.toHashSet()
+        return m.parts.mapIndexed { i, p ->
+            val own = m.facesOf(i)
+            if (own.isEmpty() || !own.all { it in picked }) p else {
+                val n = f(floatArrayOf(p.px, p.py, p.pz))
+                MeshPart(p.name, n[0], n[1], n[2], p.parent)
+            }
+        }
+    }
+
+    /** A new shape joins the mesh and is picked, so it can be moved at once. It sits on the origin. It belongs to [part]. */
+    fun add(st: MeshState, shape: EditMesh, part: Int = 0): MeshState {
         val m = st.mesh
+        require(part in m.parts.indices) { "there is no part number $part" }
         require(m.vertexCount + shape.vertexCount <= EditMesh.MAX_VERTICES && m.faces.size + shape.faces.size <= EditMesh.MAX_FACES) { "the mesh would be too big" }
         val base = m.vertexCount
         val pos = m.pos + shape.pos
-        val faces = m.faces + shape.faces.map { f -> MeshFace(IntArray(f.ids.size) { f.ids[it] + base }, f.color) }
-        return MeshState(EditMesh(pos, faces), (m.faces.size until faces.size).toSet())
+        val faces = m.faces + shape.faces.map { f -> MeshFace(IntArray(f.ids.size) { f.ids[it] + base }, f.color, part) }
+        return MeshState(m.with(pos, faces), (m.faces.size until faces.size).toSet())
     }
 
     fun selectAll(st: MeshState): MeshState = MeshState(st.mesh, st.mesh.faces.indices.toSet())
@@ -208,7 +304,8 @@ internal object MeshOps {
         val m = st.mesh
         val pos = m.pos.copyOf()
         for (v in usedBy(m, sel)) { pos[v * 3] += dx; pos[v * 3 + 1] += dy; pos[v * 3 + 2] += dz }
-        return MeshState(EditMesh(pos, m.faces), st.sel)
+        val parts = partsAfter(m, sel) { floatArrayOf(it[0] + dx, it[1] + dy, it[2] + dz) }
+        return MeshState(EditMesh(pos, m.faces, parts), st.sel)
     }
 
     /** The picked faces grow or shrink around their middle, by a factor for each direction (1 changes nothing). */
@@ -228,7 +325,96 @@ internal object MeshOps {
             pos[v * 3 + 1] = cy + (m.pos[v * 3 + 1] - cy) * sy
             pos[v * 3 + 2] = cz + (m.pos[v * 3 + 2] - cz) * sz
         }
-        return MeshState(EditMesh(pos, m.faces), st.sel)
+        val parts = partsAfter(m, sel) { floatArrayOf(cx + (it[0] - cx) * sx, cy + (it[1] - cy) * sy, cz + (it[2] - cz) * sz) }
+        return MeshState(EditMesh(pos, m.faces, parts), st.sel)
+    }
+
+    /**
+     * The picked faces turn by (rxDeg, ryDeg, rzDeg) degrees: round the x axis first, then y, then z, all through [about] (the middle of the box of
+     * the picked faces when it is null). A box tilted 30 degrees round x becomes a sloped plate.
+     */
+    fun rotate(st: MeshState, rxDeg: Float, ryDeg: Float, rzDeg: Float, about: FloatArray? = null): MeshState {
+        val sel = validSel(st)
+        if (sel.isEmpty() || (rxDeg == 0f && ryDeg == 0f && rzDeg == 0f)) return st
+        val m = st.mesh
+        val used = usedBy(m, sel)
+        val c = about ?: boxOf(m, used).let { floatArrayOf((it[0] + it[3]) / 2f, (it[1] + it[4]) / 2f, (it[2] + it[5]) / 2f) }
+        fun turn(x: Float, y: Float, z: Float): FloatArray {
+            val r = MeshMath.rotate(x - c[0], y - c[1], z - c[2], rxDeg, ryDeg, rzDeg)
+            return floatArrayOf(c[0] + r[0], c[1] + r[1], c[2] + r[2])
+        }
+        val pos = m.pos.copyOf()
+        for (v in used) {
+            val n = turn(m.pos[v * 3], m.pos[v * 3 + 1], m.pos[v * 3 + 2])
+            pos[v * 3] = n[0]; pos[v * 3 + 1] = n[1]; pos[v * 3 + 2] = n[2]
+        }
+        val parts = partsAfter(m, sel) { turn(it[0], it[1], it[2]) }
+        return MeshState(EditMesh(pos, m.faces, parts), st.sel)
+    }
+
+    /**
+     * The picked faces are copied to the other side of the plane where the [axis] (0 x, 1 y, 2 z) is [at]. The copy is a mirror image: its
+     * faces are turned round so they still look outwards. Points on the plane are shared with the original, so the two halves join without
+     * a seam. The copy is picked afterwards and belongs to the same parts as the original. Faces that lie in the plane are left out.
+     */
+    fun mirror(st: MeshState, axis: Int, at: Float = 0f): MeshState {
+        require(axis in 0..2) { "the axis must be x, y or z" }
+        val sel = validSel(st)
+        if (sel.isEmpty()) return st
+        val m = st.mesh
+        val onPlane = HashSet<Int>()
+        for (v in usedBy(m, sel)) if (Math.abs(m.pos[v * 3 + axis] - at) < 1e-4f) onPlane.add(v)
+        val copyFaces = sel.filter { f -> m.faces[f].ids.any { it !in onPlane } }
+        if (copyFaces.isEmpty()) return st
+        val toCopy = usedBy(m, copyFaces).filter { it !in onPlane }
+        require(m.vertexCount + toCopy.size <= EditMesh.MAX_VERTICES && m.faces.size + copyFaces.size <= EditMesh.MAX_FACES) { "the mesh would be too big" }
+        val pos = m.pos.copyOf(m.pos.size + toCopy.size * 3)
+        val copy = HashMap<Int, Int>()
+        var at2 = m.vertexCount
+        for (v in toCopy) {
+            copy[v] = at2
+            pos[at2 * 3] = m.pos[v * 3]; pos[at2 * 3 + 1] = m.pos[v * 3 + 1]; pos[at2 * 3 + 2] = m.pos[v * 3 + 2]
+            pos[at2 * 3 + axis] = 2f * at - m.pos[v * 3 + axis]
+            at2++
+        }
+        val faces = ArrayList<MeshFace>(m.faces)
+        for (f in copyFaces) {
+            val face = m.faces[f]
+            val n = face.ids.size
+            faces += MeshFace(IntArray(n) { k -> val v = face.ids[n - 1 - k]; if (v in onPlane) v else copy.getValue(v) }, face.color, face.part)
+        }
+        return MeshState(m.with(pos, faces), (m.faces.size until faces.size).toSet())
+    }
+
+    /** The most copies [array] makes in one go. */
+    const val MAX_ARRAY = 64
+
+    /**
+     * Makes [count] - 1 more copies of the picked faces, each one (dx, dy, dz) further than the one before. Sixteen road wheels are one wheel
+     * and an array of 8 on each side. The original and all the copies are picked afterwards.
+     */
+    fun array(st: MeshState, count: Int, dx: Float, dy: Float, dz: Float): MeshState {
+        require(count in 2..MAX_ARRAY) { "the count must be from 2 to $MAX_ARRAY" }
+        val sel = validSel(st)
+        if (sel.isEmpty()) return st
+        val m = st.mesh
+        val used = usedBy(m, sel).toList()
+        val copies = count - 1
+        require(m.vertexCount + used.size * copies <= EditMesh.MAX_VERTICES && m.faces.size + sel.size * copies <= EditMesh.MAX_FACES) { "the mesh would be too big" }
+        val pos = m.pos.copyOf(m.pos.size + used.size * copies * 3)
+        val faces = ArrayList<MeshFace>(m.faces)
+        for (c in 1..copies) {
+            val base = m.vertexCount + (c - 1) * used.size
+            val map = HashMap<Int, Int>()
+            for ((k, v) in used.withIndex()) {
+                map[v] = base + k
+                pos[(base + k) * 3] = m.pos[v * 3] + dx * c
+                pos[(base + k) * 3 + 1] = m.pos[v * 3 + 1] + dy * c
+                pos[(base + k) * 3 + 2] = m.pos[v * 3 + 2] + dz * c
+            }
+            for (f in sel) { val face = m.faces[f]; faces += MeshFace(IntArray(face.ids.size) { map.getValue(face.ids[it]) }, face.color, face.part) }
+        }
+        return MeshState(m.with(pos, faces), sel.toSet() + (m.faces.size until faces.size))
     }
 
     /** The colour of the picked faces. */
@@ -237,7 +423,7 @@ internal object MeshOps {
         if (sel.isEmpty()) return st
         val m = st.mesh
         val picked = sel.toHashSet()
-        return MeshState(EditMesh(m.pos, m.faces.mapIndexed { i, f -> if (i in picked) MeshFace(f.ids, color) else f }), st.sel)
+        return MeshState(m.with(m.pos, m.faces.mapIndexed { i, f -> if (i in picked) MeshFace(f.ids, color, f.part) else f }), st.sel)
     }
 
     /** The picked faces go away, and so do the points that no face uses any more. */
@@ -257,8 +443,8 @@ internal object MeshOps {
             pos[n * 3] = m.pos[v * 3]; pos[n * 3 + 1] = m.pos[v * 3 + 1]; pos[n * 3 + 2] = m.pos[v * 3 + 2]
             n++
         }
-        val faces = kept.map { f -> MeshFace(IntArray(f.ids.size) { renumber.getValue(f.ids[it]) }, f.color) }
-        return MeshState(EditMesh(pos, faces), emptySet())
+        val faces = kept.map { f -> MeshFace(IntArray(f.ids.size) { renumber.getValue(f.ids[it]) }, f.color, f.part) }
+        return MeshState(m.with(pos, faces), emptySet())
     }
 
     /**
@@ -311,17 +497,115 @@ internal object MeshOps {
                 val b = ids[(k + 1) % ids.size]
                 if (key(b, a) in directed) continue // an edge between two picked faces is inside the picked part
                 if (undirected(a, b) in others) attached = true
-                sides += MeshFace(intArrayOf(a, b, copy.getValue(b), copy.getValue(a)), face.color)
+                sides += MeshFace(intArrayOf(a, b, copy.getValue(b), copy.getValue(a)), face.color, face.part)
             }
         }
 
         val faces = ArrayList<MeshFace>()
         for (i in m.faces.indices) if (i !in picked) faces += m.faces[i]
-        if (!attached) for (f in sel) faces += MeshFace(m.faces[f].ids.reversedArray(), m.faces[f].color)
+        if (!attached) for (f in sel) faces += MeshFace(m.faces[f].ids.reversedArray(), m.faces[f].color, m.faces[f].part)
         faces += sides
         val firstCap = faces.size
-        for (f in sel) { val face = m.faces[f]; faces += MeshFace(IntArray(face.ids.size) { copy.getValue(face.ids[it]) }, face.color) }
-        return MeshState(EditMesh(pos, faces), (firstCap until faces.size).toSet())
+        for (f in sel) { val face = m.faces[f]; faces += MeshFace(IntArray(face.ids.size) { copy.getValue(face.ids[it]) }, face.color, face.part) }
+        return MeshState(m.with(pos, faces), (firstCap until faces.size).toSet())
+    }
+
+    // ------------------------------------------------------------------------------------------------ parts
+
+    /** A part name made of letters, digits, `_` and `-` (other characters become `_`), 1 to 40 long. Throws when nothing is left. */
+    fun cleanPartName(raw: String): String {
+        val t = raw.trim().replace(Regex("[^A-Za-z0-9_-]"), "_").trim('_').take(40)
+        require(t.isNotEmpty()) { "a part needs a name (letters, digits, _ and -)" }
+        return t
+    }
+
+    /** A free part name that starts like [wanted] (wanted, wanted2, wanted3 ...). */
+    fun freePartName(m: EditMesh, wanted: String): String {
+        val base = try { cleanPartName(wanted) } catch (e: IllegalArgumentException) { "part" }
+        if (m.partNumber(base) < 0) return base
+        var n = 2
+        while (m.partNumber(base + n) >= 0) n++
+        return base + n
+    }
+
+    /** Where a pivot goes, from the box of the part's own faces: "middle", "bottom" (middle of the lowest side) or "origin". */
+    fun pivotSpot(m: EditMesh, part: Int, spot: String): FloatArray {
+        val faces = m.facesOf(part)
+        if (spot == "origin" || faces.isEmpty()) return floatArrayOf(0f, 0f, 0f)
+        val b = boxOf(m, usedBy(m, faces))
+        val cx = (b[0] + b[3]) / 2f
+        val cz = (b[2] + b[5]) / 2f
+        return when (spot) {
+            "middle" -> floatArrayOf(cx, (b[1] + b[4]) / 2f, cz)
+            "bottom" -> floatArrayOf(cx, b[1], cz)
+            else -> throw IllegalArgumentException("the pivot place must be middle, bottom or origin (got \"$spot\")")
+        }
+    }
+
+    private fun withParts(st: MeshState, parts: List<MeshPart>, faces: List<MeshFace> = st.mesh.faces, sel: Set<Int> = st.sel): MeshState =
+        MeshState(EditMesh(st.mesh.pos, faces, parts), sel)
+
+    /**
+     * Makes a new part from the picked faces. [pivot] is where the part turns (x, y, z); null puts it in the middle of the picked faces.
+     * [parent] is the number of the parent part or -1. The part names must differ (letters do not count as different by case).
+     */
+    fun addPart(st: MeshState, rawName: String, pivot: FloatArray? = null, parent: Int = -1): MeshState {
+        val sel = validSel(st)
+        require(sel.isNotEmpty()) { "pick the faces of the new part first" }
+        val m = st.mesh
+        val name = cleanPartName(rawName)
+        require(m.partNumber(name) < 0) { "there is already a part called \"$name\"" }
+        require(m.parts.size < EditMesh.MAX_PARTS) { "a model can have ${EditMesh.MAX_PARTS} parts at most" }
+        require(parent == -1 || parent in m.parts.indices) { "there is no part number $parent" }
+        val b = boxOf(m, usedBy(m, sel))
+        val p = pivot ?: floatArrayOf((b[0] + b[3]) / 2f, (b[1] + b[4]) / 2f, (b[2] + b[5]) / 2f)
+        val parts = m.parts + MeshPart(name, p[0], p[1], p[2], parent)
+        val number = parts.size - 1
+        val picked = sel.toHashSet()
+        val faces = m.faces.mapIndexed { i, f -> if (i in picked) MeshFace(f.ids, f.color, number) else f }
+        return withParts(st, parts, faces)
+    }
+
+    /** The picked faces go into an existing part. */
+    fun moveToPart(st: MeshState, part: Int): MeshState {
+        val sel = validSel(st)
+        if (sel.isEmpty()) return st
+        val m = st.mesh
+        require(part in m.parts.indices) { "there is no part number $part" }
+        val picked = sel.toHashSet()
+        if (sel.all { m.faces[it].part == part }) return st
+        return withParts(st, m.parts, m.faces.mapIndexed { i, f -> if (i in picked) MeshFace(f.ids, f.color, part) else f })
+    }
+
+    /** The faces of a part are picked. */
+    fun selectPart(st: MeshState, part: Int): MeshState {
+        require(part in st.mesh.parts.indices) { "there is no part number $part" }
+        return MeshState(st.mesh, st.mesh.facesOf(part).toSet())
+    }
+
+    /** A part's pivot goes to (x, y, z). */
+    fun setPivot(st: MeshState, part: Int, x: Float, y: Float, z: Float): MeshState {
+        val m = st.mesh
+        require(part in m.parts.indices) { "there is no part number $part" }
+        val p = m.parts[part]
+        if (p.px == x && p.py == y && p.pz == z) return st
+        return withParts(st, m.parts.mapIndexed { i, q -> if (i == part) MeshPart(q.name, x, y, z, q.parent) else q })
+    }
+
+    /** A part's parent (-1 for none). A part cannot be its own parent or the parent of its own parent. */
+    fun setParent(st: MeshState, part: Int, parent: Int): MeshState {
+        val m = st.mesh
+        require(part in m.parts.indices) { "there is no part number $part" }
+        require(parent == -1 || parent in m.parts.indices) { "there is no part number $parent" }
+        if (m.parts[part].parent == parent) return st
+        var up = parent
+        var steps = 0
+        while (up != -1 && steps <= m.parts.size) {
+            require(up != part) { "\"${m.parts[part].name}\" cannot sit on \"${m.parts[parent].name}\" because that part already sits on it" }
+            up = m.parts[up].parent
+            steps++
+        }
+        return withParts(st, m.parts.mapIndexed { i, q -> if (i == part) MeshPart(q.name, q.px, q.py, q.pz, parent) else q })
     }
 }
 
@@ -373,11 +657,20 @@ internal object MeshJson {
 
     fun write(mesh: EditMesh, name: String): String {
         val m = LinkedHashMap<String, Any?>()
+        val plain = mesh.hasDefaultParts()
         m["format"] = FORMAT
-        m["version"] = 1
+        // version 2 files have a "parts" list and a "p" (part number) on the faces that are not in part 0; a mesh with one plain part stays version 1
+        m["version"] = if (plain) 1 else 2
         m["name"] = name
+        if (!plain) m["parts"] = mesh.parts.map { p ->
+            linkedMapOf<String, Any?>("name" to p.name, "pivot" to listOf(round4(p.px), round4(p.py), round4(p.pz)), "parent" to p.parent)
+        }
         m["vertices"] = List(mesh.vertexCount) { listOf(round4(mesh.pos[it * 3]), round4(mesh.pos[it * 3 + 1]), round4(mesh.pos[it * 3 + 2])) }
-        m["faces"] = mesh.faces.map { f -> linkedMapOf<String, Any?>("v" to f.ids.toList(), "c" to colorText(f.color)) }
+        m["faces"] = mesh.faces.map { f ->
+            val o = linkedMapOf<String, Any?>("v" to f.ids.toList(), "c" to colorText(f.color))
+            if (f.part != 0) o["p"] = f.part
+            o
+        }
         return JsonOut.write(m, 1) + "\n"
     }
 
@@ -388,6 +681,7 @@ internal object MeshJson {
         require(root["format"] == FORMAT) { "the file is not a mesh file (format must be \"$FORMAT\")" }
         val verts = root["vertices"] as? List<*> ?: throw IllegalArgumentException("the file has no \"vertices\" list")
         val faces = root["faces"] as? List<*> ?: throw IllegalArgumentException("the file has no \"faces\" list")
+        val parts = readParts(root["parts"])
         require(verts.size <= EditMesh.MAX_VERTICES) { "more than ${EditMesh.MAX_VERTICES} points" }
         require(faces.size <= EditMesh.MAX_FACES) { "more than ${EditMesh.MAX_FACES} faces" }
         val pos = FloatArray(verts.size * 3)
@@ -418,9 +712,57 @@ internal object MeshJson {
                 is Number -> c.toInt() and 0xFFFFFF
                 else -> 0xCCCCCC
             }
-            out += MeshFace(arr, color)
+            val p = o["p"]
+            val part = when (p) {
+                null -> 0
+                is Number -> p.toInt()
+                else -> throw IllegalArgumentException("face $i has a part number that is not a number")
+            }
+            require(part in parts.indices) { "face $i is in part $part, which does not exist" }
+            out += MeshFace(arr, color, part)
         }
-        return EditMesh(pos, out)
+        return EditMesh(pos, out, parts)
+    }
+
+    /** The "parts" list of a version 2 file (a plain body part when there is none). A message in the exception says what is wrong. */
+    private fun readParts(raw: Any?): List<MeshPart> {
+        if (raw == null) return EditMesh.DEFAULT_PARTS
+        val list = raw as? List<*> ?: throw IllegalArgumentException("\"parts\" must be a list")
+        require(list.size in 1..EditMesh.MAX_PARTS) { "a mesh has 1 to ${EditMesh.MAX_PARTS} parts" }
+        val out = ArrayList<MeshPart>()
+        for ((i, item) in list.withIndex()) {
+            val o = item as? Map<*, *> ?: throw IllegalArgumentException("part $i is not an object")
+            val name = (o["name"] as? String)?.trim().orEmpty()
+            require(name.isNotEmpty()) { "part $i has no name" }
+            val pv = o["pivot"]
+            val xyz = FloatArray(3)
+            if (pv != null) {
+                val l = pv as? List<*>
+                require(l != null && l.size == 3 && l.all { it is Number }) { "part \"$name\" has a pivot that is not [x, y, z]" }
+                for (a in 0 until 3) {
+                    xyz[a] = (l[a] as Number).toFloat()
+                    require(!xyz[a].isNaN() && !xyz[a].isInfinite()) { "part \"$name\" has a bad pivot number" }
+                }
+            }
+            val parent = when (val pr = o["parent"]) {
+                null -> -1
+                is Number -> pr.toInt()
+                else -> throw IllegalArgumentException("part \"$name\" has a parent that is not a number")
+            }
+            require(parent == -1 || (parent in 0 until list.size && parent != i)) { "part \"$name\" has a parent (number $parent) that does not exist" }
+            require(out.none { it.name.equals(name, ignoreCase = true) }) { "two parts are called \"$name\"" }
+            out += MeshPart(name, xyz[0], xyz[1], xyz[2], parent)
+        }
+        for ((i, part) in out.withIndex()) {
+            var up = part.parent
+            var steps = 0
+            while (up != -1) {
+                require(up != i && steps <= out.size) { "part \"${part.name}\" sits on itself through its parents" }
+                up = out[up].parent
+                steps++
+            }
+        }
+        return out
     }
 
     fun isMeshPath(path: String): Boolean = path.startsWith("models/") && path.endsWith(SUFFIX)
@@ -432,7 +774,12 @@ internal object MeshJson {
     fun safeStem(raw: String): String = raw.trim().replace(Regex("[^A-Za-z0-9_-]"), "_").trim('_').take(40).ifEmpty { "mesh" }
 }
 
-/** The .glb a game loads. One mesh, and for every colour in the mesh one primitive with its own material. */
+/**
+ * The .glb a game loads. For every part, one mesh, and for every colour in the part one primitive; a colour has one material, shared by the
+ * parts. A mesh with one part is one node. A mesh with more parts is a tree of nodes, one for each part: the points of a part are written
+ * relative to its pivot, and the node moves to the pivot (relative to the parent part's pivot), so the model looks the same but a part can
+ * turn round its pivot. Parts with no faces (and no part with faces below them) are left out.
+ */
 internal object MeshGlb {
     private class Group(val color: Int) {
         val pos = FloatList()
@@ -442,11 +789,14 @@ internal object MeshGlb {
     }
 
     fun write(mesh: EditMesh, name: String): ByteArray {
-        val groups = LinkedHashMap<Int, Group>()
+        val parts = mesh.parts
+        val groups = Array(parts.size) { LinkedHashMap<Int, Group>() }
         for (f in mesh.faces) {
             val ids = f.ids
             if (ids.size < 3) continue
-            val g = groups.getOrPut(f.color) { Group(f.color) }
+            val pi = if (f.part in parts.indices) f.part else 0
+            val pv = parts[pi]
+            val g = groups[pi].getOrPut(f.color) { Group(f.color) }
             for (k in 1 until ids.size - 1) {
                 val a = ids[0] * 3
                 val b = ids[k] * 3
@@ -460,66 +810,106 @@ internal object MeshGlb {
                 if (len < 1e-12f) continue // a triangle with no area is left out
                 nx /= len; ny /= len; nz /= len
                 val first = g.count
-                for (p in intArrayOf(a, b, c)) { g.pos.add3(mesh.pos[p], mesh.pos[p + 1], mesh.pos[p + 2]); g.nrm.add3(nx, ny, nz) }
+                for (p in intArrayOf(a, b, c)) { g.pos.add3(mesh.pos[p] - pv.px, mesh.pos[p + 1] - pv.py, mesh.pos[p + 2] - pv.pz); g.nrm.add3(nx, ny, nz) }
                 g.idx.add(first); g.idx.add(first + 1); g.idx.add(first + 2)
             }
         }
-        val used = groups.values.filter { it.idx.size > 0 }
-        require(used.isNotEmpty()) { "the mesh has no face with an area, so there is nothing to save" }
+        val used = Array(parts.size) { i -> groups[i].values.filter { it.idx.size > 0 } }
+        require(used.any { it.isNotEmpty() }) { "the mesh has no face with an area, so there is nothing to save" }
+
+        // a part is a node when it has triangles or something below it does
+        val needed = BooleanArray(parts.size)
+        for (i in parts.indices) if (used[i].isNotEmpty()) {
+            var up = i
+            var steps = 0
+            while (up != -1 && !needed[up] && steps <= parts.size) { needed[up] = true; up = parts[up].parent; steps++ }
+        }
 
         var binSize = 0
-        for (g in used) binSize += g.count * 12 * 2 + g.idx.size * 4
+        for (list in used) for (g in list) binSize += g.count * 12 * 2 + g.idx.size * 4
         val bin = ByteBuffer.allocate(binSize).order(ByteOrder.LITTLE_ENDIAN)
 
         val views = ArrayList<Any?>()
         val accessors = ArrayList<Any?>()
         val materials = ArrayList<Any?>()
-        val prims = ArrayList<Any?>()
-        for ((n, g) in used.withIndex()) {
-            val posOffset = bin.position()
-            val posArr = g.pos.toArray()
-            for (x in posArr) bin.putFloat(x)
-            val nrmOffset = bin.position()
-            for (x in g.nrm.toArray()) bin.putFloat(x)
-            val idxOffset = bin.position()
-            val idxArr = g.idx.toArray()
-            for (i in idxArr) bin.putInt(i)
+        val materialOf = HashMap<Int, Int>()
+        val meshes = ArrayList<Any?>()
+        val meshOf = IntArray(parts.size) { -1 }
+        for (pi in parts.indices) {
+            if (used[pi].isEmpty()) continue
+            val prims = ArrayList<Any?>()
+            for (g in used[pi]) {
+                val posOffset = bin.position()
+                val posArr = g.pos.toArray()
+                for (x in posArr) bin.putFloat(x)
+                val nrmOffset = bin.position()
+                for (x in g.nrm.toArray()) bin.putFloat(x)
+                val idxOffset = bin.position()
+                val idxArr = g.idx.toArray()
+                for (i in idxArr) bin.putInt(i)
 
-            val mn = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
-            val mx = floatArrayOf(-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
-            for (i in 0 until g.count) for (a in 0 until 3) {
-                val x = posArr[i * 3 + a]
-                if (x < mn[a]) mn[a] = x
-                if (x > mx[a]) mx[a] = x
+                val mn = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
+                val mx = floatArrayOf(-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
+                for (i in 0 until g.count) for (a in 0 until 3) {
+                    val x = posArr[i * 3 + a]
+                    if (x < mn[a]) mn[a] = x
+                    if (x > mx[a]) mx[a] = x
+                }
+                val v0 = views.size
+                views += linkedMapOf<String, Any?>("buffer" to 0, "byteOffset" to posOffset, "byteLength" to g.count * 12, "target" to 34962)
+                views += linkedMapOf<String, Any?>("buffer" to 0, "byteOffset" to nrmOffset, "byteLength" to g.count * 12, "target" to 34962)
+                views += linkedMapOf<String, Any?>("buffer" to 0, "byteOffset" to idxOffset, "byteLength" to idxArr.size * 4, "target" to 34963)
+                val a0 = accessors.size
+                accessors += linkedMapOf<String, Any?>("bufferView" to v0, "componentType" to 5126, "count" to g.count, "type" to "VEC3", "min" to mn.toList(), "max" to mx.toList())
+                accessors += linkedMapOf<String, Any?>("bufferView" to v0 + 1, "componentType" to 5126, "count" to g.count, "type" to "VEC3")
+                accessors += linkedMapOf<String, Any?>("bufferView" to v0 + 2, "componentType" to 5125, "count" to idxArr.size, "type" to "SCALAR")
+                val mat = materialOf.getOrPut(g.color) {
+                    // the colour is written as it is typed in the editor, not turned into a linear colour: the engine reads baseColorFactor as it stands
+                    val r = (g.color shr 16 and 0xFF) / 255.0
+                    val gr = (g.color shr 8 and 0xFF) / 255.0
+                    val b = (g.color and 0xFF) / 255.0
+                    materials += linkedMapOf<String, Any?>(
+                        "name" to "c" + MeshJson.colorText(g.color).removePrefix("#"),
+                        "pbrMetallicRoughness" to linkedMapOf<String, Any?>(
+                            "baseColorFactor" to listOf(Math.round(r * 10000) / 10000.0, Math.round(gr * 10000) / 10000.0, Math.round(b * 10000) / 10000.0, 1),
+                            "metallicFactor" to 0, "roughnessFactor" to 1
+                        )
+                    )
+                    materials.size - 1
+                }
+                prims += linkedMapOf<String, Any?>("attributes" to linkedMapOf<String, Any?>("POSITION" to a0, "NORMAL" to a0 + 1), "indices" to a0 + 2, "material" to mat, "mode" to 4)
             }
-            val v0 = views.size
-            views += linkedMapOf<String, Any?>("buffer" to 0, "byteOffset" to posOffset, "byteLength" to g.count * 12, "target" to 34962)
-            views += linkedMapOf<String, Any?>("buffer" to 0, "byteOffset" to nrmOffset, "byteLength" to g.count * 12, "target" to 34962)
-            views += linkedMapOf<String, Any?>("buffer" to 0, "byteOffset" to idxOffset, "byteLength" to idxArr.size * 4, "target" to 34963)
-            val a0 = accessors.size
-            accessors += linkedMapOf<String, Any?>("bufferView" to v0, "componentType" to 5126, "count" to g.count, "type" to "VEC3", "min" to mn.toList(), "max" to mx.toList())
-            accessors += linkedMapOf<String, Any?>("bufferView" to v0 + 1, "componentType" to 5126, "count" to g.count, "type" to "VEC3")
-            accessors += linkedMapOf<String, Any?>("bufferView" to v0 + 2, "componentType" to 5125, "count" to idxArr.size, "type" to "SCALAR")
-            // the colour is written as it is typed in the editor, not turned into a linear colour: the engine reads baseColorFactor as it stands
-            val r = (g.color shr 16 and 0xFF) / 255.0
-            val gr = (g.color shr 8 and 0xFF) / 255.0
-            val b = (g.color and 0xFF) / 255.0
-            materials += linkedMapOf<String, Any?>(
-                "name" to "c" + MeshJson.colorText(g.color).removePrefix("#"),
-                "pbrMetallicRoughness" to linkedMapOf<String, Any?>(
-                    "baseColorFactor" to listOf(Math.round(r * 10000) / 10000.0, Math.round(gr * 10000) / 10000.0, Math.round(b * 10000) / 10000.0, 1),
-                    "metallicFactor" to 0, "roughnessFactor" to 1
-                )
-            )
-            prims += linkedMapOf<String, Any?>("attributes" to linkedMapOf<String, Any?>("POSITION" to a0, "NORMAL" to a0 + 1), "indices" to a0 + 2, "material" to n, "mode" to 4)
+            meshOf[pi] = meshes.size
+            meshes += linkedMapOf<String, Any?>("name" to (if (parts.size == 1) name else parts[pi].name), "primitives" to prims)
+        }
+
+        val nodeOf = IntArray(parts.size) { -1 }
+        var count = 0
+        for (i in parts.indices) if (needed[i]) nodeOf[i] = count++
+        val nodes = ArrayList<Any?>()
+        val roots = ArrayList<Int>()
+        for (i in parts.indices) {
+            if (!needed[i]) continue
+            val p = parts[i]
+            val node = linkedMapOf<String, Any?>("name" to (if (parts.size == 1) name else p.name))
+            val par = if (p.parent == -1) null else parts[p.parent]
+            val tx = p.px - (par?.px ?: 0f)
+            val ty = p.py - (par?.py ?: 0f)
+            val tz = p.pz - (par?.pz ?: 0f)
+            if (tx != 0f || ty != 0f || tz != 0f) node["translation"] = listOf(tx.toDouble(), ty.toDouble(), tz.toDouble())
+            if (meshOf[i] >= 0) node["mesh"] = meshOf[i]
+            val kids = parts.indices.filter { needed[it] && parts[it].parent == i }.map { nodeOf[it] }
+            if (kids.isNotEmpty()) node["children"] = kids
+            nodes += node
+            if (p.parent == -1) roots += nodeOf[i]
         }
 
         val root = linkedMapOf<String, Any?>(
             "asset" to linkedMapOf<String, Any?>("version" to "2.0", "generator" to "PocketLight mesh editor"),
             "scene" to 0,
-            "scenes" to listOf(linkedMapOf<String, Any?>("nodes" to listOf(0))),
-            "nodes" to listOf(linkedMapOf<String, Any?>("name" to name, "mesh" to 0)),
-            "meshes" to listOf(linkedMapOf<String, Any?>("name" to name, "primitives" to prims)),
+            "scenes" to listOf(linkedMapOf<String, Any?>("nodes" to roots)),
+            "nodes" to nodes,
+            "meshes" to meshes,
             "materials" to materials,
             "accessors" to accessors,
             "bufferViews" to views,
@@ -539,6 +929,8 @@ internal object MeshGlb {
 
 /** What the editor and the MCP tool mesh_info say about a mesh. */
 internal object MeshInfo {
+    private fun num(x: Float): String = String.format(Locale.US, "%.2f", x).trimEnd('0').trimEnd('.').let { if (it == "-0" || it.isEmpty()) "0" else it }
+
     /** Faces with no area, which the .glb leaves out. */
     fun flatFaces(mesh: EditMesh): List<Int> = mesh.faces.indices.filter { mesh.area(it) < 1e-8f }
 
@@ -551,6 +943,13 @@ internal object MeshInfo {
         out += "${mesh.faces.size} faces, ${mesh.triangleCount} triangles, ${mesh.vertexCount} points, ${colors.size} colour${if (colors.size == 1) "" else "s"} (" + colors.take(8).joinToString(" ") { MeshJson.colorText(it) } + (if (colors.size > 8) " ..." else "") + ")"
         out += String.format(Locale.US, "Size: %.2f wide (x), %.2f high (y), %.2f deep (z) units", b[3] - b[0], b[4] - b[1], b[5] - b[2])
         out += if (glbBytes == null) "The .glb ${MeshJson.glbPath(path)} is not in the project yet: save the mesh in the editor." else "The .glb ${MeshJson.glbPath(path)} is in the project (${ModelReport.sizeText(glbBytes)})."
+        if (!mesh.hasDefaultParts()) {
+            out += "Parts: " + mesh.parts.indices.joinToString("; ") { i ->
+                val p = mesh.parts[i]
+                p.name + " (" + mesh.facesOf(i).size + " faces, pivot " + MeshInfo.num(p.px) + " " + MeshInfo.num(p.py) + " " + MeshInfo.num(p.pz) +
+                    (if (p.parent >= 0) ", sits on " + mesh.parts[p.parent].name else "") + ")"
+            }
+        }
         val flat = flatFaces(mesh)
         if (flat.isNotEmpty()) out += "Warning: ${flat.size} face${if (flat.size == 1) " has" else "s have"} no area (numbers ${flat.take(8).joinToString(", ")}${if (flat.size > 8) ", ..." else ""}); the .glb leaves ${if (flat.size == 1) "it" else "them"} out."
         if (mesh.triangleCount > ModelInspector.TRIANGLES_BIG) out += "Warning: ${mesh.triangleCount} triangles is a lot for a Redmi 9C (rule of thumb, not a measurement). The Cost panel of the Scene tab shows the real cost."

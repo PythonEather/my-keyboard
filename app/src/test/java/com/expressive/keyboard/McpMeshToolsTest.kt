@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 12.2.0 beta 16, PocketLight Model editor: the MCP tool mesh_info, with a fake writer. Started by hand from the Actions tab (Test mesh editor). */
+/** 12.2.0 beta 32 (first made in beta 16), PocketLight Model editor: the MCP tools mesh_info and mesh_edit, with a fake writer. Started by hand from the Actions tab (Test mesh editor). */
 class McpMeshToolsTest {
     private class FakeWriter(var text: String?, var on: Boolean = true) : StudioWriter {
         var saves = 0
@@ -20,6 +20,8 @@ class McpMeshToolsTest {
 
     private fun call(w: FakeWriter, args: String): String = McpMeshes.tools(w).first { it.name == "mesh_info" }.run(JSONObject(args))
 
+    private fun edit(w: FakeWriter, args: String): String = McpMeshes.tools(w).first { it.name == "mesh_edit" }.run(JSONObject(args))
+
     private fun codeOf(block: () -> Unit): String? = try { block(); null } catch (e: McpError) { e.code }
 
     private fun withMesh(w: FakeWriter, path: String = "models/tank.mesh.json") {
@@ -29,10 +31,13 @@ class McpMeshToolsTest {
 
     @Test fun theToolIsReadOnlyAndDocumented() {
         val tools = McpMeshes.tools(writer())
-        assertEquals(listOf("mesh_info"), tools.map { it.name })
+        assertEquals(listOf("mesh_info", "mesh_edit"), tools.map { it.name })
         assertTrue(tools[0].readOnly)
-        assertTrue(tools[0].description.isNotBlank() && tools[0].doc.isNotBlank())
-        JSONObject(tools[0].schema)
+        assertTrue(!tools[1].readOnly)
+        for (t in tools) {
+            assertTrue(t.description.isNotBlank() && t.doc.isNotBlank())
+            JSONObject(t.schema)
+        }
     }
 
     @Test fun aProjectWithoutMeshesSaysHowToMakeOne() {
@@ -83,5 +88,71 @@ class McpMeshToolsTest {
         for (i in 0 until McpMeshes.MAX_SHOWN + 2) withMesh(w, "models/m$i.mesh.json")
         val text = call(w, """{"project":"my.t"}""")
         assertTrue(text, text.contains("2 more meshes are not shown"))
+    }
+
+    // ------------------------------------------------------------------------------------------------ beta 32: mesh_edit
+
+    private val tankOps = """[
+        {"op":"add","shape":"box","size":[2,0.5,3.4],"at":[0,0.6,0],"color":"#5E8C45"},
+        {"op":"add","shape":"box","size":[1.2,0.4,1.4],"at":[0,1.05,0]},
+        {"op":"part","name":"turret","pivot":"bottom","parent":"body"}
+    ]"""
+
+    @Test fun meshEditMakesAMeshWithPartsAndItsGlb() {
+        val w = writer()
+        val text = edit(w, """{"project":"my.t","path":"models/tank.mesh.json","ops":$tankOps}""")
+        assertTrue(text, text.contains("Made models/tank.mesh.json after 3 steps"))
+        assertTrue(text, text.contains("2 parts (body, turret)"))
+        assertEquals(1, w.saves)
+        val paths = PluginPackage.list(w.text!!).map { it.path }
+        assertTrue(paths.toString(), "models/tank.mesh.json" in paths && "models/tank.glb" in paths)
+        val info = call(w, """{"project":"my.t"}""")
+        assertTrue(info, info.contains("Parts: body ("))
+        assertTrue(info, info.contains("turret ("))
+    }
+
+    @Test fun meshEditChangesAMeshThatIsThere() {
+        val w = writer()
+        edit(w, """{"project":"my.t","path":"models/tank.mesh.json","ops":$tankOps}""")
+        val text = edit(w, """{"project":"my.t","path":"models/tank.mesh.json","ops":[{"op":"select","part":"turret"},{"op":"mirror","axis":"x","at":2}]}""")
+        assertTrue(text, text.contains("Changed models/tank.mesh.json after 2 steps"))
+        assertTrue(text, text.contains("2 parts (body, turret)"))
+        assertEquals(2, w.saves)
+    }
+
+    @Test fun anArrayMakesCopiesOfThePickedFaces() {
+        val w = writer()
+        val text = edit(w, """{"project":"my.t","path":"models/wheels.mesh.json","ops":[{"op":"add","shape":"box","size":0.5},{"op":"array","count":3,"offset":[1,0,0]}]}""")
+        assertTrue(text, text.contains("18 faces"))
+    }
+
+    @Test fun aFailingStepSavesNothingAndNamesTheStep() {
+        val w = writer()
+        val e = try {
+            edit(w, """{"project":"my.t","path":"models/t.mesh.json","ops":[{"op":"add","shape":"box"},{"op":"move"}]}""")
+            null
+        } catch (x: McpError) { x }
+        assertEquals("E_ARGS", e?.code)
+        assertTrue(e?.message.orEmpty(), e?.message.orEmpty().contains("Step 2"))
+        assertEquals(0, w.saves)
+    }
+
+    @Test fun meshEditNeedsTheWriteSwitchAndGoodArguments() {
+        val w = writer()
+        w.on = false
+        assertEquals("E_WRITE_OFF", codeOf { edit(w, """{"project":"my.t","path":"models/t.mesh.json","ops":[{"op":"add","shape":"box"}]}""") })
+        w.on = true
+        assertEquals("E_NOT_FOUND", codeOf { edit(w, """{"project":"nope","path":"models/t.mesh.json","ops":[{"op":"add","shape":"box"}]}""") })
+        assertEquals("E_ARGS", codeOf { edit(w, """{"project":"my.t","path":"tank.json","ops":[{"op":"add","shape":"box"}]}""") })
+        assertEquals("E_ARGS", codeOf { edit(w, """{"project":"my.t","path":"models/t.mesh.json","ops":[]}""") })
+        assertEquals("E_ARGS", codeOf { edit(w, """{"project":"my.t","path":"models/t.mesh.json","ops":[{"op":"select","all":true}]}""") })
+        assertEquals(0, w.saves)
+    }
+
+    @Test fun aGlbThatTheEditorDidNotMakeIsNeverReplaced() {
+        val w = writer()
+        w.text = PluginPackage.putBytes(w.text!!, "models/x.glb", MeshGlb.write(MeshPrims.build("box", 0x5E8C45), "x"), replace = true)
+        assertEquals("E_ARGS", codeOf { edit(w, """{"project":"my.t","path":"models/x.mesh.json","ops":[{"op":"add","shape":"box"}]}""") })
+        assertEquals(0, w.saves)
     }
 }
