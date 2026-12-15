@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 34
+
+- **Studio: the scene tabs take less room.** The row "Running scene" and the maps (a project with map files) was a row of big chips with a tall touch margin. It is now one thin strip of small tabs, the same as the docked editor's, so the scene and the viewport get the space back.
+- **Model editor: Inset.** Every picked face gets a smaller copy inside it, joined to the old edges by a ring of slanted faces. **Raised** pushes the copy out by half a step, **Sunk** pulls it in, **Flat** leaves it level, and the border is as wide as the Step row. It makes armour panels, hatches and raised plates, and the slanted ring catches the light like a bevel. The copies are picked afterwards, so Inset can be tapped again. A face too narrow for the border gets a smaller one.
+- **Model editor: Edge lines.** A light line along every edge where two faces meet at more than 35 degrees. It shows in the editor only and has a button to switch it off.
+- **Model editor: Lit.** The model can be shown the way the game draws it. The mesh is written as the same `.glb` that Save writes, read back by the engine's own model loader and drawn by the engine's scene renderer with a sun, a weak fill light and ambient light. The picture lies under the editor's lines, handles and picked faces and is made on a thread of its own; the flat faces show until it is ready. Buttons: **Lit**, **Sun** (the light stays where it is in the world) and **Camera light**. It is the engine's CPU renderer (the one of the Studio's quick preview), not the GL one of the keyboard, so there are no shadows, pictures or shaders yet.
+- **MCP: `mesh_edit` has an `inset` step** (`width`, `depth`). **`mesh_view` has `mode: lit` and `light`** (`sun` or `camera`).
+- Tested here on a plain JVM (Kotlin 2.0.21): `MeshEditTest`, `MeshGizmoTest`, `MeshInsetTest`, the new `MeshLitTest`, `MeshViewsTest` and `McpMeshToolsTest` pass. The editor screen (Compose) and `McpDocsTest` were not compiled or run here: the build on GitHub does that. `docs/MCP.md` was updated for `mesh_view`. Not in this beta: a true bevel of a single edge, baked shadow, and the GL renderer in the editor.
+
 ## 12.2.0 beta 33
 
 - **Model editor: views.** New View buttons look at the model from the Front, Back, Left, Right or Top without perspective, or from an angle (Iso). **Flat** switches the perspective off in any view. Orbit, Pan and Image choose what one finger does, and two fingers pinch to zoom. The Top view looks straight down.

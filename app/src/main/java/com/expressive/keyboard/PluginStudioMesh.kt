@@ -1,6 +1,7 @@
 package com.expressive.keyboard
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,12 +29,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -41,6 +44,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
+import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -63,6 +69,12 @@ import kotlin.math.roundToInt
  * moves the reference picture (Image); two fingers pinch. The handles on the picked faces (MeshGizmo.kt) move, turn or scale them by a drag,
  * snapping to the Step row, the Turn degrees or 10 %, and one drag is one undo step. The reference picture is a drawing to trace; it shows in the
  * flat views, one place and size for each view, and is not saved with the mesh.
+ *
+ * 12.2.0 beta 34: Lit. The view can show the model the way the game draws it (MeshLit.kt): the mesh is written as the .glb that Save writes,
+ * read by the engine's own model loader and drawn by the engine's scene renderer with a sun, a fill light and ambient light. The picture is
+ * drawn on a thread of its own, small, and stretched under the editor's lines, picked faces and handles. Sun keeps the light where it is in
+ * the world, so turning the view changes the shading like it does in a game; Camera lights from the side of the eye. Inset (Raised, Sunk,
+ * Flat) makes a panel inside each picked face, and Edge lines draw a light line on every sharp edge.
  *
  * Save writes two files into models/: `<name>.mesh.json` (what this editor opens again) and `<name>.glb` (what a game loads). A new model
  * can be put into the scene at once, the way Import model does it. The rules for faces, files and the .glb are in MeshEdit.kt.
@@ -161,6 +173,31 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
     var gizmoMode by remember { mutableIntStateOf(MeshGizmo.MOVE) }
     var gizmoHandle by remember { mutableIntStateOf(-1) }
     var snap by remember { mutableStateOf(true) }
+    var edgeLines by remember { mutableStateOf(true) }
+    var lit by remember { mutableStateOf(true) }
+    var sunLight by remember { mutableStateOf(true) }
+    var litPic by remember { mutableStateOf<ImageBitmap?>(null) }
+    var litNote by remember { mutableStateOf<String?>(null) }
+    var viewPx by remember { mutableStateOf(IntSize.Zero) }
+    val litCache = remember { MeshLit.Cache() }
+    val litThread = remember { Executors.newSingleThreadExecutor { r -> Thread(r, "mesh-lit").also { it.isDaemon = true } } }
+    DisposableEffect(Unit) { onDispose { litThread.shutdownNow() } }
+    val litDispatcher = remember { litThread.asCoroutineDispatcher() }
+    // the lit picture is made again when the mesh, the camera, the size of the view or the light changes; a newer change drops an older one
+    // that has not started (one thread, and a cancelled job never runs)
+    LaunchedEffect(state.mesh, cam, viewPx, lit, sunLight) {
+        if (!lit || viewPx.width < 8 || viewPx.height < 8) return@LaunchedEffect
+        val sz = MeshLit.sizeFor(viewPx.width, viewPx.height)
+        val meshNow = state.mesh
+        val camNow = cam
+        val light = if (sunLight) MeshLit.SUN else MeshLit.CAMERA
+        val made = withContext(litDispatcher) {
+            val pic = MeshLit.render(litCache, meshNow, camNow, sz[0], sz[1], light) ?: return@withContext null
+            Bitmap.createBitmap(pic.pixels, pic.w, pic.h, Bitmap.Config.ARGB_8888).asImageBitmap()
+        }
+        litPic = made
+        litNote = if (made == null && !meshNow.isEmpty()) litCache.problem else null
+    }
     var refImage by remember { mutableStateOf<ImageBitmap?>(null) }
     var refName by remember { mutableStateOf("") }
     var refAlpha by remember { mutableFloatStateOf(0.5f) }
@@ -313,9 +350,11 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
 
                     val viewport: @Composable (Modifier) -> Unit = { mod ->
                         Box(mod.background(Color(0xFF262A31))) {
+                            val creaseMap = remember(state.mesh, edgeLines) { if (edgeLines) MeshLook.creases(state.mesh) else null }
                             val gridColor = Color(0x33FFFFFF)
                             Canvas(
                                 Modifier.fillMaxSize()
+                                    .onSizeChanged { viewPx = it }
                                     // the handles come first, in the Initial pass: a finger that lands on a handle is theirs, and the view gestures below see it consumed
                                     .pointerInput(Unit) {
                                         awaitEachGesture {
@@ -435,6 +474,17 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
 
                                 val mesh = state.mesh
                                 val sel = state.sel
+                                val creaseList = creaseMap
+                                // the lit picture of the engine, over the grid and under the lines; the flat faces below stay as the
+                                // fallback until it is ready, and as the picking and outline of the picked faces
+                                val litNow = if (lit) litPic else null
+                                if (litNow != null) {
+                                    drawImage(
+                                        image = litNow,
+                                        dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                                        filterQuality = FilterQuality.Low
+                                    )
+                                }
                                 for (pf in MeshScene.visible(mesh, view)) {
                                     val base = mesh.faces[pf.index].color
                                     val fill = Color(
@@ -446,11 +496,24 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                     path.moveTo(pf.xs[0], pf.ys[0])
                                     for (k in 1 until pf.xs.size) path.lineTo(pf.xs[k], pf.ys[k])
                                     path.close()
-                                    drawPath(path, fill)
-                                    drawPath(path, Color(0x66000000), style = Stroke(width = 1f))
+                                    if (litNow == null) {
+                                        drawPath(path, fill)
+                                        drawPath(path, Color(0x66000000), style = Stroke(width = 1f))
+                                    }
                                     if (pf.index in sel) {
                                         drawPath(path, Color(0xFFFFC107).copy(alpha = 0.40f))
                                         drawPath(path, Color(0xFFFFC107), style = Stroke(width = 3f))
+                                    }
+                                    // sharp edges of this face as a light line; drawn with the face, so a nearer face covers them
+                                    val cr = creaseList?.getOrNull(pf.index)
+                                    if (cr != null) {
+                                        var q = 0
+                                        while (q + 1 < cr.size) {
+                                            val pa = cr[q] * 3
+                                            val pb = cr[q + 1] * 3
+                                            line(mesh.pos[pa], mesh.pos[pa + 1], mesh.pos[pa + 2], mesh.pos[pb], mesh.pos[pb + 1], mesh.pos[pb + 2], Color(0x99FFFFFF), 1.6f)
+                                            q += 2
+                                        }
                                     }
                                 }
                                 // the pivot of every part, a small cross (orange for the chosen part)
@@ -546,6 +609,14 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                 uiL("Snap: the Step, the Turn degrees, 10 %", "Привязка: шаг, градусы поворота, 10 %"),
                                 Modifier.fillMaxWidth(), selected = snap
                             ) { snap = !snap }
+                            MeshBtn(uiL("Edge lines (light lines on sharp edges)", "Линии рёбер (светлые линии на резких рёбрах)"), Modifier.fillMaxWidth(), selected = edgeLines) { edgeLines = !edgeLines }
+                            MeshLabel(uiL("Look: the model as the engine draws it (lit)", "Вид: модель, как её рисует движок (со светом)"))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn(uiL("Lit", "Свет"), Modifier.weight(1f), selected = lit) { lit = !lit }
+                                MeshBtn(uiL("Sun", "Солнце"), Modifier.weight(1f), enabled = lit, selected = sunLight) { sunLight = true }
+                                MeshBtn(uiL("Camera light", "Свет камеры"), Modifier.weight(1f), enabled = lit, selected = !sunLight) { sunLight = false }
+                            }
+                            litNote?.let { MeshLabel(uiL("The lit view could not be made: $it", "Вид со светом не получился: $it")) }
                             MeshLabel(uiL("Reference picture (a drawing to trace; shown in the flat views)", "Картинка-образец (рисунок для обводки; видна в плоских видах)"))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 MeshBtn(uiL("Pick picture", "Выбрать"), Modifier.weight(2f)) { pickImage.launch(arrayOf("image/*")) }
@@ -603,6 +674,12 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                 MeshBtn(uiL("Out", "Наружу"), Modifier.weight(1f), enabled = any) { change { MeshOps.extrude(it, step) } }
                                 MeshBtn(uiL("In", "Внутрь"), Modifier.weight(1f), enabled = any) { change { MeshOps.extrude(it, -step) } }
                                 MeshBtn(uiL("Delete", "Удалить"), Modifier.weight(1f), enabled = any) { change { MeshOps.delete(it) } }
+                            }
+                            MeshLabel(uiL("Inset (a panel on each picked face, the border is the step)", "Врезка (панель на каждой выбранной грани, рамка равна шагу)"))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn(uiL("Raised", "Выступ"), Modifier.weight(1f), enabled = any) { change { MeshOps.inset(it, step, step * 0.5f) } }
+                                MeshBtn(uiL("Sunk", "Впадина"), Modifier.weight(1f), enabled = any) { change { MeshOps.inset(it, step, -step * 0.5f) } }
+                                MeshBtn(uiL("Flat", "Плоско"), Modifier.weight(1f), enabled = any) { change { MeshOps.inset(it, step, 0f) } }
                             }
                             MeshLabel(uiL("Turn (degrees a tap, round the middle of the picked faces)", "Повернуть (градусов за нажатие, вокруг центра выбранных граней)"))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

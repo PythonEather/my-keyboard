@@ -344,9 +344,14 @@ internal fun StudioSceneOrMaps(pkg: String, mapRequest: String?, onMapRequestHan
     val shown = choice?.takeIf { it in maps }
     Column(Modifier.fillMaxSize()) {
         if (maps.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = shown == null, onClick = { choice = null }, label = { Text(tr("Running scene")) })
-                maps.forEach { m -> FilterChip(selected = shown == m, onClick = { choice = m }, label = { Text(m.removePrefix("maps/").removeSuffix(".json")) }, leadingIcon = { Icon(Icons.Rounded.Map, null, Modifier.size(16.dp)) }) }
+            // 12.2.0 beta 34: one thin strip of small tabs (the same as the docked editor's), not a row of big chips, so the scene keeps the room
+            val strip = MaterialTheme.colorScheme.surfaceContainerHigh
+            Row(
+                Modifier.fillMaxWidth().background(strip).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                StudioDockTab(tr("Running scene"), shown == null) { choice = null }
+                maps.forEach { m -> StudioDockTab(m.removePrefix("maps/").removeSuffix(".json"), shown == m) { choice = m } }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {

@@ -60,6 +60,18 @@ class McpMeshToolsTest {
         assertEquals(0, w.saves)
     }
 
+    @Test fun meshViewCanDrawTheModelLitByTheEngine() {
+        val w = writer()
+        withMesh(w)
+        val sun = view(w, """{"project":"my.t","path":"models/tank.mesh.json","view":"iso","width":50,"mode":"lit"}""")
+        assertTrue(sun, sun.contains("lit by the engine (sun light)"))
+        assertTrue(sun, sun.contains("Brightness from dark to bright"))
+        val cam = view(w, """{"project":"my.t","path":"models/tank.mesh.json","view":"iso","width":50,"mode":"lit","light":"camera"}""")
+        assertTrue(cam, cam.contains("(camera light)"))
+        assertEquals("E_ARGS", codeOf { view(w, """{"project":"my.t","path":"models/tank.mesh.json","mode":"lit","light":"moon"}""") })
+        assertEquals(0, w.saves)
+    }
+
     @Test fun aProjectWithoutMeshesSaysHowToMakeOne() {
         val text = call(writer(), """{"project":"my.t"}""")
         assertTrue(text, text.contains("no editable meshes"))
@@ -138,6 +150,15 @@ class McpMeshToolsTest {
         assertTrue(text, text.contains("Changed models/tank.mesh.json after 2 steps"))
         assertTrue(text, text.contains("2 parts (body, turret)"))
         assertEquals(2, w.saves)
+    }
+
+    @Test fun anInsetMakesAPanelOnAPickedFace() {
+        val w = writer()
+        val text = edit(w, """{"project":"my.t","path":"models/plate.mesh.json","ops":[{"op":"add","shape":"box"},{"op":"select","faces":[4]},{"op":"inset","width":0.1,"depth":0.05}]}""")
+        assertTrue(text, text.contains("10 faces"))
+        assertEquals("E_ARGS", codeOf { edit(w, """{"project":"my.t","path":"models/plate.mesh.json","ops":[{"op":"inset","width":0}]}""") })
+        assertEquals("E_ARGS", codeOf { edit(w, """{"project":"my.t","path":"models/plate.mesh.json","ops":[{"op":"inset"}]}""") })
+        assertEquals(1, w.saves)
     }
 
     @Test fun anArrayMakesCopiesOfThePickedFaces() {

@@ -4,6 +4,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 
 /*
@@ -508,6 +509,80 @@ internal object MeshOps {
         val firstCap = faces.size
         for (f in sel) { val face = m.faces[f]; faces += MeshFace(IntArray(face.ids.size) { copy.getValue(face.ids[it]) }, face.color, face.part) }
         return MeshState(m.with(pos, faces), (firstCap until faces.size).toSet())
+    }
+
+    /**
+     * Inset (12.2.0 beta 34): every picked face gets a smaller copy of itself inside, [width] units from its edges, joined to the old edges by
+     * a ring of slanted faces. The copy then moves [depth] along the face's normal: more than 0 is a raised panel with sloped sides (a bevel),
+     * less than 0 a sunk one, 0 a flat border. Each picked face is done on its own and the points on its old edges stay shared, so the faces
+     * round it still join. The width is cut down when the face is too narrow (never more than 0.8 of the way to its middle). A face with no
+     * area, or one whose middle is outside it, is left as it is. The new inner faces are picked afterwards.
+     */
+    fun inset(st: MeshState, width: Float, depth: Float): MeshState {
+        require(width.isFinite() && depth.isFinite()) { "width and depth must be numbers" }
+        require(width > 0f) { "width must be more than 0" }
+        val m = st.mesh
+        val sel = validSel(st).filter { m.faces[it].ids.size >= 3 && m.area(it) > 1e-8f }
+        if (sel.isEmpty()) return st
+        val corners = sel.sumOf { m.faces[it].ids.size }
+        require(m.vertexCount + corners <= EditMesh.MAX_VERTICES && m.faces.size + corners <= EditMesh.MAX_FACES) { "the mesh would be too big" }
+
+        val pos = m.pos.copyOf(m.pos.size + corners * 3)
+        val picked = sel.toHashSet()
+        val faces = ArrayList<MeshFace>()
+        for (i in m.faces.indices) if (i !in picked) faces += m.faces[i]
+        val newSel = HashSet<Int>()
+        var at = m.vertexCount
+        for (f in sel) {
+            val face = m.faces[f]
+            val ids = face.ids
+            val n = ids.size
+            val nv = m.normal(f)
+            var cx = 0f
+            var cy = 0f
+            var cz = 0f
+            for (id in ids) { cx += m.pos[id * 3]; cy += m.pos[id * 3 + 1]; cz += m.pos[id * 3 + 2] }
+            cx /= n; cy /= n; cz /= n
+            // the way in along each edge: the normal times the edge's direction, so it lies in the face and points to its inside
+            val ix = FloatArray(n)
+            val iy = FloatArray(n)
+            val iz = FloatArray(n)
+            var limit = Float.MAX_VALUE
+            for (k in 0 until n) {
+                val a = ids[k] * 3
+                val b = ids[(k + 1) % n] * 3
+                var ex = m.pos[b] - m.pos[a]
+                var ey = m.pos[b + 1] - m.pos[a + 1]
+                var ez = m.pos[b + 2] - m.pos[a + 2]
+                val len = sqrt(ex * ex + ey * ey + ez * ez)
+                if (len > 1e-9f) { ex /= len; ey /= len; ez /= len } else { ex = 0f; ey = 0f; ez = 0f }
+                ix[k] = nv[1] * ez - nv[2] * ey
+                iy[k] = nv[2] * ex - nv[0] * ez
+                iz[k] = nv[0] * ey - nv[1] * ex
+                val dist = (cx - m.pos[a]) * ix[k] + (cy - m.pos[a + 1]) * iy[k] + (cz - m.pos[a + 2]) * iz[k]
+                if (dist < limit) limit = dist
+            }
+            if (limit <= 1e-6f) { newSel.add(faces.size); faces += face; continue }
+            val w = min(width, limit * 0.8f)
+            val first = at
+            for (k in 0 until n) {
+                val p = (k + n - 1) % n // the edge that ends at this corner
+                val dot = ix[p] * ix[k] + iy[p] * iy[k] + iz[p] * iz[k]
+                val s = w / max(1f + dot, 0.2f)
+                val c = ids[k] * 3
+                pos[at * 3] = m.pos[c] + (ix[p] + ix[k]) * s + nv[0] * depth
+                pos[at * 3 + 1] = m.pos[c + 1] + (iy[p] + iy[k]) * s + nv[1] * depth
+                pos[at * 3 + 2] = m.pos[c + 2] + (iz[p] + iz[k]) * s + nv[2] * depth
+                at++
+            }
+            for (k in 0 until n) {
+                val j = (k + 1) % n
+                faces += MeshFace(intArrayOf(ids[k], ids[j], first + j, first + k), face.color, face.part)
+            }
+            newSel.add(faces.size)
+            faces += MeshFace(IntArray(n) { first + it }, face.color, face.part)
+        }
+        return MeshState(m.with(pos.copyOf(at * 3), faces), newSel)
     }
 
     // ------------------------------------------------------------------------------------------------ parts

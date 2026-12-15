@@ -135,6 +135,11 @@ internal object McpMeshes {
                         MeshOps.rotate(st, d[0], d[1], d[2], about)
                     }
                     "extrude" -> MeshOps.extrude(st, num(o, "dist", label, null))
+                    "inset" -> {
+                        val wd = num(o, "width", label, null)
+                        if (wd <= 0f) bad("$label: \"width\" must be more than 0.", "For example \"width\": 0.05.")
+                        MeshOps.inset(st, wd, num(o, "depth", label, 0f))
+                    }
                     "paint" -> MeshOps.paint(st, colorOf(o, label, null))
                     "delete" -> MeshOps.delete(st)
                     "mirror" -> {
@@ -165,7 +170,7 @@ internal object McpMeshes {
                         }
                         next
                     }
-                    else -> bad("Step ${i + 1}: \"op\" must be add, select, move, scale, rotate, extrude, paint, delete, mirror, array or part (got \"$kind\").", "Send { \"op\": \"add\", \"shape\": \"box\" }.")
+                    else -> bad("Step ${i + 1}: \"op\" must be add, select, move, scale, rotate, extrude, inset, paint, delete, mirror, array or part (got \"$kind\").", "Send { \"op\": \"add\", \"shape\": \"box\" }.")
                 }
             } catch (e: IllegalArgumentException) {
                 bad("$label: ${e.message}", "Nothing was saved. Fix the step and send the list again.")
@@ -241,10 +246,13 @@ internal object McpMeshes {
             MeshViews.DEFAULT_COLS
         }
         val mode = a.optString("mode").ifBlank { "shade" }.lowercase()
-        if (mode != "shade" && mode != "parts") bad("\"mode\" must be shade or parts (got \"$mode\").", "shade shows light and dark, parts shows the letter of each part.")
+        if (mode != "shade" && mode != "parts" && mode != "lit") bad("\"mode\" must be shade, parts or lit (got \"$mode\").", "shade shows light and dark, parts shows the letter of each part, lit draws it with the engine's own lights.")
+        val light = a.optString("light").ifBlank { MeshLit.SUN }.lowercase()
+        if (light != MeshLit.SUN && light != MeshLit.CAMERA) bad("\"light\" must be sun or camera (got \"$light\").", "light only matters with mode lit: sun is a fixed sun in the world, camera lights from the side of the eye.")
         val text = if (entry.big) null else PluginPackage.read(stored, entry.path)
         if (text == null) throw McpError("E_FAILED", "$path is kept on disk as a big file, so it cannot be read here.", "Make the mesh again with mesh_edit (fresh: true).")
         val mesh = try { MeshJson.read(text) } catch (e: IllegalArgumentException) { throw McpError("E_FAILED", "$path could not be read (${e.message}).", "Fix the file or make it again with mesh_edit (fresh: true).") }
+        if (mode == "lit") return MeshLit.text(MeshLit.Cache(), mesh, preset, cols, light, path)
         return MeshViews.render(mesh, preset, cols, mode == "parts", path)
     }
 
@@ -259,14 +267,16 @@ internal object McpMeshes {
         ) { a -> meshInfo(w, a) },
         McpTool(
             "mesh_edit", "Build or change a mesh with a list of steps",
-            "Builds or changes an editable mesh (models/<name>.mesh.json) with a list of steps and saves it with the .glb beside it, like Save in the mesh editor: add a shape of a size at a place, pick faces, move, scale, rotate, mirror, array, extrude, paint, delete, and make parts with pivots. Needs the Write switch on the phone.",
-            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"The mesh file, for example models/tank.mesh.json. It is made when it is not there yet."},"ops":{"type":"array","maxItems":$MAX_OPS,"items":{"type":"object","properties":{"op":{"type":"string","enum":["add","select","move","scale","rotate","extrude","paint","delete","mirror","array","part"]}},"required":["op"]}},"fresh":{"type":"boolean","description":"Start a new mesh even when the file exists (undo brings the old one back)."}},"required":["project","path","ops"]}""",
+            "Builds or changes an editable mesh (models/<name>.mesh.json) with a list of steps and saves it with the .glb beside it, like Save in the mesh editor: add a shape of a size at a place, pick faces, move, scale, rotate, mirror, array, extrude, inset, paint, delete, and make parts with pivots. Needs the Write switch on the phone.",
+            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"The mesh file, for example models/tank.mesh.json. It is made when it is not there yet."},"ops":{"type":"array","maxItems":$MAX_OPS,"items":{"type":"object","properties":{"op":{"type":"string","enum":["add","select","move","scale","rotate","extrude","inset","paint","delete","mirror","array","part"]}},"required":["op"]}},"fresh":{"type":"boolean","description":"Start a new mesh even when the file exists (undo brings the old one back)."}},"required":["project","path","ops"]}""",
             "path is models/<name>.mesh.json. If it exists the steps change it; if not, a new mesh starts empty. fresh: true starts a new mesh in place of an existing one. ops is a list of up to $MAX_OPS steps, run in order; if one fails nothing is saved and the error names the step (1 is the first). " +
                 "Every step has op and works on the picked faces; a new shape is picked at once. Units are the model's own units (the editor's grid is 1 unit). " +
                 "Steps: add { shape: box|cylinder|wedge|plane, size: [x, y, z] or one number (default 1; a box is 1 unit big), at: [x, y, z], rotate: [x, y, z] degrees, color: \"#RRGGBB\" (default: the colour of the last add, else grey), part: name of an existing part }; " +
                 "select { all: true } or { none: true } or { piece: true } (the whole shape that holds the picked faces) or { part: name } or { faces: [numbers] }; " +
                 "move { by: [x, y, z] }; scale { by: [x, y, z] or one number }, round the middle of the picked faces; rotate { degrees: [x, y, z], about: [x, y, z] (optional, default the middle of the picked faces) }, turning round x first, then y, then z; " +
-                "extrude { dist } along the face, negative goes in; paint { color }; delete; " +
+                "extrude { dist } along the face, negative goes in; " +
+                "inset { width, depth } makes a smaller copy of each picked face inside it, width units from the edges, joined to the old edges by slanted faces, then moves the copy depth along the face (more than 0 is a raised panel, less than 0 a sunk one, default 0) and picks the copies; " +
+                "paint { color }; delete; " +
                 "mirror { axis: x|y|z, at: number (default 0) } copies the picked faces to the other side of that plane, as a mirror image that is picked afterwards; " +
                 "array { count: 2 to ${MeshOps.MAX_ARRAY}, offset: [x, y, z] } makes count - 1 more copies of the picked faces, each one offset further, and picks all of them; " +
                 "part { name, pivot: \"middle\" | \"bottom\" | \"origin\" | [x, y, z], parent: part name or \"\" for none } puts the picked faces into the part (made when it is new; the pivot of a new part is the middle of its faces unless you send one). " +
@@ -277,9 +287,9 @@ internal object McpMeshes {
         ) { a -> meshEdit(w, a) },
         McpTool(
             "mesh_view", "Draw a text picture of a mesh",
-            "Draws a text picture of an editable mesh (models/<name>.mesh.json) seen from the front, back, left, right, top or at an angle, so you can check the shape of what you built without seeing the screen. Each character is one small patch of the model: its brightness shows how the face is lit, or with mode parts it is the letter of the part. It changes nothing.",
-            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"The mesh file, for example models/tank.mesh.json."},"view":{"type":"string","enum":["front","back","left","right","top","iso"],"description":"Where the camera is. Default front."},"width":{"type":"integer","minimum":20,"maximum":120,"description":"How many characters wide the picture is. Default 72."},"mode":{"type":"string","enum":["shade","parts"],"description":"shade (default) shows light and dark; parts shows the letter of each part."}},"required":["project","path"]}""",
-            "Call it after mesh_edit to look at the result. The views are flat, without perspective: front looks along -z with x to the right and y up; back looks along +z; right is seen from +x (z runs to the left); left is seen from -x (z runs to the right); top is seen from above (x to the right, and the front of the model, +z, at the bottom); iso is seen from the front, the right side and above. A character is twice as tall as it is wide, so the picture keeps its proportions; the first line gives the size of the model in units and how much one character covers. Faces that look away from the camera are not drawn (as in the editor), so a face turned inside out shows as a hole. The picture is at most 60 rows tall and 120 characters wide. With mode parts each character is the letter of its part, and the last line says which letter is which part, which is the way to check where a turret or a wheel is. It changes nothing and needs no Write switch. Example: {\"project\":\"my.tank\",\"path\":\"models/tank.mesh.json\",\"view\":\"top\",\"mode\":\"parts\"}.",
+            "Draws a text picture of an editable mesh (models/<name>.mesh.json) seen from the front, back, left, right, top or at an angle, so you can check the shape of what you built without seeing the screen. Each character is one small patch of the model: its brightness shows how the face is lit, or with mode parts it is the letter of the part, or with mode lit the brightness the engine's own renderer gives it under a sun. It changes nothing.",
+            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"The mesh file, for example models/tank.mesh.json."},"view":{"type":"string","enum":["front","back","left","right","top","iso"],"description":"Where the camera is. Default front."},"width":{"type":"integer","minimum":20,"maximum":120,"description":"How many characters wide the picture is. Default 72."},"mode":{"type":"string","enum":["shade","parts","lit"],"description":"shade (default) shows light and dark; parts shows the letter of each part; lit draws the model with the engine's own loader, lights and renderer, as the lit view of the editor does."},"light":{"type":"string","enum":["sun","camera"],"description":"Only with mode lit. sun (default) is a fixed sun in the world; camera lights from the side of the eye."}},"required":["project","path"]}""",
+            "Call it after mesh_edit to look at the result. The views are flat, without perspective: front looks along -z with x to the right and y up; back looks along +z; right is seen from +x (z runs to the left); left is seen from -x (z runs to the right); top is seen from above (x to the right, and the front of the model, +z, at the bottom); iso is seen from the front, the right side and above. A character is twice as tall as it is wide, so the picture keeps its proportions; the first line gives the size of the model in units and how much one character covers. Faces that look away from the camera are not drawn (as in the editor), so a face turned inside out shows as a hole. The picture is at most 60 rows tall and 120 characters wide. With mode parts each character is the letter of its part, and the last line says which letter is which part, which is the way to check where a turret or a wheel is. With mode lit the picture is drawn with the engine's own model loader, lights and renderer, the same ones as the Lit button of the editor, but with every colour white, so a character shows only the light. It is the CPU renderer of the Studio's quick preview, not the GL one of the keyboard, so it has no shadows, pictures or shaders. Light sun (default) is a fixed sun in the world, so a face has the same shade from every view; light camera lights from the side of the eye, so the faces that look at you are bright. A mesh that has no faces, or that the engine cannot read back, gets one line that says so. It changes nothing and needs no Write switch. Example: {\"project\":\"my.tank\",\"path\":\"models/tank.mesh.json\",\"view\":\"top\",\"mode\":\"parts\"}.",
             readOnly = true
         ) { a -> meshView(w, a) }
     )
