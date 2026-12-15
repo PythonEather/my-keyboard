@@ -54,7 +54,7 @@ internal object MeshGlbAnim {
         return if (len < 1e-9f) floatArrayOf(0f, 0f, 0f, 1f) else floatArrayOf(q[0] / len, q[1] / len, q[2] / len, q[3] / len)
     }
 
-    /** The times one track is written at: its keys, the start and the end of the clip, and extra samples inside eased or wide turning segments. */
+    /** The times one track is written at: its keys, the start and the end of the clip, and extra samples inside wide turning segments (keys have no easing yet). */
     internal fun timesOf(clip: MeshClip, track: MeshTrack): FloatArray {
         val set = java.util.TreeSet<Float>()
         set.add(0f)
@@ -67,7 +67,6 @@ internal object MeshGlbAnim {
             var turn = 0f
             for (c in 0 until 3) turn = max(turn, abs(b.rot[c] - a.rot[c]))
             val steps = when {
-                a.ease != MeshAnim.EASE_LINEAR -> max(4, ceil(turn / 30f).toInt())
                 turn > 100f -> ceil(turn / 45f).toInt()
                 else -> 1
             }.coerceIn(1, 12)
