@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 12.2.0 beta 32 (first made in beta 16), PocketLight Model editor: the MCP tools mesh_info and mesh_edit, with a fake writer. Started by hand from the Actions tab (Test mesh editor). */
+/** 12.2.0 beta 33 (first made in beta 16), PocketLight Model editor: the MCP tools mesh_info, mesh_edit and mesh_view, with a fake writer. Started by hand from the Actions tab (Test mesh editor). */
 class McpMeshToolsTest {
     private class FakeWriter(var text: String?, var on: Boolean = true) : StudioWriter {
         var saves = 0
@@ -22,6 +22,8 @@ class McpMeshToolsTest {
 
     private fun edit(w: FakeWriter, args: String): String = McpMeshes.tools(w).first { it.name == "mesh_edit" }.run(JSONObject(args))
 
+    private fun view(w: FakeWriter, args: String): String = McpMeshes.tools(w).first { it.name == "mesh_view" }.run(JSONObject(args))
+
     private fun codeOf(block: () -> Unit): String? = try { block(); null } catch (e: McpError) { e.code }
 
     private fun withMesh(w: FakeWriter, path: String = "models/tank.mesh.json") {
@@ -31,13 +33,31 @@ class McpMeshToolsTest {
 
     @Test fun theToolIsReadOnlyAndDocumented() {
         val tools = McpMeshes.tools(writer())
-        assertEquals(listOf("mesh_info", "mesh_edit"), tools.map { it.name })
+        assertEquals(listOf("mesh_info", "mesh_edit", "mesh_view"), tools.map { it.name })
         assertTrue(tools[0].readOnly)
         assertTrue(!tools[1].readOnly)
+        assertTrue(tools[2].readOnly)
         for (t in tools) {
             assertTrue(t.description.isNotBlank() && t.doc.isNotBlank())
             JSONObject(t.schema)
         }
+    }
+
+    @Test fun meshViewDrawsAPictureAndChecksItsArguments() {
+        val w = writer()
+        withMesh(w)
+        val text = view(w, """{"project":"my.t","path":"models/tank.mesh.json","view":"top","width":40}""")
+        assertTrue(text, text.contains("top view"))
+        assertTrue(text, text.contains("Shading from dark to bright"))
+        val parts = view(w, """{"project":"my.t","path":"models/tank.mesh.json","mode":"parts"}""")
+        assertTrue(parts, parts.contains("A = body"))
+        assertEquals("E_ARGS", codeOf { view(w, """{"project":"my.t","path":"models/tank.mesh.json","view":"sideways"}""") })
+        assertEquals("E_ARGS", codeOf { view(w, """{"project":"my.t","path":"models/tank.mesh.json","width":5}""") })
+        assertEquals("E_ARGS", codeOf { view(w, """{"project":"my.t","path":"models/tank.mesh.json","mode":"x"}""") })
+        assertEquals("E_ARGS", codeOf { view(w, """{"project":"my.t"}""") })
+        assertEquals("E_NOT_FOUND", codeOf { view(w, """{"project":"my.t","path":"models/none.mesh.json"}""") })
+        assertEquals("E_NOT_FOUND", codeOf { view(w, """{"project":"nope","path":"models/tank.mesh.json"}""") })
+        assertEquals(0, w.saves)
     }
 
     @Test fun aProjectWithoutMeshesSaysHowToMakeOne() {

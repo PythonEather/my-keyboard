@@ -53,6 +53,7 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `import_model` | Import a model into a project (changes a project) |
 | `mesh_info` | Look at the editable meshes of a project (read-only) |
 | `mesh_edit` | Build or change a mesh with a list of steps (changes a project) |
+| `mesh_view` | Draw a text picture of a mesh (read-only) |
 | `texture_info` | Look at the pictures of a project (read-only) |
 | `make_texture` | Make a flat colour or gradient picture (changes a project) |
 | `terrain_info` | Look at a terrain (read-only) |
@@ -963,6 +964,59 @@ Arguments (JSON schema):
     "project",
     "path",
     "ops"
+  ]
+}
+```
+
+### `mesh_view`
+
+Draws a text picture of an editable mesh (models/<name>.mesh.json) seen from the front, back, left, right, top or at an angle, so you can check the shape of what you built without seeing the screen. Each character is one small patch of the model: its brightness shows how the face is lit, or with mode parts it is the letter of the part. It changes nothing.
+
+Call it after mesh_edit to look at the result. The views are flat, without perspective: front looks along -z with x to the right and y up; back looks along +z; right is seen from +x (z runs to the left); left is seen from -x (z runs to the right); top is seen from above (x to the right, and the front of the model, +z, at the bottom); iso is seen from the front, the right side and above. A character is twice as tall as it is wide, so the picture keeps its proportions; the first line gives the size of the model in units and how much one character covers. Faces that look away from the camera are not drawn (as in the editor), so a face turned inside out shows as a hole. The picture is at most 60 rows tall and 120 characters wide. With mode parts each character is the letter of its part, and the last line says which letter is which part, which is the way to check where a turret or a wheel is. It changes nothing and needs no Write switch. Example: {"project":"my.tank","path":"models/tank.mesh.json","view":"top","mode":"parts"}.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "The mesh file, for example models/tank.mesh.json."
+    },
+    "view": {
+      "type": "string",
+      "enum": [
+        "front",
+        "back",
+        "left",
+        "right",
+        "top",
+        "iso"
+      ],
+      "description": "Where the camera is. Default front."
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 20,
+      "maximum": 120,
+      "description": "How many characters wide the picture is. Default 72."
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "shade",
+        "parts"
+      ],
+      "description": "shade (default) shows light and dark; parts shows the letter of each part."
+    }
+  },
+  "required": [
+    "project",
+    "path"
   ]
 }
 ```

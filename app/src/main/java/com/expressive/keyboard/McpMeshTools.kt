@@ -8,6 +8,8 @@ import org.json.JSONObject
  *
  *  - mesh_info reads the editable meshes of a project (models/<name>.mesh.json, written by the Mesh button of the Studio) and says what is
  *    in them (MeshInfo), parts included. It changes nothing.
+ *  - mesh_view (beta 33) draws a text picture of a mesh seen from the front, back, left, right, top or at an angle (MeshViews.render), so an
+ *    AI that cannot see the screen can check the shape. It changes nothing.
  *  - mesh_edit (beta 32) builds and changes a mesh with a list of steps: add a shape of a size at a place, pick faces, move, scale, rotate,
  *    mirror, array, extrude, paint, delete, and make parts with pivots. It writes models/<name>.mesh.json and the .glb beside it, like Save
  *    in the editor, needs the Write switch and keeps the old project for undo. An AI can build a whole model from a list of boxes.
@@ -219,6 +221,33 @@ internal object McpMeshes {
         }
     }
 
+    // ------------------------------------------------------------------------------------------------ mesh_view
+
+    private fun meshView(w: StudioWriter, a: JSONObject): String {
+        val id = a.optString("project")
+        if (id.isBlank()) bad("Missing argument \"project\".", "Add \"project\" (a string). Call list_projects for the ids.")
+        val stored = w.stored(id) ?: throw McpError("E_NOT_FOUND", "No project of yours with id \"$id\".", "Call list_projects for the ids. Built-in plugins cannot be read this way.")
+        val path = a.optString("path")
+        if (path.isBlank()) bad("Missing argument \"path\".", "Send the mesh file, for example models/tank.mesh.json. Call mesh_info to list the meshes.")
+        val entry = PluginPackage.list(stored).firstOrNull { it.path == path && MeshJson.isMeshPath(it.path) }
+            ?: throw McpError("E_NOT_FOUND", "No mesh file \"$path\" in this project.", "Call mesh_info to list the meshes (models/<name>.mesh.json), or make one with mesh_edit.")
+        val viewName = a.optString("view").ifBlank { "front" }
+        val preset = MeshViews.find(viewName) ?: bad("\"view\" must be one of ${MeshViews.NAMES.joinToString(", ")} (got \"$viewName\").", "For example \"view\": \"front\".")
+        val cols = if (a.has("width") && !a.isNull("width")) {
+            val n = finite(a.opt("width"))
+            if (n == null || n != Math.floor(n) || n < MeshViews.MIN_COLS || n > MeshViews.MAX_COLS) bad("\"width\" must be a whole number from ${MeshViews.MIN_COLS} to ${MeshViews.MAX_COLS}.", "For example \"width\": 72.")
+            n.toInt()
+        } else {
+            MeshViews.DEFAULT_COLS
+        }
+        val mode = a.optString("mode").ifBlank { "shade" }.lowercase()
+        if (mode != "shade" && mode != "parts") bad("\"mode\" must be shade or parts (got \"$mode\").", "shade shows light and dark, parts shows the letter of each part.")
+        val text = if (entry.big) null else PluginPackage.read(stored, entry.path)
+        if (text == null) throw McpError("E_FAILED", "$path is kept on disk as a big file, so it cannot be read here.", "Make the mesh again with mesh_edit (fresh: true).")
+        val mesh = try { MeshJson.read(text) } catch (e: IllegalArgumentException) { throw McpError("E_FAILED", "$path could not be read (${e.message}).", "Fix the file or make it again with mesh_edit (fresh: true).") }
+        return MeshViews.render(mesh, preset, cols, mode == "parts", path)
+    }
+
     fun tools(w: StudioWriter): List<McpTool> = listOf(
         McpTool(
             "mesh_info", "Look at the editable meshes of a project",
@@ -245,6 +274,13 @@ internal object McpMeshes {
                 "Example, a tank: [{\"op\":\"add\",\"shape\":\"box\",\"size\":[2,0.5,3.4],\"at\":[0,0.6,0],\"color\":\"#5E8C45\"},{\"op\":\"add\",\"shape\":\"box\",\"size\":[1.2,0.4,1.4],\"at\":[0,1.05,0]},{\"op\":\"part\",\"name\":\"turret\",\"pivot\":\"bottom\",\"parent\":\"body\"},{\"op\":\"add\",\"shape\":\"cylinder\",\"size\":[0.12,1.6,0.12],\"at\":[0,1.1,1.4],\"rotate\":[90,0,0],\"color\":\"#3F5F2F\"},{\"op\":\"part\",\"name\":\"gun\",\"pivot\":[0,1.1,0.6],\"parent\":\"turret\"}]. " +
                 "The answer says how many faces and parts the mesh has. Look at it with mesh_info and model_info, and put it in a scene with add_object. The file mesh_edit writes can be opened in the mesh editor on the phone. A .glb that the mesh editor did not make is never replaced.",
             readOnly = false
-        ) { a -> meshEdit(w, a) }
+        ) { a -> meshEdit(w, a) },
+        McpTool(
+            "mesh_view", "Draw a text picture of a mesh",
+            "Draws a text picture of an editable mesh (models/<name>.mesh.json) seen from the front, back, left, right, top or at an angle, so you can check the shape of what you built without seeing the screen. Each character is one small patch of the model: its brightness shows how the face is lit, or with mode parts it is the letter of the part. It changes nothing.",
+            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"The mesh file, for example models/tank.mesh.json."},"view":{"type":"string","enum":["front","back","left","right","top","iso"],"description":"Where the camera is. Default front."},"width":{"type":"integer","minimum":20,"maximum":120,"description":"How many characters wide the picture is. Default 72."},"mode":{"type":"string","enum":["shade","parts"],"description":"shade (default) shows light and dark; parts shows the letter of each part."}},"required":["project","path"]}""",
+            "Call it after mesh_edit to look at the result. The views are flat, without perspective: front looks along -z with x to the right and y up; back looks along +z; right is seen from +x (z runs to the left); left is seen from -x (z runs to the right); top is seen from above (x to the right, and the front of the model, +z, at the bottom); iso is seen from the front, the right side and above. A character is twice as tall as it is wide, so the picture keeps its proportions; the first line gives the size of the model in units and how much one character covers. Faces that look away from the camera are not drawn (as in the editor), so a face turned inside out shows as a hole. The picture is at most 60 rows tall and 120 characters wide. With mode parts each character is the letter of its part, and the last line says which letter is which part, which is the way to check where a turret or a wheel is. It changes nothing and needs no Write switch. Example: {\"project\":\"my.tank\",\"path\":\"models/tank.mesh.json\",\"view\":\"top\",\"mode\":\"parts\"}.",
+            readOnly = true
+        ) { a -> meshView(w, a) }
     )
 }

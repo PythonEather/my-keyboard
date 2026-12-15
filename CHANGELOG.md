@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 33
+
+- **Model editor: views.** New View buttons look at the model from the Front, Back, Left, Right or Top without perspective, or from an angle (Iso). **Flat** switches the perspective off in any view. Orbit, Pan and Image choose what one finger does, and two fingers pinch to zoom. The Top view looks straight down.
+- **Model editor: handles.** Picked faces get handles you drag: arrows to move, rings to turn, boxes to scale (the middle box scales all three axes). Snap uses the Step row, the Turn degrees and 10 %. One drag is one undo step. A finger that lands on a handle does not turn the view.
+- **Model editor: reference picture.** Pick a drawing from the phone (the Leopard sheet, for example) and trace it in the flat views. Each view keeps its own place and size, the Image button moves it, two fingers resize it, and 25, 50, 75 and 100 % set how strong it is. It is not saved with the mesh.
+- **MCP: `mesh_view`.** An AI draws a text picture of a mesh from the front, back, left, right, top or iso, in light and dark or with the letter of each part, so it can check what `mesh_edit` built. Read-only.
+- The new code is covered by unit tests (`MeshViewsTest`, `MeshGizmoTest`, `McpMeshToolsTest`); `docs/MCP.md` and `docs/POCKETLIGHT.md` were updated. They were not compiled or run here: the build on GitHub does that. The lit preview in the real engine is not in this beta.
+
 ## 12.2.0 beta 32
 
 - **Model editor: Turn.** The mesh editor can rotate the picked faces by 5, 15, 45 or 90 degrees a tap round x, y or z, round the middle of the picked faces. A box turned round x becomes a sloped plate, the shape the Leopard's front armour needs.

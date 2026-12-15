@@ -1,9 +1,16 @@
 package com.expressive.keyboard
 
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
@@ -19,14 +26,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 /*
  * 12.2.0 beta 16, PocketLight Model editor: the Mesh button of the Studio toolbar opens this editor.
@@ -41,6 +57,12 @@ import androidx.compose.ui.window.DialogProperties
  * 12.2.0 beta 32: Rotate (a degree step), Mirror (a copy across the x, y or z plane), Array (one copy after another) and Parts. A part is a
  * named group of faces with a pivot; the part chips pick a part's faces, new shapes go into the chosen part, and a pivot shows as a small
  * cross. Parts are what a turret, a gun or a wheel turn on once the animation editor comes.
+ *
+ * 12.2.0 beta 33: Views, handles and a reference picture. The View buttons look at the model from the Front, Back, Left, Right or Top without
+ * perspective (or Iso with it); Flat switches the perspective off in any view. One finger drags the view round (Orbit), slides it (Pan) or
+ * moves the reference picture (Image); two fingers pinch. The handles on the picked faces (MeshGizmo.kt) move, turn or scale them by a drag,
+ * snapping to the Step row, the Turn degrees or 10 %, and one drag is one undo step. The reference picture is a drawing to trace; it shows in the
+ * flat views, one place and size for each view, and is not saved with the mesh.
  *
  * Save writes two files into models/: `<name>.mesh.json` (what this editor opens again) and `<name>.glb` (what a game loads). A new model
  * can be put into the scene at once, the way Import model does it. The rules for faces, files and the .glb are in MeshEdit.kt.
@@ -61,6 +83,36 @@ private val ARRAY_COUNTS = listOf(2, 3, 4, 8)
 
 /** Scale tools change the size by this factor (and by 1 / this factor to go back). */
 private const val SCALE_FACTOR = 1.1f
+
+/** A reference picture is shown this many units wide until it is resized. */
+private const val REF_WIDTH = 4f
+
+/** A picture is cut down to about this many pixels on its longest side when it is opened. */
+private const val REF_MAX_PX = 1600
+
+private val AXIS_COLORS = listOf(Color(0xFFE05050), Color(0xFF50C060), Color(0xFF5080E0))
+
+private val GIZMO_ACTIVE = Color(0xFFFFC107)
+
+private fun viewTitle(name: String): String = when (name) {
+    "front" -> uiL("Front", "Спереди")
+    "back" -> uiL("Back", "Сзади")
+    "left" -> uiL("Left", "Слева")
+    "right" -> uiL("Right", "Справа")
+    "top" -> uiL("Top", "Сверху")
+    else -> uiL("Iso", "Изо")
+}
+
+/** The picture at [uri] as an image to draw, cut down to REF_MAX_PX; null when it cannot be read. */
+private fun decodeReference(ctx: Context, uri: Uri): ImageBitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+    var sample = 1
+    while (max(bounds.outWidth, bounds.outHeight) / sample > REF_MAX_PX) sample *= 2
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }?.asImageBitmap()
+}.getOrNull()
 
 @Composable
 private fun MeshBtn(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, selected: Boolean = false, onClick: () -> Unit) {
@@ -104,6 +156,16 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
     var activePart by remember { mutableIntStateOf(0) }
     var namingPart by remember { mutableStateOf(false) }
     var parentMenu by remember { mutableStateOf(false) }
+    var viewName by remember { mutableStateOf("free") }
+    var dragMode by remember { mutableIntStateOf(0) } // 0 orbit, 1 pan, 2 reference picture
+    var gizmoMode by remember { mutableIntStateOf(MeshGizmo.MOVE) }
+    var gizmoHandle by remember { mutableIntStateOf(-1) }
+    var snap by remember { mutableStateOf(true) }
+    var refImage by remember { mutableStateOf<ImageBitmap?>(null) }
+    var refName by remember { mutableStateOf("") }
+    var refAlpha by remember { mutableFloatStateOf(0.5f) }
+    val refPlace = remember { mutableStateMapOf<String, FloatArray>() } // view name -> [right, up, width] in units
+    val ctx = LocalContext.current
 
     fun requestClose() { if (dirty && !state.mesh.isEmpty()) confirmClose = true else onClose() }
 
@@ -124,6 +186,25 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
     }
 
     fun pickOnly(sel: Set<Int>) { state = MeshState(state.mesh, sel) }
+
+    fun setView(p: MeshViews.Preset) {
+        viewName = p.name
+        cam = cam.copy(yaw = p.yaw, pitch = p.pitch, ortho = p.ortho)
+    }
+
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            val img = decodeReference(ctx, uri)
+            if (img == null) {
+                message = uiL("That picture cannot be opened.", "Не удалось открыть картинку.")
+            } else {
+                refImage = img
+                refName = (uri.lastPathSegment ?: "picture").substringAfterLast('/') + " (${img.width} x ${img.height})"
+                message = null
+                if (MeshViews.find(viewName)?.ortho != true) MeshViews.find("front")?.let { setView(it) }
+            }
+        }
+    }
 
     /** A new shape; the view moves to it only when it is the first one (later it would jump away from what you are building). */
     fun addShape(kind: String) {
@@ -235,13 +316,77 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                             val gridColor = Color(0x33FFFFFF)
                             Canvas(
                                 Modifier.fillMaxSize()
+                                    // the handles come first, in the Initial pass: a finger that lands on a handle is theirs, and the view gestures below see it consumed
+                                    .pointerInput(Unit) {
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                            val mode = gizmoMode
+                                            if (mode == MeshGizmo.OFF || state.sel.isEmpty()) return@awaitEachGesture
+                                            val c = MeshGizmo.center(state.mesh, state.sel) ?: return@awaitEachGesture
+                                            val lay = MeshGizmo.layout(mode, c, MeshView(cam, size.width.toFloat(), size.height.toFloat())) ?: return@awaitEachGesture
+                                            val h = MeshGizmo.hit(lay, down.position.x, down.position.y, 28.dp.toPx())
+                                            if (h < 0) return@awaitEachGesture
+                                            down.consume()
+                                            val before = state
+                                            var active = false
+                                            gizmoHandle = h
+                                            try {
+                                                while (true) {
+                                                    val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                                    ch.consume()
+                                                    if (!ch.pressed) break
+                                                    val d = ch.position - down.position
+                                                    if (!active && d.getDistance() < 6f) continue
+                                                    active = true
+                                                    state = try {
+                                                        MeshGizmo.apply(before, lay, h, d.x, d.y, snap, step, angle, c)
+                                                    } catch (e: IllegalArgumentException) {
+                                                        message = e.message
+                                                        before
+                                                    }
+                                                }
+                                            } finally {
+                                                gizmoHandle = -1
+                                            }
+                                            if (active && state !== before) {
+                                                history.push(before)
+                                                dirty = true
+                                                message = null
+                                            }
+                                        }
+                                    }
                                     .pointerInput(Unit) {
                                         detectTransformGestures { _, pan, zoom, _ ->
-                                            cam = cam.copy(
-                                                yaw = cam.yaw - pan.x * 0.01f,
-                                                pitch = (cam.pitch + pan.y * 0.01f).coerceIn(-1.4f, 1.4f),
-                                                dist = (cam.dist / zoom).coerceIn(0.6f, 80f)
-                                            )
+                                            when (dragMode) {
+                                                1 -> {
+                                                    val v = MeshView(cam, size.width.toFloat(), size.height.toFloat())
+                                                    val upp = v.unitsPerPixel(cam.dist)
+                                                    cam = cam.copy(
+                                                        tx = cam.tx - v.right[0] * pan.x * upp + v.up[0] * pan.y * upp,
+                                                        ty = cam.ty + v.up[1] * pan.y * upp,
+                                                        tz = cam.tz - v.right[2] * pan.x * upp + v.up[2] * pan.y * upp,
+                                                        dist = (cam.dist / zoom).coerceIn(0.6f, 80f)
+                                                    )
+                                                }
+                                                2 -> {
+                                                    val key = viewName
+                                                    if (refImage != null && cam.ortho && MeshViews.find(key)?.ortho == true) {
+                                                        val v = MeshView(cam, size.width.toFloat(), size.height.toFloat())
+                                                        val upp = v.unitsPerPixel(cam.dist)
+                                                        val old = refPlace[key] ?: floatArrayOf(0f, 0f, REF_WIDTH)
+                                                        refPlace[key] = floatArrayOf(old[0] + pan.x * upp, old[1] - pan.y * upp, (old[2] * zoom).coerceIn(0.1f, 400f))
+                                                    }
+                                                }
+                                                else -> {
+                                                    if (viewName != "free") viewName = "free"
+                                                    cam = cam.copy(
+                                                        yaw = cam.yaw - pan.x * 0.01f,
+                                                        pitch = (cam.pitch + pan.y * 0.01f).coerceIn(-MeshViews.TOP_PITCH, MeshViews.TOP_PITCH),
+                                                        dist = (cam.dist / zoom).coerceIn(0.6f, 80f)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                     .pointerInput(Unit) {
@@ -260,6 +405,24 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                 val tmp2 = FloatArray(3)
                                 fun line(x1: Float, y1: Float, z1: Float, x2: Float, y2: Float, z2: Float, c: Color, w: Float) {
                                     if (view.project(x1, y1, z1, tmp) && view.project(x2, y2, z2, tmp2)) drawLine(c, Offset(tmp[0], tmp[1]), Offset(tmp2[0], tmp2[1]), strokeWidth = w)
+                                }
+                                // the reference picture, under everything: in a flat view it sits where the user put it
+                                val ref = refImage
+                                if (ref != null && cam.ortho && MeshViews.find(viewName)?.ortho == true) {
+                                    val pl = refPlace[viewName] ?: floatArrayOf(0f, 0f, REF_WIDTH)
+                                    val wx = view.right[0] * pl[0] + view.up[0] * pl[1]
+                                    val wy = view.up[1] * pl[1]
+                                    val wz = view.right[2] * pl[0] + view.up[2] * pl[1]
+                                    if (view.project(wx, wy, wz, tmp)) {
+                                        val wpx = pl[2] / view.unitsPerPixel(cam.dist)
+                                        val hpx = wpx * ref.height / ref.width
+                                        drawImage(
+                                            image = ref,
+                                            dstOffset = IntOffset((tmp[0] - wpx / 2f).roundToInt(), (tmp[1] - hpx / 2f).roundToInt()),
+                                            dstSize = IntSize(max(1, wpx.roundToInt()), max(1, hpx.roundToInt())),
+                                            alpha = refAlpha
+                                        )
+                                    }
                                 }
                                 // the floor: a grid of 1 unit, and the three axes
                                 for (i in -4..4) {
@@ -301,11 +464,44 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                         line(pt.px, pt.py, pt.pz - 0.2f, pt.px, pt.py, pt.pz + 0.2f, pc, 3f)
                                     }
                                 }
+                                // the handles on the picked faces
+                                if (gizmoMode != MeshGizmo.OFF && sel.isNotEmpty()) {
+                                    val gc = MeshGizmo.center(mesh, sel)
+                                    val lay = if (gc != null) MeshGizmo.layout(gizmoMode, gc, view) else null
+                                    if (gc != null && lay != null) {
+                                        val p1 = FloatArray(3)
+                                        val p2 = FloatArray(3)
+                                        for (a in 0 until 3) {
+                                            val col = if (gizmoHandle == a) GIZMO_ACTIVE else AXIS_COLORS[a]
+                                            if (gizmoMode == MeshGizmo.TURN) {
+                                                for (k in 0 until 36) {
+                                                    MeshGizmo.ringPoint(gc, lay.len, a, k * 0.17453292f, p1)
+                                                    MeshGizmo.ringPoint(gc, lay.len, a, (k + 1) * 0.17453292f, p2)
+                                                    line(p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], col.copy(alpha = 0.8f), 2.5f)
+                                                }
+                                            } else {
+                                                drawLine(col, Offset(lay.cx, lay.cy), Offset(lay.hx[a], lay.hy[a]), strokeWidth = 4f)
+                                            }
+                                            if (lay.perUnit[a] > 0f) {
+                                                if (gizmoMode == MeshGizmo.SCALE) drawRect(col, Offset(lay.hx[a] - 9f, lay.hy[a] - 9f), Size(18f, 18f))
+                                                else drawCircle(col, 11f, Offset(lay.hx[a], lay.hy[a]))
+                                            }
+                                        }
+                                        if (gizmoMode == MeshGizmo.SCALE) {
+                                            drawRect(if (gizmoHandle == MeshGizmo.CENTER) GIZMO_ACTIVE else Color.White, Offset(lay.cx - 8f, lay.cy - 8f), Size(16f, 16f))
+                                        }
+                                    }
+                                }
                             }
                             val m = state.mesh
                             Column(Modifier.align(Alignment.TopStart).padding(8.dp)) {
                                 Text(
                                     uiL("${m.faces.size} faces · ${m.triangleCount} triangles · ${state.sel.size} picked", "граней: ${m.faces.size} · треугольников: ${m.triangleCount} · выбрано: ${state.sel.size}"),
+                                    fontSize = 11.sp, color = Color(0xCCFFFFFF)
+                                )
+                                Text(
+                                    (if (viewName == "free") uiL("Free view", "Свободный вид") else uiL("View: ", "Вид: ") + viewTitle(viewName)) +
+                                        (if (cam.ortho) uiL(" (flat)", " (плоский)") else uiL(" (perspective)", " (перспектива)")),
                                     fontSize = 11.sp, color = Color(0xCCFFFFFF)
                                 )
                                 if (m.triangleCount > ModelInspector.TRIANGLES_BIG) Text(
@@ -326,6 +522,39 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                     val tools: @Composable (Modifier) -> Unit = { mod ->
                         Column(mod.verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             val any = state.sel.isNotEmpty()
+                            MeshLabel(uiL("View (Front, Back, Left, Right and Top are flat)", "Вид (спереди, сзади, слева, справа и сверху — плоские)"))
+                            for (rowViews in MeshViews.ALL.chunked(3)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    for (p in rowViews) MeshBtn(viewTitle(p.name), Modifier.weight(1f), selected = viewName == p.name) { setView(p) }
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn(uiL("Flat", "Плоск."), Modifier.weight(1f), selected = cam.ortho) { cam = cam.copy(ortho = !cam.ortho) }
+                                MeshBtn(uiL("Orbit", "Вращ."), Modifier.weight(1f), selected = dragMode == 0) { dragMode = 0 }
+                                MeshBtn(uiL("Pan", "Сдвиг"), Modifier.weight(1f), selected = dragMode == 1) { dragMode = 1 }
+                                MeshBtn(uiL("Image", "Фото"), Modifier.weight(1f), selected = dragMode == 2) { dragMode = 2 }
+                            }
+                            MeshLabel(uiL("One finger: Orbit turns the view, Pan slides it, Image moves the reference picture. Two fingers pinch to zoom (or resize the picture).", "Один палец: Вращ. крутит вид, Сдвиг двигает его, Фото двигает картинку-образец. Два пальца: масштаб (или размер картинки)."))
+                            MeshLabel(uiL("Handles on the picked faces (drag them)", "Рычаги на выбранных гранях (тяните)"))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn(uiL("Off", "Выкл"), Modifier.weight(1f), selected = gizmoMode == MeshGizmo.OFF) { gizmoMode = MeshGizmo.OFF }
+                                MeshBtn(uiL("Move", "Двиг."), Modifier.weight(1f), selected = gizmoMode == MeshGizmo.MOVE) { gizmoMode = MeshGizmo.MOVE }
+                                MeshBtn(uiL("Turn", "Пов."), Modifier.weight(1f), selected = gizmoMode == MeshGizmo.TURN) { gizmoMode = MeshGizmo.TURN }
+                                MeshBtn(uiL("Scale", "Разм."), Modifier.weight(1f), selected = gizmoMode == MeshGizmo.SCALE) { gizmoMode = MeshGizmo.SCALE }
+                            }
+                            MeshBtn(
+                                uiL("Snap: the Step, the Turn degrees, 10 %", "Привязка: шаг, градусы поворота, 10 %"),
+                                Modifier.fillMaxWidth(), selected = snap
+                            ) { snap = !snap }
+                            MeshLabel(uiL("Reference picture (a drawing to trace; shown in the flat views)", "Картинка-образец (рисунок для обводки; видна в плоских видах)"))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn(uiL("Pick picture", "Выбрать"), Modifier.weight(2f)) { pickImage.launch(arrayOf("image/*")) }
+                                MeshBtn(uiL("Remove", "Убрать"), Modifier.weight(1f), enabled = refImage != null) { refImage = null; refName = "" }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                for (al in listOf(0.25f, 0.5f, 0.75f, 1f)) MeshBtn("${(al * 100).toInt()} %", Modifier.weight(1f), enabled = refImage != null, selected = refAlpha == al) { refAlpha = al }
+                            }
+                            if (refName.isNotEmpty()) MeshLabel(refName)
                             MeshLabel(uiL("Pick", "Выбор"))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 MeshBtn(uiL("All", "Все"), Modifier.weight(1f)) { pickOnly(MeshOps.selectAll(state).sel) }

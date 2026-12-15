@@ -957,18 +957,25 @@ internal object MeshInfo {
     }
 }
 
-/** Where the eye of the editor is: it looks at (tx, ty, tz) from [dist] away. [yaw] turns it round the target, [pitch] lifts it. */
+/**
+ * Where the eye of the editor is: it looks at (tx, ty, tz) from [dist] away. [yaw] turns it round the target, [pitch] lifts it (up to
+ * straight above, 1.5707). With [ortho] there is no perspective: things far away are as big as near ones, which is what the Front, Side
+ * and Top views need to trace a picture. Then [dist] only sets the zoom.
+ */
 internal data class MeshCam(
     val yaw: Float = 0.6f,
     val pitch: Float = 0.45f,
     val dist: Float = 3.5f,
     val tx: Float = 0f,
     val ty: Float = 0f,
-    val tz: Float = 0f
+    val tz: Float = 0f,
+    val ortho: Boolean = false
 )
 
 /** One look at the mesh through a [MeshCam], on a screen [w] by [h] pixels. */
 internal class MeshView(cam: MeshCam, val w: Float, val h: Float) {
+    private val ortho = cam.ortho
+    private val dist = cam.dist
     private val cp = kotlin.math.cos(cam.pitch)
     private val sp = kotlin.math.sin(cam.pitch)
     private val sy = kotlin.math.sin(cam.yaw)
@@ -977,16 +984,26 @@ internal class MeshView(cam: MeshCam, val w: Float, val h: Float) {
     private val ey = cam.ty + cam.dist * sp
     private val ez = cam.tz + cam.dist * cp * cy
 
-    // forward looks at the target; right is forward x up(0, 1, 0), made 1 long; up is right x forward
+    // forward looks at the target; right is forward x up(0, 1, 0), made 1 long (written out as (cos yaw, 0, -sin yaw), so it also
+    // works when the eye is straight above); up is right x forward
     private val fx = -cp * sy
     private val fy = -sp
     private val fz = -cp * cy
-    private val rx = -fz / cp
-    private val rz = fx / cp
+    private val rx = cy
+    private val rz = -sy
     private val ux = -rz * fy
     private val uy = rz * fx - rx * fz
     private val uz = rx * fy
     private val scale = 0.5f * kotlin.math.min(w, h) / 0.4663f // a field of view of 50 degrees
+
+    /** Which way is right on the screen, as a point of the world (x, y, z). */
+    val right: FloatArray = floatArrayOf(rx, 0f, rz)
+
+    /** Which way is up on the screen. */
+    val up: FloatArray = floatArrayOf(ux, uy, uz)
+
+    /** How many units of the world one pixel covers at the distance [depth] from the eye (the same everywhere when there is no perspective). */
+    fun unitsPerPixel(depth: Float): Float = (if (ortho) dist else depth) / scale
 
     /** Writes the screen x, the screen y and the depth into [out]; false when the point is behind the eye. */
     fun project(x: Float, y: Float, z: Float, out: FloatArray): Boolean {
@@ -994,11 +1011,12 @@ internal class MeshView(cam: MeshCam, val w: Float, val h: Float) {
         val dy = y - ey
         val dz = z - ez
         val depth = dx * fx + dy * fy + dz * fz
-        if (depth < 0.05f) return false
+        if (!ortho && depth < 0.05f) return false
         val xc = dx * rx + dz * rz
         val yc = dx * ux + dy * uy + dz * uz
-        out[0] = w / 2f + xc / depth * scale
-        out[1] = h / 2f - yc / depth * scale
+        val k = if (ortho) scale / dist else scale / depth
+        out[0] = w / 2f + xc * k
+        out[1] = h / 2f - yc * k
         out[2] = depth
         return true
     }
