@@ -350,6 +350,7 @@ internal object Diag {
             GlThreadPriority.line()?.let { append(it).append('\n') }
             SceneShaderApplied.line()?.let { append(it).append('\n') }
             append(GlTier.line()).append('\n')
+            if (BetaPrefs.sceneFullRes) append("Full resolution switch is ON: PocketLight scenes are drawn at 100% (layer scale 1, no resolution step down, tier frozen); other 3D layers are unchanged\n")
             GlPlayStats.line()?.let { append(it).append('\n') }
             PerfRecorder.reportBlock()?.let { append('\n').append(it).append("\n\n") }
             PerfTicks.reportBlock()?.let { append(it).append("\n\n") }

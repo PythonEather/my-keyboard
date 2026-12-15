@@ -54,6 +54,8 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `mesh_info` | Look at the editable meshes of a project (read-only) |
 | `mesh_edit` | Build or change a mesh with a list of steps (changes a project) |
 | `mesh_view` | Draw a text picture of a mesh (read-only) |
+| `mesh_read` | Read a mesh as numbers (read-only) |
+| `mesh_render` | Draw a mesh as a picture and as numbers (read-only) |
 | `texture_info` | Look at the pictures of a project (read-only) |
 | `make_texture` | Make a flat colour or gradient picture (changes a project) |
 | `terrain_info` | Look at a terrain (read-only) |
@@ -1044,6 +1046,132 @@ Arguments (JSON schema):
     "time": {
       "type": "number",
       "minimum": 0,
+      "description": "Seconds into the clip. Default 0."
+    }
+  },
+  "required": [
+    "project",
+    "path"
+  ]
+}
+```
+
+### `mesh_read`
+
+Reads an editable mesh (models/<name>.mesh.json) as numbers, for an AI that cannot see pictures: the size, every part with the box round it, its pivot and parent, the checks (parts that float, parts buried in another, parts that look inside out, left against right) and what each part covers of the front, right and top views, then the letter picture of each view. Read-only.
+
+Call it after mesh_edit to check what you built. Part letters match the parts picture of mesh_view. The checks catch real mistakes (a gun that floats off the turret, wheels buried in the hull, a model that leans to one side or is only half there) but cannot tell if the model is beautiful. A part's box is the box round its points in the model's own units; two boxes can overlap without the parts touching, so treat a buried warning as a reason to look with mesh_view. It changes nothing and needs no Write switch.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "The mesh file, for example models/tank.mesh.json."
+    },
+    "views": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "front",
+          "back",
+          "left",
+          "right",
+          "top",
+          "iso"
+        ]
+      },
+      "description": "Which flat views to describe. Default front, right and top."
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 20,
+      "maximum": 120,
+      "description": "Characters across the letter pictures. Default 48."
+    },
+    "grid": {
+      "type": "boolean",
+      "description": "Also draw the letter picture of every view. Default true."
+    },
+    "clip": {
+      "type": "string",
+      "description": "Read the pose of this animation clip instead of the rest pose."
+    },
+    "time": {
+      "type": "number",
+      "description": "Seconds into the clip. Default 0."
+    }
+  },
+  "required": [
+    "project",
+    "path"
+  ]
+}
+```
+
+### `mesh_render`
+
+Draws an editable mesh (models/<name>.mesh.json) lit by the engine's own lights and answers with the picture (a PNG) and with the same numbers as mesh_read, so an AI with eyes sees the model and an AI without eyes still reads it. view is sheet (front, right, top and iso in one picture) or one flat view. Read-only.
+
+The picture comes as an MCP image block after the text. The views are flat, like mesh_view (no perspective). Colours are the face colours of the mesh. A mesh the engine cannot read back is described in the text and no picture is sent. It changes nothing and needs no Write switch.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "The mesh file, for example models/tank.mesh.json."
+    },
+    "view": {
+      "type": "string",
+      "enum": [
+        "sheet",
+        "front",
+        "back",
+        "left",
+        "right",
+        "top",
+        "iso"
+      ],
+      "description": "Default sheet."
+    },
+    "size": {
+      "type": "integer",
+      "minimum": 64,
+      "maximum": 512,
+      "description": "Pixels across one picture. Default 256 (a sheet is twice that across)."
+    },
+    "light": {
+      "type": "string",
+      "enum": [
+        "sun",
+        "camera"
+      ],
+      "description": "Default sun."
+    },
+    "numbers": {
+      "type": "boolean",
+      "description": "Also answer with the numbers of mesh_read (without the letter pictures). Default true."
+    },
+    "clip": {
+      "type": "string",
+      "description": "Draw the pose of this animation clip instead of the rest pose."
+    },
+    "time": {
+      "type": "number",
       "description": "Seconds into the clip. Default 0."
     }
   },

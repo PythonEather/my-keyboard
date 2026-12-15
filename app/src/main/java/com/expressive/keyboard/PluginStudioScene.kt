@@ -354,7 +354,9 @@ private fun SceneViewport(
     var gizmoMode by remember { mutableIntStateOf(StudioGizmo.MODE_MOVE) }
     var hierOpen by remember { mutableStateOf(true) }
     var inspOpen by remember { mutableStateOf(true) }
-    var projOpen by remember { mutableStateOf(true) }
+    // 12.2.0 beta 36: the Project strip starts closed (the Project tab opens it), so the scene gets its height; Full view hides every panel
+    var projOpen by remember { mutableStateOf(false) }
+    var fullView by remember { mutableStateOf(false) }
     // which move handle a finger holds now (StudioGizmo.NONE when none): the handle is drawn bigger
     var dragging by remember(layerKey) { mutableIntStateOf(StudioGizmo.NONE) }
     // the finger handler below lives as long as the layer, so it reads the current values through these
@@ -680,7 +682,7 @@ private fun SceneViewport(
     LaunchedEffect(layerKey, tick, camTick, animTick, selected, useSceneCamera, vw) {
         if (real) return@LaunchedEffect
         val st = shown
-        val result = withContext(Dispatchers.Default) {
+        val result = StudioRenderGate.run {
             val cam = if (useSceneCamera) st.camera else {
                 val o = holder.orbit ?: ScenePreview.frameAll(st, cache).also { holder.orbit = it }
                 o.toCamera()
@@ -1184,7 +1186,7 @@ private fun SceneViewport(
     if (docked) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.weight(1f).fillMaxWidth()) {
-                if (hierOpen && sidePanel == null) Column(Modifier.width(150.dp).fillMaxHeight().background(cs.surface)) {
+                if (hierOpen && !fullView && sidePanel == null) Column(Modifier.width(150.dp).fillMaxHeight().background(cs.surface)) {
                     StudioPanelTitle(tr("Hierarchy"))
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { explorerUi(true) }
                 }
@@ -1222,10 +1224,11 @@ private fun SceneViewport(
                         StudioDockTab(tr("Hierarchy"), hierOpen) { hierOpen = !hierOpen }
                         StudioDockTab(tr("Inspector"), inspOpen) { inspOpen = !inspOpen }
                         StudioDockTab(tr("Project"), projOpen) { projOpen = !projOpen }
+                        StudioDockTab(tr("Full view"), fullView) { fullView = !fullView }
                     }
                     Box(Modifier.weight(1f).fillMaxWidth()) { viewportUi(Modifier.fillMaxSize()) }
                 }
-                if (inspOpen && sidePanel == null) Column(Modifier.width(230.dp).fillMaxHeight().background(cs.surface)) {
+                if (inspOpen && !fullView && sidePanel == null) Column(Modifier.width(230.dp).fillMaxHeight().background(cs.surface)) {
                     StudioPanelTitle(tr("Inspector"))
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         inspectorUi()
@@ -1235,7 +1238,7 @@ private fun SceneViewport(
                 // 12.2.0 beta 12: the shader editor, as wide as the scene
                 if (sidePanel != null) Box(Modifier.weight(1f).fillMaxHeight().background(cs.surface)) { sidePanel() }
             }
-            if (projOpen && sidePanel == null) StudioProjectPanel(plugin, projectFiles, onOpenFile, onModelDrag = { path, root, phase ->
+            if (projOpen && !fullView && sidePanel == null) StudioProjectPanel(plugin, projectFiles, onOpenFile, onModelDrag = { path, root, phase ->
                 when (phase) {
                     0, 1 -> modelDrag = path to root
                     2 -> { modelDrag = null; dropModel(path, root) }

@@ -413,7 +413,7 @@ private fun MapViewport(pkg: String, b: MapBuilt) {
     var viewSize by remember { mutableStateOf(IntSize(1, 1)) }
 
     LaunchedEffect(b, camTick, selected, useMapCamera) {
-        val result = withContext(Dispatchers.Default) {
+        val result = StudioRenderGate.run {
             val cam = if (useMapCamera) state.camera else {
                 val o = holder.orbit ?: ScenePreview.frameAll(state, cache).also { holder.orbit = it }
                 o.toCamera()
@@ -433,8 +433,12 @@ private fun MapViewport(pkg: String, b: MapBuilt) {
             useMapCamera = false; camTick++
         }) { Icon(Icons.Rounded.CenterFocusStrong, tr("Frame all")) }
     }
+    // 12.2.0 beta 36: in landscape a full-width 4:3 picture was taller than the screen and its drag gesture took every swipe, so the page
+    // could not be scrolled. The picture now keeps to 60% of the screen height and sits in the middle; a swipe beside it scrolls the page.
+    val capH = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.6f).dp
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
     Box(
-        Modifier.fillMaxWidth().aspectRatio(MAP_VIEW_W.toFloat() / MAP_VIEW_H).clip(RoundedCornerShape(14.dp)).background(Color(0xFF20242B))
+        Modifier.heightIn(max = capH).aspectRatio(MAP_VIEW_W.toFloat() / MAP_VIEW_H).clip(RoundedCornerShape(14.dp)).background(Color(0xFF20242B))
             .onSizeChanged { viewSize = it }
             .pointerInput(b, useMapCamera) {
                 detectTransformGestures { _, pan, zoom, _ ->
@@ -462,6 +466,7 @@ private fun MapViewport(pkg: String, b: MapBuilt) {
             Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color(0x66000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
             color = Color.White, style = MaterialTheme.typography.labelSmall
         )
+    }
     }
     Text(
         tr("Drag to turn, pinch to zoom, tap an object to select it. This is a quick look at shapes, places and colours; pictures and shaders are not drawn."),

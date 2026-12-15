@@ -477,7 +477,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
             return
         }
         try {
-            val glb = MeshGlb.write(mesh, stem)
+            val glb = MeshGlb.write(mesh, stem, clips)
             var s = PluginPackage.putBytes(current, srcPath, MeshJson.write(mesh, stem, clips).toByteArray(Charsets.UTF_8), replace = true)
             s = PluginPackage.putBytes(s, glbPath, glb, replace = true)
             val isNew = glbPath !in paths

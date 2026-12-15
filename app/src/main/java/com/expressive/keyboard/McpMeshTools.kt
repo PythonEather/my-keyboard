@@ -335,7 +335,7 @@ internal object McpMeshes {
             val mesh = result.state.mesh
             if (mesh.isEmpty()) bad("The mesh has no faces after these steps, so there is nothing to save.", "Start with an add step.")
             val stem = path.removePrefix("models/").removeSuffix(MeshJson.SUFFIX)
-            val glb = try { MeshGlb.write(mesh, stem) } catch (e: IllegalArgumentException) { bad("Not saved: ${e.message}", "Nothing was changed.") }
+            val glb = try { MeshGlb.write(mesh, stem, result.clips) } catch (e: IllegalArgumentException) { bad("Not saved: ${e.message}", "Nothing was changed.") }
             val saved = try {
                 val s1 = PluginPackage.putBytes(stored, path, MeshJson.write(mesh, stem, result.clips).toByteArray(Charsets.UTF_8), replace = true)
                 PluginPackage.putBytes(s1, glbPath, glb, replace = true)
@@ -432,5 +432,5 @@ internal object McpMeshes {
             "Call it after mesh_edit to look at the result. The views are flat, without perspective: front looks along -z with x to the right and y up; back looks along +z; right is seen from +x (z runs to the left); left is seen from -x (z runs to the right); top is seen from above (x to the right, and the front of the model, +z, at the bottom); iso is seen from the front, the right side and above. A character is twice as tall as it is wide, so the picture keeps its proportions; the first line gives the size of the model in units and how much one character covers. Faces that look away from the camera are not drawn (as in the editor), so a face turned inside out shows as a hole. The picture is at most 60 rows tall and 120 characters wide. With mode parts each character is the letter of its part, and the last line says which letter is which part, which is the way to check where a turret or a wheel is. With mode lit the picture is drawn with the engine's own model loader, lights and renderer, the same ones as the Lit button of the editor, but with every colour white, so a character shows only the light. It is the CPU renderer of the Studio's quick preview, not the GL one of the keyboard, so it has no shadows, pictures or shaders. Light sun (default) is a fixed sun in the world, so a face has the same shade from every view; light camera lights from the side of the eye, so the faces that look at you are bright. A mesh that has no faces, or that the engine cannot read back, gets one line that says so. With clip (and time, in seconds, default 0) the model is drawn in the pose that animation clip has at that time, so you can check a turret turn or a leg swing; a looping clip wraps the time round. It changes nothing and needs no Write switch. Example: {\"project\":\"my.tank\",\"path\":\"models/tank.mesh.json\",\"view\":\"top\",\"mode\":\"parts\"}.",
             readOnly = true
         ) { a -> meshView(w, a) }
-    )
+    ) + McpMeshRead.tools(w)
 }

@@ -2,6 +2,18 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 36
+
+- **PocketLight Studio: the Running scene page scrolls again.** In landscape the map picture was as tall as the screen and took every swipe. It now keeps to 60% of the screen height and sits in the middle; a swipe beside it scrolls the page.
+- **PocketLight Studio: the docked editor gives the scene its height.** The Project strip starts closed (the **Project** tab opens it) and a new **Full view** tab hides Hierarchy, Inspector and Project so the scene fills the screen.
+- **PocketLight Studio: less lag.** Scene and map pictures were started on every camera tick and piled up. Now only the newest picture is made; older ones are dropped before they start.
+- **Diagnostics: Full resolution in PocketLight scenes.** A new switch draws scenes made with `kb.scene` at 100%: the scale the game asked for counts as 1 and the resolution governor, the heat and the quality tier cannot step it down. Other layers are not touched. The report says when it is on.
+- **Model editor: clips are saved in the `.glb`.** A model with clips is written as a rigged file (one joint per part, pivots kept), so a game can play the clips by name with `anim` (see the animation reference in `docs/POCKETLIGHT.md`). A model with no clip is written as before.
+- **MCP: `mesh_read`** describes a mesh as numbers for an AI that cannot see pictures: size, every part with its box, pivot and parent, checks (floating parts, parts buried in another, inside-out faces, left against right) and what each part covers of the front, right and top views, with a letter picture of each view.
+- **MCP: `mesh_render`** draws the mesh lit by the engine's lights and answers with a PNG (an MCP image block) and the same numbers as `mesh_read`. A tool result can now carry an image.
+- Not compiled, not run and not tried on a phone: the build on GitHub does that. New code: `StudioRenderGate.kt`, `MeshRead.kt`, `McpMeshRead.kt`, `MeshGlbAnim.kt`. No new unit tests. `docs/MCP.md` was written by hand in the format of `McpDocs.render`; if `McpDocsTest` in `test-mesh.yml` shows a difference, copy the text it prints into the file.
+- Not in this beta: easing curves, copy pose and mirror for clips, loop cut, knife, merge, bridge, subdivide, modifiers, UVs and textures, drag handles for points.
+
 ## 12.2.0 beta 35
 
 - **Model editor: the lit view is drawn by the GPU.** The picture now comes from the same GL scene renderer the keyboard and the games use, on a thread of its own, with the sun, a fill light, ambient light and the sun's real shadow. The **GPU view** button switches it off and **Shadow** switches the shadow off. If the GPU view cannot start or draws nothing in five seconds, the editor says why and shows the beta 34 CPU picture instead.

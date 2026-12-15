@@ -40,6 +40,8 @@ internal object BetaPrefs {
     /** 12.1.0 beta 29: full-screen games back in the keyboard window (the old way). Off by default. */
     const val LEGACY_GAME_WINDOW = "legacy_game_window"
     const val GL_TIER = "gl_tier"
+    /** 12.2.0 beta 36: PocketLight scenes (3D layers made by kb.scene) are always drawn at 100% resolution: layer scale 1 and no resolution step down. Off by default. */
+    const val SCENE_FULL_RES = "scene_full_res"
     /** 12.1.0 beta 1: the outline of the cards on the main menu (off = flat), and how strong it is (10..100). Read when the menu opens. */
     const val MENU_OUTLINE = "menu_card_outline"
     const val MENU_OUTLINE_STRENGTH = "menu_card_outline_strength"
@@ -210,6 +212,8 @@ internal object BetaPrefs {
     val sceneAutoCull: Boolean get() = true
     /** 12.1.0 beta 69: "auto" (the tier follows the phone and the frame times) or a tier id: low, medium, high. */
     val glTier: String get() = sp?.getString(GL_TIER, "auto") ?: "auto"
+    /** 12.2.0 beta 36: see [SCENE_FULL_RES]. Read on every frame of a scene layer, so it is one preference lookup and nothing more. */
+    val sceneFullRes: Boolean get() = b(SCENE_FULL_RES, false)
     /** 12.1.0 alpha 22: "is the field empty" is asked on the helper thread, and picking a suggestion does not ask the app what stands before the cursor when the keyboard already knows. Alpha 23: the word before the previous one is asked on the helper thread, and the shortcut check on a space waits at most 40 ms. Always on since 12.1.0 beta 29. */
     val fieldWaitsOffMain: Boolean get() = true
     /** 12.1.0 alpha 22: the check of the input-method subtype when a field opens (two calls to Android) runs on a background thread. Always on since 12.1.0 beta 29. */

@@ -135,8 +135,17 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
         return McpConsole.clip(c.optString("name", "unknown") + " " + c.optString("version", ""), 60)
     }
 
-    private fun result(text: String, isError: Boolean): JSONObject =
-        JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", text))).put("isError", isError)
+    /**
+     * 12.2.0 beta 36: a tool answers with text. A line [[image:image/png;base64,...]] in the text of a successful call becomes an MCP image
+     * block after the text (mesh_render uses it), so an AI with eyes gets the picture and one without eyes still has the text.
+     */
+    private fun result(text: String, isError: Boolean): JSONObject {
+        val images = ArrayList<Pair<String, String>>()
+        val plain = if (isError) text else IMAGE_TAG.replace(text) { m -> images.add(m.groupValues[1] to m.groupValues[2]); "" }.trim()
+        val content = JSONArray().put(JSONObject().put("type", "text").put("text", plain))
+        for ((mime, data) in images) content.put(JSONObject().put("type", "image").put("data", data).put("mimeType", mime))
+        return JSONObject().put("content", content).put("isError", isError)
+    }
 
     private fun ok(id: Any, result: JSONObject): Reply = Reply(200, JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result).toString())
 
@@ -147,6 +156,7 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
         /** Newest first. The server answers with the client's version when it is in this list, else with the first. */
         val SUPPORTED = listOf("2025-06-18", "2025-03-26", "2024-11-05")
         const val MAX_BATCH = 20
+        private val IMAGE_TAG = Regex("""\[\[image:([a-z]+/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)]]""")
         const val INSTRUCTIONS =
             "PocketLight is a low-poly 3D game engine inside the Expressive Keyboard Pro Android app. Projects are plugin zips written in Lua or JavaScript with scene, map and entity files. " +
             "It is read-only unless the user turns Write on: start with pocketlight_status, then list_projects, then list_files, read_file, scene_objects, read_log and check_syntax. " +

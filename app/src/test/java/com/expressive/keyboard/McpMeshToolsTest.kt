@@ -33,7 +33,7 @@ class McpMeshToolsTest {
 
     @Test fun theToolIsReadOnlyAndDocumented() {
         val tools = McpMeshes.tools(writer())
-        assertEquals(listOf("mesh_info", "mesh_edit", "mesh_view"), tools.map { it.name })
+        assertEquals(listOf("mesh_info", "mesh_edit", "mesh_view", "mesh_read", "mesh_render"), tools.map { it.name })
         assertTrue(tools[0].readOnly)
         assertTrue(!tools[1].readOnly)
         assertTrue(tools[2].readOnly)

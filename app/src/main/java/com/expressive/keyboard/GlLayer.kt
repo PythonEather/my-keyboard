@@ -545,7 +545,10 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     private val sharpOn = BetaPrefs.glSharpen
     private val rememberOn = BetaPrefs.glRememberLevel
     // 12.1.0 beta 79: every 3D layer asks for 60 fps and is drawn at the scale its plugin asked for (the test switches for both are gone)
-    private fun scaleOf(item: OverlayItem.Gl): Float = item.scale
+    // 12.2.0 beta 36: the Diagnostics switch "Full resolution in PocketLight scenes" draws a scene layer (kb.scene) at 100%: its own scale
+    // counts as 1 and the resolution governor, the heat and the quality tier cannot step it down. Layers without a scene are not touched.
+    private fun forcedFull(item: OverlayItem.Gl): Boolean = item.scene != null && BetaPrefs.sceneFullRes
+    private fun scaleOf(item: OverlayItem.Gl): Float = if (forcedFull(item)) 1f else item.scale
     private var lastShownNs = 0L
     // 12.2.0 beta 30: what the flight recorder (PerfRecorder) takes from each frame. Written and read on the GL thread only.
     /** Idle passes the loop made since the last drawn frame (nothing had changed, so it waited for the script). */
@@ -924,6 +927,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             val grain = if (smoothOn) 50f else 20f
             quality = ((governor.factor * grain).roundToInt() / grain).coerceIn(0.1f, 1f)
         }
+        if (forcedFull(item)) quality = 1f
         GlViewKind.start = "started at step $levelSaved (x" + String.format(java.util.Locale.US, "%.2f", quality) + ")"
     }
 
@@ -947,7 +951,8 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         // step and frames are still too long the tier goes one step down, and after a long calm run at full resolution one step up.
         if (item.auto) {
             quality = min(quality, GlTier.current.maxScale)
-            if (GlTier.auto) {
+            // beta 36: with full resolution forced, stepping the resolution down is not possible, so the tier is left where it is
+            if (GlTier.auto && !forcedFull(item)) {
                 val moved = tierGov.frame(costNanos / 1_000_000.0, 1000.0 / budgetFps(item), governor.atFloor, governor.atFull)
                 if (moved != 0) {
                     val why = if (moved < 0) "the resolution was at its lowest step and frames stayed over budget" else "frames stayed well under budget at full resolution"
@@ -955,6 +960,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
                 }
             }
         }
+        if (forcedFull(item)) quality = 1f
         if (FrameCost.on) FrameCost.glScale(scaleOf(item) * quality)
         if (!GlSupport.perfVisible.value) return
         perfDraws++

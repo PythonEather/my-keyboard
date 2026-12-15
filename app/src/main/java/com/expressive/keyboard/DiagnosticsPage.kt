@@ -172,6 +172,12 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             listOf("auto" to "Auto", "low" to "Low", "medium" to "Medium", "high" to "High"), tier,
             { tier = it; BetaPrefs.setString(context, BetaPrefs.GL_TIER, it) }
         )
+        // 12.2.0 beta 36: PocketLight scenes only. Other 3D layers (shader effects, old plugins) keep their own scale and the governor.
+        BetaToggle(
+            Icons.Rounded.Speed, "Full resolution in PocketLight scenes (100%)",
+            "Scenes made with kb.scene are always drawn at 100% resolution: the scale the game asked for counts as 1, and the resolution governor, the heat and the quality tier cannot lower it. Other 3D layers are not changed. Frames get longer on a weak phone, so use it to compare picture quality or to measure the real cost of full resolution. The report says when it is on",
+            BetaPrefs.SCENE_FULL_RES, false
+        )
     }
 
     // 12.1.0 beta 79: the rendering test switches became the default way or were removed; the profiler and the old game window stay

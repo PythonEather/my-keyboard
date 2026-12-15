@@ -865,6 +865,10 @@ internal object MeshGlb {
         val count: Int get() = pos.size / 3
     }
 
+    /** 12.2.0 beta 36: the same file with the clips as glTF animations, so a game can play them. With no clips it is exactly the file of the two-argument [write]. */
+    fun write(mesh: EditMesh, name: String, clips: List<MeshClip>): ByteArray =
+        if (clips.isEmpty()) write(mesh, name) else MeshGlbAnim.write(mesh, name, clips)
+
     fun write(mesh: EditMesh, name: String): ByteArray {
         val parts = mesh.parts
         val groups = Array(parts.size) { LinkedHashMap<Int, Group>() }
