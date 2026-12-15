@@ -82,8 +82,9 @@ class McpTool(
     val run: (JSONObject) -> String
 )
 
-class McpToolbox(private val host: StudioCommands, private val console: McpConsole, private val writer: StudioWriter? = null, private val play: McpPlay = McpPlay(NoStudioPlayer), private val mods: PocketKeyMods = NoPocketKeyMods, private val docs: McpDocSource = NoDocSource) {
+class McpToolbox(private val host: StudioCommands, private val console: McpConsole, private val writer: StudioWriter? = null, private val play: McpPlay = McpPlay(NoStudioPlayer), private val mods: PocketKeyMods = NoPocketKeyMods, private val docs: McpDocSource = NoDocSource, private val diag: McpDiagSource = NoDiagSource) {
     val tools: List<McpTool> = listOf(statusTool(), listProjectsTool(), listFilesTool(), readFileTool(), searchFilesTool(), sceneObjectsTool(), readLogTool(), checkSyntaxTool(), readConsoleTool(), readDocsTool()) +
+        mcpPerfTools(diag) +
         (writer?.let { mcpWriteTools(host, it, play, mods) } ?: emptyList()) +
         mcpTeamTools()
 

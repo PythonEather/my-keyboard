@@ -633,3 +633,14 @@ An AI can run out of usage in the middle of a job, and the phone cannot know: it
 - **`read_docs`.** Serves `PLUGINS.md`, `docs/RENDERING.md` and `docs/POCKETLIGHT.md` from `app/src/main/assets/docs/`. The copies must equal the originals (`McpManualsTest`): after editing one, copy it there.
 - **Tested.** Nothing was compiled, no unit test was run and nothing was tried on a phone.
 
+
+### Flight recorder and bottleneck finder (12.2.0 beta 30)
+
+- **Why.** An AI that plays over MCP cannot see the screen, and the old "3D frames" line of the diagnostic report skipped the frame after every idle pass and the first 30 seconds of each open. A game whose script updates the scene at 30 Hz while the GL loop runs at 60 Hz showed almost no frames. Nobody could tell whether it lagged or where the time went.
+- **The recorder (`PerfRecorder`).** Every frame a 3D layer draws is recorded, with no switch and nothing skipped: the gap to the frame before, the draw time on the GL thread, the scene draw (collect, sort and group, the rest), the scene snapshot, the buffer swap, draw calls, GL calls, objects, resolution, heat, tier and how many idle passes the loop made waiting for the script. Each layer keeps totals, a histogram, one row per second for the last 300 seconds (with heap and garbage collection) and the 24 worst frames, each with a cause.
+- **Idle gaps.** A gap of 100 ms or more after idle passes is a still scene with nothing to draw. It is counted apart (`still-scene waits` in the 3D frames line, `idle gaps` in the verdict) and never as a slow frame.
+- **The verdict.** Plain rules over those numbers name the bottleneck: GPU (the swap waits), CPU scene preparation, draw calls, the GL thread outside the scene draw, the script (the loop found nothing new to draw), or a steady frame cap. It also flags spikes, a lowered resolution and heat. A draw over 16.7 ms misses one display refresh, so it is called out as the reason for a 33 ms frame time.
+- **MCP.** Three tools, all read-only and open to every slot: `read_perf` (views `verdict`, `layers`, `worst`, `timeline`, `all` and `report`, the whole diagnostic report in parts), `perf_objects` (`start`, `read`, `stop` for the cost of each object) and `mark_perf` (a note on the timeline, and `reset` to start a clean run). `play_project` and `stop_project` write a mark themselves. The first lines of the server instructions tell an AI to call `read_perf` when a game may be slow.
+- **Report.** The diagnostic report has a new "Bottleneck finder" block: verdict, where the time went, the worst frames and the last 20 seconds.
+- **Log.** The recorder writes nothing to the console; its numbers are read with `read_perf`.
+- **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. New tests are in `PerfRecorderTest`.

@@ -118,15 +118,20 @@ internal class AndroidStudioPlayer : StudioPlayer {
         mainOrFail("Play in the background") { problem = ScriptHost.headlessStart(project) }
         val why = problem
         if (why != null) throw McpError("E_UNAVAILABLE", why, "Check list_projects, set_enabled and the project's log, then try again.")
+        PerfRecorder.mark("mcp play started (background)")
         return session()
     }
     override fun sceneVisible(): Boolean = StudioRuntime.sceneVisible
     override fun session(): Int = if (StudioRuntime.session) StudioRuntime.sessionId else 0
     override fun play(): Int {
         mainOrFail("Play") { ScriptHost.studioPlay() }
+        PerfRecorder.mark("mcp play started")
         return session()
     }
-    override fun stop() = mainOrFail("Stop") { if (ScriptHost.headlessProject() != null) ScriptHost.headlessStop() else ScriptHost.studioStop() }
+    override fun stop() {
+        mainOrFail("Stop") { if (ScriptHost.headlessProject() != null) ScriptHost.headlessStop() else ScriptHost.studioStop() }
+        PerfRecorder.mark("mcp play stopped")
+    }
 
     @Synchronized
     override fun later(ms: Long, r: () -> Unit): () -> Unit {
@@ -145,6 +150,22 @@ internal class AndroidStudioPlayer : StudioPlayer {
     override fun nowMs(): Long = android.os.SystemClock.elapsedRealtime()
 
     @Synchronized fun close() { timer?.shutdownNow(); timer = null }
+}
+
+/**
+ * 12.2.0 beta 30: what read_perf needs from the phone (see McpPerfTools.kt): the diagnostic report that "Share diagnostic report" sends, and one
+ * line that says whether Collect timings is on and whether a game screen is open. The report is built on the thread of the call; it reads
+ * numbers that were already collected, so it does not slow the game.
+ */
+internal class AndroidDiagSource(private val app: Context) : McpDiagSource {
+    override fun report(): String? = try { Diag.report(app) } catch (e: Throwable) { null }
+
+    override fun state(): String = try {
+        BetaPrefs.init(app)
+        "Collect timings: " + (if (Diag.timing) "on" else "off (many report lines stay empty)") + ", game screen: " + (if (GameHost.attached) "open" else "closed") + "."
+    } catch (e: Throwable) {
+        ""
+    }
 }
 
 /** 12.2.0 beta 28: the manuals that read_docs serves are files in the app's assets (assets/docs/). They are read once and kept. */
@@ -326,7 +347,7 @@ internal object McpRuntime {
         loadBackgroundPlay(app)
         val androidPlayer = AndroidStudioPlayer()
         val mcpPlay = McpPlay(androidPlayer)
-        val toolbox = McpToolbox(AndroidStudioCommands(app), console, AndroidStudioWriter(app), mcpPlay, AndroidPocketKeyMods(app), AndroidDocSource(app))
+        val toolbox = McpToolbox(AndroidStudioCommands(app), console, AndroidStudioWriter(app), mcpPlay, AndroidPocketKeyMods(app), AndroidDocSource(app), AndroidDiagSource(app))
         val dispatcher = McpDispatcher(toolbox, console) { BuildConfig.VERSION_NAME }
         val s = McpServer(dispatcher, console, { tokenValue }, slotFor = { given -> slotDispatcherFor(given) })
         try {

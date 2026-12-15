@@ -547,6 +547,16 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     // 12.1.0 beta 79: every 3D layer asks for 60 fps and is drawn at the scale its plugin asked for (the test switches for both are gone)
     private fun scaleOf(item: OverlayItem.Gl): Float = item.scale
     private var lastShownNs = 0L
+    // 12.2.0 beta 30: what the flight recorder (PerfRecorder) takes from each frame. Written and read on the GL thread only.
+    /** Idle passes the loop made since the last drawn frame (nothing had changed, so it waited for the script). */
+    private var skipRun = 0
+    private var recSceneNs = 0L
+    private var recCollectNs = 0L
+    private var recGroupNs = 0L
+    private var recSwapNs = 0L
+    private var recDraws = 0
+    private var recObjs = 0
+    private var recCalls = 0
     private val governor = GlGovernor(if (smoothOn) 0.93f else 0.85f)
     /** 12.1.0 beta 69: moves the quality tier when the resolution has nowhere left to go (or room to spare). */
     private val tierGov = TierGovernor()
@@ -555,6 +565,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     private var levelLayer: String? = null
     private var levelSaved = 0
     init {
+        if (PerfRecorder.env == null) PerfRecorder.env = { PerfEnv.read() }
         GlViewKind.scaling = if (smoothOn) "smooth (fixed surface, smaller frame inside it, " + (if (sharpOn) "stretched with sharpening" else "plain stretch") + ")"
         else "surface resized at each step (setFixedSize)"
         GlViewKind.start = if (rememberOn) "start step remembered per layer" else "start at full resolution"
@@ -809,6 +820,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             if (paused || p == null || viewW <= 0 || viewH <= 0) {
                 wasPaused = true
                 lastShownNs = 0L
+                skipRun = 0
                 due = 0L
                 LockSupport.parkNanos(30_000_000L)
                 continue
@@ -819,7 +831,9 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             if (!changed && !animated && !sceneMoving && !tilesPending) {
                 // nothing moved and the shader does not animate: the last frame stays on the screen
                 GlSupport.recordSkip()
-                lastShownNs = 0L
+                // 12.2.0 beta 30: lastShownNs stays. The old code reset it here, which dropped the frame after every idle pass from the 3D frame
+                // stats. The next frame's gap now says how long the scene stood still, and skipRun says how many passes that was.
+                skipRun++
                 LockSupport.parkNanos(16_000_000L)
                 continue
             }
@@ -828,13 +842,25 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             lastLive = live
             lastW = viewW
             lastH = viewH
+            recSceneNs = 0L; recCollectNs = 0L; recGroupNs = 0L; recSwapNs = 0L; recDraws = 0; recObjs = 0; recCalls = 0
+            snapNs = 0L
             val startNs = System.nanoTime()
             val t = ((SystemClock.elapsedRealtimeNanos() - t0) / 1_000_000_000.0 % 3600.0).toFloat()
             if (!draw(p, t, n++)) break
             val cost = System.nanoTime() - startNs
             GlSupport.recordDraw(cost)
             val shown = startNs + cost
-            if (lastShownNs != 0L) GlPlayStats.frame(p.item.id ?: "gl", (quality * 100).roundToInt(), (scaleOf(p.item) * 100).roundToInt(), shown - lastShownNs, cost)
+            val gapNs = if (lastShownNs != 0L) shown - lastShownNs else 0L
+            val idlePasses = skipRun
+            skipRun = 0
+            val layerId = p.item.id ?: "gl"
+            if (gapNs > 0L) GlPlayStats.frame(layerId, (quality * 100).roundToInt(), (scaleOf(p.item) * 100).roundToInt(), gapNs, cost, idlePasses)
+            if (PerfRecorder.on) {
+                PerfRecorder.frame(
+                    layerId, gapNs, cost, recSceneNs, recCollectNs, recGroupNs, snapNs, recSwapNs, recDraws, recObjs, recCalls, idlePasses,
+                    (scaleOf(p.item) * quality * 100).roundToInt(), GlThermal.status, GlTier.current.id, GameHost.attached
+                )
+            }
             lastShownNs = shown
             if (FrameCost.on) FrameCost.gl(cost)
             govern(p.item, cost)
@@ -1637,7 +1663,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         var sceneState: SceneState? = null
         var camFrame: SceneFrame? = null
         if (scene != null) {
-            val timedSnap = GlSupport.perfVisible.value || GlSupport.benchOn
+            val timedSnap = GlSupport.perfVisible.value || GlSupport.benchOn || PerfRecorder.on
             val tSnap = if (timedSnap) System.nanoTime() else 0L
             val snap = SceneStore.read(item.liveKey, scene, sceneSnap)
             snapNs = if (timedSnap) System.nanoTime() - tSnap else 0L
@@ -1667,7 +1693,10 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             upscale(surfW, surfH, w, h, smW, smH, if (turnNow) turn else 0)
         }
 
-        if (!EGL14.eglSwapBuffers(display, surface)) {
+        val tSwap = System.nanoTime()
+        val swapped = EGL14.eglSwapBuffers(display, surface)
+        recSwapNs = System.nanoTime() - tSwap   // 12.2.0 beta 30: a swap that waits means the GPU is behind (PerfRecorder)
+        if (!swapped) {
             val err = EGL14.eglGetError()
             if (err == EGL14.EGL_BAD_SURFACE || err == EGL14.EGL_BAD_NATIVE_WINDOW || err == EGL14.EGL_CONTEXT_LOST) return false
         }
@@ -1701,11 +1730,18 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         texturePool.sync(item)
         val perf = GlSupport.perfVisible.value
         val bench = GlSupport.benchOn
-        val timed = FrameCost.on || perf || bench
+        val timed = FrameCost.on || perf || bench || PerfRecorder.on
         val t0 = if (timed) System.nanoTime() else 0L
         val moving = r.draw(spec, state, cam, depth, item.blend, 1000f / effectiveFps(item).coerceAtLeast(1))
         if (timed) {
             val dt = System.nanoTime() - t0
+            // 12.2.0 beta 30: the numbers of this frame for the flight recorder
+            recSceneNs = dt
+            recCollectNs = r.frameCollectNs
+            recGroupNs = r.frameGroupNs
+            recDraws = r.frameDraws
+            recObjs = r.frameObjects
+            recCalls = r.frameCalls
             if (FrameCost.on) FrameCost.scene(dt)
             if (bench) GlSupport.benchRecord(dt, r.frameDraws, r.frameInstDraws, r.frameCalls, r.frameObjects, r.frameCollectNs, r.frameGroupNs, snapNs)
             if (perf) {

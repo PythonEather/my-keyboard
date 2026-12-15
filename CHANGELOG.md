@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 30
+
+- **Flight recorder.** Every frame a 3D layer draws is now recorded, with no switch to turn on: the gap, the draw time, where the GL thread spent it (scene collect, sort and group, scene snapshot, buffer swap), draw calls, objects, resolution, heat and the idle passes of the loop. Each layer keeps a histogram, one row per second for the last 5 minutes (with heap and garbage collection) and its 24 worst frames, each with a cause.
+- **Bottleneck finder.** A verdict in plain words from those numbers: GPU, CPU scene preparation, draw calls, the script, or a steady frame cap, with what to change first. It is the new "Bottleneck finder" block of the diagnostic report.
+- **Fixed: missing 3D frames.** The loop reset its timer after every idle pass, so the "3D frames" line dropped the frame after each one. A game that updates the scene less often than the display refreshes showed almost no frames. Now every frame counts, and a still scene (a gap of 100 ms or more after idle passes) is counted apart as `still-scene waits`, never as a slow frame.
+- **MCP: `read_perf`, `perf_objects`, `mark_perf`.** An AI that plays blind can now see. `read_perf` gives the verdict, the layers, the worst frames, a timeline or the whole diagnostic report in parts. `perf_objects` switches the per-object cost measuring on and off and names the objects that cost the most. `mark_perf` writes a note on the timeline and can empty the recorder for a clean run. All three are read-only and need no Write switch. `play_project` and `stop_project` mark the timeline themselves, and the server instructions tell an AI to call `read_perf` when a game may be slow.
+- The new code is covered by unit tests (`PerfRecorderTest`), `docs/MCP.md` and `docs/POCKETLIGHT.md` were updated. They were not compiled or run here: the build on GitHub does that.
+
 ## 12.2.0 beta 29
 
 - **MCP: `search_files`.** An AI can now find text in a project without paging through a whole script. It gives every match as `path:line: text`, with 0 to 3 lines of context, a regular expression option, a path prefix and a limit on the results. It needs no Write switch. Before, finding one edit spot in a 3,000 line script meant reading all of it.

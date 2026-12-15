@@ -261,7 +261,7 @@ internal object Diag {
     fun isRunning(): Boolean = sampling
 
     fun reset() {
-        keyHandler.clear(); keyToFrame.clear(); suggestions.clear(); frames.clear(); slowFrames = 0; totalFrames = 0; PlayStats.reset(); GlPlayStats.reset(); FrameCost.resetSummary(); BridgeSplit.reset(); LuaHostStats.reset(); SceneCallStats.reset(); runCatching { ScriptHost.luaProfileReset() }; runCatching { ScriptHost.luaGcReset() }
+        keyHandler.clear(); keyToFrame.clear(); suggestions.clear(); frames.clear(); slowFrames = 0; totalFrames = 0; PlayStats.reset(); GlPlayStats.reset(); PerfRecorder.reset(); FrameCost.resetSummary(); BridgeSplit.reset(); LuaHostStats.reset(); SceneCallStats.reset(); runCatching { ScriptHost.luaProfileReset() }; runCatching { ScriptHost.luaGcReset() }
     }
 
     // ---- snapshot
@@ -351,6 +351,7 @@ internal object Diag {
             SceneShaderApplied.line()?.let { append(it).append('\n') }
             append(GlTier.line()).append('\n')
             GlPlayStats.line()?.let { append(it).append('\n') }
+            PerfRecorder.reportBlock()?.let { append('\n').append(it).append('\n\n') }
             PackStore.line()?.let { append(it).append('\n') }
             PackStore.pictureLine()?.let { append(it).append('\n') }
             ShaderTimes.line()?.let { append(it).append('\n') }

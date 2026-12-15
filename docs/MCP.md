@@ -37,6 +37,9 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `check_syntax` | Check a script for syntax mistakes (read-only) |
 | `read_console` | Read the MCP console (read-only) |
 | `read_docs` | Read the PocketLight manuals (read-only) |
+| `read_perf` | Read the performance recorder (read-only) |
+| `perf_objects` | Measure the cost of each object (read-only) |
+| `mark_perf` | Mark the recorder or start a clean run (read-only) |
 | `ui_kit` | In-game UI kit reference (read-only) |
 | `set_controls` | set controls (changes a project) |
 | `audio_kit` | Positional audio reference (read-only) |
@@ -444,6 +447,120 @@ Arguments (JSON schema):
     "offset": {
       "type": "integer",
       "description": "Where to continue a long section, from the continues line of the last answer. Default 0."
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+### `read_perf`
+
+Reads what the 3D layers recorded while a game ran on the phone: a verdict that names the bottleneck (GPU, scene preparation, draw calls or the script), where the GL thread's time went, the worst frames with a cause each, a timeline with one row per second, or the whole diagnostic report. The recorder is always on and needs no Write switch.
+
+Use it when a game is slow, or when you cannot tell whether it is. You play blind, and this is how you see. The recorder fills while a 3D game draws on the phone (the game screen, or the Studio's Scene tab) and nothing has to be switched on. A run that `play_project` makes in the background draws nothing, so it leaves nothing to read.
+
+Start with `verdict`. It says in plain words whether the GL thread is the limit or is waiting, and which part is the bottleneck: the GPU (the buffer swap waits), CPU scene preparation (too many objects), draw calls, or the script (the loop has nothing new to draw). Then `layers` shows where each millisecond of the draw went (scene, collect, sort and groups, snapshot, swap), `worst` lists the slowest frames with a cause each (and says when the garbage collector ran in that second), and `timeline` gives one row per second with fps, frame and draw times, objects, resolution, heat, heap and collections, so you see when it got bad. `report` returns the whole diagnostic report that Share diagnostic report sends, in parts of about 24,000 characters; the answer ends with the offset to continue from. Many lines of that report fill only while Collect timings is on (Diagnostics page), and the answer says whether it is.
+
+To measure one thing: `mark_perf` with `reset` true, let the game run for 30 seconds with the camera moving, then `read_perf`. Compare two runs only with the same resolution setting. A gap of 100 ms or more after idle passes is a still scene with nothing to draw, so it is counted apart and never as a slow frame.
+
+Examples: `{"name":"read_perf","arguments":{}}`, `{"name":"read_perf","arguments":{"view":"timeline","seconds":60}}` and `{"name":"read_perf","arguments":{"view":"report"}}`.
+
+Errors: `E_ARGS` for an unknown view, `E_UNAVAILABLE` when the report cannot be built.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "view": {
+      "type": "string",
+      "enum": [
+        "verdict",
+        "layers",
+        "worst",
+        "timeline",
+        "all",
+        "report"
+      ],
+      "description": "What to read: verdict (default), layers, worst, timeline, all (verdict, layers, worst and the last 20 seconds) or report (the whole diagnostic report, in parts)."
+    },
+    "layer": {
+      "type": "string",
+      "description": "One 3D layer, for example world. Default: the layer that costs the most."
+    },
+    "seconds": {
+      "type": "integer",
+      "description": "For timeline: how many of the newest seconds, 5 to 300. Default 30."
+    },
+    "offset": {
+      "type": "integer",
+      "description": "For report: where to continue a long report, from the continues line of the last answer. Default 0."
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+### `perf_objects`
+
+Switches the per-object cost measuring on or off and reads it: for each 3D object the milliseconds the renderer spends sending it, its share of the scene, its triangles and draw calls. It names the objects that cost the most.
+
+Use it after `read_perf` says the scene is the cost, to find which objects cost it. Call `start`, let the game run on the phone for 10 seconds or more with the camera moving, then call `read` (it can be read again and again while it runs), and call `stop` when you are done: measuring adds a clock read to every object. The table lists the most expensive objects first: `ms` per frame, the `share` of all measured objects, triangles and draw calls per frame, and the cost in ms per 1,000 triangles. Objects that are drawn together as instances of one call share that call's time in equal parts, and an object that was not drawn lately (hidden, behind the camera) is not listed.
+
+Without `sync` the time is the cost of sending the object, because a phone's GPU works after the calls are sent. With `sync` true the renderer waits for the GPU after every object, so the time also holds the GPU work, but the game runs much slower and every wait has a fixed cost: compare objects with each other and do not add them up to the frame time. The Studio's cost panel uses the same switch, and it switches the measuring off when the user leaves the Scene tab, so call `start` again if `read` says it is off.
+
+Example: `{"name":"perf_objects","arguments":{"action":"start"}}`, then later `{"name":"perf_objects","arguments":{"action":"read","limit":10}}`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": [
+        "start",
+        "read",
+        "stop"
+      ],
+      "description": "start switches the measuring on, read shows the table (default), stop switches it off."
+    },
+    "sync": {
+      "type": "boolean",
+      "description": "With start: wait for the GPU after every object, so the time also holds the GPU work. Exact, but the game runs much slower. Default false."
+    },
+    "limit": {
+      "type": "integer",
+      "description": "With read: how many objects, 1 to 40. Default 15."
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+### `mark_perf`
+
+Writes a note on the recorder's timeline (for example "started driving") and can empty the recorder first, so the next read_perf holds only the run you are about to make.
+
+Use it to cut a measurement into runs. `reset` true empties everything the recorder holds (frames, timeline, worst frames and notes), then writes the label as the first note. Without `reset` the note only goes on the timeline, in the row of the second it was written, so you can match a stutter to what you did. `play_project` and `stop_project` write their own notes (`mcp play started` and `mcp play stopped`). It changes only the recorder, never a project, so it needs no Write switch.
+
+Example: `{"name":"mark_perf","arguments":{"label":"drive start","reset":true}}`
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "label": {
+      "type": "string",
+      "description": "The note, up to 80 characters. Default mark."
+    },
+    "reset": {
+      "type": "boolean",
+      "description": "Empty the recorder before the note. Default false."
     }
   },
   "additionalProperties": false

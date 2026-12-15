@@ -157,6 +157,7 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
             "PocketLight uses Jolt Physics (kb.physics) for rigid bodies and characters, +Y is up and the world is right-handed, so do not write your own physics. " +
             "If you are not sure how something works, call read_docs before you guess: it reads the plugin API (plugins), the rendering wiki (rendering) and the file formats (pocketlight) one section at a time, and needs no Write switch. " +
             "play_project can run a project with no Studio open when the user switched on Play in the background on the MCP page. " +
+            "You cannot see the screen, so when a game may be slow call read_perf: it names the bottleneck (GPU, scene preparation, draw calls or the script) from what the phone recorded, perf_objects names the objects that cost the most, and mark_perf cuts the recording into runs. " +
             "When a call fails the answer has an E_ code and a hint; read_console shows the server's own log."
     }
 }
