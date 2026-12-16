@@ -545,23 +545,23 @@ private fun CardGroupItem(onClick: (() -> Unit)?, content: @Composable () -> Uni
 }
 
 @Composable
-internal fun IconBadge(icon: ImageVector, container: Color = MaterialTheme.colorScheme.secondaryContainer, tint: Color = MaterialTheme.colorScheme.onSecondaryContainer) {
+internal fun IconBadge(icon: ImageVector, container: Color = MaterialTheme.colorScheme.secondaryContainer, tint: Color = MaterialTheme.colorScheme.onSecondaryContainer, modifier: Modifier = Modifier) {
     val look = LocalSubpageLook.current
     if (look != null) {
         // sub pages: a soft cookie shape (a circle when expressive shapes are off), the same family as the Home cards
         val spec = remember(look.wavy) { if (look.wavy) WavySpec.of(ExpressiveShapePreset.COOKIE_12) else WavySpec.Circle }
-        Box(Modifier.size(40.dp).wavyBackground(spec, container), contentAlignment = Alignment.Center) {
+        Box(modifier.size(40.dp).wavyBackground(spec, container), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
         }
-    } else Box(Modifier.size(40.dp).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
+    } else Box(modifier.size(40.dp).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
     }
 }
 
 @Composable
-internal fun ItemTitle(icon: ImageVector, title: String, subtitle: String?) {
+internal fun ItemTitle(icon: ImageVector, title: String, subtitle: String?, badge: Modifier = Modifier) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        IconBadge(icon)
+        IconBadge(icon, modifier = badge)
         Column(Modifier.weight(1f)) {
             Text(tr(title), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             if (subtitle != null) {
@@ -584,7 +584,7 @@ internal fun ToggleItem(icon: ImageVector, title: String, subtitle: String?, che
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(Modifier.weight(1f)) { ItemTitle(icon, title, subtitle) }
+            Box(Modifier.weight(1f)) { ItemTitle(icon, title, subtitle, Modifier.spinOn(checked)) }
             Switch(
                 checked = checked,
                 onCheckedChange = onChange,
@@ -720,7 +720,8 @@ internal val LocalWavySliders = compositionLocalOf { false }
 
 /** One wave line: the filled part of a slider is a wave that flattens out before the handle, the rest is a straight line with a gap. */
 @Composable
-internal fun WavyTrackLine(fraction: Float, active: Color, inactive: Color, modifier: Modifier = Modifier) {
+internal fun WavyTrackLine(fraction: Float, active: Color, inactive: Color, modifier: Modifier = Modifier, handle: Boolean = false) {
+    val phase = LocalWavePhase.current
     Canvas(modifier.fillMaxWidth().height(32.dp)) {
         val w = size.width
         val cy = size.height / 2f
@@ -734,16 +735,20 @@ internal fun WavyTrackLine(fraction: Float, active: Color, inactive: Color, modi
         if (activeEnd > 0f) {
             val path = Path()
             var px = 0f
-            path.moveTo(0f, cy)
+            path.moveTo(0f, cy - amp * minOf(1f, activeEnd / taper) * kotlin.math.sin(phase?.value ?: 0f))
             while (px < activeEnd) {
                 px = minOf(px + 3f, activeEnd)
                 val a = amp * minOf(1f, (activeEnd - px) / taper)
-                path.lineTo(px, cy + a * kotlin.math.sin(px / wave * 6.2831855f))
+                path.lineTo(px, cy + a * kotlin.math.sin(px / wave * 6.2831855f - (phase?.value ?: 0f)))
             }
             drawPath(path, active, style = Stroke(width = stroke, cap = StrokeCap.Round))
         }
         val from = x + gap
         if (from < w) drawLine(inactive, Offset(from, cy), Offset(w, cy), strokeWidth = stroke, cap = StrokeCap.Round)
+        if (handle) {
+            val hx = x.coerceIn(3.dp.toPx(), w - 3.dp.toPx())
+            drawLine(active, Offset(hx, cy - 11.dp.toPx()), Offset(hx, cy + 11.dp.toPx()), strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round)
+        }
     }
 }
 

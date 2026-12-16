@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.dp
 // ============================================================================
 
 /** The pages that dock the keyboard preview (new look only). */
-internal val DOCK_PAGES = setOf(SettingsPage.COLORS, SettingsPage.THEMES)
+internal val DOCK_PAGES = setOf(SettingsPage.COLORS, SettingsPage.THEMES, SettingsPage.SIZE, SettingsPage.KEYS, SettingsPage.EXTRAS)
 
 /** 12.1.0 beta 81: the dock shows the real keys (you can type on them) or the drawn picture. Kept while the app is open. */
 internal object PreviewMode {

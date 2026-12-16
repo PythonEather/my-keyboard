@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 54
+
+- **Size and position, Keys & font, Animations, Extra effects: floating bar.** The tabs moved from the top into a floating bar at the bottom; the open tab grows and each has its icon. The bar hides while the keyboard is up.
+- **Pinned preview.** The keyboard preview now stays above the settings on Size and position, Keys & font and Extra effects. Extra effects also got a field to try the keyboard.
+- **Less clutter.** The intro card at the top of these pages is gone.
+- **Moving wave sliders.** The waves on these pages flow, and the small tile sliders got a handle.
+- **Springy controls.** The icon of a switch spins when you turn it on, and the picture of the chosen option wobbles.
+
 ## 12.2.0 beta 53
 
 - **Settings home: floating dock.** A small dark bar with five round buttons (Home, Look, Input, Tools, App) jumps to a group of the menu. The button of the group you are in grows to show its name. It hides while you scroll down and comes back when you scroll up, and it stays out of the way while the keyboard is up.

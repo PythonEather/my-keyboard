@@ -392,7 +392,7 @@ internal fun SettingsPageScaffold(
     }
     val bodyAlpha by animateFloatAsState(if (bodyReady) 1f else 0f, tween(160), label = "bodyReveal")
     val showTest = page in setOf(SettingsPage.SIZE, SettingsPage.KEYS, SettingsPage.LAYOUT, SettingsPage.LANGUAGES,
-        SettingsPage.GESTURES, SettingsPage.TYPING, SettingsPage.FEEDBACK)
+        SettingsPage.GESTURES, SettingsPage.TYPING, SettingsPage.FEEDBACK, SettingsPage.EXTRAS)
     // every page except Home and About gets the new look, unless it is turned off in Smart tools (read when a page opens)
     val appContext = LocalContext.current
     val newLook = remember(page) {
@@ -401,7 +401,8 @@ internal fun SettingsPageScaffold(
     }
     val cardTint = remember(page) { readCardTint(appContext) }
     // 12.1.0 alpha 35: wavy sliders (Diagnostics), read when a page opens
-    val wavySliders = BetaPrefs.wavySliders
+    val wavySliders = BetaPrefs.wavySliders || page in EXPRESSIVE_PAGES
+    val wavePhase = rememberWavePhase(page in EXPRESSIVE_PAGES)
     // 12.1.0 alpha 31: "Fading top bar" (Smart tools). The header floats over the page; a page with fixed parts above its scrolling part starts
     // below the header, a page without them (the main menu) scrolls under it.
     val fadeBar = remember(page) { runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.FADE_TOP_BAR, true) }.getOrDefault(true) }
@@ -450,7 +451,7 @@ internal fun SettingsPageScaffold(
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
                 )
             }
-            if (tabInfo != null && page !in CONCEPT_PAGES) PageTabBar(tabInfo.tabs, tabInfo.selected, { tabIndex = it }, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            if (tabInfo != null && page !in FLOATING_PAGES) PageTabBar(tabInfo.tabs, tabInfo.selected, { tabIndex = it }, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             if (page == SettingsPage.ANIMATIONS && bodyReady) {
                 AnimLivePreview(settings, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
@@ -470,7 +471,7 @@ internal fun SettingsPageScaffold(
                 val expressiveLook = DesignStyle.keepsExpressiveSettings(settings.designStyle) && settings.shapeAmount == ShapeAmount.FULL
                 val subLook = remember(page, expressiveLook) { if (page == SettingsPage.HOME) null else SubpageLook(expressiveLook) }
                 // every page except Home gets the new look (see SettingsRedesign.kt)
-                CompositionLocalProvider(LocalWavySliders provides wavySliders, LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint, LocalFlatSections provides (page in CONCEPT_PAGES)) {
+                CompositionLocalProvider(LocalWavySliders provides wavySliders, LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint, LocalFlatSections provides (page in CONCEPT_PAGES), LocalWavePhase provides wavePhase) {
                     if (page != SettingsPage.HOME && page != SettingsPage.WHATS_NEW && page != SettingsPage.THEMES) PageHeader(page, expressiveLook)
                     when (page) {
                         SettingsPage.HOME -> HomePage(settings, onNavigate, selected)
@@ -522,10 +523,10 @@ internal fun SettingsPageScaffold(
                     }
                 }
                 }
-                Spacer(Modifier.height(if (page in CONCEPT_PAGES || ownHeader) 120.dp else 24.dp))
+                Spacer(Modifier.height(if (page in FLOATING_PAGES || ownHeader) 120.dp else 24.dp))
             }
         }
-        if (page in CONCEPT_PAGES) FloatingFrame(tabInfo, { tabIndex = it }, Modifier.align(Alignment.BottomCenter))
+        if (page in FLOATING_PAGES && !keyboardUp()) FloatingFrame(tabInfo, { tabIndex = it }, Modifier.align(Alignment.BottomCenter))
         // beta 53: the floating dock of the Settings home (phones)
         if (ownHeader) HomeDockBar(pageScroll, { sections.viewport }, Modifier.align(Alignment.BottomCenter))
         if (ownHeader) HomeStatusScrim(Modifier.align(Alignment.TopStart))

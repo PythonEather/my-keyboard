@@ -448,7 +448,7 @@ internal fun ToggleTile(icon: ImageVector, title: String, subtitle: String?, che
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(icon, if (checked) cs.primaryContainer else cs.secondaryContainer, if (checked) cs.onPrimaryContainer else cs.onSecondaryContainer)
+            IconBadge(icon, if (checked) cs.primaryContainer else cs.secondaryContainer, if (checked) cs.onPrimaryContainer else cs.onSecondaryContainer, Modifier.spinOn(checked))
             Spacer(Modifier.weight(1f))
             Switch(
                 checked = checked, onCheckedChange = onChange,

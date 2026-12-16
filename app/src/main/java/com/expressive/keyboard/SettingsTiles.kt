@@ -144,6 +144,7 @@ internal fun SlimSlider(
         if (steps > 0) f = (f * (steps + 1)).roundToInt() / (steps + 1f)
         return range.start + f * span
     }
+    val phase = LocalWavePhase.current
     Box(
         modifier.fillMaxWidth().height(28.dp)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
@@ -174,8 +175,11 @@ internal fun SlimSlider(
             },
         contentAlignment = Alignment.CenterStart
     ) {
-        Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(cs.secondaryContainer))
-        Box(Modifier.fillMaxWidth(fraction).height(8.dp).clip(CircleShape).background(cs.primary))
+        if (phase != null) WavyTrackLine(fraction, cs.primary, cs.secondaryContainer, Modifier.height(28.dp), handle = true)
+        else {
+            Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(cs.secondaryContainer))
+            Box(Modifier.fillMaxWidth(fraction).height(8.dp).clip(CircleShape).background(cs.primary))
+        }
     }
 }
 
@@ -344,6 +348,7 @@ private fun OptionTile(o: TileOption, selected: Boolean, modifier: Modifier, onC
     val fill by animateColorAsState(if (selected) cs.primary else cs.surfaceContainer, spring(dampingRatio = 1f, stiffness = 1600f), label = "optFill")
     val corner by animateDpAsState(if (selected) 28.dp else 22.dp, spring(dampingRatio = 0.6f, stiffness = 800f), label = "optCorner")
     val ink = if (selected) cs.onPrimary else cs.onSurface
+    val phase = LocalWavePhase.current
     Column(
         modifier.clip(RoundedCornerShape(corner)).background(fill)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
@@ -351,7 +356,15 @@ private fun OptionTile(o: TileOption, selected: Boolean, modifier: Modifier, onC
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
     ) {
-        GlyphBox(o.glyph, selected)
+        // beta 54: the picture of the chosen option wobbles like jelly
+        Box(Modifier.graphicsLayer {
+            val p = phase
+            if (selected && p != null) {
+                val s = 1f + 0.12f * kotlin.math.sin(p.value)
+                scaleX = s
+                scaleY = 2f - s
+            }
+        }) { GlyphBox(o.glyph, selected) }
         Text(
             tr(o.label), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = ink,
             textAlign = TextAlign.Center, maxLines = 2

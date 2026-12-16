@@ -529,7 +529,8 @@ internal fun KeyboardSizePage(settings: KeyboardSettings) {
     val tabs = LocalPageTabs.current
     val tall = LocalConfiguration.current.smallestScreenWidthDp >= 600
     // the picture belongs to the first tab (Size); the Position and Profiles tabs start with their own sections
-    if (tabs == null || tabs.shows("Клавиши: размер и форма")) SizeLivePreview(settings)
+    // beta 54: with the new look the preview is pinned above the page, so the card here would be a second one
+    if (!LocalNewLook.current && (tabs == null || tabs.shows("Клавиши: размер и форма"))) SizeLivePreview(settings)
     SettingsSection("Клавиши: размер и форма") {
         GridTiles(3, listOfNotNull(
             // на планшете (от 600 dp) клавиши можно сделать заметно выше
