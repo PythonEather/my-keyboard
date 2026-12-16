@@ -784,17 +784,18 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
 
     // beta 46: where each toolbar button is, so a panel can grow out of the button that opened it and close back into it
     val toolCoords = remember { HashMap<String, LayoutCoordinates>() }
+    fun morphPanel(id: String): ActivePanel? = when (id) {
+        "plugins" -> ActivePanel.PLUGINS
+        "translate" -> ActivePanel.TRANSLATE
+        "ai_fix" -> ActivePanel.AI_WRITE
+        "gif" -> ActivePanel.GIF
+        "clipboard" -> ActivePanel.CLIPBOARD
+        "text_edit" -> ActivePanel.TEXT_EDIT
+        "emoji" -> ActivePanel.EMOJI
+        else -> null
+    }
     fun noteMorph(id: String) {
-        val panel = when (id) {
-            "plugins" -> ActivePanel.PLUGINS
-            "translate" -> ActivePanel.TRANSLATE
-            "ai_fix" -> ActivePanel.AI_WRITE
-            "gif" -> ActivePanel.GIF
-            "clipboard" -> ActivePanel.CLIPBOARD
-            "text_edit" -> ActivePanel.TEXT_EDIT
-            "emoji" -> ActivePanel.EMOJI
-            else -> return
-        }
+        val panel = morphPanel(id) ?: return
         PanelMorph.note(panel, toolCoords[id], color = palette.func)
     }
 
@@ -916,7 +917,11 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
                                 scaleY = 1.18f
                             }
                         }
-                        .onGloballyPositioned { toolCoords[id] = it }
+                        .onGloballyPositioned {
+                            toolCoords[id] = it
+                            // beta 50: every panel button tells where it is, so a panel opened another way still goes to its button
+                            morphPanel(id)?.let { panel -> PanelMorph.track(panel, it, palette.func) }
+                        }
                 ) {
                     ToolButton(def, selected || isDrag, palette, fg) { click(id) }
                 }

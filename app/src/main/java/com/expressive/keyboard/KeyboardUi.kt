@@ -820,7 +820,8 @@ internal fun KeyboardScreen(
                                 // beta 47: the six button-growing styles: the panel grows out of the button that opened it (null keeps the style's own
                                 // movement), the keys fade under it, and nothing of this runs while the keyboard was hidden
                                 morphOn = PanelMorph.wants(panelFlair) && !state.instantUi,
-                                morph = if (state.instantUi || !PanelMorph.wants(panelFlair)) null else PanelMorph.get(target),
+                                // beta 50: asked again at every frame, so the panel goes to where its button is now, or fades when there is none
+                                morph = if (state.instantUi || !PanelMorph.wants(panelFlair)) null else ({ PanelMorph.get(target) }),
                                 accent = palette.accent
                             ) {
                                 PanelBody(target, state, lang, actions, voice, settings, palette, font, spec, popup, layer, glide)

@@ -87,12 +87,13 @@ internal fun FlairPanel(
     // beta 47: true for the six styles that grow out of a button (and not while the keyboard was hidden). Then the panel grows out of the
     // button it came from, the key grid fades under it at the same time, and the spring is kept smooth.
     morphOn: Boolean = false,
-    // where the tapped button was; without it the panel keeps the style's own movement
-    morph: PanelMorph.Origin? = null,
+    // beta 50: where the button of this panel is right now, asked at every frame; null from it means there is no button on screen and
+    // the panel fades. The parameter itself is null when the style keeps its own movement.
+    morph: (() -> PanelMorph.Origin?)? = null,
     accent: Color = Color.Unspecified,
     content: @Composable () -> Unit
 ) {
-    val grow = morphOn && morph != null && !isKeys
+    val grow = morphOn && !isKeys
     val damping = if (morphOn) maxOf(tr.damping, PanelMorph.MIN_DAMPING) else tr.damping
     val enter by transition.animateFloat(
         transitionSpec = { spring(dampingRatio = damping, stiffness = tr.stiffness * speed * speed) },
@@ -105,7 +106,7 @@ internal fun FlairPanel(
     ) { st -> if (st == EnterExitState.PostExit) 1f else 0f }
     if (grow && morph != null) {
         // opening: the spring runs 0 -> 1. Closing: the eased tween runs back, 1 -> 0
-        MorphPanel(morph, accent, { if (leave > 0f) 1f - leave else enter }, content)
+        MorphPanel(morph ?: { null }, accent, { if (leave > 0f) 1f - leave else enter }, content)
         return
     }
     Box(Modifier.fillMaxSize().clipToBounds()) {
@@ -135,7 +136,7 @@ internal fun FlairPanel(
  * panel, with no clip and no scale. Nothing here clips to the panel's bounds, because the button is above the panel.
  */
 @Composable
-private fun MorphPanel(origin: PanelMorph.Origin, accent: Color, progress: () -> Float, content: @Composable () -> Unit) {
+private fun MorphPanel(source: () -> PanelMorph.Origin?, accent: Color, progress: () -> Float, content: @Composable () -> Unit) {
     var bounds by remember { mutableStateOf<Rect?>(null) }
     val path = remember { Path() }
     Box(
@@ -145,7 +146,9 @@ private fun MorphPanel(origin: PanelMorph.Origin, accent: Color, progress: () ->
                 val b = bounds
                 val p = progress()
                 val g = PanelMorph.soft(p)
-                if (b == null || size.width < 1f || size.height < 1f || (g >= 0.999f && PanelMorph.contentAlpha(p) >= 0.999f)) {
+                // beta 50: the button as it is at this moment; none on screen: the panel is drawn plainly and only fades (see below)
+                val origin = source()
+                if (origin == null || b == null || size.width < 1f || size.height < 1f || (g >= 0.999f && PanelMorph.contentAlpha(p) >= 0.999f)) {
                     drawContent()
                     return@drawWithContent
                 }
@@ -174,7 +177,7 @@ private fun MorphPanel(origin: PanelMorph.Origin, accent: Color, progress: () ->
         Box(
             Modifier.fillMaxSize().graphicsLayer {
                 compositingStrategy = CompositingStrategy.ModulateAlpha
-                alpha = PanelMorph.contentAlpha(progress())
+                alpha = if (source() == null) PanelMorph.fadeAlpha(progress()) else PanelMorph.contentAlpha(progress())
             }
         ) { content() }
     }

@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 50
+
+- **The panel goes to where its button is now.** Closing a panel takes it back to the button's place at that moment, also after the toolbar was scrolled or the buttons were moved. A panel opened another way goes to its toolbar button too.
+- **No button on screen: the panel fades.** When the button is scrolled away, hidden or not on the toolbar, the panel fades in and out slowly instead of growing out of a place that is empty.
+
 ## 12.2.0 beta 49
 
 - **No opening animation when Android repeats "show" for a keyboard that is already on screen.** A tap on a text field no longer makes the keyboard shrink into the corner and grow back.
