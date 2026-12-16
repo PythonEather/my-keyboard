@@ -1665,6 +1665,10 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                 MeshBtn(uiL("Smooth", "Сглажено"), Modifier.weight(1f)) { addMod(MeshMod("subdivide", levels = 1, smooth = true)) }
                                 MeshBtn(uiL("Smooth 2", "Сглажено 2"), Modifier.weight(1f)) { addMod(MeshMod("subdivide", levels = 2, smooth = true)) }
                             }
+                            MeshLabel(uiL("Fewer triangles (keeps this share; the edges between colours and parts stay where they are)", "Меньше треугольников (остаётся эта доля; границы между цветами и деталями не двигаются)"))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                for (share in listOf(75, 50, 25)) MeshBtn(uiL("Decimate $share%", "Упростить $share%"), Modifier.weight(1f)) { addMod(MeshMod("decimate", ratio = share / 100f)) }
+                            }
                             MeshLabel(uiL("Camo (a camouflage picture over the whole part; the size is how many units one tile covers)", "Камуфляж (картинка на всей детали; размер задаёт, сколько единиц занимает один квадрат)"))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 for (cs2 in CAMO_SIZES) MeshBtn(cs2.toString(), Modifier.weight(1f), selected = camoSize == cs2) { camoSize = cs2 }

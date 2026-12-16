@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 42
+
+- **Model editor: Decimate.** New modifier with three buttons in the Modifiers list: 75%, 50% and 25% of the triangles stay. Each colour of a part is reduced on its own and its border does not move, so no gap opens. A round shape may keep more than the share. Unwrap again after it.
+- MCP: `mesh_edit` step `modifier` accepts `type` `decimate` with `ratio` from 0.05 to 0.95. The reduction is done by meshoptimizer (MIT).
+
 ## 12.2.0 beta 41
 
 - **Model editor: xatlas UV packing.** Unwrap now turns and places the islands with xatlas. The unwrap message says which packer ran.

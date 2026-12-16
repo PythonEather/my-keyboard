@@ -363,6 +363,7 @@ internal fun AboutPage() {
             "Nunito font — SIL OFL 1.1",
             "Jolt Physics © Jorrit Rouwe — MIT",
             "xatlas © Jonathan Young — MIT",
+            "meshoptimizer © Arseny Kapoulkine — MIT",
             "Lua © 1994-2026 Lua.org, PUC-Rio — MIT",
             "QuickJS © Fabrice Bellard, Charlie Gordon — MIT",
             "PocketLight engine © PythonEather — MIT"

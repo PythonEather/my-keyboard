@@ -2,6 +2,7 @@
 -keep class com.expressive.keyboard.ComposeKeyboardService { *; }
 -keep class com.expressive.keyboard.MainActivity { *; }
 -keepclasseswithmembers class com.expressive.keyboard.MeshAtlas { native <methods>; }
+-keepclasseswithmembers class com.expressive.keyboard.MeshReduce { native <methods>; }
 
 # OkHttp (через Coil) ссылается на необязательные TLS-провайдеры
 -dontwarn org.conscrypt.**

@@ -1,8 +1,10 @@
 // 12.2.0 beta 41: native mesh tools for the Model editor. xatlas (xatlas/, MIT) packs UV islands, see MeshAtlas.kt.
+// 12.2.0 beta 42: meshoptimizer (meshoptimizer/, MIT) reduces triangles, see MeshReduce.kt.
 #include <jni.h>
 #include <stdint.h>
 #include <vector>
 #include "xatlas.h"
+#include "kb_reduce.h"
 
 extern "C" JNIEXPORT jfloatArray JNICALL
 Java_com_expressive_keyboard_MeshAtlas_nativePack(JNIEnv *env, jobject, jfloatArray jpoints, jintArray jcounts, jint size, jint padding) {
@@ -67,5 +69,24 @@ Java_com_expressive_keyboard_MeshAtlas_nativePack(JNIEnv *env, jobject, jfloatAr
         }
     }
     xatlas::Destroy(atlas);
+    return result;
+}
+
+// tris: a, b, c of every triangle. groups: the group number of every triangle. Gives a, b, c, group for every triangle that is left, or null.
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_expressive_keyboard_MeshReduce_nativeReduce(JNIEnv *env, jobject, jfloatArray jpos, jint pointCount, jintArray jtris, jintArray jgroups, jint groupCount, jfloat ratio) {
+    const jsize floats = env->GetArrayLength(jpos);
+    const jsize ints = env->GetArrayLength(jtris);
+    const jsize triCount = env->GetArrayLength(jgroups);
+    if (pointCount < 1 || (jlong)pointCount * 3 > floats || triCount < 1 || ints != triCount * 3 || groupCount < 1) return nullptr;
+    std::vector<float> pos((size_t)pointCount * 3);
+    env->GetFloatArrayRegion(jpos, 0, pointCount * 3, pos.data());
+    std::vector<uint32_t> tris(ints), groups(triCount);
+    env->GetIntArrayRegion(jtris, 0, ints, (jint *)tris.data());
+    env->GetIntArrayRegion(jgroups, 0, triCount, (jint *)groups.data());
+    std::vector<uint32_t> out;
+    if (!kbReduce(pos.data(), (uint32_t)pointCount, tris.data(), (uint32_t)triCount, groups.data(), (uint32_t)groupCount, ratio, out)) return nullptr;
+    jintArray result = env->NewIntArray((jsize)out.size());
+    if (result != nullptr) env->SetIntArrayRegion(result, 0, (jsize)out.size(), (const jint *)out.data());
     return result;
 }

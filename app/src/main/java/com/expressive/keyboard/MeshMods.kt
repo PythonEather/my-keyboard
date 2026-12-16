@@ -21,6 +21,8 @@ import kotlin.math.sqrt
  *  - array { count, offset }: count - 1 more copies of the part, each one offset further.
  *  - solidify { thickness }: a second skin inside the first one, joined by walls at open borders (a plane becomes a plate, a closed shape hollow).
  *  - subdivide { levels, smooth }: every face is cut into four-sided faces. smooth moves the points the way Catmull-Clark does (rounded shapes).
+ *  - decimate { ratio }: fewer triangles (12.2.0 beta 42, see MeshReduce). Every face becomes triangles, and about ratio of them stay. The border of each part
+ *    and colour does not move, so no gap opens. Points are not moved and none is made.
  *  - camo { colors, size, seed }: a camouflage picture (blobs of the colours) laid over the part. size is how many units one tile of the picture is.
  *
  * The order of the list counts: mirror then array copies the mirrored part too. No Android classes here, so it can run on a plain JVM.
@@ -36,7 +38,8 @@ internal class MeshMod(
     val smooth: Boolean = false,
     val colors: List<Int> = MeshMods.WOODLAND,
     val size: Float = 1.5f,
-    val seed: Int = 1
+    val seed: Int = 1,
+    val ratio: Float = 0.5f
 ) {
     /** True for the modifiers that change the faces; camo only changes how they are painted. */
     val isGeometry: Boolean get() = type != "camo"
@@ -47,12 +50,17 @@ internal class MeshMod(
         "array" -> "array x$count"
         "solidify" -> "solidify " + MeshMods.num(thickness)
         "subdivide" -> (if (smooth) "smooth subdivide " else "subdivide ") + levels
+        "decimate" -> "decimate " + Math.round(ratio * 100f) + "%"
         else -> "camo " + MeshMods.num(size)
     }
 }
 
 internal object MeshMods {
-    val TYPES = listOf("mirror", "array", "solidify", "subdivide", "camo")
+    val TYPES = listOf("mirror", "array", "solidify", "subdivide", "decimate", "camo")
+
+    /** The smallest and the biggest share of triangles a decimate can keep. */
+    const val MIN_RATIO = 0.05f
+    const val MAX_RATIO = 0.95f
 
     /** Most modifiers one part can hold. */
     const val MAX_PER_PART = 6
@@ -85,6 +93,7 @@ internal object MeshMods {
             }
             "solidify" -> require(m.thickness.isFinite() && m.thickness > 0f && m.thickness <= 10f) { "the thickness must be more than 0 and at most 10" }
             "subdivide" -> require(m.levels in 1..2) { "subdivide has 1 or 2 levels" }
+            "decimate" -> require(m.ratio.isFinite() && m.ratio >= MIN_RATIO && m.ratio <= MAX_RATIO) { "the ratio of a decimate is the share of triangles to keep, from $MIN_RATIO to $MAX_RATIO" }
             else -> {
                 require(m.colors.size in 2..5) { "camo needs 2 to 5 colours" }
                 require(m.size.isFinite() && m.size >= 0.05f && m.size <= 100f) { "the size of the camo must be from 0.05 to 100 units" }
@@ -171,6 +180,7 @@ internal object MeshMods {
             "array" -> { o["count"] = m.count; o["offset"] = m.offset.map { r4(it) } }
             "solidify" -> o["thickness"] = r4(m.thickness)
             "subdivide" -> { o["levels"] = m.levels; o["smooth"] = m.smooth }
+            "decimate" -> o["ratio"] = r4(m.ratio)
             else -> { o["colors"] = m.colors.map { MeshJson.colorText(it) }; o["size"] = r4(m.size); o["seed"] = m.seed }
         }
         o
@@ -195,7 +205,7 @@ internal object MeshMods {
             }
             val mod = MeshMod(
                 type, axis, f("at", 0f), (o["count"] as? Number)?.toInt() ?: 2, offset, f("thickness", 0.05f),
-                (o["levels"] as? Number)?.toInt() ?: 1, o["smooth"] == true, colors, f("size", 1.5f), (o["seed"] as? Number)?.toInt() ?: 1
+                (o["levels"] as? Number)?.toInt() ?: 1, o["smooth"] == true, colors, f("size", 1.5f), (o["seed"] as? Number)?.toInt() ?: 1, f("ratio", 0.5f)
             )
             try { check(mod) } catch (e: IllegalArgumentException) { throw IllegalArgumentException("part \"$partName\": modifier $i: ${e.message}") }
             out += mod
@@ -233,6 +243,7 @@ internal object MeshMods {
                         all
                     }
                     "solidify" -> solidify(pos, faces, mod.thickness)
+                    "decimate" -> MeshReduce.reduce(pos.a, pos.size / 3, faces, mod.ratio)
                     else -> {
                         var made = faces
                         for (level in 0 until mod.levels) {
