@@ -439,7 +439,7 @@ internal object McpMeshes {
                         if (size !in MeshTex.SIZES) bad("$label: \"size\" must be ${MeshTex.SIZES.joinToString(", ")}.", "For example \"size\": 256.")
                         val made = MeshTex.unwrap(MeshMods.bake(st.mesh), size)
                         extras = extras.withTex(made)
-                        notes.add("$label: ${made.line()}; the colours the faces have now are painted into it")
+                        notes.add("$label: ${made.line()}, packed by ${if (MeshAtlas.used) "xatlas" else "rows"}; the colours the faces have now are painted into it")
                         st
                     }
                     "tex_fill" -> {

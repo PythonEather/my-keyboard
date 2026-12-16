@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 41
+
+- **Model editor: xatlas UV packing.** Unwrap now turns and places the islands with xatlas. The unwrap message says which packer ran.
+- Islands are cut as before, and saved layouts and paint are unchanged until you unwrap again.
+
 ## 12.2.0 beta 40
 
 - **Model editor: cylinder sides.** Choose 8, 12, 16, 24, 32, 48 or 64 sides (8 stays the default).

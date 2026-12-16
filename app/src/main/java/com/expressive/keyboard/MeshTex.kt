@@ -182,6 +182,30 @@ internal class MeshTex(val sig: Int, val uv: List<FloatArray>, val size: Int, va
                 islands.add(Island(fl, coords, minU, maxV, max(maxU - minU, 1e-4f), max(maxV - minV, 1e-4f)))
             }
 
+            // 12.2.0 beta 41: xatlas packs the islands. Where it cannot (a plain JVM, too many islands), the rows below do it as before.
+            val moves = MeshAtlas.pack(islands.map { isl ->
+                val points = ArrayList<Float>()
+                for (c in isl.coords) for (k in 0 until c.size / 2) { points.add(c[k * 2] - isl.minU); points.add(isl.maxV - c[k * 2 + 1]) }
+                points.toFloatArray()
+            }, size, PAD)
+            if (moves != null) {
+                val uv = ArrayList<FloatArray>(nf)
+                for (f in 0 until nf) uv.add(FloatArray(mesh.faces[f].ids.size * 2))
+                for ((i, isl) in islands.withIndex()) {
+                    val m = moves[i]
+                    for ((j, f) in isl.faces.withIndex()) {
+                        val c = isl.coords[j]
+                        for (k in 0 until c.size / 2) {
+                            val x = c[k * 2] - isl.minU
+                            val y = isl.maxV - c[k * 2 + 1]
+                            uv[f][k * 2] = ((m[0] * x + m[1] * y + m[2]) / size).coerceIn(0f, 1f)
+                            uv[f][k * 2 + 1] = ((m[3] * x + m[4] * y + m[5]) / size).coerceIn(0f, 1f)
+                        }
+                    }
+                }
+                return painted(mesh, uv, size)
+            }
+
             // pack: rows of islands, the tallest first; the scale goes down until everything fits
             val order = islands.indices.sortedByDescending { islands[it].h }
             var totalArea = 0f
@@ -226,10 +250,13 @@ internal class MeshTex(val sig: Int, val uv: List<FloatArray>, val size: Int, va
                     }
                 }
             }
+            return painted(mesh, uv, size)
+        }
 
-            // the colours the faces have now
+        /** The layout with the colours the faces have now. */
+        private fun painted(mesh: EditMesh, uv: List<FloatArray>, size: Int): MeshTex {
             val pixels = IntArray(size * size)
-            for (f in 0 until nf) fillFace(pixels, size, uv[f], (0xFF shl 24) or (mesh.faces[f].color and 0xFFFFFF))
+            for (f in mesh.faces.indices) fillFace(pixels, size, uv[f], (0xFF shl 24) or (mesh.faces[f].color and 0xFFFFFF))
             for (i in pixels.indices) if (pixels[i] == 0) pixels[i] = GREY
             return MeshTex(signature(mesh), uv, size, pixels)
         }

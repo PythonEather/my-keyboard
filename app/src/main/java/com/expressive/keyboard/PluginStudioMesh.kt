@@ -556,7 +556,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
         paintUndo.clear()
         paintUndoCount = 0
         dirty = true
-        message = uiL("Unwrapped: ${made.line()}. The colours of the faces are in the picture.", "Развёртка готова: ${made.line()}. Цвета граней уже в картинке.")
+        message = uiL("Unwrapped: ${made.line()}, packed by ${if (MeshAtlas.used) "xatlas" else "rows"}. The colours of the faces are in the picture.", "Развёртка готова: ${made.line()}, упаковка: ${if (MeshAtlas.used) "xatlas" else "rows"}. Цвета граней уже в картинке.")
         ScriptHost.log(pluginId, "mesh: unwrapped ${bakedBase.faces.size} faces into a ${made.size} x ${made.size} picture")
     }
 

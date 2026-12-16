@@ -362,6 +362,7 @@ internal fun AboutPage() {
             "English word pairs: Peter Norvig, count_1w / count_2w (from Google Web 1T)",
             "Nunito font — SIL OFL 1.1",
             "Jolt Physics © Jorrit Rouwe — MIT",
+            "xatlas © Jonathan Young — MIT",
             "Lua © 1994-2026 Lua.org, PUC-Rio — MIT",
             "QuickJS © Fabrice Bellard, Charlie Gordon — MIT",
             "PocketLight engine © PythonEather — MIT"

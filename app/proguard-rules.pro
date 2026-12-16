@@ -1,6 +1,7 @@
 # Сервис клавиатуры и экран настроек вызываются системой по имени
 -keep class com.expressive.keyboard.ComposeKeyboardService { *; }
 -keep class com.expressive.keyboard.MainActivity { *; }
+-keepclasseswithmembers class com.expressive.keyboard.MeshAtlas { native <methods>; }
 
 # OkHttp (через Coil) ссылается на необязательные TLS-провайдеры
 -dontwarn org.conscrypt.**
