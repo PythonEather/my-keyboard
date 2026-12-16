@@ -31,16 +31,16 @@ internal object FrostCache {
     }
 }
 
-internal fun frostImage(src: ImageBitmap, radiusDp: Float): ImageBitmap {
+internal fun frostImage(src: ImageBitmap, radiusDp: Float, side: Float = 160f, strength: Float = 0.07f): ImageBitmap {
     val original = src.asAndroidBitmap()
     val soft = if (original.config == Bitmap.Config.HARDWARE) original.copy(Bitmap.Config.ARGB_8888, false) ?: return src else original
-    val scale = (160f / max(soft.width, soft.height)).coerceAtMost(1f)
+    val scale = (side / max(soft.width, soft.height)).coerceAtMost(1f)
     val w = max(1, (soft.width * scale).roundToInt())
     val h = max(1, (soft.height * scale).roundToInt())
     val small = Bitmap.createScaledBitmap(soft, w, h, true)
     val px = IntArray(w * h)
     small.getPixels(px, 0, w, 0, 0, w, h)
-    val r = (radiusDp / 24f * 0.07f * max(w, h)).roundToInt().coerceIn(1, 14)
+    val r = (radiusDp / 24f * strength * max(w, h)).roundToInt().coerceIn(1, 14)
     val tmp = IntArray(px.size)
     repeat(2) {
         blurPass(px, tmp, w, h, r, true)

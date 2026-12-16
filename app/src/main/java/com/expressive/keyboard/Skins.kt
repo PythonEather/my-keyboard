@@ -606,6 +606,8 @@ class Backdrop {
     var scale = 1f
     /** Окно клавиатуры само размывает приложение: подложка тут только для линзы, клавиши остаются прозрачными. */
     var overWindowBlur = false
+    /** Setting "Frost the panels": panels and the paste offer are cut from this picture too. */
+    var frostPanels by mutableStateOf(false)
 }
 
 internal fun DrawScope.drawSkinBackground(skin: KeyboardSkin, area: Size) {
@@ -713,6 +715,9 @@ internal class SkinKeyCache {
     /** Тени клавиши в покое — отрисованы один раз в картинку (размытие тени дорогое). */
     var shadowBmp: android.graphics.Bitmap? = null
     var shadowKey: Any? = null
+    /** A glass key at rest, drawn once into a picture (see drawRestGlass), and what it was drawn from. */
+    var glassBmp: ImageBitmap? = null
+    var glassKey: Any? = null
     /** Куда нажал палец (в пикселях клавиши): блик жидкого стекла светится под пальцем. */
     var touch: Offset? = null
     /** Градиенты по размеру клавиши: создаются один раз, а не на каждый кадр. */
@@ -922,7 +927,13 @@ internal fun DrawScope.drawSkinKey(
             st.fill?.let { drawPath(c.path, c.fill(it, rect)) }
             if (p > 0.001f && hl > 0.001f) drawPath(c.path, c.fill(pressed, rect), alpha = p * hl * if (material == SkinMaterial.NONE) 0.6f else 0.4f)
         }
-        SkinMaterial.GLASS -> drawGlass(st, st.glass ?: GlassSpec(), pressed, p, hl, rect, r, c, backdrop, keyPos, dark)
+        SkinMaterial.GLASS -> {
+            val g = st.glass ?: GlassSpec()
+            // at rest: one picture per key. Pressed keys are drawn live, and so is everything on Android 13+ (its glass shaders
+            // cannot draw into a picture)
+            if (Build.VERSION.SDK_INT < 33 && abs(p) < 0.005f) drawRestGlass(st, g, pressed, hl, rect, r, c, backdrop, keyPos, dark)
+            else drawGlass(st, g, pressed, p, hl, rect, r, c, backdrop, keyPos, dark)
+        }
         SkinMaterial.BEVEL -> if (r < 0.5f) {
             // пиксельная кнопка рисуется по целым пикселям сама, вместе с рамкой
             drawPixelBevel(st, fill, pressed, p, hl, rect, c)
@@ -997,6 +1008,48 @@ private fun DrawScope.drawBevel(st: KeyStyle, fill: SkinFill, pressed: SkinFill,
         drawRect(br, Offset(rect.left, rect.bottom - b), Size(rect.width, b))
         drawRect(br, Offset(rect.right - b, rect.top), Size(b, rect.height))
     }
+}
+
+/**
+ * Keys have no offscreen layer, so everything a glass key is made of (clip, cut of the blurred picture, tint, grain, lens,
+ * highlights, rim) went to the GPU again in every frame, for every key. Here the same drawing is done once into a picture,
+ * and a frame only copies it. It is made again when the key, its style, its place or the blurred picture changes.
+ */
+private fun DrawScope.drawRestGlass(
+    st: KeyStyle,
+    g: GlassSpec,
+    pressed: SkinFill,
+    ph: Float,
+    rect: Rect,
+    r: Float,
+    c: SkinKeyCache,
+    backdrop: Backdrop?,
+    keyPos: () -> Offset?,
+    dark: Boolean
+) {
+    val source = backdrop?.bitmap
+    val pos = if (source != null) keyPos() else null
+    // room for the outer half of the outlines
+    val pad = 2.dp.toPx().roundToInt()
+    val area = size
+    val key = listOf(
+        area, rect, r, st, dark, source, backdrop?.scale, backdrop?.overWindowBlur, pos?.x?.roundToInt(), pos?.y?.roundToInt()
+    )
+    var picture = c.glassBmp
+    if (picture == null || c.glassKey != key) {
+        val w = area.width.roundToInt() + 2 * pad
+        val h = area.height.roundToInt() + 2 * pad
+        picture = picture?.takeIf { it.width == w && it.height == h }?.also { it.asAndroidBitmap().eraseColor(AndroidColor.TRANSPARENT) }
+            ?: ImageBitmap(w, h)
+        CanvasDrawScope().draw(this, layoutDirection, Canvas(picture), area) {
+            translate(pad.toFloat(), pad.toFloat()) {
+                drawGlass(st, g, pressed, 0f, ph, rect, r, c, backdrop, { pos }, dark)
+            }
+        }
+        c.glassBmp = picture
+        c.glassKey = key
+    }
+    drawImage(picture, topLeft = Offset(-pad.toFloat(), -pad.toFloat()))
 }
 
 private fun DrawScope.drawGlass(

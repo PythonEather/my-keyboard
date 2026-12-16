@@ -492,6 +492,11 @@ internal fun ColorsPage(settings: KeyboardSettings) {
                     tr("The \"What plugins can reach\" panel shows the frozen blur of the picture under it. Needs a theme with glass"),
                     settings.frostPluginPanel
                 ) { v -> KeyboardPrefs.edit(context) { putBoolean("frost_plugin_panel", v) } }
+                ToggleItem(
+                    Icons.Rounded.BlurOn, tr("Frost the panels"),
+                    tr("Clipboard, emoji, plugin and text editing panels and the paste offer show the frozen blur of the picture. Needs a theme"),
+                    settings.frostPanels
+                ) { v -> KeyboardPrefs.edit(context) { putBoolean("frost_panels", v) } }
             }
         }
     }

@@ -216,6 +216,8 @@ data class KeyboardSettings(
     val frostToolbar: Boolean = false,
     /** The "What plugins can reach" panel shows the frozen blur of the picture under it (beta 44). */
     val frostPluginPanel: Boolean = false,
+    /** Clipboard, emoji, plugin and text editing panels and the paste offer show the frozen blur of the picture. */
+    val frostPanels: Boolean = false,
     /** Key shadows lean away from the tilt of the phone. */
     val dynamicShadow: Boolean = false,
     /** The security chip, the toolbar shield and the trusted plugins (not changeable by plugins). */
@@ -768,6 +770,7 @@ object KeyboardPrefs {
             bgFrostStatic = p.getBoolean("bg_frost_static", false),
             frostToolbar = p.getBoolean("frost_toolbar", false),
             frostPluginPanel = p.getBoolean("frost_plugin_panel", false),
+            frostPanels = p.getBoolean("frost_panels", false),
             dynamicShadow = p.getBoolean("dynamic_shadow", false),
             securityCfg = SecuritySettings(
                 chip = p.getBoolean("security_reminder", true),
@@ -1041,7 +1044,7 @@ object KeyboardPrefs {
             "color_func_text", "color_accent", "color_accent_text", "key_glow_color", "ambient_glow_color", "font_weight", "clipboard_size", "custom_dpi", "day_start_min", "night_start_min"
         ).forEach { put(it, 'i') }
         listOf(
-            "key_glow", "key_glow_sync", "dynamic_shadow", "bg_frost_static", "frost_toolbar", "frost_plugin_panel", "show_number_row", "show_key_borders", "key_preview", "key_background", "emoji_return_keyboard", "auto_capitalize", "auto_correct_enabled",
+            "key_glow", "key_glow_sync", "dynamic_shadow", "bg_frost_static", "frost_toolbar", "frost_plugin_panel", "frost_panels", "show_number_row", "show_key_borders", "key_preview", "key_background", "emoji_return_keyboard", "auto_capitalize", "auto_correct_enabled",
             "double_space_period", "haptics_enabled", "vibrate_on_release", "strong_special_keys", "sound_enabled",
             "show_hints", "show_header", "number_pad", "floating_keyboard", "liquid_glass", "glass_merge", "myanmar_visual", "show_suggestions", "inline_calculator", "enter_hold_send", "enter_hold_newline", "show_mic_button", "suggestions_full_width", "show_emoji_key", "show_globe_key", "panel_animations",
             "backspace_swipe", "swipe_down_hide", "clipboard_history", "clip_offer_top", "key_push", "button_wash", "shockwave", "shockwave_ring", "tilt_parallax", "tilt_parallax_invert", "typing_glow", "ambient_glow", "edge_swipe", "edge_swipe_haptic", "per_app_themes", "day_night", "space_ticks", "space_tick_lines", "typing_stats", "instant_input", "glide_typing", "glide_trail", "swipe_up_hint",

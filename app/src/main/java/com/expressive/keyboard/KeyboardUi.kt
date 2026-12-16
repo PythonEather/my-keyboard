@@ -239,7 +239,8 @@ fun KeyboardRoot(
         }
         // подложку для стекла считаем в фоне и только когда оформление стеклянное (при размытии окна она не нужна)
         // beta 44: the frost switch and radius, and the frosted toolbar / plugin panel, rebuild it too (they were not watched before)
-        val partsFrost = settings.frostToolbar || settings.frostPluginPanel
+        val partsFrost = settings.frostToolbar || settings.frostPluginPanel || settings.frostPanels
+        SideEffect { backdrop.frostPanels = settings.frostPanels }
         LaunchedEffect(
             skin, image, palette.background, settings.bgDim, settings.photoFrame, rootSize, blurDp, settings.liquidGlass, settings.canUseLiquidGlass,
             settings.bgFrostStatic, settings.bgBlurDp, partsFrost

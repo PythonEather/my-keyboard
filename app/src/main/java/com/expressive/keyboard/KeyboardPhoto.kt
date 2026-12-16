@@ -46,7 +46,8 @@ internal fun KeyboardPhoto(image: ImageBitmap, settings: KeyboardSettings, modif
             return@produceState
         }
         value = FrostCache.peek(image, radius) ?: withContext(Dispatchers.Default) {
-            frostImage(image, radius.toFloat())
+            // softer than the other frosted pictures: at 160 px and full strength a busy photo turned into flat grey
+            frostImage(image, radius.toFloat(), side = 240f, strength = 0.025f)
         }.also { FrostCache.put(image, radius, it) }
     }
     // until the frosted picture is ready nothing is drawn (the plain background shows), never the sharp picture for a moment

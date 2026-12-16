@@ -114,7 +114,7 @@ internal object LookStore {
             .split(' ').forEach { put(it, 'i') }
         "key_opacity bg_transparency bg_dim bg_blur_dp window_blur_dp corner_radius_dp wave_amplitude_percent photo_zoom photo_width photo_height photo_x photo_y"
             .split(' ').forEach { put(it, 'f') }
-        "liquid_glass glass_merge show_key_borders key_background bg_frost_static frost_toolbar frost_plugin_panel".split(' ').forEach { put(it, 'b') }
+        "liquid_glass glass_merge show_key_borders key_background bg_frost_static frost_toolbar frost_plugin_panel frost_panels".split(' ').forEach { put(it, 'b') }
     }
 
     private fun prefs(c: Context) = KeyboardPrefs.prefs(c)

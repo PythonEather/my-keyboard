@@ -596,11 +596,16 @@ internal fun ClipOfferStrip(
     // 12.1.0 beta 63: a plugin that draws behind the keyboard (a game's HUD text) showed through the chip's see-through colour.
     // With plugin layers on screen the chip gets the keyboard colour under it; with none, it looks as before.
     val drawnBehind = ScriptHost.overlayItems.isNotEmpty() || ScriptHost.backgroundItems.isNotEmpty()
+    val frostChip = LocalBackdrop.current?.let { it.frostPanels && it.bitmap != null } == true
     Row(Modifier.fillMaxWidth().height(barHeight), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.weight(1f, fill = false).height(chipH).clip(RoundedCornerShape(chipH / 2))
-                .then(if (drawnBehind) Modifier.background(palette.background.copy(alpha = 1f)) else Modifier)
-                .background(palette.accentSoft.copy(alpha = palette.accentSoft.alpha * chipAlpha))
+                .then(
+                    if (frostChip) Modifier.frostSurface(RoundedCornerShape(chipH / 2), palette.accentSoft.copy(alpha = 0.55f), palette.accentSoft)
+                    else Modifier
+                        .then(if (drawnBehind) Modifier.background(palette.background.copy(alpha = 1f)) else Modifier)
+                        .background(palette.accentSoft.copy(alpha = palette.accentSoft.alpha * chipAlpha))
+                )
                 .clickable { actions.pasteClipOffer() }.padding(start = 6.dp, end = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)

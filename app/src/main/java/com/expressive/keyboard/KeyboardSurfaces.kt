@@ -252,8 +252,11 @@ internal fun rememberWindowBlurSupported(): Boolean {
 /** Подложка панели (эмодзи, буфер, голос…) в стиле оформления; без оформления — обычная тональная. */
 internal fun Modifier.panelSurface(palette: KeyPalette, radius: Dp = 24.dp): Modifier = composed {
     val st = LocalSkin.current?.panel
-    if (st == null) return@composed this.clip(RoundedCornerShape(radius)).background(palette.panel)
     val backdrop = LocalBackdrop.current
+    if (backdrop != null && backdrop.frostPanels && backdrop.bitmap != null) {
+        return@composed this.frostSurface(RoundedCornerShape(st?.radius?.dp ?: radius), palette.panel.copy(alpha = 0.55f), palette.panel)
+    }
+    if (st == null) return@composed this.clip(RoundedCornerShape(radius)).background(palette.panel)
     val holder = remember { CoordsHolder() }
     val cache = remember { SkinKeyCache() }
     val base = remember(palette) { KeyColors(palette.panel, palette.onLetter, palette.panel, palette.onLetter) }

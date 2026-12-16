@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 45
+
+- **Softer static frosted glass.** The keyboard picture was blurred so strongly that a busy photo turned into flat grey. Shapes now stay visible.
+- **Frost the panels** is a new switch, off by default. The clipboard, emoji, plugin and text editing panels and the paste offer show the frozen blur of the picture. It needs a theme.
+- **Less drawing for glass keys.** Below Android 13, a glass key at rest is now drawn once into a picture and reused, instead of being drawn again in every frame. Pressed keys are drawn live.
+
 ## 12.2.0 beta 44
 
 - **Bouncy styles no longer swell and get cropped.** A spring that overshoots (Sprout, Balloon, Jelly and the other playful styles) could push a panel to about 14% bigger than its size, and the panel cut off the edges ("lipboard"). Growing now stops at 4% past the normal size; the bounce in position and tilt stays.
