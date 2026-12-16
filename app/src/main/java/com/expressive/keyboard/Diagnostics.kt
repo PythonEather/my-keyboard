@@ -330,6 +330,7 @@ internal object Diag {
             append("(The two lines above include the time before Android asked for the keyboard, for example while Settings or another app was in front. Only \"Keyboard ready\" is time the keyboard needs.)\n")
             startupSplit()?.let { append(it).append('\n') }
             append(StartProbe.report(context)).append('\n')
+            WindowTrace.report()?.let { append(it).append('\n') }
             if (s.keyHandlerUs.count > 0) append("Key handling (main thread): avg ${f1(s.keyHandlerUs.avg / 1000)} ms, p95 ${f1(s.keyHandlerUs.p95 / 1000.0)} ms, max ${f1(s.keyHandlerUs.max / 1000.0)} ms (${s.keyHandlerUs.count} presses)\n")
             if (s.suggestionUs.count > 0) append("Suggestions (own thread): avg ${f1(s.suggestionUs.avg / 1000)} ms, p95 ${f1(s.suggestionUs.p95 / 1000.0)} ms, max ${f1(s.suggestionUs.max / 1000.0)} ms\n")
             if (s.keyToFrameMs.count > 0) append("Press to next frame: avg ${f1(s.keyToFrameMs.avg)} ms, p95 ${s.keyToFrameMs.p95} ms, max ${s.keyToFrameMs.max} ms\n")

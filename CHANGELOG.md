@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 49
+
+- **No opening animation when Android repeats "show" for a keyboard that is already on screen.** A tap on a text field no longer makes the keyboard shrink into the corner and grow back.
+- **Window events in Diagnostics.** The Diagnostics report lists the last 40 keyboard window events (shown, hidden, input started or finished) with their times.
+
 ## 12.2.0 beta 48
 
 - **The panel grows out of the colour of the button.** The shape that grows out of a toolbar button or the emoji key starts in that button's own colour, so no orange block appears over the button when a panel opens or closes.

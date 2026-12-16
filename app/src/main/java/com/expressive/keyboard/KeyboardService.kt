@@ -716,6 +716,7 @@ class ComposeKeyboardService : InputMethodService(),
 
     override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean {
         StartProbe.mark("onShowInputRequested")
+        WindowTrace.add("show input requested")
         return super.onShowInputRequested(flags, configChange)
     }
 
@@ -731,6 +732,7 @@ class ComposeKeyboardService : InputMethodService(),
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        WindowTrace.add("input view start, restarting=$restarting")
         moveLifecycle(Lifecycle.State.RESUMED)
         // разрешение могли выдать, пока клавиатура была скрыта (например, из настроек) — обновляем панель
         voice.refreshPermission()
@@ -824,6 +826,7 @@ class ComposeKeyboardService : InputMethodService(),
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        WindowTrace.add("input view finish, finishingInput=$finishingInput")
         TypingHistory.flush(this)
         invalidatePredictions()
         inputGeneration++
@@ -843,12 +846,28 @@ class ComposeKeyboardService : InputMethodService(),
     /** beta 48: when the window was last hidden; a hide followed by a show within [QUICK_RESHOW_MS] is the same show, not a new one. */
     private var windowHiddenAt = 0L
 
+    /**
+     * beta 49: true at the start and from every hide until the next show. A show while it is false is Android saying "show" again for a
+     * window that is already on screen (a tap on a text field does that): the keyboard stays as it is.
+     */
+    private var windowGone = true
+
     override fun onWindowShown() {
         super.onWindowShown()
         GameHost.keyboardWindowShown = true
         // tapping a text field can make Android hide and show the window again at once; the opening animation must not play again then
-        val quickReshow = windowHiddenAt != 0L && SystemClock.uptimeMillis() - windowHiddenAt < QUICK_RESHOW_MS
-        if (!quickReshow) kb.showTick++
+        val now = SystemClock.uptimeMillis()
+        val quickReshow = windowHiddenAt != 0L && now - windowHiddenAt < QUICK_RESHOW_MS
+        val newShow = windowGone && !quickReshow
+        WindowTrace.add(
+            when {
+                newShow -> "window shown: the opening animation plays"
+                !windowGone -> "window shown again while on screen: no animation"
+                else -> "window shown ${now - windowHiddenAt} ms after it was hidden: no animation"
+            }
+        )
+        windowGone = false
+        if (newShow) kb.showTick++
         Diag.firstShown()
         Diag.windowShown(this)
         IdleAudit.shown(true)
@@ -907,6 +926,8 @@ class ComposeKeyboardService : InputMethodService(),
     override fun onWindowHidden() {
         super.onWindowHidden()
         windowHiddenAt = SystemClock.uptimeMillis()
+        windowGone = true
+        WindowTrace.add("window hidden")
         GameHost.keyboardWindowShown = false
         // beta 24: Android hides the keyboard window when the game Activity starts. The game goes on: its screen stays open, the plugins keep
         // their timers, sensors and frames, and the timings follow the game window. GameHost.ended() does the rest when the game ends.
