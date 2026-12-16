@@ -186,7 +186,7 @@ internal fun CompactHeader(title: String, showBack: Boolean, solid: Boolean = tr
             }
         }
         Text(
-            tr(title), Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold,
+            tr(title), Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Black,
             color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis
         )
     }

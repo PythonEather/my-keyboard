@@ -479,7 +479,7 @@ internal fun SettingsPageScaffold(
                 val expressiveLook = DesignStyle.keepsExpressiveSettings(settings.designStyle) && settings.shapeAmount == ShapeAmount.FULL
                 val subLook = remember(page, expressiveLook) { if (page == SettingsPage.HOME) null else SubpageLook(expressiveLook) }
                 // every page except Home gets the new look (see SettingsRedesign.kt)
-                CompositionLocalProvider(LocalWavySliders provides wavySliders, LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint, LocalFlatSections provides (page in CONCEPT_PAGES), LocalWavePhase provides wavePhase) {
+                CompositionLocalProvider(LocalWavySliders provides wavySliders, LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint, LocalFlatSections provides (page in FLOATING_PAGES), LocalWavePhase provides wavePhase) {
                     if (page != SettingsPage.HOME && page != SettingsPage.WHATS_NEW && page != SettingsPage.THEMES) PageHeader(page, expressiveLook)
                     if (page == SettingsPage.LANGUAGES && (tabInfo?.selected ?: 0) == 0) {
                         val names = Languages.enabled(settings).size

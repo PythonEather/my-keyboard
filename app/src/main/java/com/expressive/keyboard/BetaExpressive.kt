@@ -1,5 +1,6 @@
 package com.expressive.keyboard
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -39,8 +40,30 @@ internal fun BetaHero(big: String, sub: String, icon: ImageVector) {
             Text(big, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold, color = cs.onPrimary)
             Text(sub, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = cs.onPrimary)
         }
-        Box(Modifier.size(76.dp).wavyBackground(spec, cs.tertiaryContainer) { turn.value }, contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(34.dp), tint = cs.onTertiaryContainer)
+        Box(Modifier.size(76.dp).wavyBackground(spec, PlayButter) { turn.value }, contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(34.dp), tint = PlayInk)
+        }
+    }
+}
+
+internal val PlayButter = Color(0xFFFFD45C)
+internal val PlayInk = Color(0xFF2E1608)
+
+/** Two big numbers side by side, with mirrored corners. */
+@Composable
+internal fun BetaStatPair(first: String, firstLabel: String, second: String, secondLabel: String) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(Triple(first, firstLabel, true), Triple(second, secondLabel, false)).forEach { (value, label, left) ->
+            Column(
+                Modifier.weight(1f)
+                    .clip(if (left) RoundedCornerShape(40.dp, 12.dp, 40.dp, 40.dp) else RoundedCornerShape(12.dp, 40.dp, 40.dp, 40.dp))
+                    .background(if (left) PlayButter else cs.primaryContainer).padding(20.dp)
+            ) {
+                val ink = if (left) PlayInk else cs.onPrimaryContainer
+                Text(value, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black, color = ink)
+                Text(label, style = MaterialTheme.typography.labelLarge, color = ink)
+            }
         }
     }
 }

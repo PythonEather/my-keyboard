@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 57
+
+- **The new layout on every page with the floating bar:** no tinted boxes around sections, bigger section names, and grouped rows instead of the big switch tiles.
+- **New floating bar colours:** dark bar, bright pill, butter-yellow keyboard button.
+- **Bigger page titles**, rows that squish when pressed, and two big number cards in Typing stats.
+
 ## 12.2.0 beta 56
 
 - **Try the keyboard from the floating bar.** On pages with the bar, a button beside it opens the test field, so the field no longer takes room at the top.

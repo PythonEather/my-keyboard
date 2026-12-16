@@ -425,8 +425,8 @@ internal fun SectionCard(title: String?, collapsible: Boolean, open: Boolean, on
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(Modifier.size(22.dp).wavyBackground(spec, accent))
-                Text(tr(title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
+                Box(Modifier.size(if (flat) 14.dp else 22.dp).wavyBackground(spec, accent))
+                Text(tr(title), Modifier.weight(1f), style = if (flat) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
                 if (collapsible) {
                     val turn by animateFloatAsState(if (open) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "sectionChevron")
                     Icon(Icons.Rounded.KeyboardArrowDown, null, tint = accent, modifier = Modifier.graphicsLayer { rotationZ = turn })
@@ -505,8 +505,10 @@ private fun SegmentItem(onClick: (() -> Unit)?, content: @Composable () -> Unit)
         // a row at rest has nothing to animate: skip the first run, so opening a page does not start a coroutine per row
         if (pressed || swell.value != 0f) swell.animateTo(if (pressed) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 700f)) { row.swell = value }
     }
+    val squish = animateFloatAsState(if (pressed) 0.95f else 1f, spring(dampingRatio = 0.4f, stiffness = 600f), label = "rowSquish")
     Box(
         Modifier.fillMaxWidth().layoutId(row)
+            .graphicsLayer { scaleX = squish.value; scaleY = squish.value }
             .then(
                 if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
                 else Modifier
@@ -574,7 +576,7 @@ internal fun ItemTitle(icon: ImageVector, title: String, subtitle: String?, badg
 @Composable
 internal fun ToggleItem(icon: ImageVector, title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     // new look: a switch with a short description is a tile; long descriptions stay full-width rows so nothing is cut
-    if (LocalTileGrid.current && (subtitle == null || tr(subtitle).length <= 70)) {
+    if (LocalTileGrid.current && !LocalFlatSections.current && (subtitle == null || tr(subtitle).length <= 70)) {
         ToggleTile(icon, title, subtitle, checked, onChange)
         return
     }
