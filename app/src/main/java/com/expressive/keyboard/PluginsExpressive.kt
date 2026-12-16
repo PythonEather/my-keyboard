@@ -203,7 +203,7 @@ internal fun PluginInstallTiles(onImport: () -> Unit, onLink: () -> Unit, onStud
 
 /** The PocketLight button under the add tiles: a black pill with a blue blob, the same press feel as the tiles above it. */
 @Composable
-private fun PocketLightTile(onClick: () -> Unit) {
+internal fun PocketLightTile(onClick: () -> Unit) {
     val ink = Color(0xFF0B0B0D)
     val blue = Color(0xFF8CB4F0)
     val spec = rememberBlobSpec(4, true)

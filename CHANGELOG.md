@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 51
+
+- **Plugins: one "Add plugin" button.** File, link, Studio, clipboard and examples spring out of it.
+- **Plugins: search and an All / On switch.** Benchmarks and tests are folded into their own group; "How plugins work" moved to the bottom.
+- **Plugins: cards pop in** one after another.
+- **Colors: key and accent colors are shape tiles** that wobble when pressed.
+- **Colors: new Style tab** for shapes and main menu cards. "Colours" is now spelled "Colors".
+
 ## 12.2.0 beta 50
 
 - **The panel goes to where its button is now.** Closing a panel takes it back to the button's place at that moment, also after the toolbar was scrolled or the buttons were moved. A panel opened another way goes to its toolbar button too.

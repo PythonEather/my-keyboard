@@ -230,7 +230,7 @@ internal val EN_EXTRA: Map<String, String> = hashMapOf(
     "Новая категория" to "New category",
     "Название" to "Name",
     "Такое название уже есть" to "That name already exists",
-    "Цвета" to "Colours",
+    "Цвета" to "Colors",
     "Размер" to "Size",
     "Нажатие" to "Press",
     "Свои" to "Custom",

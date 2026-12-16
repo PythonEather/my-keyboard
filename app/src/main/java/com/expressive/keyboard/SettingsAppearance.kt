@@ -265,20 +265,6 @@ internal fun ColorsPage(settings: KeyboardSettings) {
     val themeColors = PluginRepository.skinPlugin(settings)?.skin?.forMode(keyboardIsDark(settings))?.colors
     val themeAccent = themeColors?.get("accent")?.let { Color(it) }
     val themeAccentText = themeColors?.get("accentText")?.let { Color(it) }
-    SettingsSection("Акцентный цвет") {
-        GroupItem { QuickAccentRow(settings.colorAccent) { c -> KeyboardPrefs.edit(context) { putInt("color_accent", c) } } }
-        ColorRow("Акцент: Enter, Shift, нажатие, подсветка", settings.colorAccent, themeAccent ?: auto.accent) { picker = ColorTarget("color_accent", "Акцент") }
-        ColorRow("Текст на акценте", settings.colorAccentText, themeAccentText ?: auto.onAccent) { picker = ColorTarget("color_accent_text", "Текст на акценте") }
-        GroupItem {
-            Text(
-                tr(
-                    if (settings.skinPlugin.isNotEmpty()) "Акцент перекрашивает и выбранную тему: Enter, подсветку, свечение. Отключить для темы — «Темы» → «Красить в мой акцентный цвет». «Авто» — цвет самой темы."
-                    else "«Авто» — цвет из палитры Material You ниже."
-                ),
-                Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
-            )
-        }
-    }
     // 12.1.0 beta 1: how the cards of the main menu look; flat by default
     SettingsSection("Main menu cards") {
         var outlineOn by remember { mutableStateOf(BetaPrefs.prefs(context).getBoolean(BetaPrefs.MENU_OUTLINE, false)) }
@@ -345,11 +331,17 @@ internal fun ColorsPage(settings: KeyboardSettings) {
                 )
             }
         }
-        ColorRow("Фон клавиатуры", settings.colorBackground, auto.background) { picker = ColorTarget("color_background", "Фон клавиатуры") }
-        ColorRow("Клавиши букв", settings.colorKey, auto.letter) { picker = ColorTarget("color_key", "Клавиши букв") }
-        ColorRow("Текст на буквах", settings.colorKeyText, auto.onLetter) { picker = ColorTarget("color_key_text", "Текст на буквах") }
-        ColorRow("Служебные клавиши", settings.colorFunc, auto.func) { picker = ColorTarget("color_func", "Служебные клавиши") }
-        ColorRow("Текст служебных", settings.colorFuncText, auto.onFunc) { picker = ColorTarget("color_func_text", "Текст служебных") }
+        GroupItem {
+            KeyColorTiles(listOf(
+                KeyTile("Фон клавиатуры", settings.colorBackground, auto.background) { picker = ColorTarget("color_background", "Фон клавиатуры") },
+                KeyTile("Клавиши букв", settings.colorKey, auto.letter) { picker = ColorTarget("color_key", "Клавиши букв") },
+                KeyTile("Текст на буквах", settings.colorKeyText, auto.onLetter) { picker = ColorTarget("color_key_text", "Текст на буквах") },
+                KeyTile("Служебные клавиши", settings.colorFunc, auto.func) { picker = ColorTarget("color_func", "Служебные клавиши") },
+                KeyTile("Текст служебных", settings.colorFuncText, auto.onFunc) { picker = ColorTarget("color_func_text", "Текст служебных") },
+                KeyTile("Акцент", settings.colorAccent, themeAccent ?: auto.accent) { picker = ColorTarget("color_accent", "Акцент") },
+                KeyTile("Текст на акценте", settings.colorAccentText, themeAccentText ?: auto.onAccent) { picker = ColorTarget("color_accent_text", "Текст на акценте") }
+            ))
+        }
         ToggleItem(
             Icons.Rounded.Layers, "Подложка клавиш",
             if (settings.keyBackground) "Плашки под буквами — как в теме"

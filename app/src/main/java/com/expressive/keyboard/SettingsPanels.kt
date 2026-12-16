@@ -102,7 +102,8 @@ internal fun MergedTab(info: PageTabsInfo?, content: @Composable () -> Unit) {
 internal object PageTabs {
     fun of(page: SettingsPage): List<PageTab>? = when (page) {
         SettingsPage.COLORS -> listOf(
-            PageTab("Цвета", Icons.Rounded.Palette, listOf("Акцентный цвет", "Формы", "Палитра", "Цвета клавиш"), others = true),
+            PageTab("Цвета", Icons.Rounded.Palette, listOf("Палитра", "Цвета клавиш"), others = true),
+            PageTab("Style", Icons.Rounded.Category, listOf("Формы", "Main menu cards")),
             PageTab("Фон", Icons.Rounded.Wallpaper, listOf("Размытие", "Живые обои под клавишами", "Фоновая картинка", "Shadows"))
         )
         SettingsPage.SIZE -> listOf(

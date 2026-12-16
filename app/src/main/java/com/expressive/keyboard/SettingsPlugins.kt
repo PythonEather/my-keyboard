@@ -6,6 +6,7 @@
 
 package com.expressive.keyboard
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.Manifest
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -227,6 +228,9 @@ internal fun PluginsPage(settings: KeyboardSettings) {
 
     // 12.1.0 alpha 35: Material 3 Expressive layout (PluginsExpressive.kt); every action and every dialog is the same as before
     val intro = rememberPageIntro(true)
+    var query by rememberSaveable { mutableStateOf("") }
+    var onlyOn by rememberSaveable { mutableStateOf(false) }
+    val uiLinkTitle = uiL("From a link", "По ссылке")
     val helpText = "Как установить: нажмите «Импорт из файла» и выберите плагин (.json, .js или .zip) или скопируйте его текст " +
             "и нажмите «Импорт из буфера обмена». Плагин появится в списке ниже — его можно включить, выключить или удалить.\n\n" +
             "Как пользоваться: на клавиатуре нажмите кнопку с сеткой слева вверху, затем кнопку «Плагины» — откроются вкладки плагинов " +
@@ -238,17 +242,16 @@ internal fun PluginsPage(settings: KeyboardSettings) {
     // alpha 36: the plugin list, the add tiles and the help card belong to the Plugins tab only (the Security tab shows just the security section)
     val onPluginsTab = LocalPageTabs.current?.shows("Мои плагины") ?: true
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        if (onPluginsTab) PluginHowCard(helpText, Modifier.introReveal(intro, 0))
+        if (onPluginsTab) PluginFilterBar(query, { query = it }, onlyOn, { onlyOn = it }, plugins.size)
+        if (onPluginsTab) PocketLightTile { introOpen = true }
         if (onPluginsTab) PocketKeyEntryCard(Modifier.introReveal(intro, 0))
-        if (onPluginsTab) PluginInstallTiles(
-            onImport = { importLauncher.launch(arrayOf("application/json", "application/javascript", "text/javascript", "application/zip", "text/plain", "application/octet-stream", "*/*")) },
-            onLink = { linkDialog = true },
-            onStudio = { studioLandscape = false; newPluginDialog = true },
-            modifier = Modifier.introReveal(intro, 1),
-            onPocketLight = { introOpen = true }
-        )
-        if (onPluginsTab) PluginMoreWays(
+        if (onPluginsTab) PluginAddMenu(
             buildList {
+                add(PluginMoreItem(Icons.Rounded.FileOpen, "Импорт из файла", ".js · .zip · .json") {
+                    importLauncher.launch(arrayOf("application/json", "application/javascript", "text/javascript", "application/zip", "text/plain", "application/octet-stream", "*/*"))
+                })
+                add(PluginMoreItem(Icons.Rounded.Link, uiLinkTitle, "https://") { linkDialog = true })
+                add(PluginMoreItem(Icons.Rounded.Add, "New in Studio", "Lua · QuickJS") { studioLandscape = false; newPluginDialog = true })
                 add(PluginMoreItem(Icons.Rounded.ContentPaste, "Импорт из буфера обмена", "Скопируйте JSON плагина или код мода и нажмите") {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     val text = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
@@ -290,18 +293,30 @@ internal fun PluginsPage(settings: KeyboardSettings) {
                 }
             }
         }
-        if (onPluginsTab && user.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().introReveal(intro, 3), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                PluginGroupTitle("Мои плагины", user.size)
-                user.forEach { p ->
-                    PluginCard(p, expanded == p.id, onExpand = { expanded = if (expanded == p.id) null else p.id }, onDelete = { confirmDelete = p }, onExport = startExport, onEdit = { studioId = it.id })
+        if (onPluginsTab) {
+            fun match(p: KeyboardPlugin) = (query.isBlank() || p.name.contains(query.trim(), ignoreCase = true)) &&
+                (!onlyOn || (PluginRepository.isEnabled(p.id) && p.id !in PluginRepository.disabled))
+            val card: @Composable (Int, KeyboardPlugin) -> Unit = { i, p ->
+                key(p.id) {
+                    Box(Modifier.popIn(i)) {
+                        PluginCard(p, expanded == p.id, onExpand = { expanded = if (expanded == p.id) null else p.id },
+                            onDelete = if (p.builtIn) null else ({ confirmDelete = p }), onExport = startExport, onEdit = { studioId = it.id })
+                    }
                 }
             }
-        }
-        if (onPluginsTab) PluginFoldGroup("Встроенные", builtIn.size, Modifier.introReveal(intro, 4)) {
-            builtIn.forEach { p ->
-                PluginCard(p, expanded == p.id, onExpand = { expanded = if (expanded == p.id) null else p.id }, onDelete = null, onExport = startExport, onEdit = { studioId = it.id })
+            val testName = Regex("\\b(benchmark|test)", RegexOption.IGNORE_CASE)
+            val (tests, mine) = user.filter { match(it) }.partition { testName.containsMatchIn(it.name) }
+            if (query.isNotBlank() || onlyOn) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { (user + builtIn).filter { match(it) }.forEachIndexed { i, p -> card(i, p) } }
+            } else {
+                if (mine.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PluginGroupTitle("Мои плагины", mine.size)
+                    mine.forEachIndexed { i, p -> card(i, p) }
+                }
+                if (tests.isNotEmpty()) PluginFoldGroup("Benchmarks & tests", tests.size) { tests.forEachIndexed { i, p -> card(i, p) } }
+                PluginFoldGroup("Встроенные", builtIn.size) { builtIn.forEachIndexed { i, p -> card(i, p) } }
             }
+            PluginHowCard(helpText)
         }
     }
 
