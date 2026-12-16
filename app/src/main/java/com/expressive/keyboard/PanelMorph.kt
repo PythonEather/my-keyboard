@@ -15,11 +15,14 @@ internal object PanelMorph {
     /** The styles that grow from a button. */
     val IDS: Set<String> = setOf("BLOOM", "IRIS", "CORNER", "SPROUT", "BALLOON", "SPIN_POP")
 
-    /** The most the shape may grow past the panel while a spring overshoots (2%, so a bounce never spills far over the toolbar). */
-    const val MAX_GROW = 1.02f
+    /** The most the shape may grow past the panel while a spring overshoots (3%, so a bounce never spills far over the toolbar). */
+    const val MAX_GROW = 1.03f
 
-    /** Closing takes at least this long, so the panel is seen going back into the button. */
-    const val MIN_CLOSE_MS = 220
+    /** The springs of these styles are kept at least this smooth: a container that bounces in and out of its size looks like a jitter, not a morph. */
+    const val MIN_DAMPING = 0.7f
+
+    /** Closing, and the keys fading under the panel, take at least this long, so the panel is seen going back into the button. */
+    const val MIN_CLOSE_MS = 240
 
     /** Where the button was and how round it is (radius in pixels). */
     class Origin(val rect: Rect, val radius: Float)
@@ -51,6 +54,15 @@ internal object PanelMorph {
         return t * t * (3f - 2f * t)
     }
 
-    /** How much of the panel's own picture shows at progress p: the button shape grows first, then the panel appears inside it. */
-    fun contentAlpha(p: Float): Float = ramp(p, 0.3f, 0.7f)
+    /** The progress of the shape: the spring's overshoot is cut to a fifth, so the edge never stalls at a hard limit. */
+    fun soft(p: Float): Float = if (p <= 1f) maxOf(p, 0f) else minOf(1f + (p - 1f) * 0.2f, MAX_GROW)
+
+    /** How much of the panel's own picture shows at progress p. It starts almost at once, so the shape and the picture move together. */
+    fun contentAlpha(p: Float): Float = ramp(p, 0.05f, 0.5f)
+
+    /** The button's colour inside the shape: it fades as the picture fades in (a cross-fade), and at both ends it fades into the button itself. */
+    fun fillAlpha(p: Float): Float = (1f - ramp(p, 0f, 0.45f)) * ramp(p, 0f, 0.12f) * 0.9f
+
+    /** The key grid under the panel: it fades out as the panel opens and in as it closes, at the same time as the shape moves. */
+    fun keysAlpha(enter: Float, leave: Float): Float = minOf(ramp(enter, 0f, 0.7f), 1f - ramp(leave, 0f, 0.8f))
 }
