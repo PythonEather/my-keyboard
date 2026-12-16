@@ -300,6 +300,8 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
     var activePart by remember { mutableIntStateOf(0) }
     var namingPart by remember { mutableStateOf(false) }
     var parentMenu by remember { mutableStateOf(false) }
+    var secondPart by remember { mutableIntStateOf(-1) }
+    var secondMenu by remember { mutableStateOf(false) }
     var viewName by remember { mutableStateOf("free") }
     var dragMode by remember { mutableIntStateOf(0) } // 0 orbit, 1 pan, 2 reference picture
     var gizmoMode by remember { mutableIntStateOf(MeshGizmo.MOVE) }
@@ -472,6 +474,24 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
             if (made === before.mesh) { message = uiL("Nothing here to darken.", "Здесь нечего затемнять."); return@launch }
             change { MeshState(made, it.sel) }
             message = uiL("Shadow baked into the colours. Undo takes it back.", "Тень запечена в цвета. Отмена вернёт всё назад.")
+        }
+    }
+
+    /** 12.2.0 beta 43: cuts, joins or intersects two parts on a thread of its own (MeshBoolean). */
+    fun combine(first: Int, second: Int, mode: Int) {
+        if (busy) return
+        val before = state
+        busy = true
+        message = uiL("Working...", "Работаю...")
+        scope.launch {
+            var why: String? = null
+            val made = withContext(Dispatchers.Default) { try { MeshBoolean.combine(before, first, second, mode) } catch (e: IllegalArgumentException) { why = e.message; null } }
+            busy = false
+            if (made == null) { message = why; return@launch }
+            if (state !== before) { message = uiL("The mesh changed meanwhile. Try again.", "Сетка изменилась. Попробуйте снова."); return@launch }
+            change { made }
+            message = uiL("Done: ${made.sel.size} triangles. Unwrap again. Undo takes it back.", "Готово: треугольников ${made.sel.size}. Сделайте развёртку заново. Отмена вернёт всё назад.")
+            ScriptHost.log(pluginId, "mesh: ${MeshBoolean.MODES[mode]} done, ${made.sel.size} triangles")
         }
     }
 
@@ -1642,6 +1662,25 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                     for (i in state.mesh.parts.indices) {
                                         if (i != ap) DropdownMenuItem(text = { Text(state.mesh.parts[i].name) }, onClick = { parentMenu = false; change { MeshOps.setParent(it, ap, i) } })
                                     }
+                                }
+                            }
+                            MeshLabel(uiL("Cut and join (the chosen part with a second part; both must be closed shapes; the result goes to the chosen part)", "Вырезать и соединить (выбранная деталь и вторая; обе должны быть замкнутыми; результат остаётся в выбранной)"))
+                            if (state.mesh.parts.size < 2) {
+                                MeshLabel(uiL("Make a second part first: add a shape, then New part.", "Сначала сделайте вторую деталь: добавьте фигуру, затем Новая деталь."))
+                            } else {
+                                val second = if (secondPart in state.mesh.parts.indices && secondPart != ap) secondPart else state.mesh.parts.indices.first { it != ap }
+                                Box(Modifier.fillMaxWidth()) {
+                                    MeshBtn(uiL("With: ", "С: ") + state.mesh.parts[second].name, Modifier.fillMaxWidth()) { secondMenu = true }
+                                    DropdownMenu(expanded = secondMenu, onDismissRequest = { secondMenu = false }) {
+                                        for (i in state.mesh.parts.indices) {
+                                            if (i != ap) DropdownMenuItem(text = { Text(state.mesh.parts[i].name) }, onClick = { secondMenu = false; secondPart = i })
+                                        }
+                                    }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    MeshBtn(uiL("Subtract", "Вычесть"), Modifier.weight(1f), enabled = !busy) { combine(ap, second, 0) }
+                                    MeshBtn(uiL("Join", "Соединить"), Modifier.weight(1f), enabled = !busy) { combine(ap, second, 1) }
+                                    MeshBtn(uiL("Intersect", "Пересечь"), Modifier.weight(1f), enabled = !busy) { combine(ap, second, 2) }
                                 }
                             }
                             MeshLabel(uiL("Modifiers of the chosen part (they stay on the part; the Lit view and the .glb show the result, Apply makes it real)", "Модификаторы выбранной детали (остаются на детали; результат виден в Lit и в .glb, Применить делает его настоящим)"))

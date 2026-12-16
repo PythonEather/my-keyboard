@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 43
+
+- **Model editor: cut and join.** In the Parts tools, pick a part, choose a second one under **With**, then press **Subtract**, **Join** or **Intersect**. Use it for windows and hatches.
+- Both parts must be closed shapes. An open shape (a plane) is refused and nothing changes.
+- The result keeps its colours, is made of triangles and goes to the chosen part. Unwrap again after it.
+- MCP: `mesh_edit` has a `boolean` step. The work is done by Manifold 4.0.0 (Apache-2.0).
+
 ## 12.2.0 beta 42
 
 - **Model editor: Decimate.** New modifier with three buttons in the Modifiers list: 75%, 50% and 25% of the triangles stay. Each colour of a part is reduced on its own and its border does not move, so no gap opens. A round shape may keep more than the share. Unwrap again after it.

@@ -364,6 +364,7 @@ internal fun AboutPage() {
             "Jolt Physics © Jorrit Rouwe — MIT",
             "xatlas © Jonathan Young — MIT",
             "meshoptimizer © Arseny Kapoulkine — MIT",
+            "Manifold © The Manifold Authors — Apache-2.0",
             "Lua © 1994-2026 Lua.org, PUC-Rio — MIT",
             "QuickJS © Fabrice Bellard, Charlie Gordon — MIT",
             "PocketLight engine © PythonEather — MIT"

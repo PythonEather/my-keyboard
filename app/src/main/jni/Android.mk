@@ -42,11 +42,30 @@ LOCAL_CPPFLAGS := -std=c++17 -fno-rtti -fno-exceptions -fvisibility=hidden -O2 -
 LOCAL_LDFLAGS := -Wl,--gc-sections
 include $(BUILD_SHARED_LIBRARY)
 
+# Manifold (manifold/, Apache-2.0): cut, join and intersect for the Model editor. Linked into materialboard_mesh. It needs exceptions.
+include $(CLEAR_VARS)
+LOCAL_MODULE := kb_manifold
+LOCAL_SRC_FILES := manifold/src/boolean2.cpp manifold/src/boolean2_diagnostics.cpp manifold/src/boolean2_offset.cpp \
+    manifold/src/boolean2_predicates.cpp manifold/src/boolean2_sweep.cpp manifold/src/boolean3.cpp \
+    manifold/src/boolean_result.cpp manifold/src/constructors.cpp manifold/src/cross_section.cpp \
+    manifold/src/csg_tree.cpp manifold/src/edge_op.cpp manifold/src/execution_impl.cpp \
+    manifold/src/face_op.cpp manifold/src/impl.cpp manifold/src/manifold.cpp \
+    manifold/src/minkowski.cpp manifold/src/polygon.cpp manifold/src/properties.cpp \
+    manifold/src/quickhull.cpp manifold/src/sdf.cpp manifold/src/smoothing.cpp \
+    manifold/src/sort.cpp manifold/src/subdivision.cpp manifold/src/tree2d.cpp
+LOCAL_C_INCLUDES := $(LOCAL_PATH)/manifold/include
+MANIFOLD_DEFS := -DMANIFOLD_PAR=-1 -DMANIFOLD_NO_IOSTREAM -DMANIFOLD_NO_FILESYSTEM
+LOCAL_CPPFLAGS := -std=c++17 -fno-rtti -fexceptions -fvisibility=hidden -O2 -DNDEBUG -ffp-contract=off -ffunction-sections -fdata-sections $(MANIFOLD_DEFS)
+LOCAL_EXPORT_C_INCLUDES := $(LOCAL_PATH)/manifold/include
+LOCAL_EXPORT_CPPFLAGS := $(MANIFOLD_DEFS)
+include $(BUILD_STATIC_LIBRARY)
+
 # xatlas (xatlas/, MIT) + kb_mesh_jni: UV packing for the Model editor. Loaded only on an unwrap (see MeshAtlas.kt).
 include $(CLEAR_VARS)
 LOCAL_MODULE := materialboard_mesh
-LOCAL_SRC_FILES := kb_mesh_jni.cpp xatlas/xatlas.cpp meshoptimizer/simplifier.cpp meshoptimizer/allocator.cpp
+LOCAL_SRC_FILES := kb_mesh_jni.cpp kb_boolean_jni.cpp xatlas/xatlas.cpp meshoptimizer/simplifier.cpp meshoptimizer/allocator.cpp
+LOCAL_STATIC_LIBRARIES := kb_manifold
 LOCAL_C_INCLUDES := $(LOCAL_PATH)/xatlas $(LOCAL_PATH)/meshoptimizer
-LOCAL_CPPFLAGS := -std=c++17 -fno-rtti -fno-exceptions -fvisibility=hidden -O2 -DNDEBUG -DXA_MULTITHREADED=0 -ffunction-sections -fdata-sections
+LOCAL_CPPFLAGS := -std=c++17 -fno-rtti -fexceptions -fvisibility=hidden -O2 -DNDEBUG -DXA_MULTITHREADED=0 -ffunction-sections -fdata-sections
 LOCAL_LDFLAGS := -Wl,--gc-sections
 include $(BUILD_SHARED_LIBRARY)
