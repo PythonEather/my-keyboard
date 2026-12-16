@@ -817,7 +817,7 @@ internal fun KeyboardScreen(
                         if (panelFlair != null) {
                             FlairPanel(
                                 panelFlair, this.transition, panelTr, k, target == ActivePanel.KEYBOARD,
-                                // beta 46: the six button-growing styles: the panel grows out of the button that opened it (null keeps the style's own
+                                // beta 47: the six button-growing styles: the panel grows out of the button that opened it (null keeps the style's own
                                 // movement), the keys fade under it, and nothing of this runs while the keyboard was hidden
                                 morphOn = PanelMorph.wants(panelFlair) && !state.instantUi,
                                 morph = if (state.instantUi || !PanelMorph.wants(panelFlair)) null else PanelMorph.get(target),

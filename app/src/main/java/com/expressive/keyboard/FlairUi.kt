@@ -84,7 +84,7 @@ internal fun FlairPanel(
     tr: TransitionAnim,
     speed: Float,
     isKeys: Boolean,
-    // beta 46: true for the six styles that grow out of a button (and not while the keyboard was hidden). Then the panel grows out of the
+    // beta 47: true for the six styles that grow out of a button (and not while the keyboard was hidden). Then the panel grows out of the
     // button it came from, the key grid fades under it at the same time, and the spring is kept smooth.
     morphOn: Boolean = false,
     // where the tapped button was; without it the panel keeps the style's own movement
@@ -112,7 +112,7 @@ internal fun FlairPanel(
         Box(
             Modifier.fillMaxSize().graphicsLayer {
                 if (isKeys) {
-                    // beta 46: with a morphing panel the key grid fades in parallel with it instead of standing still
+                    // beta 47: with a morphing panel the key grid fades in parallel with it instead of standing still
                     if (morphOn) {
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                         alpha = PanelMorph.keysAlpha(enter, leave)
@@ -129,7 +129,7 @@ internal fun FlairPanel(
 }
 
 /**
- * beta 46: the panel as a container that grows from the tapped button's rectangle to the whole panel (and back). The panel is not
+ * beta 47: the panel as a container that grows from the tapped button's rectangle to the whole panel (and back). The panel is not
  * cropped by a window: its whole picture is scaled to fit the container at every moment, so the shape, the picture and the colour of
  * the button all change together, and the picture fades in while the button's colour fades out. At rest it is drawn as the plain
  * panel, with no clip and no scale. Nothing here clips to the panel's bounds, because the button is above the panel.
