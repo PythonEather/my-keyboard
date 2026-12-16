@@ -295,6 +295,18 @@ internal fun HomeHeader(query: String, onQueryChange: (String) -> Unit) {
         focusManager.clearFocus()
     }
     BackHandler(enabled = open) { close() }
+    // beta 53: the round search button of the floating dock opens and closes this search too
+    val openTick0 = remember { HomeDock.searchTick }
+    val closeTick0 = remember { HomeDock.closeTick }
+    LaunchedEffect(HomeDock.searchTick) {
+        if (HomeDock.searchTick != openTick0 && !open) {
+            open = true
+            wantFocus = true
+        }
+    }
+    LaunchedEffect(HomeDock.closeTick) { if (HomeDock.closeTick != closeTick0 && open) close() }
+    LaunchedEffect(open) { HomeDock.searchOpen = open }
+    DisposableEffect(Unit) { onDispose { HomeDock.searchOpen = false } }
 
     val closedColor = cs.primaryContainer
     val openColor = glassSurface(cs.surfaceBright)
@@ -545,7 +557,7 @@ private fun HomeBentoTall(page: SettingsPage, index: Int, expressive: Boolean, i
     ExpressivePress(glassSurface(cs.surfaceBright), 34.dp, 18.dp, modifier.introReveal(intro, order), onClick, outline = rememberMenuOutline()) { rot ->
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Box(Modifier.size(48.dp).wavyBackground(spec, bg, rot), contentAlignment = Alignment.Center) {
-                Icon(page.icon, null, tint = fg, modifier = Modifier.size(26.dp))
+                MotionIcon(page.icon, fg, page.motion(), Modifier.size(26.dp), id = index, active = { rot() > 20f })
             }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(tr(page.title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -570,7 +582,7 @@ private fun HomeBentoWide(page: SettingsPage, index: Int, expressive: Boolean, i
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Box(Modifier.size(48.dp).wavyBackground(spec, cs.primaryContainer, rot), contentAlignment = Alignment.Center) {
-                Icon(page.icon, null, tint = cs.onPrimaryContainer, modifier = Modifier.size(26.dp))
+                MotionIcon(page.icon, cs.onPrimaryContainer, page.motion(), Modifier.size(26.dp), id = index, continuous = page == SettingsPage.ANIMATIONS, active = { rot() > 20f })
             }
             Column(Modifier.weight(1f)) {
                 Text(tr(page.title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.inverseOnSurface)
@@ -600,13 +612,15 @@ internal fun HomeListGroup(pages: List<SettingsPage>, firstIndex: Int, expressiv
         pages.forEachIndexed { n, p ->
             val spec = rememberBlobSpec(firstIndex + n, expressive)
             val (bg, fg) = blobColors(firstIndex + n)
+            val rowSource = remember { MutableInteractionSource() }
+            val rowPressed = rowSource.collectIsPressedAsState()
             Row(
-                Modifier.fillMaxWidth().clickable { onNavigate(p) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth().clickable(interactionSource = rowSource, indication = LocalIndication.current) { onNavigate(p) }.padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Box(Modifier.size(40.dp).wavyBackground(spec, bg), contentAlignment = Alignment.Center) {
-                    Icon(p.icon, null, tint = fg, modifier = Modifier.size(22.dp))
+                    MotionIcon(p.icon, fg, p.motion(), Modifier.size(22.dp), id = firstIndex + n, active = { rowPressed.value })
                 }
                 Text(tr(p.title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.onSurface)
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
@@ -644,7 +658,7 @@ private fun HomeChip(page: SettingsPage, index: Int, expressive: Boolean, intro:
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(Modifier.size(36.dp).wavyBackground(spec, bg, rot), contentAlignment = Alignment.Center) {
-                Icon(page.icon, null, tint = fg, modifier = Modifier.size(20.dp))
+                MotionIcon(page.icon, fg, page.motion(), Modifier.size(20.dp), id = index, active = { rot() > 20f })
             }
             Text(tr(page.title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
@@ -664,7 +678,7 @@ internal fun HomeWideCard(icon: ImageVector, title: String, subtitle: String?, b
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Box(Modifier.size(52.dp).wavyBackground(spec, bg, rot), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = fg, modifier = Modifier.size(26.dp))
+                MotionIcon(icon, fg, IconMotion.WIGGLE, Modifier.size(26.dp), id = 20 + blobIndex, active = { rot() > 20f })
             }
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.onSurface)
@@ -678,7 +692,9 @@ internal fun HomeWideCard(icon: ImageVector, title: String, subtitle: String?, b
 @Composable
 internal fun HomeSectionTitle(title: String, intro: () -> Float, order: Int) {
     val cs = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).introReveal(intro, order), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    // beta 53: the floating dock jumps to these titles
+    DisposableEffect(title) { onDispose { HomeDock.place(title, null) } }
+    Column(Modifier.fillMaxWidth().onPlaced { HomeDock.place(title, it) }.padding(horizontal = 4.dp).introReveal(intro, order), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             tr(title).uppercase(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold,
             letterSpacing = 1.4.sp, color = cs.primary
@@ -727,7 +743,7 @@ private fun HomeTile(page: SettingsPage, index: Int, expressive: Boolean, intro:
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(Modifier.size(40.dp).wavyBackground(spec, bg, rot), contentAlignment = Alignment.Center) {
-                Icon(page.icon, null, tint = fg, modifier = Modifier.size(22.dp))
+                MotionIcon(page.icon, fg, page.motion(), Modifier.size(22.dp), id = index, active = { rot() > 20f })
             }
             TileTitle(tr(page.title), cs.onSurface, Modifier.weight(1f))
         }

@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 53
+
+- **Settings home: floating dock.** A small dark bar with five round buttons (Home, Look, Input, Tools, App) jumps to a group of the menu. The button of the group you are in grows to show its name. It hides while you scroll down and comes back when you scroll up, and it stays out of the way while the keyboard is up.
+- **Settings home: round search button on the dock.** It scrolls to the top and opens the search; while the search is open it turns into a squircle with a cross that closes it.
+- **Settings home: animated icons.** The icons keep their Material shapes, and each one has its own move: the palette wiggles, keys hop, Animations turns round all the time, Languages flips, Vibration shakes, Custom key positions and Gestures slide, Diagnostics swings. A move plays when you press a card, and one icon at a time plays by itself. Nothing moves when Android's animations are turned off.
+
 ## 12.2.0 beta 52
 
 - **Floating toolbar** on Plugins and Colors, with a floating + button for adding plugins.

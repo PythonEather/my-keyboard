@@ -522,10 +522,12 @@ internal fun SettingsPageScaffold(
                     }
                 }
                 }
-                Spacer(Modifier.height(if (page in CONCEPT_PAGES) 120.dp else 24.dp))
+                Spacer(Modifier.height(if (page in CONCEPT_PAGES || ownHeader) 120.dp else 24.dp))
             }
         }
         if (page in CONCEPT_PAGES) FloatingFrame(tabInfo, { tabIndex = it }, Modifier.align(Alignment.BottomCenter))
+        // beta 53: the floating dock of the Settings home (phones)
+        if (ownHeader) HomeDockBar(pageScroll, { sections.viewport }, Modifier.align(Alignment.BottomCenter))
         if (ownHeader) HomeStatusScrim(Modifier.align(Alignment.TopStart))
         else if (fadeBar) {
             FadingHeader(page.title, showBack, cs.surfaceContainer, { headerPx = it }, Modifier.align(Alignment.TopStart)) { onNavigate(page.parent) }
@@ -625,6 +627,18 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
         val play = remember { !HomeIntro.played }
         val clock = rememberPageIntro(play)
         LaunchedEffect(Unit) { delay(1500); HomeIntro.played = true }
+        // beta 53: one icon at a time plays its little move (phones only, while the menu is on screen and not searching)
+        LaunchedEffect(grid, focused, searching) {
+            if (grid && focused && !searching) {
+                delay(2200)
+                while (true) {
+                    var n = kotlin.random.Random.nextInt(24)
+                    if (n == IconPing.current) n = (n + 1) % 24
+                    IconPing.current = n
+                    delay(1300)
+                }
+            }
+        }
         // a plugin with the settings_layout permission may pin, reorder and hide pages (never Plugins, Backup or About)
         val arranger = PluginSettingsLayout.owner(settings.pluginSettingsLayout)
         val layout = arranger?.settingsLayout
