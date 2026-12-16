@@ -20,7 +20,8 @@ import androidx.compose.ui.platform.LocalDensity
 // 12.2.0 beta 54: the settings screens with the floating bar, live waves and springy controls.
 
 /** The pages that got the beta 54 layout: floating tab bar, pinned preview, moving waves. */
-internal val EXPRESSIVE_PAGES = setOf(SettingsPage.SIZE, SettingsPage.KEYS, SettingsPage.ANIMATIONS, SettingsPage.EXTRAS)
+internal val EXPRESSIVE_PAGES = setOf(SettingsPage.SIZE, SettingsPage.KEYS, SettingsPage.ANIMATIONS, SettingsPage.EXTRAS,
+    SettingsPage.GESTURES, SettingsPage.TYPING, SettingsPage.FEEDBACK, SettingsPage.TOOLBAR)
 
 /** Every page whose tabs live in the floating bar. */
 internal val FLOATING_PAGES = CONCEPT_PAGES + EXPRESSIVE_PAGES

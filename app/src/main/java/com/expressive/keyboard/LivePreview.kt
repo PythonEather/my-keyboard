@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -60,6 +62,8 @@ internal open class PreviewActions(
         val special = key.type == KeyType.SPACE || key.type == KeyType.ENTER ||
             key.type == KeyType.BACKSPACE || key.type == KeyType.SHIFT
         HapticsEngine.keyPress(context, view, settings(), special, key.label.lowercase())
+        if (settings().typingGlow && (key.type == KeyType.CHARACTER || key.type == KeyType.SPACE ||
+                key.type == KeyType.BACKSPACE || key.type == KeyType.ENTER)) TypingGlow.press()
     }
 
     override fun keyUp() = HapticsEngine.release(context, settings())
@@ -116,6 +120,7 @@ internal fun LiveKeyboardPreview(settings: KeyboardSettings, modifier: Modifier 
     val context = LocalContext.current
     val view = LocalView.current
     val palette = rememberKeyPalette(settings)
+    val shown = if (settings.floating) settings.copy(keyHeightDp = settings.floatKeyHeightDp) else settings
     val font = LocalKeyFont.current
     var typed by remember { mutableStateOf("") }
     val state = remember(settings.languages, settings.langLayouts) {
@@ -125,7 +130,7 @@ internal fun LiveKeyboardPreview(settings: KeyboardSettings, modifier: Modifier 
             it.glideAllowed = false
         }
     }
-    val latest = rememberUpdatedState(settings)
+    val latest = rememberUpdatedState(shown)
     val actions = remember(state) {
         PreviewActions(state, context, view, { latest.value }) { change -> typed = change(typed).takeLast(400) }
     }
@@ -141,7 +146,31 @@ internal fun LiveKeyboardPreview(settings: KeyboardSettings, modifier: Modifier 
     val numbers = settings.showNumberRow
     val rowWeight = letters + if (numbers) settings.numberRowScale else 0f
     val rowGaps = letters - if (numbers) 0 else 1
-    val bodyHeight = (settings.keyHeightDp * rowWeight + settings.rowSpacingDp * rowGaps).dp
+    val bodyHeight = (shown.keyHeightDp * rowWeight + settings.rowSpacingDp * rowGaps).dp
+
+    val spec = rememberSpec(shown)
+    val popupSpec = remember(shown.popupShapePreset, spec) {
+        if (shown.popupShapePreset.isEmpty()) spec else WavySpec.of(ExpressiveShapePreset.fromId(shown.popupShapePreset))
+    }
+    // the same effect switches the keyboard sets
+    DynamicShadowEffect(shown.dynamicShadow)
+    PressHighlightEffect(shown.pressHighlight)
+    KeyPushEffect(shown)
+    ButtonWashEffect(shown)
+    ShockwaveEffect(shown)
+    TiltParallaxEffect(shown)
+    // leaving the page stops the tilt sensor, unless the real keyboard is on screen and using it
+    val imeUp by rememberUpdatedState(keyboardUp())
+    DisposableEffect(Unit) {
+        onDispose {
+            KeyPush.reset()
+            if (!imeUp) {
+                DynShadow.set(false)
+                DynShadow.setParallax(false)
+                ScriptHost.refreshDevices()
+            }
+        }
+    }
 
     Column(
         modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(palette.background).padding(8.dp),
@@ -157,8 +186,15 @@ internal fun LiveKeyboardPreview(settings: KeyboardSettings, modifier: Modifier 
                 fontFamily = font, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
             )
         }
-        Box(Modifier.fillMaxWidth().height(bodyHeight).onGloballyPositioned { layer.coords = it }) {
-            KeyArea(state, lang, actions, settings, palette, font, popup, layer, glide)
+        val widthShare = if (settings.floating) settings.floatWidth.coerceIn(0.3f, 1f) else 1f
+        Box(Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(widthShare).onGloballyPositioned { layer.coords = it }) {
+            AmbientGlowLayer(shown, palette)
+            Box(Modifier.fillMaxWidth().padding(horizontal = shown.sidePaddingDp.dp).height(bodyHeight)) {
+                KeyArea(state, lang, actions, shown, palette, font, popup, layer, glide)
+            }
+            ShockwaveLayer(shown.shockwave && shown.shockwaveRing, palette.accent)
+            TypingGlowLayer(shown, palette.accent)
+            PopupLayer(popup, palette, font, popupSpec.decor(shown), shown.animPopup, shown.animSpeed, shown.popupStyle)
         }
     }
 }

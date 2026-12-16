@@ -114,12 +114,12 @@ internal fun FloatingFrame(info: PageTabsInfo?, onSelect: (Int) -> Unit, modifie
                 Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     info.tabs.forEachIndexed { i, tab ->
                         val on = i == info.selected
-                        val grow = animateFloatAsState(if (on) 1.5f else 1f, spring(dampingRatio = 0.55f, stiffness = 400f), label = "tabGrow")
+                        val grow = animateFloatAsState(if (!on) 1f else if (info.tabs.size < 4) 1.5f else 2.2f, spring(dampingRatio = 0.55f, stiffness = 400f), label = "tabGrow")
                         Surface(onClick = { open = false; onSelect(i) }, modifier = Modifier.weight(grow.value).height(52.dp), shape = CircleShape,
                             color = if (on) cs.primary else Color.Transparent, contentColor = if (on) cs.onPrimary else cs.onSurface) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                Icon(tab.icon, null, Modifier.size(18.dp))
-                                Text(tr(tab.label), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                Icon(tab.icon, tr(tab.label).takeIf { !on && info.tabs.size >= 4 }, Modifier.size(18.dp))
+                                if (on || info.tabs.size < 4) Text(tr(tab.label), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                             }
                         }
                     }
