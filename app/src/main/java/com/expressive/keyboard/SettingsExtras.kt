@@ -477,6 +477,7 @@ internal fun TypingStatsPage(settings: KeyboardSettings) {
     val data = TypingHistory.data
     val today = TypingHistory.today()
 
+    BetaHero(data.keysOn(today).toString(), uiL("keys today", "нажатий сегодня"), Icons.Rounded.BarChart)
     SettingsSection(null) {
         ToggleItem(
             Icons.Rounded.BarChart, "Record typing stats",

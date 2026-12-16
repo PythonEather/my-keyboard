@@ -6,6 +6,8 @@
 
 package com.expressive.keyboard
 
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import android.Manifest
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -370,6 +372,9 @@ internal fun SettingsPageScaffold(
     var tabIndex by androidx.compose.runtime.saveable.rememberSaveable(page) { mutableStateOf(0) }
     val tabInfo = remember(tabDefs, tabIndex) { tabDefs?.let { PageTabsInfo(it, tabIndex.coerceIn(0, it.lastIndex), PageTabs.pinned(page)) } }
     val pageScroll = rememberScrollState()
+    // 12.2.0 beta 56: on pages with the floating bar the test field opens from the button beside the bar
+    var tryOpen by remember(page) { mutableStateOf(false) }
+    val tryFocus = remember { FocusRequester() }
     // the sections of the open page (and tab) for the jump bar under the header
     val sections = remember(page, tabIndex) { SectionIndex() }
     LaunchedEffect(tabIndex) { pageScroll.animateScrollTo(0) }
@@ -443,10 +448,13 @@ internal fun SettingsPageScaffold(
     ) { padding ->
         Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(padding).padding(top = if (fadeBar && fixedAbove) headerDp else 0.dp)) {
-            if (showTest) {
+            if (showTest && (page !in FLOATING_PAGES || tryOpen)) {
+                LaunchedEffect(tryOpen) {
+                    if (tryOpen) { withFrameNanos { }; runCatching { tryFocus.requestFocus() } }
+                }
                 PillField(
                     testText, { testText = it }, "Проверьте клавиатуру здесь…", Icons.Rounded.Keyboard,
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(tryFocus),
                     singleLine = false,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
                 )
@@ -473,6 +481,16 @@ internal fun SettingsPageScaffold(
                 // every page except Home gets the new look (see SettingsRedesign.kt)
                 CompositionLocalProvider(LocalWavySliders provides wavySliders, LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint, LocalFlatSections provides (page in CONCEPT_PAGES), LocalWavePhase provides wavePhase) {
                     if (page != SettingsPage.HOME && page != SettingsPage.WHATS_NEW && page != SettingsPage.THEMES) PageHeader(page, expressiveLook)
+                    if (page == SettingsPage.LANGUAGES && (tabInfo?.selected ?: 0) == 0) {
+                        val names = Languages.enabled(settings).size
+                        BetaHero(uiL("$names active", "Активно: $names"), uiL("Layouts and suggestion dictionaries", "Раскладки и словари подсказок"), Icons.Rounded.Language)
+                    }
+                    if (page == SettingsPage.GESTURES && (tabInfo?.selected ?: 0) == 0) {
+                        BetaHero(
+                            if (settings.glideTyping) uiL("Glide on", "Свайп включён") else uiL("Glide off", "Свайп выключен"),
+                            uiL("Slide from letter to letter to type", "Ведите от буквы к букве"), Icons.Rounded.Gesture
+                        )
+                    }
                     when (page) {
                         SettingsPage.HOME -> HomePage(settings, onNavigate, selected)
                         SettingsPage.WHATS_NEW -> WhatsNewPage(onNavigate)
@@ -526,7 +544,7 @@ internal fun SettingsPageScaffold(
                 Spacer(Modifier.height(if (page in FLOATING_PAGES || ownHeader) 120.dp else 24.dp))
             }
         }
-        if (page in FLOATING_PAGES && !keyboardUp()) FloatingFrame(tabInfo, { tabIndex = it }, Modifier.align(Alignment.BottomCenter))
+        if (page in FLOATING_PAGES && !keyboardUp()) FloatingFrame(tabInfo, { tabIndex = it }, Modifier.align(Alignment.BottomCenter), if (showTest) ({ tryOpen = !tryOpen }) else null)
         // beta 53: the floating dock of the Settings home (phones)
         if (ownHeader) HomeDockBar(pageScroll, { sections.viewport }, Modifier.align(Alignment.BottomCenter))
         if (ownHeader) HomeStatusScrim(Modifier.align(Alignment.TopStart))

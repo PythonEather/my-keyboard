@@ -91,7 +91,7 @@ internal val LocalRowCorners = compositionLocalOf { true to true }
 internal object PageFab { var items by mutableStateOf<List<PluginMoreItem>>(emptyList()) }
 
 @Composable
-internal fun FloatingFrame(info: PageTabsInfo?, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+internal fun FloatingFrame(info: PageTabsInfo?, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, onTry: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
     val items = PageFab.items
@@ -125,6 +125,10 @@ internal fun FloatingFrame(info: PageTabsInfo?, onSelect: (Int) -> Unit, modifie
                     }
                 }
             } else Spacer(Modifier.weight(1f))
+            if (items.isEmpty() && onTry != null) FloatingActionButton(
+                onClick = onTry, shape = RoundedCornerShape(22.dp), modifier = Modifier.size(68.dp),
+                containerColor = cs.tertiaryContainer, contentColor = cs.onTertiaryContainer
+            ) { Icon(Icons.Rounded.Keyboard, uiL("Try the keyboard", "Проверить клавиатуру")) }
             if (items.isNotEmpty()) FloatingActionButton(onClick = { open = !open }, shape = RoundedCornerShape(if (open) 32.dp else 20.dp), modifier = Modifier.size(64.dp)) {
                 Icon(Icons.Rounded.Add, uiL("Add plugin", "Добавить плагин"), Modifier.graphicsLayer { rotationZ = turn.value })
             }

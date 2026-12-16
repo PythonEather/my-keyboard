@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 56
+
+- **Try the keyboard from the floating bar.** On pages with the bar, a button beside it opens the test field, so the field no longer takes room at the top.
+- **Hero cards** on Languages, Gestures and Typing stats, with a slowly turning cookie.
+- **Calmer switch tiles** that burst into dots when turned on.
+- **Languages** got the floating bar, and long page titles wrap instead of being cut off.
+
 ## 12.2.0 beta 55
 
 - **The preview is now a real keyboard with your effects.** Shockwave, typing glow, ambient glow, tilt parallax, key push and the key popup all work in it. Side padding and floating size show too.

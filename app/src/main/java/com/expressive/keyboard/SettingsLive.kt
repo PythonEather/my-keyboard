@@ -187,7 +187,7 @@ internal fun CompactHeader(title: String, showBack: Boolean, solid: Boolean = tr
         }
         Text(
             tr(title), Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis
+            color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -435,9 +435,9 @@ internal fun ToggleTile(icon: ImageVector, title: String, subtitle: String?, che
         if (pressed) 14.dp else if (checked) 36.dp else 24.dp, spring(dampingRatio = 0.6f, stiffness = 800f), label = "tileCorner"
     )
     val scale by animateFloatAsState(if (pressed) 0.95f else 1f, spring(dampingRatio = 0.6f, stiffness = 800f), label = "tileScale")
-    val fill by animateColorAsState(if (checked) cs.primary else cs.surfaceBright, spring(dampingRatio = 1f, stiffness = 1600f), label = "tileFill")
-    val ink = if (checked) cs.onPrimary else cs.onSurface
-    val inkSoft = if (checked) cs.onPrimary.copy(alpha = 0.8f) else cs.onSurfaceVariant
+    val fill by animateColorAsState(if (checked) cs.primaryContainer else cs.surfaceBright, spring(dampingRatio = 1f, stiffness = 1600f), label = "tileFill")
+    val ink = if (checked) cs.onPrimaryContainer else cs.onSurface
+    val inkSoft = if (checked) cs.onPrimaryContainer else cs.onSurfaceVariant
     Column(
         Modifier.layoutId(TILE_ID).fillMaxWidth()
             .graphicsLayer { scaleX = scale; scaleY = scale }
@@ -448,13 +448,10 @@ internal fun ToggleTile(icon: ImageVector, title: String, subtitle: String?, che
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(icon, if (checked) cs.primaryContainer else cs.secondaryContainer, if (checked) cs.onPrimaryContainer else cs.onSecondaryContainer, Modifier.spinOn(checked))
+            IconBadge(icon, if (checked) cs.primary else cs.secondaryContainer, if (checked) cs.onPrimary else cs.onSecondaryContainer, Modifier.burstOn(checked).spinOn(checked))
             Spacer(Modifier.weight(1f))
             Switch(
-                checked = checked, onCheckedChange = onChange,
-                colors = if (checked) SwitchDefaults.colors(
-                    checkedThumbColor = cs.primary, checkedTrackColor = cs.onPrimary, checkedBorderColor = Color.Transparent
-                ) else SwitchDefaults.colors()
+                checked = checked, onCheckedChange = onChange
             )
         }
         Text(tr(title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = ink)
