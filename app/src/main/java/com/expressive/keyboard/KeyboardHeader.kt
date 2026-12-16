@@ -795,7 +795,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
             "emoji" -> ActivePanel.EMOJI
             else -> return
         }
-        PanelMorph.note(panel, toolCoords[id])
+        PanelMorph.note(panel, toolCoords[id], color = palette.func)
     }
 
     fun click(id: String) {

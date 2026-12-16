@@ -200,6 +200,9 @@ private val SPACES_RE = Regex("\\s+")
 private val BLANKS_RE = Regex("[ \\t]+")
 private val LINE_BREAKS_RE = Regex("\\s*\\n+\\s*")
 
+/** beta 48: a hide followed by a show this soon is the same show: the opening animation does not play again. */
+private const val QUICK_RESHOW_MS = 400L
+
 class ComposeKeyboardService : InputMethodService(),
     LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner, KeyboardActions, ScriptBridge {
 
@@ -837,10 +840,15 @@ class ComposeKeyboardService : InputMethodService(),
         ScriptHost.emit("finish")
     }
 
+    /** beta 48: when the window was last hidden; a hide followed by a show within [QUICK_RESHOW_MS] is the same show, not a new one. */
+    private var windowHiddenAt = 0L
+
     override fun onWindowShown() {
         super.onWindowShown()
         GameHost.keyboardWindowShown = true
-        kb.showTick++
+        // tapping a text field can make Android hide and show the window again at once; the opening animation must not play again then
+        val quickReshow = windowHiddenAt != 0L && SystemClock.uptimeMillis() - windowHiddenAt < QUICK_RESHOW_MS
+        if (!quickReshow) kb.showTick++
         Diag.firstShown()
         Diag.windowShown(this)
         IdleAudit.shown(true)
@@ -898,6 +906,7 @@ class ComposeKeyboardService : InputMethodService(),
 
     override fun onWindowHidden() {
         super.onWindowHidden()
+        windowHiddenAt = SystemClock.uptimeMillis()
         GameHost.keyboardWindowShown = false
         // beta 24: Android hides the keyboard window when the game Activity starts. The game goes on: its screen stays open, the plugins keep
         // their timers, sensors and frames, and the timings follow the game window. GameHost.ended() does the rest when the game ends.

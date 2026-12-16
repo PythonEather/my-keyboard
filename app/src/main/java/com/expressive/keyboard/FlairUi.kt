@@ -160,8 +160,10 @@ private fun MorphPanel(origin: PanelMorph.Origin, accent: Color, progress: () ->
                 val sx = ((r - l) / size.width).coerceAtLeast(0.001f)
                 val sy = ((bt - t) / size.height).coerceAtLeast(0.001f)
                 val fill = PanelMorph.fillAlpha(p)
+                // beta 48: the shape starts in the colour of the button it grows out of (the accent only when that is not known)
+                val fillColor = if (origin.color != Color.Unspecified) origin.color else accent
                 clipPath(path) {
-                    if (fill > 0.01f && accent != Color.Unspecified) drawPath(path, accent, alpha = fill)
+                    if (fill > 0.01f && fillColor != Color.Unspecified) drawPath(path, fillColor, alpha = fill)
                     withTransform({
                         translate(l, t)
                         scale(sx, sy, Offset.Zero)

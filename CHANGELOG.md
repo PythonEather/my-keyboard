@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 48
+
+- **The panel grows out of the colour of the button.** The shape that grows out of a toolbar button or the emoji key starts in that button's own colour, so no orange block appears over the button when a panel opens or closes.
+- **No new opening animation when a text field is tapped.** When Android hides and shows the keyboard again right away, the keyboard stays as it is instead of shrinking into the corner and growing back.
+
 ## 12.2.0 beta 47
 
 - **Everything moves at the same time.** The whole panel is scaled to fit the growing shape (it is no longer cut off by a window), the button's colour fades out as the panel fades in, and the keys fade under the panel as it opens and back in as it closes.

@@ -1,6 +1,7 @@
 package com.expressive.keyboard
 
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 
@@ -24,8 +25,8 @@ internal object PanelMorph {
     /** Closing, and the keys fading under the panel, take at least this long, so the panel is seen going back into the button. */
     const val MIN_CLOSE_MS = 240
 
-    /** Where the button was and how round it is (radius in pixels). */
-    class Origin(val rect: Rect, val radius: Float)
+    /** Where the button was, how round it is (radius in pixels) and what colour it is; the growing shape starts in that colour. */
+    class Origin(val rect: Rect, val radius: Float, val color: Color = Color.Unspecified)
 
     private val origins = HashMap<ActivePanel, Origin>()
 
@@ -34,14 +35,15 @@ internal object PanelMorph {
     /**
      * Remembers the button that opens [panel]. [insetX] and [insetY] shrink the rectangle on each side (a key's gap).
      * [radiusShare] is the corner radius as a share of the shorter side: 0.5 is a pill, a key is rounder than square.
+     * [color] is the colour the button has at rest; without it the shape starts in the accent colour.
      * Nothing is remembered when the button is not on screen; the panel then keeps its own animation.
      */
-    fun note(panel: ActivePanel, c: LayoutCoordinates?, insetX: Float = 0f, insetY: Float = 0f, radiusShare: Float = 0.5f) {
+    fun note(panel: ActivePanel, c: LayoutCoordinates?, insetX: Float = 0f, insetY: Float = 0f, radiusShare: Float = 0.5f, color: Color = Color.Unspecified) {
         if (c == null || !c.isAttached) return
         val r = c.boundsInRoot()
         val rect = Rect(r.left + insetX, r.top + insetY, r.right - insetX, r.bottom - insetY)
         if (rect.width < 1f || rect.height < 1f) return
-        origins[panel] = Origin(rect, minOf(rect.width, rect.height) * radiusShare)
+        origins[panel] = Origin(rect, minOf(rect.width, rect.height) * radiusShare, color)
     }
 
     fun get(panel: ActivePanel): Origin? = origins[panel]
