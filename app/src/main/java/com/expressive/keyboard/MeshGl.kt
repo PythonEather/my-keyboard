@@ -56,6 +56,9 @@ internal class MeshGlHost(private val cacheDir: java.io.File, private val onProb
     @Volatile private var cam: MeshCam = MeshCam()
     @Volatile private var light: String = MeshLit.SUN
     @Volatile private var shadows: Boolean = true
+    // 12.2.0 beta 39: the painted picture (the bones are posed by the editor, so only the picture goes in)
+    @Volatile private var extras: MeshExtras = MeshExtras.NONE
+    private var loadedExtras: MeshExtras? = null
     private val pending = AtomicBoolean(false)
 
     /** How many frames were drawn: the editor looks at it to see that the GPU view started. */
@@ -83,9 +86,9 @@ internal class MeshGlHost(private val cacheDir: java.io.File, private val onProb
     private val spec = SceneSpec(mapOf(OBJECT to SceneModelSpec(FILE, null, "none", 0f, 1f)), SceneState())
 
     /** The editor's wish for the next frame. Cheap when nothing changed. */
-    fun submit(m: EditMesh, c: MeshCam, l: String, s: Boolean) {
-        if (m === mesh && c == cam && l == light && s == shadows) return
-        mesh = m; cam = c; light = l; shadows = s
+    fun submit(m: EditMesh, c: MeshCam, l: String, s: Boolean, x: MeshExtras = MeshExtras.NONE) {
+        if (m === mesh && c == cam && l == light && s == shadows && x === extras) return
+        mesh = m; cam = c; light = l; shadows = s; extras = x
         requestDraw()
     }
 
@@ -242,12 +245,14 @@ internal class MeshGlHost(private val cacheDir: java.io.File, private val onProb
             GLES20.glDepthMask(true)
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or (if (depthOk) GLES20.GL_DEPTH_BUFFER_BIT else 0))
             var drawable = !m.isEmpty()
-            if (drawable && loaded !== m) {
+            val xNow = extras
+            if (drawable && (loaded !== m || loadedExtras !== xNow)) {
                 // a new mesh: the .glb is written again and the renderer loads it (a new stamp makes it drop the old one)
                 try {
-                    bytes = MeshGlb.write(m, "lit")
+                    bytes = MeshGlb.write(m, "lit", xNow)
                     stamp++
                     loaded = m
+                    loadedExtras = xNow
                 } catch (e: IllegalArgumentException) {
                     drawable = false // no face with an area: nothing to draw
                 }
@@ -299,7 +304,8 @@ internal fun MeshGlLayer(
     light: String,
     shadows: Boolean,
     onHost: (MeshGlHost) -> Unit,
-    onProblem: (String) -> Unit
+    onProblem: (String) -> Unit,
+    extras: MeshExtras = MeshExtras.NONE
 ) {
     val ctx = LocalContext.current
     val problemNow by rememberUpdatedState(onProblem)
@@ -308,7 +314,7 @@ internal fun MeshGlLayer(
         onHost(host)
         onDispose { host.release() }
     }
-    SideEffect { host.submit(mesh, cam, light, shadows) }
+    SideEffect { host.submit(mesh, cam, light, shadows, extras) }
     AndroidView(
         factory = { c -> TextureView(c).apply { isOpaque = false; surfaceTextureListener = host } },
         modifier = modifier

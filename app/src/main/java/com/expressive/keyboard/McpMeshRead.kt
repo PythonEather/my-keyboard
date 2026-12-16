@@ -32,6 +32,7 @@ internal object McpMeshRead {
         val text = (if (entry.big) null else PluginPackage.read(stored, entry.path))
             ?: throw McpError("E_FAILED", "$path is kept on disk as a big file, so it cannot be read here.", "Make the mesh again with mesh_edit (fresh: true).")
         val plain = try { MeshJson.read(text) } catch (e: IllegalArgumentException) { throw McpError("E_FAILED", "$path could not be read (${e.message}).", "Fix the file or make it again with mesh_edit (fresh: true).") }
+        val extras = try { MeshExtras.readFrom(stored, path, text) } catch (e: IllegalArgumentException) { MeshExtras.NONE }
         // 12.2.0 beta 38: the report and the pictures show the part with its modifiers applied
         val mesh = try { MeshMods.bake(plain) } catch (e: IllegalArgumentException) { plain }
         val clipName = a.optString("clip")
@@ -39,7 +40,8 @@ internal object McpMeshRead {
         val clips = try { MeshAnim.readClips(text) } catch (e: IllegalArgumentException) { throw McpError("E_FAILED", "The clips of $path could not be read (${e.message}).", "Fix the file or make it again with mesh_edit (fresh: true).") }
         val clip = clips.firstOrNull { it.name.equals(clipName, ignoreCase = true) } ?: throw McpError("E_NOT_FOUND", "No clip \"$clipName\" in $path.", "Call mesh_info to list the clips of the mesh.")
         val at = if (a.has("time") && !a.isNull("time")) (finite(a.opt("time"))?.toFloat() ?: bad("\"time\" must be a number of seconds.", "For example \"time\": 0.5.")) else 0f
-        return path to MeshAnim.pose(mesh, clip, MeshAnim.wrap(clip, at))
+        val rig = extras.activeRig
+        return path to (if (rig != null) rig.pose(mesh, clip, MeshAnim.wrap(clip, at), rig.weights(mesh)) else MeshAnim.pose(mesh, clip, MeshAnim.wrap(clip, at)))
     }
 
     private fun presets(a: JSONObject, default: List<String>): List<MeshViews.Preset> {

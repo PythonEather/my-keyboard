@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 39
+
+- **PocketLight Studio: flicker warning.** A small badge at the top left of a scene says how many objects share a surface with a different looking object (z-fighting, which flickers and can add lag). Tap it to see some of the pairs.
+- **MCP: `scene_flicker`** gives an AI the same numbers, the pairs and the worst objects. Read-only.
+- **Model editor: UV unwrap.** The new Paint tab has **Unwrap**: the faces are cut into islands that face the same way, laid out in a square picture of 128, 256 or 512 pixels, and the colours the faces have are painted into it, so the model looks as before. The layout is saved in the mesh file (`uv`).
+- **Model editor: texture painting.** A finger paints the model, or the picture panel in the corner, with a round brush from 1 to 16 pixels in the palette colours. **Fill picked faces** and **Undo stroke** are there too. The picture is saved as `models/<name>.paint.png` and goes into the `.glb` as the base colour picture. A part with camo keeps its camo.
+- **Model editor: bones.** The new Bones tab makes bones (a head, a tail and a parent bone), moves them with the Step buttons, binds a part to one bone and sets how soft the pull of a bone is. With bones the `.glb` is a skin: every point follows up to four bones, with weights from the distance to each bone, and the keys of bones in the Animate tab play in games.
+- **MCP: `mesh_edit`** has the new steps `unwrap`, `tex_fill`, `tex_dab`, `tex_remove`, `bone`, `delete_bone`, `bind` and `smooth_bones`, and `key`, `delete_key`, `clear_track` and `copy_pose` take `bone`. `mesh_info` lists the picture and the bones.
+
 ## 12.2.0 beta 38
 
 - **Model editor: modifiers.** Mirror, Array, Solidify, Subdivide (flat or smooth) and Camo stay on a part as a list, so they can be taken off again. The Lit view, the saved `.glb` and the MCP pictures show the result; **Apply** makes it real faces. Faces stay as you made them in the file.

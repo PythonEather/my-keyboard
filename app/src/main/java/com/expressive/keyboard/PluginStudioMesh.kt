@@ -38,6 +38,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -92,6 +93,12 @@ import kotlin.math.roundToInt
  * Subdivide and Camo (a camouflage picture with UV coordinates). The Lit view and the saved .glb show their result while the faces stay as you
  * made them; Apply makes them real faces. The handles also work on picked points (Pick: Points).
  *
+ * 12.2.0 beta 39: Paint and Bones tabs. Unwrap (MeshTex.kt) lays the faces out in a square picture and paints their colours into it; then a finger
+ * paints the model (or the picture panel in the corner) with a round brush, and Fill paints the picked faces. The picture is saved beside the
+ * mesh as models/<name>.paint.png with its layout in the mesh file, and the .glb carries it. Bones (MeshRig.kt) are a head, a tail and a
+ * parent; with bones the .glb is a skin whose weights come from the distance to each bone, a part can be bound to one bone, and the Animate
+ * tab keys bones the way it keys parts. The picture and the bones are not part of Undo (Paint has its own Undo stroke).
+ *
  * Save writes two files into models/: `<name>.mesh.json` (what this editor opens again) and `<name>.glb` (what a game loads). A new model
  * can be put into the scene at once, the way Import model does it. The rules for faces, files and the .glb are in MeshEdit.kt.
  */
@@ -117,6 +124,29 @@ private val DURATIONS = listOf(0.5f, 1f, 2f, 4f)
 
 /** The speeds of the Play button. */
 private val SPEEDS = listOf(0.5f, 1f, 2f)
+
+/** 12.2.0 beta 39: the radius (pixels of the picture) of the paint brush. */
+private val BRUSHES = listOf(1f, 2f, 4f, 8f, 16f)
+
+/** 12.2.0 beta 39: the point [p] moved by a skin matrix (row-major 4 by 4) from MeshRig.skinMatrices; the same point when [m] is null. */
+private fun skinPoint(m: FloatArray?, p: FloatArray): FloatArray =
+    if (m == null) p else floatArrayOf(
+        m[0] * p[0] + m[1] * p[1] + m[2] * p[2] + m[3],
+        m[4] * p[0] + m[5] * p[1] + m[6] * p[2] + m[7],
+        m[8] * p[0] + m[9] * p[1] + m[10] * p[2] + m[11]
+    )
+
+/** True when bone [i] sits (through its parents) on bone [anc]. */
+private fun boneSitsOn(rig: MeshRig, i: Int, anc: Int): Boolean {
+    var up = rig.bones.getOrNull(i)?.parent ?: -1
+    var n = 0
+    while (up != -1 && n <= rig.bones.size) {
+        if (up == anc) return true
+        up = rig.bones.getOrNull(up)?.parent ?: -1
+        n++
+    }
+    return false
+}
 
 /** The distances (units) of Merge: points closer than this are joined. */
 private val MERGE_DISTANCES = listOf(0.01f, 0.05f, 0.1f, 0.25f)
@@ -297,6 +327,19 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
     var playing by remember { mutableStateOf(false) }
     var playSpeed by remember { mutableFloatStateOf(1f) }
     var namingClip by remember { mutableStateOf(false) }
+    // 12.2.0 beta 39: the painted picture and the bones
+    var extras by remember { mutableStateOf(MeshExtras.NONE) }
+    var texSize by remember { mutableIntStateOf(MeshTex.DEFAULT_SIZE) }
+    var brushPx by remember { mutableFloatStateOf(3f) }
+    var paintMode by remember { mutableStateOf(true) } // true: one finger paints; false: one finger turns the view
+    var uvPanel by remember { mutableStateOf(true) }
+    var boneIdx by remember { mutableIntStateOf(0) }
+    var boneEnd by remember { mutableIntStateOf(2) } // which end the Move buttons move: 0 head, 1 tail, 2 both
+    var namingBone by remember { mutableStateOf(false) }
+    var boneParentMenu by remember { mutableStateOf(false) }
+    var animBone by remember { mutableIntStateOf(-1) } // Animate tab: the bone being keyed, or -1 for a part
+    val paintUndo = remember { ArrayList<IntArray>() }
+    var paintUndoCount by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val litCache = remember { MeshLit.Cache() }
     val litThread = remember { Executors.newSingleThreadExecutor { r -> Thread(r, "mesh-lit").also { it.isDaemon = true } } }
@@ -308,10 +351,25 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
     val gpuShown = lit && gpu && gpuProblem == null
     val animClip = if (tab == 1) clips.getOrNull(clipIdx) else null
     val shownTime = (animTime * 20f).roundToInt() / 20f
-    val shown = remember(state.mesh, animClip, shownTime) { if (animClip != null) MeshAnim.pose(state.mesh, animClip, shownTime) else state.mesh }
+    // 12.2.0 beta 39: with bones the pose is the skin of the bones (the keys of parts are not used, as in the .glb)
+    val rigNow = extras.activeRig
+    val shownWeights = remember(state.mesh, rigNow) { rigNow?.weights(state.mesh) }
+    val shown = remember(state.mesh, animClip, shownTime, rigNow, shownWeights) {
+        if (animClip == null) state.mesh
+        else if (rigNow != null && shownWeights != null) rigNow.pose(state.mesh, animClip, shownTime, shownWeights)
+        else MeshAnim.pose(state.mesh, animClip, shownTime)
+    }
     // 12.2.0 beta 38: the Lit view draws the mesh with the modifiers of its parts applied (then the pose of the clip); picking and the lines stay on the plain faces
     val bakedBase = remember(state.mesh) { try { MeshMods.bake(state.mesh) } catch (e: IllegalArgumentException) { state.mesh } }
-    val litMesh = remember(bakedBase, animClip, shownTime) { if (animClip != null) MeshAnim.pose(bakedBase, animClip, shownTime) else bakedBase }
+    val bakedNow by rememberUpdatedState(bakedBase) // for the touch handlers, which live longer than one composition
+    val bakedWeights = remember(bakedBase, rigNow) { rigNow?.weights(bakedBase) }
+    val litMesh = remember(bakedBase, animClip, shownTime, rigNow, bakedWeights) {
+        if (animClip == null) bakedBase
+        else if (rigNow != null && bakedWeights != null) rigNow.pose(bakedBase, animClip, shownTime, bakedWeights)
+        else MeshAnim.pose(bakedBase, animClip, shownTime)
+    }
+    // the GPU view gets the painted picture (the bones are posed above, so they stay out of the .glb it loads)
+    val gpuExtras = remember(extras.tex) { if (extras.tex == null) MeshExtras.NONE else MeshExtras(extras.tex, null) }
     LaunchedEffect(litMesh, cam, viewPx, lit, sunLight, gpuShown) {
         if (!lit || gpuShown || viewPx.width < 8 || viewPx.height < 8) return@LaunchedEffect
         val sz = MeshLit.sizeFor(viewPx.width, viewPx.height)
@@ -435,10 +493,83 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
         }
     }
 
+    /** The track the Animate tab keys now: a bone ("bone:" and its name) or the chosen part. */
+    fun animTrack(): String {
+        val b = extras.activeRig?.bones?.getOrNull(animBone)
+        return if (b != null) MeshRig.TRACK + b.name else state.mesh.parts[activePart.coerceIn(0, state.mesh.parts.size - 1)].name
+    }
+
+    /** 12.2.0 beta 39: a change of the bones (not part of Undo). */
+    fun setRig(r: MeshRig) {
+        extras = extras.withRig(r)
+        dirty = true
+        message = null
+    }
+
+    fun moveBone(dx: Float, dy: Float, dz: Float) {
+        val rig = extras.rig ?: return
+        val b = rig.bones.getOrNull(boneIdx) ?: return
+        val h = if (boneEnd == 1) b.head else floatArrayOf(b.head[0] + dx, b.head[1] + dy, b.head[2] + dz)
+        val t = if (boneEnd == 0) b.tail else floatArrayOf(b.tail[0] + dx, b.tail[1] + dy, b.tail[2] + dz)
+        setRig(rig.put(MeshBone(b.name, h, t, b.parent)))
+    }
+
+    fun deleteBone() {
+        val rig = extras.rig ?: return
+        val b = rig.bones.getOrNull(boneIdx) ?: return
+        setRig(rig.remove(boneIdx))
+        // the keys of that bone go with it
+        clips = clips.map { c -> c.withTracks(c.tracks.filter { !it.part.equals(MeshRig.TRACK + b.name, ignoreCase = true) }) }
+        boneIdx = 0
+        animBone = -1
+    }
+
+    fun pushPaintUndo(snapshot: IntArray) {
+        paintUndo.add(snapshot)
+        while (paintUndo.size > 12) paintUndo.removeAt(0)
+        paintUndoCount = paintUndo.size
+    }
+
+    fun undoPaint() {
+        val t = extras.tex ?: return
+        if (paintUndo.isEmpty()) return
+        val snap = paintUndo.removeAt(paintUndo.size - 1)
+        paintUndoCount = paintUndo.size
+        if (snap.size == t.size * t.size) {
+            extras = extras.withTex(t.withPixels(snap))
+            dirty = true
+        }
+    }
+
+    /** Unwraps the faces the .glb has into a picture (MeshTex) and paints the colours they have now into it. */
+    fun unwrapNow() {
+        if (state.mesh.isEmpty()) { message = uiL("Nothing to unwrap: the mesh has no faces.", "Нечего разворачивать: в сетке нет граней."); return }
+        val made = try { MeshTex.unwrap(bakedBase, texSize) } catch (e: IllegalArgumentException) { message = e.message; return }
+        extras = extras.withTex(made)
+        paintUndo.clear()
+        paintUndoCount = 0
+        dirty = true
+        message = uiL("Unwrapped: ${made.line()}. The colours of the faces are in the picture.", "Развёртка готова: ${made.line()}. Цвета граней уже в картинке.")
+        ScriptHost.log(pluginId, "mesh: unwrapped ${bakedBase.faces.size} faces into a ${made.size} x ${made.size} picture")
+    }
+
+    /** Fills the picture under the picked faces with the colour. */
+    fun fillPicked() {
+        val t = extras.tex ?: return
+        if (!t.fits(bakedBase)) { message = uiL("The faces changed since the unwrap. Unwrap again.", "Грани изменились после развёртки. Разверните снова."); return }
+        if (bakedBase.faces.size != state.mesh.faces.size) { message = uiL("Apply the modifiers first: the picked faces are numbered before them.", "Сначала примените модификаторы: выбранные грани нумеруются до них."); return }
+        val faces = state.sel.filter { it in t.uv.indices }
+        if (faces.isEmpty()) { message = uiL("Pick faces first.", "Сначала выберите грани."); return }
+        pushPaintUndo(t.pixels)
+        extras = extras.withTex(MeshTex.fill(t, faces, color))
+        dirty = true
+        message = null
+    }
+
     /** Sets the pose of the chosen part at the current time: [f] changes the nine numbers (move x y z, turn x y z, scale x y z). */
     fun editPose(f: (FloatArray) -> Unit) {
         val c = clips.getOrNull(clipIdx) ?: return
-        val part = state.mesh.parts[activePart.coerceIn(0, state.mesh.parts.size - 1)].name
+        val part = animTrack()
         val v = MeshAnim.sample(c.trackOf(part), animTime).copyOf()
         f(v)
         try {
@@ -504,6 +635,11 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
             emptyList()
         }
         clipIdx = 0; animTime = 0f; playing = false
+        extras = try { MeshExtras.readFrom(current, path, text) } catch (e: IllegalArgumentException) {
+            message = uiL("The picture or bones of $path could not be read (${e.message}).", "Картинка или кости $path не прочитаны (${e.message}).")
+            MeshExtras.NONE
+        }
+        paintUndo.clear(); paintUndoCount = 0; boneIdx = 0; animBone = -1
         frame()
         ScriptHost.log(pluginId, "mesh: opened $path (${mesh.faces.size} faces, ${mesh.triangleCount} triangles)")
     }
@@ -521,9 +657,11 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
             return
         }
         try {
-            val glb = MeshGlb.write(mesh, stem, clips)
-            var s = PluginPackage.putBytes(current, srcPath, MeshJson.write(mesh, stem, clips).toByteArray(Charsets.UTF_8), replace = true)
+            val glb = MeshGlb.write(mesh, stem, clips, extras)
+            var s = PluginPackage.putBytes(current, srcPath, MeshJson.write(mesh, stem, clips, extras).toByteArray(Charsets.UTF_8), replace = true)
+            s = MeshExtras.putPicture(s, srcPath, extras)
             s = PluginPackage.putBytes(s, glbPath, glb, replace = true)
+            val texLeftOut = extras.tex?.let { !it.fits(MeshMods.bake(mesh)) } == true
             val isNew = glbPath !in paths
             current = s
             name = stem
@@ -531,7 +669,8 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
             // the Studio's scene shows the new file at once, and a model that was not there before goes into the scene (as Import model does)
             GlTextureFiles.registerBytes(pluginId, glbPath, glb)
             if (isNew && addToScene) StudioAddModels.request(pluginId, listOf(glbPath))
-            message = uiL("Saved $glbPath.", "Сохранено: $glbPath.")
+            message = uiL("Saved $glbPath.", "Сохранено: $glbPath.") +
+                (if (texLeftOut) uiL(" The picture is not in the .glb: the faces changed since the unwrap. Unwrap again.", " Картинки нет в .glb: грани изменились после развёртки. Разверните снова.") else "")
             ScriptHost.log(pluginId, "mesh: saved $glbPath (${mesh.faces.size} faces, ${mesh.triangleCount} triangles, ${ModelReport.sizeText(glb.size)}) and $srcPath")
             onSaved(s, glbPath)
         } catch (e: IllegalArgumentException) {
@@ -566,6 +705,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                         cam = MeshCam()
                         ptSel = emptySet(); edgeSel = emptySet()
                         clips = emptyList(); clipIdx = 0; animTime = 0f; playing = false
+                        extras = MeshExtras.NONE; paintUndo.clear(); paintUndoCount = 0; boneIdx = 0; animBone = -1
                     }
                     Box {
                         MeshBtn(uiL("Open", "Открыть"), Modifier.width(60.dp)) { openMenu = true }
@@ -633,7 +773,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                             if (gpuShown) {
                                 MeshGlLayer(
                                     Modifier.fillMaxSize(), litMesh, cam, if (sunLight) MeshLit.SUN else MeshLit.CAMERA, gpuShadow,
-                                    onHost = { gpuHost = it }, onProblem = { gpuProblem = it }
+                                    onHost = { gpuHost = it }, onProblem = { gpuProblem = it }, extras = gpuExtras
                                 )
                             }
                             Canvas(
@@ -679,6 +819,39 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                                 dirty = true
                                                 message = null
                                             }
+                                        }
+                                    }
+                                    // 12.2.0 beta 39: Paint tab, one finger paints the model; the stroke is one Undo stroke, and a second finger stops it
+                                    .pointerInput(Unit) {
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                            if (tab != 2 || !paintMode) return@awaitEachGesture
+                                            val tex0 = extras.tex ?: return@awaitEachGesture
+                                            if (!tex0.fits(bakedNow)) return@awaitEachGesture
+                                            val first = MeshTex.hit(bakedNow, tex0, MeshView(cam, size.width.toFloat(), size.height.toFloat()), cam.ortho, down.position.x, down.position.y) ?: return@awaitEachGesture
+                                            down.consume()
+                                            val work = tex0.pixels.copyOf()
+                                            var lastU = first.u
+                                            var lastV = first.v
+                                            var lastFace = first.face
+                                            MeshTex.stroke(work, tex0.size, lastU, lastV, lastU, lastV, brushPx, color)
+                                            extras = extras.withTex(tex0.withPixels(work))
+                                            while (true) {
+                                                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                                if (ev.changes.size > 1) break
+                                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                                ch.consume()
+                                                if (!ch.pressed) break
+                                                val h = MeshTex.hit(bakedNow, tex0, MeshView(cam, size.width.toFloat(), size.height.toFloat()), cam.ortho, ch.position.x, ch.position.y)
+                                                if (h == null) { lastFace = -1; continue }
+                                                if (h.face == lastFace) MeshTex.stroke(work, tex0.size, lastU, lastV, h.u, h.v, brushPx, color)
+                                                else MeshTex.stroke(work, tex0.size, h.u, h.v, h.u, h.v, brushPx, color)
+                                                lastU = h.u; lastV = h.v; lastFace = h.face
+                                                extras = extras.withTex(tex0.withPixels(work))
+                                            }
+                                            pushPaintUndo(tex0.pixels)
+                                            dirty = true
+                                            message = null
                                         }
                                     }
                                     .pointerInput(Unit) {
@@ -800,6 +973,20 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                         line(pt.px, pt.py, pt.pz - 0.2f, pt.px, pt.py, pt.pz + 0.2f, pc, 3f)
                                     }
                                 }
+                                // 12.2.0 beta 39: the bones (in the Animate tab in the pose the clip gives them), the chosen one in orange
+                                val rg = extras.activeRig
+                                if (rg != null && (tab == 1 || tab == 3)) {
+                                    val sk = if (tab == 1 && animClip != null) rg.skinMatrices(animClip, shownTime) else null
+                                    for ((bi, b) in rg.bones.withIndex()) {
+                                        val chosen = if (tab == 3) bi == boneIdx else bi == animBone
+                                        val bc = if (chosen) Color(0xFFFF9800) else Color(0xFF4FC3F7)
+                                        val h = skinPoint(sk?.getOrNull(bi), b.head)
+                                        val t = skinPoint(sk?.getOrNull(bi), b.tail)
+                                        line(h[0], h[1], h[2], t[0], t[1], t[2], bc, if (chosen) 5f else 3f)
+                                        if (view.project(h[0], h[1], h[2], tmp)) drawCircle(bc, if (chosen) 10f else 6f, Offset(tmp[0], tmp[1]))
+                                        if (view.project(t[0], t[1], t[2], tmp)) drawCircle(bc.copy(alpha = 0.7f), if (chosen) 6f else 4f, Offset(tmp[0], tmp[1]))
+                                    }
+                                }
                                 // the points or edges that a tap can pick (Pick: Points or Edges), the picked ones bigger and orange
                                 if (tab == 0 && pickMode == 1) {
                                     val picked = ptSel
@@ -869,6 +1056,11 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                     if (pickMode == 1) uiL("${ptSel.size} points picked", "выбрано точек: ${ptSel.size}") else uiL("${edgeSel.size} edges picked", "выбрано рёбер: ${edgeSel.size}"),
                                     fontSize = 11.sp, color = Color(0xFFFFC107)
                                 )
+                                if (tab == 2) Text(
+                                    if (extras.tex == null) uiL("Paint: press Unwrap first", "Краска: сначала нажмите Развернуть")
+                                    else if (paintMode) uiL("One finger paints", "Один палец рисует") else uiL("One finger turns the view", "Один палец вращает вид"),
+                                    fontSize = 11.sp, color = Color(0xFF80CBC4)
+                                )
                                 if (tab == 1) {
                                     val cl = clips.getOrNull(clipIdx)
                                     Text(
@@ -880,6 +1072,56 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                     uiL("Many triangles for a cheap phone.", "Много треугольников для слабого телефона."),
                                     fontSize = 11.sp, color = Color(0xFFFFB74D)
                                 )
+                            }
+                            // 12.2.0 beta 39: the picture and the layout of the faces in it; a finger paints it too
+                            val texV = extras.tex
+                            if (tab == 2 && uvPanel && texV != null) {
+                                val uvSidePx = with(LocalDensity.current) { 172.dp.toPx() }
+                                val uvBmp = remember(texV) { Bitmap.createBitmap(texV.pixels, texV.size, texV.size, Bitmap.Config.ARGB_8888).asImageBitmap() }
+                                val uvPath = remember(texV.uv, uvSidePx) {
+                                    Path().also { p ->
+                                        for (f in texV.uv) {
+                                            val n = f.size / 2
+                                            if (n < 3) continue
+                                            p.moveTo(f[0] * uvSidePx, f[1] * uvSidePx)
+                                            for (k in 1 until n) p.lineTo(f[k * 2] * uvSidePx, f[k * 2 + 1] * uvSidePx)
+                                            p.close()
+                                        }
+                                    }
+                                }
+                                Canvas(
+                                    Modifier.align(Alignment.BottomEnd).padding(8.dp).size(172.dp).background(Color(0xFF111111)).border(1.dp, Color(0x99FFFFFF))
+                                        .pointerInput(Unit) {
+                                            awaitEachGesture {
+                                                val down = awaitFirstDown(requireUnconsumed = false)
+                                                val t0 = extras.tex ?: return@awaitEachGesture
+                                                val side = size.width.toFloat().coerceAtLeast(1f)
+                                                val work = t0.pixels.copyOf()
+                                                var lu = (down.position.x / side).coerceIn(0f, 1f)
+                                                var lv = (down.position.y / side).coerceIn(0f, 1f)
+                                                down.consume()
+                                                MeshTex.stroke(work, t0.size, lu, lv, lu, lv, brushPx, color)
+                                                extras = extras.withTex(t0.withPixels(work))
+                                                while (true) {
+                                                    val ev = awaitPointerEvent()
+                                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                                    ch.consume()
+                                                    if (!ch.pressed) break
+                                                    val u = (ch.position.x / side).coerceIn(0f, 1f)
+                                                    val v = (ch.position.y / side).coerceIn(0f, 1f)
+                                                    MeshTex.stroke(work, t0.size, lu, lv, u, v, brushPx, color)
+                                                    lu = u; lv = v
+                                                    extras = extras.withTex(t0.withPixels(work))
+                                                }
+                                                pushPaintUndo(t0.pixels)
+                                                dirty = true
+                                                message = null
+                                            }
+                                        }
+                                ) {
+                                    drawImage(uvBmp, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), filterQuality = FilterQuality.None)
+                                    drawPath(uvPath, Color(0x88000000), style = Stroke(width = 1f))
+                                }
                             }
                             if (m.isEmpty()) Text(
                                 uiL("Add a shape to start (Box, Cylinder, Wedge or Plane).", "Добавьте фигуру, чтобы начать (Box, Cylinder, Wedge или Plane)."),
@@ -893,15 +1135,17 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
 
                     val tools: @Composable (Modifier) -> Unit = { mod ->
                         Column(mod.verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                MeshBtn(uiL("Model", "Модель"), Modifier.weight(1f), selected = tab == 0) { tab = 0; playing = false }
-                                MeshBtn(uiL("Animate", "Анимация"), Modifier.weight(1f), selected = tab == 1) { tab = 1 }
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn(uiL("Model", "Модель"), Modifier.width(66.dp), selected = tab == 0) { tab = 0; playing = false }
+                                MeshBtn(uiL("Animate", "Анимация"), Modifier.width(82.dp), selected = tab == 1) { tab = 1 }
+                                MeshBtn(uiL("Paint", "Краска"), Modifier.width(62.dp), selected = tab == 2) { tab = 2; playing = false }
+                                MeshBtn(uiL("Bones", "Кости"), Modifier.width(62.dp), selected = tab == 3) { tab = 3; playing = false }
                             }
                             if (tab == 1) {
                                 val clip = clips.getOrNull(clipIdx)
                                 val parts = state.mesh.parts
                                 val apNow = activePart.coerceIn(0, parts.size - 1)
-                                val partName = parts[apNow].name
+                                val partName = animTrack()
                                 MeshLabel(uiL("Clips (an animation of the parts: a turret turn, a walk cycle)", "Клипы (анимация деталей: поворот башни, ходьба)"))
                                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     for (i in clips.indices) MeshBtn(clips[i].name, selected = i == clipIdx) { clipIdx = i; animTime = 0f; playing = false }
@@ -931,7 +1175,14 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                 MeshLabel(String.format(java.util.Locale.US, "%.2f s / %.2f s", animTime, clip.duration))
                                 MeshLabel(uiL("Part (a chip picks it; the keys below are its keys)", "Деталь (нажатие выбирает; ниже её ключи)"))
                                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    for (i in parts.indices) MeshBtn(parts[i].name, selected = i == apNow) { activePart = i; pickOnly(state.mesh.facesOf(i).toSet()) }
+                                    for (i in parts.indices) MeshBtn(parts[i].name, selected = animBone < 0 && i == apNow) { animBone = -1; activePart = i; pickOnly(state.mesh.facesOf(i).toSet()) }
+                                }
+                                val rigA = extras.activeRig
+                                if (rigA != null) {
+                                    MeshLabel(uiL("This model has bones: the .glb has the keys of bones only. A chip picks the bone whose keys are below.", "У модели есть кости: в .glb попадают только ключи костей. Нажатие выбирает кость, чьи ключи ниже."))
+                                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        for (i in rigA.bones.indices) MeshBtn(rigA.bones[i].name, selected = i == animBone) { animBone = i; boneIdx = i }
+                                    }
                                 }
                                 val track = clip.trackOf(partName)
                                 if (track == null || track.keys.isEmpty()) {
@@ -1007,6 +1258,125 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                     MeshBtn(uiL("Reset", "Сброс"), Modifier.weight(1f)) { editPose { for (q in 0..8) it[q] = MeshAnim.REST[q] } }
                                 }
                                 MeshLabel(uiL("The clips are saved in the mesh file and in the .glb, so a game can play them by name.", "Клипы сохраняются в файле сетки и в .glb: игра может играть их по имени."))
+                                return@Column
+                            }
+                            if (tab == 2) {
+                                val tex = extras.tex
+                                val fits = tex != null && tex.fits(bakedBase)
+                                MeshLabel(uiL("Paint: unwrap once, then paint the model with a finger, or paint in the picture panel. The picture goes into the .glb.", "Краска: разверните один раз, потом рисуйте пальцем по модели или в панели картинки. Картинка попадёт в .glb."))
+                                MeshLabel(
+                                    if (tex == null) uiL("No picture yet. Unwrap makes one and paints the colours of the faces into it.", "Картинки пока нет. Развёртка создаёт её и красит в цвета граней.")
+                                    else tex.line() + (if (fits) "" else uiL(". The faces changed since the unwrap: unwrap again (the painting is lost).", ". Грани изменились после развёртки: разверните снова (рисунок пропадёт)."))
+                                )
+                                MeshLabel(uiL("Picture size", "Размер картинки"))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    for (sz in MeshTex.SIZES) MeshBtn(sz.toString(), Modifier.weight(1f), selected = texSize == sz) { texSize = sz }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    MeshBtn(uiL("Unwrap", "Развернуть"), Modifier.weight(1f), enabled = !state.mesh.isEmpty()) { unwrapNow() }
+                                    MeshBtn(uiL("Remove picture", "Убрать картинку"), Modifier.weight(1f), enabled = tex != null) {
+                                        extras = extras.withTex(null); paintUndo.clear(); paintUndoCount = 0; dirty = true; message = null
+                                    }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    MeshBtn(uiL("Finger paints", "Палец рисует"), Modifier.weight(1f), selected = paintMode) { paintMode = true }
+                                    MeshBtn(uiL("Finger turns view", "Палец вращает"), Modifier.weight(1f), selected = !paintMode) { paintMode = false }
+                                }
+                                MeshBtn(uiL("Picture panel (paint there too)", "Панель картинки (рисовать и там)"), Modifier.fillMaxWidth(), selected = uvPanel) { uvPanel = !uvPanel }
+                                MeshLabel(uiL("Brush (radius in picture pixels)", "Кисть (радиус в пикселях картинки)"))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    for (b in BRUSHES) MeshBtn(b.toInt().toString(), Modifier.weight(1f), selected = brushPx == b) { brushPx = b }
+                                }
+                                MeshLabel(uiL("Colour", "Цвет"))
+                                for (rowColors in PALETTE.chunked(6)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        for (c in rowColors) {
+                                            Box(
+                                                Modifier.weight(1f).height(30.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF000000.toInt() or c))
+                                                    .border(if (c == color) 3.dp else 1.dp, if (c == color) cs.primary else Color(0x55000000), RoundedCornerShape(4.dp))
+                                                    .clickable { color = c }
+                                            )
+                                        }
+                                    }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    MeshBtn(uiL("Fill picked faces", "Залить выбранные"), Modifier.weight(1f), enabled = fits && state.sel.isNotEmpty()) { fillPicked() }
+                                    MeshBtn(uiL("Undo stroke", "Отмена мазка"), Modifier.weight(1f), enabled = paintUndoCount > 0) { undoPaint() }
+                                }
+                                MeshLabel(uiL("A part with a camo modifier keeps its camo and is not painted. Painting is not part of Undo above; use Undo stroke.", "Деталь с камуфляжем остаётся с камуфляжем и не красится. Рисунок не входит в общую отмену; есть Отмена мазка."))
+                                if (!gpuShown || !gpuReady) MeshLabel(uiL("The painted picture shows in the GPU view (Model tab, Look). Without it the view shows the old face colours; the picture panel always shows the picture.", "Рисунок виден в GPU-виде (вкладка Модель, Вид). Без него в окне старые цвета граней; панель картинки всегда показывает рисунок."))
+                                return@Column
+                            }
+                            if (tab == 3) {
+                                val rig = extras.rig ?: MeshRig(emptyList())
+                                val bn = rig.bones.getOrNull(boneIdx)
+                                val ap3 = activePart.coerceIn(0, state.mesh.parts.size - 1)
+                                MeshLabel(uiL("Bones: a bone turns round its head and carries the bones that sit on it. With bones the .glb is a skin: every point follows the nearest bones (up to four).", "Кости: кость поворачивается вокруг головы и несёт кости, что на ней стоят. С костями .glb — это скин: каждая точка следует за ближайшими костями (до четырёх)."))
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    for (i in rig.bones.indices) MeshBtn(rig.bones[i].name, selected = i == boneIdx) { boneIdx = i }
+                                    MeshBtn(uiL("+ Bone", "+ Кость")) { namingBone = true }
+                                }
+                                if (bn == null) {
+                                    MeshLabel(uiL("No bones yet. + Bone puts one in the middle of the picked faces (or at the origin), pointing up.", "Костей пока нет. + Кость ставит её в центр выбранных граней (или в начало), вверх."))
+                                    return@Column
+                                }
+                                MeshLabel(String.format(java.util.Locale.US, "%s: head [%.2f, %.2f, %.2f]  tail [%.2f, %.2f, %.2f]", bn.name, bn.head[0], bn.head[1], bn.head[2], bn.tail[0], bn.tail[1], bn.tail[2]))
+                                MeshLabel(uiL("Move (Step) which end", "Двигать (шаг): какой конец"))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    MeshBtn(uiL("Head", "Голова"), Modifier.weight(1f), selected = boneEnd == 0) { boneEnd = 0 }
+                                    MeshBtn(uiL("Tail", "Хвост"), Modifier.weight(1f), selected = boneEnd == 1) { boneEnd = 1 }
+                                    MeshBtn(uiL("Both", "Оба"), Modifier.weight(1f), selected = boneEnd == 2) { boneEnd = 2 }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    for (s in STEPS) MeshBtn(if (s >= 1f) "1" else s.toString(), Modifier.weight(1f), selected = step == s) { step = s }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    MeshBtn("−X", Modifier.weight(1f)) { moveBone(-step, 0f, 0f) }
+                                    MeshBtn("−Y", Modifier.weight(1f)) { moveBone(0f, -step, 0f) }
+                                    MeshBtn("−Z", Modifier.weight(1f)) { moveBone(0f, 0f, -step) }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    MeshBtn("+X", Modifier.weight(1f)) { moveBone(step, 0f, 0f) }
+                                    MeshBtn("+Y", Modifier.weight(1f)) { moveBone(0f, step, 0f) }
+                                    MeshBtn("+Z", Modifier.weight(1f)) { moveBone(0f, 0f, step) }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    MeshBtn(uiL("Head to picked", "Голова в центр выбранных"), Modifier.weight(1f), enabled = state.sel.isNotEmpty()) {
+                                        MeshGizmo.center(state.mesh, state.sel)?.let { c -> setRig(rig.put(MeshBone(bn.name, floatArrayOf(c[0], c[1], c[2]), bn.tail, bn.parent))) }
+                                    }
+                                    MeshBtn(uiL("Tail to picked", "Хвост в центр выбранных"), Modifier.weight(1f), enabled = state.sel.isNotEmpty()) {
+                                        MeshGizmo.center(state.mesh, state.sel)?.let { c -> setRig(rig.put(MeshBone(bn.name, bn.head, floatArrayOf(c[0], c[1], c[2]), bn.parent))) }
+                                    }
+                                }
+                                Box(Modifier.fillMaxWidth()) {
+                                    MeshBtn(
+                                        uiL("Sits on: ", "Стоит на: ") + (rig.bones.getOrNull(bn.parent)?.name ?: uiL("nothing", "ничём")),
+                                        Modifier.fillMaxWidth()
+                                    ) { boneParentMenu = true }
+                                    DropdownMenu(expanded = boneParentMenu, onDismissRequest = { boneParentMenu = false }) {
+                                        DropdownMenuItem(text = { Text(uiL("Nothing", "Ничём")) }, onClick = { boneParentMenu = false; setRig(rig.put(MeshBone(bn.name, bn.head, bn.tail, -1))) })
+                                        for (j in rig.bones.indices) {
+                                            if (j != boneIdx && !boneSitsOn(rig, j, boneIdx)) DropdownMenuItem(text = { Text(rig.bones[j].name) }, onClick = { boneParentMenu = false; setRig(rig.put(MeshBone(bn.name, bn.head, bn.tail, j))) })
+                                        }
+                                    }
+                                }
+                                MeshLabel(uiL("Bind a part to this bone (all its points follow this bone alone; a turret, a wheel)", "Привязать деталь к этой кости (все её точки следуют только за ней; башня, колесо)"))
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    for (i in state.mesh.parts.indices) MeshBtn(state.mesh.parts[i].name, selected = i == ap3) { activePart = i }
+                                }
+                                val partName3 = state.mesh.parts[ap3].name
+                                val bound = rig.pins.entries.firstOrNull { it.key.equals(partName3, ignoreCase = true) }?.value
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    MeshBtn(uiL("Bind $partName3 here", "Привязать $partName3"), Modifier.weight(1f), selected = bound.equals(bn.name, ignoreCase = true)) { setRig(rig.pin(partName3, bn.name)) }
+                                    MeshBtn(uiL("Let go", "Отпустить"), Modifier.weight(1f), enabled = bound != null) { setRig(rig.pin(partName3, null)) }
+                                }
+                                if (bound != null) MeshLabel(uiL("Part $partName3 follows bone $bound alone.", "Деталь $partName3 следует только за костью $bound."))
+                                MeshLabel(uiL("Smooth: how far a bone's pull reaches over the next one (0 is hard)", "Мягкость: как далеко тянет кость поверх соседней (0 — жёстко)"))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    for (sv in listOf(0f, 0.3f, 0.6f, 1f)) MeshBtn(sv.toString(), Modifier.weight(1f), selected = abs(rig.smooth - sv) < 0.01f) { setRig(rig.withSmooth(sv)) }
+                                }
+                                MeshBtn(uiL("Delete bone ${bn.name}", "Удалить кость ${bn.name}"), Modifier.fillMaxWidth()) { deleteBone() }
+                                MeshLabel(uiL("Key the bones in the Animate tab. The weights are made when the model is drawn or saved. Bones are not part of Undo.", "Ключи костей ставятся на вкладке Анимация. Веса считаются при показе и сохранении. Кости не входят в Отмену."))
                                 return@Column
                             }
                             val any = state.sel.isNotEmpty()
@@ -1402,6 +1772,37 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                     }) { Text(uiL("Make", "Создать")) }
                 },
                 dismissButton = { TextButton(onClick = { namingClip = false }) { Text(uiL("Cancel", "Отмена")) } }
+            )
+        }
+        if (namingBone) {
+            var boneText by remember { mutableStateOf(MeshRig.freeName(extras.rig, "bone")) }
+            AlertDialog(
+                onDismissRequest = { namingBone = false },
+                title = { Text(uiL("New bone", "Новая кость")) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(boneText, { boneText = it }, singleLine = true, label = { Text(uiL("Name", "Имя")) })
+                        Text(
+                            uiL("Its head goes to the middle of the picked faces (or the origin) and it points up. Move it with the buttons.", "Голова встанет в центр выбранных граней (или в начало), кость смотрит вверх. Двигайте её кнопками."),
+                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        namingBone = false
+                        val rig = extras.rig ?: MeshRig(emptyList())
+                        val c = if (state.sel.isNotEmpty()) MeshGizmo.center(state.mesh, state.sel) else null
+                        val head = if (c != null) floatArrayOf(c[0], c[1], c[2]) else floatArrayOf(0f, 0f, 0f)
+                        try {
+                            setRig(rig.put(MeshBone(MeshRig.freeName(rig, boneText), head, floatArrayOf(head[0], head[1] + 0.5f, head[2]), -1)))
+                            boneIdx = (extras.rig?.bones?.size ?: 1) - 1
+                        } catch (e: IllegalArgumentException) {
+                            message = e.message
+                        }
+                    }) { Text(uiL("Make", "Создать")) }
+                },
+                dismissButton = { TextButton(onClick = { namingBone = false }) { Text(uiL("Cancel", "Отмена")) } }
             )
         }
         if (confirmClose) {

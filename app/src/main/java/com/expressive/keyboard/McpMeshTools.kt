@@ -19,6 +19,10 @@ import org.json.JSONObject
  *    delete_clip). The clips are kept in the mesh file and survive later mesh_edit calls. mesh_info lists the clips and, with points, the
  *    numbered points. mesh_view can draw the pose of a clip.
  *
+ *  - 12.2.0 beta 39: mesh_edit also unwraps the faces into a picture (unwrap), paints the picture (tex_fill, tex_dab, tex_remove) and builds a
+ *    skeleton (bone, delete_bone, bind, smooth_bones); key, delete_key, clear_track and copy_pose take a bone instead of a part. The picture is
+ *    kept in models/<name>.paint.png, the layout and the bones in the mesh file. mesh_info lists them.
+ *
  * No Android classes here, so it is unit-tested on a plain JVM.
  */
 internal object McpMeshes {
@@ -62,7 +66,10 @@ internal object McpMeshes {
             val glb = entries.firstOrNull { it.path == MeshJson.glbPath(e.path) }?.bytes
             var clipNote: String? = null
             val clips = try { MeshAnim.readClips(text) } catch (ex: IllegalArgumentException) { clipNote = "The clips of this file could not be read (${ex.message})."; emptyList<MeshClip>() }
-            var block = MeshInfo.lines(e.path, mesh, glb, clips).joinToString("\n")
+            var extraNote: String? = null
+            val extras = try { MeshExtras.readFrom(stored, e.path, text) } catch (ex: IllegalArgumentException) { extraNote = "The picture or bones of this file could not be read (${ex.message})."; MeshExtras.NONE }
+            var block = MeshInfo.lines(e.path, mesh, glb, clips, extras).joinToString("\n")
+            if (extraNote != null) block += "\n" + extraNote
             if (clipNote != null) block += "\n" + clipNote
             if (a.optBoolean("points", false)) {
                 val lines = MeshPoints.pointLines(mesh, emptyList(), MAX_POINTS)
@@ -133,13 +140,36 @@ internal object McpMeshes {
 
     private fun replaceClip(clips: List<MeshClip>, at: Int, with: MeshClip): List<MeshClip> = clips.mapIndexed { k, c -> if (k == at) with else c }
 
+    /** The track a key step works on: the bone in \"bone\" (its track is \"bone:\" and the name) or else the part in \"part\". */
+    private fun trackName(st: MeshState, extras: MeshExtras, o: JSONObject, label: String, boneKey: String = "bone", partKey: String = "part"): String {
+        if (o.has(boneKey) && !o.isNull(boneKey)) {
+            val rig = extras.activeRig ?: bad("$label: the mesh has no bones.", "Make one first with { \"op\": \"bone\", \"name\": \"spine\", \"head\": [0, 0, 0] }.")
+            val bi = rig.find(o.optString(boneKey))
+            if (bi < 0) bad("$label: there is no bone called \"${o.optString(boneKey)}\".", "The bones are: ${rig.bones.joinToString(", ") { it.name }}.")
+            return MeshRig.TRACK + rig.bones[bi].name
+        }
+        return st.mesh.parts[partOf(st.mesh, o.optString(partKey), label)].name
+    }
+
+    /** The picture of [extras] when its layout is for the faces [baked] (the mesh with its modifiers applied), else a clear error. */
+    private fun fitTex(extras: MeshExtras, baked: EditMesh, label: String): MeshTex =
+        extras.tex?.takeIf { it.fits(baked) } ?: bad("$label: the mesh has no picture that fits its faces.", "Send { \"op\": \"unwrap\" } first, and again after a step that adds, cuts or deletes faces.")
+
+    /** [key] of [o] as a place in the picture: [u, v], each from 0 to 1. */
+    private fun uvOf(o: JSONObject, key: String, label: String): FloatArray {
+        val l = o.optJSONArray(key)
+        if (l == null || l.length() != 2) bad("$label needs \"$key\": [u, v].", "u runs from 0 (left) to 1 (right) and v from 0 (top) to 1 (bottom) of the picture.")
+        return FloatArray(2) { k -> (finite(l.opt(k))?.toFloat() ?: bad("$label: \"$key\" must hold numbers.", "For example \"$key\": [0.5, 0.5].")).also { if (it < 0f || it > 1f) bad("$label: \"$key\" must hold numbers from 0 to 1.", "For example \"$key\": [0.5, 0.5].") } }
+    }
+
     /** What [applyOps] gives back: the new state, the clips, the number of steps and a line for each step that has more to say. */
-    class Result(val state: MeshState, val steps: Int, val clips: List<MeshClip> = emptyList(), val notes: List<String> = emptyList())
+    class Result(val state: MeshState, val steps: Int, val clips: List<MeshClip> = emptyList(), val notes: List<String> = emptyList(), val extras: MeshExtras = MeshExtras.NONE)
 
     /** Runs the steps in [ops] on [start], in order. An error names the step (1 is the first). Nothing is changed in place. */
-    fun applyOps(start: MeshState, ops: JSONArray, startClips: List<MeshClip> = emptyList()): Result {
+    fun applyOps(start: MeshState, ops: JSONArray, startClips: List<MeshClip> = emptyList(), startExtras: MeshExtras = MeshExtras.NONE): Result {
         var st = start
         var clips = startClips
+        var extras = startExtras
         val notes = ArrayList<String>()
         var lastColor = 0xCCCCCC
         for (i in 0 until ops.length()) {
@@ -277,7 +307,7 @@ internal object McpMeshes {
                     "key" -> {
                         val ci = clipNumber(clips, o, label)
                         val c = clips[ci]
-                        val part = st.mesh.parts[partOf(st.mesh, o.optString("part"), label)].name
+                        val part = trackName(st, extras, o, label)
                         val t = num(o, "t", label, null)
                         val cur = MeshAnim.sample(c.trackOf(part), t)
                         val pos = if (o.has("pos") && !o.isNull("pos")) vec(o, "pos", label, null) else floatArrayOf(cur[0], cur[1], cur[2])
@@ -294,8 +324,8 @@ internal object McpMeshes {
                     "copy_pose" -> {
                         val ci = clipNumber(clips, o, label)
                         val c = clips[ci]
-                        val from = st.mesh.parts[partOf(st.mesh, o.optString("part"), label)].name
-                        val to = if (o.has("to_part")) st.mesh.parts[partOf(st.mesh, o.optString("to_part"), label)].name else from
+                        val from = trackName(st, extras, o, label)
+                        val to = if (o.has("to_part") || o.has("to_bone")) trackName(st, extras, o, label, "to_bone", "to_part") else from
                         val t = num(o, "t", label, null)
                         val toT = num(o, "to_t", label, t)
                         var v = MeshAnim.sample(c.trackOf(from), t)
@@ -387,16 +417,118 @@ internal object McpMeshes {
                     }
                     "delete_key" -> {
                         val ci = clipNumber(clips, o, label)
-                        val part = st.mesh.parts[partOf(st.mesh, o.optString("part"), label)].name
+                        val part = trackName(st, extras, o, label)
                         val gone = MeshAnim.deleteKey(clips[ci], part, num(o, "t", label, null))
-                        if (gone === clips[ci]) bad("$label: part \"$part\" has no key at that time in clip \"${clips[ci].name}\".", "Call mesh_info to see the keys of the clips.")
+                        if (gone === clips[ci]) bad("$label: \"$part\" has no key at that time in clip \"${clips[ci].name}\".", "Call mesh_info to see the keys of the clips.")
                         clips = replaceClip(clips, ci, gone)
                         st
                     }
                     "clear_track" -> {
                         val ci = clipNumber(clips, o, label)
-                        val part = st.mesh.parts[partOf(st.mesh, o.optString("part"), label)].name
+                        val part = trackName(st, extras, o, label)
                         clips = replaceClip(clips, ci, MeshAnim.clearTrack(clips[ci], part))
+                        st
+                    }
+                    "unwrap" -> {
+                        val size = if (o.has("size") && !o.isNull("size")) num(o, "size", label, null).toInt() else MeshTex.DEFAULT_SIZE
+                        if (size !in MeshTex.SIZES) bad("$label: \"size\" must be ${MeshTex.SIZES.joinToString(", ")}.", "For example \"size\": 256.")
+                        val made = MeshTex.unwrap(MeshMods.bake(st.mesh), size)
+                        extras = extras.withTex(made)
+                        notes.add("$label: ${made.line()}; the colours the faces have now are painted into it")
+                        st
+                    }
+                    "tex_fill" -> {
+                        val baked = MeshMods.bake(st.mesh)
+                        val tex = fitTex(extras, baked, label)
+                        val faces: List<Int> = when {
+                            o.has("part") && !o.isNull("part") -> {
+                                val pi = partOf(st.mesh, o.optString("part"), label)
+                                baked.faces.indices.filter { baked.faces[it].part == pi }
+                            }
+                            o.has("faces") && !o.isNull("faces") -> {
+                                val l = o.optJSONArray("faces") ?: bad("$label: \"faces\" must be a list of face numbers.", "For example \"faces\": [0, 1, 4]. The numbers are those of the mesh with its modifiers applied.")
+                                (0 until l.length()).map { k ->
+                                    val n = finite(l.opt(k))
+                                    if (n == null || n != Math.floor(n) || n < 0 || n >= baked.faces.size) bad("$label: face ${l.opt(k)} does not exist (the mesh has ${baked.faces.size} faces after its modifiers, numbered from 0).", "Call mesh_info to see the size of the mesh.")
+                                    n.toInt()
+                                }
+                            }
+                            else -> {
+                                require(baked.faces.size == st.mesh.faces.size) { "the picked faces are numbered before the modifiers; send \"part\" or \"faces\" instead" }
+                                st.sel.sorted()
+                            }
+                        }
+                        if (faces.isEmpty()) bad("$label has no faces to fill.", "Send \"part\": name, or \"faces\": [numbers], or pick faces with a select step first.")
+                        extras = extras.withTex(MeshTex.fill(tex, faces, colorOf(o, label, null)))
+                        st
+                    }
+                    "tex_dab" -> {
+                        val tex = fitTex(extras, MeshMods.bake(st.mesh), label)
+                        val at = uvOf(o, "at", label)
+                        val radius = num(o, "radius", label, 3f)
+                        if (radius < 0.5f || radius > 64f) bad("$label: \"radius\" must be from 0.5 to 64 pixels.", "For example \"radius\": 3.")
+                        val color = colorOf(o, label, null)
+                        val px = tex.pixels.copyOf()
+                        if (o.has("to") && !o.isNull("to")) {
+                            val to = uvOf(o, "to", label)
+                            MeshTex.stroke(px, tex.size, at[0], at[1], to[0], to[1], radius, color)
+                        } else {
+                            MeshTex.dab(px, tex.size, at[0] * tex.size, at[1] * tex.size, radius, color)
+                        }
+                        extras = extras.withTex(tex.withPixels(px))
+                        st
+                    }
+                    "tex_remove" -> {
+                        extras = extras.withTex(null)
+                        st
+                    }
+                    "bone" -> {
+                        val clean = MeshRig.cleanName(o.optString("name"))
+                        if (clean.isEmpty()) bad("$label needs \"name\".", "For example { \"op\": \"bone\", \"name\": \"spine\", \"head\": [0, 0.5, 0], \"tail\": [0, 1.5, 0] }. A name has letters, digits, _ and - (24 at most).")
+                        val head = vec(o, "head", label, null)
+                        val tail = if (o.has("tail") && !o.isNull("tail")) vec(o, "tail", label, null) else floatArrayOf(head[0], head[1] + 0.5f, head[2])
+                        val rig0 = extras.rig ?: MeshRig(emptyList())
+                        val at = rig0.find(clean)
+                        var parent = if (at >= 0) rig0.bones[at].parent else -1
+                        if (o.has("parent")) {
+                            val pn = if (o.isNull("parent")) "" else o.optString("parent")
+                            parent = if (pn.isBlank()) -1 else rig0.find(pn)
+                            if (parent < 0 && pn.isNotBlank()) bad("$label: there is no bone called \"$pn\" to sit on.", "Make the parent bone first. The bones are: ${rig0.bones.joinToString(", ") { it.name }.ifEmpty { "none yet" }}.")
+                        }
+                        if (at >= 0 && parent >= 0) {
+                            var up = parent
+                            var guard = 0
+                            while (up != -1 && guard <= rig0.bones.size) {
+                                require(up != at) { "bone \"$clean\" cannot sit on itself or on a bone that sits on it" }
+                                up = rig0.bones[up].parent
+                                guard++
+                            }
+                        }
+                        extras = extras.withRig(rig0.put(MeshBone(clean, head, tail, parent)))
+                        st
+                    }
+                    "delete_bone" -> {
+                        val rig0 = extras.rig
+                        val bi = rig0?.find(o.optString("name")) ?: -1
+                        if (rig0 == null || bi < 0) bad("$label: there is no bone called \"${o.optString("name")}\".", "Call mesh_info to list the bones.")
+                        val gone = rig0.bones[bi].name
+                        extras = extras.withRig(rig0.remove(bi))
+                        clips = clips.map { c -> c.withTracks(c.tracks.filter { !it.part.equals(MeshRig.TRACK + gone, ignoreCase = true) }) }
+                        st
+                    }
+                    "bind" -> {
+                        val rig0 = extras.activeRig ?: bad("$label: the mesh has no bones.", "Make one first with the bone step.")
+                        val part = st.mesh.parts[partOf(st.mesh, o.optString("part"), label)].name
+                        val bn = if (o.has("bone") && !o.isNull("bone")) o.optString("bone") else ""
+                        extras = extras.withRig(rig0.pin(part, bn.ifBlank { null }))
+                        notes.add(if (bn.isBlank()) "$label: part $part follows its nearest bones again" else "$label: every point of part $part follows bone $bn alone")
+                        st
+                    }
+                    "smooth_bones" -> {
+                        val rig0 = extras.activeRig ?: bad("$label: the mesh has no bones.", "Make one first with the bone step.")
+                        val v = num(o, "value", label, null)
+                        if (v < 0f || v > 1f) bad("$label: \"value\" must be from 0 (hard) to 1 (soft).", "For example \"value\": 0.3.")
+                        extras = extras.withRig(rig0.withSmooth(v))
                         st
                     }
                     "delete_clip" -> {
@@ -404,13 +536,13 @@ internal object McpMeshes {
                         clips = clips.filterIndexed { k, _ -> k != ci }
                         st
                     }
-                    else -> bad("Step ${i + 1}: \"op\" must be add, select, move, scale, rotate, extrude, inset, paint, delete, mirror, array, part, bevel, shadow, move_points, weld, delete_points, clip, key, delete_key, clear_track, delete_clip, copy_pose, loop_cut, modifier, remove_modifier, clear_modifiers, apply_modifiers, knife, bridge or merge (got \"$kind\").", "Send { \"op\": \"add\", \"shape\": \"box\" }.")
+                    else -> bad("Step ${i + 1}: \"op\" must be add, select, move, scale, rotate, extrude, inset, paint, delete, mirror, array, part, bevel, shadow, move_points, weld, delete_points, clip, key, delete_key, clear_track, delete_clip, copy_pose, loop_cut, modifier, remove_modifier, clear_modifiers, apply_modifiers, knife, bridge, merge, unwrap, tex_fill, tex_dab, tex_remove, bone, delete_bone, bind or smooth_bones (got \"$kind\").", "Send { \"op\": \"add\", \"shape\": \"box\" }.")
                 }
             } catch (e: IllegalArgumentException) {
                 bad("$label: ${e.message}", "Nothing was saved. Fix the step and send the list again.")
             }
         }
-        return Result(st, ops.length(), clips, notes)
+        return Result(st, ops.length(), clips, notes, extras)
     }
 
     private fun meshEdit(w: StudioWriter, a: JSONObject): String {
@@ -432,27 +564,35 @@ internal object McpMeshes {
             val fresh = a.optBoolean("fresh", false)
             val existed = path in entries && !fresh
             var startClips: List<MeshClip> = emptyList()
+            var startExtras = MeshExtras.NONE
             val start = if (existed) {
                 val text = PluginPackage.read(stored, path) ?: throw McpError("E_FAILED", "$path could not be read.", "It may be a big file kept on disk. Send fresh: true to start a new mesh in its place.")
                 val mesh = try { MeshJson.read(text) } catch (e: IllegalArgumentException) { bad("$path cannot be used: ${e.message}", "Fix the file or send fresh: true to start a new mesh in its place.") }
                 startClips = try { MeshAnim.readClips(text) } catch (e: IllegalArgumentException) { bad("$path has clips that cannot be used: ${e.message}", "Fix the file or send fresh: true to start a new mesh in its place.") }
+                startExtras = try { MeshExtras.readFrom(stored, path, text) } catch (e: IllegalArgumentException) { bad("$path has a picture or bones that cannot be used: ${e.message}", "Fix the file or send fresh: true to start a new mesh in its place.") }
                 MeshState(mesh, emptySet())
             } else {
                 MeshState.EMPTY
             }
-            val result = applyOps(start, ops, startClips)
+            val result = applyOps(start, ops, startClips, startExtras)
             val mesh = result.state.mesh
             if (mesh.isEmpty()) bad("The mesh has no faces after these steps, so there is nothing to save.", "Start with an add step.")
             val stem = path.removePrefix("models/").removeSuffix(MeshJson.SUFFIX)
-            val glb = try { MeshGlb.write(mesh, stem, result.clips) } catch (e: IllegalArgumentException) { bad("Not saved: ${e.message}", "Nothing was changed.") }
+            val glb = try { MeshGlb.write(mesh, stem, result.clips, result.extras) } catch (e: IllegalArgumentException) { bad("Not saved: ${e.message}", "Nothing was changed.") }
             val saved = try {
-                val s1 = PluginPackage.putBytes(stored, path, MeshJson.write(mesh, stem, result.clips).toByteArray(Charsets.UTF_8), replace = true)
-                PluginPackage.putBytes(s1, glbPath, glb, replace = true)
+                val s1 = PluginPackage.putBytes(stored, path, MeshJson.write(mesh, stem, result.clips, result.extras).toByteArray(Charsets.UTF_8), replace = true)
+                val s2 = MeshExtras.putPicture(s1, path, result.extras)
+                PluginPackage.putBytes(s2, glbPath, glb, replace = true)
             } catch (e: IllegalArgumentException) {
                 bad("Not saved: ${e.message}", "Nothing was changed.")
             }
             w.save(id, stored, saved)
             val b = mesh.bounds()
+            // 12.2.0 beta 39: what the picture and the bones came to
+            val texNow = result.extras.tex
+            val texNote = if (texNow == null) "" else if (texNow.fits(MeshMods.bake(mesh))) " Picture: ${texNow.line()}, saved as ${MeshTex.pngPath(path)} and in the .glb." else " Warning: the faces changed after the unwrap, so the .glb leaves the picture out. Send an unwrap step again."
+            val rigNow = result.extras.activeRig
+            val rigNote = if (rigNow == null) "" else " Bones: ${rigNow.bones.joinToString(", ") { it.name }}; the .glb is a skin of them with weights from the distance to each bone, and only the bone tracks of the clips are in it."
             "${if (existed) "Changed" else "Made"} $path after ${result.steps} step${if (result.steps == 1) "" else "s"}: ${mesh.faces.size} faces, ${mesh.triangleCount} triangles, ${mesh.vertexCount} points" +
                 (if (mesh.hasDefaultParts()) "" else ", ${mesh.parts.size} parts (${mesh.parts.joinToString(", ") { it.name }})") +
                 (if (result.clips.isEmpty()) "" else ", ${result.clips.size} clip${if (result.clips.size == 1) "" else "s"} (${result.clips.joinToString(", ") { it.name }})") +
@@ -460,6 +600,7 @@ internal object McpMeshes {
                 " Saved $glbPath (${ModelReport.sizeText(glb.size)}). Put it in a scene with add_object, or look at it with mesh_info and model_info. Undo brings the old project back." +
                 (if (result.state.sel.isEmpty()) "" else " ${result.state.sel.size} faces were picked at the end.") +
                 (if (result.notes.isEmpty()) "" else " " + result.notes.joinToString(" ")) +
+                texNote + rigNote +
                 (if (mesh.triangleCount > ModelInspector.TRIANGLES_BIG) " Warning: ${mesh.triangleCount} triangles is a lot for a Redmi 9C (rule of thumb, not a measurement)." else "")
         }
     }
@@ -491,13 +632,15 @@ internal object McpMeshes {
         if (text == null) throw McpError("E_FAILED", "$path is kept on disk as a big file, so it cannot be read here.", "Make the mesh again with mesh_edit (fresh: true).")
         val mesh = try { MeshJson.read(text) } catch (e: IllegalArgumentException) { throw McpError("E_FAILED", "$path could not be read (${e.message}).", "Fix the file or make it again with mesh_edit (fresh: true).") }
         val clipName = a.optString("clip")
+        val extras = try { MeshExtras.readFrom(stored, entry.path, text) } catch (e: IllegalArgumentException) { MeshExtras.NONE }
         // 12.2.0 beta 38: the picture shows the part with its modifiers applied
         val baked = try { MeshMods.bake(mesh) } catch (e: IllegalArgumentException) { mesh }
         val shown = if (clipName.isBlank()) baked else {
             val clips = try { MeshAnim.readClips(text) } catch (e: IllegalArgumentException) { throw McpError("E_FAILED", "The clips of $path could not be read (${e.message}).", "Fix the file or make it again with mesh_edit (fresh: true).") }
             val clip = clips.firstOrNull { it.name.equals(clipName, ignoreCase = true) } ?: throw McpError("E_NOT_FOUND", "No clip \"$clipName\" in $path.", "Call mesh_info to list the clips of the mesh.")
             val at = if (a.has("time") && !a.isNull("time")) (finite(a.opt("time"))?.toFloat() ?: bad("\"time\" must be a number of seconds.", "For example \"time\": 0.5.")) else 0f
-            MeshAnim.pose(baked, clip, MeshAnim.wrap(clip, at))
+            val rig = extras.activeRig
+            if (rig != null) rig.pose(baked, clip, MeshAnim.wrap(clip, at), rig.weights(baked)) else MeshAnim.pose(baked, clip, MeshAnim.wrap(clip, at))
         }
         if (mode == "lit") return MeshLit.text(MeshLit.Cache(), shown, preset, cols, light, path)
         return MeshViews.render(shown, preset, cols, mode == "parts", path)
@@ -514,8 +657,8 @@ internal object McpMeshes {
         ) { a -> meshInfo(w, a) },
         McpTool(
             "mesh_edit", "Build or change a mesh with a list of steps",
-            "Builds or changes an editable mesh (models/<name>.mesh.json) with a list of steps and saves it with the .glb beside it, like Save in the mesh editor: add a shape of a size at a place, pick faces, move, scale, rotate, mirror, array, extrude, inset, paint, delete, bevel edges, bake shadows, move single points, cut with a knife, bridge faces, merge points, put modifiers (mirror, array, solidify, subdivide, camo) on parts, make parts with pivots and make animation clips with keyframes on the parts. Needs the Write switch on the phone.",
-            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"The mesh file, for example models/tank.mesh.json. It is made when it is not there yet."},"ops":{"type":"array","maxItems":$MAX_OPS,"items":{"type":"object","properties":{"op":{"type":"string","enum":["add","select","move","scale","rotate","extrude","inset","paint","delete","mirror","array","part","bevel","shadow","move_points","weld","delete_points","clip","key","delete_key","clear_track","delete_clip","copy_pose","loop_cut","modifier","remove_modifier","clear_modifiers","apply_modifiers","knife","bridge","merge"]}},"required":["op"]}},"fresh":{"type":"boolean","description":"Start a new mesh even when the file exists (undo brings the old one back)."}},"required":["project","path","ops"]}""",
+            "Builds or changes an editable mesh (models/<name>.mesh.json) with a list of steps and saves it with the .glb beside it (and the painted picture, when there is one), like Save in the mesh editor: unwrap into a picture and paint it, bones with weights, add a shape of a size at a place, pick faces, move, scale, rotate, mirror, array, extrude, inset, paint, delete, bevel edges, bake shadows, move single points, cut with a knife, bridge faces, merge points, put modifiers (mirror, array, solidify, subdivide, camo) on parts, make parts with pivots and make animation clips with keyframes on the parts. Needs the Write switch on the phone.",
+            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"The mesh file, for example models/tank.mesh.json. It is made when it is not there yet."},"ops":{"type":"array","maxItems":$MAX_OPS,"items":{"type":"object","properties":{"op":{"type":"string","enum":["add","select","move","scale","rotate","extrude","inset","paint","delete","mirror","array","part","bevel","shadow","move_points","weld","delete_points","clip","key","delete_key","clear_track","delete_clip","copy_pose","loop_cut","modifier","remove_modifier","clear_modifiers","apply_modifiers","knife","bridge","merge","unwrap","tex_fill","tex_dab","tex_remove","bone","delete_bone","bind","smooth_bones"]}},"required":["op"]}},"fresh":{"type":"boolean","description":"Start a new mesh even when the file exists (undo brings the old one back)."}},"required":["project","path","ops"]}""",
             "path is models/<name>.mesh.json. If it exists the steps change it; if not, a new mesh starts empty. fresh: true starts a new mesh in place of an existing one. ops is a list of up to $MAX_OPS steps, run in order; if one fails nothing is saved and the error names the step (1 is the first). " +
                 "Every step has op and works on the picked faces; a new shape is picked at once. Units are the model's own units (the editor's grid is 1 unit). " +
                 "Steps: add { shape: box|cylinder|wedge|plane, size: [x, y, z] or one number (default 1; a box is 1 unit big), at: [x, y, z], rotate: [x, y, z] degrees, color: \"#RRGGBB\" (default: the colour of the last add, else grey), part: name of an existing part }; " +
@@ -533,6 +676,8 @@ internal object McpMeshes {
                 "move_points { points: [numbers], by: [x, y, z] } moves single points and stretches the faces that use them; weld { points: [numbers] } joins two or more points into one point in their middle and drops a face that is left with fewer than three points; delete_points { points: [numbers] } deletes the faces that use the points. Weld and delete_points renumber the points and let the picked faces go. " +
                 "Animation (a clip is a named animation of the parts, kept in the mesh file and shown by the timeline of the editor; it is saved in the .glb too, so a game can play it by name): clip { name, duration: seconds from 0.1 to 60 (default 1), loop: true or false (default true) } makes a clip, or changes the length and the loop of a clip that exists; key { clip, part, t: seconds, pos: [x, y, z], rot: [x, y, z], scale: [x, y, z] } sets the pose of a part at the time t: pos is how far the part moved from where it stands, rot how many degrees it turned round its pivot (x first, then y, then z) and scale how much it grew (more than 0, or one number); a value you leave out keeps what the part has at that time, so { op: \"key\", clip: \"drive\", part: \"turret\", t: 2, rot: [0, 90, 0] } is enough; between two keys every number slides in a straight line, and before the first and after the last key the part keeps that pose; delete_key { clip, part, t }; clear_track { clip, part } removes every key of a part; delete_clip { clip }. key also takes ease: linear (default), smooth, in, out or step, for the way from that key to the next; copy_pose { clip, part, t, to_part (default the same), to_t (default t), flip } sets a key with the pose of another part or time, flip mirrors it left to right; loop_cut { edge: [a, b], ratio: 0.01 to 0.99 (default 0.5) } cuts the strip of four-sided faces that the edge crosses. " +
                 "Modelling tools: knife { points: [a, b] } cuts the face that has both points as corners, not next to each other, in two, or knife { edges: [[a, b], [c, d]], ratio: 0.01 to 0.99 (default 0.5) } cuts a face between a point on each of two of its edges (the faces on the other side of those edges get the new point too); bridge { faces: [i, j] } (default the two picked faces) joins two faces that have the same number of corners with a ring of faces and takes the two faces away; merge { distance: more than 0 and at most 10 (default 0.01), points: [numbers] (default every point) } joins the points that are closer than the distance into one point in their middle, which closes the seam of a mirror or an array. Knife and bridge pick the faces they made; bridge and merge renumber the points. Modifiers are a list on a part. The .glb, the Lit view, mesh_view, mesh_read and mesh_render show the result, and the mesh file keeps the faces as they are, so a modifier can come off again: modifier { part: name (default the part of the first picked face, else body), type: mirror, array, solidify, subdivide or camo } with mirror { axis: x|y|z, at } (a mirror image of the whole part), array { count: 2 to 64, offset: [x, y, z] } (count - 1 more copies), solidify { thickness } (a second skin inside the first, so a plane becomes a plate and a box a hollow box), subdivide { levels: 1 or 2, smooth: true or false } (every face cut into four-sided faces; smooth rounds the shape the way Catmull-Clark does) and camo { preset: woodland, desert or winter (default woodland), or colors: [2 to 5 colours, the first is the base], size: units one picture tile covers (default 1.5), seed: whole number } (a camouflage picture laid over the whole part with its own UV, in place of the face colours of that part). Modifiers run in order, so mirror then array copies the mirrored part too; a part holds up to 6 and one camo, and the result may have up to 60000 faces. remove_modifier { part, index (default the last) }, clear_modifiers { part } and apply_modifiers { part (default every part) } makes the result real faces and takes the modifiers off (camo stays; the faces are numbered again and none is picked). " +
+                "Picture (12.2.0 beta 39): unwrap { size: 128, 256 or 512 (default 256) } cuts the faces (the mesh with its modifiers applied) into islands, lays them out in a square picture and paints the colours the faces have now into it, so the model looks as before and can be painted over; it is saved as models/<name>.paint.png with the layout in the mesh file, and the .glb gets it as the base colour picture. Unwrap again after a step that adds, cuts or deletes faces, else the .glb leaves the picture out (moving, turning and scaling faces keeps it). tex_fill { color, part: name | faces: [numbers] } fills the islands of those faces (default the picked faces); tex_dab { color, at: [u, v], to: [u, v] (optional, makes a line), radius: pixels 0.5 to 64 (default 3) } paints a dot or a line, u from 0 (left) to 1 (right) and v from 0 (top) to 1 (bottom); tex_remove drops the picture. A part with a camo modifier keeps its camo and is not painted. " +
+                "Bones (12.2.0 beta 39): bone { name, head: [x, y, z], tail: [x, y, z] (default 0.5 above the head), parent: bone name or \"\" } makes a bone (or moves the bone of that name), up to 32; a bone turns round its head and carries the bones that sit on it. With bones the .glb is a skin: every point follows up to four bones, the nearest the most (weights from the distance to the line from head to tail); smooth_bones { value: 0 hard to 1 soft, default 0.3 } says how far a bone's pull reaches over the next; bind { part, bone } makes every point of a part follow one bone alone (a turret on a bone), with bone \"\" it is let go; delete_bone { name }. Keys of a bone go in the same clips: key, delete_key, clear_track and copy_pose take bone (and to_bone) in place of part. With bones only the bone tracks of the clips are written to the .glb, the keys of parts are not. " +
                 "A mesh holds up to 16 clips and a part up to 64 keys in a clip; a part that turns carries the parts that sit on it. " +
                 "Example, a tank: [{\"op\":\"add\",\"shape\":\"box\",\"size\":[2,0.5,3.4],\"at\":[0,0.6,0],\"color\":\"#5E8C45\"},{\"op\":\"add\",\"shape\":\"box\",\"size\":[1.2,0.4,1.4],\"at\":[0,1.05,0]},{\"op\":\"part\",\"name\":\"turret\",\"pivot\":\"bottom\",\"parent\":\"body\"},{\"op\":\"add\",\"shape\":\"cylinder\",\"size\":[0.12,1.6,0.12],\"at\":[0,1.1,1.4],\"rotate\":[90,0,0],\"color\":\"#3F5F2F\"},{\"op\":\"part\",\"name\":\"gun\",\"pivot\":[0,1.1,0.6],\"parent\":\"turret\"}]. " +
                 "The answer says how many faces, parts and clips the mesh has. Look at it with mesh_info and model_info, and put it in a scene with add_object. The file mesh_edit writes can be opened in the mesh editor on the phone. A .glb that the mesh editor did not make is never replaced.",

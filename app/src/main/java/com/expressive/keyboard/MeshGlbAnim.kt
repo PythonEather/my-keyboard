@@ -30,7 +30,13 @@ internal object MeshGlbAnim {
         val nrm = FloatList()
         val uv = FloatList()
         val idx = IntList()
-        val isCamo: Boolean get() = key >= MeshCamo.KEY
+        /** 12.2.0 beta 39: the bones of every corner (four numbers each) and their weights, when the mesh has bones. */
+        val jnt = IntList()
+        val wgt = FloatList()
+        val isPaint: Boolean get() = key >= MeshCamo.PAINT_KEY
+        val isCamo: Boolean get() = key >= MeshCamo.KEY && key < MeshCamo.PAINT_KEY
+        val hasUv: Boolean get() = key >= MeshCamo.KEY
+        val texId: Int get() = if (isPaint) key - MeshCamo.PAINT_KEY else key - MeshCamo.KEY
         val count: Int get() = pos.size / 3
     }
 
@@ -81,7 +87,7 @@ internal object MeshGlbAnim {
         return out.take(MAX_SAMPLES).toFloatArray()
     }
 
-    fun write(plain: EditMesh, name: String, clips: List<MeshClip>): ByteArray {
+    fun write(plain: EditMesh, name: String, clips: List<MeshClip>, extras: MeshExtras = MeshExtras.NONE): ByteArray {
         // 12.2.0 beta 38: the modifiers are applied first (a copy of a part is part of the same part, so it moves with it); camo parts get UV and a picture
         val mesh = MeshMods.bake(plain)
         val parts = mesh.parts
@@ -90,12 +96,18 @@ internal object MeshGlbAnim {
         val camo = IntArray(parts.size) { -1 }
         val camoSize = FloatArray(parts.size)
         for (i in parts.indices) parts[i].mods.firstOrNull { it.type == "camo" }?.let { camo[i] = pack.idOf(it); camoSize[i] = it.size }
-        for (f in mesh.faces) {
+        // 12.2.0 beta 39: the painted picture (when its layout is for these faces) and the bones
+        val tex = extras.tex?.takeIf { it.fits(mesh) }
+        val paintId = if (tex != null) pack.addPng(tex.png()) else -1
+        val rig = extras.activeRig
+        val wt = rig?.weights(mesh)
+        for ((fi, f) in mesh.faces.withIndex()) {
             val ids = f.ids
             if (ids.size < 3) continue
             val pi = if (f.part in parts.indices) f.part else 0
             val pv = parts[pi]
-            val gkey = if (camo[pi] >= 0) MeshCamo.KEY + camo[pi] else f.color
+            val paintUv = if (tex != null && camo[pi] < 0) tex.uv[fi] else null
+            val gkey = if (camo[pi] >= 0) MeshCamo.KEY + camo[pi] else if (paintUv != null) MeshCamo.PAINT_KEY + paintId else f.color
             val g = groups[pi].getOrPut(gkey) { Group(gkey, camoSize[pi]) }
             for (k in 1 until ids.size - 1) {
                 val a = ids[0] * 3
@@ -110,10 +122,15 @@ internal object MeshGlbAnim {
                 if (len < 1e-12f) continue
                 nx /= len; ny /= len; nz /= len
                 val first = g.count
-                for (p in intArrayOf(a, b, c)) {
-                    g.pos.add3(mesh.pos[p] - pv.px, mesh.pos[p + 1] - pv.py, mesh.pos[p + 2] - pv.pz)
+                val corner = intArrayOf(0, k, k + 1)
+                for ((ci, p) in intArrayOf(a, b, c).withIndex()) {
+                    // with bones the points stay in model coordinates (the bones place them); with parts they are relative to the pivot
+                    if (rig != null) g.pos.add3(mesh.pos[p], mesh.pos[p + 1], mesh.pos[p + 2])
+                    else g.pos.add3(mesh.pos[p] - pv.px, mesh.pos[p + 1] - pv.py, mesh.pos[p + 2] - pv.pz)
                     g.nrm.add3(nx, ny, nz)
-                    if (g.isCamo) MeshCamo.addUv(g.uv, mesh.pos[p], mesh.pos[p + 1], mesh.pos[p + 2], nx, ny, nz, g.camoSize)
+                    if (wt != null) for (q in 0 until 4) { g.jnt.add(wt.joints[(p / 3) * 4 + q]); g.wgt.add(wt.w[(p / 3) * 4 + q]) }
+                    if (paintUv != null && g.isPaint) { g.uv.add(paintUv[corner[ci] * 2]); g.uv.add(paintUv[corner[ci] * 2 + 1]) }
+                    else if (g.isCamo) MeshCamo.addUv(g.uv, mesh.pos[p], mesh.pos[p + 1], mesh.pos[p + 2], nx, ny, nz, g.camoSize)
                 }
                 g.idx.add(first); g.idx.add(first + 1); g.idx.add(first + 2)
             }
@@ -136,6 +153,33 @@ internal object MeshGlbAnim {
         for (clip in clips) {
             val tracks = ArrayList<Track>()
             for (tr in clip.tracks) {
+                if (rig != null) {
+                    // with bones only the tracks of bones are written ("bone:" and the name); the node of a bone is where its head is
+                    val bi = if (tr.part.startsWith(MeshRig.TRACK)) rig.find(tr.part.removePrefix(MeshRig.TRACK)) else -1
+                    if (bi < 0 || tr.keys.isEmpty()) continue
+                    val bone = rig.bones[bi]
+                    val par = rig.bones.getOrNull(bone.parent)
+                    val bx = bone.head[0] - (par?.head?.get(0) ?: 0f)
+                    val by = bone.head[1] - (par?.head?.get(1) ?: 0f)
+                    val bz = bone.head[2] - (par?.head?.get(2) ?: 0f)
+                    val times = timesOf(clip, tr)
+                    val trans = FloatArray(times.size * 3)
+                    val rot = FloatArray(times.size * 4)
+                    val scale = FloatArray(times.size * 3)
+                    var prev: FloatArray? = null
+                    for ((i, t) in times.withIndex()) {
+                        val v = MeshAnim.sample(tr, t)
+                        trans[i * 3] = bx + v[0]; trans[i * 3 + 1] = by + v[1]; trans[i * 3 + 2] = bz + v[2]
+                        var q = quat(v[3], v[4], v[5])
+                        val pq = prev
+                        if (pq != null && pq[0] * q[0] + pq[1] * q[1] + pq[2] * q[2] + pq[3] * q[3] < 0f) q = floatArrayOf(-q[0], -q[1], -q[2], -q[3])
+                        prev = q
+                        for (cc in 0 until 4) rot[i * 4 + cc] = q[cc]
+                        scale[i * 3] = v[6]; scale[i * 3 + 1] = v[7]; scale[i * 3 + 2] = v[8]
+                    }
+                    tracks += Track(bi, times, trans, rot, scale)
+                    continue
+                }
                 val pi = parts.indexOfFirst { it.name.equals(tr.part, ignoreCase = true) }
                 if (pi < 0 || !needed[pi] || tr.keys.isEmpty()) continue
                 val p = parts[pi]
@@ -165,8 +209,9 @@ internal object MeshGlbAnim {
         }
 
         var binSize = 0
-        for (list in used) for (g in list) binSize += g.count * (12 + 12 + 8 + 16) + g.idx.size * 4 + (if (g.isCamo) g.count * 8 else 0)
+        for (list in used) for (g in list) binSize += g.count * (12 + 12 + 8 + 16) + g.idx.size * 4 + (if (g.hasUv) g.count * 8 else 0)
         binSize += pack.bytes()
+        if (rig != null) binSize += rig.bones.size * 64
         for (c in clipData) for (t in c.tracks) binSize += t.times.size * (4 + 12 + 16 + 12)
         val bin = ByteBuffer.allocate(binSize).order(ByteOrder.LITTLE_ENDIAN)
 
@@ -187,11 +232,20 @@ internal object MeshGlbAnim {
                 for (i in idxArr) bin.putInt(i)
                 val jointOffset = bin.position()
                 val joint = nodeOf[pi]
-                for (i in 0 until g.count) { bin.putShort(joint.toShort()); bin.putShort(0); bin.putShort(0); bin.putShort(0) }
+                if (rig != null) {
+                    val jl = g.jnt.toArray()
+                    for (j in jl) bin.putShort(j.toShort())
+                } else {
+                    for (i in 0 until g.count) { bin.putShort(joint.toShort()); bin.putShort(0); bin.putShort(0); bin.putShort(0) }
+                }
                 val weightOffset = bin.position()
-                for (i in 0 until g.count) { bin.putFloat(1f); bin.putFloat(0f); bin.putFloat(0f); bin.putFloat(0f) }
+                if (rig != null) {
+                    for (x in g.wgt.toArray()) bin.putFloat(x)
+                } else {
+                    for (i in 0 until g.count) { bin.putFloat(1f); bin.putFloat(0f); bin.putFloat(0f); bin.putFloat(0f) }
+                }
                 val uvOffset = bin.position()
-                if (g.isCamo) for (x in g.uv.toArray()) bin.putFloat(x)
+                if (g.hasUv) for (x in g.uv.toArray()) bin.putFloat(x)
 
                 val mn = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
                 val mx = floatArrayOf(-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
@@ -213,14 +267,14 @@ internal object MeshGlbAnim {
                 accessors += linkedMapOf<String, Any?>("bufferView" to v0 + 3, "componentType" to 5123, "count" to g.count, "type" to "VEC4")
                 accessors += linkedMapOf<String, Any?>("bufferView" to v0 + 4, "componentType" to 5126, "count" to g.count, "type" to "VEC4")
                 var uvAccessor = -1
-                if (g.isCamo) {
+                if (g.hasUv) {
                     views += linkedMapOf<String, Any?>("buffer" to 0, "byteOffset" to uvOffset, "byteLength" to g.count * 8, "target" to 34962)
                     uvAccessor = accessors.size
                     accessors += linkedMapOf<String, Any?>("bufferView" to views.size - 1, "componentType" to 5126, "count" to g.count, "type" to "VEC2")
                 }
                 val mat = materialOf.getOrPut(g.key) {
-                    if (g.isCamo) {
-                        materials += MeshCamo.material(g.key - MeshCamo.KEY)
+                    if (g.hasUv) {
+                        materials += MeshCamo.material(g.texId, if (g.isPaint) "paint" else "camo")
                     } else {
                         val r = (g.key shr 16 and 0xFF) / 255.0
                         val gr = (g.key shr 8 and 0xFF) / 255.0
@@ -246,7 +300,22 @@ internal object MeshGlbAnim {
         val nodes = ArrayList<Any?>()
         val roots = ArrayList<Int>()
         val joints = ArrayList<Int>()
-        for (i in parts.indices) {
+        if (rig != null) {
+            // the bones are the joints: a node at the head of each, the children inside their parent
+            for ((i, bone) in rig.bones.withIndex()) {
+                val node = linkedMapOf<String, Any?>("name" to bone.name)
+                val par = rig.bones.getOrNull(bone.parent)
+                val tx = bone.head[0] - (par?.head?.get(0) ?: 0f)
+                val ty = bone.head[1] - (par?.head?.get(1) ?: 0f)
+                val tz = bone.head[2] - (par?.head?.get(2) ?: 0f)
+                if (tx != 0f || ty != 0f || tz != 0f) node["translation"] = listOf(tx.toDouble(), ty.toDouble(), tz.toDouble())
+                val kids = rig.bones.indices.filter { rig.bones[it].parent == i }
+                if (kids.isNotEmpty()) node["children"] = kids
+                nodes += node
+                joints += i
+                if (bone.parent !in rig.bones.indices) roots += i
+            }
+        } else for (i in parts.indices) {
             if (!needed[i]) continue
             val p = parts[i]
             val node = linkedMapOf<String, Any?>("name" to p.name)
@@ -260,6 +329,20 @@ internal object MeshGlbAnim {
             nodes += node
             joints += nodeOf[i]
             if (p.parent == -1) roots += nodeOf[i]
+        }
+        // with bones the skin also has the inverse of each bone's rest matrix (a move by minus the head)
+        var ibmAccessor = -1
+        if (rig != null) {
+            val off = bin.position()
+            for (b in rig.bones) {
+                bin.putFloat(1f); bin.putFloat(0f); bin.putFloat(0f); bin.putFloat(0f)
+                bin.putFloat(0f); bin.putFloat(1f); bin.putFloat(0f); bin.putFloat(0f)
+                bin.putFloat(0f); bin.putFloat(0f); bin.putFloat(1f); bin.putFloat(0f)
+                bin.putFloat(-b.head[0]); bin.putFloat(-b.head[1]); bin.putFloat(-b.head[2]); bin.putFloat(1f)
+            }
+            views += linkedMapOf<String, Any?>("buffer" to 0, "byteOffset" to off, "byteLength" to rig.bones.size * 64)
+            ibmAccessor = accessors.size
+            accessors += linkedMapOf<String, Any?>("bufferView" to views.size - 1, "componentType" to 5126, "count" to rig.bones.size, "type" to "MAT4")
         }
         roots += nodes.size
         nodes += linkedMapOf<String, Any?>("name" to name + "_mesh", "mesh" to 0, "skin" to 0)
@@ -303,7 +386,7 @@ internal object MeshGlbAnim {
             "scene" to 0,
             "scenes" to listOf(linkedMapOf<String, Any?>("nodes" to roots)),
             "nodes" to nodes,
-            "skins" to listOf(linkedMapOf<String, Any?>("joints" to joints)),
+            "skins" to listOf(linkedMapOf<String, Any?>("joints" to joints).also { if (ibmAccessor >= 0) it["inverseBindMatrices"] = ibmAccessor }),
             "meshes" to meshes,
             "materials" to materials,
             "accessors" to accessors,

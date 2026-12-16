@@ -361,6 +361,30 @@ private fun SceneViewport(
     var dragging by remember(layerKey) { mutableIntStateOf(StudioGizmo.NONE) }
     // the finger handler below lives as long as the layer, so it reads the current values through these
     val shownNow by rememberUpdatedState(shown)
+    // 12.2.0 beta 37: the flicker warning. Surfaces in the same place flicker; the scene is checked off the main thread, at most every 1.5 s, and
+    // only when it changed. The last result is also what the MCP tool scene_flicker reads.
+    val tickNow by rememberUpdatedState(tick)
+    var flicker by remember(layerKey) { mutableStateOf<SceneFlicker.Report?>(null) }
+    var flickOpen by remember(layerKey) { mutableStateOf(false) }
+    LaunchedEffect(layerKey) {
+        var seen = -1
+        while (true) {
+            val t = tickNow
+            var took = 0L
+            if (t != seen) {
+                seen = t
+                val snap = shownNow
+                val t0 = System.nanoTime()
+                val rep = try { withContext(Dispatchers.Default) { SceneFlicker.analyze(snap, cache) } } catch (e: Exception) { null }
+                took = (System.nanoTime() - t0) / 1_000_000L
+                if (rep != null) {
+                    flicker = rep
+                    SceneFlickerBoard.set(plugin.id + (layer.id?.let { "/$it" } ?: ""), rep)
+                }
+            }
+            delay(maxOf(1500L, took * 10L))
+        }
+    }
     val selectedNow by rememberUpdatedState(selected)
     val sourceNow by rememberUpdatedState(source)
     val onSourceEditNow by rememberUpdatedState(onSourceEdit)
@@ -1086,6 +1110,17 @@ private fun SceneViewport(
                 Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color(0x66000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                 color = Color.White, style = MaterialTheme.typography.labelSmall
             )
+            // 12.2.0 beta 37: the flicker warning, small, at the top left; a tap shows a few of the pairs
+            val fl = flicker
+            if (fl != null && fl.any) {
+                Column(
+                    Modifier.align(Alignment.TopStart).padding(6.dp).background(Color(0xCC4A3200), RoundedCornerShape(6.dp))
+                        .clickable { flickOpen = !flickOpen }.padding(horizontal = 5.dp, vertical = 2.dp)
+                ) {
+                    Text(fl.badge(), color = Color(0xFFFFD27A), fontSize = 9.sp, lineHeight = 11.sp)
+                    if (flickOpen) Text(fl.detail(), color = Color.White, fontSize = 9.sp, lineHeight = 11.sp)
+                }
+            }
         }
     }
     val inspectorUi: @Composable () -> Unit = {

@@ -506,6 +506,9 @@ internal object MeshCamo {
     /** The key of a camo group in the colour map of a .glb writer: above every colour (0xRRGGBB). */
     const val KEY = 0x1000000
 
+    /** 12.2.0 beta 39: the key of a group of faces that show the painted picture (MeshTex): this plus the number of the picture. Above every camo key. */
+    const val PAINT_KEY = 0x2000000
+
     /** The picture is this many pixels on a side; it repeats, so its edges join. */
     const val PICTURE = 64
 
@@ -518,6 +521,12 @@ internal object MeshCamo {
         fun idOf(m: MeshMod): Int = ids.getOrPut(m.colors.joinToString(",") + "|" + m.seed) {
             pngs.add(MeshCamo.png(m))
             pngs.size - 1
+        }
+
+        /** Adds a finished PNG (the painted picture) and gives its number. */
+        fun addPng(bytes: ByteArray): Int {
+            pngs.add(bytes)
+            return pngs.size - 1
         }
 
         /** The bytes the pictures take in the buffer of the .glb (each one padded to a multiple of four). */
@@ -549,8 +558,8 @@ internal object MeshCamo {
     }
 
     /** The material of a camo group: the picture, with the colour factor left white. */
-    fun material(id: Int): Any = linkedMapOf<String, Any?>(
-        "name" to "camo$id",
+    fun material(id: Int, label: String = "camo"): Any = linkedMapOf<String, Any?>(
+        "name" to "$label$id",
         "pbrMetallicRoughness" to linkedMapOf<String, Any?>(
             "baseColorTexture" to linkedMapOf<String, Any?>("index" to id),
             "baseColorFactor" to listOf(1, 1, 1, 1),

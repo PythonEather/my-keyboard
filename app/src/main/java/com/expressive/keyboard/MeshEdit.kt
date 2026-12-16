@@ -730,12 +730,12 @@ internal object MeshJson {
 
     private fun round4(v: Float): Double = Math.round(v * 10000.0) / 10000.0
 
-    fun write(mesh: EditMesh, name: String, clips: List<MeshClip> = emptyList()): String {
+    fun write(mesh: EditMesh, name: String, clips: List<MeshClip> = emptyList(), extras: MeshExtras = MeshExtras.NONE): String {
         val m = LinkedHashMap<String, Any?>()
         val plain = mesh.hasDefaultParts()
         m["format"] = FORMAT
         // version 2 files have a "parts" list and a "p" (part number) on the faces that are not in part 0; a mesh with one plain part stays version 1
-        m["version"] = if (plain) 1 else 2
+        m["version"] = if (!extras.none) 3 else if (plain) 1 else 2
         m["name"] = name
         if (!plain) m["parts"] = mesh.parts.map { p ->
             val o = linkedMapOf<String, Any?>("name" to p.name, "pivot" to listOf(round4(p.px), round4(p.py), round4(p.pz)), "parent" to p.parent)
@@ -751,6 +751,9 @@ internal object MeshJson {
         }
         // 12.2.0 beta 35: the animation clips of the mesh (MeshAnim), only when there are some
         if (clips.isNotEmpty()) m["clips"] = MeshAnim.toJson(clips)
+        // 12.2.0 beta 39: the bones ("rig") and the layout of the painted picture ("uv"), only when there are some
+        extras.activeRig?.let { m["rig"] = it.toJson() }
+        extras.tex?.let { m["uv"] = it.toJson() }
         return JsonOut.write(m, 1) + "\n"
     }
 
@@ -867,7 +870,10 @@ internal object MeshGlb {
         val nrm = FloatList()
         val uv = FloatList()
         val idx = IntList()
-        val isCamo: Boolean get() = key >= MeshCamo.KEY
+        val isPaint: Boolean get() = key >= MeshCamo.PAINT_KEY
+        val isCamo: Boolean get() = key >= MeshCamo.KEY && key < MeshCamo.PAINT_KEY
+        val hasUv: Boolean get() = key >= MeshCamo.KEY
+        val texId: Int get() = if (isPaint) key - MeshCamo.PAINT_KEY else key - MeshCamo.KEY
         val count: Int get() = pos.size / 3
     }
 
@@ -875,7 +881,13 @@ internal object MeshGlb {
     fun write(mesh: EditMesh, name: String, clips: List<MeshClip>): ByteArray =
         if (clips.isEmpty()) write(mesh, name) else MeshGlbAnim.write(mesh, name, clips)
 
-    fun write(plain: EditMesh, name: String): ByteArray {
+    /** 12.2.0 beta 39: with the painted picture and the bones. Bones make the skinned file of [MeshGlbAnim] even when there are no clips. */
+    fun write(mesh: EditMesh, name: String, clips: List<MeshClip>, extras: MeshExtras): ByteArray =
+        if (clips.isEmpty() && extras.activeRig == null) write(mesh, name, extras) else MeshGlbAnim.write(mesh, name, clips, extras)
+
+    fun write(plain: EditMesh, name: String): ByteArray = write(plain, name, MeshExtras.NONE)
+
+    fun write(plain: EditMesh, name: String, extras: MeshExtras): ByteArray {
         // 12.2.0 beta 38: the modifiers of the parts are applied first; a part with a camo modifier gets UV coordinates and a camouflage picture
         val mesh = MeshMods.bake(plain)
         val parts = mesh.parts
@@ -884,12 +896,16 @@ internal object MeshGlb {
         val camo = IntArray(parts.size) { -1 }
         val camoSize = FloatArray(parts.size)
         for (i in parts.indices) parts[i].mods.firstOrNull { it.type == "camo" }?.let { camo[i] = pack.idOf(it); camoSize[i] = it.size }
-        for (f in mesh.faces) {
+        // 12.2.0 beta 39: the painted picture, when its layout is for these faces
+        val tex = extras.tex?.takeIf { it.fits(mesh) }
+        val paintId = if (tex != null) pack.addPng(tex.png()) else -1
+        for ((fi, f) in mesh.faces.withIndex()) {
             val ids = f.ids
             if (ids.size < 3) continue
             val pi = if (f.part in parts.indices) f.part else 0
             val pv = parts[pi]
-            val gkey = if (camo[pi] >= 0) MeshCamo.KEY + camo[pi] else f.color
+            val paintUv = if (tex != null && camo[pi] < 0) tex.uv[fi] else null
+            val gkey = if (camo[pi] >= 0) MeshCamo.KEY + camo[pi] else if (paintUv != null) MeshCamo.PAINT_KEY + paintId else f.color
             val g = groups[pi].getOrPut(gkey) { Group(gkey, camoSize[pi]) }
             for (k in 1 until ids.size - 1) {
                 val a = ids[0] * 3
@@ -904,10 +920,12 @@ internal object MeshGlb {
                 if (len < 1e-12f) continue // a triangle with no area is left out
                 nx /= len; ny /= len; nz /= len
                 val first = g.count
-                for (p in intArrayOf(a, b, c)) {
+                val corner = intArrayOf(0, k, k + 1)
+                for ((ci, p) in intArrayOf(a, b, c).withIndex()) {
                     g.pos.add3(mesh.pos[p] - pv.px, mesh.pos[p + 1] - pv.py, mesh.pos[p + 2] - pv.pz)
                     g.nrm.add3(nx, ny, nz)
-                    if (g.isCamo) MeshCamo.addUv(g.uv, mesh.pos[p], mesh.pos[p + 1], mesh.pos[p + 2], nx, ny, nz, g.camoSize)
+                    if (paintUv != null && g.isPaint) { g.uv.add(paintUv[corner[ci] * 2]); g.uv.add(paintUv[corner[ci] * 2 + 1]) }
+                    else if (g.isCamo) MeshCamo.addUv(g.uv, mesh.pos[p], mesh.pos[p + 1], mesh.pos[p + 2], nx, ny, nz, g.camoSize)
                 }
                 g.idx.add(first); g.idx.add(first + 1); g.idx.add(first + 2)
             }
@@ -924,7 +942,7 @@ internal object MeshGlb {
         }
 
         var binSize = 0
-        for (list in used) for (g in list) binSize += g.count * 12 * 2 + g.idx.size * 4 + (if (g.isCamo) g.count * 8 else 0)
+        for (list in used) for (g in list) binSize += g.count * 12 * 2 + g.idx.size * 4 + (if (g.hasUv) g.count * 8 else 0)
         binSize += pack.bytes()
         val bin = ByteBuffer.allocate(binSize).order(ByteOrder.LITTLE_ENDIAN)
 
@@ -947,7 +965,7 @@ internal object MeshGlb {
                 val idxArr = g.idx.toArray()
                 for (i in idxArr) bin.putInt(i)
                 val uvOffset = bin.position()
-                if (g.isCamo) for (x in g.uv.toArray()) bin.putFloat(x)
+                if (g.hasUv) for (x in g.uv.toArray()) bin.putFloat(x)
 
                 val mn = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
                 val mx = floatArrayOf(-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
@@ -965,14 +983,14 @@ internal object MeshGlb {
                 accessors += linkedMapOf<String, Any?>("bufferView" to v0 + 1, "componentType" to 5126, "count" to g.count, "type" to "VEC3")
                 accessors += linkedMapOf<String, Any?>("bufferView" to v0 + 2, "componentType" to 5125, "count" to idxArr.size, "type" to "SCALAR")
                 var uvAccessor = -1
-                if (g.isCamo) {
+                if (g.hasUv) {
                     views += linkedMapOf<String, Any?>("buffer" to 0, "byteOffset" to uvOffset, "byteLength" to g.count * 8, "target" to 34962)
                     uvAccessor = accessors.size
                     accessors += linkedMapOf<String, Any?>("bufferView" to views.size - 1, "componentType" to 5126, "count" to g.count, "type" to "VEC2")
                 }
                 val mat = materialOf.getOrPut(g.key) {
-                    if (g.isCamo) {
-                        materials += MeshCamo.material(g.key - MeshCamo.KEY)
+                    if (g.hasUv) {
+                        materials += MeshCamo.material(g.texId, if (g.isPaint) "paint" else "camo")
                     } else {
                         // the colour is written as it is typed in the editor, not turned into a linear colour: the engine reads baseColorFactor as it stands
                         val r = (g.key shr 16 and 0xFF) / 255.0
@@ -1048,7 +1066,7 @@ internal object MeshInfo {
     /** Faces with no area, which the .glb leaves out. */
     fun flatFaces(mesh: EditMesh): List<Int> = mesh.faces.indices.filter { mesh.area(it) < 1e-8f }
 
-    fun lines(path: String, mesh: EditMesh, glbBytes: Int?, clips: List<MeshClip> = emptyList()): List<String> {
+    fun lines(path: String, mesh: EditMesh, glbBytes: Int?, clips: List<MeshClip> = emptyList(), extras: MeshExtras = MeshExtras.NONE): List<String> {
         val out = ArrayList<String>()
         out += "$path (editable mesh)"
         if (mesh.isEmpty()) { out += "It has no faces yet."; return out }
@@ -1066,6 +1084,12 @@ internal object MeshInfo {
         }
         MeshMods.describe(mesh)?.let { out += "Modifiers (the .glb and the Lit view show their result, the faces stay as you made them): $it" }
         out += MeshAnim.lines(clips)
+        // 12.2.0 beta 39: the painted picture and the bones
+        extras.tex?.let { t ->
+            val baked = try { MeshMods.bake(mesh) } catch (e: IllegalArgumentException) { mesh }
+            out += t.line() + (if (t.fits(baked)) "; the .glb shows it" else "; WARNING the faces changed since the unwrap, so the .glb leaves the picture out: unwrap again")
+        }
+        extras.activeRig?.let { r -> out += r.lines() }
         val flat = flatFaces(mesh)
         if (flat.isNotEmpty()) out += "Warning: ${flat.size} face${if (flat.size == 1) " has" else "s have"} no area (numbers ${flat.take(8).joinToString(", ")}${if (flat.size > 8) ", ..." else ""}); the .glb leaves ${if (flat.size == 1) "it" else "them"} out."
         if (mesh.triangleCount > ModelInspector.TRIANGLES_BIG) out += "Warning: ${mesh.triangleCount} triangles is a lot for a Redmi 9C (rule of thumb, not a measurement). The Cost panel of the Scene tab shows the real cost."
