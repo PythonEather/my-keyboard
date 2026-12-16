@@ -36,9 +36,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,16 +82,26 @@ internal fun FlairPanel(
     tr: TransitionAnim,
     speed: Float,
     isKeys: Boolean,
+    // beta 46: where the tapped button was. With it, a style listed in PanelMorph.IDS grows out of that button and goes back into it.
+    morph: PanelMorph.Origin? = null,
+    accent: Color = Color.Unspecified,
     content: @Composable () -> Unit
 ) {
+    val grow = morph != null && !isKeys
     val enter by transition.animateFloat(
         transitionSpec = { spring(dampingRatio = tr.damping, stiffness = tr.stiffness * speed * speed) },
         label = "flairIn"
     ) { st -> if (st == EnterExitState.PreEnter) 0f else 1f }
+    val leaveMs = if (grow) maxOf(tr.exitMs, PanelMorph.MIN_CLOSE_MS) else tr.exitMs
     val leave by transition.animateFloat(
-        transitionSpec = { tween((tr.exitMs / speed).toInt().coerceAtLeast(1)) },
+        transitionSpec = { tween((leaveMs / speed).toInt().coerceAtLeast(1)) },
         label = "flairOut"
     ) { st -> if (st == EnterExitState.PostExit) 1f else 0f }
+    if (grow && morph != null) {
+        // opening: the spring runs 0 -> 1. Closing: the same way back, 1 -> 0, smoothed
+        MorphPanel(morph, accent, { if (leave > 0f) 1f - PanelMorph.ramp(leave, 0f, 1f) else enter }, content)
+        return
+    }
     Box(Modifier.fillMaxSize().clipToBounds()) {
         Box(
             Modifier.fillMaxSize().graphicsLayer {
@@ -90,6 +110,48 @@ internal fun FlairPanel(
                     applyFlair(style, 1f - 0.5f * leave)
                     alpha = (1f - leave).coerceIn(0f, 1f)
                 } else applyFlair(style, enter)
+            }
+        ) { content() }
+    }
+}
+
+/**
+ * beta 46: the panel as a shape that grows from the tapped button's rectangle to the whole panel (and back), with the button's
+ * colour inside it first and the panel's own picture appearing as it grows. The picture is never squashed: it is drawn at full
+ * size and only the window onto it changes. Nothing here clips to the panel's bounds, because the button is above the panel.
+ */
+@Composable
+private fun MorphPanel(origin: PanelMorph.Origin, accent: Color, progress: () -> Float, content: @Composable () -> Unit) {
+    var bounds by remember { mutableStateOf<Rect?>(null) }
+    val path = remember { Path() }
+    Box(
+        Modifier.fillMaxSize()
+            .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .drawWithContent {
+                val b = bounds
+                if (b == null) {
+                    drawContent()
+                    return@drawWithContent
+                }
+                val p = progress()
+                val g = p.coerceIn(0f, PanelMorph.MAX_GROW)
+                val o = origin.rect
+                val l = PanelMorph.lerp(o.left - b.left, 0f, g)
+                val t = PanelMorph.lerp(o.top - b.top, 0f, g)
+                val r = PanelMorph.lerp(o.right - b.left, size.width, g)
+                val bt = PanelMorph.lerp(o.bottom - b.top, size.height, g)
+                val rad = PanelMorph.lerp(origin.radius, 0f, g.coerceAtMost(1f)).coerceAtMost(minOf(r - l, bt - t) / 2f).coerceAtLeast(0f)
+                path.rewind()
+                path.addRoundRect(RoundRect(l, t, r, bt, CornerRadius(rad)))
+                val ca = PanelMorph.contentAlpha(p)
+                if (ca < 1f && accent != Color.Unspecified) drawPath(path, accent, alpha = 1f - ca)
+                clipPath(path) { this@drawWithContent.drawContent() }
+            }
+    ) {
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+                alpha = PanelMorph.contentAlpha(progress())
             }
         ) { content() }
     }

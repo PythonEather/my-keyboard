@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 46
+
+- **Panels grow out of the button you tapped and go back into it.** The clipboard, emoji, plugin, GIF and text editing panels, and the emoji key on the keyboard, now open from the button's own shape and close back into it (the iOS 26 and HyperOS 3 way), when the panel animation is one of Bloom, Iris, Corner, Sprout, Balloon or Spin pop. The other 24 styles keep their own movement.
+- Closing takes at least 220 ms so you can see the panel go back into the button. If the button is not on screen, or the keyboard was hidden while the panel changed, the style plays its normal animation.
+
 ## 12.2.0 beta 45
 
 - **Softer static frosted glass.** The keyboard picture was blurred so strongly that a busy photo turned into flat grey. Shapes now stay visible.

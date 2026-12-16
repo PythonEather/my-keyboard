@@ -801,7 +801,9 @@ internal fun KeyboardScreen(
                             // beta 90: a Flair style moves the pictures itself (FlairPanel); closing a panel keeps the panel above the keys
                             else if (panelFlair != null) ContentTransform(
                                 EnterTransition.None, ExitTransition.None,
-                                targetContentZIndex = if (targetState == ActivePanel.KEYBOARD && initialState != ActivePanel.KEYBOARD) -1f else 0f
+                                targetContentZIndex = if (targetState == ActivePanel.KEYBOARD && initialState != ActivePanel.KEYBOARD) -1f else 0f,
+                                // beta 46: a panel growing out of a button draws over the toolbar above it, so nothing may clip it to the panel's size
+                                sizeTransform = if (PanelMorph.wants(panelFlair)) null else SizeTransform()
                             )
                             // beta 89: closing a panel back to the keys. The key grid is the heaviest thing to build, and on a slow phone it
                             // used up the whole "keys come in" animation before the first frame, so closing the clipboard looked instant.
@@ -813,7 +815,12 @@ internal fun KeyboardScreen(
                         label = "body"
                     ) { target ->
                         if (panelFlair != null) {
-                            FlairPanel(panelFlair, this.transition, panelTr, k, target == ActivePanel.KEYBOARD) {
+                            FlairPanel(
+                                panelFlair, this.transition, panelTr, k, target == ActivePanel.KEYBOARD,
+                                // beta 46: where the button that opened this panel was; null keeps the style's own movement
+                                morph = if (state.instantUi || !PanelMorph.wants(panelFlair)) null else PanelMorph.get(target),
+                                accent = palette.accent
+                            ) {
                                 PanelBody(target, state, lang, actions, voice, settings, palette, font, spec, popup, layer, glide)
                             }
                         } else PanelBody(target, state, lang, actions, voice, settings, palette, font, spec, popup, layer, glide)

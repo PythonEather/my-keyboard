@@ -1,0 +1,1873 @@
+From 6214503f2d40d42355a042af7380658c4d637fb8 Mon Sep 17 00:00:00 2001
+From: Ethan <ethan@example.com>
+Date: Tue, 15 Dec 2026 07:10:32 +0000
+Subject: [PATCH] 12.2.0 beta 32: model editor turn, mirror, array, parts with
+ pivots, mesh_edit MCP tool
+
+---
+ CHANGELOG.md                                  |  10 +
+ TIMELINE.md                                   |   1 +
+ app/build.gradle.kts                          |   4 +-
+ app/src/main/assets/docs/POCKETLIGHT.md       |   8 +-
+ .../java/com/expressive/keyboard/McpDocs.kt   |   2 +-
+ .../com/expressive/keyboard/McpMeshTools.kt   | 206 ++++++-
+ .../java/com/expressive/keyboard/McpTeam.kt   |   2 +-
+ .../java/com/expressive/keyboard/MeshEdit.kt  | 541 +++++++++++++++---
+ .../expressive/keyboard/PluginStudioMesh.kt   | 125 +++-
+ .../expressive/keyboard/McpMeshToolsTest.kt   |  79 ++-
+ .../com/expressive/keyboard/MeshEditTest.kt   | 330 ++++++++++-
+ docs/MCP.md                                   |  67 ++-
+ docs/POCKETLIGHT.md                           |   8 +-
+ release-notes/12.2.0beta32.md                 |   6 +
+ 14 files changed, 1290 insertions(+), 99 deletions(-)
+ create mode 100644 release-notes/12.2.0beta32.md
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 749bbc9..f9e5a14 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,16 @@
+ 
+ Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
+ 
++## 12.2.0 beta 32
++
++- **Model editor: Turn.** The mesh editor can rotate the picked faces by 5, 15, 45 or 90 degrees a tap round x, y or z, round the middle of the picked faces. A box turned round x becomes a sloped plate, the shape the Leopard's front armour needs.
++- **Model editor: Mirror.** A copy of the picked faces goes across the x, y or z plane through the origin. The copy is a mirror image whose faces still look outwards, points on the plane are shared so the two halves join without a seam, and the copy is picked afterwards.
++- **Model editor: Array.** 2, 3, 4 or 8 pieces in all of the picked faces, each one step further in the direction you tap (the Step row sets the distance). One road wheel and an array of 8 is one side of a tank.
++- **Model editor: parts and pivots.** A part is a named group of faces with a pivot, and a model always has the part `body`. The Parts block has a chip for each part (it picks the part's faces), **New part** (from the picked faces), **Move picked here**, **Pivot** (middle, bottom or origin of the part) and **Sits on** (the parent part, never a loop). New shapes go into the chosen part, tapping a face chooses its part, and a pivot shows as a small cross (orange for the chosen part). Moving, scaling or turning every face of a part moves its pivot with it. Up to 32 parts.
++- **The .glb has a node for each part.** A model with parts becomes a tree of nodes: a node sits at its part's pivot, the parent part is the parent node, and all parts share one material for each colour. A model with one part is one node as before, so old meshes and old `.glb` files are unchanged. The `.mesh.json` file keeps the parts, and an older file without parts opens as one part called `body`.
++- **MCP: `mesh_edit`.** An AI can now build and change a mesh with a list of up to 200 steps: `add` (a shape with a size, a place, a turn, a colour and a part), `select`, `move`, `scale`, `rotate`, `extrude`, `paint`, `delete`, `mirror`, `array` and `part` (name, pivot and parent). It saves the `.mesh.json` and the `.glb` beside it like Save in the editor, names the failing step and saves nothing when a step fails, and never replaces a `.glb` the editor did not make. It needs the Write switch and the assets permission. `mesh_info` now lists the parts.
++- The new code is covered by unit tests (`MeshEditTest`, `McpMeshToolsTest`), `docs/MCP.md` and `docs/POCKETLIGHT.md` were updated. They were not compiled or run here: the build on GitHub does that.
++
+ ## 12.2.0 beta 31
+ 
+ - **Tick recorder.** A new always-on recorder (`PerfTicks`) writes down how often a game's script runs and what a run costs. For every tick of the `frame` event: the time since the tick before, the step the ticker chose, the cost, how much of it was the `kb.scene` call and how much the rest of the script, and whether a rest after a slow tick held it back. For every `kb.scene` call: its time, the objects it carried and how many were new. Once a second it reads the app's allocation counter, so the allocation per second and per tick can be read (a phone without the counter shows "not measured").
+diff --git a/TIMELINE.md b/TIMELINE.md
+index d994d45..fbaecf2 100644
+--- a/TIMELINE.md
++++ b/TIMELINE.md
+@@ -7,6 +7,7 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
+ <!-- timeline:start -->
+ | Version | Date | Commit | Commit message |
+ |---|---|---|---|
++| 12.2.0beta32 | 2026-12-15 | _not committed yet_ | |
+ | 12.2.0beta31 | 2026-12-15 | _not committed yet_ | |
+ | 12.2.0beta30 | 2026-12-15 | _not committed yet_ | |
+ | 12.2.0beta29 | 2026-12-14 | _not committed yet_ | |
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index b436f74..dd767b3 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -26,8 +26,8 @@ android {
+         applicationId = "com.pythoneather.expressivekeyboardpro"
+         minSdk = 26
+         targetSdk = 35
+-        versionCode = 244
+-        versionName = "12.2.0beta31"
++        versionCode = 245
++        versionName = "12.2.0beta32"
+         // QuickJS is compiled with optimizations in every build type: debug builds used -O0 and ran scripts several times slower
+         externalNativeBuild {
+             ndkBuild {
+diff --git a/app/src/main/assets/docs/POCKETLIGHT.md b/app/src/main/assets/docs/POCKETLIGHT.md
+index 24983e2..0c855b3 100644
+--- a/app/src/main/assets/docs/POCKETLIGHT.md
++++ b/app/src/main/assets/docs/POCKETLIGHT.md
+@@ -571,8 +571,10 @@ The **Mesh** button of the docked Studio opens an editor that makes low poly mod
+ - **Picking.** Tap a face. **Multi** picks several, **Piece** picks everything joined to the picked faces, plus **All** and **None**. One finger turns the view, two fingers zoom, **Frame** centres on the picked faces.
+ - **Tools.** Move and scale by buttons, extrude out or in, delete, and 12 colours. Undo and redo keep 60 steps.
+ - **Files.** Save writes `models/<name>.glb` and `models/<name>.mesh.json`. It does not replace a `.glb` that this editor did not make. Save the project afterwards to keep the files.
+-- **Not built.** Vertex editing, parts and pivots, duplicate and mirror, animation, textures.
+-- **MCP.** `mesh_info` reads the meshes. No tool edits a mesh yet.
++- **Not built.** Vertex editing, bevel and loop cut, a lit real-engine preview, animation, textures.
++- **Turn, Mirror, Array (12.2.0 beta 32).** **Turn** rotates the picked faces by 5, 15, 45 or 90 degrees a tap round the middle of the picked faces, so a box turned 30 degrees round x is a sloped plate. **Mirror** copies the picked faces across the x, y or z plane through the origin; the copy is a mirror image whose faces still look outwards, and points on the plane are shared so the halves join. **Array** makes 2, 3, 4 or 8 pieces in all, each one step further (the Step row sets the distance) in the direction you tap.
++- **Parts (12.2.0 beta 32).** A part is a named group of faces with a pivot. A model always has the part `body`. A chip for each part picks its faces, and new shapes go into the chosen part (tapping a face chooses its part). **New part** makes a part from the picked faces, **Move picked here** puts picked faces into the chosen part, **Pivot** puts the pivot in the middle, at the bottom or on the origin of the part, and **Sits on** chooses the parent part. A pivot shows as a small cross, orange for the chosen part. In the `.glb` every part is one node: it turns round its pivot and its parent part carries it. A model with one part is one node as before. Moving, scaling or turning every face of a part moves its pivot with it.
++- **MCP.** `mesh_info` reads the meshes. `mesh_edit` builds or changes one with a list of steps (add a shape of a size at a place, select, move, scale, rotate, mirror, array, extrude, paint, delete, part) and saves the `.glb` beside it; it needs the Write switch and the assets permission.
+ - **Log.** Lines that start with `mesh:`.
+ 
+ **Slow-shader warnings.** The text check warns about `highp`, `discard`, loops, noise calls, two or more sin/cos/pow-type calls and two or more `texture2D` calls. They show in the shader editor, in `check_shader` and in the Log tab. They count words in the text and are not measurements.
+@@ -623,7 +625,7 @@ An AI cannot hear, so the Sound Lab now stops the worst mistakes by itself. Nois
+ Two or more AI assistants can work on one project without overwriting each other. On the **AI (MCP)** page you make up to 4 slots (A to D). A slot has its own link and token, so the phone knows who is calling; a name an AI sends about itself is not trusted. Two or three slots work as well as four, and the main link keeps full access.
+ 
+ - **Accept.** The first call on a slot is a request. You tap Accept or Reject on the page. Reject kills the token.
+-- **Permissions.** Four switches per slot: **scripts** (`.lua`, `.js`, `plugin.json`, `set_controls`, `write_mod`, `edit_mod`), **scenes** (other text files, `edit_object`, `add_object`, texture and shader on an object or a material slot), **assets** (`.frag`, `.vert`, `.glsl`, `.mesh.json`, `.sfx.json`, `import_model`, `make_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound`, and `move_file` and `delete_file` on sounds, pictures and models) and **play** (`play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod`, `restore_mod`). A permission belongs to one slot at a time; turning it on for a second slot asks whether to take it from the first. Reading is open to every slot. A slot sees only the tools its permissions allow, and a call it may not make answers `E_DENIED` with the letter of the slot that holds the permission.
++- **Permissions.** Four switches per slot: **scripts** (`.lua`, `.js`, `plugin.json`, `set_controls`, `write_mod`, `edit_mod`), **scenes** (other text files, `edit_object`, `add_object`, texture and shader on an object or a material slot), **assets** (`.frag`, `.vert`, `.glsl`, `.mesh.json`, `.sfx.json`, `import_model`, `mesh_edit`, `make_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound`, and `move_file` and `delete_file` on sounds, pictures and models) and **play** (`play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod`, `restore_mod`). A permission belongs to one slot at a time; turning it on for a second slot asks whether to take it from the first. Reading is open to every slot. A slot sees only the tools its permissions allow, and a call it may not make answers `E_DENIED` with the letter of the slot that holds the permission.
+ - **Board.** The AIs do not talk to each other; they talk to the phone. `team_board` shows slots, tasks and new notes. `post_note` and `read_notes` pass short notes. `add_task`, `claim_task` and `set_task` keep two AIs off the same job: the first call that reaches the phone gets it, the other is told who has it, and a claim with no update for 10 minutes can be taken over. The phone never pushes anything into an AI app: you tell each AI to check the board.
+ - **Other controls.** Pause a slot, make a new token for it, remove it, copy its link (and its public link when the relay is on). The page shows tasks and the newest notes and has a note box for you.
+ - **Saved.** Slots and permissions are kept in the device-only `pocketlight_mcp` preferences, like the token. Notes and tasks stay in memory only.
+diff --git a/app/src/main/java/com/expressive/keyboard/McpDocs.kt b/app/src/main/java/com/expressive/keyboard/McpDocs.kt
+index 17b4b8b..b7ac688 100644
+--- a/app/src/main/java/com/expressive/keyboard/McpDocs.kt
++++ b/app/src/main/java/com/expressive/keyboard/McpDocs.kt
+@@ -23,7 +23,7 @@ object McpDocs {
+         sb.append("- A wrong token gets 401. After ${McpThrottle.LIMIT} wrong tokens in a minute every request gets 429 for the rest of the minute.\n")
+         sb.append("- Tools that change a project work only while **Write** is on (MCP page, off by default). The public link goes through the PocketLight relay.\n")
+         sb.append("- Team slots: the user can make up to 4 slots on the MCP page (A to D). Each slot has its own link, `/<slot token>/mcp`, and its own token. The first call on a slot is a request that the user accepts or rejects. A slot holds permissions: **scripts**, **scenes**, **assets** and **play**, and each permission belongs to one slot at a time. A slot sees only the tools its permissions allow, a refused call answers `E_DENIED`, and the slot's name goes on its notes, tasks and file locks. The main link is not a slot and keeps full access. The team tools (`team_board`, `post_note`, `read_notes`, `add_task`, `claim_task`, `set_task`) change only the team board, never a project, and need no Write switch.\n")
+-        sb.append("- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity, terrain), `edit_object`, `add_object`, `make_terrain`, `import_heightmap`, `edit_terrain` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `make_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound` and `import_texture`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod` and `restore_mod`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.\n\n")
++        sb.append("- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity, terrain), `edit_object`, `add_object`, `make_terrain`, `import_heightmap`, `edit_terrain` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `mesh_edit`, `make_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound` and `import_texture`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod` and `restore_mod`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.\n\n")
+         sb.append("Test from Termux:\n\n```\n")
+         sb.append("curl -s -X POST http://127.0.0.1:8765/<token>/mcp \\\n")
+         sb.append("  -H 'Content-Type: application/json' \\\n")
+diff --git a/app/src/main/java/com/expressive/keyboard/McpMeshTools.kt b/app/src/main/java/com/expressive/keyboard/McpMeshTools.kt
+index c39253a..d1d919e 100644
+--- a/app/src/main/java/com/expressive/keyboard/McpMeshTools.kt
++++ b/app/src/main/java/com/expressive/keyboard/McpMeshTools.kt
+@@ -1,12 +1,16 @@
+ package com.expressive.keyboard
+ 
++import org.json.JSONArray
+ import org.json.JSONObject
+ 
+ /*
+- * 12.2.0 beta 16, PocketLight Model editor: the MCP tool for the meshes the editor makes.
++ * 12.2.0 beta 32, PocketLight Model editor: the MCP tools for the meshes the editor makes.
+  *
+  *  - mesh_info reads the editable meshes of a project (models/<name>.mesh.json, written by the Mesh button of the Studio) and says what is
+- *    in them (MeshInfo). It changes nothing. There is no tool that edits a mesh yet: that waits until the file format has proved itself.
++ *    in them (MeshInfo), parts included. It changes nothing.
++ *  - mesh_edit (beta 32) builds and changes a mesh with a list of steps: add a shape of a size at a place, pick faces, move, scale, rotate,
++ *    mirror, array, extrude, paint, delete, and make parts with pivots. It writes models/<name>.mesh.json and the .glb beside it, like Save
++ *    in the editor, needs the Write switch and keeps the old project for undo. An AI can build a whole model from a list of boxes.
+  *
+  * No Android classes here, so it is unit-tested on a plain JVM.
+  */
+@@ -14,6 +18,11 @@ internal object McpMeshes {
+     /** Meshes shown by one mesh_info call without a path. */
+     const val MAX_SHOWN = 8
+ 
++    /** Steps one mesh_edit call may carry. */
++    const val MAX_OPS = 200
++
++    private fun bad(message: String, hint: String): Nothing = throw McpError("E_ARGS", message, hint)
++
+     fun meshInfo(w: StudioWriter, a: JSONObject): String {
+         val id = a.optString("project")
+         if (id.isBlank()) throw McpError("E_ARGS", "Missing argument \"project\".", "Add \"project\" (a string). Call list_projects for the ids.")
+@@ -22,11 +31,11 @@ internal object McpMeshes {
+         val meshes = entries.filter { MeshJson.isMeshPath(it.path) }
+         val wanted = a.optString("path")
+         val targets = if (wanted.isNotBlank()) {
+-            meshes.filter { it.path == wanted }.ifEmpty { throw McpError("E_NOT_FOUND", "No mesh file \"$wanted\" in this project.", "Use list_files. A mesh file is models/<name>.mesh.json, made by the Mesh button of the Studio.") }
++            meshes.filter { it.path == wanted }.ifEmpty { throw McpError("E_NOT_FOUND", "No mesh file \"$wanted\" in this project.", "Use list_files. A mesh file is models/<name>.mesh.json, made by the Mesh button of the Studio or by mesh_edit.") }
+         } else {
+             meshes
+         }
+-        if (targets.isEmpty()) return "This project has no editable meshes (models/<name>.mesh.json). Make one with the Mesh button of the Studio toolbar, then call mesh_info again."
++        if (targets.isEmpty()) return "This project has no editable meshes (models/<name>.mesh.json). Make one with the Mesh button of the Studio toolbar or with mesh_edit, then call mesh_info again."
+         val out = ArrayList<String>()
+         for (e in targets.take(MAX_SHOWN)) {
+             val text = if (e.big) null else PluginPackage.read(stored, e.path)
+@@ -47,14 +56,195 @@ internal object McpMeshes {
+         return out.joinToString("\n\n")
+     }
+ 
++    // ------------------------------------------------------------------------------------------------ mesh_edit
++
++    private fun finite(v: Any?): Double? = (v as? Number)?.toDouble()?.takeIf { it.isFinite() }
++
++    /** [key] of [o] as three numbers (or one number used three times when [single]); [def] when it is not there. */
++    private fun vec(o: JSONObject, key: String, label: String, def: FloatArray?, single: Boolean = false): FloatArray {
++        if (!o.has(key) || o.isNull(key)) return def ?: bad("$label needs \"$key\".", "Send \"$key\" as [x, y, z].")
++        val v = o.opt(key)
++        if (single) finite(v)?.let { return floatArrayOf(it.toFloat(), it.toFloat(), it.toFloat()) }
++        val l = v as? JSONArray
++        if (l == null || l.length() != 3) bad("$label: \"$key\" must be [x, y, z]${if (single) " or one number" else ""}.", "For example \"$key\": [0, 1, 0].")
++        return FloatArray(3) { finite(l.opt(it))?.toFloat() ?: bad("$label: \"$key\" must hold numbers.", "For example \"$key\": [0, 1, 0].") }
++    }
++
++    private fun num(o: JSONObject, key: String, label: String, def: Float?): Float {
++        if (!o.has(key) || o.isNull(key)) return def ?: bad("$label needs \"$key\".", "Send \"$key\" as a number.")
++        return finite(o.opt(key))?.toFloat() ?: bad("$label: \"$key\" must be a number.", "For example \"$key\": 0.5.")
++    }
++
++    private fun colorOf(o: JSONObject, label: String, def: Int?): Int {
++        if (!o.has("color") || o.isNull("color")) return def ?: bad("$label needs \"color\".", "Send \"color\" like \"#5E8C45\".")
++        return MeshJson.parseColor(o.opt("color")?.toString().orEmpty()) ?: bad("$label: \"color\" must look like #RRGGBB.", "For example \"#5E8C45\".")
++    }
++
++    private fun partOf(m: EditMesh, name: String, label: String): Int =
++        m.partNumber(name).also { if (it < 0) bad("$label: there is no part called \"$name\".", "The parts are: ${m.parts.joinToString(", ") { p -> p.name }}. Make one with the part step.") }
++
++    /** What [applyOps] gives back: the new state and the colour the last add used. */
++    class Result(val state: MeshState, val steps: Int)
++
++    /** Runs the steps in [ops] on [start], in order. An error names the step (1 is the first). Nothing is changed in place. */
++    fun applyOps(start: MeshState, ops: JSONArray): Result {
++        var st = start
++        var lastColor = 0xCCCCCC
++        for (i in 0 until ops.length()) {
++            val o = ops.optJSONObject(i) ?: bad("Step ${i + 1} is not an object.", "Send { \"op\": \"add\", \"shape\": \"box\" }.")
++            val kind = o.optString("op")
++            val label = "Step ${i + 1} ($kind)"
++            try {
++                st = when (kind) {
++                    "add" -> {
++                        val shape = o.optString("shape")
++                        if (shape !in MeshPrims.KINDS) bad("$label: \"shape\" must be box, cylinder, wedge or plane (got \"$shape\").", "A box is 1 unit big; send size to make it bigger or flatter.")
++                        val color = colorOf(o, label, lastColor)
++                        lastColor = color
++                        val size = vec(o, "size", label, floatArrayOf(1f, 1f, 1f), single = true)
++                        val part = if (o.has("part") && !o.isNull("part")) partOf(st.mesh, o.optString("part"), label) else 0
++                        MeshOps.add(st, MeshPrims.place(shape, color, size, vec(o, "rotate", label, floatArrayOf(0f, 0f, 0f)), vec(o, "at", label, floatArrayOf(0f, 0f, 0f)), part), part)
++                    }
++                    "select" -> when {
++                        o.optBoolean("all", false) -> MeshOps.selectAll(st)
++                        o.optBoolean("none", false) -> MeshOps.selectNone(st)
++                        o.optBoolean("piece", false) -> MeshOps.piece(st)
++                        o.has("part") -> MeshOps.selectPart(st, partOf(st.mesh, o.optString("part"), label))
++                        o.has("faces") -> {
++                            val l = o.optJSONArray("faces") ?: bad("$label: \"faces\" must be a list of face numbers.", "For example \"faces\": [0, 1, 4].")
++                            val set = HashSet<Int>()
++                            for (k in 0 until l.length()) {
++                                val n = finite(l.opt(k))
++                                if (n == null || n != Math.floor(n) || n < 0 || n >= st.mesh.faces.size) bad("$label: face ${l.opt(k)} does not exist (the mesh has ${st.mesh.faces.size} faces, numbered from 0).", "Call mesh_info to see the size of the mesh.")
++                                set.add(n.toInt())
++                            }
++                            MeshState(st.mesh, set)
++                        }
++                        else -> bad("$label needs one of: all, none, piece, part or faces.", "For example { \"op\": \"select\", \"part\": \"turret\" }.")
++                    }
++                    "move" -> vec(o, "by", label, null).let { MeshOps.move(st, it[0], it[1], it[2]) }
++                    "scale" -> vec(o, "by", label, null, single = true).let { f ->
++                        if (f.any { it <= 0f }) bad("$label: every number in \"by\" must be more than 0.", "A negative scale would turn the faces inside out; use the mirror step for a mirror image.")
++                        MeshOps.scale(st, f[0], f[1], f[2])
++                    }
++                    "rotate" -> {
++                        val d = vec(o, "degrees", label, null)
++                        val about = if (o.has("about") && !o.isNull("about")) vec(o, "about", label, null) else null
++                        MeshOps.rotate(st, d[0], d[1], d[2], about)
++                    }
++                    "extrude" -> MeshOps.extrude(st, num(o, "dist", label, null))
++                    "paint" -> MeshOps.paint(st, colorOf(o, label, null))
++                    "delete" -> MeshOps.delete(st)
++                    "mirror" -> {
++                        val axis = when (o.optString("axis").lowercase()) { "x" -> 0; "y" -> 1; "z" -> 2; else -> bad("$label: \"axis\" must be x, y or z.", "The picked faces are copied through the plane where that axis is \"at\" (default 0).") }
++                        MeshOps.mirror(st, axis, num(o, "at", label, 0f))
++                    }
++                    "array" -> {
++                        val count = num(o, "count", label, null)
++                        if (count != Math.floor(count.toDouble()).toFloat() || count < 2 || count > MeshOps.MAX_ARRAY) bad("$label: \"count\" must be a whole number from 2 to ${MeshOps.MAX_ARRAY}.", "count 8 gives the picked faces and 7 copies.")
++                        val off = vec(o, "offset", label, null)
++                        MeshOps.array(st, count.toInt(), off[0], off[1], off[2])
++                    }
++                    "part" -> {
++                        val name = o.optString("name")
++                        if (name.isBlank()) bad("$label needs \"name\".", "For example { \"op\": \"part\", \"name\": \"turret\", \"pivot\": \"bottom\", \"parent\": \"body\" }.")
++                        val clean = MeshOps.cleanPartName(name)
++                        val existing = st.mesh.partNumber(clean)
++                        var next = if (existing < 0) MeshOps.addPart(st, clean) else MeshOps.moveToPart(st, existing)
++                        val idx = next.mesh.partNumber(clean)
++                        if (o.has("pivot") && !o.isNull("pivot")) {
++                            val pv = o.opt("pivot")
++                            val xyz = if (pv is String) MeshOps.pivotSpot(next.mesh, idx, pv) else vec(o, "pivot", label, null)
++                            next = MeshOps.setPivot(next, idx, xyz[0], xyz[1], xyz[2])
++                        }
++                        if (o.has("parent")) {
++                            val par = if (o.isNull("parent")) "" else o.optString("parent")
++                            next = MeshOps.setParent(next, idx, if (par.isBlank()) -1 else partOf(next.mesh, par, label))
++                        }
++                        next
++                    }
++                    else -> bad("Step ${i + 1}: \"op\" must be add, select, move, scale, rotate, extrude, paint, delete, mirror, array or part (got \"$kind\").", "Send { \"op\": \"add\", \"shape\": \"box\" }.")
++                }
++            } catch (e: IllegalArgumentException) {
++                bad("$label: ${e.message}", "Nothing was saved. Fix the step and send the list again.")
++            }
++        }
++        return Result(st, ops.length())
++    }
++
++    private fun meshEdit(w: StudioWriter, a: JSONObject): String {
++        if (!w.allowed()) throw McpError("E_WRITE_OFF", "Writing is switched off.", "Ask the user to turn on Write on the AI (MCP) page.")
++        return synchronized(w) {
++            val id = a.optString("project")
++            if (id.isBlank()) bad("Missing argument \"project\".", "Add \"project\" (a string). Call list_projects for the ids.")
++            val stored = w.stored(id) ?: throw McpError("E_NOT_FOUND", "No project of yours with id \"$id\".", "Call list_projects for the ids. Built-in plugins cannot be read this way.")
++            val rawPath = a.optString("path")
++            if (rawPath.isBlank()) bad("Missing argument \"path\".", "Send the mesh file, for example models/tank.mesh.json. It is made when it is not there yet.")
++            val path = PluginPackage.cleanPath(rawPath) ?: bad("\"$rawPath\" is not a valid file name.", "Use letters, digits, _ . - and / only, for example models/tank.mesh.json.")
++            if (!MeshJson.isMeshPath(path) || path.removePrefix("models/").removeSuffix(MeshJson.SUFFIX).contains('/')) bad("\"path\" must look like models/<name>.mesh.json (got \"$path\").", "For example models/tank.mesh.json.")
++            val ops = a.optJSONArray("ops") ?: bad("Missing argument \"ops\".", "Send a list, for example [{\"op\":\"add\",\"shape\":\"box\",\"size\":[2,0.5,3],\"color\":\"#5E8C45\"}].")
++            if (ops.length() < 1 || ops.length() > MAX_OPS) bad("Send 1 to $MAX_OPS steps (got ${ops.length()}).", "Split the work over several calls; the mesh in the file is the start of the next call.")
++
++            val entries = PluginPackage.list(stored).map { it.path }.toSet()
++            val glbPath = MeshJson.glbPath(path)
++            if (glbPath in entries && path !in entries) bad("$glbPath is already in the project and was not made by the mesh editor.", "Pick another name, for example models/${MeshJson.safeStem(path.removePrefix("models/").removeSuffix(MeshJson.SUFFIX))}2.mesh.json.")
++            val fresh = a.optBoolean("fresh", false)
++            val existed = path in entries && !fresh
++            val start = if (existed) {
++                val text = PluginPackage.read(stored, path) ?: throw McpError("E_FAILED", "$path could not be read.", "It may be a big file kept on disk. Send fresh: true to start a new mesh in its place.")
++                val mesh = try { MeshJson.read(text) } catch (e: IllegalArgumentException) { bad("$path cannot be used: ${e.message}", "Fix the file or send fresh: true to start a new mesh in its place.") }
++                MeshState(mesh, emptySet())
++            } else {
++                MeshState.EMPTY
++            }
++            val result = applyOps(start, ops)
++            val mesh = result.state.mesh
++            if (mesh.isEmpty()) bad("The mesh has no faces after these steps, so there is nothing to save.", "Start with an add step.")
++            val stem = path.removePrefix("models/").removeSuffix(MeshJson.SUFFIX)
++            val glb = try { MeshGlb.write(mesh, stem) } catch (e: IllegalArgumentException) { bad("Not saved: ${e.message}", "Nothing was changed.") }
++            val saved = try {
++                val s1 = PluginPackage.putBytes(stored, path, MeshJson.write(mesh, stem).toByteArray(Charsets.UTF_8), replace = true)
++                PluginPackage.putBytes(s1, glbPath, glb, replace = true)
++            } catch (e: IllegalArgumentException) {
++                bad("Not saved: ${e.message}", "Nothing was changed.")
++            }
++            w.save(id, stored, saved)
++            val b = mesh.bounds()
++            "${if (existed) "Changed" else "Made"} $path after ${result.steps} step${if (result.steps == 1) "" else "s"}: ${mesh.faces.size} faces, ${mesh.triangleCount} triangles, ${mesh.vertexCount} points" +
++                (if (mesh.hasDefaultParts()) "" else ", ${mesh.parts.size} parts (${mesh.parts.joinToString(", ") { it.name }})") +
++                String.format(java.util.Locale.US, ". Size %.2f x %.2f x %.2f units.", b[3] - b[0], b[4] - b[1], b[5] - b[2]) +
++                " Saved $glbPath (${ModelReport.sizeText(glb.size)}). Put it in a scene with add_object, or look at it with mesh_info and model_info. Undo brings the old project back." +
++                (if (result.state.sel.isEmpty()) "" else " ${result.state.sel.size} faces were picked at the end.") +
++                (if (mesh.triangleCount > ModelInspector.TRIANGLES_BIG) " Warning: ${mesh.triangleCount} triangles is a lot for a Redmi 9C (rule of thumb, not a measurement)." else "")
++        }
++    }
++
+     fun tools(w: StudioWriter): List<McpTool> = listOf(
+         McpTool(
+             "mesh_info", "Look at the editable meshes of a project",
+-            "Reads the editable meshes of a project (models/<name>.mesh.json, made by the Mesh button of the Studio) and reports faces, triangles, points, colours, the size in units, whether the .glb beside it is saved, and warnings. Without path it reports up to $MAX_SHOWN meshes.",
++            "Reads the editable meshes of a project (models/<name>.mesh.json, made by the Mesh button of the Studio or by mesh_edit) and reports faces, triangles, points, colours, parts, the size in units, whether the .glb beside it is saved, and warnings. Without path it reports up to $MAX_SHOWN meshes.",
+             """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"One mesh file, for example models/tank.mesh.json."}},"required":["project"]}""",
+-            "Call it to see what a model made in the mesh editor holds before you put it in a scene. The .glb that a game loads is made from the mesh file when the user saves in the editor; call model_info on that .glb for the engine's own report (parts, materials, size). " +
+-                "A mesh file that cannot be read is listed with the reason. It changes nothing and needs no Write switch. This version only reads: no tool edits a mesh yet.",
++            "Call it to see what a model made in the mesh editor holds before you put it in a scene. The .glb that a game loads is made from the mesh file when the user saves in the editor or when mesh_edit runs; call model_info on that .glb for the engine's own report (parts, materials, size). " +
++                "A mesh file that cannot be read is listed with the reason. It changes nothing and needs no Write switch. To change a mesh, call mesh_edit.",
+             readOnly = true
+-        ) { a -> meshInfo(w, a) }
++        ) { a -> meshInfo(w, a) },
++        McpTool(
++            "mesh_edit", "Build or change a mesh with a list of steps",
++            "Builds or changes an editable mesh (models/<name>.mesh.json) with a list of steps and saves it with the .glb beside it, like Save in the mesh editor: add a shape of a size at a place, pick faces, move, scale, rotate, mirror, array, extrude, paint, delete, and make parts with pivots. Needs the Write switch on the phone.",
++            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"The mesh file, for example models/tank.mesh.json. It is made when it is not there yet."},"ops":{"type":"array","maxItems":$MAX_OPS,"items":{"type":"object","properties":{"op":{"type":"string","enum":["add","select","move","scale","rotate","extrude","paint","delete","mirror","array","part"]}},"required":["op"]}},"fresh":{"type":"boolean","description":"Start a new mesh even when the file exists (undo brings the old one back)."}},"required":["project","path","ops"]}""",
++            "path is models/<name>.mesh.json. If it exists the steps change it; if not, a new mesh starts empty. fresh: true starts a new mesh in place of an existing one. ops is a list of up to $MAX_OPS steps, run in order; if one fails nothing is saved and the error names the step (1 is the first). " +
++                "Every step has op and works on the picked faces; a new shape is picked at once. Units are the model's own units (the editor's grid is 1 unit). " +
++                "Steps: add { shape: box|cylinder|wedge|plane, size: [x, y, z] or one number (default 1; a box is 1 unit big), at: [x, y, z], rotate: [x, y, z] degrees, color: \"#RRGGBB\" (default: the colour of the last add, else grey), part: name of an existing part }; " +
++                "select { all: true } or { none: true } or { piece: true } (the whole shape that holds the picked faces) or { part: name } or { faces: [numbers] }; " +
++                "move { by: [x, y, z] }; scale { by: [x, y, z] or one number }, round the middle of the picked faces; rotate { degrees: [x, y, z], about: [x, y, z] (optional, default the middle of the picked faces) }, turning round x first, then y, then z; " +
++                "extrude { dist } along the face, negative goes in; paint { color }; delete; " +
++                "mirror { axis: x|y|z, at: number (default 0) } copies the picked faces to the other side of that plane, as a mirror image that is picked afterwards; " +
++                "array { count: 2 to ${MeshOps.MAX_ARRAY}, offset: [x, y, z] } makes count - 1 more copies of the picked faces, each one offset further, and picks all of them; " +
++                "part { name, pivot: \"middle\" | \"bottom\" | \"origin\" | [x, y, z], parent: part name or \"\" for none } puts the picked faces into the part (made when it is new; the pivot of a new part is the middle of its faces unless you send one). " +
++                "A model always has the part body. The .glb has one node for each part: a part turns round its pivot and its parent part carries it, so a turret on a hull is { op: \"part\", name: \"turret\", pivot: \"bottom\", parent: \"body\" }. " +
++                "Example, a tank: [{\"op\":\"add\",\"shape\":\"box\",\"size\":[2,0.5,3.4],\"at\":[0,0.6,0],\"color\":\"#5E8C45\"},{\"op\":\"add\",\"shape\":\"box\",\"size\":[1.2,0.4,1.4],\"at\":[0,1.05,0]},{\"op\":\"part\",\"name\":\"turret\",\"pivot\":\"bottom\",\"parent\":\"body\"},{\"op\":\"add\",\"shape\":\"cylinder\",\"size\":[0.12,1.6,0.12],\"at\":[0,1.1,1.4],\"rotate\":[90,0,0],\"color\":\"#3F5F2F\"},{\"op\":\"part\",\"name\":\"gun\",\"pivot\":[0,1.1,0.6],\"parent\":\"turret\"}]. " +
++                "The answer says how many faces and parts the mesh has. Look at it with mesh_info and model_info, and put it in a scene with add_object. The file mesh_edit writes can be opened in the mesh editor on the phone. A .glb that the mesh editor did not make is never replaced.",
++            readOnly = false
++        ) { a -> meshEdit(w, a) }
+     )
+ }
+diff --git a/app/src/main/java/com/expressive/keyboard/McpTeam.kt b/app/src/main/java/com/expressive/keyboard/McpTeam.kt
+index c5d5fd3..a96b144 100644
+--- a/app/src/main/java/com/expressive/keyboard/McpTeam.kt
++++ b/app/src/main/java/com/expressive/keyboard/McpTeam.kt
+@@ -75,7 +75,7 @@ object McpTeam {
+     private val PATH_NAMES = setOf("write_file", "replace_in_file", "lock_file", "move_file", "delete_file")
+     private val SCRIPT_NAMES = setOf("set_controls", "write_mod", "edit_mod")
+     private val SCENE_NAMES = setOf("edit_object", "add_object", "set_object_texture", "set_object_shader", "set_material_slot", "make_terrain", "import_heightmap", "edit_terrain")
+-    private val ASSET_NAMES = setOf("import_model", "make_texture", "write_shader_graph", "make_sfx", "edit_sound", "remix_sound", "import_sound", "import_texture")
++    private val ASSET_NAMES = setOf("import_model", "mesh_edit", "make_texture", "write_shader_graph", "make_sfx", "edit_sound", "remix_sound", "import_sound", "import_texture")
+     private val PLAY_NAMES = setOf("set_enabled", "undo", "play_project", "stop_project", "run_mod", "restore_mod")
+ 
+     private class Slot(val id: String, var name: String, var token: String) {
+diff --git a/app/src/main/java/com/expressive/keyboard/MeshEdit.kt b/app/src/main/java/com/expressive/keyboard/MeshEdit.kt
+index d78e80e..e3a267c 100644
+--- a/app/src/main/java/com/expressive/keyboard/MeshEdit.kt
++++ b/app/src/main/java/com/expressive/keyboard/MeshEdit.kt
+@@ -7,30 +7,51 @@ import kotlin.math.max
+ import kotlin.math.sqrt
+ 
+ /*
+- * 12.2.0 beta 16, PocketLight Model editor: the mesh the editor works on, what it can do to the faces you picked, how it is saved.
++ * 12.2.0 beta 32 (first made in beta 16), PocketLight Model editor: the mesh the editor works on, what it can do to the faces you picked, how it is saved.
+  *
+- *  - [EditMesh]: points and faces. A face is a list of point numbers, counter-clockwise seen from outside, and one colour. Points are shared
+- *    between faces, so moving a face stretches the faces that touch it (a box gets taller when you pull its top).
++ *  - [EditMesh]: points, faces and parts. A face is a list of point numbers, counter-clockwise seen from outside, one colour and the number of
++ *    the part it belongs to. Points are shared between faces, so moving a face stretches the faces that touch it (a box gets taller when you
++ *    pull its top). A [MeshPart] is a named group of faces with a pivot (the point it turns around later) and an optional parent part, so a
++ *    turret can sit on a hull. Every mesh has at least one part, "body".
+  *  - [MeshPrims]: box, cylinder, wedge and plane, each 1 unit big and centred on the origin.
+- *  - [MeshOps]: add a shape, move, scale, extrude, delete, colour, and "piece" (all faces joined to the picked ones). Every operation takes a
++ *  - [MeshOps]: add a shape, move, scale, rotate, mirror, array (copies in a row), extrude, delete, colour, "piece" (all faces joined to the picked ones)
++ *    and the part tools (make a part, move faces into a part, pivot, parent). Every operation takes a
+  *    [MeshState] (mesh and the picked faces) and gives a new one; nothing is changed in place, so [MeshHistory] can keep the old ones for undo.
+  *  - [MeshJson]: the editable copy of a mesh, `models/<name>.mesh.json`.
+- *  - [MeshGlb]: the .glb the game loads, `models/<name>.glb`: one mesh with one primitive and one material for each colour.
++ *  - [MeshGlb]: the .glb the game loads, `models/<name>.glb`: one mesh with one primitive and one material for each colour. A mesh with more
++ *    than one part becomes one node for each part (the node moves to the part's pivot, the parent part is the parent node).
+  *  - [MeshInfo]: the plain English report that the editor and the MCP tool mesh_info show.
+  *
+  * No Android classes here, so it can run on a plain JVM.
+  */
+ 
+ /** One face: the point numbers (counter-clockwise seen from outside) and the colour as 0xRRGGBB. */
+-internal class MeshFace(val ids: IntArray, val color: Int)
++internal class MeshFace(val ids: IntArray, val color: Int, val part: Int = 0)
++
++/** A named group of faces. The pivot is in model coordinates; [parent] is the number of another part, or -1 for none. */
++internal class MeshPart(val name: String, val px: Float, val py: Float, val pz: Float, val parent: Int = -1)
+ 
+ internal class EditMesh(
+     /** x, y, z of every point */
+     val pos: FloatArray,
+-    val faces: List<MeshFace>
++    val faces: List<MeshFace>,
++    /** At least one part. Part 0 is where new shapes go unless another part is asked for. */
++    val parts: List<MeshPart> = DEFAULT_PARTS
+ ) {
+     val vertexCount: Int get() = pos.size / 3
+ 
++    /** The same parts and new points and faces. */
++    fun with(pos: FloatArray, faces: List<MeshFace>): EditMesh = EditMesh(pos, faces, parts)
++
++    /** The numbers of the faces that belong to [part]. */
++    fun facesOf(part: Int): List<Int> = faces.indices.filter { faces[it].part == part }
++
++    /** The part with this name (ignoring case), or -1. */
++    fun partNumber(name: String): Int = parts.indexOfFirst { it.name.equals(name, ignoreCase = true) }
++
++    /** True while the parts are what a new mesh has: one part called body, with its pivot on the origin. */
++    fun hasDefaultParts(): Boolean = parts.size == 1 && parts[0].name == "body" && parts[0].px == 0f && parts[0].py == 0f && parts[0].pz == 0f && parts[0].parent == -1
++
+     /** Triangles that the face list makes when every face is cut into a fan. */
+     val triangleCount: Int get() = faces.sumOf { max(0, it.ids.size - 2) }
+ 
+@@ -80,9 +101,11 @@ internal class EditMesh(
+     }
+ 
+     companion object {
++        val DEFAULT_PARTS = listOf(MeshPart("body", 0f, 0f, 0f))
+         val EMPTY = EditMesh(FloatArray(0), emptyList())
+         const val MAX_VERTICES = 20_000
+         const val MAX_FACES = 10_000
++        const val MAX_PARTS = 32
+     }
+ }
+ 
+@@ -155,6 +178,46 @@ internal object MeshPrims {
+         }
+         return EditMesh(pos, ids.map { MeshFace(it, color) })
+     }
++
++    /**
++     * A shape of a given [size] (x, y, z), turned by [rotate] degrees (x, then y, then z) round its middle and put at [at]. The numbers of a
++     * shape from [build] are for a shape 1 unit big, so a size of (2, 0.5, 1) gives a plank. [part] is the part its faces belong to.
++     */
++    fun place(kind: String, color: Int, size: FloatArray, rotate: FloatArray, at: FloatArray, part: Int = 0): EditMesh {
++        require(size.size == 3 && size.all { it > 0f && it.isFinite() }) { "every size must be more than 0 (a negative size would turn the faces inside out; use mirror for a mirror image)" }
++        val s = build(kind, color)
++        val pos = s.pos.copyOf()
++        for (v in 0 until s.vertexCount) {
++            val r = MeshMath.rotate(pos[v * 3] * size[0], pos[v * 3 + 1] * size[1], pos[v * 3 + 2] * size[2], rotate[0], rotate[1], rotate[2])
++            pos[v * 3] = r[0] + at[0]; pos[v * 3 + 1] = r[1] + at[1]; pos[v * 3 + 2] = r[2] + at[2]
++        }
++        return EditMesh(pos, s.faces.map { MeshFace(it.ids, it.color, part) })
++    }
++}
++
++internal object MeshMath {
++    /** The point (x, y, z) turned round the x axis, then the y axis, then the z axis; angles in degrees. */
++    fun rotate(x: Float, y: Float, z: Float, rxDeg: Float, ryDeg: Float, rzDeg: Float): FloatArray {
++        var px = x.toDouble()
++        var py = y.toDouble()
++        var pz = z.toDouble()
++        if (rxDeg != 0f) {
++            val a = Math.toRadians(rxDeg.toDouble()); val c = Math.cos(a); val sn = Math.sin(a)
++            val ny = py * c - pz * sn; val nz = py * sn + pz * c
++            py = ny; pz = nz
++        }
++        if (ryDeg != 0f) {
++            val a = Math.toRadians(ryDeg.toDouble()); val c = Math.cos(a); val sn = Math.sin(a)
++            val nx = px * c + pz * sn; val nz = -px * sn + pz * c
++            px = nx; pz = nz
++        }
++        if (rzDeg != 0f) {
++            val a = Math.toRadians(rzDeg.toDouble()); val c = Math.cos(a); val sn = Math.sin(a)
++            val nx = px * c - py * sn; val ny = px * sn + py * c
++            px = nx; py = ny
++        }
++        return floatArrayOf(px.toFloat(), py.toFloat(), pz.toFloat())
++    }
+ }
+ 
+ internal object MeshOps {
+@@ -171,14 +234,47 @@ internal object MeshOps {
+         return used
+     }
+ 
+-    /** A new shape joins the mesh and is picked, so it can be moved at once. It sits on the origin. */
+-    fun add(st: MeshState, shape: EditMesh): MeshState {
++    /** minX, minY, minZ, maxX, maxY, maxZ of the points in [used]. */
++    private fun boxOf(m: EditMesh, used: Collection<Int>): FloatArray {
++        val b = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
++        for (v in used) for (a in 0 until 3) {
++            val x = m.pos[v * 3 + a]
++            if (x < b[a]) b[a] = x
++            if (x > b[3 + a]) b[3 + a] = x
++        }
++        return b
++    }
++
++    /** The box of the picked faces (minX, minY, minZ, maxX, maxY, maxZ), or null when none is picked. */
++    fun selectionBox(st: MeshState): FloatArray? {
++        val sel = validSel(st)
++        return if (sel.isEmpty()) null else boxOf(st.mesh, usedBy(st.mesh, sel))
++    }
++
++    /**
++     * The parts whose faces are all picked turn their pivot with the faces, so a part that is moved, scaled or turned as a whole keeps its
++     * pivot in the same place on it. [f] says where a point goes.
++     */
++    private fun partsAfter(m: EditMesh, sel: Collection<Int>, f: (FloatArray) -> FloatArray): List<MeshPart> {
++        val picked = sel.toHashSet()
++        return m.parts.mapIndexed { i, p ->
++            val own = m.facesOf(i)
++            if (own.isEmpty() || !own.all { it in picked }) p else {
++                val n = f(floatArrayOf(p.px, p.py, p.pz))
++                MeshPart(p.name, n[0], n[1], n[2], p.parent)
++            }
++        }
++    }
++
++    /** A new shape joins the mesh and is picked, so it can be moved at once. It sits on the origin. It belongs to [part]. */
++    fun add(st: MeshState, shape: EditMesh, part: Int = 0): MeshState {
+         val m = st.mesh
++        require(part in m.parts.indices) { "there is no part number $part" }
+         require(m.vertexCount + shape.vertexCount <= EditMesh.MAX_VERTICES && m.faces.size + shape.faces.size <= EditMesh.MAX_FACES) { "the mesh would be too big" }
+         val base = m.vertexCount
+         val pos = m.pos + shape.pos
+-        val faces = m.faces + shape.faces.map { f -> MeshFace(IntArray(f.ids.size) { f.ids[it] + base }, f.color) }
+-        return MeshState(EditMesh(pos, faces), (m.faces.size until faces.size).toSet())
++        val faces = m.faces + shape.faces.map { f -> MeshFace(IntArray(f.ids.size) { f.ids[it] + base }, f.color, part) }
++        return MeshState(m.with(pos, faces), (m.faces.size until faces.size).toSet())
+     }
+ 
+     fun selectAll(st: MeshState): MeshState = MeshState(st.mesh, st.mesh.faces.indices.toSet())
+@@ -208,7 +304,8 @@ internal object MeshOps {
+         val m = st.mesh
+         val pos = m.pos.copyOf()
+         for (v in usedBy(m, sel)) { pos[v * 3] += dx; pos[v * 3 + 1] += dy; pos[v * 3 + 2] += dz }
+-        return MeshState(EditMesh(pos, m.faces), st.sel)
++        val parts = partsAfter(m, sel) { floatArrayOf(it[0] + dx, it[1] + dy, it[2] + dz) }
++        return MeshState(EditMesh(pos, m.faces, parts), st.sel)
+     }
+ 
+     /** The picked faces grow or shrink around their middle, by a factor for each direction (1 changes nothing). */
+@@ -228,7 +325,96 @@ internal object MeshOps {
+             pos[v * 3 + 1] = cy + (m.pos[v * 3 + 1] - cy) * sy
+             pos[v * 3 + 2] = cz + (m.pos[v * 3 + 2] - cz) * sz
+         }
+-        return MeshState(EditMesh(pos, m.faces), st.sel)
++        val parts = partsAfter(m, sel) { floatArrayOf(cx + (it[0] - cx) * sx, cy + (it[1] - cy) * sy, cz + (it[2] - cz) * sz) }
++        return MeshState(EditMesh(pos, m.faces, parts), st.sel)
++    }
++
++    /**
++     * The picked faces turn by (rxDeg, ryDeg, rzDeg) degrees: round the x axis first, then y, then z, all through [about] (the middle of the box of
++     * the picked faces when it is null). A box tilted 30 degrees round x becomes a sloped plate.
++     */
++    fun rotate(st: MeshState, rxDeg: Float, ryDeg: Float, rzDeg: Float, about: FloatArray? = null): MeshState {
++        val sel = validSel(st)
++        if (sel.isEmpty() || (rxDeg == 0f && ryDeg == 0f && rzDeg == 0f)) return st
++        val m = st.mesh
++        val used = usedBy(m, sel)
++        val c = about ?: boxOf(m, used).let { floatArrayOf((it[0] + it[3]) / 2f, (it[1] + it[4]) / 2f, (it[2] + it[5]) / 2f) }
++        fun turn(x: Float, y: Float, z: Float): FloatArray {
++            val r = MeshMath.rotate(x - c[0], y - c[1], z - c[2], rxDeg, ryDeg, rzDeg)
++            return floatArrayOf(c[0] + r[0], c[1] + r[1], c[2] + r[2])
++        }
++        val pos = m.pos.copyOf()
++        for (v in used) {
++            val n = turn(m.pos[v * 3], m.pos[v * 3 + 1], m.pos[v * 3 + 2])
++            pos[v * 3] = n[0]; pos[v * 3 + 1] = n[1]; pos[v * 3 + 2] = n[2]
++        }
++        val parts = partsAfter(m, sel) { turn(it[0], it[1], it[2]) }
++        return MeshState(EditMesh(pos, m.faces, parts), st.sel)
++    }
++
++    /**
++     * The picked faces are copied to the other side of the plane where the [axis] (0 x, 1 y, 2 z) is [at]. The copy is a mirror image: its
++     * faces are turned round so they still look outwards. Points on the plane are shared with the original, so the two halves join without
++     * a seam. The copy is picked afterwards and belongs to the same parts as the original. Faces that lie in the plane are left out.
++     */
++    fun mirror(st: MeshState, axis: Int, at: Float = 0f): MeshState {
++        require(axis in 0..2) { "the axis must be x, y or z" }
++        val sel = validSel(st)
++        if (sel.isEmpty()) return st
++        val m = st.mesh
++        val onPlane = HashSet<Int>()
++        for (v in usedBy(m, sel)) if (Math.abs(m.pos[v * 3 + axis] - at) < 1e-4f) onPlane.add(v)
++        val copyFaces = sel.filter { f -> m.faces[f].ids.any { it !in onPlane } }
++        if (copyFaces.isEmpty()) return st
++        val toCopy = usedBy(m, copyFaces).filter { it !in onPlane }
++        require(m.vertexCount + toCopy.size <= EditMesh.MAX_VERTICES && m.faces.size + copyFaces.size <= EditMesh.MAX_FACES) { "the mesh would be too big" }
++        val pos = m.pos.copyOf(m.pos.size + toCopy.size * 3)
++        val copy = HashMap<Int, Int>()
++        var at2 = m.vertexCount
++        for (v in toCopy) {
++            copy[v] = at2
++            pos[at2 * 3] = m.pos[v * 3]; pos[at2 * 3 + 1] = m.pos[v * 3 + 1]; pos[at2 * 3 + 2] = m.pos[v * 3 + 2]
++            pos[at2 * 3 + axis] = 2f * at - m.pos[v * 3 + axis]
++            at2++
++        }
++        val faces = ArrayList<MeshFace>(m.faces)
++        for (f in copyFaces) {
++            val face = m.faces[f]
++            val n = face.ids.size
++            faces += MeshFace(IntArray(n) { k -> val v = face.ids[n - 1 - k]; if (v in onPlane) v else copy.getValue(v) }, face.color, face.part)
++        }
++        return MeshState(m.with(pos, faces), (m.faces.size until faces.size).toSet())
++    }
++
++    /** The most copies [array] makes in one go. */
++    const val MAX_ARRAY = 64
++
++    /**
++     * Makes [count] - 1 more copies of the picked faces, each one (dx, dy, dz) further than the one before. Sixteen road wheels are one wheel
++     * and an array of 8 on each side. The original and all the copies are picked afterwards.
++     */
++    fun array(st: MeshState, count: Int, dx: Float, dy: Float, dz: Float): MeshState {
++        require(count in 2..MAX_ARRAY) { "the count must be from 2 to $MAX_ARRAY" }
++        val sel = validSel(st)
++        if (sel.isEmpty()) return st
++        val m = st.mesh
++        val used = usedBy(m, sel).toList()
++        val copies = count - 1
++        require(m.vertexCount + used.size * copies <= EditMesh.MAX_VERTICES && m.faces.size + sel.size * copies <= EditMesh.MAX_FACES) { "the mesh would be too big" }
++        val pos = m.pos.copyOf(m.pos.size + used.size * copies * 3)
++        val faces = ArrayList<MeshFace>(m.faces)
++        for (c in 1..copies) {
++            val base = m.vertexCount + (c - 1) * used.size
++            val map = HashMap<Int, Int>()
++            for ((k, v) in used.withIndex()) {
++                map[v] = base + k
++                pos[(base + k) * 3] = m.pos[v * 3] + dx * c
++                pos[(base + k) * 3 + 1] = m.pos[v * 3 + 1] + dy * c
++                pos[(base + k) * 3 + 2] = m.pos[v * 3 + 2] + dz * c
++            }
++            for (f in sel) { val face = m.faces[f]; faces += MeshFace(IntArray(face.ids.size) { map.getValue(face.ids[it]) }, face.color, face.part) }
++        }
++        return MeshState(m.with(pos, faces), sel.toSet() + (m.faces.size until faces.size))
+     }
+ 
+     /** The colour of the picked faces. */
+@@ -237,7 +423,7 @@ internal object MeshOps {
+         if (sel.isEmpty()) return st
+         val m = st.mesh
+         val picked = sel.toHashSet()
+-        return MeshState(EditMesh(m.pos, m.faces.mapIndexed { i, f -> if (i in picked) MeshFace(f.ids, color) else f }), st.sel)
++        return MeshState(m.with(m.pos, m.faces.mapIndexed { i, f -> if (i in picked) MeshFace(f.ids, color, f.part) else f }), st.sel)
+     }
+ 
+     /** The picked faces go away, and so do the points that no face uses any more. */
+@@ -257,8 +443,8 @@ internal object MeshOps {
+             pos[n * 3] = m.pos[v * 3]; pos[n * 3 + 1] = m.pos[v * 3 + 1]; pos[n * 3 + 2] = m.pos[v * 3 + 2]
+             n++
+         }
+-        val faces = kept.map { f -> MeshFace(IntArray(f.ids.size) { renumber.getValue(f.ids[it]) }, f.color) }
+-        return MeshState(EditMesh(pos, faces), emptySet())
++        val faces = kept.map { f -> MeshFace(IntArray(f.ids.size) { renumber.getValue(f.ids[it]) }, f.color, f.part) }
++        return MeshState(m.with(pos, faces), emptySet())
+     }
+ 
+     /**
+@@ -311,17 +497,115 @@ internal object MeshOps {
+                 val b = ids[(k + 1) % ids.size]
+                 if (key(b, a) in directed) continue // an edge between two picked faces is inside the picked part
+                 if (undirected(a, b) in others) attached = true
+-                sides += MeshFace(intArrayOf(a, b, copy.getValue(b), copy.getValue(a)), face.color)
++                sides += MeshFace(intArrayOf(a, b, copy.getValue(b), copy.getValue(a)), face.color, face.part)
+             }
+         }
+ 
+         val faces = ArrayList<MeshFace>()
+         for (i in m.faces.indices) if (i !in picked) faces += m.faces[i]
+-        if (!attached) for (f in sel) faces += MeshFace(m.faces[f].ids.reversedArray(), m.faces[f].color)
++        if (!attached) for (f in sel) faces += MeshFace(m.faces[f].ids.reversedArray(), m.faces[f].color, m.faces[f].part)
+         faces += sides
+         val firstCap = faces.size
+-        for (f in sel) { val face = m.faces[f]; faces += MeshFace(IntArray(face.ids.size) { copy.getValue(face.ids[it]) }, face.color) }
+-        return MeshState(EditMesh(pos, faces), (firstCap until faces.size).toSet())
++        for (f in sel) { val face = m.faces[f]; faces += MeshFace(IntArray(face.ids.size) { copy.getValue(face.ids[it]) }, face.color, face.part) }
++        return MeshState(m.with(pos, faces), (firstCap until faces.size).toSet())
++    }
++
++    // ------------------------------------------------------------------------------------------------ parts
++
++    /** A part name made of letters, digits, `_` and `-` (other characters become `_`), 1 to 40 long. Throws when nothing is left. */
++    fun cleanPartName(raw: String): String {
++        val t = raw.trim().replace(Regex("[^A-Za-z0-9_-]"), "_").trim('_').take(40)
++        require(t.isNotEmpty()) { "a part needs a name (letters, digits, _ and -)" }
++        return t
++    }
++
++    /** A free part name that starts like [wanted] (wanted, wanted2, wanted3 ...). */
++    fun freePartName(m: EditMesh, wanted: String): String {
++        val base = try { cleanPartName(wanted) } catch (e: IllegalArgumentException) { "part" }
++        if (m.partNumber(base) < 0) return base
++        var n = 2
++        while (m.partNumber(base + n) >= 0) n++
++        return base + n
++    }
++
++    /** Where a pivot goes, from the box of the part's own faces: "middle", "bottom" (middle of the lowest side) or "origin". */
++    fun pivotSpot(m: EditMesh, part: Int, spot: String): FloatArray {
++        val faces = m.facesOf(part)
++        if (spot == "origin" || faces.isEmpty()) return floatArrayOf(0f, 0f, 0f)
++        val b = boxOf(m, usedBy(m, faces))
++        val cx = (b[0] + b[3]) / 2f
++        val cz = (b[2] + b[5]) / 2f
++        return when (spot) {
++            "middle" -> floatArrayOf(cx, (b[1] + b[4]) / 2f, cz)
++            "bottom" -> floatArrayOf(cx, b[1], cz)
++            else -> throw IllegalArgumentException("the pivot place must be middle, bottom or origin (got \"$spot\")")
++        }
++    }
++
++    private fun withParts(st: MeshState, parts: List<MeshPart>, faces: List<MeshFace> = st.mesh.faces, sel: Set<Int> = st.sel): MeshState =
++        MeshState(EditMesh(st.mesh.pos, faces, parts), sel)
++
++    /**
++     * Makes a new part from the picked faces. [pivot] is where the part turns (x, y, z); null puts it in the middle of the picked faces.
++     * [parent] is the number of the parent part or -1. The part names must differ (letters do not count as different by case).
++     */
++    fun addPart(st: MeshState, rawName: String, pivot: FloatArray? = null, parent: Int = -1): MeshState {
++        val sel = validSel(st)
++        require(sel.isNotEmpty()) { "pick the faces of the new part first" }
++        val m = st.mesh
++        val name = cleanPartName(rawName)
++        require(m.partNumber(name) < 0) { "there is already a part called \"$name\"" }
++        require(m.parts.size < EditMesh.MAX_PARTS) { "a model can have ${EditMesh.MAX_PARTS} parts at most" }
++        require(parent == -1 || parent in m.parts.indices) { "there is no part number $parent" }
++        val b = boxOf(m, usedBy(m, sel))
++        val p = pivot ?: floatArrayOf((b[0] + b[3]) / 2f, (b[1] + b[4]) / 2f, (b[2] + b[5]) / 2f)
++        val parts = m.parts + MeshPart(name, p[0], p[1], p[2], parent)
++        val number = parts.size - 1
++        val picked = sel.toHashSet()
++        val faces = m.faces.mapIndexed { i, f -> if (i in picked) MeshFace(f.ids, f.color, number) else f }
++        return withParts(st, parts, faces)
++    }
++
++    /** The picked faces go into an existing part. */
++    fun moveToPart(st: MeshState, part: Int): MeshState {
++        val sel = validSel(st)
++        if (sel.isEmpty()) return st
++        val m = st.mesh
++        require(part in m.parts.indices) { "there is no part number $part" }
++        val picked = sel.toHashSet()
++        if (sel.all { m.faces[it].part == part }) return st
++        return withParts(st, m.parts, m.faces.mapIndexed { i, f -> if (i in picked) MeshFace(f.ids, f.color, part) else f })
++    }
++
++    /** The faces of a part are picked. */
++    fun selectPart(st: MeshState, part: Int): MeshState {
++        require(part in st.mesh.parts.indices) { "there is no part number $part" }
++        return MeshState(st.mesh, st.mesh.facesOf(part).toSet())
++    }
++
++    /** A part's pivot goes to (x, y, z). */
++    fun setPivot(st: MeshState, part: Int, x: Float, y: Float, z: Float): MeshState {
++        val m = st.mesh
++        require(part in m.parts.indices) { "there is no part number $part" }
++        val p = m.parts[part]
++        if (p.px == x && p.py == y && p.pz == z) return st
++        return withParts(st, m.parts.mapIndexed { i, q -> if (i == part) MeshPart(q.name, x, y, z, q.parent) else q })
++    }
++
++    /** A part's parent (-1 for none). A part cannot be its own parent or the parent of its own parent. */
++    fun setParent(st: MeshState, part: Int, parent: Int): MeshState {
++        val m = st.mesh
++        require(part in m.parts.indices) { "there is no part number $part" }
++        require(parent == -1 || parent in m.parts.indices) { "there is no part number $parent" }
++        if (m.parts[part].parent == parent) return st
++        var up = parent
++        var steps = 0
++        while (up != -1 && steps <= m.parts.size) {
++            require(up != part) { "\"${m.parts[part].name}\" cannot sit on \"${m.parts[parent].name}\" because that part already sits on it" }
++            up = m.parts[up].parent
++            steps++
++        }
++        return withParts(st, m.parts.mapIndexed { i, q -> if (i == part) MeshPart(q.name, q.px, q.py, q.pz, parent) else q })
+     }
+ }
+ 
+@@ -373,11 +657,20 @@ internal object MeshJson {
+ 
+     fun write(mesh: EditMesh, name: String): String {
+         val m = LinkedHashMap<String, Any?>()
++        val plain = mesh.hasDefaultParts()
+         m["format"] = FORMAT
+-        m["version"] = 1
++        // version 2 files have a "parts" list and a "p" (part number) on the faces that are not in part 0; a mesh with one plain part stays version 1
++        m["version"] = if (plain) 1 else 2
+         m["name"] = name
++        if (!plain) m["parts"] = mesh.parts.map { p ->
++            linkedMapOf<String, Any?>("name" to p.name, "pivot" to listOf(round4(p.px), round4(p.py), round4(p.pz)), "parent" to p.parent)
++        }
+         m["vertices"] = List(mesh.vertexCount) { listOf(round4(mesh.pos[it * 3]), round4(mesh.pos[it * 3 + 1]), round4(mesh.pos[it * 3 + 2])) }
+-        m["faces"] = mesh.faces.map { f -> linkedMapOf<String, Any?>("v" to f.ids.toList(), "c" to colorText(f.color)) }
++        m["faces"] = mesh.faces.map { f ->
++            val o = linkedMapOf<String, Any?>("v" to f.ids.toList(), "c" to colorText(f.color))
++            if (f.part != 0) o["p"] = f.part
++            o
++        }
+         return JsonOut.write(m, 1) + "\n"
+     }
+ 
+@@ -388,6 +681,7 @@ internal object MeshJson {
+         require(root["format"] == FORMAT) { "the file is not a mesh file (format must be \"$FORMAT\")" }
+         val verts = root["vertices"] as? List<*> ?: throw IllegalArgumentException("the file has no \"vertices\" list")
+         val faces = root["faces"] as? List<*> ?: throw IllegalArgumentException("the file has no \"faces\" list")
++        val parts = readParts(root["parts"])
+         require(verts.size <= EditMesh.MAX_VERTICES) { "more than ${EditMesh.MAX_VERTICES} points" }
+         require(faces.size <= EditMesh.MAX_FACES) { "more than ${EditMesh.MAX_FACES} faces" }
+         val pos = FloatArray(verts.size * 3)
+@@ -418,9 +712,57 @@ internal object MeshJson {
+                 is Number -> c.toInt() and 0xFFFFFF
+                 else -> 0xCCCCCC
+             }
+-            out += MeshFace(arr, color)
++            val p = o["p"]
++            val part = when (p) {
++                null -> 0
++                is Number -> p.toInt()
++                else -> throw IllegalArgumentException("face $i has a part number that is not a number")
++            }
++            require(part in parts.indices) { "face $i is in part $part, which does not exist" }
++            out += MeshFace(arr, color, part)
+         }
+-        return EditMesh(pos, out)
++        return EditMesh(pos, out, parts)
++    }
++
++    /** The "parts" list of a version 2 file (a plain body part when there is none). A message in the exception says what is wrong. */
++    private fun readParts(raw: Any?): List<MeshPart> {
++        if (raw == null) return EditMesh.DEFAULT_PARTS
++        val list = raw as? List<*> ?: throw IllegalArgumentException("\"parts\" must be a list")
++        require(list.size in 1..EditMesh.MAX_PARTS) { "a mesh has 1 to ${EditMesh.MAX_PARTS} parts" }
++        val out = ArrayList<MeshPart>()
++        for ((i, item) in list.withIndex()) {
++            val o = item as? Map<*, *> ?: throw IllegalArgumentException("part $i is not an object")
++            val name = (o["name"] as? String)?.trim().orEmpty()
++            require(name.isNotEmpty()) { "part $i has no name" }
++            val pv = o["pivot"]
++            val xyz = FloatArray(3)
++            if (pv != null) {
++                val l = pv as? List<*>
++                require(l != null && l.size == 3 && l.all { it is Number }) { "part \"$name\" has a pivot that is not [x, y, z]" }
++                for (a in 0 until 3) {
++                    xyz[a] = (l[a] as Number).toFloat()
++                    require(!xyz[a].isNaN() && !xyz[a].isInfinite()) { "part \"$name\" has a bad pivot number" }
++                }
++            }
++            val parent = when (val pr = o["parent"]) {
++                null -> -1
++                is Number -> pr.toInt()
++                else -> throw IllegalArgumentException("part \"$name\" has a parent that is not a number")
++            }
++            require(parent == -1 || (parent in 0 until list.size && parent != i)) { "part \"$name\" has a parent (number $parent) that does not exist" }
++            require(out.none { it.name.equals(name, ignoreCase = true) }) { "two parts are called \"$name\"" }
++            out += MeshPart(name, xyz[0], xyz[1], xyz[2], parent)
++        }
++        for ((i, part) in out.withIndex()) {
++            var up = part.parent
++            var steps = 0
++            while (up != -1) {
++                require(up != i && steps <= out.size) { "part \"${part.name}\" sits on itself through its parents" }
++                up = out[up].parent
++                steps++
++            }
++        }
++        return out
+     }
+ 
+     fun isMeshPath(path: String): Boolean = path.startsWith("models/") && path.endsWith(SUFFIX)
+@@ -432,7 +774,12 @@ internal object MeshJson {
+     fun safeStem(raw: String): String = raw.trim().replace(Regex("[^A-Za-z0-9_-]"), "_").trim('_').take(40).ifEmpty { "mesh" }
+ }
+ 
+-/** The .glb a game loads. One mesh, and for every colour in the mesh one primitive with its own material. */
++/**
++ * The .glb a game loads. For every part, one mesh, and for every colour in the part one primitive; a colour has one material, shared by the
++ * parts. A mesh with one part is one node. A mesh with more parts is a tree of nodes, one for each part: the points of a part are written
++ * relative to its pivot, and the node moves to the pivot (relative to the parent part's pivot), so the model looks the same but a part can
++ * turn round its pivot. Parts with no faces (and no part with faces below them) are left out.
++ */
+ internal object MeshGlb {
+     private class Group(val color: Int) {
+         val pos = FloatList()
+@@ -442,11 +789,14 @@ internal object MeshGlb {
+     }
+ 
+     fun write(mesh: EditMesh, name: String): ByteArray {
+-        val groups = LinkedHashMap<Int, Group>()
++        val parts = mesh.parts
++        val groups = Array(parts.size) { LinkedHashMap<Int, Group>() }
+         for (f in mesh.faces) {
+             val ids = f.ids
+             if (ids.size < 3) continue
+-            val g = groups.getOrPut(f.color) { Group(f.color) }
++            val pi = if (f.part in parts.indices) f.part else 0
++            val pv = parts[pi]
++            val g = groups[pi].getOrPut(f.color) { Group(f.color) }
+             for (k in 1 until ids.size - 1) {
+                 val a = ids[0] * 3
+                 val b = ids[k] * 3
+@@ -460,66 +810,106 @@ internal object MeshGlb {
+                 if (len < 1e-12f) continue // a triangle with no area is left out
+                 nx /= len; ny /= len; nz /= len
+                 val first = g.count
+-                for (p in intArrayOf(a, b, c)) { g.pos.add3(mesh.pos[p], mesh.pos[p + 1], mesh.pos[p + 2]); g.nrm.add3(nx, ny, nz) }
++                for (p in intArrayOf(a, b, c)) { g.pos.add3(mesh.pos[p] - pv.px, mesh.pos[p + 1] - pv.py, mesh.pos[p + 2] - pv.pz); g.nrm.add3(nx, ny, nz) }
+                 g.idx.add(first); g.idx.add(first + 1); g.idx.add(first + 2)
+             }
+         }
+-        val used = groups.values.filter { it.idx.size > 0 }
+-        require(used.isNotEmpty()) { "the mesh has no face with an area, so there is nothing to save" }
++        val used = Array(parts.size) { i -> groups[i].values.filter { it.idx.size > 0 } }
++        require(used.any { it.isNotEmpty() }) { "the mesh has no face with an area, so there is nothing to save" }
++
++        // a part is a node when it has triangles or something below it does
++        val needed = BooleanArray(parts.size)
++        for (i in parts.indices) if (used[i].isNotEmpty()) {
++            var up = i
++            var steps = 0
++            while (up != -1 && !needed[up] && steps <= parts.size) { needed[up] = true; up = parts[up].parent; steps++ }
++        }
+ 
+         var binSize = 0
+-        for (g in used) binSize += g.count * 12 * 2 + g.idx.size * 4
++        for (list in used) for (g in list) binSize += g.count * 12 * 2 + g.idx.size * 4
+         val bin = ByteBuffer.allocate(binSize).order(ByteOrder.LITTLE_ENDIAN)
+ 
+         val views = ArrayList<Any?>()
+         val accessors = ArrayList<Any?>()
+         val materials = ArrayList<Any?>()
+-        val prims = ArrayList<Any?>()
+-        for ((n, g) in used.withIndex()) {
+-            val posOffset = bin.position()
+-            val posArr = g.pos.toArray()
+-            for (x in posArr) bin.putFloat(x)
+-            val nrmOffset = bin.position()
+-            for (x in g.nrm.toArray()) bin.putFloat(x)
+-            val idxOffset = bin.position()
+-            val idxArr = g.idx.toArray()
+-            for (i in idxArr) bin.putInt(i)
+-
+-            val mn = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
+-            val mx = floatArrayOf(-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
+-            for (i in 0 until g.count) for (a in 0 until 3) {
+-                val x = posArr[i * 3 + a]
+-                if (x < mn[a]) mn[a] = x
+-                if (x > mx[a]) mx[a] = x
++        val materialOf = HashMap<Int, Int>()
++        val meshes = ArrayList<Any?>()
++        val meshOf = IntArray(parts.size) { -1 }
++        for (pi in parts.indices) {
++            if (used[pi].isEmpty()) continue
++            val prims = ArrayList<Any?>()
++            for (g in used[pi]) {
++                val posOffset = bin.position()
++                val posArr = g.pos.toArray()
++                for (x in posArr) bin.putFloat(x)
++                val nrmOffset = bin.position()
++                for (x in g.nrm.toArray()) bin.putFloat(x)
++                val idxOffset = bin.position()
++                val idxArr = g.idx.toArray()
++                for (i in idxArr) bin.putInt(i)
++
++                val mn = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
++                val mx = floatArrayOf(-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
++                for (i in 0 until g.count) for (a in 0 until 3) {
++                    val x = posArr[i * 3 + a]
++                    if (x < mn[a]) mn[a] = x
++                    if (x > mx[a]) mx[a] = x
++                }
++                val v0 = views.size
++                views += linkedMapOf<String, Any?>("buffer" to 0, "byteOffset" to posOffset, "byteLength" to g.count * 12, "target" to 34962)
++                views += linkedMapOf<String, Any?>("buffer" to 0, "byteOffset" to nrmOffset, "byteLength" to g.count * 12, "target" to 34962)
++                views += linkedMapOf<String, Any?>("buffer" to 0, "byteOffset" to idxOffset, "byteLength" to idxArr.size * 4, "target" to 34963)
++                val a0 = accessors.size
++                accessors += linkedMapOf<String, Any?>("bufferView" to v0, "componentType" to 5126, "count" to g.count, "type" to "VEC3", "min" to mn.toList(), "max" to mx.toList())
++                accessors += linkedMapOf<String, Any?>("bufferView" to v0 + 1, "componentType" to 5126, "count" to g.count, "type" to "VEC3")
++                accessors += linkedMapOf<String, Any?>("bufferView" to v0 + 2, "componentType" to 5125, "count" to idxArr.size, "type" to "SCALAR")
++                val mat = materialOf.getOrPut(g.color) {
++                    // the colour is written as it is typed in the editor, not turned into a linear colour: the engine reads baseColorFactor as it stands
++                    val r = (g.color shr 16 and 0xFF) / 255.0
++                    val gr = (g.color shr 8 and 0xFF) / 255.0
++                    val b = (g.color and 0xFF) / 255.0
++                    materials += linkedMapOf<String, Any?>(
++                        "name" to "c" + MeshJson.colorText(g.color).removePrefix("#"),
++                        "pbrMetallicRoughness" to linkedMapOf<String, Any?>(
++                            "baseColorFactor" to listOf(Math.round(r * 10000) / 10000.0, Math.round(gr * 10000) / 10000.0, Math.round(b * 10000) / 10000.0, 1),
++                            "metallicFactor" to 0, "roughnessFactor" to 1
++                        )
++                    )
++                    materials.size - 1
++                }
++                prims += linkedMapOf<String, Any?>("attributes" to linkedMapOf<String, Any?>("POSITION" to a0, "NORMAL" to a0 + 1), "indices" to a0 + 2, "material" to mat, "mode" to 4)
+             }
+-            val v0 = views.size
+-            views += linkedMapOf<String, Any?>("buffer" to 0, "byteOffset" to posOffset, "byteLength" to g.count * 12, "target" to 34962)
+-            views += linkedMapOf<String, Any?>("buffer" to 0, "byteOffset" to nrmOffset, "byteLength" to g.count * 12, "target" to 34962)
+-            views += linkedMapOf<String, Any?>("buffer" to 0, "byteOffset" to idxOffset, "byteLength" to idxArr.size * 4, "target" to 34963)
+-            val a0 = accessors.size
+-            accessors += linkedMapOf<String, Any?>("bufferView" to v0, "componentType" to 5126, "count" to g.count, "type" to "VEC3", "min" to mn.toList(), "max" to mx.toList())
+-            accessors += linkedMapOf<String, Any?>("bufferView" to v0 + 1, "componentType" to 5126, "count" to g.count, "type" to "VEC3")
+-            accessors += linkedMapOf<String, Any?>("bufferView" to v0 + 2, "componentType" to 5125, "count" to idxArr.size, "type" to "SCALAR")
+-            // the colour is written as it is typed in the editor, not turned into a linear colour: the engine reads baseColorFactor as it stands
+-            val r = (g.color shr 16 and 0xFF) / 255.0
+-            val gr = (g.color shr 8 and 0xFF) / 255.0
+-            val b = (g.color and 0xFF) / 255.0
+-            materials += linkedMapOf<String, Any?>(
+-                "name" to "c" + MeshJson.colorText(g.color).removePrefix("#"),
+-                "pbrMetallicRoughness" to linkedMapOf<String, Any?>(
+-                    "baseColorFactor" to listOf(Math.round(r * 10000) / 10000.0, Math.round(gr * 10000) / 10000.0, Math.round(b * 10000) / 10000.0, 1),
+-                    "metallicFactor" to 0, "roughnessFactor" to 1
+-                )
+-            )
+-            prims += linkedMapOf<String, Any?>("attributes" to linkedMapOf<String, Any?>("POSITION" to a0, "NORMAL" to a0 + 1), "indices" to a0 + 2, "material" to n, "mode" to 4)
++            meshOf[pi] = meshes.size
++            meshes += linkedMapOf<String, Any?>("name" to (if (parts.size == 1) name else parts[pi].name), "primitives" to prims)
++        }
++
++        val nodeOf = IntArray(parts.size) { -1 }
++        var count = 0
++        for (i in parts.indices) if (needed[i]) nodeOf[i] = count++
++        val nodes = ArrayList<Any?>()
++        val roots = ArrayList<Int>()
++        for (i in parts.indices) {
++            if (!needed[i]) continue
++            val p = parts[i]
++            val node = linkedMapOf<String, Any?>("name" to (if (parts.size == 1) name else p.name))
++            val par = if (p.parent == -1) null else parts[p.parent]
++            val tx = p.px - (par?.px ?: 0f)
++            val ty = p.py - (par?.py ?: 0f)
++            val tz = p.pz - (par?.pz ?: 0f)
++            if (tx != 0f || ty != 0f || tz != 0f) node["translation"] = listOf(tx.toDouble(), ty.toDouble(), tz.toDouble())
++            if (meshOf[i] >= 0) node["mesh"] = meshOf[i]
++            val kids = parts.indices.filter { needed[it] && parts[it].parent == i }.map { nodeOf[it] }
++            if (kids.isNotEmpty()) node["children"] = kids
++            nodes += node
++            if (p.parent == -1) roots += nodeOf[i]
+         }
+ 
+         val root = linkedMapOf<String, Any?>(
+             "asset" to linkedMapOf<String, Any?>("version" to "2.0", "generator" to "PocketLight mesh editor"),
+             "scene" to 0,
+-            "scenes" to listOf(linkedMapOf<String, Any?>("nodes" to listOf(0))),
+-            "nodes" to listOf(linkedMapOf<String, Any?>("name" to name, "mesh" to 0)),
+-            "meshes" to listOf(linkedMapOf<String, Any?>("name" to name, "primitives" to prims)),
++            "scenes" to listOf(linkedMapOf<String, Any?>("nodes" to roots)),
++            "nodes" to nodes,
++            "meshes" to meshes,
+             "materials" to materials,
+             "accessors" to accessors,
+             "bufferViews" to views,
+@@ -539,6 +929,8 @@ internal object MeshGlb {
+ 
+ /** What the editor and the MCP tool mesh_info say about a mesh. */
+ internal object MeshInfo {
++    private fun num(x: Float): String = String.format(Locale.US, "%.2f", x).trimEnd('0').trimEnd('.').let { if (it == "-0" || it.isEmpty()) "0" else it }
++
+     /** Faces with no area, which the .glb leaves out. */
+     fun flatFaces(mesh: EditMesh): List<Int> = mesh.faces.indices.filter { mesh.area(it) < 1e-8f }
+ 
+@@ -551,6 +943,13 @@ internal object MeshInfo {
+         out += "${mesh.faces.size} faces, ${mesh.triangleCount} triangles, ${mesh.vertexCount} points, ${colors.size} colour${if (colors.size == 1) "" else "s"} (" + colors.take(8).joinToString(" ") { MeshJson.colorText(it) } + (if (colors.size > 8) " ..." else "") + ")"
+         out += String.format(Locale.US, "Size: %.2f wide (x), %.2f high (y), %.2f deep (z) units", b[3] - b[0], b[4] - b[1], b[5] - b[2])
+         out += if (glbBytes == null) "The .glb ${MeshJson.glbPath(path)} is not in the project yet: save the mesh in the editor." else "The .glb ${MeshJson.glbPath(path)} is in the project (${ModelReport.sizeText(glbBytes)})."
++        if (!mesh.hasDefaultParts()) {
++            out += "Parts: " + mesh.parts.indices.joinToString("; ") { i ->
++                val p = mesh.parts[i]
++                p.name + " (" + mesh.facesOf(i).size + " faces, pivot " + MeshInfo.num(p.px) + " " + MeshInfo.num(p.py) + " " + MeshInfo.num(p.pz) +
++                    (if (p.parent >= 0) ", sits on " + mesh.parts[p.parent].name else "") + ")"
++            }
++        }
+         val flat = flatFaces(mesh)
+         if (flat.isNotEmpty()) out += "Warning: ${flat.size} face${if (flat.size == 1) " has" else "s have"} no area (numbers ${flat.take(8).joinToString(", ")}${if (flat.size > 8) ", ..." else ""}); the .glb leaves ${if (flat.size == 1) "it" else "them"} out."
+         if (mesh.triangleCount > ModelInspector.TRIANGLES_BIG) out += "Warning: ${mesh.triangleCount} triangles is a lot for a Redmi 9C (rule of thumb, not a measurement). The Cost panel of the Scene tab shows the real cost."
+diff --git a/app/src/main/java/com/expressive/keyboard/PluginStudioMesh.kt b/app/src/main/java/com/expressive/keyboard/PluginStudioMesh.kt
+index 26e199d..27de1eb 100644
+--- a/app/src/main/java/com/expressive/keyboard/PluginStudioMesh.kt
++++ b/app/src/main/java/com/expressive/keyboard/PluginStudioMesh.kt
+@@ -38,6 +38,10 @@ import androidx.compose.ui.window.DialogProperties
+  * Tools work on the picked faces: Add a shape, Move and Scale with the step buttons (the Step row says how far one tap moves), Extrude,
+  * Delete, and Colour. Undo and Redo go back and forth through the changes (picking a face is not a change).
+  *
++ * 12.2.0 beta 32: Rotate (a degree step), Mirror (a copy across the x, y or z plane), Array (one copy after another) and Parts. A part is a
++ * named group of faces with a pivot; the part chips pick a part's faces, new shapes go into the chosen part, and a pivot shows as a small
++ * cross. Parts are what a turret, a gun or a wheel turn on once the animation editor comes.
++ *
+  * Save writes two files into models/: `<name>.mesh.json` (what this editor opens again) and `<name>.glb` (what a game loads). A new model
+  * can be put into the scene at once, the way Import model does it. The rules for faces, files and the .glb are in MeshEdit.kt.
+  */
+@@ -49,6 +53,12 @@ private val PALETTE = listOf(
+ 
+ private val STEPS = listOf(0.05f, 0.1f, 0.25f, 0.5f, 1f)
+ 
++/** The degrees one tap of a Turn button turns. */
++private val ANGLES = listOf(5f, 15f, 45f, 90f)
++
++/** How many pieces an Array makes (the original and its copies). */
++private val ARRAY_COUNTS = listOf(2, 3, 4, 8)
++
+ /** Scale tools change the size by this factor (and by 1 / this factor to go back). */
+ private const val SCALE_FACTOR = 1.1f
+ 
+@@ -89,6 +99,11 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
+     var saving by remember { mutableStateOf(false) }
+     var openMenu by remember { mutableStateOf(false) }
+     var confirmClose by remember { mutableStateOf(false) }
++    var angle by remember { mutableFloatStateOf(15f) }
++    var arrayCount by remember { mutableIntStateOf(4) }
++    var activePart by remember { mutableIntStateOf(0) }
++    var namingPart by remember { mutableStateOf(false) }
++    var parentMenu by remember { mutableStateOf(false) }
+ 
+     fun requestClose() { if (dirty && !state.mesh.isEmpty()) confirmClose = true else onClose() }
+ 
+@@ -113,7 +128,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
+     /** A new shape; the view moves to it only when it is the first one (later it would jump away from what you are building). */
+     fun addShape(kind: String) {
+         val wasEmpty = state.mesh.isEmpty()
+-        change { MeshOps.add(it, MeshPrims.build(kind, color)) }
++        change { MeshOps.add(it, MeshPrims.build(kind, color), activePart.coerceIn(0, it.mesh.parts.size - 1)) }
+         if (wasEmpty) frame()
+     }
+ 
+@@ -236,7 +251,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
+                                             val sel = state.sel
+                                             if (hit < 0) { if (!multi) pickOnly(emptySet()) }
+                                             else if (multi) pickOnly(if (hit in sel) sel - hit else sel + hit)
+-                                            else pickOnly(setOf(hit))
++                                            else { pickOnly(setOf(hit)); activePart = state.mesh.faces[hit].part }
+                                         }
+                                     }
+                             ) {
+@@ -275,6 +290,17 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
+                                         drawPath(path, Color(0xFFFFC107), style = Stroke(width = 3f))
+                                     }
+                                 }
++                                // the pivot of every part, a small cross (orange for the chosen part)
++                                if (!mesh.hasDefaultParts()) {
++                                    val chosen = activePart.coerceIn(0, mesh.parts.size - 1)
++                                    for (pi in mesh.parts.indices) {
++                                        val pt = mesh.parts[pi]
++                                        val pc = if (pi == chosen) Color(0xFFFF9800) else Color(0xFFB0BEC5)
++                                        line(pt.px - 0.2f, pt.py, pt.pz, pt.px + 0.2f, pt.py, pt.pz, pc, 3f)
++                                        line(pt.px, pt.py - 0.2f, pt.pz, pt.px, pt.py + 0.2f, pt.pz, pc, 3f)
++                                        line(pt.px, pt.py, pt.pz - 0.2f, pt.px, pt.py, pt.pz + 0.2f, pc, 3f)
++                                    }
++                                }
+                             }
+                             val m = state.mesh
+                             Column(Modifier.align(Alignment.TopStart).padding(8.dp)) {
+@@ -349,6 +375,76 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
+                                 MeshBtn(uiL("In", "Внутрь"), Modifier.weight(1f), enabled = any) { change { MeshOps.extrude(it, -step) } }
+                                 MeshBtn(uiL("Delete", "Удалить"), Modifier.weight(1f), enabled = any) { change { MeshOps.delete(it) } }
+                             }
++                            MeshLabel(uiL("Turn (degrees a tap, round the middle of the picked faces)", "Повернуть (градусов за нажатие, вокруг центра выбранных граней)"))
++                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
++                                for (a in ANGLES) MeshBtn(a.toInt().toString(), Modifier.weight(1f), selected = angle == a) { angle = a }
++                            }
++                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
++                                MeshBtn("X −", Modifier.weight(1f), enabled = any) { change { MeshOps.rotate(it, -angle, 0f, 0f) } }
++                                MeshBtn("Y −", Modifier.weight(1f), enabled = any) { change { MeshOps.rotate(it, 0f, -angle, 0f) } }
++                                MeshBtn("Z −", Modifier.weight(1f), enabled = any) { change { MeshOps.rotate(it, 0f, 0f, -angle) } }
++                            }
++                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
++                                MeshBtn("X +", Modifier.weight(1f), enabled = any) { change { MeshOps.rotate(it, angle, 0f, 0f) } }
++                                MeshBtn("Y +", Modifier.weight(1f), enabled = any) { change { MeshOps.rotate(it, 0f, angle, 0f) } }
++                                MeshBtn("Z +", Modifier.weight(1f), enabled = any) { change { MeshOps.rotate(it, 0f, 0f, angle) } }
++                            }
++                            MeshLabel(uiL("Mirror (a copy across the x, y or z plane through the origin)", "Зеркало (копия через плоскость x, y или z через начало)"))
++                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
++                                MeshBtn("X", Modifier.weight(1f), enabled = any) { change { MeshOps.mirror(it, 0) } }
++                                MeshBtn("Y", Modifier.weight(1f), enabled = any) { change { MeshOps.mirror(it, 1) } }
++                                MeshBtn("Z", Modifier.weight(1f), enabled = any) { change { MeshOps.mirror(it, 2) } }
++                            }
++                            MeshLabel(uiL("Array (pieces in all, each one step further)", "Массив (всего штук, каждая на шаг дальше)"))
++                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
++                                for (c in ARRAY_COUNTS) MeshBtn(c.toString(), Modifier.weight(1f), selected = arrayCount == c) { arrayCount = c }
++                            }
++                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
++                                MeshBtn("−X", Modifier.weight(1f), enabled = any) { change { MeshOps.array(it, arrayCount, -step, 0f, 0f) } }
++                                MeshBtn("−Y", Modifier.weight(1f), enabled = any) { change { MeshOps.array(it, arrayCount, 0f, -step, 0f) } }
++                                MeshBtn("−Z", Modifier.weight(1f), enabled = any) { change { MeshOps.array(it, arrayCount, 0f, 0f, -step) } }
++                            }
++                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
++                                MeshBtn("+X", Modifier.weight(1f), enabled = any) { change { MeshOps.array(it, arrayCount, step, 0f, 0f) } }
++                                MeshBtn("+Y", Modifier.weight(1f), enabled = any) { change { MeshOps.array(it, arrayCount, 0f, step, 0f) } }
++                                MeshBtn("+Z", Modifier.weight(1f), enabled = any) { change { MeshOps.array(it, arrayCount, 0f, 0f, step) } }
++                            }
++                            MeshLabel(uiL("Parts (a chip picks the part's faces; new shapes go into it)", "Детали (нажатие выбирает грани детали; новые фигуры идут в неё)"))
++                            val ap = activePart.coerceIn(0, state.mesh.parts.size - 1)
++                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
++                                for (i in state.mesh.parts.indices) MeshBtn(state.mesh.parts[i].name, selected = i == ap) {
++                                    activePart = i
++                                    pickOnly(state.mesh.facesOf(i).toSet())
++                                }
++                            }
++                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
++                                MeshBtn(uiL("New part", "Новая деталь"), Modifier.weight(1f), enabled = any) { namingPart = true }
++                                MeshBtn(uiL("Move picked here", "Выбранное сюда"), Modifier.weight(1f), enabled = any) { change { MeshOps.moveToPart(it, ap) } }
++                            }
++                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
++                                MeshBtn(uiL("Pivot: middle", "Ось: центр"), Modifier.weight(1f)) {
++                                    change { val q = MeshOps.pivotSpot(it.mesh, ap, "middle"); MeshOps.setPivot(it, ap, q[0], q[1], q[2]) }
++                                }
++                                MeshBtn(uiL("Pivot: bottom", "Ось: низ"), Modifier.weight(1f)) {
++                                    change { val q = MeshOps.pivotSpot(it.mesh, ap, "bottom"); MeshOps.setPivot(it, ap, q[0], q[1], q[2]) }
++                                }
++                                MeshBtn(uiL("Pivot: 0", "Ось: 0"), Modifier.weight(1f)) {
++                                    change { val q = MeshOps.pivotSpot(it.mesh, ap, "origin"); MeshOps.setPivot(it, ap, q[0], q[1], q[2]) }
++                                }
++                            }
++                            val parentNow = state.mesh.parts[ap].parent
++                            Box(Modifier.fillMaxWidth()) {
++                                MeshBtn(
++                                    uiL("Sits on: ", "Стоит на: ") + (if (parentNow >= 0) (state.mesh.parts.getOrNull(parentNow)?.name ?: "-") else uiL("nothing", "ничём")),
++                                    Modifier.fillMaxWidth()
++                                ) { parentMenu = true }
++                                DropdownMenu(expanded = parentMenu, onDismissRequest = { parentMenu = false }) {
++                                    DropdownMenuItem(text = { Text(uiL("Nothing", "Ничём")) }, onClick = { parentMenu = false; change { MeshOps.setParent(it, ap, -1) } })
++                                    for (i in state.mesh.parts.indices) {
++                                        if (i != ap) DropdownMenuItem(text = { Text(state.mesh.parts[i].name) }, onClick = { parentMenu = false; change { MeshOps.setParent(it, ap, i) } })
++                                    }
++                                }
++                            }
+                             MeshLabel(uiL("Colour (new shapes use it; a tap paints the picked faces)", "Цвет (новые фигуры берут его; нажатие красит выбранные грани)"))
+                             for (rowColors in PALETTE.chunked(6)) {
+                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+@@ -402,6 +498,31 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
+                 dismissButton = { TextButton(onClick = { saving = false }) { Text(uiL("Cancel", "Отмена")) } }
+             )
+         }
++        if (namingPart) {
++            var partText by remember { mutableStateOf(MeshOps.freePartName(state.mesh, "part")) }
++            AlertDialog(
++                onDismissRequest = { namingPart = false },
++                title = { Text(uiL("New part from the picked faces", "Новая деталь из выбранных граней")) },
++                text = {
++                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                        OutlinedTextField(partText, { partText = it }, singleLine = true, label = { Text(uiL("Name", "Имя")) })
++                        Text(
++                            uiL("Its pivot goes to the middle of the faces. Move it with the Pivot buttons.", "Ось встанет в центр граней. Её можно передвинуть кнопками Ось."),
++                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
++                        )
++                    }
++                },
++                confirmButton = {
++                    TextButton(onClick = {
++                        namingPart = false
++                        val before = state.mesh.parts.size
++                        change { MeshOps.addPart(it, partText) }
++                        if (state.mesh.parts.size > before) activePart = state.mesh.parts.size - 1
++                    }) { Text(uiL("Make", "Создать")) }
++                },
++                dismissButton = { TextButton(onClick = { namingPart = false }) { Text(uiL("Cancel", "Отмена")) } }
++            )
++        }
+         if (confirmClose) {
+             AlertDialog(
+                 onDismissRequest = { confirmClose = false },
+diff --git a/app/src/test/java/com/expressive/keyboard/McpMeshToolsTest.kt b/app/src/test/java/com/expressive/keyboard/McpMeshToolsTest.kt
+index 7979c67..f87acb1 100644
+--- a/app/src/test/java/com/expressive/keyboard/McpMeshToolsTest.kt
++++ b/app/src/test/java/com/expressive/keyboard/McpMeshToolsTest.kt
+@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
+ import org.junit.Assert.assertTrue
+ import org.junit.Test
+ 
+-/** 12.2.0 beta 16, PocketLight Model editor: the MCP tool mesh_info, with a fake writer. Started by hand from the Actions tab (Test mesh editor). */
++/** 12.2.0 beta 32 (first made in beta 16), PocketLight Model editor: the MCP tools mesh_info and mesh_edit, with a fake writer. Started by hand from the Actions tab (Test mesh editor). */
+ class McpMeshToolsTest {
+     private class FakeWriter(var text: String?, var on: Boolean = true) : StudioWriter {
+         var saves = 0
+@@ -20,6 +20,8 @@ class McpMeshToolsTest {
+ 
+     private fun call(w: FakeWriter, args: String): String = McpMeshes.tools(w).first { it.name == "mesh_info" }.run(JSONObject(args))
+ 
++    private fun edit(w: FakeWriter, args: String): String = McpMeshes.tools(w).first { it.name == "mesh_edit" }.run(JSONObject(args))
++
+     private fun codeOf(block: () -> Unit): String? = try { block(); null } catch (e: McpError) { e.code }
+ 
+     private fun withMesh(w: FakeWriter, path: String = "models/tank.mesh.json") {
+@@ -29,10 +31,13 @@ class McpMeshToolsTest {
+ 
+     @Test fun theToolIsReadOnlyAndDocumented() {
+         val tools = McpMeshes.tools(writer())
+-        assertEquals(listOf("mesh_info"), tools.map { it.name })
++        assertEquals(listOf("mesh_info", "mesh_edit"), tools.map { it.name })
+         assertTrue(tools[0].readOnly)
+-        assertTrue(tools[0].description.isNotBlank() && tools[0].doc.isNotBlank())
+-        JSONObject(tools[0].schema)
++        assertTrue(!tools[1].readOnly)
++        for (t in tools) {
++            assertTrue(t.description.isNotBlank() && t.doc.isNotBlank())
++            JSONObject(t.schema)
++        }
+     }
+ 
+     @Test fun aProjectWithoutMeshesSaysHowToMakeOne() {
+@@ -84,4 +89,70 @@ class McpMeshToolsTest {
+         val text = call(w, """{"project":"my.t"}""")
+         assertTrue(text, text.contains("2 more meshes are not shown"))
+     }
++
++    // ------------------------------------------------------------------------------------------------ beta 32: mesh_edit
++
++    private val tankOps = """[
++        {"op":"add","shape":"box","size":[2,0.5,3.4],"at":[0,0.6,0],"color":"#5E8C45"},
++        {"op":"add","shape":"box","size":[1.2,0.4,1.4],"at":[0,1.05,0]},
++        {"op":"part","name":"turret","pivot":"bottom","parent":"body"}
++    ]"""
++
++    @Test fun meshEditMakesAMeshWithPartsAndItsGlb() {
++        val w = writer()
++        val text = edit(w, """{"project":"my.t","path":"models/tank.mesh.json","ops":$tankOps}""")
++        assertTrue(text, text.contains("Made models/tank.mesh.json after 3 steps"))
++        assertTrue(text, text.contains("2 parts (body, turret)"))
++        assertEquals(1, w.saves)
++        val paths = PluginPackage.list(w.text!!).map { it.path }
++        assertTrue(paths.toString(), "models/tank.mesh.json" in paths && "models/tank.glb" in paths)
++        val info = call(w, """{"project":"my.t"}""")
++        assertTrue(info, info.contains("Parts: body ("))
++        assertTrue(info, info.contains("turret ("))
++    }
++
++    @Test fun meshEditChangesAMeshThatIsThere() {
++        val w = writer()
++        edit(w, """{"project":"my.t","path":"models/tank.mesh.json","ops":$tankOps}""")
++        val text = edit(w, """{"project":"my.t","path":"models/tank.mesh.json","ops":[{"op":"select","part":"turret"},{"op":"mirror","axis":"x","at":2}]}""")
++        assertTrue(text, text.contains("Changed models/tank.mesh.json after 2 steps"))
++        assertTrue(text, text.contains("2 parts (body, turret)"))
++        assertEquals(2, w.saves)
++    }
++
++    @Test fun anArrayMakesCopiesOfThePickedFaces() {
++        val w = writer()
++        val text = edit(w, """{"project":"my.t","path":"models/wheels.mesh.json","ops":[{"op":"add","shape":"box","size":0.5},{"op":"array","count":3,"offset":[1,0,0]}]}""")
++        assertTrue(text, text.contains("18 faces"))
++    }
++
++    @Test fun aFailingStepSavesNothingAndNamesTheStep() {
++        val w = writer()
++        val e = try {
++            edit(w, """{"project":"my.t","path":"models/t.mesh.json","ops":[{"op":"add","shape":"box"},{"op":"move"}]}""")
++            null
++        } catch (x: McpError) { x }
++        assertEquals("E_ARGS", e?.code)
++        assertTrue(e?.message.orEmpty(), e?.message.orEmpty().contains("Step 2"))
++        assertEquals(0, w.saves)
++    }
++
++    @Test fun meshEditNeedsTheWriteSwitchAndGoodArguments() {
++        val w = writer()
++        w.on = false
++        assertEquals("E_WRITE_OFF", codeOf { edit(w, """{"project":"my.t","path":"models/t.mesh.json","ops":[{"op":"add","shape":"box"}]}""") })
++        w.on = true
++        assertEquals("E_NOT_FOUND", codeOf { edit(w, """{"project":"nope","path":"models/t.mesh.json","ops":[{"op":"add","shape":"box"}]}""") })
++        assertEquals("E_ARGS", codeOf { edit(w, """{"project":"my.t","path":"tank.json","ops":[{"op":"add","shape":"box"}]}""") })
++        assertEquals("E_ARGS", codeOf { edit(w, """{"project":"my.t","path":"models/t.mesh.json","ops":[]}""") })
++        assertEquals("E_ARGS", codeOf { edit(w, """{"project":"my.t","path":"models/t.mesh.json","ops":[{"op":"select","all":true}]}""") })
++        assertEquals(0, w.saves)
++    }
++
++    @Test fun aGlbThatTheEditorDidNotMakeIsNeverReplaced() {
++        val w = writer()
++        w.text = PluginPackage.putBytes(w.text!!, "models/x.glb", MeshGlb.write(MeshPrims.build("box", 0x5E8C45), "x"), replace = true)
++        assertEquals("E_ARGS", codeOf { edit(w, """{"project":"my.t","path":"models/x.mesh.json","ops":[{"op":"add","shape":"box"}]}""") })
++        assertEquals(0, w.saves)
++    }
+ }
+diff --git a/app/src/test/java/com/expressive/keyboard/MeshEditTest.kt b/app/src/test/java/com/expressive/keyboard/MeshEditTest.kt
+index 92cade5..de8d3e4 100644
+--- a/app/src/test/java/com/expressive/keyboard/MeshEditTest.kt
++++ b/app/src/test/java/com/expressive/keyboard/MeshEditTest.kt
+@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
+ import org.junit.Assert.assertTrue
+ import org.junit.Test
+ 
+-/** 12.2.0 beta 16, PocketLight Model editor: shapes, the face tools, undo, the mesh file and the .glb. Started by hand from the Actions tab (Test mesh editor). */
++/** 12.2.0 beta 32 (first made in beta 16), PocketLight Model editor: shapes, the face tools, parts, undo, the mesh file and the .glb. Started by hand from the Actions tab (Test mesh editor). */
+ class MeshEditTest {
+     private val green = 0x5E8C45
+ 
+@@ -279,4 +279,332 @@ class MeshEditTest {
+         assertTrue(saved, saved.contains("models/tank.glb is in the project"))
+         assertTrue(MeshInfo.lines("models/e.mesh.json", EditMesh.EMPTY, null).joinToString("\n").contains("no faces yet"))
+     }
++
++    // ------------------------------------------------------------------------------------------------ beta 32: rotate, mirror, array, parts
++
++    /** A hull 3 wide, 1 high and 4 long on the origin, and a turret box on top of it (picked). The turret is part 1, on the body. */
++    private fun hullAndTurret(): MeshState {
++        val hull = MeshOps.scale(box(), 3f, 1f, 4f)
++        val up = MeshOps.move(MeshOps.add(hull, MeshPrims.build("box", green)), 0f, 1f, 0f)
++        return MeshOps.addPart(up, "turret", null, 0)
++    }
++
++    /** The JSON chunk of a .glb as a map. */
++    private fun glbJson(bytes: ByteArray): Map<*, *> {
++        val len = (bytes[12].toInt() and 255) or ((bytes[13].toInt() and 255) shl 8) or ((bytes[14].toInt() and 255) shl 16) or ((bytes[15].toInt() and 255) shl 24)
++        return MiniJson.parse(String(bytes, 20, len, Charsets.UTF_8)) as Map<*, *>
++    }
++
++    @Test fun placeMakesAShapeOfASizeAtAPlace() {
++        val b = MeshPrims.place("box", green, floatArrayOf(2f, 0.5f, 3f), floatArrayOf(0f, 0f, 0f), floatArrayOf(1f, 2f, 3f)).bounds()
++        assertEquals(0f, b[0], 1e-5f)
++        assertEquals(2f, b[3], 1e-5f)
++        assertEquals(1.75f, b[1], 1e-5f)
++        assertEquals(2.25f, b[4], 1e-5f)
++        assertEquals(1.5f, b[2], 1e-5f)
++        assertEquals(4.5f, b[5], 1e-5f)
++        // turned 90 degrees round y, the length and the width swap
++        val t = MeshPrims.place("box", green, floatArrayOf(2f, 1f, 4f), floatArrayOf(0f, 90f, 0f), floatArrayOf(0f, 0f, 0f)).bounds()
++        assertEquals(4f, t[3] - t[0], 1e-4f)
++        assertEquals(2f, t[5] - t[2], 1e-4f)
++        assertOutward(MeshPrims.place("cylinder", green, floatArrayOf(1f, 2f, 1f), floatArrayOf(90f, 0f, 0f), floatArrayOf(0f, 0f, 0f)))
++        assertNotNull(msgOf { MeshPrims.place("box", green, floatArrayOf(-1f, 1f, 1f), floatArrayOf(0f, 0f, 0f), floatArrayOf(0f, 0f, 0f)) })
++        assertNotNull(msgOf { MeshPrims.place("box", green, floatArrayOf(0f, 1f, 1f), floatArrayOf(0f, 0f, 0f), floatArrayOf(0f, 0f, 0f)) })
++    }
++
++    @Test fun rotateTurnsThePickedFacesAroundTheirMiddle() {
++        // a box turned round y stays the same size and in the same place
++        val r = MeshOps.rotate(MeshOps.selectAll(box()), 0f, 90f, 0f)
++        val b = r.mesh.bounds()
++        for (a in 0 until 3) { assertEquals(-0.5f, b[a], 1e-4f); assertEquals(0.5f, b[3 + a], 1e-4f) }
++        assertOutward(r.mesh)
++        assertEquals(r.sel, MeshOps.selectAll(box()).sel)
++        // a plank 2 long in x, turned 90 degrees round z, is 2 high in y
++        val plank = MeshOps.scale(MeshOps.selectAll(box()), 2f, 1f, 1f)
++        val up = MeshOps.rotate(plank, 0f, 0f, 90f).mesh.bounds()
++        assertEquals(2f, up[4] - up[1], 1e-4f)
++        assertEquals(1f, up[3] - up[0], 1e-4f)
++        // the order is x, then y, then z: the point (1, 0, 0) turned 90 degrees round z goes to (0, 1, 0)
++        val p = MeshMath.rotate(1f, 0f, 0f, 0f, 0f, 90f)
++        assertEquals(0f, p[0], 1e-5f)
++        assertEquals(1f, p[1], 1e-5f)
++        // no angle or nothing picked: the same state comes back
++        val one = box()
++        assertTrue(MeshOps.rotate(one, 0f, 0f, 0f) === one)
++        val none = MeshState(one.mesh, emptySet())
++        assertTrue(MeshOps.rotate(none, 10f, 0f, 0f) === none)
++    }
++
++    @Test fun aSlopedPlateIsABoxTurnedRoundX() {
++        val plate = MeshOps.rotate(MeshOps.scale(box(), 2f, 0.2f, 1f), 30f, 0f, 0f)
++        val top = plate.mesh.faces.indices.first { plate.mesh.normal(it)[1] > 0.5f }
++        val n = plate.mesh.normal(top)
++        assertEquals(Math.cos(Math.toRadians(30.0)).toFloat(), n[1], 1e-4f)
++        assertEquals(Math.sin(Math.toRadians(30.0)).toFloat(), n[2], 1e-4f)
++    }
++
++    @Test fun rotateCanTurnRoundAGivenPoint() {
++        val b = MeshOps.rotate(box(), 0f, 0f, 90f, floatArrayOf(1f, 0f, 0f)).mesh.bounds()
++        // the box was on the origin; turned 90 degrees round the point (1, 0, 0) its middle goes to (1, -1, 0)
++        assertEquals(1f, (b[0] + b[3]) / 2f, 1e-4f)
++        assertEquals(-1f, (b[1] + b[4]) / 2f, 1e-4f)
++    }
++
++    @Test fun mirrorCopiesTheFacesThroughAPlaneAndTheyStillLookOutwards() {
++        val both = MeshOps.mirror(MeshOps.move(box(), 1.5f, 0f, 0f), 0)
++        assertEquals(12, both.mesh.faces.size)
++        assertEquals(16, both.mesh.vertexCount)
++        assertEquals((6 until 12).toSet(), both.sel)
++        val b = both.mesh.bounds()
++        assertEquals(-2f, b[0], 1e-5f)
++        assertEquals(2f, b[3], 1e-5f)
++        // the copy alone is a box from x = -2 to -1 whose faces look outwards
++        val left = MeshOps.delete(MeshState(both.mesh, (0 until 6).toSet())).mesh
++        assertEquals(-1f, left.bounds()[3], 1e-5f)
++        assertOutward(left)
++        // a box that touches the plane: the points on the plane are shared and the face on the plane is not copied
++        val touching = MeshOps.mirror(MeshOps.move(box(), 0.5f, 0f, 0f), 0)
++        assertEquals(12, touching.mesh.vertexCount)
++        assertEquals(11, touching.mesh.faces.size)
++        assertEquals(-1f, touching.mesh.bounds()[0], 1e-5f)
++        // another plane
++        assertEquals(2.5f, MeshOps.mirror(box(), 1, 1f).mesh.bounds()[4], 1e-5f)
++        assertNotNull(msgOf { MeshOps.mirror(box(), 3) })
++        val none = MeshState(box().mesh, emptySet())
++        assertTrue(MeshOps.mirror(none, 0) === none)
++    }
++
++    @Test fun arrayMakesCopiesInARow() {
++        val r = MeshOps.array(box(), 4, 2f, 0f, 0f)
++        assertEquals(24, r.mesh.faces.size)
++        assertEquals(32, r.mesh.vertexCount)
++        assertEquals((0 until 24).toSet(), r.sel)
++        val b = r.mesh.bounds()
++        assertEquals(-0.5f, b[0], 1e-5f)
++        assertEquals(6.5f, b[3], 1e-5f)
++        assertTrue(r.mesh.faces.all { f -> f.ids.all { it in 0 until 32 } })
++        assertNotNull(msgOf { MeshOps.array(box(), 1, 1f, 0f, 0f) })
++        assertNotNull(msgOf { MeshOps.array(box(), MeshOps.MAX_ARRAY + 1, 1f, 0f, 0f) })
++        // the limit of the mesh stops a big array
++        var big = MeshOps.array(box(), 64, 1f, 0f, 0f)
++        val text = msgOf { repeat(40) { big = MeshOps.array(MeshOps.selectAll(big), 64, 0f, 1f, 0f) } }
++        assertNotNull(text)
++        assertTrue(text, text!!.contains("too big"))
++    }
++
++    @Test fun aNewMeshHasOnePartCalledBody() {
++        val m = box().mesh
++        assertEquals(1, m.parts.size)
++        assertEquals("body", m.parts[0].name)
++        assertTrue(m.hasDefaultParts())
++        assertTrue(m.faces.all { it.part == 0 })
++        assertEquals(0, m.partNumber("BODY"))
++        assertEquals(-1, m.partNumber("turret"))
++    }
++
++    @Test fun aPartTakesThePickedFacesAndHasAPivotAndAParent() {
++        val st = hullAndTurret()
++        assertEquals(2, st.mesh.parts.size)
++        assertEquals("turret", st.mesh.parts[1].name)
++        assertEquals(0, st.mesh.parts[1].parent)
++        assertEquals((6 until 12).toList(), st.mesh.facesOf(1))
++        assertEquals(1f, st.mesh.parts[1].py, 1e-5f) // the middle of the turret
++        assertFalse(st.mesh.hasDefaultParts())
++        assertEquals(0.5f, MeshOps.pivotSpot(st.mesh, 1, "bottom")[1], 1e-5f)
++        assertEquals(0f, MeshOps.pivotSpot(st.mesh, 1, "origin")[1], 1e-5f)
++        assertNotNull(msgOf { MeshOps.pivotSpot(st.mesh, 1, "top") })
++        assertNotNull(msgOf { MeshOps.addPart(st, "Turret") }) // the same name, whatever the case
++        assertNotNull(msgOf { MeshOps.addPart(MeshState(st.mesh, emptySet()), "x") })
++        assertNotNull(msgOf { MeshOps.addPart(st, "x", null, 7) })
++        assertEquals("my_part", MeshOps.cleanPartName(" my part "))
++        assertNotNull(msgOf { MeshOps.cleanPartName("///") })
++        assertEquals("turret2", MeshOps.freePartName(st.mesh, "turret"))
++        assertEquals("gun", MeshOps.freePartName(st.mesh, "gun"))
++        val moved = MeshOps.setPivot(st, 1, 0f, 0.5f, 0f)
++        assertEquals(0.5f, moved.mesh.parts[1].py, 1e-5f)
++        assertTrue(MeshOps.setPivot(moved, 1, 0f, 0.5f, 0f) === moved)
++    }
++
++    @Test fun aModelCannotHaveTooManyParts() {
++        var st = MeshOps.add(MeshState.EMPTY, MeshPrims.build("box", green))
++        for (i in 1 until EditMesh.MAX_PARTS) st = MeshOps.addPart(MeshOps.add(st, MeshPrims.build("box", green)), "p$i")
++        assertEquals(EditMesh.MAX_PARTS, st.mesh.parts.size)
++        val text = msgOf { MeshOps.addPart(MeshOps.add(st, MeshPrims.build("box", green)), "one_more") }
++        assertTrue(text, text!!.contains("32 parts"))
++    }
++
++    @Test fun aPartKeepsItsPivotOnItWhenItIsMovedAsAWhole() {
++        val st = hullAndTurret() // the turret is picked
++        assertEquals(1f, MeshOps.move(st, 0f, 0f, 1f).mesh.parts[1].pz, 1e-5f)
++        // only some faces of the part are picked: the pivot stays
++        assertEquals(0f, MeshOps.move(MeshState(st.mesh, setOf(6)), 0f, 0f, 1f).mesh.parts[1].pz, 1e-5f)
++        // turned round its own middle the pivot stays; turned round another point it goes round that point
++        assertEquals(1f, MeshOps.rotate(st, 0f, 90f, 0f).mesh.parts[1].py, 1e-5f)
++        val far = MeshOps.rotate(st, 0f, 0f, 90f, floatArrayOf(1f, 1f, 0f)).mesh.parts[1]
++        assertEquals(1f, far.px, 1e-4f)
++        assertEquals(0f, far.py, 1e-4f)
++        // the part keeps its name and parent
++        assertEquals("turret", far.name)
++        assertEquals(0, far.parent)
++        val big = MeshOps.scale(st, 2f, 2f, 2f).mesh.parts[1]
++        assertEquals(1f, big.py, 1e-5f)
++    }
++
++    @Test fun aPartCannotSitOnItself() {
++        val st = hullAndTurret()
++        assertNotNull(msgOf { MeshOps.setParent(st, 1, 1) })
++        val text = msgOf { MeshOps.setParent(st, 0, 1) } // the turret already sits on the body
++        assertTrue(text, text!!.contains("already sits"))
++        assertEquals(-1, MeshOps.setParent(st, 1, -1).mesh.parts[1].parent)
++        assertTrue(MeshOps.setParent(st, 1, 0) === st)
++        assertNotNull(msgOf { MeshOps.setParent(st, 1, 5) })
++    }
++
++    @Test fun facesMoveBetweenPartsAndAPartCanBePicked() {
++        val st = hullAndTurret()
++        assertEquals(12, MeshOps.moveToPart(st, 0).mesh.facesOf(0).size)
++        assertEquals((6 until 12).toList(), MeshOps.selectPart(st, 1).sel.sorted())
++        assertNotNull(msgOf { MeshOps.moveToPart(st, 5) })
++        assertNotNull(msgOf { MeshOps.selectPart(st, 5) })
++        assertTrue(MeshOps.moveToPart(st, 1) === st)
++        val inTurret = MeshOps.add(st, MeshPrims.build("box", green), 1)
++        assertTrue(inTurret.mesh.faces.drop(12).all { it.part == 1 })
++        assertNotNull(msgOf { MeshOps.add(st, MeshPrims.build("box", green), 9) })
++    }
++
++    @Test fun theToolsKeepTheParts() {
++        val st = hullAndTurret()
++        val mirrored = MeshOps.mirror(MeshOps.move(st, 1f, 0f, 0f), 0)
++        assertEquals(18, mirrored.mesh.faces.size)
++        assertTrue(mirrored.mesh.faces.drop(12).all { it.part == 1 })
++        assertTrue(MeshOps.array(st, 3, 0f, 0f, 2f).mesh.faces.drop(12).all { it.part == 1 })
++        val ext = MeshOps.extrude(MeshState(st.mesh, setOf(10)), 0.2f)
++        assertTrue(ext.mesh.faces.drop(11).all { it.part == 1 })
++        assertEquals(1, MeshOps.paint(st, 0xFF0000).mesh.faces[7].part)
++        val deleted = MeshOps.delete(MeshState(st.mesh, setOf(0)))
++        assertEquals(1, deleted.mesh.faces[5].part)
++        assertEquals(2, deleted.mesh.parts.size)
++    }
++
++    @Test fun thePartsGoIntoTheMeshFileAndComeBack() {
++        val st = hullAndTurret()
++        val text = MeshJson.write(st.mesh, "tank")
++        assertTrue(text, text.contains("\"version\": 2"))
++        assertTrue(text, text.contains("\"parts\""))
++        val back = MeshJson.read(text)
++        assertEquals(2, back.parts.size)
++        assertEquals("turret", back.parts[1].name)
++        assertEquals(0, back.parts[1].parent)
++        assertEquals(1f, back.parts[1].py, 1e-4f)
++        assertEquals(st.mesh.faces.map { it.part }, back.faces.map { it.part })
++        // a mesh with one plain part is a version 1 file with no parts list, as before beta 32
++        val plain = MeshJson.write(box().mesh, "b")
++        assertTrue(plain, plain.contains("\"version\": 1"))
++        assertFalse(plain, plain.contains("parts"))
++        assertFalse(plain, plain.contains("\"p\""))
++        assertTrue(MeshJson.read(plain).hasDefaultParts())
++        // a renamed body part is not plain any more
++        val renamed = EditMesh(box().mesh.pos, box().mesh.faces, listOf(MeshPart("hull", 0f, 0f, 0f)))
++        assertTrue(MeshJson.write(renamed, "r").contains("\"hull\""))
++    }
++
++    @Test fun badPartsInAMeshFileAreRefusedWithAReason() {
++        fun file(parts: String, face: String = """{"v":[0,1,2],"c":"#ffffff"}""") =
++            """{"format":"kb-mesh","version":2,"parts":$parts,"vertices":[[0,0,0],[1,0,0],[0,1,0]],"faces":[$face]}"""
++        assertTrue(msgOf { MeshJson.read(file("""[{"name":"a","parent":0}]""")) }!!.contains("parent"))
++        assertTrue(msgOf { MeshJson.read(file("""[{"name":"a","parent":1},{"name":"b","parent":0}]""")) }!!.contains("itself"))
++        assertTrue(msgOf { MeshJson.read(file("""[{"name":"a"},{"name":"A"}]""")) }!!.contains("two parts"))
++        assertTrue(msgOf { MeshJson.read(file("""[{"name":"a"}]""", """{"v":[0,1,2],"c":"#ffffff","p":3}""")) }!!.contains("part 3"))
++        assertTrue(msgOf { MeshJson.read(file("[]")) }!!.contains("1 to"))
++        assertTrue(msgOf { MeshJson.read(file("""[{"name":""}]""")) }!!.contains("no name"))
++        assertTrue(msgOf { MeshJson.read(file("""[{"name":"a","pivot":[1,2]}]""")) }!!.contains("pivot"))
++        assertNotNull(msgOf { MeshJson.read(file(""""nope"""")) })
++        val ok = MeshJson.read(file("""[{"name":"a","pivot":[1,2,3]}]"""))
++        assertEquals(3f, ok.parts[0].pz, 1e-5f)
++    }
++
++    @Test fun aModelWithOnePartIsOneNodeAsBefore() {
++        val json = glbJson(MeshGlb.write(box().mesh, "tank"))
++        val nodes = json["nodes"] as List<*>
++        assertEquals(1, nodes.size)
++        val node = nodes[0] as Map<*, *>
++        assertEquals("tank", node["name"])
++        assertEquals(0, (node["mesh"] as Number).toInt())
++        assertNull(node["translation"])
++        assertNull(node["children"])
++        assertEquals(1, (json["materials"] as List<*>).size)
++    }
++
++    @Test fun aModelWithPartsBecomesATreeOfNodesWithPivotsAndOneSharedMaterial() {
++        val json = glbJson(MeshGlb.write(hullAndTurret().mesh, "tank"))
++        val nodes = json["nodes"] as List<*>
++        assertEquals(2, nodes.size)
++        val hull = nodes[0] as Map<*, *>
++        val turret = nodes[1] as Map<*, *>
++        assertEquals("body", hull["name"])
++        assertEquals("turret", turret["name"])
++        assertEquals(listOf(1), (hull["children"] as List<*>).map { (it as Number).toInt() })
++        assertNull(hull["translation"]) // the pivot of the body is on the origin
++        // the turret's pivot is 1 up, and the body's is on the origin
++        val t = (turret["translation"] as List<*>).map { (it as Number).toFloat() }
++        assertEquals(0f, t[0], 1e-5f)
++        assertEquals(1f, t[1], 1e-5f)
++        assertEquals(listOf(0), ((json["scenes"] as List<*>)[0] as Map<*, *>)["nodes"].let { l -> (l as List<*>).map { (it as Number).toInt() } })
++        assertEquals(2, (json["meshes"] as List<*>).size)
++        assertEquals(1, (json["materials"] as List<*>).size)
++    }
++
++    @Test fun everyPartIsWhereItWasInTheWorldThroughThreeLevelsOfParents() {
++        var st = hullAndTurret()
++        st = MeshOps.add(st, MeshPrims.place("cylinder", 0x3F5F2F, floatArrayOf(0.2f, 3f, 0.2f), floatArrayOf(90f, 0f, 0f), floatArrayOf(0f, 1f, 2f)))
++        st = MeshOps.setParent(MeshOps.setPivot(MeshOps.addPart(st, "gun"), 2, 0f, 1f, 0.5f), 2, 1)
++        val mesh = st.mesh
++        val json = glbJson(MeshGlb.write(mesh, "tank"))
++        val nodes = json["nodes"] as List<*>
++        val meshes = json["meshes"] as List<*>
++        val accessors = json["accessors"] as List<*>
++        val lo = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
++        val hi = floatArrayOf(-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
++        fun walk(n: Int, ox: Float, oy: Float, oz: Float) {
++            val node = nodes[n] as Map<*, *>
++            val t = (node["translation"] as? List<*>)?.map { (it as Number).toFloat() } ?: listOf(0f, 0f, 0f)
++            val x = ox + t[0]; val y = oy + t[1]; val z = oz + t[2]
++            (node["mesh"] as? Number)?.let { mi ->
++                for (p in (meshes[mi.toInt()] as Map<*, *>)["primitives"] as List<*>) {
++                    val acc = accessors[(((p as Map<*, *>)["attributes"] as Map<*, *>)["POSITION"] as Number).toInt()] as Map<*, *>
++                    val mn = (acc["min"] as List<*>).map { (it as Number).toFloat() }
++                    val mx = (acc["max"] as List<*>).map { (it as Number).toFloat() }
++                    val off = floatArrayOf(x, y, z)
++                    for (a in 0 until 3) { lo[a] = minOf(lo[a], mn[a] + off[a]); hi[a] = maxOf(hi[a], mx[a] + off[a]) }
++                }
++            }
++            (node["children"] as? List<*>)?.forEach { walk((it as Number).toInt(), x, y, z) }
++        }
++        for (r in ((json["scenes"] as List<*>)[0] as Map<*, *>)["nodes"] as List<*>) walk((r as Number).toInt(), 0f, 0f, 0f)
++        val b = mesh.bounds()
++        for (a in 0 until 3) { assertEquals(b[a], lo[a], 1e-4f); assertEquals(b[3 + a], hi[a], 1e-4f) }
++        // three parts, one chain: body, turret on it, gun on that
++        assertEquals(3, nodes.size)
++    }
++
++    @Test fun aPartWithNoFacesIsAnEmptyNodeOnlyWhenSomethingSitsOnIt() {
++        // the body has no faces any more but the turret sits on it: it stays as an empty node; the hull is a root of its own
++        val st = hullAndTurret()
++        val hull = MeshOps.addPart(MeshOps.selectPart(st, 0), "hull")
++        val json = glbJson(MeshGlb.write(hull.mesh, "tank"))
++        val nodes = json["nodes"] as List<*>
++        assertEquals(3, nodes.size)
++        assertNull((nodes[0] as Map<*, *>)["mesh"])
++        assertEquals(listOf(0, 2), ((json["scenes"] as List<*>)[0] as Map<*, *>)["nodes"].let { l -> (l as List<*>).map { (it as Number).toInt() } })
++        // a part with no faces and nothing on it is left out
++        val spare = MeshOps.addPart(st, "spare") // the picked turret faces move to spare; turret is empty
++        val json2 = glbJson(MeshGlb.write(spare.mesh, "tank"))
++        assertEquals(listOf("body", "spare"), (json2["nodes"] as List<*>).map { (it as Map<*, *>)["name"] })
++    }
++
++    @Test fun theReportListsTheParts() {
++        val text = MeshInfo.lines("models/tank.mesh.json", hullAndTurret().mesh, null).joinToString("\n")
++        assertTrue(text, text.contains("Parts: body (6 faces, pivot 0 0 0); turret (6 faces, pivot 0 1 0, sits on body)"))
++        assertFalse(MeshInfo.lines("models/b.mesh.json", box().mesh, null).joinToString("\n").contains("Parts:"))
++    }
+ }
+diff --git a/docs/MCP.md b/docs/MCP.md
+index dc8a07b..bd140c6 100644
+--- a/docs/MCP.md
++++ b/docs/MCP.md
+@@ -13,7 +13,7 @@ MCP (Model Context Protocol) lets an AI assistant call tools on your phone. Pock
+ - A wrong token gets 401. After 10 wrong tokens in a minute every request gets 429 for the rest of the minute.
+ - Tools that change a project work only while **Write** is on (MCP page, off by default). The public link goes through the PocketLight relay.
+ - Team slots: the user can make up to 4 slots on the MCP page (A to D). Each slot has its own link, `/<slot token>/mcp`, and its own token. The first call on a slot is a request that the user accepts or rejects. A slot holds permissions: **scripts**, **scenes**, **assets** and **play**, and each permission belongs to one slot at a time. A slot sees only the tools its permissions allow, a refused call answers `E_DENIED`, and the slot's name goes on its notes, tasks and file locks. The main link is not a slot and keeps full access. The team tools (`team_board`, `post_note`, `read_notes`, `add_task`, `claim_task`, `set_task`) change only the team board, never a project, and need no Write switch.
+-- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity, terrain), `edit_object`, `add_object`, `make_terrain`, `import_heightmap`, `edit_terrain` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `make_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound` and `import_texture`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod` and `restore_mod`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.
++- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity, terrain), `edit_object`, `add_object`, `make_terrain`, `import_heightmap`, `edit_terrain` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `mesh_edit`, `make_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound` and `import_texture`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod` and `restore_mod`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.
+ 
+ Test from Termux:
+ 
+@@ -52,6 +52,7 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
+ | `model_info` | Look at the models of a project (read-only) |
+ | `import_model` | Import a model into a project (changes a project) |
+ | `mesh_info` | Look at the editable meshes of a project (read-only) |
++| `mesh_edit` | Build or change a mesh with a list of steps (changes a project) |
+ | `texture_info` | Look at the pictures of a project (read-only) |
+ | `make_texture` | Make a flat colour or gradient picture (changes a project) |
+ | `terrain_info` | Look at a terrain (read-only) |
+@@ -882,9 +883,9 @@ Arguments (JSON schema):
+ 
+ ### `mesh_info`
+ 
+-Reads the editable meshes of a project (models/<name>.mesh.json, made by the Mesh button of the Studio) and reports faces, triangles, points, colours, the size in units, whether the .glb beside it is saved, and warnings. Without path it reports up to 8 meshes.
++Reads the editable meshes of a project (models/<name>.mesh.json, made by the Mesh button of the Studio or by mesh_edit) and reports faces, triangles, points, colours, parts, the size in units, whether the .glb beside it is saved, and warnings. Without path it reports up to 8 meshes.
+ 
+-Call it to see what a model made in the mesh editor holds before you put it in a scene. The .glb that a game loads is made from the mesh file when the user saves in the editor; call model_info on that .glb for the engine's own report (parts, materials, size). A mesh file that cannot be read is listed with the reason. It changes nothing and needs no Write switch. This version only reads: no tool edits a mesh yet.
++Call it to see what a model made in the mesh editor holds before you put it in a scene. The .glb that a game loads is made from the mesh file when the user saves in the editor or when mesh_edit runs; call model_info on that .glb for the engine's own report (parts, materials, size). A mesh file that cannot be read is listed with the reason. It changes nothing and needs no Write switch. To change a mesh, call mesh_edit.
+ 
+ Arguments (JSON schema):
+ 
+@@ -906,6 +907,66 @@ Arguments (JSON schema):
+ }
+ ```
+ 
++### `mesh_edit`
++
++Builds or changes an editable mesh (models/<name>.mesh.json) with a list of steps and saves it with the .glb beside it, like Save in the mesh editor: add a shape of a size at a place, pick faces, move, scale, rotate, mirror, array, extrude, paint, delete, and make parts with pivots. Needs the Write switch on the phone.
++
++path is models/<name>.mesh.json. If it exists the steps change it; if not, a new mesh starts empty. fresh: true starts a new mesh in place of an existing one. ops is a list of up to 200 steps, run in order; if one fails nothing is saved and the error names the step (1 is the first). Every step has op and works on the picked faces; a new shape is picked at once. Units are the model's own units (the editor's grid is 1 unit). Steps: add { shape: box|cylinder|wedge|plane, size: [x, y, z] or one number (default 1; a box is 1 unit big), at: [x, y, z], rotate: [x, y, z] degrees, color: "#RRGGBB" (default: the colour of the last add, else grey), part: name of an existing part }; select { all: true } or { none: true } or { piece: true } (the whole shape that holds the picked faces) or { part: name } or { faces: [numbers] }; move { by: [x, y, z] }; scale { by: [x, y, z] or one number }, round the middle of the picked faces; rotate { degrees: [x, y, z], about: [x, y, z] (optional, default the middle of the picked faces) }, turning round x first, then y, then z; extrude { dist } along the face, negative goes in; paint { color }; delete; mirror { axis: x|y|z, at: number (default 0) } copies the picked faces to the other side of that plane, as a mirror image that is picked afterwards; array { count: 2 to 64, offset: [x, y, z] } makes count - 1 more copies of the picked faces, each one offset further, and picks all of them; part { name, pivot: "middle" | "bottom" | "origin" | [x, y, z], parent: part name or "" for none } puts the picked faces into the part (made when it is new; the pivot of a new part is the middle of its faces unless you send one). A model always has the part body. The .glb has one node for each part: a part turns round its pivot and its parent part carries it, so a turret on a hull is { op: "part", name: "turret", pivot: "bottom", parent: "body" }. Example, a tank: [{"op":"add","shape":"box","size":[2,0.5,3.4],"at":[0,0.6,0],"color":"#5E8C45"},{"op":"add","shape":"box","size":[1.2,0.4,1.4],"at":[0,1.05,0]},{"op":"part","name":"turret","pivot":"bottom","parent":"body"},{"op":"add","shape":"cylinder","size":[0.12,1.6,0.12],"at":[0,1.1,1.4],"rotate":[90,0,0],"color":"#3F5F2F"},{"op":"part","name":"gun","pivot":[0,1.1,0.6],"parent":"turret"}]. The answer says how many faces and parts the mesh has. Look at it with mesh_info and model_info, and put it in a scene with add_object. The file mesh_edit writes can be opened in the mesh editor on the phone. A .glb that the mesh editor did not make is never replaced.
++
++Arguments (JSON schema):
++
++```json
++{
++  "type": "object",
++  "properties": {
++    "project": {
++      "type": "string"
++    },
++    "path": {
++      "type": "string",
++      "description": "The mesh file, for example models/tank.mesh.json. It is made when it is not there yet."
++    },
++    "ops": {
++      "type": "array",
++      "maxItems": 200,
++      "items": {
++        "type": "object",
++        "properties": {
++          "op": {
++            "type": "string",
++            "enum": [
++              "add",
++              "select",
++              "move",
++              "scale",
++              "rotate",
++              "extrude",
++              "paint",
++              "delete",
++              "mirror",
++              "array",
++              "part"
++            ]
++          }
++        },
++        "required": [
++          "op"
++        ]
++      }
++    },
++    "fresh": {
++      "type": "boolean",
++      "description": "Start a new mesh even when the file exists (undo brings the old one back)."
++    }
++  },
++  "required": [
++    "project",
++    "path",
++    "ops"
++  ]
++}
++```
++
+ ### `texture_info`
+ 
+ Reads the pictures of a project (.png, .jpg, .jpeg, .webp) and reports the size in pixels, the memory they take, whether they have transparency and warnings for a cheap phone. Without path it reports up to 12 pictures.
+diff --git a/docs/POCKETLIGHT.md b/docs/POCKETLIGHT.md
+index 24983e2..0c855b3 100644
+--- a/docs/POCKETLIGHT.md
++++ b/docs/POCKETLIGHT.md
+@@ -571,8 +571,10 @@ The **Mesh** button of the docked Studio opens an editor that makes low poly mod
+ - **Picking.** Tap a face. **Multi** picks several, **Piece** picks everything joined to the picked faces, plus **All** and **None**. One finger turns the view, two fingers zoom, **Frame** centres on the picked faces.
+ - **Tools.** Move and scale by buttons, extrude out or in, delete, and 12 colours. Undo and redo keep 60 steps.
+ - **Files.** Save writes `models/<name>.glb` and `models/<name>.mesh.json`. It does not replace a `.glb` that this editor did not make. Save the project afterwards to keep the files.
+-- **Not built.** Vertex editing, parts and pivots, duplicate and mirror, animation, textures.
+-- **MCP.** `mesh_info` reads the meshes. No tool edits a mesh yet.
++- **Not built.** Vertex editing, bevel and loop cut, a lit real-engine preview, animation, textures.
++- **Turn, Mirror, Array (12.2.0 beta 32).** **Turn** rotates the picked faces by 5, 15, 45 or 90 degrees a tap round the middle of the picked faces, so a box turned 30 degrees round x is a sloped plate. **Mirror** copies the picked faces across the x, y or z plane through the origin; the copy is a mirror image whose faces still look outwards, and points on the plane are shared so the halves join. **Array** makes 2, 3, 4 or 8 pieces in all, each one step further (the Step row sets the distance) in the direction you tap.
++- **Parts (12.2.0 beta 32).** A part is a named group of faces with a pivot. A model always has the part `body`. A chip for each part picks its faces, and new shapes go into the chosen part (tapping a face chooses its part). **New part** makes a part from the picked faces, **Move picked here** puts picked faces into the chosen part, **Pivot** puts the pivot in the middle, at the bottom or on the origin of the part, and **Sits on** chooses the parent part. A pivot shows as a small cross, orange for the chosen part. In the `.glb` every part is one node: it turns round its pivot and its parent part carries it. A model with one part is one node as before. Moving, scaling or turning every face of a part moves its pivot with it.
++- **MCP.** `mesh_info` reads the meshes. `mesh_edit` builds or changes one with a list of steps (add a shape of a size at a place, select, move, scale, rotate, mirror, array, extrude, paint, delete, part) and saves the `.glb` beside it; it needs the Write switch and the assets permission.
+ - **Log.** Lines that start with `mesh:`.
+ 
+ **Slow-shader warnings.** The text check warns about `highp`, `discard`, loops, noise calls, two or more sin/cos/pow-type calls and two or more `texture2D` calls. They show in the shader editor, in `check_shader` and in the Log tab. They count words in the text and are not measurements.
+@@ -623,7 +625,7 @@ An AI cannot hear, so the Sound Lab now stops the worst mistakes by itself. Nois
+ Two or more AI assistants can work on one project without overwriting each other. On the **AI (MCP)** page you make up to 4 slots (A to D). A slot has its own link and token, so the phone knows who is calling; a name an AI sends about itself is not trusted. Two or three slots work as well as four, and the main link keeps full access.
+ 
+ - **Accept.** The first call on a slot is a request. You tap Accept or Reject on the page. Reject kills the token.
+-- **Permissions.** Four switches per slot: **scripts** (`.lua`, `.js`, `plugin.json`, `set_controls`, `write_mod`, `edit_mod`), **scenes** (other text files, `edit_object`, `add_object`, texture and shader on an object or a material slot), **assets** (`.frag`, `.vert`, `.glsl`, `.mesh.json`, `.sfx.json`, `import_model`, `make_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound`, and `move_file` and `delete_file` on sounds, pictures and models) and **play** (`play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod`, `restore_mod`). A permission belongs to one slot at a time; turning it on for a second slot asks whether to take it from the first. Reading is open to every slot. A slot sees only the tools its permissions allow, and a call it may not make answers `E_DENIED` with the letter of the slot that holds the permission.
++- **Permissions.** Four switches per slot: **scripts** (`.lua`, `.js`, `plugin.json`, `set_controls`, `write_mod`, `edit_mod`), **scenes** (other text files, `edit_object`, `add_object`, texture and shader on an object or a material slot), **assets** (`.frag`, `.vert`, `.glsl`, `.mesh.json`, `.sfx.json`, `import_model`, `mesh_edit`, `make_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound`, and `move_file` and `delete_file` on sounds, pictures and models) and **play** (`play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod`, `restore_mod`). A permission belongs to one slot at a time; turning it on for a second slot asks whether to take it from the first. Reading is open to every slot. A slot sees only the tools its permissions allow, and a call it may not make answers `E_DENIED` with the letter of the slot that holds the permission.
+ - **Board.** The AIs do not talk to each other; they talk to the phone. `team_board` shows slots, tasks and new notes. `post_note` and `read_notes` pass short notes. `add_task`, `claim_task` and `set_task` keep two AIs off the same job: the first call that reaches the phone gets it, the other is told who has it, and a claim with no update for 10 minutes can be taken over. The phone never pushes anything into an AI app: you tell each AI to check the board.
+ - **Other controls.** Pause a slot, make a new token for it, remove it, copy its link (and its public link when the relay is on). The page shows tasks and the newest notes and has a note box for you.
+ - **Saved.** Slots and permissions are kept in the device-only `pocketlight_mcp` preferences, like the token. Notes and tasks stay in memory only.
+diff --git a/release-notes/12.2.0beta32.md b/release-notes/12.2.0beta32.md
+new file mode 100644
+index 0000000..25bb83b
+--- /dev/null
++++ b/release-notes/12.2.0beta32.md
+@@ -0,0 +1,6 @@
++**Expressive Keyboard Pro 12.2.0 beta 32**
++
++- **Model editor: Turn, Mirror, Array.** Turn rotates the picked faces by 5, 15, 45 or 90 degrees a tap round x, y or z, so a box becomes a sloped armour plate. Mirror copies the picked faces across the x, y or z plane through the origin; the copy is a true mirror image and the halves join without a seam. Array makes 2, 3, 4 or 8 pieces in all, each one step further, so one road wheel and an array of 8 is one side of a tank.
++- **Model editor: parts and pivots.** A part is a named group of faces with a pivot; a model always has the part `body`. The Parts block has a chip for each part, New part, Move picked here, Pivot (middle, bottom or origin) and Sits on (the parent part). New shapes go into the chosen part, and a pivot shows as a small cross. This is what a turret, a gun or a wheel will turn on when the animation editor comes.
++- **The .glb has a node for each part.** A model with parts becomes a tree of nodes with the pivots in place; a model with one part is one node as before, so old meshes and models are unchanged. A mesh file without parts opens as one part called `body`.
++- **MCP: `mesh_edit`.** An AI can build and change a mesh with a list of steps (add, select, move, scale, rotate, extrude, paint, delete, mirror, array, part) and it saves the `.glb` beside it. A failing step saves nothing and is named. It needs the Write switch and the assets permission. `mesh_info` now lists the parts.
+-- 
+2.43.0
+

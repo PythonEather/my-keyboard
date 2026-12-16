@@ -482,6 +482,8 @@ internal fun KeyView(
                     // сначала отклик (вибрация, звук), потом всё остальное
                     act.keyDown(k)
                     pressed = true
+                    // beta 46: the emoji panel grows out of this key and goes back into it
+                    if (k.type == KeyType.STICKERS) PanelMorph.note(ActivePanel.EMOJI, cell.coords, live.gx / 2f, live.gy / 2f, 0.35f)
                     KeyPush.press(cell.coords, scope)
                     // ?123, the symbols page, emoji and language swap the keys under the ring: the ring and the key ripple
                     // would run over that rebuild and drop frames when these are tapped quickly, so they only get the wash

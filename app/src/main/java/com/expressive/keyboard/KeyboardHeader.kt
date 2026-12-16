@@ -782,8 +782,25 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
     val step = with(LocalDensity.current) { 42.dp.toPx() }
     val hidden = settings.toolbarHiddenSet
 
+    // beta 46: where each toolbar button is, so a panel can grow out of the button that opened it and close back into it
+    val toolCoords = remember { HashMap<String, LayoutCoordinates>() }
+    fun noteMorph(id: String) {
+        val panel = when (id) {
+            "plugins" -> ActivePanel.PLUGINS
+            "translate" -> ActivePanel.TRANSLATE
+            "ai_fix" -> ActivePanel.AI_WRITE
+            "gif" -> ActivePanel.GIF
+            "clipboard" -> ActivePanel.CLIPBOARD
+            "text_edit" -> ActivePanel.TEXT_EDIT
+            "emoji" -> ActivePanel.EMOJI
+            else -> return
+        }
+        PanelMorph.note(panel, toolCoords[id])
+    }
+
     fun click(id: String) {
         if (dragging != null || SystemClock.uptimeMillis() - dragEndedAt < 400L) return
+        noteMorph(id)
         when {
             id == "plugins" -> actions.togglePanel(ActivePanel.PLUGINS)
             id == "translate" -> actions.togglePanel(ActivePanel.TRANSLATE)
@@ -899,6 +916,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
                                 scaleY = 1.18f
                             }
                         }
+                        .onGloballyPositioned { toolCoords[id] = it }
                 ) {
                     ToolButton(def, selected || isDrag, palette, fg) { click(id) }
                 }
