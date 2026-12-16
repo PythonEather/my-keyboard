@@ -185,7 +185,12 @@ internal object McpMeshes {
                         lastColor = color
                         val size = vec(o, "size", label, floatArrayOf(1f, 1f, 1f), single = true)
                         val part = if (o.has("part") && !o.isNull("part")) partOf(st.mesh, o.optString("part"), label) else 0
-                        MeshOps.add(st, MeshPrims.place(shape, color, size, vec(o, "rotate", label, floatArrayOf(0f, 0f, 0f)), vec(o, "at", label, floatArrayOf(0f, 0f, 0f)), part), part)
+                        val sides = if (!o.has("sides") || o.isNull("sides")) MeshPrims.CYLINDER_SIDES else {
+                            val n = finite(o.opt("sides"))
+                            if (n == null || n != Math.floor(n) || n < 3 || n > MeshPrims.MAX_SIDES) bad("$label: \"sides\" must be a whole number from 3 to ${MeshPrims.MAX_SIDES}.", "Only a cylinder uses it; the default is ${MeshPrims.CYLINDER_SIDES}.")
+                            n.toInt()
+                        }
+                        MeshOps.add(st, MeshPrims.place(shape, color, size, vec(o, "rotate", label, floatArrayOf(0f, 0f, 0f)), vec(o, "at", label, floatArrayOf(0f, 0f, 0f)), part, sides), part)
                     }
                     "select" -> when {
                         o.optBoolean("all", false) -> MeshOps.selectAll(st)
@@ -661,7 +666,7 @@ internal object McpMeshes {
             """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"The mesh file, for example models/tank.mesh.json. It is made when it is not there yet."},"ops":{"type":"array","maxItems":$MAX_OPS,"items":{"type":"object","properties":{"op":{"type":"string","enum":["add","select","move","scale","rotate","extrude","inset","paint","delete","mirror","array","part","bevel","shadow","move_points","weld","delete_points","clip","key","delete_key","clear_track","delete_clip","copy_pose","loop_cut","modifier","remove_modifier","clear_modifiers","apply_modifiers","knife","bridge","merge","unwrap","tex_fill","tex_dab","tex_remove","bone","delete_bone","bind","smooth_bones"]}},"required":["op"]}},"fresh":{"type":"boolean","description":"Start a new mesh even when the file exists (undo brings the old one back)."}},"required":["project","path","ops"]}""",
             "path is models/<name>.mesh.json. If it exists the steps change it; if not, a new mesh starts empty. fresh: true starts a new mesh in place of an existing one. ops is a list of up to $MAX_OPS steps, run in order; if one fails nothing is saved and the error names the step (1 is the first). " +
                 "Every step has op and works on the picked faces; a new shape is picked at once. Units are the model's own units (the editor's grid is 1 unit). " +
-                "Steps: add { shape: box|cylinder|wedge|plane, size: [x, y, z] or one number (default 1; a box is 1 unit big), at: [x, y, z], rotate: [x, y, z] degrees, color: \"#RRGGBB\" (default: the colour of the last add, else grey), part: name of an existing part }; " +
+                "Steps: add { shape: box|cylinder|wedge|plane, sides: 3 to 64 for a cylinder (default 8; n sides make 4n - 4 triangles), size: [x, y, z] or one number (default 1; a box is 1 unit big), at: [x, y, z], rotate: [x, y, z] degrees, color: \"#RRGGBB\" (default: the colour of the last add, else grey), part: name of an existing part }; " +
                 "select { all: true } or { none: true } or { piece: true } (the whole shape that holds the picked faces) or { part: name } or { faces: [numbers] }; " +
                 "move { by: [x, y, z] }; scale { by: [x, y, z] or one number }, round the middle of the picked faces; rotate { degrees: [x, y, z], about: [x, y, z] (optional, default the middle of the picked faces) }, turning round x first, then y, then z; " +
                 "extrude { dist } along the face, negative goes in; " +

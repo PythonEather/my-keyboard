@@ -102,6 +102,7 @@ internal object ModelInspector {
     /** Rules of thumb for a Redmi 9C, not measurements. */
     const val TRIANGLES_BIG = 5_000
     const val TRIANGLES_HEAVY = 20_000
+    const val TRIANGLES_BUDGET = 140_000
     const val PICTURE_BIG = 1024
     const val FILE_BIG = 1024 * 1024
 
@@ -152,7 +153,9 @@ internal object ModelInspector {
 
         val warnings = ArrayList<String>()
         val tris = model.triangleCount
-        if (tris >= TRIANGLES_HEAVY) {
+        if (tris > TRIANGLES_BUDGET) {
+            warnings += "$tris triangles is over the budget of 140,000 for one model (150,000 for a map). Check the Cost panel in the Scene tab."
+        } else if (tris >= TRIANGLES_HEAVY) {
             warnings += "$tris triangles is heavy for a Redmi 9C, and worse if the model is placed many times. This is a rule of thumb, not a measurement: check the Cost panel in the Scene tab."
         } else if (tris >= TRIANGLES_BIG) {
             warnings += "$tris triangles is a lot for a model you place many times. This is a rule of thumb, not a measurement: check the Cost panel in the Scene tab."

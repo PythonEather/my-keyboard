@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 40
+
+- **Model editor: cylinder sides.** Choose 8, 12, 16, 24, 32, 48 or 64 sides (8 stays the default).
+- **Model editor: bigger meshes.** The limit goes from 10,000 faces to 20,000 (about 40,000 triangles of four-sided faces). Project files are still limited to 4 MB, so a painted or camo model reaches that sooner.
+- **Model editor: big meshes.** Above 4,000 faces there are no edge lines and, over the lit picture, only picked faces are outlined; above 5,000 faces undo keeps 15 steps.
+- **MCP: `mesh_edit`** `add` takes `sides` (3 to 64) for a cylinder.
+- **Model check:** a warning above 140,000 triangles.
+
 ## 12.2.0 beta 39
 
 - **PocketLight Studio: flicker warning.** A small badge at the top left of a scene says how many objects share a surface with a different looking object (z-fighting, which flickers and can add lag). Tap it to see some of the pairs.

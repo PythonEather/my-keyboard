@@ -154,6 +154,12 @@ private val MERGE_DISTANCES = listOf(0.01f, 0.05f, 0.1f, 0.25f)
 /** The sizes (units one picture tile covers) of a camo modifier. */
 private val CAMO_SIZES = listOf(0.5f, 1f, 1.5f, 3f)
 
+/** The cylinder sides the buttons offer. */
+private val SIDE_CHOICES = listOf(8, 12, 16, 24, 32, 48, 64)
+
+/** With more faces than this the editor draws less over the engine's picture, to stay usable. */
+private const val BIG_MESH_FACES = 4000
+
 /** More points than this are not all drawn and tapped: only the points of the picked faces are. */
 private const val MAX_SHOWN_POINTS = 3000
 
@@ -280,6 +286,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
     var state by remember { mutableStateOf(MeshState.EMPTY) }
     var cam by remember { mutableStateOf(MeshCam()) }
     var step by remember { mutableFloatStateOf(0.25f) }
+    var sides by remember { mutableIntStateOf(MeshPrims.CYLINDER_SIDES) }
     var multi by remember { mutableStateOf(false) }
     var color by remember { mutableIntStateOf(PALETTE[0]) }
     var name by remember { mutableStateOf("") }
@@ -612,7 +619,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
     /** A new shape; the view moves to it only when it is the first one (later it would jump away from what you are building). */
     fun addShape(kind: String) {
         val wasEmpty = state.mesh.isEmpty()
-        change { MeshOps.add(it, MeshPrims.build(kind, color), activePart.coerceIn(0, it.mesh.parts.size - 1)) }
+        change { MeshOps.add(it, MeshPrims.build(kind, color, sides), activePart.coerceIn(0, it.mesh.parts.size - 1)) }
         if (wasEmpty) frame()
     }
 
@@ -733,7 +740,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
 
                     val viewport: @Composable (Modifier) -> Unit = { mod ->
                         Box(mod.background(Color(0xFF262A31))) {
-                            val creaseMap = remember(state.mesh, edgeLines, tab) { if (edgeLines && tab == 0) MeshLook.creases(state.mesh) else null }
+                            val creaseMap = remember(state.mesh, edgeLines, tab) { if (edgeLines && tab == 0 && state.mesh.faces.size <= BIG_MESH_FACES) MeshLook.creases(state.mesh) else null }
                             val gridColor = Color(0x33FFFFFF)
                             // the bottom layer: the reference picture, the floor grid and the axes (the GPU picture lies over it)
                             Canvas(Modifier.fillMaxSize()) {
@@ -931,7 +938,9 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                         filterQuality = FilterQuality.Low
                                     )
                                 }
-                                for (pf in MeshScene.visible(mesh, view)) {
+                                // 12.2.0 beta 40: when the engine's picture is up, a big mesh projects only the picked faces for their outline
+                                val outlineOnly = mesh.faces.size > BIG_MESH_FACES && (litNow != null || (gpuShown && gpuReady))
+                                for (pf in MeshScene.visible(mesh, view, if (outlineOnly) sel.take(BIG_MESH_FACES) else null)) {
                                     val base = mesh.faces[pf.index].color
                                     val fill = Color(
                                         ((base shr 16 and 255) * pf.light).toInt().coerceIn(0, 255),
@@ -1498,6 +1507,10 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                 MeshBtn("Cyl.", Modifier.weight(1f)) { addShape("cylinder") }
                                 MeshBtn("Wedge", Modifier.weight(1f)) { addShape("wedge") }
                                 MeshBtn("Plane", Modifier.weight(1f)) { addShape("plane") }
+                            }
+                            MeshLabel(uiL("Cylinder sides", "Стороны цилиндра") + " · ${4 * sides - 4} " + uiL("triangles", "треугольников"))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                for (n in SIDE_CHOICES) MeshBtn(n.toString(), Modifier.weight(1f), selected = sides == n) { sides = n }
                             }
                             MeshLabel(uiL("Step (one tap moves this far)", "Шаг (одно нажатие)"))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

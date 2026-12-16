@@ -392,6 +392,16 @@ class MeshEditTest {
         assertTrue(text, text!!.contains("too big"))
     }
 
+    @Test fun aCylinderCanHaveMoreSides() {
+        val c = MeshPrims.build("cylinder", 0, 32)
+        assertEquals(64, c.vertexCount)
+        assertEquals(34, c.faces.size)
+        assertEquals(124, c.faces.sumOf { it.ids.size - 2 })
+        assertEquals(10, MeshPrims.build("cylinder", 0).faces.size)
+        assertNotNull(msgOf { MeshPrims.build("cylinder", 0, 2) })
+        assertNotNull(msgOf { MeshPrims.build("cylinder", 0, MeshPrims.MAX_SIDES + 1) })
+    }
+
     @Test fun aNewMeshHasOnePartCalledBody() {
         val m = box().mesh
         assertEquals(1, m.parts.size)

@@ -104,8 +104,8 @@ internal class EditMesh(
     companion object {
         val DEFAULT_PARTS = listOf(MeshPart("body", 0f, 0f, 0f))
         val EMPTY = EditMesh(FloatArray(0), emptyList())
-        const val MAX_VERTICES = 20_000
-        const val MAX_FACES = 10_000
+        const val MAX_VERTICES = 40_000
+        const val MAX_FACES = 20_000
         const val MAX_PARTS = 32
     }
 }
@@ -121,10 +121,13 @@ internal class MeshState(val mesh: EditMesh, val sel: Set<Int>) {
 internal object MeshPrims {
     val KINDS = listOf("box", "cylinder", "wedge", "plane")
 
-    /** Sides of the cylinder: few, because this is for low poly models. */
+    /** Sides of a cylinder unless more are asked for: few, because this is for low poly models. A cylinder of n sides is 4n - 4 triangles. */
     const val CYLINDER_SIDES = 8
 
-    fun build(kind: String, color: Int): EditMesh {
+    /** 12.2.0 beta 40: the most sides a cylinder can have. */
+    const val MAX_SIDES = 64
+
+    fun build(kind: String, color: Int, sides: Int = CYLINDER_SIDES): EditMesh {
         val h = 0.5f
         val pos: FloatArray
         val ids: List<IntArray>
@@ -140,7 +143,8 @@ internal object MeshPrims {
                 )
             }
             "cylinder" -> {
-                val n = CYLINDER_SIDES
+                require(sides in 3..MAX_SIDES) { "a cylinder has 3 to $MAX_SIDES sides" }
+                val n = sides
                 val p = FloatArray(n * 2 * 3)
                 for (i in 0 until n) {
                     val a = (2.0 * Math.PI * i / n)
@@ -184,9 +188,9 @@ internal object MeshPrims {
      * A shape of a given [size] (x, y, z), turned by [rotate] degrees (x, then y, then z) round its middle and put at [at]. The numbers of a
      * shape from [build] are for a shape 1 unit big, so a size of (2, 0.5, 1) gives a plank. [part] is the part its faces belong to.
      */
-    fun place(kind: String, color: Int, size: FloatArray, rotate: FloatArray, at: FloatArray, part: Int = 0): EditMesh {
+    fun place(kind: String, color: Int, size: FloatArray, rotate: FloatArray, at: FloatArray, part: Int = 0, sides: Int = CYLINDER_SIDES): EditMesh {
         require(size.size == 3 && size.all { it > 0f && it.isFinite() }) { "every size must be more than 0 (a negative size would turn the faces inside out; use mirror for a mirror image)" }
-        val s = build(kind, color)
+        val s = build(kind, color, sides)
         val pos = s.pos.copyOf()
         for (v in 0 until s.vertexCount) {
             val r = MeshMath.rotate(pos[v * 3] * size[0], pos[v * 3 + 1] * size[1], pos[v * 3 + 2] * size[2], rotate[0], rotate[1], rotate[2])
@@ -695,7 +699,9 @@ internal class MeshHistory(private val limit: Int = 60) {
     /** [before] is the state that is about to change. A new change ends the redo line. */
     fun push(before: MeshState) {
         undoList += before
-        if (undoList.size > limit) undoList.removeAt(0)
+        // 12.2.0 beta 40: a big mesh keeps fewer steps, so undo does not fill the memory of a small phone
+        val keep = if (before.mesh.faces.size > 5_000) minOf(limit, 15) else limit
+        while (undoList.size > keep) undoList.removeAt(0)
         redoList.clear()
     }
 
@@ -1169,10 +1175,11 @@ internal object MeshScene {
     private val LIGHT = floatArrayOf(0.36f, 0.78f, 0.51f)
 
     /** The faces that look at the eye, far ones first, so drawing them in this order puts the near ones on top. */
-    fun visible(mesh: EditMesh, view: MeshView): List<ProjFace> {
+    fun visible(mesh: EditMesh, view: MeshView, only: Collection<Int>? = null): List<ProjFace> {
         val out = ArrayList<ProjFace>()
         val tmp = FloatArray(3)
-        for (i in mesh.faces.indices) {
+        for (i in only ?: mesh.faces.indices) {
+            if (i !in mesh.faces.indices) continue
             val ids = mesh.faces[i].ids
             if (ids.size < 3) continue
             val xs = FloatArray(ids.size)
