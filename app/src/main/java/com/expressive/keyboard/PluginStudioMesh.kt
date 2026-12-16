@@ -1133,15 +1133,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                         }
                     }
 
-                    val tools: @Composable (Modifier) -> Unit = { mod ->
-                        Column(mod.verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                MeshBtn(uiL("Model", "Модель"), Modifier.width(66.dp), selected = tab == 0) { tab = 0; playing = false }
-                                MeshBtn(uiL("Animate", "Анимация"), Modifier.width(82.dp), selected = tab == 1) { tab = 1 }
-                                MeshBtn(uiL("Paint", "Краска"), Modifier.width(62.dp), selected = tab == 2) { tab = 2; playing = false }
-                                MeshBtn(uiL("Bones", "Кости"), Modifier.width(62.dp), selected = tab == 3) { tab = 3; playing = false }
-                            }
-                            if (tab == 1) {
+                    val animateTools: @Composable ColumnScope.() -> Unit = animateTools@{
                                 val clip = clips.getOrNull(clipIdx)
                                 val parts = state.mesh.parts
                                 val apNow = activePart.coerceIn(0, parts.size - 1)
@@ -1153,7 +1145,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                 }
                                 if (clip == null) {
                                     MeshLabel(uiL("Make a clip, then pick a part, move the time and turn, move or scale the part: every tap sets a key.", "Создайте клип, выберите деталь, сдвиньте время и поворачивайте, двигайте или масштабируйте деталь: каждое нажатие ставит ключ."))
-                                    return@Column
+                                    return@animateTools
                                 }
                                 MeshLabel(uiL("Length and loop", "Длина и повтор"))
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1258,9 +1250,10 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                     MeshBtn(uiL("Reset", "Сброс"), Modifier.weight(1f)) { editPose { for (q in 0..8) it[q] = MeshAnim.REST[q] } }
                                 }
                                 MeshLabel(uiL("The clips are saved in the mesh file and in the .glb, so a game can play them by name.", "Клипы сохраняются в файле сетки и в .glb: игра может играть их по имени."))
-                                return@Column
-                            }
-                            if (tab == 2) {
+                                return@animateTools
+                    }
+
+                    val paintTools: @Composable ColumnScope.() -> Unit = paintTools@{
                                 val tex = extras.tex
                                 val fits = tex != null && tex.fits(bakedBase)
                                 MeshLabel(uiL("Paint: unwrap once, then paint the model with a finger, or paint in the picture panel. The picture goes into the .glb.", "Краска: разверните один раз, потом рисуйте пальцем по модели или в панели картинки. Картинка попадёт в .glb."))
@@ -1305,9 +1298,10 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                 }
                                 MeshLabel(uiL("A part with a camo modifier keeps its camo and is not painted. Painting is not part of Undo above; use Undo stroke.", "Деталь с камуфляжем остаётся с камуфляжем и не красится. Рисунок не входит в общую отмену; есть Отмена мазка."))
                                 if (!gpuShown || !gpuReady) MeshLabel(uiL("The painted picture shows in the GPU view (Model tab, Look). Without it the view shows the old face colours; the picture panel always shows the picture.", "Рисунок виден в GPU-виде (вкладка Модель, Вид). Без него в окне старые цвета граней; панель картинки всегда показывает рисунок."))
-                                return@Column
-                            }
-                            if (tab == 3) {
+                                return@paintTools
+                    }
+
+                    val boneTools: @Composable ColumnScope.() -> Unit = boneTools@{
                                 val rig = extras.rig ?: MeshRig(emptyList())
                                 val bn = rig.bones.getOrNull(boneIdx)
                                 val ap3 = activePart.coerceIn(0, state.mesh.parts.size - 1)
@@ -1318,7 +1312,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                 }
                                 if (bn == null) {
                                     MeshLabel(uiL("No bones yet. + Bone puts one in the middle of the picked faces (or at the origin), pointing up.", "Костей пока нет. + Кость ставит её в центр выбранных граней (или в начало), вверх."))
-                                    return@Column
+                                    return@boneTools
                                 }
                                 MeshLabel(String.format(java.util.Locale.US, "%s: head [%.2f, %.2f, %.2f]  tail [%.2f, %.2f, %.2f]", bn.name, bn.head[0], bn.head[1], bn.head[2], bn.tail[0], bn.tail[1], bn.tail[2]))
                                 MeshLabel(uiL("Move (Step) which end", "Двигать (шаг): какой конец"))
@@ -1377,8 +1371,10 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                 }
                                 MeshBtn(uiL("Delete bone ${bn.name}", "Удалить кость ${bn.name}"), Modifier.fillMaxWidth()) { deleteBone() }
                                 MeshLabel(uiL("Key the bones in the Animate tab. The weights are made when the model is drawn or saved. Bones are not part of Undo.", "Ключи костей ставятся на вкладке Анимация. Веса считаются при показе и сохранении. Кости не входят в Отмену."))
-                                return@Column
-                            }
+                                return@boneTools
+                    }
+
+                    val viewTools: @Composable ColumnScope.() -> Unit = viewTools@{
                             val any = state.sel.isNotEmpty()
                             MeshLabel(uiL("View (Front, Back, Left, Right and Top are flat)", "Вид (спереди, сзади, слева, справа и сверху — плоские)"))
                             for (rowViews in MeshViews.ALL.chunked(3)) {
@@ -1440,6 +1436,10 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                 MeshBtn(uiL("Points", "Точки"), Modifier.weight(1f), selected = pickMode == 1) { pickMode = 1 }
                                 MeshBtn(uiL("Edges", "Рёбра"), Modifier.weight(1f), selected = pickMode == 2) { pickMode = 2 }
                             }
+                    }
+
+                    val shapeTools: @Composable ColumnScope.() -> Unit = shapeTools@{
+                                val any = state.sel.isNotEmpty()
                             if (pickMode != 0) {
                                 val vc = state.mesh.vertexCount
                                 val pts = (if (pickMode == 1) ptSel.toList() else edgeSel.flatMap { listOf(MeshPoints.edgeA(it), MeshPoints.edgeB(it)) }).filter { it < vc }.distinct()
@@ -1591,6 +1591,10 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                 MeshBtn("+Y", Modifier.weight(1f), enabled = any) { change { MeshOps.array(it, arrayCount, 0f, step, 0f) } }
                                 MeshBtn("+Z", Modifier.weight(1f), enabled = any) { change { MeshOps.array(it, arrayCount, 0f, 0f, step) } }
                             }
+                    }
+
+                    val partTools: @Composable ColumnScope.() -> Unit = partTools@{
+                                val any = state.sel.isNotEmpty()
                             MeshLabel(uiL("Parts (a chip picks the part's faces; new shapes go into it)", "Детали (нажатие выбирает грани детали; новые фигуры идут в неё)"))
                             val ap = activePart.coerceIn(0, state.mesh.parts.size - 1)
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1679,6 +1683,22 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                         )
                                     }
                                 }
+                            }
+                    }
+
+                    val tools: @Composable (Modifier) -> Unit = { mod ->
+                        Column(mod.verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MeshBtn(uiL("Model", "Модель"), Modifier.width(66.dp), selected = tab == 0) { tab = 0; playing = false }
+                                MeshBtn(uiL("Animate", "Анимация"), Modifier.width(82.dp), selected = tab == 1) { tab = 1 }
+                                MeshBtn(uiL("Paint", "Краска"), Modifier.width(62.dp), selected = tab == 2) { tab = 2; playing = false }
+                                MeshBtn(uiL("Bones", "Кости"), Modifier.width(62.dp), selected = tab == 3) { tab = 3; playing = false }
+                            }
+                            when (tab) {
+                                1 -> animateTools()
+                                2 -> paintTools()
+                                3 -> boneTools()
+                                else -> { viewTools(); shapeTools(); partTools() }
                             }
                         }
                     }
