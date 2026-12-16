@@ -212,7 +212,7 @@ internal fun BoxScope.SecurityIndicatorLayer(settings: KeyboardSettings, palette
             }
         }
     }
-    if (PluginWatch.detailsOpen.value) SecurityDetails(uses, trusted, palette)
+    if (PluginWatch.detailsOpen.value) SecurityDetails(uses, trusted, palette, settings.frostPluginPanel)
 }
 
 /** The toolbar shield: quiet, lit in the theme colour while a plugin uses something, bright red (and a two second shake) in danger. */
@@ -248,7 +248,7 @@ internal fun SecurityShield(palette: KeyPalette, quiet: Color) {
 
 /** A plain list: each plugin, what it can reach in simple words, and counts of what it did. Never the content. */
 @Composable
-private fun BoxScope.SecurityDetails(uses: List<SensitiveUse>, trusted: Set<String>, palette: KeyPalette) {
+private fun BoxScope.SecurityDetails(uses: List<SensitiveUse>, trusted: Set<String>, palette: KeyPalette, frost: Boolean) {
     val context = LocalContext.current
     DisposableEffect(Unit) { onDispose { PluginWatch.detailsOpen.value = false } }
     var counts by remember { mutableStateOf(ScriptHost.accessCounts()) }
@@ -261,9 +261,15 @@ private fun BoxScope.SecurityDetails(uses: List<SensitiveUse>, trusted: Set<Stri
     val fg = contentColorFor(palette.panel)
     val muted = fg.copy(alpha = 0.65f)
     val shape = RoundedCornerShape(20.dp)
+    // beta 44: "Frost the plugin panel": the frozen blur of the keyboard picture under the panel; without that picture the panel stays as it was
+    val frostPanel = frost && LocalBackdrop.current?.bitmap != null
     Column(
         Modifier.align(Alignment.TopCenter).padding(top = 6.dp, start = 8.dp, end = 8.dp).fillMaxWidth()
-            .clip(shape).background(palette.panel).border(1.dp, palette.outline, shape).padding(12.dp)
+            .then(
+                if (frostPanel) Modifier.frostSurface(shape, palette.panel.copy(alpha = 0.55f), palette.panel)
+                else Modifier.clip(shape).background(palette.panel)
+            )
+            .border(1.dp, palette.outline, shape).padding(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Security, null, tint = palette.accent, modifier = Modifier.size(20.dp))

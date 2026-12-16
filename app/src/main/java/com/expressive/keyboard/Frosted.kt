@@ -11,6 +11,26 @@ import kotlin.math.roundToInt
  * Static frosted glass: the picture is blurred once on a small copy (about 160 px) and then only drawn stretched,
  * so it costs nothing per frame and works on every Android version, unlike the live window/RenderEffect blur.
  */
+/**
+ * The last frosted picture, kept with the picture and radius it was made from. The keyboard asks for it every time it
+ * shows, so after the first time there is nothing to calculate and no frame without a background.
+ */
+internal object FrostCache {
+    private var source: java.lang.ref.WeakReference<ImageBitmap>? = null
+    private var radius = -1
+    private var result: ImageBitmap? = null
+
+    @Synchronized
+    fun peek(src: ImageBitmap, r: Int): ImageBitmap? = if (source?.get() === src && radius == r) result else null
+
+    @Synchronized
+    fun put(src: ImageBitmap, r: Int, value: ImageBitmap) {
+        source = java.lang.ref.WeakReference(src)
+        radius = r
+        result = value
+    }
+}
+
 internal fun frostImage(src: ImageBitmap, radiusDp: Float): ImageBitmap {
     val original = src.asAndroidBitmap()
     val soft = if (original.config == Bitmap.Config.HARDWARE) original.copy(Bitmap.Config.ARGB_8888, false) ?: return src else original

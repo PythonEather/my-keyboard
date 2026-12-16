@@ -48,7 +48,7 @@ import kotlin.math.roundToInt
 /** Puts the picture at spring progress p of a Flair style. Used by the keyboard opening, the panels and the picker. */
 internal fun GraphicsLayerScope.applyFlair(style: FlairStyle, p: Float) {
     val z = Flair.pose(style, p)
-    alpha = z.alpha
+    alpha = (z.alpha * Flair.FADE_BOOST).coerceAtMost(1f)
     scaleX = z.sx
     scaleY = z.sy
     translationX = z.tx * size.width

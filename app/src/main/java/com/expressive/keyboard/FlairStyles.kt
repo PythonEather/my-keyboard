@@ -84,6 +84,12 @@ object Flair {
 
     val IDS: Set<String> = ALL.map { it.id }.toSet()
 
+    /** The most a picture may grow past its own size while a spring overshoots (4%). */
+    const val MAX_GROW = 1.04f
+
+    /** The fade-in runs this many times faster than the table says: the new picture covers what is under it sooner, so no ghost of both. */
+    const val FADE_BOOST = 1.8f
+
     private val byId: Map<String, FlairStyle> = ALL.associateBy { it.id }
 
     fun get(id: String): FlairStyle? = byId[id]
@@ -99,10 +105,14 @@ object Flair {
     /** The picture at spring progress p (0 = start, 1 = at rest; a little past 1 is the overshoot). */
     fun pose(s: FlairStyle, p: Float): FlairPose {
         val u = 1f - p
+        // A springy style pushes p past 1. A picture that grows from small would then swell past its own size and be cropped
+        // by the panel (Sprout reached about 1.14), so growing stops a little above 1. A style that starts bigger keeps its start size.
+        val capX = maxOf(MAX_GROW, 1f + s.dsx)
+        val capY = maxOf(MAX_GROW, 1f + s.dsy)
         return FlairPose(
             alpha = ramp(p, s.fadeFrom, s.fadeTo),
-            sx = (1f + s.dsx * u).coerceAtLeast(0.001f),
-            sy = (1f + s.dsy * u).coerceAtLeast(0.001f),
+            sx = (1f + s.dsx * u).coerceIn(0.001f, capX),
+            sy = (1f + s.dsy * u).coerceIn(0.001f, capY),
             tx = s.dtx * u,
             ty = s.dty * u,
             rx = s.drx * u,

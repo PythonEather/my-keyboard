@@ -810,7 +810,14 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
     val gapPx = with(LocalDensity.current) { 2.dp.toPx() }
     // 12.1.0 beta 6: the security shield sits at the right end, outside the buttons that can be dragged; the row leaves room for it
     val shieldOn = settings.securityShield
-    BoxWithConstraints(Modifier.fillMaxWidth().height(44.dp).chipBackground(chipStyle, palette.func, CircleShape)) {
+    // beta 44: "Frost the toolbar" shows the frozen blur of the picture under the toolbar; without that picture it keeps its normal look
+    val frostBar = settings.frostToolbar && LocalBackdrop.current?.bitmap != null
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().height(44.dp).then(
+            if (frostBar) Modifier.frostSurface(CircleShape, palette.func.copy(alpha = 0.5f), palette.func)
+            else Modifier.chipBackground(chipStyle, palette.func, CircleShape)
+        )
+    ) {
     val minWidth = maxWidth
     Row(
         // кнопок мало — они стоят по центру; много — ряд прокручивается

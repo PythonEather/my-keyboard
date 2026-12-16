@@ -238,8 +238,13 @@ fun KeyboardRoot(
             onWindowBlur(if (blurDp == null) 0 else with(density) { blurDp.dp.roundToPx() }, blurTint, corner)
         }
         // подложку для стекла считаем в фоне и только когда оформление стеклянное (при размытии окна она не нужна)
-        LaunchedEffect(skin, image, palette.background, settings.bgDim, settings.photoFrame, rootSize, blurDp, settings.liquidGlass, settings.canUseLiquidGlass) {
-            val needsBackdrop = skin != null && skin.usesGlass && (blurDp == null || (skin.usesLiquid && Build.VERSION.SDK_INT >= 33))
+        // beta 44: the frost switch and radius, and the frosted toolbar / plugin panel, rebuild it too (they were not watched before)
+        val partsFrost = settings.frostToolbar || settings.frostPluginPanel
+        LaunchedEffect(
+            skin, image, palette.background, settings.bgDim, settings.photoFrame, rootSize, blurDp, settings.liquidGlass, settings.canUseLiquidGlass,
+            settings.bgFrostStatic, settings.bgBlurDp, partsFrost
+        ) {
+            val needsBackdrop = skin != null && (skin.usesGlass || partsFrost) && (blurDp == null || (skin.usesLiquid && Build.VERSION.SDK_INT >= 33))
             backdrop.overWindowBlur = blurDp != null
             if (skin == null || !needsBackdrop || rootSize.width == 0 || rootSize.height == 0) {
                 backdrop.bitmap = null
@@ -249,7 +254,10 @@ fun KeyboardRoot(
             delay(50L)
             val (bmp, s) = withContext(Dispatchers.Default) {
                 // static liquid glass always gets some frost, even if the theme asks for clear glass
-                val minBlur = if (settings.liquidGlass && settings.staticGlassOnly && settings.canUseLiquidGlass) 10f else 0f
+                val liquidMin = if (settings.liquidGlass && settings.staticGlassOnly && settings.canUseLiquidGlass) 10f else 0f
+                // static frosted glass: the glass containers are frozen at the blur the user chose (a frosted toolbar or panel alone gets a medium one)
+                val frostMin = if (settings.bgFrostStatic && settings.bgBlurDp > 0.5f) settings.bgBlurDp else if (partsFrost) 12f else 0f
+                val minBlur = max(liquidMin, frostMin)
                 renderBackdrop(rootSize.width, rootSize.height, density, skin, palette.background, image, settings.photoFrame, settings.bgDim, minBlur)
             }
             backdrop.scale = s

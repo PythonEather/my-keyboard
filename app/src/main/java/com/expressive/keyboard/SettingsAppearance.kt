@@ -482,6 +482,16 @@ internal fun ColorsPage(settings: KeyboardSettings) {
                     tr("Blurs the picture once instead of every frame: no battery cost and works on any Android version"),
                     settings.bgFrostStatic
                 ) { v -> KeyboardPrefs.edit(context) { putBoolean("bg_frost_static", v) } }
+                ToggleItem(
+                    Icons.Rounded.BlurOn, tr("Frost the toolbar"),
+                    tr("The toolbar shows the same frozen blur of the picture under it. Needs a theme with glass; without one the toolbar keeps its look"),
+                    settings.frostToolbar
+                ) { v -> KeyboardPrefs.edit(context) { putBoolean("frost_toolbar", v) } }
+                ToggleItem(
+                    Icons.Rounded.BlurOn, tr("Frost the plugin panel"),
+                    tr("The \"What plugins can reach\" panel shows the frozen blur of the picture under it. Needs a theme with glass"),
+                    settings.frostPluginPanel
+                ) { v -> KeyboardPrefs.edit(context) { putBoolean("frost_plugin_panel", v) } }
             }
         }
     }

@@ -3,6 +3,8 @@ package com.expressive.keyboard
 import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -14,6 +16,8 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -34,7 +38,19 @@ internal fun KeyboardPhoto(image: ImageBitmap, settings: KeyboardSettings, modif
     val blur = settings.bgBlurDp
     // static frosted glass: blurred once into a small picture, no per-frame blur and no Android 12 requirement
     val frost = settings.bgFrostStatic && blur > 0.5f
-    val shown = if (frost) remember(image, blur) { frostImage(image, blur) } else image
+    val radius = blur.roundToInt()
+    // beta 44: the blur is made off the main thread (it used to freeze the keyboard while it ran) and the result is kept for the next show
+    val frosted by produceState<ImageBitmap?>(if (frost) FrostCache.peek(image, radius) else null, image, radius, frost) {
+        if (!frost) {
+            value = null
+            return@produceState
+        }
+        value = FrostCache.peek(image, radius) ?: withContext(Dispatchers.Default) {
+            frostImage(image, radius.toFloat())
+        }.also { FrostCache.put(image, radius, it) }
+    }
+    // until the frosted picture is ready nothing is drawn (the plain background shows), never the sharp picture for a moment
+    val shown = (if (frost) frosted else image) ?: return
     Canvas(modifier.then(
         if (!frost && blur > 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(blur.dp) else Modifier
     )) {

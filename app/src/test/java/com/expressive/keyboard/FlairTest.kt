@@ -60,6 +60,16 @@ class FlairTest {
     }
 
     @Test
+    fun aSpringOvershootNeverSwellsAPictureMoreThanFourPercentPastItsSize() {
+        // beta 44: Sprout (damping 0.5) reached about 1.14 at the top of its bounce and was cropped by the panel
+        for (s in Flair.ALL) for (i in 0..30) {
+            val z = Flair.pose(s, 1f + i / 100f)
+            assertTrue(s.id, z.sx <= maxOf(Flair.MAX_GROW, 1f + s.dsx) + 1e-4f)
+            assertTrue(s.id, z.sy <= maxOf(Flair.MAX_GROW, 1f + s.dsy) + 1e-4f)
+        }
+    }
+
+    @Test
     fun threeDStylesStayBelowTheEdgeOnView() {
         for (s in Flair.ALL.filter { it.is3d }) {
             assertTrue(s.id, kotlin.math.abs(s.drx) < 90f && kotlin.math.abs(s.dry) < 90f)
