@@ -331,9 +331,17 @@ internal fun PluginFoldGroup(title: String, count: Int, modifier: Modifier = Mod
 @Composable
 internal fun PluginCardShell(enabled: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val bg = if (enabled) glassSurface(cs.surfaceBright) else glassSurface(cs.surfaceContainerHigh)
-    ExpressivePress(
-        bg, 32.dp, 22.dp,
-        Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.85f, stiffness = 380f)), onClick
-    ) { _ -> content() }
+    val (first, last) = LocalRowCorners.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val round = pressed || enabled
+    val top by animateDpAsState(if (round || first) 24.dp else 6.dp, spring(dampingRatio = 0.6f, stiffness = 500f), label = "rowTop")
+    val bottom by animateDpAsState(if (round || last) 24.dp else 6.dp, spring(dampingRatio = 0.6f, stiffness = 500f), label = "rowBottom")
+    Box(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(top, top, bottom, bottom))
+            .background(cs.surfaceBright)
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
+            .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 380f))
+    ) { content() }
 }

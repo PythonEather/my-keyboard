@@ -6,6 +6,9 @@
 
 package com.expressive.keyboard
 
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.Manifest
 import android.content.ClipDescription
@@ -243,10 +246,8 @@ internal fun PluginsPage(settings: KeyboardSettings) {
     val onPluginsTab = LocalPageTabs.current?.shows("Мои плагины") ?: true
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         if (onPluginsTab) PluginFilterBar(query, { query = it }, onlyOn, { onlyOn = it }, plugins.size)
-        if (onPluginsTab) PocketLightTile { introOpen = true }
-        if (onPluginsTab) PocketKeyEntryCard(Modifier.introReveal(intro, 0))
-        if (onPluginsTab) PluginAddMenu(
-            buildList {
+        if (onPluginsTab) PluginHeroTiles { introOpen = true }
+        val addItems = buildList {
                 add(PluginMoreItem(Icons.Rounded.FileOpen, "Импорт из файла", ".js · .zip · .json") {
                     importLauncher.launch(arrayOf("application/json", "application/javascript", "text/javascript", "application/zip", "text/plain", "application/octet-stream", "*/*"))
                 })
@@ -277,9 +278,9 @@ internal fun PluginsPage(settings: KeyboardSettings) {
                         ).show()
                     }
                 })
-            },
-            Modifier.introReveal(intro, 2)
-        )
+            }
+        SideEffect { PageFab.items = if (onPluginsTab) addItems else emptyList() }
+        DisposableEffect(Unit) { onDispose { PageFab.items = emptyList() } }
         PluginSecuritySection(settings)
         if (errors.isNotEmpty()) {
             SettingsSection("Не загрузились") {
@@ -296,25 +297,30 @@ internal fun PluginsPage(settings: KeyboardSettings) {
         if (onPluginsTab) {
             fun match(p: KeyboardPlugin) = (query.isBlank() || p.name.contains(query.trim(), ignoreCase = true)) &&
                 (!onlyOn || (PluginRepository.isEnabled(p.id) && p.id !in PluginRepository.disabled))
-            val card: @Composable (Int, KeyboardPlugin) -> Unit = { i, p ->
+            val card: @Composable (Int, Int, KeyboardPlugin) -> Unit = { i, n, p ->
                 key(p.id) {
-                    Box(Modifier.popIn(i)) {
-                        PluginCard(p, expanded == p.id, onExpand = { expanded = if (expanded == p.id) null else p.id },
-                            onDelete = if (p.builtIn) null else ({ confirmDelete = p }), onExport = startExport, onEdit = { studioId = it.id })
+                    CompositionLocalProvider(LocalRowCorners provides ((i == 0) to (i == n - 1))) {
+                        Box(Modifier.popIn(i)) {
+                            PluginCard(p, expanded == p.id, onExpand = { expanded = if (expanded == p.id) null else p.id },
+                                onDelete = if (p.builtIn) null else ({ confirmDelete = p }), onExport = startExport, onEdit = { studioId = it.id })
+                        }
                     }
                 }
+            }
+            val group: @Composable (List<KeyboardPlugin>) -> Unit = { list ->
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) { list.forEachIndexed { i, p -> card(i, list.size, p) } }
             }
             val testName = Regex("\\b(benchmark|test)", RegexOption.IGNORE_CASE)
             val (tests, mine) = user.filter { match(it) }.partition { testName.containsMatchIn(it.name) }
             if (query.isNotBlank() || onlyOn) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { (user + builtIn).filter { match(it) }.forEachIndexed { i, p -> card(i, p) } }
+                group((user + builtIn).filter { match(it) })
             } else {
-                if (mine.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (mine.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     PluginGroupTitle("Мои плагины", mine.size)
-                    mine.forEachIndexed { i, p -> card(i, p) }
+                    group(mine)
                 }
-                if (tests.isNotEmpty()) PluginFoldGroup("Benchmarks & tests", tests.size) { tests.forEachIndexed { i, p -> card(i, p) } }
-                PluginFoldGroup("Встроенные", builtIn.size) { builtIn.forEachIndexed { i, p -> card(i, p) } }
+                if (tests.isNotEmpty()) PluginFoldGroup("Benchmarks & tests", tests.size) { group(tests) }
+                PluginFoldGroup("Встроенные", builtIn.size) { group(builtIn) }
             }
             PluginHowCard(helpText)
         }

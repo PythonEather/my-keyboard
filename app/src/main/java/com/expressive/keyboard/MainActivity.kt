@@ -450,7 +450,7 @@ internal fun SettingsPageScaffold(
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
                 )
             }
-            if (tabInfo != null) PageTabBar(tabInfo.tabs, tabInfo.selected, { tabIndex = it }, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            if (tabInfo != null && page !in CONCEPT_PAGES) PageTabBar(tabInfo.tabs, tabInfo.selected, { tabIndex = it }, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             if (page == SettingsPage.ANIMATIONS && bodyReady) {
                 AnimLivePreview(settings, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
@@ -458,7 +458,7 @@ internal fun SettingsPageScaffold(
             // 12.1.0 beta 92: the Themes page pins a short "Now wearing" strip instead of the big picture
             if (newLook && bodyReady && page == SettingsPage.THEMES) NowWearingStrip(settings, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             else if (newLook && bodyReady && page in DOCK_PAGES) PreviewDock(settings, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            if (newLook && bodyReady) SectionChips(sections, pageScroll)
+            if (newLook && bodyReady && page !in CONCEPT_PAGES) SectionChips(sections, pageScroll)
             Column(
                 modifier = Modifier.fillMaxSize().onPlaced { sections.viewport = it }
                     .verticalScroll(pageScroll).padding(horizontal = 16.dp).navigationBarsPadding()
@@ -470,7 +470,7 @@ internal fun SettingsPageScaffold(
                 val expressiveLook = DesignStyle.keepsExpressiveSettings(settings.designStyle) && settings.shapeAmount == ShapeAmount.FULL
                 val subLook = remember(page, expressiveLook) { if (page == SettingsPage.HOME) null else SubpageLook(expressiveLook) }
                 // every page except Home gets the new look (see SettingsRedesign.kt)
-                CompositionLocalProvider(LocalWavySliders provides wavySliders, LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint) {
+                CompositionLocalProvider(LocalWavySliders provides wavySliders, LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint, LocalFlatSections provides (page in CONCEPT_PAGES)) {
                     if (page != SettingsPage.HOME && page != SettingsPage.WHATS_NEW && page != SettingsPage.THEMES) PageHeader(page, expressiveLook)
                     when (page) {
                         SettingsPage.HOME -> HomePage(settings, onNavigate, selected)
@@ -522,9 +522,10 @@ internal fun SettingsPageScaffold(
                     }
                 }
                 }
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(if (page in CONCEPT_PAGES) 120.dp else 24.dp))
             }
         }
+        if (page in CONCEPT_PAGES) FloatingFrame(tabInfo, { tabIndex = it }, Modifier.align(Alignment.BottomCenter))
         if (ownHeader) HomeStatusScrim(Modifier.align(Alignment.TopStart))
         else if (fadeBar) {
             FadingHeader(page.title, showBack, cs.surfaceContainer, { headerPx = it }, Modifier.align(Alignment.TopStart)) { onNavigate(page.parent) }

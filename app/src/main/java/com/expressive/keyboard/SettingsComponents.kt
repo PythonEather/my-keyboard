@@ -399,6 +399,7 @@ internal fun SectionCard(title: String?, collapsible: Boolean, open: Boolean, on
     val cs = MaterialTheme.colorScheme
     val look = LocalSubpageLook.current
     val (tint, accent) = sectionTone(title)
+    val flat = LocalFlatSections.current
     val spec = remember(look?.wavy) { if (look?.wavy == true) WavySpec.of(ExpressiveShapePreset.COOKIE_12) else WavySpec.Circle }
     val index = LocalSectionIndex.current
     val ref = remember(title) { SectionRef(title ?: "") }
@@ -411,9 +412,9 @@ internal fun SectionCard(title: String?, collapsible: Boolean, open: Boolean, on
     Column(
         Modifier.fillMaxWidth()
             .onPlaced { ref.coords = it }
-            .clip(RoundedCornerShape(36.dp))
-            .background(glassSurface(tint.copy(alpha = 0.55f)))
-            .padding(6.dp),
+            .clip(RoundedCornerShape(if (flat) 24.dp else 36.dp))
+            .background(if (flat) Color.Transparent else glassSurface(tint.copy(alpha = 0.55f)))
+            .padding(if (flat) 0.dp else 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (title != null) {

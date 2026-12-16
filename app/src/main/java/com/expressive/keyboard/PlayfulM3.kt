@@ -2,7 +2,11 @@
 
 package com.expressive.keyboard
 
+import android.content.Intent
 import androidx.compose.animation.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -34,40 +38,6 @@ internal fun Modifier.popIn(order: Int): Modifier {
         scaleY = 0.85f + 0.15f * t
         alpha = t.coerceIn(0f, 1f)
         translationY = (1f - t) * 32.dp.toPx()
-    }
-}
-
-/** One button for every way to add a plugin: the plus spins and the choices spring out. */
-@Composable
-internal fun PluginAddMenu(items: List<PluginMoreItem>, modifier: Modifier = Modifier) {
-    val cs = MaterialTheme.colorScheme
-    var open by rememberSaveable { mutableStateOf(false) }
-    val turn = animateFloatAsState(if (open) 135f else 0f, spring(dampingRatio = 0.45f, stiffness = 350f), label = "addTurn")
-    val spec = rememberBlobSpec(3, true)
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
-        ExpressivePress(cs.primary, if (open) 40.dp else 24.dp, 14.dp, Modifier.fillMaxWidth(), { open = !open }) { _ ->
-            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Box(Modifier.size(48.dp).wavyBackground(spec, cs.onPrimary, { turn.value }), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Add, null, tint = cs.primary, modifier = Modifier.graphicsLayer { rotationZ = turn.value })
-                }
-                Text(uiL("Add plugin", "Добавить плагин"), style = MaterialTheme.typography.titleLarge, color = cs.onPrimary)
-            }
-        }
-        items.forEachIndexed { i, item ->
-            val bounce = spring<Float>(dampingRatio = 0.55f, stiffness = (600f - i * 60f).coerceAtLeast(200f))
-            AnimatedVisibility(
-                open,
-                enter = scaleIn(bounce, transformOrigin = TransformOrigin(1f, 0f)) + fadeIn() + expandVertically(),
-                exit = scaleOut(transformOrigin = TransformOrigin(1f, 0f)) + fadeOut() + shrinkVertically()
-            ) {
-                Surface(onClick = { open = false; item.onClick() }, shape = CircleShape, color = cs.primaryContainer) {
-                    Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(item.icon, null)
-                        Text(tr(item.title), style = MaterialTheme.typography.titleMedium)
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -109,5 +79,74 @@ internal fun KeyColorTiles(tiles: List<KeyTile>) {
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
+    }
+}
+
+/** Pages rebuilt to the concept: floating toolbar, no intro card, no jump chips, flat sections. */
+internal val CONCEPT_PAGES = setOf(SettingsPage.PLUGINS, SettingsPage.COLORS)
+internal val LocalFlatSections = compositionLocalOf { false }
+/** Is this row the first / the last of its group. */
+internal val LocalRowCorners = compositionLocalOf { true to true }
+
+internal object PageFab { var items by mutableStateOf<List<PluginMoreItem>>(emptyList()) }
+
+@Composable
+internal fun FloatingFrame(info: PageTabsInfo?, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(false) }
+    val items = PageFab.items
+    if (items.isEmpty()) open = false
+    val turn = animateFloatAsState(if (open) 135f else 0f, spring(dampingRatio = 0.45f, stiffness = 350f), label = "fabTurn")
+    Column(modifier.navigationBarsPadding().padding(16.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.forEachIndexed { i, item ->
+            val bounce = spring<Float>(dampingRatio = 0.55f, stiffness = 250f + i * 80f)
+            AnimatedVisibility(open, enter = scaleIn(bounce, transformOrigin = TransformOrigin(1f, 1f)) + fadeIn(), exit = scaleOut() + fadeOut()) {
+                Surface(onClick = { open = false; item.onClick() }, shape = CircleShape, color = cs.primaryContainer, shadowElevation = 4.dp) {
+                    Row(Modifier.padding(20.dp, 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(item.icon, null)
+                        Text(tr(item.title), style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (info != null) Surface(Modifier.weight(1f), shape = CircleShape, color = cs.surfaceContainerHighest, shadowElevation = 6.dp) {
+                Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    info.tabs.forEachIndexed { i, tab ->
+                        val on = i == info.selected
+                        Surface(onClick = { open = false; onSelect(i) }, modifier = Modifier.weight(1f).height(48.dp), shape = CircleShape,
+                            color = if (on) cs.primary else Color.Transparent, contentColor = if (on) cs.onPrimary else cs.onSurface) {
+                            Box(contentAlignment = Alignment.Center) { Text(tr(tab.label), style = MaterialTheme.typography.labelLarge, maxLines = 1) }
+                        }
+                    }
+                }
+            } else Spacer(Modifier.weight(1f))
+            if (items.isNotEmpty()) FloatingActionButton(onClick = { open = !open }, shape = RoundedCornerShape(if (open) 32.dp else 20.dp), modifier = Modifier.size(64.dp)) {
+                Icon(Icons.Rounded.Add, uiL("Add plugin", "Добавить плагин"), Modifier.graphicsLayer { rotationZ = turn.value })
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroTile(icon: ImageVector, title: String, sub: String, bg: Color, fg: Color, shape: RoundedCornerShape, modifier: Modifier, onClick: () -> Unit) {
+    Surface(onClick = onClick, modifier = modifier.popIn(1), shape = shape, color = bg, contentColor = fg) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(icon, null, Modifier.size(32.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(sub, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+internal fun PluginHeroTiles(onLight: () -> Unit) {
+    val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        HeroTile(Icons.Rounded.ViewInAr, "PocketLight", uiL("Game engine", "Игровой движок"), Color(0xFF0B0B0D), Color.White,
+            RoundedCornerShape(32.dp, 32.dp, 12.dp, 32.dp), Modifier.weight(1f), onLight)
+        HeroTile(Icons.Rounded.Code, "PocketKey", uiL("Write mods", "Свои моды"), cs.tertiaryContainer, cs.onTertiaryContainer,
+            RoundedCornerShape(32.dp, 32.dp, 32.dp, 12.dp), Modifier.weight(1f)) { context.startActivity(Intent(context, PocketKeyActivity::class.java)) }
     }
 }

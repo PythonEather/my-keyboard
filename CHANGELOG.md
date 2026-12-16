@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 52
+
+- **Floating toolbar** on Plugins and Colors, with a floating + button for adding plugins.
+- **Flat layout:** no intro card, jump chips or cards inside cards on those pages.
+- **Plugins:** PocketLight and PocketKey side by side; rows are tight groups that round out when on.
+
 ## 12.2.0 beta 51
 
 - **Plugins: one "Add plugin" button.** File, link, Studio, clipboard and examples spring out of it.
