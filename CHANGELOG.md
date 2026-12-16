@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 58
+
+- **Floating bar colours back to the Plugins page look on every page:** soft bar, open tab in the accent colour, keyboard button in the accent container.
+- **Fixed squeezed switches on Vibration and sound and on Gestures:** the two switches under the vibration sliders had text running one letter per line, and Finger trail lost its card.
+
 ## 12.2.0 beta 57
 
 - **The new layout on every page with the floating bar:** no tinted boxes around sections, bigger section names, and grouped rows instead of the big switch tiles.

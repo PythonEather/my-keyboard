@@ -2,8 +2,6 @@
 
 package com.expressive.keyboard
 
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.lerp
 import android.content.Intent
 import androidx.compose.animation.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -97,10 +95,10 @@ internal fun FloatingFrame(info: PageTabsInfo?, onSelect: (Int) -> Unit, modifie
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
     val items = PageFab.items
-    val light = cs.surface.luminance() > 0.5f
-    val barColor = lerp(cs.primary, Color.Black, if (light) 0.72f else 0.78f)
-    val barInk = lerp(cs.primary, Color.White, 0.8f)
-    val pill = if (light) cs.inversePrimary else cs.primary
+    // beta 58: the bar colours of the Plugins page on every page: a soft bar, the open tab in the accent colour
+    val barColor = cs.surfaceContainerHighest
+    val barInk = cs.onSurface
+    val pill = cs.primary
     if (items.isEmpty()) open = false
     val turn = animateFloatAsState(if (open) 135f else 0f, spring(dampingRatio = 0.45f, stiffness = 350f), label = "fabTurn")
     Column(modifier.navigationBarsPadding().padding(16.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -116,13 +114,13 @@ internal fun FloatingFrame(info: PageTabsInfo?, onSelect: (Int) -> Unit, modifie
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (info != null) Surface(Modifier.weight(1f), shape = CircleShape, color = barColor, shadowElevation = 10.dp) {
+            if (info != null) Surface(Modifier.weight(1f), shape = CircleShape, color = barColor, shadowElevation = 6.dp) {
                 Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     info.tabs.forEachIndexed { i, tab ->
                         val on = i == info.selected
                         val grow = animateFloatAsState(if (!on) 1f else if (info.tabs.size < 4) 1.5f else 2.2f, spring(dampingRatio = 0.55f, stiffness = 400f), label = "tabGrow")
                         Surface(onClick = { open = false; onSelect(i) }, modifier = Modifier.weight(grow.value).height(52.dp), shape = CircleShape,
-                            color = if (on) pill else Color.Transparent, contentColor = if (on) PlayInk else barInk) {
+                            color = if (on) pill else Color.Transparent, contentColor = if (on) cs.onPrimary else barInk) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                                 Icon(tab.icon, tr(tab.label).takeIf { !on && info.tabs.size >= 4 }, Modifier.size(18.dp))
                                 if (on || info.tabs.size < 4) Text(tr(tab.label), style = MaterialTheme.typography.labelMedium, maxLines = 1)
@@ -133,7 +131,7 @@ internal fun FloatingFrame(info: PageTabsInfo?, onSelect: (Int) -> Unit, modifie
             } else Spacer(Modifier.weight(1f))
             if (items.isEmpty() && onTry != null) FloatingActionButton(
                 onClick = onTry, shape = RoundedCornerShape(22.dp), modifier = Modifier.size(68.dp),
-                containerColor = PlayButter, contentColor = PlayInk
+                containerColor = cs.primaryContainer, contentColor = cs.onPrimaryContainer
             ) { Icon(Icons.Rounded.Keyboard, uiL("Try the keyboard", "Проверить клавиатуру")) }
             if (items.isNotEmpty()) FloatingActionButton(onClick = { open = !open }, shape = RoundedCornerShape(if (open) 32.dp else 20.dp), modifier = Modifier.size(64.dp)) {
                 Icon(Icons.Rounded.Add, uiL("Add plugin", "Добавить плагин"), Modifier.graphicsLayer { rotationZ = turn.value })

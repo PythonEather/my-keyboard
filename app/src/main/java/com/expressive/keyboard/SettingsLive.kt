@@ -419,7 +419,10 @@ internal const val TILE_ID = "tile"
  */
 @Composable
 internal fun TileVisibility(visible: Boolean, content: @Composable () -> Unit) {
-    AnimatedVisibility(visible, modifier = Modifier.layoutId(TILE_ID)) { content() }
+    // beta 58: on the floating-bar pages ToggleItem draws a full-width row, not a tile. The tile id made the grid squeeze two such rows
+    // into half a width each (the text ran one letter per line) and left a lone one without its card (Finger trail).
+    val asTile = LocalTileGrid.current && !LocalFlatSections.current
+    AnimatedVisibility(visible, modifier = if (asTile) Modifier.layoutId(TILE_ID) else Modifier) { content() }
 }
 
 /**
