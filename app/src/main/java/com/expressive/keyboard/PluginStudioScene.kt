@@ -508,7 +508,6 @@ private fun SceneViewport(
         }
         // beta 63: in a scene file the model and the object are written into the file's text, and the Studio opens that text again
         if (sceneFile != null) {
-            if (currentSpec.models.size >= SceneParser.MAX_MODELS) { note = tr("A scene holds at most {0} models.", SceneParser.MAX_MODELS); return }
             var fileKey = name
             var fk = 2
             while (currentSpec.models.containsKey(fileKey)) { fileKey = name + fk; fk++ }
@@ -594,7 +593,6 @@ private fun SceneViewport(
     fun addTerrain(label: String, d: Terrain.Data) {
         val sf = sceneFile
         if (sf == null) { note = tr("A terrain is kept with a scene file. Open one first (Save scene makes one)."); return }
-        if (currentSpec.models.size >= SceneParser.MAX_MODELS) { note = tr("A scene holds at most {0} models.", SceneParser.MAX_MODELS); return }
         val path = Terrain.freePath(label.lowercase(), projectFiles)
         val text = StudioTerrain.put(plugin.id, path, d)
         GlTextureFiles.registerBytes(plugin.id, path, text.toByteArray(Charsets.UTF_8))

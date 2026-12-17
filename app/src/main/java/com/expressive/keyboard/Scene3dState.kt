@@ -359,7 +359,7 @@ class SceneState(
         if (existing != null) {
             existing.apply(fields)
             if ((fields["material"] as? Map<*, *>)?.containsKey("texture") == true) texList = null
-        } else if (objects.size < SceneParser.limit() && fields["model"] is String) {
+        } else if (fields["model"] is String) {
             objects[id] = SceneObject(id, fields["model"] as String).also { it.apply(fields) }
             texList = null
         }
@@ -391,15 +391,8 @@ class SceneSpec(val models: Map<String, SceneModelSpec>, val initial: SceneState
 }
 
 object SceneParser {
-    const val MAX_OBJECTS = 256
-    /** 12.1.0 alpha 17: what a scene may hold while instanced drawing is on (2048 until 12.2.0 beta 23, 4096 from beta 24). */
-    const val MAX_OBJECTS_INSTANCED = 4096
-
-    /** The most objects a scene holds now: 4096 with instanced drawing on, else 256. A phone without OpenGL ES 3.0 still draws only the first 256. */
-    fun limit(): Int = if (BetaPrefs.sceneInstancedOn) MAX_OBJECTS_INSTANCED else MAX_OBJECTS
+    // 12.2.0 beta 60: no fixed number of objects or models any more. What a plugin may hold depends on the phone's memory (see PluginMemory.kt).
     const val MAX_LIGHTS = 8
-    /** 1024 models (32 before, 16 before 12.2.0 beta 24). A cap only: what a phone can really hold depends on its memory. */
-    const val MAX_MODELS = 1024
     private val NAME = Regex("[A-Za-z0-9_.-]{1,40}")
 
     fun parse(raw: Any?): SceneSpec? {
@@ -407,7 +400,7 @@ object SceneParser {
         val models = LinkedHashMap<String, SceneModelSpec>()
         (m["models"] as? Map<*, *>)?.forEach { (k, v) ->
             val name = k?.toString().orEmpty()
-            if (models.size >= MAX_MODELS || !NAME.matches(name)) return@forEach
+            if (!NAME.matches(name)) return@forEach
             val spec = when (v) {
                 is String -> cleanModel(v)?.let { SceneModelSpec(it, null, "none", 0f, 1f) }
                 is Map<*, *> -> cleanModel(v["src"]?.toString().orEmpty())?.let { src ->
@@ -479,9 +472,7 @@ object SceneParser {
         if (list == null) return emptyList()
         val out = ArrayList<SceneObject>()
         val seen = HashSet<String>()
-        val max = limit()
         for ((i, v) in list.withIndex()) {
-            if (out.size >= max) break
             val m = v as? Map<*, *> ?: continue
             val model = m["model"] as? String ?: continue
             var id = m["id"]?.toString()?.take(40)?.takeIf { it.isNotBlank() } ?: "o$i"

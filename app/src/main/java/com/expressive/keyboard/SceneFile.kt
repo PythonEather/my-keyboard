@@ -362,11 +362,10 @@ object SceneFile {
             }
         }
 
-        /** The name this scene knows a model file or built-in shape by: an existing plain entry for it, or a new `m<N>`; null when the scene holds too many models. */
+        /** The name this scene knows a model file or built-in shape by: an existing plain entry for it, or a new `m<N>`. */
         fun modelName(src: String): String? {
             if (src in Primitives.NAMES) return src
             for ((k, v) in models) if (v == src) return k
-            if (models.size >= SceneParser.MAX_MODELS) return null
             var n = models.size
             while (models.containsKey("m$n")) n++
             models["m$n"] = src
@@ -385,7 +384,7 @@ object SceneFile {
             val src = own ?: e.model
             if (src == null) { problems += "$path: object \"$id\" has no model (the entity \"$ref\" does not name one)"; objects[i] = null; continue }
             val name = if (own != null) own else modelName(src)
-            if (name == null) { problems += "$path: a scene holds at most ${SceneParser.MAX_MODELS} models; object \"$id\" is left out"; objects[i] = null; continue }
+            if (name == null) { problems += "$path: no name could be made for the model of object \"$id\"; it is left out"; objects[i] = null; continue }
             val sc = SceneValues.vec3(o["scale"], floatArrayOf(1f, 1f, 1f), true)
             val t = LinkedHashMap<String, Any?>()
             for ((k, v) in o) if (k is String && k != "entity") t[k] = v
@@ -439,7 +438,7 @@ object SceneFile {
                         mapIds += p.id; taken += p.id
                     }
                     if (clashes > 0) problems += "$path: $clashes object(s) of \"$mp\" have an id the scene file already uses and are left out"
-                    if (noRoom > 0) problems += "$path: a scene holds at most ${SceneParser.MAX_MODELS} models; $noRoom object(s) of \"$mp\" are left out"
+                    if (noRoom > 0) problems += "$path: no name could be made for the model of $noRoom object(s) of \"$mp\"; they are left out"
                 }
             }
         }
@@ -460,7 +459,6 @@ object SceneFile {
             }
             t
         }
-        if (kept.size > SceneParser.limit()) problems += "$path: the scene and its map hold ${kept.size} objects; the engine draws the first ${SceneParser.limit()}"
         if (models.isNotEmpty()) scene["models"] = models
         scene["objects"] = kept
         return Loaded(scene, Keep(keptLink ?: link, mapIds, entityOf, generated, slots))

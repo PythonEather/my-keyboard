@@ -625,6 +625,11 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     init {
         isDaemon = true
         texturePool.extraKeep = { scene3d?.textureSpecs() ?: emptyList() }
+        // 12.2.0 beta 60: the pictures this layer holds on the GPU count against its plugin's memory budget
+        texturePool.onBytes = { bytes, cause ->
+            val pid = pluginOf()
+            if (pid.isNotEmpty()) PluginMemory.set(pid, PluginMemory.TEXTURES, prepared?.item?.id ?: "gl", bytes, cause)
+        }
         texturePool.packed = { id, path, bytes -> PackStore.picture(app.filesDir, id, path, bytes) }
     }
 
@@ -1731,7 +1736,9 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             cacheDir = app.cacheDir,
             driver = { driver },
             fromPack = { path, bytes -> PackStore.model(app.filesDir, pluginOf(), path, bytes) { GlTextureFiles.get(pluginOf(), it)?.load?.invoke() } },
-            bindTexture = { tex, loc, unit -> prepared?.item?.let { texturePool.bindSpec(it, tex, loc, unit) } }
+            bindTexture = { tex, loc, unit -> prepared?.item?.let { texturePool.bindSpec(it, tex, loc, unit) } },
+            memPlugin = { pluginOf() },
+            memSource = item.id ?: "scene"
         ).also { scene3d = it }
         texturePool.sync(item)
         val perf = GlSupport.perfVisible.value

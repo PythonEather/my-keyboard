@@ -108,11 +108,9 @@ class Scene3dInstancingTest {
     }
 
     @Test
-    fun withoutPreferencesTheSceneKeepsTheOldLimit() {
-        // a test has no preferences, so the limit is the old one; the app, with the switch on, gets the raised one
-        assertEquals(SceneParser.MAX_OBJECTS, SceneParser.limit())
-        assertEquals(256, SceneParser.MAX_OBJECTS)
-        assertEquals(4096, SceneParser.MAX_OBJECTS_INSTANCED)
-        assertEquals(1024, SceneParser.MAX_MODELS)
+    fun theSceneHasNoFixedLimitOnObjectsOrModels() {
+        // 12.2.0 beta 60: the numbers 256, 4096 and 1024 are gone; the plugin's memory budget limits a scene
+        val many = (0 until 5000).map { mapOf("model" to "cube") }
+        assertEquals(5000, SceneParser.parse(mapOf("objects" to many))!!.initial.objects.size)
     }
 }

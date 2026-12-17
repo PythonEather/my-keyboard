@@ -42,6 +42,10 @@ internal object BetaPrefs {
     const val GL_TIER = "gl_tier"
     /** 12.2.0 beta 36: PocketLight scenes (3D layers made by kb.scene) are always drawn at 100% resolution: layer scale 1 and no resolution step down. Off by default. */
     const val SCENE_FULL_RES = "scene_full_res"
+    /** 12.2.0 beta 60: PocketLight draws its solid objects sorted by material (shader, picture, settings), not by distance. On by default. */
+    const val SCENE_MATERIAL_SORT = "scene_material_sort"
+    /** 12.2.0 beta 60: the settings of an instanced group (picture yes or no, unlit, alpha cut, reflection) come from one uniform buffer (OpenGL ES 3.0). On by default. */
+    const val SCENE_MATERIAL_UBO = "scene_material_ubo"
     /** 12.1.0 beta 1: the outline of the cards on the main menu (off = flat), and how strong it is (10..100). Read when the menu opens. */
     const val MENU_OUTLINE = "menu_card_outline"
     const val MENU_OUTLINE_STRENGTH = "menu_card_outline_strength"
@@ -118,8 +122,6 @@ internal object BetaPrefs {
     val sceneFlat: Boolean get() = true
     /** 12.1.0 beta 16: the copy of the scene for drawing is updated in place when a patch only changes objects (no new map for every patch). Always on since 12.1.0 beta 29. */
     val sceneInPlace: Boolean get() = true
-    /** For the object limit only: false until the preferences are read (a test on a computer has none), so tests keep the old limit. Always on since 12.1.0 beta 29. */
-    val sceneInstancedOn: Boolean get() = true
     /** 12.1.0 alpha 18: a GL shader may read the built-ins from the KbBuiltins uniform block and a list of numbers from the iData float texture (OpenGL ES 3.0). Always on since 12.1.0 beta 29. */
     val glDataFeed: Boolean get() = true
     /** 12.1.0 alpha 4: a list of numbers crosses between a Lua plugin and the keyboard as one array, not one boxed number each. Always on since 12.1.0 beta 29. */
@@ -214,6 +216,10 @@ internal object BetaPrefs {
     val glTier: String get() = sp?.getString(GL_TIER, "auto") ?: "auto"
     /** 12.2.0 beta 36: see [SCENE_FULL_RES]. Read on every frame of a scene layer, so it is one preference lookup and nothing more. */
     val sceneFullRes: Boolean get() = b(SCENE_FULL_RES, false)
+    /** 12.2.0 beta 60: see [SCENE_MATERIAL_SORT]. Read once a frame. */
+    val sceneMaterialSort: Boolean get() = b(SCENE_MATERIAL_SORT, true)
+    /** 12.2.0 beta 60: see [SCENE_MATERIAL_UBO]. Read when the instanced programs are built, so it takes effect when a scene starts. */
+    val sceneMaterialUbo: Boolean get() = b(SCENE_MATERIAL_UBO, true)
     /** 12.1.0 alpha 22: "is the field empty" is asked on the helper thread, and picking a suggestion does not ask the app what stands before the cursor when the keyboard already knows. Alpha 23: the word before the previous one is asked on the helper thread, and the shortcut check on a space waits at most 40 ms. Always on since 12.1.0 beta 29. */
     val fieldWaitsOffMain: Boolean get() = true
     /** 12.1.0 alpha 22: the check of the input-method subtype when a field opens (two calls to Android) runs on a background thread. Always on since 12.1.0 beta 29. */

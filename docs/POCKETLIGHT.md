@@ -66,7 +66,7 @@ A scene is a description of a 3D world drawn by the built-in engine. A plugin gi
 
 | Field | Contents | Limits and defaults |
 |---|---|---|
-| `models` | `{ name: "cube" }` or `{ name: { src, rotate, center, fit, scale, anims } }` | Up to 1024 models |
+| `models` | `{ name: "cube" }` or `{ name: { src, rotate, center, fit, scale, anims } }` | No fixed number; the plugin's memory budget is the limit |
 | `camera` | `pos`, `yaw`, `pitch`, `roll`, `fov`, `near`, `far`, `target` | `fov` 5 to 170 (default 60), `pitch` -89.9 to 89.9, `near` 0.05, `far` 200. `target` makes `yaw` and `pitch` ignored |
 | `ambient` | A colour | Default `#333333` |
 | `lights` | `{ type: "sun", dir, color, intensity }` or `{ type: "point", pos, color, intensity, range }` | Up to 8 lights. `range` 0 fades with distance squared |
@@ -683,3 +683,20 @@ An AI can run out of usage in the middle of a job, and the phone cannot know: it
 - **Fixed: the screen label.** The layers block said "not on the game screen" for a layer whenever its last frame was drawn off the game screen, so a report shared after closing the game was wrong. It now says where most of the frames were drawn.
 - **Objects sent as a list.** `objects = { {id=..., model=...}, ... }` (a list) replaces every object of the scene. Before beta 31 each entry made a new object; now an id the list names again is read into its old object, set back to the defaults first, so what is drawn is the same. `objects = { id = {...} }` (a map) patches objects in place and was never affected. The tick lines count an object read again as not new.
 - **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. New tests are in `SceneRecycleTest`, `PerfTicksTest` and `PerfRecorderTest`.
+
+### Plugin memory budget (12.2.0 beta 60)
+
+- **No fixed limits.** The 256 and 4096 objects, 1024 models, 4096 files and 64 instanced groups are gone. What a plugin may hold depends on the phone's memory, like in Unity.
+- **The budget.** An eighth of the phone's RAM per plugin, at least 128 MB and at most 1 GB (384 MB for a 32-bit app); 256 MB when the phone's memory is not known. It shrinks while Android has little free memory, but never below what the plugin already holds and never below 64 MB, so another app cannot stop a small plugin.
+- **What is counted, per plugin.** Scene objects (an estimate per object), models on the GPU (the real size of their buffers), pictures on the GPU (width times height times 4) and the Lua heap (the VM's own count, QuickJS plugins excluded). The numbers are a floor, not the whole use.
+- **The stop.** A plugin that reaches 95% of its budget is stopped on the spot: no more events, timers or drawing, its scene stops loading and drawing, and it is switched off until it is turned on again on the Plugins page, so it cannot start and run out of memory in a loop. The keyboard and the other plugins keep running. This is the same idea as the keyboard's safe mode.
+- **The notice.** A see-through screen opens on top of whatever is on screen with the text "Out of memory click for more details or contact the developer of this plugin". Tapping the card shows the details: the plugin, the percent, the memory by kind, the number of scene objects and the last change that tipped it over, with a button to copy the text.
+- **For plugin makers.** From 80% `read_perf` says "close to the limit". Send fewer objects, reuse models and use smaller pictures.
+- **MCP and the report.** Every `read_perf` answer starts with a memory line, the `report` view and the diagnostic report have a Plugin memory block, and a stop is logged in the plugin's log.
+
+### Material sorting and the material buffer (12.2.0 beta 60)
+
+- **Sorting.** Solid surfaces are drawn grouped by material (shader file, picture, model part, then unlit, double sided, alpha cut, reflection) and near to far inside one material. On a tile-based GPU such as the PowerVR of the Redmi 9C the hidden pixels are skipped by the GPU, so fewer state changes are worth more than near-to-far order.
+- **The material buffer.** On OpenGL ES 3.0 the picture-yes-or-no, unlit, alpha-cut and reflection numbers of every instanced group go into one uniform buffer, written once a frame as a new buffer so the GPU never waits for the last frame, and each group binds its own record. Groups that follow each other with the same numbers share one record.
+- **Fallbacks.** If the phone refuses the block, or the first frames give a GL error, the plain uniforms are used from then on and the report says so.
+- **Two switches** in Diagnostics, both on: "Sort 3D objects by material" and "Material buffer for instanced groups". Turn one off to compare two `read_perf` reports on the same phone.

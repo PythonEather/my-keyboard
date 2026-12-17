@@ -21,9 +21,6 @@ object WorldFiles {
     /** A map or entity file is text: at most this many characters. */
     const val MAX_FILE_CHARS = 4_000_000
 
-    /** The most objects one map file may hold. The Studio preview draws the first SceneParser.limit() of them. */
-    const val MAX_OBJECTS = 100_000
-
     private val PATH = Regex("[A-Za-z0-9_./-]{1,120}")
     private val NAME = Regex("[A-Za-z0-9_-]{1,40}")
 
@@ -114,7 +111,6 @@ object WorldFiles {
         val list = root["objects"]
         if (list != null && list !is List<*>) problems += "$path: \"objects\" must be a list"
         (list as? List<*>)?.forEachIndexed { i, v ->
-            if (objs.size >= MAX_OBJECTS) { if (objs.size == MAX_OBJECTS) problems += "$path: more than $MAX_OBJECTS objects, the rest is ignored"; return@forEachIndexed }
             val m = v as? Map<*, *>
             if (m == null) { problems += "$path: object ${i + 1} is not an object"; return@forEachIndexed }
             val model = (m["model"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
@@ -318,8 +314,8 @@ object WorldFiles {
 
     /**
      * The scene the Studio viewport draws for a map: the same structure a plugin sends in `scene: { … }`.
-     * The built-in scene holds at most SceneParser.MAX_OBJECTS objects and MAX_MODELS different models; what does not fit
-     * is left out and said in [Preview.notes]. (The map file itself has no such limit.)
+     * Since 12.2.0 beta 60 the scene has no fixed number of objects or models: every object of the map is drawn, and the plugin's memory
+     * budget (PluginMemory) is what limits a scene. [Preview.notes] names what could not be drawn for another reason (a bad model path).
      */
     fun preview(r: Resolved): Preview {
         val notes = ArrayList<String>()
@@ -327,7 +323,6 @@ object WorldFiles {
         val names = HashMap<String, String>()
         val objects = ArrayList<Any?>()
         val map = r.map
-        val maxObjects = SceneParser.limit()
         val half = if (map.size != null) maxOf(map.size[0], map.size[1]) / 2f else 20f
         if (map.size != null || map.ground != null) {
             val s = map.size ?: floatArrayOf(40f, 40f)
@@ -338,23 +333,18 @@ object WorldFiles {
                 "material" to mapOf("color" to listOf(c[0].toDouble(), c[1].toDouble(), c[2].toDouble()))
             )
         }
-        var skippedModels = 0
-        var skippedObjects = 0
         for (o in r.objects) {
-            if (objects.size >= maxObjects) { skippedObjects++; continue }
             val ref: String
             if (o.model in Primitives.NAMES) ref = o.model
             else {
                 val clean = cleanPath(o.model)
                 if (clean == null) { notes += "model \"${o.model}\" is not a valid path"; continue }
                 ref = names[clean] ?: run {
-                    if (models.size >= SceneParser.MAX_MODELS) return@run ""
                     val n = "m${models.size}"
                     models[n] = clean
                     names[clean] = n
                     n
                 }
-                if (ref.isEmpty()) { skippedModels++; continue }
             }
             val t = LinkedHashMap<String, Any?>()
             t["id"] = o.id
@@ -363,8 +353,6 @@ object WorldFiles {
             o.anim?.let { t["anim"] = it }
             objects += t
         }
-        if (skippedObjects > 0) notes += "the preview draws the first $maxObjects objects; the file has ${r.objects.size}"
-        if (skippedModels > 0) notes += "the preview draws at most ${SceneParser.MAX_MODELS} different models; objects with other models are left out"
         val scene = LinkedHashMap<String, Any?>()
         scene["models"] = models
         scene["objects"] = objects

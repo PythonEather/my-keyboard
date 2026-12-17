@@ -72,9 +72,13 @@ internal class Scene3dRenderer(
     private val driver: () -> String,
     private val fromPack: (String, ByteArray) -> ModelData?,
     /** Binds the picture of a texture spec to [unit] and points the sampler at [loc] with it. */
-    private val bindTexture: (GlTexSpec, Int, Int) -> Unit
+    private val bindTexture: (GlTexSpec, Int, Int) -> Unit,
+    /** 12.2.0 beta 60: the id of the plugin this scene belongs to (empty: not counted, like the model editor's picture), and the layer it is drawn in. */
+    private val memPlugin: () -> String = { "" },
+    private val memSource: String = "scene"
 ) {
-    private class GpuPart(val vbo: Int, val ibo: Int, val count: Int, val wide: Boolean, val material: ModelMaterial?, val texture: GlTexSpec?, val skinned: Boolean)
+    /** [bytes] (12.2.0 beta 60): what the two buffers of the part hold on the GPU, for the plugin's memory count. */
+    private class GpuPart(val vbo: Int, val ibo: Int, val count: Int, val wide: Boolean, val material: ModelMaterial?, val texture: GlTexSpec?, val skinned: Boolean, val bytes: Long = 0L)
 
     /** [skeleton] is set when the GPU moves the model's skinned parts (null: it has none, or it is drawn in its rest pose). */
     private class GpuModel(val key: String, val parts: List<GpuPart>, val skeleton: Skeleton?, val clips: Map<String, AnimClip>, val bounds: FloatArray)
@@ -133,6 +137,8 @@ internal class Scene3dRenderer(
         var total = 0
         /** 12.1.0 beta 14 (see-through steps only): true = its items are drawn one by one, in this place of the order. */
         var plain = false
+        /** 12.2.0 beta 60: which record of the material buffer holds this group's settings this frame. */
+        var matSlot = 0
         fun matches(s: Surface) = s.part === part && s.texture == texture && s.unlit == unlit && s.doubleSided == doubleSided && s.alphaCut == alphaCut && s.reflect == reflect
         fun reset(s: Surface) { part = s.part; texture = s.texture; unlit = s.unlit; doubleSided = s.doubleSided; alphaCut = s.alphaCut; reflect = s.reflect; plain = false; items.clear() }
     }
@@ -154,6 +160,21 @@ internal class Scene3dRenderer(
     private var instData = FloatArray(InstanceLayout.FLOATS * 256)
     /** The first frames of instanced drawing are checked for GL errors; one error turns it off for good (the old way draws from then on). */
     private var instCheck = 20
+    // ---- 12.2.0 beta 60: the settings of a group (picture yes or no, unlit, alpha cut, reflection) in one uniform buffer, bound once per group
+    private var matUbo = 0
+    private var matUboOn = false
+    /** The phone refused the material block, or it gave a GL error: plain uniforms from then on. */
+    private var uboOff = false
+    private var uboRetry = false
+    private var matStride = 256
+    private var matBytes: ByteBuffer? = null
+    private var matFloats: FloatBuffer? = null
+    private var matCount = 0
+    private var curMatSlot = -1
+    private var mHas = 0f
+    private var mUn = 0f
+    private var mCut = 0f
+    private var mRef = 0f
     private val frustum = Frustum()
     /** 12.1.0 beta 22: read when the 3D program is built (see ensureProgram), so a scene never changes its look in the middle of a run. */
     private var fastShadow = false
@@ -180,6 +201,34 @@ internal class Scene3dRenderer(
         if (reported.add(msg)) report(msg)
     }
 
+    // ------------------------------------------------------------------ 12.2.0 beta 60: what this scene holds, counted per plugin (PluginMemory)
+    private var memObjects = -1
+    private var memModelBytes = -1L
+
+    /** True once the plugin was stopped for memory: nothing more is loaded or drawn for it until it is loaded again. */
+    private fun memStopped(): Boolean {
+        val id = memPlugin()
+        return id.isNotEmpty() && PluginMemory.isStopped(id)
+    }
+
+    private fun noteModels(cause: String) {
+        val id = memPlugin()
+        if (id.isEmpty()) return
+        var n = 0L
+        for (m in models.values) for (p in m.parts) n += p.bytes
+        if (n == memModelBytes) return
+        memModelBytes = n
+        PluginMemory.set(id, PluginMemory.MODELS, memSource, n, cause)
+    }
+
+    private fun noteObjects(count: Int) {
+        if (count == memObjects) return
+        val id = memPlugin()
+        if (id.isEmpty()) return
+        memObjects = count
+        PluginMemory.setObjects(id, memSource, count)
+    }
+
     /** A new scene item: models it no longer lists are deleted from the GPU and failed ones are tried again. */
     fun sync(spec: SceneSpec) {
         if (spec === syncedSpec) return
@@ -187,13 +236,16 @@ internal class Scene3dRenderer(
         failed.clear()
         val keep = spec.models.values.map { it.key }.toHashSet()
         val it = models.entries.iterator()
+        var freed = false
         while (it.hasNext()) {
             val e = it.next()
             if (!e.value.key.startsWith("prim:") && !keep.any { k -> e.value.key.startsWith(k) }) {
                 free(e.value)
                 it.remove()
+                freed = true
             }
         }
+        if (freed) noteModels("models the scene no longer lists were freed")
     }
 
     fun release() {
@@ -207,6 +259,13 @@ internal class Scene3dRenderer(
         depthFailed = false
         // the context is going away with its thread: the buffers go with it
         models.clear()
+        val memId = memPlugin()
+        if (memId.isNotEmpty()) {
+            PluginMemory.set(memId, PluginMemory.MODELS, memSource, 0L, "the scene was closed")
+            PluginMemory.setObjects(memId, memSource, 0)
+        }
+        memModelBytes = -1L
+        memObjects = -1
         specs.clear()
         objectSpecs.clear()
         program = 0
@@ -229,6 +288,11 @@ internal class Scene3dRenderer(
         instLocs = Locs.NONE
         instDepthLocs = Locs.NONE
         instVbo = 0
+        matUbo = 0
+        matUboOn = false
+        uboRetry = false
+        matBytes = null
+        matFloats = null
         instFailed = false
         instCheck = 20
         groups.clear()
@@ -256,13 +320,13 @@ internal class Scene3dRenderer(
     private fun variantActive(): Boolean = !variantOff && BetaPrefs.sceneMediump
 
     /** 12.1.0 beta 79: the fragment shader text, with 16 bit lighting (plain or instanced). */
-    private fun testFrag(inst: Boolean): String {
+    private fun testFrag(inst: Boolean, ubo: Boolean = false): String {
         if (!variantActive()) {
             SceneShaderApplied.variant = if (variantOff) "refused by the phone, normal shader used" else ""
-            return if (inst) Scene3dShaders.instFrag(fastShadow) else Scene3dShaders.frag(fastShadow)
+            return if (inst) Scene3dShaders.instFrag(fastShadow, false, ubo) else Scene3dShaders.frag(fastShadow)
         }
         SceneShaderApplied.variant = "16 bit lighting"
-        return if (inst) Scene3dShaders.instFrag(fastShadow, true) else Scene3dShaders.frag(fastShadow, true)
+        return if (inst) Scene3dShaders.instFrag(fastShadow, true, ubo) else Scene3dShaders.frag(fastShadow, true)
     }
 
     private fun ensureProgram(): Boolean {
@@ -554,10 +618,13 @@ internal class Scene3dRenderer(
         }
         models[name]?.let { if (it.key == key) return it else { free(it); models.remove(name) } }
         if (key in failed) return null
+        // 12.2.0 beta 60: a plugin that was stopped for memory loads nothing more
+        if (memStopped()) return null
         return try {
             val data = if (ms != null) ModelLoader.loadSpec(ms, fromPack, readFile) else ModelLoader.load(src, fromPack, readFile)
             val gpu = upload(key, data)
             models[name] = gpu
+            noteModels("model \"$name\" was loaded (" + MemoryBudgetLogic.mb(gpu.parts.sumOf { it.bytes }) + " on the GPU)")
             gpu
         } catch (t: Throwable) {
             failed.add(key)
@@ -620,7 +687,7 @@ internal class Scene3dRenderer(
                 else -> null
             }
             tex?.let { specs.putIfAbsent(it.key, it) }
-            parts.add(GpuPart(ids[0], ids[1], p.indices.size, wide, m, tex, p.skinned))
+            parts.add(GpuPart(ids[0], ids[1], p.indices.size, wide, m, tex, p.skinned, vb.size * 4L + ibuf.capacity()))
         }
         return GpuModel(key, parts, if (onGpu && parts.any { it.skinned }) sk else null, data.clips, data.bounds())
     }
@@ -654,6 +721,9 @@ internal class Scene3dRenderer(
         customFrame++
         customMoving = false
         val profiling = ObjectProfile.on
+        // 12.2.0 beta 60: a plugin that reached its memory budget draws nothing more; the objects of the scene are counted first
+        noteObjects(state.objects.size)
+        if (memStopped()) return false
         sync(spec)
         if (!ensureProgram()) return false
         cur = mainLocs
@@ -663,9 +733,13 @@ internal class Scene3dRenderer(
         val lightsInUse = minOf(state.lights.size, lightLimit())
         for (k in 0 until lightsInUse) if (state.lights[k].directional) { sun = k; break }
         // 12.1.0: a switch (Diagnostics → Performance) keeps the old way of collecting the surfaces
-        // 12.1.0 alpha 17: with instanced drawing a scene may hold up to 4096 objects (2048 before beta 24); without it (switch off, no OpenGL ES 3.0, no depth buffer) only the first 256 are drawn, as before
+        // 12.2.0 beta 60: no object cap any more, with or without instanced drawing; the plugin's memory budget is the limit (PluginMemory)
+        if (uboRetry) {
+            uboRetry = false
+            dropInstPrograms()
+        }
         val inst = depthBuffer && wantInstancing()
-        val cap = if (inst) Int.MAX_VALUE else SceneParser.MAX_OBJECTS
+        val cap = Int.MAX_VALUE
         val tCollect = System.nanoTime()
         val moving = if (BetaPrefs.sceneFast) collectFast(spec, state, frame, depthBuffer, now, sun, cap) else collectLegacy(spec, state, frame, now, cap)
         val tGroups = System.nanoTime()
@@ -676,13 +750,19 @@ internal class Scene3dRenderer(
         if (opaque.isEmpty() && translucent.isEmpty()) return moving
         sortFarToNear(translucent)
         // near things first: the pixels behind them are then skipped (moved up from the main pass in alpha 17: the instances are packed in this order)
-        if (cullOn(fx)) opaque.sortBy { it.distance }
+        // 12.2.0 beta 60: or, with the material switch (on by default), grouped by material first and near to far inside a material
+        if (BetaPrefs.sceneMaterialSort) opaque.sortWith(materialOrder)
+        else if (cullOn(fx)) opaque.sortBy { it.distance }
         var useInst = false
         var useTransInst = false
         if (inst) {
             useInst = buildGroups()
             useTransInst = buildTransSteps()
             if (instCursor > 0) uploadInstances(instCursor * InstanceLayout.FLOATS)
+            if (matUboOn && (groupCount > 0 || transStepCount > 0)) {
+                assignMaterials()
+                uploadMaterials()
+            }
         }
         frameGroupNs = System.nanoTime() - tGroups
         var sunMat: FloatArray? = null
@@ -1111,6 +1191,10 @@ internal class Scene3dRenderer(
         /** What the last frame drew through instanced calls (surfaces, and calls); the benchmark line reads them. */
         @Volatile var lastInstanced = 0
         @Volatile var lastInstDraws = 0
+        /** 12.2.0 beta 60: where the settings of the instanced groups come from now, for the diagnostic report. */
+        @Volatile var materialBuffer = "not used yet (no instanced scene has drawn)"
+        /** The binding point of the material block. */
+        const val MAT_BINDING = 5
     }
 
     /** Switches back-face culling to what a surface wants; returns whether it is on afterwards. */
@@ -1223,7 +1307,9 @@ internal class Scene3dRenderer(
         if (instProgram != 0 && instDepthProgram != 0) return true
         val what = "3D scene instanced"
         val vert = Scene3dShaders.instVert()
-        val frag = testFrag(true)
+        // 12.2.0 beta 60: the group settings come from a uniform block, unless the switch is off or the phone refused it before
+        val useUbo = BetaPrefs.sceneMaterialUbo && !uboOff && glVersion() >= 3
+        val frag = testFrag(true, useUbo)
         val depthFrag = Scene3dShaders.instDepthFrag()
         val keyA = binaryKey(vert, frag)
         val keyB = binaryKey(vert, depthFrag)
@@ -1254,6 +1340,12 @@ internal class Scene3dRenderer(
         if (a == 0 || b == 0) {
             if (a != 0) GLES20.glDeleteProgram(a)
             if (b != 0) GLES20.glDeleteProgram(b)
+            if (useUbo) {
+                uboOff = true
+                materialBuffer = "refused by the phone (the shader did not build), plain uniforms are used"
+                say("scene: the instanced shader with the material block was refused, plain uniforms are used")
+                return buildInstPrograms()
+            }
             if (variantActive()) {
                 variantOff = true
                 say("scene: the test shader was refused, the normal one is used")
@@ -1263,6 +1355,20 @@ internal class Scene3dRenderer(
             say("scene: the instanced programs did not build, the old drawing is used")
             return false
         }
+        matUboOn = false
+        if (useUbo) {
+            if (!setupMaterialBuffer(a)) {
+                GLES20.glDeleteProgram(a)
+                GLES20.glDeleteProgram(b)
+                uboOff = true
+                materialBuffer = "refused by the phone (no material block in the program), plain uniforms are used"
+                say("scene: the phone gave no material block, plain uniforms are used")
+                return buildInstPrograms()
+            }
+            materialBuffer = "on (record stride $matStride bytes)"
+        } else {
+            materialBuffer = if (!BetaPrefs.sceneMaterialUbo) "off (switch)" else if (glVersion() < 3) "off (no OpenGL ES 3.0)" else materialBuffer
+        }
         instProgram = a
         instDepthProgram = b
         instLocs = Locs(a, false)
@@ -1271,6 +1377,115 @@ internal class Scene3dRenderer(
         GLES20.glGenBuffers(1, ids, 0)
         instVbo = ids[0]
         return true
+    }
+
+    // ------------------------------------------------------------------ 12.2.0 beta 60: material sorting and the material buffer
+
+    /**
+     * Solid surfaces in the order that changes the GPU's state least: shader file, picture, model part, then the flags and numbers a draw sets,
+     * and near to far inside one material (the same order as before for objects that share everything). On a tile-based GPU, which skips hidden
+     * pixels itself, sorting by distance buys nothing, so the state changes are what is worth saving.
+     */
+    private val materialOrder = Comparator<Surface> { a, b ->
+        var c = (a.shader?.hashCode() ?: 0).compareTo(b.shader?.hashCode() ?: 0)
+        if (c == 0) c = (a.texture?.key?.hashCode() ?: 0).compareTo(b.texture?.key?.hashCode() ?: 0)
+        if (c == 0) c = a.part.vbo.compareTo(b.part.vbo)
+        if (c == 0) c = (if (a.unlit) 1 else 0).compareTo(if (b.unlit) 1 else 0)
+        if (c == 0) c = (if (a.doubleSided) 1 else 0).compareTo(if (b.doubleSided) 1 else 0)
+        if (c == 0) c = a.alphaCut.compareTo(b.alphaCut)
+        if (c == 0) c = a.reflect.compareTo(b.reflect)
+        if (c == 0) c = a.distance.compareTo(b.distance)
+        c
+    }
+
+    /** Binds the program's material block to its binding point and makes the buffer. False when the block is not there (the phone dropped it). */
+    private fun setupMaterialBuffer(prog: Int): Boolean {
+        val bi = GLES30.glGetUniformBlockIndex(prog, Scene3dShaders.MATERIAL_BLOCK_NAME)
+        if (bi == GLES30.GL_INVALID_INDEX) return false
+        GLES30.glUniformBlockBinding(prog, bi, MAT_BINDING)
+        if (matUbo == 0) {
+            val ids = IntArray(1)
+            GLES20.glGenBuffers(1, ids, 0)
+            matUbo = ids[0]
+            val v = IntArray(1)
+            GLES20.glGetIntegerv(GLES30.GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, v, 0)
+            matStride = maxOf(16, v[0])
+        }
+        matUboOn = matUbo != 0
+        return matUboOn
+    }
+
+    /** Gives every instanced group of this frame (solid groups and see-through steps) a record of the buffer; neighbours with the same settings share one. */
+    private fun assignMaterials() {
+        matCount = 0
+        val need = (groupCount + transStepCount) * matStride
+        var buf = matBytes
+        if (buf == null || buf.capacity() < need) {
+            var cap = 4096
+            while (cap < need) cap = cap shl 1
+            buf = ByteBuffer.allocateDirect(cap).order(ByteOrder.nativeOrder())
+            matBytes = buf
+            matFloats = buf.asFloatBuffer()
+        }
+        for (i in 0 until groupCount) giveSlot(groups[i])
+        for (i in 0 until transStepCount) {
+            val g = transSteps[i]
+            if (!g.plain) giveSlot(g)
+        }
+    }
+
+    private fun giveSlot(g: InstGroup) {
+        val has = if (g.texture != null) 1f else 0f
+        val un = if (g.unlit) 1f else 0f
+        if (matCount > 0 && has == mHas && un == mUn && g.alphaCut == mCut && g.reflect == mRef) {
+            g.matSlot = matCount - 1
+            return
+        }
+        val fb = matFloats ?: return
+        val at = matCount * matStride / 4
+        fb.put(at, has)
+        fb.put(at + 1, un)
+        fb.put(at + 2, g.alphaCut)
+        fb.put(at + 3, g.reflect)
+        g.matSlot = matCount
+        matCount++
+        mHas = has; mUn = un; mCut = g.alphaCut; mRef = g.reflect
+    }
+
+    /** The records of this frame go to the GPU as a new buffer (the old contents are dropped, so the GPU never waits for the last frame). */
+    private fun uploadMaterials() {
+        val buf = matBytes ?: return
+        if (matCount == 0 || matUbo == 0) return
+        GLES20.glBindBuffer(GLES30.GL_UNIFORM_BUFFER, matUbo)
+        GLES20.glBufferData(GLES30.GL_UNIFORM_BUFFER, matCount * matStride, buf, GLES30.GL_STREAM_DRAW)
+        GLES20.glBindBuffer(GLES30.GL_UNIFORM_BUFFER, 0)
+    }
+
+    /** Sets the settings of [g] for the next instanced call: one buffer binding (when the buffer is on), or the four plain uniform calls. */
+    private fun setGroupMaterial(g: InstGroup) {
+        if (matUboOn) {
+            if (g.matSlot == curMatSlot) return
+            curMatSlot = g.matSlot
+            GLES30.glBindBufferRange(GLES30.GL_UNIFORM_BUFFER, MAT_BINDING, matUbo, g.matSlot * matStride, 16)
+            return
+        }
+        GLES20.glUniform1f(cur.uUnlit, if (g.unlit) 1f else 0f)
+        GLES20.glUniform1f(cur.uAlphaCut, g.alphaCut)
+        GLES20.glUniform1f(cur.uReflect, g.reflect)
+        GLES20.glUniform1f(cur.uHasTex, if (g.texture != null) 1f else 0f)
+    }
+
+    /** Throws the instanced programs away (the material buffer gave an error): they are built again, without the block, on the next frame. */
+    private fun dropInstPrograms() {
+        if (instProgram != 0) GLES20.glDeleteProgram(instProgram)
+        if (instDepthProgram != 0) GLES20.glDeleteProgram(instDepthProgram)
+        if (instVbo != 0) GLES20.glDeleteBuffers(1, intArrayOf(instVbo), 0)
+        instProgram = 0
+        instDepthProgram = 0
+        instLocs = Locs.NONE
+        instDepthLocs = Locs.NONE
+        instVbo = 0
+        instCheck = 20
     }
 
     /**
@@ -1289,7 +1504,6 @@ internal class Scene3dRenderer(
             var g: InstGroup? = null
             for (i in 0 until groupCount) if (groups[i].matches(s)) { g = groups[i]; break }
             if (g == null) {
-                if (groupCount >= InstanceLayout.MAX_GROUPS) continue
                 if (groupCount < groups.size) g = groups[groupCount].also { it.reset(s) }
                 else { g = InstGroup(s.part, s.texture, s.unlit, s.doubleSided, s.alphaCut, s.reflect); groups.add(g) }
                 groupCount++
@@ -1443,16 +1657,9 @@ internal class Scene3dRenderer(
                 inInst = true
             }
             c = applyCull(g.doubleSided, c)
-            GLES20.glUniform1f(cur.uUnlit, if (g.unlit) 1f else 0f)
-            GLES20.glUniform1f(cur.uAlphaCut, g.alphaCut)
-            GLES20.glUniform1f(cur.uReflect, g.reflect)
+            setGroupMaterial(g)
             val tex = g.texture
-            if (tex != null) {
-                GLES20.glUniform1f(cur.uHasTex, 1f)
-                bindTexture(tex, cur.uTex, 1)
-            } else {
-                GLES20.glUniform1f(cur.uHasTex, 0f)
-            }
+            if (tex != null) bindTexture(tex, cur.uTex, 1)
             drawGroupTimed(g, g.seenCount)
         }
         if (inInst) {
@@ -1484,6 +1691,7 @@ internal class Scene3dRenderer(
     }
 
     private fun instBegin() {
+        curMatSlot = -1
         if (instCheck > 0) GLES20.glGetError()
         for (k in InstanceLayout.LOCS.indices) {
             GLES20.glEnableVertexAttribArray(InstanceLayout.LOCS[k])
@@ -1504,8 +1712,17 @@ internal class Scene3dRenderer(
         if (instCheck > 0) {
             val e = GLES20.glGetError()
             if (e != 0) {
-                instFailed = true
-                say("scene: instanced drawing gave GL error 0x" + Integer.toHexString(e) + ", the old drawing is used from now on")
+                if (matUboOn) {
+                    // 12.2.0 beta 60: the material buffer is the newest part, so only it is turned off; the programs are built again without it
+                    uboOff = true
+                    matUboOn = false
+                    uboRetry = true
+                    materialBuffer = "turned off after GL error 0x" + Integer.toHexString(e) + ", plain uniforms are used"
+                    say("scene: the material buffer gave GL error 0x" + Integer.toHexString(e) + ", plain uniforms are used from now on")
+                } else {
+                    instFailed = true
+                    say("scene: instanced drawing gave GL error 0x" + Integer.toHexString(e) + ", the old drawing is used from now on")
+                }
             }
         }
     }
@@ -1582,16 +1799,9 @@ internal class Scene3dRenderer(
             val g = groups[i]
             if (g.seenCount == 0) continue
             c = applyCull(g.doubleSided, c)
-            GLES20.glUniform1f(cur.uUnlit, if (g.unlit) 1f else 0f)
-            GLES20.glUniform1f(cur.uAlphaCut, g.alphaCut)
-            GLES20.glUniform1f(cur.uReflect, g.reflect)
+            setGroupMaterial(g)
             val tex = g.texture
-            if (tex != null) {
-                GLES20.glUniform1f(cur.uHasTex, 1f)
-                bindTexture(tex, cur.uTex, 1)
-            } else {
-                GLES20.glUniform1f(cur.uHasTex, 0f)
-            }
+            if (tex != null) bindTexture(tex, cur.uTex, 1)
             drawGroupTimed(g, g.seenCount)
         }
         instEnd()

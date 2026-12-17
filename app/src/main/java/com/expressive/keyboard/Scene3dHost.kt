@@ -137,15 +137,12 @@ internal object SceneStore {
 object SceneFiles {
     private val EXT = setOf("png", "jpg", "jpeg", "webp", "mtl", "bin", "obj", "gltf", "glb", "frag", "glsl")
 
-    /** At most this many of a plugin's files are made known to the GL thread for its scenes. */
-    const val MAX_FILES = 4096
-
     /**
      * The plugin files a scene might read: models, their .mtl and .bin files and their pictures. A model names its pictures
      * relative to itself, so every such file of the plugin is made known, wherever it lies. Making a file known copies nothing.
      */
     fun readable(allFiles: Collection<String>): List<String> =
-        allFiles.filter { it.substringAfterLast('.', "").lowercase() in EXT || Terrain.isTerrainPath(it) }.sorted().take(MAX_FILES)
+        allFiles.filter { it.substringAfterLast('.', "").lowercase() in EXT || Terrain.isTerrainPath(it) }.sorted()
 
     /** Model files the scene lists that the plugin does not have. */
     fun missingModels(spec: SceneSpec, allFiles: Collection<String>): List<String> {

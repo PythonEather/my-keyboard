@@ -98,7 +98,7 @@ In the Studio, the docked scene view uses its own orbit camera and ignores the p
 ## 7. Models
 
 - Files: `.obj` with `.mtl`, `.glb`, `.gltf` with `.bin` and pictures. Built-in shapes: `cube`, `plane`, `sphere`, `cylinder`, `quad`.
-- Up to 1024 models per scene, 600,000 vertices and 16 MB per file. These are hard limits, not targets: a cheap phone needs far less.
+- No fixed number of models per scene (the plugin's memory budget is the limit, see `docs/POCKETLIGHT.md`); 600,000 vertices and 16 MB per file. A cheap phone needs far less.
 - A loaded model is a list of parts, one per material, with positions, normals and texture coordinates. (0,0) is the bottom-left of the picture.
 - `rotate`, `center`, `fit` and `scale` are applied once when the model is loaded.
 - Terrain files (`terrain/<n>.json`) are models too: a height grid of one colour, centred on the origin.
@@ -173,9 +173,11 @@ There is no occlusion culling: a house behind a wall is still sent to the GPU. H
 
 On OpenGL ES 3.0, surfaces that share a model part and its settings (texture, unlit, double sided, alpha cut, reflect) are drawn with **one** call. Colour, emission, specular, shininess and position may differ.
 
-- A group needs at least 3 surfaces. Up to 64 groups.
+- A group needs at least 3 surfaces. There is no limit on the number of groups.
 - Never grouped: skinned parts, mirror floors, surfaces with a material shader.
-- Up to 4096 objects with instancing. A phone without OpenGL ES 3.0 (or with instancing switched off in Diagnostics) draws only the first 256.
+- No fixed number of objects, with or without instancing. The plugin's memory budget is the limit.
+- Solid surfaces are sorted by material (shader file, picture, model part, flags) and then near to far, so the GPU changes its state less often. Switch: Diagnostics, "Sort 3D objects by material" (on).
+- On OpenGL ES 3.0 the four numbers of a group (picture yes or no, unlit, alpha cut, reflection) are written once a frame into one uniform buffer and bound per group. If the phone refuses the buffer, the four plain uniform calls are used. Switch: Diagnostics, "Material buffer for instanced groups" (on). `read_perf` and the diagnostic report say which one is in use.
 
 To go fast: reuse a few models many times, share textures, keep materials few. 500 crates of one model are cheap; 500 different models cost far more memory and load time and 500 different textures are expensive.
 

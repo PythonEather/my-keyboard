@@ -94,16 +94,16 @@ class WorldFilesTest {
         assertEquals("models/villager.glb", models.values.single())
     }
 
-    @Test fun previewDrawsOnlyWhatTheSceneCanHold() {
-        // the limit is SceneParser.limit() (it was 256, and is 2048 since instancing), so the file gets more objects than that
-        val total = SceneParser.limit() + 300
+    @Test fun previewDrawsEveryObjectOfTheFile() {
+        // 12.2.0 beta 60: no fixed limit; the plugin's memory budget is what limits a scene
+        val total = 5000
         val sb = StringBuilder("""{ "objects": [""")
         for (i in 1..total) { if (i > 1) sb.append(','); sb.append("""{ "id": "o$i", "model": "cube", "pos": [$i, 0, 0] }""") }
         sb.append("]}")
         val r = WorldFiles.resolve(WorldFiles.parseMap("maps/big.json", sb.toString())) { null }
-        assertEquals(total, r.objects.size)            // the file itself has no such limit
+        assertEquals(total, r.objects.size)
         val p = WorldFiles.preview(r)
-        assertEquals(SceneParser.limit(), (p.scene["objects"] as List<*>).size)
-        assertTrue(p.notes.any { it.contains("the file has $total") })
+        assertEquals(total, (p.scene["objects"] as List<*>).size)
+        assertTrue(p.notes.none { it.contains("the preview draws") })
     }
 }

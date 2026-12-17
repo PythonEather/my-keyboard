@@ -113,7 +113,7 @@ internal object Bench {
         val line = format(
             stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date()),
             version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?",
-            name = m.name, requested = m.requested, drawn = if (m.name.startsWith("scene")) minOf(m.requested, SceneParser.limit()) else -1,
+            name = m.name, requested = m.requested, drawn = if (m.name.startsWith("scene")) m.requested else -1,
             instanced = if (m.name.startsWith("scene")) Scene3dRenderer.lastInstanced else -1, instDraws = Scene3dRenderer.lastInstDraws,
             seconds = ms / 1000.0, s = s, gcRuns = gc, start = m.battery, end = r, extra = extra,
             bridge = BridgeSplit.line().orEmpty(), scene = GlSupport.benchLine()

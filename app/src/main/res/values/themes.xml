@@ -3,6 +3,13 @@
     <style name="Theme.ExpressiveKeyboard" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@android:color/transparent</item>
     </style>
+    <!-- 12.2.0 beta 60: the out of memory notice: see-through, no title, no animation -->
+    <style name="Theme.ExpressiveKeyboard.Notice" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
     <!-- 12.1.0 beta 24: the game Activity: black from the first frame, no title -->
     <style name="Theme.ExpressiveKeyboard.Game" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@android:color/black</item>

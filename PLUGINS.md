@@ -656,7 +656,7 @@ An object's rotation `[x, y, z]` is applied as Y · X · Z (yaw, pitch, roll). S
 | `ambient` | The light that is everywhere: a color (default `"#333333"`) |
 | `lights` | Up to 8. `{ type: "sun", dir, color, intensity }` (a directional light; `dir` is the way the rays travel) or `{ type: "point", pos, color, intensity, range }` (`range` 0 = fades with distance squared; otherwise reaches zero at that distance) |
 | `fog` | `{ color, density }` (squared exponential; `null` = none) |
-| `objects` | A list of up to 4096 (on a phone without OpenGL ES 3.0 only the first 256 are drawn): `{ id, model, pos, rot, scale, visible, material, anim, pose }` (`anim` and `pose` are for models with a skeleton, see below). `scale` is `[x, y, z]` or one number. Without an `id` an object is called `o0`, `o1`, ... |
+| `objects` | A list with no fixed length (since 12.2.0 beta 60 the limit is the plugin's memory budget, see `docs/POCKETLIGHT.md`): `{ id, model, pos, rot, scale, visible, material, anim, pose }` (`anim` and `pose` are for models with a skeleton, see below). `scale` is `[x, y, z]` or one number. Without an `id` an object is called `o0`, `o1`, ... |
 
 `material` changes how an object looks; whatever it does not name comes from the model (an `.mtl` or glTF material, its color and picture):
 `color`, `emissive` (adds light-independent color), `specular` (0..4, the strength of the highlight) and `shininess` (1..512), `texture` (a picture of the
@@ -794,8 +794,8 @@ An entity (`"format": "kb-entity"`): `{ "name": "villager", "model": "models/vil
   The keyboard does not load map tiles by itself yet (planned for 11.2.46).
 
 In Plugin Studio (a plugin with files) the **Files** tab lists every file, edits the text ones, adds `maps/` and `entities/` files and
-shows problems; the **Scene** tab has a chip for each map and draws it with the same preview as a running scene. The preview draws the first
-2048 objects (256 when Instanced 3D drawing is off) and at most 16 different models (the built-in scene's own limits); the file itself has no such limit.
+shows problems; the **Scene** tab has a chip for each map and draws it with the same preview as a running scene. The preview draws every
+object of the map and every model it names; since 12.2.0 beta 60 the plugin's memory budget is the only limit.
 
 ### Physics (`kb.physics`, Jolt Physics, 12.0.0)
 

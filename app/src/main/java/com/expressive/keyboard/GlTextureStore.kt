@@ -94,6 +94,16 @@ internal class GlTexturePool(private val glVersion: () -> Int) {
     class Entry(val index: Int, val spec: GlTexSpec)
 
     private val cache = HashMap<String, Tex>()
+
+    /** 12.2.0 beta 60: called with the bytes this pool holds on the GPU (width times height times 4 of each picture) and why it changed. */
+    var onBytes: ((Long, String) -> Unit)? = null
+    private var counted = 0L
+    private fun gpuBytesOf(t: Tex): Long = if (t.shared || t.id == 0) 0L else t.w.toLong() * t.h.toLong() * 4L
+    private fun changed(delta: Long, cause: String) {
+        if (delta == 0L) return
+        counted = (counted + delta).coerceAtLeast(0L)
+        onBytes?.invoke(counted, cause)
+    }
     private val errors = LinkedHashMap<String, String>()
     private var byName: Map<String, Entry> = emptyMap()
     private var synced: OverlayItem.Gl? = null
@@ -116,14 +126,17 @@ internal class GlTexturePool(private val glVersion: () -> Int) {
         for (s in item.textures) live[s.key] = s
         for (s in extraKeep()) live[s.key] = s
         val entries = cache.entries.iterator()
+        var freedBytes = 0L
         while (entries.hasNext()) {
             val e = entries.next()
             val spec = live[e.key]
             if (spec == null || e.value.stamp != stampOf(item, spec)) {
                 drop(e.value)
+                freedBytes += gpuBytesOf(e.value)
                 entries.remove()
             }
         }
+        if (freedBytes > 0L) changed(-freedBytes, "pictures the layer no longer lists were freed")
         errors.keys.retainAll(item.textures.map { s -> s.name }.toSet())
     }
 
@@ -156,6 +169,7 @@ internal class GlTexturePool(private val glVersion: () -> Int) {
     /** The context is going away with its thread: the textures go with it. */
     fun release() {
         cache.clear()
+        if (counted != 0L) { counted = 0L; onBytes?.invoke(0L, "the layer was closed") }
         errors.clear()
         byName = emptyMap()
         synced = null
@@ -183,6 +197,7 @@ internal class GlTexturePool(private val glVersion: () -> Int) {
             Tex(fallbackId(), 1, 1, stamp, true)
         }
         cache[spec.key] = tex
+        changed(gpuBytesOf(tex), "picture " + spec.name + " (" + tex.w + "x" + tex.h + ") was loaded")
         return tex
     }
 

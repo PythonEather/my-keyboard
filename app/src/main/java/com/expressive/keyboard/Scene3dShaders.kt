@@ -299,7 +299,7 @@ void main() {
      * (`in`, `texture`, an output variable), with the colour, the emissive colour and the specular numbers read from the vertex shader
      * instead of from uniforms. The names are the same as in the plain shader, except those three, which start with `v`.
      */
-    fun instFrag(fastShadow: Boolean = false, mediump: Boolean = false): String = "#version 300 es\n" + frag(fastShadow, mediump)
+    fun instFrag(fastShadow: Boolean = false, mediump: Boolean = false, ubo: Boolean = false): String = materialBlock("#version 300 es\n" + frag(fastShadow, mediump)
         .replace("varying vec3 vWorld;", "in vec3 vWorld;")
         .replace("varying vec3 vNormal;", "in vec3 vNormal;")
         .replace("varying vec2 vUv;", "in vec2 vUv;")
@@ -311,7 +311,25 @@ void main() {
         .replace("uSpec", "vSpec")
         .replace("texture2D(", "texture(")
         .replace("#define MAXL 8", "#define MAXL 8\nout vec4 fragColor;")
-        .replace("gl_FragColor", "fragColor")
+        .replace("gl_FragColor", "fragColor"),
+        ubo)
+
+    /** 12.2.0 beta 60: the block the instanced programs read the settings of a group from (see Scene3dRenderer, the material buffer). */
+    const val MATERIAL_BLOCK_NAME = "KbMaterial"
+
+    /**
+     * 12.2.0 beta 60: with [ubo], the four per-group numbers (picture yes or no, unlit, alpha cut, reflection) are members of one std140 block
+     * instead of four plain uniforms. The names stay the same, so the lighting text is not touched.
+     */
+    internal fun materialBlock(text: String, ubo: Boolean): String {
+        if (!ubo) return text
+        val block = "layout(std140) uniform $MATERIAL_BLOCK_NAME {\n  float uHasTex;\n  float uUnlit;\n  float uAlphaCut;\n  float uReflect;\n};"
+        return text
+            .replace("uniform float uHasTex;", block)
+            .replace("uniform float uUnlit;", "")
+            .replace("uniform float uAlphaCut;", "")
+            .replace("uniform float uReflect;", "")
+    }
 
     /** The shadow pass of the instanced draw: [DEPTH_FRAG] in GLSL ES 3.00 words. */
     fun instDepthFrag(): String = "#version 300 es\n" + DEPTH_FRAG

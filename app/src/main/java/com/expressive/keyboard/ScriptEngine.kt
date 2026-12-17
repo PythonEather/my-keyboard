@@ -142,6 +142,8 @@ internal class ScriptStats {
 }
 
 private class Mod(val plugin: KeyboardPlugin) {
+    /** 12.2.0 beta 60: when the Lua heap of this plugin was last counted (uptime ms). */
+    var heapAt = 0L
     lateinit var runtime: PluginScriptRuntime
     val handlers = HashMap<String, MutableList<PluginScriptFunction>>()
     val commands = HashMap<String, PluginScriptFunction>()
@@ -507,6 +509,7 @@ object ScriptHost {
             val r = m.runtime.execute(budget, block)
             if (split) { BridgeSplit.counting = false; BridgeSplit.call(System.nanoTime() - n0) }
             record(m, t0, what, false, System.nanoTime() - ns0)
+            sampleHeap(m)
             // «три раза подряд»: вызов, уложившийся во время, обрывает серию
             m.timeouts = 0
             Result.success(r)
@@ -568,6 +571,7 @@ object ScriptHost {
         firstLoad = false
         appContext = context.applicationContext
         PartGuard.attach(context)
+        ensureMemory(context)
         mods.values.forEach(::stop)
         mods = emptyMap()
         studioOpened = null
@@ -604,6 +608,8 @@ object ScriptHost {
     private fun loadOne(context: Context, p: KeyboardPlugin): Mod? {
         val src = p.script ?: return null
         val m = Mod(p)
+        // 12.2.0 beta 60: a plugin that starts has its memory numbers from zero and may be stopped for memory again
+        PluginMemory.onLoaded(p.id)
         val started = SystemClock.uptimeMillis()
         val runtime = runCatching {
             when (p.scriptEngine) {
@@ -684,6 +690,50 @@ object ScriptHost {
         m.runtime.close()
         PluginPhysics.release(m.plugin.id)
         GlSupport.tiles.clearPlugin(m.plugin.id)
+        PluginMemory.onUnloaded(m.plugin.id)
+    }
+
+    // ------------------------------------------------------------------ 12.2.0 beta 60: the memory budget of a plugin (PluginMemory)
+
+    private var memoryReady = false
+
+    /** Gives PluginMemory the phone's numbers and the stop; once. */
+    private fun ensureMemory(context: Context) {
+        if (memoryReady) return
+        memoryReady = true
+        PluginMemory.configure(AndroidMemEnv(context))
+        PluginMemory.tripHandler = { r -> main.post { stopForMemory(r) } }
+    }
+
+    /**
+     * A plugin reached 95% of its memory budget. It stops at once (no more events, timers or drawing), the notice opens on top of whatever is on
+     * screen, and the plugin is switched off until the person turns it on again, so it cannot start and run out of memory in a loop (the same way
+     * the part guard leaves a failing plugin off). The keyboard and the other plugins go on. Main thread.
+     */
+    private fun stopForMemory(r: PluginMemory.Report) {
+        val id = r.pluginId
+        log(id, "✕ out of memory: " + r.percent + "% of its budget (" + MemoryBudgetLogic.mb(r.usedBytes) + " of " + MemoryBudgetLogic.mb(r.budgetBytes) + "). " + r.cause)
+        val m = mods[id]
+        if (m != null) {
+            m.handlers.clear()
+            m.timers.values.forEach(main::removeCallbacks)
+            m.timers.clear()
+            m.stopped = true
+            stoppedMods[id] = "out of memory (" + r.percent + "% of its memory budget)"
+        }
+        val ctx = appContext ?: return
+        PluginOom.show(ctx, r)
+        if (m != null) PluginRepository.setEnabled(ctx, id, false)
+    }
+
+    /** Counts the Lua heap of [m] (at most four times a second): one JNI call. QuickJS plugins are not counted here. */
+    private fun sampleHeap(m: Mod) {
+        val rt = m.runtime as? LuaPluginRuntime ?: return
+        val now = SystemClock.uptimeMillis()
+        if (now - m.heapAt < 250L) return
+        m.heapAt = now
+        val kb = rt.memoryKb()
+        if (kb > 0) PluginMemory.set(m.plugin.id, PluginMemory.LUA, "plugin", kb * 1024L, "the Lua heap is now " + MemoryBudgetLogic.mb(kb * 1024L))
     }
 
     private fun publish() {

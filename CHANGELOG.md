@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 60
+
+- **PocketLight has no fixed limits any more:** the caps on objects, models, project files and instanced groups are removed. What a plugin may hold depends on the phone's memory, like in Unity.
+- **Memory budget per plugin:** an eighth of the phone's RAM (128 MB to 1 GB), counted from scene objects, models and pictures on the GPU and the Lua heap.
+- **Out of memory stop for plugins:** a plugin that reaches 95% of its budget is stopped and switched off, the keyboard keeps running, and a notice opens with the text "Out of memory click for more details or contact the developer of this plugin". Tapping it shows the plugin, the memory by kind and what tipped it over.
+- **Memory line in `read_perf`** and a Plugin memory block in the diagnostic report, with "close to the limit" from 80%.
+- **Sorting 3D objects by material** and a **material buffer** for instanced groups (OpenGL ES 3.0), each with a switch in Diagnostics.
+
 ## 12.2.0 beta 58
 
 - **Floating bar colours back to the Plugins page look on every page:** soft bar, open tab in the accent colour, keyboard button in the accent container.

@@ -178,6 +178,17 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             "Scenes made with kb.scene are always drawn at 100% resolution: the scale the game asked for counts as 1, and the resolution governor, the heat and the quality tier cannot lower it. Other 3D layers are not changed. Frames get longer on a weak phone, so use it to compare picture quality or to measure the real cost of full resolution. The report says when it is on",
             BetaPrefs.SCENE_FULL_RES, false
         )
+        // 12.2.0 beta 60: PocketLight batching. Both are on by default; turn one off to compare two read_perf reports on the same phone.
+        BetaToggle(
+            Icons.Rounded.Speed, "Sort 3D objects by material",
+            "PocketLight draws solid objects in groups of the same shader, picture and settings instead of from near to far, so the GPU changes its state less often. It helps most on tile-based GPUs such as the PowerVR of the Redmi 9C, where the GPU already skips hidden pixels. Turn it off to compare with the old order. Takes effect on the next frame. On by default",
+            BetaPrefs.SCENE_MATERIAL_SORT, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Material buffer for instanced groups (OpenGL ES 3.0)",
+            "The picture-yes-or-no, unlit, alpha-cut and reflection numbers of each instanced group are written once a frame into one uniform buffer and bound per group, instead of four uniform calls per group. If the phone refuses the buffer, the plain calls are used and the report says so. Takes effect when a 3D scene starts. On by default",
+            BetaPrefs.SCENE_MATERIAL_UBO, true
+        )
     }
 
     // 12.1.0 beta 79: the rendering test switches became the default way or were removed; the profiler and the old game window stay
