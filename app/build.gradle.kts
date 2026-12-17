@@ -26,8 +26,8 @@ android {
         applicationId = "com.pythoneather.expressivekeyboardpro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 271
-        versionName = "12.2.0beta58"
+        versionCode = 272
+        versionName = "12.2.0beta59"
         // QuickJS is compiled with optimizations in every build type: debug builds used -O0 and ran scripts several times slower
         externalNativeBuild {
             ndkBuild {

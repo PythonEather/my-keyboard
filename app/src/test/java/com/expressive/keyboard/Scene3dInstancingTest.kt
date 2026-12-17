@@ -113,6 +113,6 @@ class Scene3dInstancingTest {
         assertEquals(SceneParser.MAX_OBJECTS, SceneParser.limit())
         assertEquals(256, SceneParser.MAX_OBJECTS)
         assertEquals(4096, SceneParser.MAX_OBJECTS_INSTANCED)
-        assertEquals(32, SceneParser.MAX_MODELS)
+        assertEquals(1024, SceneParser.MAX_MODELS)
     }
 }

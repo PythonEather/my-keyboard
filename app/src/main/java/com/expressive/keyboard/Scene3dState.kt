@@ -398,8 +398,8 @@ object SceneParser {
     /** The most objects a scene holds now: 4096 with instanced drawing on, else 256. A phone without OpenGL ES 3.0 still draws only the first 256. */
     fun limit(): Int = if (BetaPrefs.sceneInstancedOn) MAX_OBJECTS_INSTANCED else MAX_OBJECTS
     const val MAX_LIGHTS = 8
-    /** 12.2.0 beta 24: 32 models (16 before). */
-    const val MAX_MODELS = 32
+    /** 1024 models (32 before, 16 before 12.2.0 beta 24). A cap only: what a phone can really hold depends on its memory. */
+    const val MAX_MODELS = 1024
     private val NAME = Regex("[A-Za-z0-9_.-]{1,40}")
 
     fun parse(raw: Any?): SceneSpec? {

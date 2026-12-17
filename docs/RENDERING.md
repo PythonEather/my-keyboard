@@ -98,7 +98,7 @@ In the Studio, the docked scene view uses its own orbit camera and ignores the p
 ## 7. Models
 
 - Files: `.obj` with `.mtl`, `.glb`, `.gltf` with `.bin` and pictures. Built-in shapes: `cube`, `plane`, `sphere`, `cylinder`, `quad`.
-- Up to 32 models per scene, 600,000 vertices and 16 MB per file. These are hard limits, not targets: a cheap phone needs far less.
+- Up to 1024 models per scene, 600,000 vertices and 16 MB per file. These are hard limits, not targets: a cheap phone needs far less.
 - A loaded model is a list of parts, one per material, with positions, normals and texture coordinates. (0,0) is the bottom-left of the picture.
 - `rotate`, `center`, `fit` and `scale` are applied once when the model is loaded.
 - Terrain files (`terrain/<n>.json`) are models too: a height grid of one colour, centred on the origin.
@@ -177,7 +177,7 @@ On OpenGL ES 3.0, surfaces that share a model part and its settings (texture, un
 - Never grouped: skinned parts, mirror floors, surfaces with a material shader.
 - Up to 4096 objects with instancing. A phone without OpenGL ES 3.0 (or with instancing switched off in Diagnostics) draws only the first 256.
 
-To go fast: reuse a few models many times, share textures, keep materials few. 500 crates of one model are cheap; 500 different models are not possible (32 models) and 500 different textures are expensive.
+To go fast: reuse a few models many times, share textures, keep materials few. 500 crates of one model are cheap; 500 different models cost far more memory and load time and 500 different textures are expensive.
 
 ## 14. Skeletons and animation
 

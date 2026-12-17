@@ -138,7 +138,7 @@ object SceneFiles {
     private val EXT = setOf("png", "jpg", "jpeg", "webp", "mtl", "bin", "obj", "gltf", "glb", "frag", "glsl")
 
     /** At most this many of a plugin's files are made known to the GL thread for its scenes. */
-    const val MAX_FILES = 512
+    const val MAX_FILES = 4096
 
     /**
      * The plugin files a scene might read: models, their .mtl and .bin files and their pictures. A model names its pictures

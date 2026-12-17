@@ -66,7 +66,7 @@ A scene is a description of a 3D world drawn by the built-in engine. A plugin gi
 
 | Field | Contents | Limits and defaults |
 |---|---|---|
-| `models` | `{ name: "cube" }` or `{ name: { src, rotate, center, fit, scale, anims } }` | Up to 32 models |
+| `models` | `{ name: "cube" }` or `{ name: { src, rotate, center, fit, scale, anims } }` | Up to 1024 models |
 | `camera` | `pos`, `yaw`, `pitch`, `roll`, `fov`, `near`, `far`, `target` | `fov` 5 to 170 (default 60), `pitch` -89.9 to 89.9, `near` 0.05, `far` 200. `target` makes `yaw` and `pitch` ignored |
 | `ambient` | A colour | Default `#333333` |
 | `lights` | `{ type: "sun", dir, color, intensity }` or `{ type: "point", pos, color, intensity, range }` | Up to 8 lights. `range` 0 fades with distance squared |

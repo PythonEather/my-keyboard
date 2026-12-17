@@ -571,7 +571,7 @@ class Scene3dTest {
         assertEquals(SceneParser.MAX_OBJECTS, SceneParser.parse(mapOf("objects" to many))!!.initial.objects.size)
         val lights = (0 until 20).map { mapOf("type" to "point") }
         assertEquals(SceneParser.MAX_LIGHTS, SceneParser.parse(mapOf("lights" to lights))!!.initial.lights.size)
-        val models = (0 until 40).associate { "m$it" to "x$it.glb" }
+        val models = (0 until SceneParser.MAX_MODELS + 8).associate { "m$it" to "x$it.glb" }
         assertEquals(SceneParser.MAX_MODELS, SceneParser.parse(mapOf("models" to models))!!.models.size)
     }
 
@@ -850,7 +850,7 @@ class Scene3dTest {
     fun theSceneMayReadModelsAndTheirCompanions() {
         val files = listOf("main.js", "m/hero.glb", "m/hero.bin", "m/skin.PNG", "m/hero.mtl", "sound.mp3", "a.txt", "tex/x.jpeg")
         assertEquals(listOf("m/hero.bin", "m/hero.glb", "m/hero.mtl", "m/skin.PNG", "tex/x.jpeg"), SceneFiles.readable(files))
-        assertEquals(SceneFiles.MAX_FILES, SceneFiles.readable((0 until 2000).map { "f$it.png" }).size)
+        assertEquals(SceneFiles.MAX_FILES, SceneFiles.readable((0 until SceneFiles.MAX_FILES + 100).map { "f$it.png" }).size)
     }
 
     @Test
