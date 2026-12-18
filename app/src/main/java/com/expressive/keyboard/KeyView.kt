@@ -1093,17 +1093,17 @@ internal fun KeyView(
                 softWrap = false, style = textStyle, modifier = labelFx
             )
             key.type == KeyType.SHIFT -> if (shift == ShiftState.CAPS_LOCK) {
-                SlotIcon("caps", fg, (22f * scale).dp) { GlyphIcon(Glyph.CAPS, fg, (22f * scale).dp) }
-            } else SlotIcon("shift", fg, (22f * scale).dp) { GlyphIcon(Glyph.SHIFT, fg, (22f * scale).dp) }
-            key.type == KeyType.BACKSPACE -> SlotIcon("backspace", fg, (22f * scale).dp) { GlyphIcon(Glyph.BACKSPACE, fg, (22f * scale).dp) }
-            key.type == KeyType.GLOBE -> SlotIcon("globe", fg, (24f * scale).dp) { GlyphIcon(Glyph.GLOBE, fg, (24f * scale).dp) }
-            key.type == KeyType.STICKERS -> SlotIcon("emoji_key", fg, (26f * scale * settings.emojiKeyIconScale).dp) { GlyphIcon(Glyph.EMOJI, fg, (26f * scale * settings.emojiKeyIconScale).dp) }
+                SlotIcon("caps", fg, (22f * scale).dp, pressed) { GlyphIcon(Glyph.CAPS, fg, (22f * scale).dp) }
+            } else SlotIcon("shift", fg, (22f * scale).dp, pressed) { GlyphIcon(Glyph.SHIFT, fg, (22f * scale).dp) }
+            key.type == KeyType.BACKSPACE -> SlotIcon("backspace", fg, (22f * scale).dp, pressed) { GlyphIcon(Glyph.BACKSPACE, fg, (22f * scale).dp) }
+            key.type == KeyType.GLOBE -> SlotIcon("globe", fg, (24f * scale).dp, pressed) { GlyphIcon(Glyph.GLOBE, fg, (24f * scale).dp) }
+            key.type == KeyType.STICKERS -> SlotIcon("emoji_key", fg, (26f * scale * settings.emojiKeyIconScale).dp, pressed) { GlyphIcon(Glyph.EMOJI, fg, (26f * scale * settings.emojiKeyIconScale).dp) }
             key.type == KeyType.ENTER -> when (enterAction) {
-                EditorInfo.IME_ACTION_SEARCH -> SlotIcon("search", fg, (26f * scale).dp) { Icon(Icons.Rounded.Search, null, tint = fg, modifier = Modifier.size((26f * scale).dp)) }
-                EditorInfo.IME_ACTION_SEND -> SlotIcon("send", fg, (24f * scale).dp) { Icon(Icons.AutoMirrored.Rounded.Send, null, tint = fg, modifier = Modifier.size((24f * scale).dp)) }
-                EditorInfo.IME_ACTION_DONE -> SlotIcon("done", fg, (28f * scale).dp) { Icon(Icons.Rounded.Check, null, tint = fg, modifier = Modifier.size((28f * scale).dp)) }
-                ENTER_NEWLINE -> SlotIcon("enter", fg, (24f * scale).dp) { GlyphIcon(Glyph.RETURN, fg, (24f * scale).dp) }
-                else -> SlotIcon("go", fg, (24f * scale).dp) { GlyphIcon(Glyph.ARROW, fg, (24f * scale).dp) }
+                EditorInfo.IME_ACTION_SEARCH -> SlotIcon("search", fg, (26f * scale).dp, pressed) { Icon(Icons.Rounded.Search, null, tint = fg, modifier = Modifier.size((26f * scale).dp)) }
+                EditorInfo.IME_ACTION_SEND -> SlotIcon("send", fg, (24f * scale).dp, pressed) { Icon(Icons.AutoMirrored.Rounded.Send, null, tint = fg, modifier = Modifier.size((24f * scale).dp)) }
+                EditorInfo.IME_ACTION_DONE -> SlotIcon("done", fg, (28f * scale).dp, pressed) { Icon(Icons.Rounded.Check, null, tint = fg, modifier = Modifier.size((28f * scale).dp)) }
+                ENTER_NEWLINE -> SlotIcon("enter", fg, (24f * scale).dp, pressed) { GlyphIcon(Glyph.RETURN, fg, (24f * scale).dp) }
+                else -> SlotIcon("go", fg, (24f * scale).dp, pressed) { GlyphIcon(Glyph.ARROW, fg, (24f * scale).dp) }
             }
             key.type == KeyType.SPACE -> Text(
                 label, color = fg.copy(alpha = 0.72f), fontSize = (13f * scale).sp, fontWeight = w,

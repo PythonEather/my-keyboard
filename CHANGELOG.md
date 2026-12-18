@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 64
+
+- **New icon set, on by default:** the toolbar, the keys and the icon settings list now use one Expressive drawing style: a bold round-ended outline with a soft second tone behind it, in the colour of your theme (so every theme and every pressed state keeps working). Settings gear is a wavy cookie, like the badges of the app.
+- **A small spring move on every press:** shift lifts, backspace wiggles, the globe spins, enter and go nudge, search and mic pop. It plays when a key is pressed or a toolbar panel opens. A switch (Animate icons) turns the moves off.
+- **Old look is one switch away:** Settings → Toolbar, emoji & icons → Icon look → Expressive icons off brings back the Google Material icons. Your own pictures and plugin icons still come first in both looks.
+- **Three icon slots added:** Fix text, Text editing and Floating keyboard can now be replaced like the other icons. Text editing and Floating keyboard no longer show an empty circle in the toolbar order list.
+- **Plugins:** `@translate`, `@search`, `@mic`, `@clipboard`, `@emoji`, `@gif`, `@settings`, `@heart`, `@send`, `@check`, `@edit`, `@magic`, `@language`, `@extension` follow the icon look, and `@helmet` is new. Other `@names` keep their Material icon.
+- **Emoji panel tabs keep real emoji,** in the style you chose; the new drawings show for them only in the settings list.
+
 ## 12.2.0 beta 63
 
 - **Snippets (Settings → Smart tools):** your own text shortcuts. Type the shortcut word and the suggestion strip offers the text; tap to replace the word. Fields: `{date}` `{time}` `{datetime}` `{clipboard}` `{newline}` `{random:a|b|c}` and `{cursor}` (where the cursor stops; no trailing space then). Add, edit and delete in an editor, copy all to the clipboard and paste them on another phone, kept by the full backup, not learned as words, one switch. Plugin shortcuts win over snippets, snippets over Android's personal dictionary.

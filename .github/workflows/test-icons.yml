@@ -1,0 +1,11 @@
+name: Test icons
+# Run by hand (Actions tab -> this workflow -> Run workflow). The Expressive icon set: every icon slot has a drawing and the plugin "@name" icons map to
+# drawings that exist. It does not stop the APK build.
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/android-setup
+      - run: ./gradlew testDebugUnitTest --tests '*ExpressiveIconsTest' --stacktrace

@@ -720,10 +720,10 @@ object Toolbar {
         add(ToolDef("ai_fix", tr("Исправить текст"), "ai_fix", Icons.Rounded.AutoFixHigh, null))
         add(ToolDef("gif", "GIF", "gif", Icons.Rounded.GifBox, null))
         add(ToolDef("clipboard", tr("Буфер обмена"), "clipboard", Icons.Rounded.ContentPaste, null))
-        add(ToolDef("text_edit", tr("Text editing"), null, Icons.Rounded.Edit, null))
+        add(ToolDef("text_edit", tr("Text editing"), "text_edit", Icons.Rounded.Edit, null))
         add(ToolDef("emoji", tr("Эмодзи"), "emoji", Icons.Rounded.EmojiEmotions, null))
         add(ToolDef("one_handed", tr("Одна рука"), "one_handed", Icons.Rounded.SwapHoriz, null))
-        add(ToolDef("floating", tr("Плавающая клавиатура"), null, Icons.Rounded.PictureInPictureAlt, null))
+        add(ToolDef("floating", tr("Плавающая клавиатура"), "floating", Icons.Rounded.PictureInPictureAlt, null))
         add(ToolDef("incognito", tr("Инкогнито"), "incognito", Icons.Rounded.VisibilityOff, null))
         add(ToolDef("settings", tr("Настройки"), "settings", Icons.Rounded.Settings, null))
         add(ToolDef("hide", tr("Скрыть клавиатуру"), "hide", Icons.Rounded.KeyboardHide, null))
@@ -941,7 +941,7 @@ internal fun ToolButton(def: ToolDef, selected: Boolean, palette: KeyPalette, ti
     ) {
         val slot = def.slot
         when {
-            slot != null && def.icon != null -> SlotIcon(slot, color, 20.dp) { Icon(def.icon, def.title, tint = color, modifier = Modifier.size(20.dp)) }
+            slot != null && def.icon != null -> SlotIcon(slot, color, 20.dp, selected) { Icon(def.icon, def.title, tint = color, modifier = Modifier.size(20.dp)) }
             def.spec != null -> SpecIcon(def.spec, color, 20.dp)
             def.icon != null -> Icon(def.icon, def.title, tint = color, modifier = Modifier.size(20.dp))
         }

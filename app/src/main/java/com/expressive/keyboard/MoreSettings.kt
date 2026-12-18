@@ -314,6 +314,11 @@ private fun LanguageRow(lang: KeyboardLanguage, state: String, trailing: @Compos
 
 @Composable
 internal fun DefaultSlotIcon(slot: String, tint: Color, size: Dp) {
+    // the emoji tabs of the emoji panel show real emoji; in this list they follow the icon look like everything else
+    if (IconStore.expressive && slot.startsWith("emoji_") && ExpressiveIcons.hasAny(slot)) {
+        ExpressiveIcon(slot, tint, size)
+        return
+    }
     val v: ImageVector? = when (slot) {
         "back" -> Icons.AutoMirrored.Rounded.ArrowBack
         "mic" -> Icons.Outlined.Mic
@@ -409,6 +414,18 @@ internal fun IconsPage(settings: KeyboardSettings) {
                 onClick = { KeyboardPrefs.resetEmojiFont(context) }
             )
         }
+    }
+    SettingsSection("Icon look") {
+        ToggleItem(
+            Icons.Rounded.AutoAwesome, "Expressive icons",
+            "Two-tone icons in one drawing style for the toolbar and the keys. Off brings back the classic Google Material icons",
+            IconStore.expressive
+        ) { on -> IconStore.setExpressive(context, on) }
+        if (IconStore.expressive) ToggleItem(
+            Icons.Rounded.Animation, "Animate icons",
+            "Each icon makes a small spring move when its key is pressed or its panel opens",
+            IconStore.animate
+        ) { on -> IconStore.setAnimate(context, on) }
     }
     SettingsSection("Свои иконки") {
         ActionItem(
@@ -560,6 +577,7 @@ internal fun ToolbarPage(settings: KeyboardSettings) {
                         when {
                             def.slot != null && def.icon != null -> SlotIcon(def.slot, tint, 20.dp) { Icon(def.icon, null, tint = tint, modifier = Modifier.size(20.dp)) }
                             def.spec != null -> SpecIcon(def.spec, tint, 20.dp)
+                            def.icon != null -> Icon(def.icon, null, tint = tint, modifier = Modifier.size(20.dp))
                         }
                     }
                     Text(

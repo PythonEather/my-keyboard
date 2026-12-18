@@ -1170,6 +1170,10 @@ Everywhere there is an `icon` (a plugin, an action, a button, a panel, an elemen
   `@delete`, `@edit`, `@share`, `@home`, `@person`, `@mail`;
 - an image `"data:image/png;base64,…"` (add `#tint` at the end to recolor it with the theme color).
 
+Since 12.2.0 beta 64 the app draws its own icons in the Expressive style (Settings → Toolbar, emoji & icons → Icon look). These `@names` follow that
+look: `@translate`, `@search`, `@mic`, `@clipboard`, `@emoji`, `@gif`, `@settings`, `@heart`, `@send`, `@check`, `@edit`, `@magic`, `@language`,
+`@extension`, and `@helmet` (new). With the look switched off, or for any other `@name`, the Material icon is used as before.
+
 ## icons: replacing keyboard icons
 
 ```json

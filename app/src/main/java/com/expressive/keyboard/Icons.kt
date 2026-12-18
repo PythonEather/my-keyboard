@@ -86,6 +86,9 @@ object IconStore {
         add(IconSlot("settings", "Настройки", top))
         add(IconSlot("hide", "Скрыть клавиатуру", top))
         add(IconSlot("layout_swap", "Исправить раскладку (dfg → вап)", top))
+        add(IconSlot("ai_fix", "Исправить текст", top))
+        add(IconSlot("text_edit", "Text editing", top))
+        add(IconSlot("floating", "Плавающая клавиатура", top))
         val keys = "Клавиши"
         add(IconSlot("globe", "Смена языка", keys))
         add(IconSlot("emoji_key", "Клавиша эмодзи", keys))
@@ -109,6 +112,33 @@ object IconStore {
     private var scripted by mutableStateOf<Map<String, Map<String, CustomIcon>>>(emptyMap())
     @Volatile private var loaded = false
 
+    /**
+     * 12.2.0 beta 64: the icon look. true (the default) draws the built-in icons with the Expressive set; false brings back the
+     * Google Material icons. [animate] turns the little spring move of an icon on a press off. Kept in a file of their own, so
+     * "reset all icons" (which clears the custom pictures) does not touch them.
+     */
+    var expressive by mutableStateOf(true)
+        private set
+    var animate by mutableStateOf(true)
+        private set
+    private const val LOOK_PREFS = "expressive_keyboard_icon_look"
+
+    private fun loadLook(context: Context) {
+        val p = context.applicationContext.getSharedPreferences(LOOK_PREFS, Context.MODE_PRIVATE)
+        expressive = p.getBoolean("expressive", true)
+        animate = p.getBoolean("animate", true)
+    }
+
+    fun setExpressive(context: Context, on: Boolean) {
+        context.applicationContext.getSharedPreferences(LOOK_PREFS, Context.MODE_PRIVATE).edit().putBoolean("expressive", on).apply()
+        expressive = on
+    }
+
+    fun setAnimate(context: Context, on: Boolean) {
+        context.applicationContext.getSharedPreferences(LOOK_PREFS, Context.MODE_PRIVATE).edit().putBoolean("animate", on).apply()
+        animate = on
+    }
+
     fun get(slot: String): CustomIcon? =
         user[slot] ?: scripted.values.firstNotNullOfOrNull { it[slot] } ?: manifest[slot]
 
@@ -120,6 +150,7 @@ object IconStore {
     fun ensureLoaded(context: Context) {
         if (loaded) return
         loaded = true
+        loadLook(context)
         reload(context)
     }
 
@@ -235,9 +266,10 @@ object IconStore {
 
 /** Иконка слота: своя (картинка/текст) или встроенная default. */
 @Composable
-fun SlotIcon(slot: String, tint: Color, size: Dp, default: @Composable () -> Unit) {
+fun SlotIcon(slot: String, tint: Color, size: Dp, pressed: Boolean = false, default: @Composable () -> Unit) {
     when (val c = IconStore.get(slot)) {
-        null -> default()
+        // your own icon first, then a plugin's; with neither, the Expressive set (or the old Material icon when that is switched off)
+        null -> if (IconStore.expressive && ExpressiveIcons.has(slot)) ExpressiveIcon(slot, tint, size, pressed) else default()
         is CustomIcon.Label -> IconLabel(c.text, tint, size)
         is CustomIcon.Picture -> Image(
             c.image, null, Modifier.size(size),
@@ -287,8 +319,12 @@ fun SpecIcon(spec: String, tint: Color, size: Dp) {
         spec == "@enter" -> GlyphIcon(Glyph.RETURN, tint, size)
         spec == "@shift" -> GlyphIcon(Glyph.SHIFT, tint, size)
         spec == "@grid" -> GlyphIcon(Glyph.GRID, tint, size)
-        spec.startsWith("@") -> NAMED_ICONS[spec.drop(1)]?.let { Icon(it, null, tint = tint, modifier = Modifier.size(size)) }
-            ?: IconLabel(spec.drop(1).take(2), tint, size)
+        spec.startsWith("@") -> {
+            val ex = if (IconStore.expressive) ExpressiveIcons.named(spec.drop(1)) else null
+            if (ex != null) ExpressiveIcon(ex, tint, size)
+            else NAMED_ICONS[spec.drop(1)]?.let { Icon(it, null, tint = tint, modifier = Modifier.size(size)) }
+                ?: IconLabel(spec.drop(1).take(2), tint, size)
+        }
         spec.startsWith("data:image") -> {
             val img = remember(spec) { IconStore.decodeDataUri(spec.removeSuffix("#tint")) }
             if (img != null) Image(img, null, Modifier.size(size), colorFilter = if (spec.endsWith("#tint")) ColorFilter.tint(tint) else null)
