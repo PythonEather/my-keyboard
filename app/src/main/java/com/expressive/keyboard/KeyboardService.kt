@@ -2707,8 +2707,14 @@ class ComposeKeyboardService : InputMethodService(),
         }
         when (key.type) {
             KeyType.CHARACTER -> {
-                // клавиша-команда из раскладки плагина
-                key.action?.let { if (ScriptHost.runCommand(it)) return }
+                // клавиша-команда: встроенная («@key/home» из своего макета) или из раскладки плагина
+                key.action?.let { a ->
+                    if (a.startsWith(FullLayouts.BUILTIN)) {
+                        scriptKey(a.removePrefix(FullLayouts.BUILTIN))
+                        return
+                    }
+                    if (ScriptHost.runCommand(a)) return
+                }
                 val typingShift = kb.shift
                 shiftBeforeKey = typingShift
                 val pi = panelInput
@@ -4327,6 +4333,7 @@ class ComposeKeyboardService : InputMethodService(),
             "home" -> sendDownUpKeyEvents(KeyEvent.KEYCODE_MOVE_HOME)
             "end" -> sendDownUpKeyEvents(KeyEvent.KEYCODE_MOVE_END)
             "escape" -> sendDownUpKeyEvents(KeyEvent.KEYCODE_ESCAPE)
+            "forward_delete" -> sendDownUpKeyEvents(KeyEvent.KEYCODE_FORWARD_DEL)
             "select_all" -> ic.performContextMenuAction(android.R.id.selectAll)
             "copy" -> ic.performContextMenuAction(android.R.id.copy)
             "cut" -> ic.performContextMenuAction(android.R.id.cut)

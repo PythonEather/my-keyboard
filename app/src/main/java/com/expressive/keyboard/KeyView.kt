@@ -344,11 +344,21 @@ internal fun KeyView(
     // без подложки плашки нет у обычных клавиш; Enter и включённый Shift остаются акцентными
     val plate = settings.keyBackground
     val accentKey = key.type == KeyType.ENTER || (key.type == KeyType.SHIFT && shift != ShiftState.OFF)
-    val colors = remember(key.type, shift, palette, plate) {
+    val colors = remember(key.type, key.tint, shift, palette, plate) {
         val c = keyColors(key.type, shift, palette)
-        if (!plate && !accentKey) c.copy(bg = Color.Transparent) else c
+        val tint = key.tint
+        when {
+            // свой цвет клавиши из своего макета важнее и темы, и режима «без подложки»
+            tint != null -> {
+                val own = Color(tint)
+                val onOwn = if (own.luminance() > 0.55f) Color.Black else Color.White
+                KeyColors(own, onOwn, lerp(own, onOwn, 0.25f), onOwn)
+            }
+            !plate && !accentKey -> c.copy(bg = Color.Transparent)
+            else -> c
+        }
     }
-    val style = remember(skin, key.type, key.label, shift, colors, plate) {
+    val style = remember(skin, key.type, key.label, key.tint, shift, colors, plate) {
         val st = skin?.styleFor(key.type, key.label)
         // включённый Shift заливается акцентом, иначе в стекле и контурах его состояние не видно
         val merged = if (st != null && key.type == KeyType.SHIFT && shift != ShiftState.OFF) {
@@ -356,8 +366,11 @@ internal fun KeyView(
                 fill = SkinFill.Solid(if (st.material == SkinMaterial.GLASS) colors.bg.copy(alpha = 0.85f) else colors.bg),
                 text = colors.fg, textGlow = null
             )
+        } else if (st != null && key.tint != null) {
+            // свой цвет клавиши: заливка и подпись — его
+            st.copy(fill = SkinFill.Solid(colors.bg), text = colors.fg, textGlow = null)
         } else st
-        if (merged != null && !plate && !accentKey) merged.withoutPlate() else merged
+        if (merged != null && !plate && !accentKey && key.tint == null) merged.withoutPlate() else merged
     }
     val skinCache = remember { SkinKeyCache() }
     // слияние с соседними клавишами: только у стекла, и только пока идёт анимация нажатия
@@ -370,7 +383,7 @@ internal fun KeyView(
     val upHint = if (isChar) remember(label, variants, hold, userSet) {
         hold ?: (if (userSet) UserVariants.primary(key.label) else null) ?: hintFor(label, variants)
     } else null
-    val fr = shapeFractions(key.type)
+    val fr = keyShapeFractions(key.type, key.shape)
     val glowOn = settings.keyGlow && KeyGlow.applies(settings.keyGlowKeys, key.type)
     // 12.0.0 beta 6: on a layout the glow is flat and takes the accent colour, unless the user picked a glow colour
     val layoutLook = skin?.adaptive == true
@@ -1058,7 +1071,7 @@ internal fun KeyView(
                 val st = style ?: return@drawBehind
                 val m = min(size.width, size.height)
                 var rest = fr.first * m
-                if (isChar) rest = min(rest, capPx)
+                if (isChar && key.shape == null) rest = min(rest, capPx)
                 drawSkinKey(st, colors, drawP, rest, fr.second * m, skinCache, backdrop, SKIN_SHADOW) { keyPosIn(holder, backdrop) }
             }
             // сама клавиша оформления — в отдельном слое-текстуре: неизменившиеся клавиши не перерисовываются каждый кадр
@@ -1067,7 +1080,7 @@ internal fun KeyView(
                 val p = drawP
                 val m = min(size.width, size.height)
                 var rest = fr.first * m
-                if (isChar) rest = min(rest, capPx)
+                if (isChar && key.shape == null) rest = min(rest, capPx)
                 val st = style
                 if (st != null) {
                     drawSkinKey(st, colors, p, rest, fr.second * m, skinCache, backdrop, SKIN_BODY) { keyPosIn(holder, backdrop) }
@@ -1087,7 +1100,7 @@ internal fun KeyView(
             .then(if (glowOn || spillOn) Modifier.drawBehind {
                 val m = min(size.width, size.height)
                 var rest = fr.first * m
-                if (isChar) rest = min(rest, capPx)
+                if (isChar && key.shape == null) rest = min(rest, capPx)
                 val o = keyOutline(style, drawP, rest, fr.second * m)
                 val path = glowPath ?: return@drawBehind
                 if (glowOn) drawKeyGlow(o, settings, glowColor, drawP, path, layoutLook)

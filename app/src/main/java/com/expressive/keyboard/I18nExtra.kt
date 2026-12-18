@@ -290,7 +290,37 @@ internal val EN_EXTRA: Map<String, String> = hashMapOf(
     "Отступ полосы сверху" to "Space above",
     "Скругление снизу" to "Bottom radius",
     "Скругление сверху" to "Top radius",
-    "Как в системе" to "System default"
+    "Как в системе" to "System default",
+    // свой полный макет текстом
+    "Весь макет текстом" to "Whole layout as text",
+    "Любые ряды и клавиши: ширина, высота, форма, цвет, команды (Home, Copy…), свои символы при удержании. Можно вставить готовый макет" to "Any rows and keys: width, height, shape, colour, commands (Home, Copy…), your own hold symbols. You can paste a ready-made layout",
+    "Это свой полный макет: меняйте его текстом или верните как было" to "This is a full custom layout: edit it as text or restore the default",
+    "Применить" to "Apply",
+    FullLayouts.HELP to "Each line is a row of keys. A letter, digit or sign is one key: qwerty or q w e r t y.\n\n" +
+        "Special keys: [SPACE:5] [SHIFT] [BACKSPACE] [ENTER] [SYMBOLS] [ABC] [PAGE] [GLOBE] [EMOJI] [GAP:0.5]. " +
+        "The number after “:” is the width (a normal key is 1).\n\n" +
+        "Commands: [HOME] [END] [LEFT] [RIGHT] [UP] [DOWN] [COPY] [CUT] [PASTE] [SELALL] [UNDO] [REDO] [TAB] [ESC] [FDEL] [WDEL].\n\n" +
+        "Your own key: {\"label\":\"→\",\"out\":\"->\",\"w\":1.5,\"hold\":[\"a\",\"b\"],\"act\":\"COPY\",\"shape\":\"pill\",\"color\":\"#FF8800\"}. " +
+        "label is the text on the key, out is what it types, w is the width, hold is the hold symbols, act is a command, " +
+        "shape is round, square, pill or sharp, color is the colour.\n\n" +
+        "Row height: @h=1.2 at the start of a line. Lines starting with # are notes. Write the signs [ ] { } \\ # with a \\ in front of them.",
+    "Строка {0}: {1}" to "Line {0}: {1}",
+    "Рядов не больше {0}" to "No more than {0} rows",
+    "В макете нет ни одного ряда" to "The layout has no rows",
+    "высота ряда — число от 0.5 до 1.6, например @h=1.2" to "row height is a number from 0.5 to 1.6, for example @h=1.2",
+    "нет закрывающей ]" to "missing closing ]",
+    "нет закрывающей }" to "missing closing }",
+    "после \\ нужен знак" to "a sign is needed after \\",
+    "лишняя {0}" to "extra {0}",
+    "в ряду нет клавиш" to "the row has no keys",
+    "в ряду больше {0} клавиш" to "the row has more than {0} keys",
+    "[{0}]: после «:» нужна ширина числом" to "[{0}]: the width after “:” must be a number",
+    "неизвестная клавиша [{0}]" to "unknown key [{0}]",
+    "не читается {…}: {0}" to "cannot read {…}: {0}",
+    "неизвестная команда «{0}»" to "unknown command “{0}”",
+    "у клавиши {…} нет \"label\"" to "the key {…} has no \"label\"",
+    "форма «{0}» неизвестна: round, square, pill или sharp" to "unknown shape “{0}”: use round, square, pill or sharp",
+    "цвет «{0}» не читается, пишите #RRGGBB" to "cannot read colour “{0}”, write #RRGGBB"
 )
 
 internal val ES_EXTRA: Map<String, String> = hashMapOf(

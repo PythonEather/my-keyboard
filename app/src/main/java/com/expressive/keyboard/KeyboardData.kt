@@ -165,7 +165,11 @@ data class KeyModel(
     /** Команда скрипта плагина "pluginId/команда" — клавиша вызывает её вместо ввода текста. */
     val action: String? = null,
     /** Клавиша добавлена в редакторе раскладки: она дополняет ряд, а не занимает чужое место. */
-    val added: Boolean = false
+    val added: Boolean = false,
+    /** Форма клавиши из своего макета: round, square, pill или sharp; null — как у темы. */
+    val shape: String? = null,
+    /** Свой цвет клавиши (ARGB) из своего макета; null — цвет темы. */
+    val tint: Int? = null
 ) {
     fun variants(upper: Boolean): List<String> {
         // свои символы пользователя важнее всего остального (настройка «Символы при удержании»)
@@ -487,6 +491,10 @@ object KeyboardLayouts {
                     }
                 }, r.heightWeight)
             }
+        }
+        // свой полный макет текстом (настройки → «Свои места клавиш» → «Весь макет текстом») заменяет раскладку целиком
+        user[FullLayouts.PREFIX + userLayoutId(lang, page)]?.let { lines ->
+            FullLayouts.build(lines, lang.spaceLabel, languages, lettersFor(lang))?.let { return it }
         }
         // свои места клавиш (настройки → «Свои места клавиш»)
         val order = user[userLayoutId(lang, page)]

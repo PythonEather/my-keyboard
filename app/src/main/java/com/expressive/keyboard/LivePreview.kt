@@ -144,8 +144,11 @@ internal fun LiveKeyboardPreview(settings: KeyboardSettings, modifier: Modifier 
     // the same height rule as the keyboard: the letter layout sets it, the symbol rows share that space
     val letters = lang.rows.size + 1
     val numbers = settings.showNumberRow
-    val rowWeight = letters + if (numbers) settings.numberRowScale else 0f
-    val rowGaps = letters - if (numbers) 0 else 1
+    val fullSize = remember(settings.userLayouts, lang, settings.numberRowScale) {
+        FullLayouts.size(settings.userLayoutMap[FullLayouts.id(KeyboardLayouts.userLayoutId(lang, 0))], settings.numberRowScale)
+    }
+    val rowWeight = if (fullSize != null) fullSize.first else letters + if (numbers) settings.numberRowScale else 0f
+    val rowGaps = if (fullSize != null) fullSize.second - 1 else letters - if (numbers) 0 else 1
     val bodyHeight = (shown.keyHeightDp * rowWeight + settings.rowSpacingDp * rowGaps).dp
 
     val spec = rememberSpec(shown)

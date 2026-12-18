@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 68
+
+- **Your whole keyboard layout as text:** Settings → Layout → **Whole layout as text**. Every line is a row of keys, so you can write any layout: `qwertyuiop` is ten keys, and special keys are `[SPACE:5] [SHIFT] [BACKSPACE] [ENTER] [SYMBOLS] [ABC] [PAGE] [GLOBE] [EMOJI] [GAP:0.5]` (the number after the colon is the width). The editor opens with the layout that is on the keyboard now, so you edit instead of starting from nothing. **Copy** and **Paste** buttons let you share a layout as text.
+- **Row height:** `@h=1.2` at the start of a line sets that row's height. The keyboard's own height follows the number of rows and their heights.
+- **Command keys:** `[HOME] [END] [LEFT] [RIGHT] [UP] [DOWN] [COPY] [CUT] [PASTE] [SELALL] [UNDO] [REDO] [TAB] [ESC] [FDEL] [WDEL]` (forward delete and delete word are new).
+- **Your own key:** `{"label":"→","out":"->","w":1.5,"hold":["a","b"],"act":"COPY","shape":"pill","color":"#FF8800"}` sets the text on the key, what it types, its width, its hold symbols, a command, its shape (round, square, pill, sharp) and its colour. A key with its own colour keeps it in every theme.
+- **Safe:** a mistake shows the line number and what is wrong, and nothing is saved until the text reads correctly. Plain letters keep their language hold variants. **Restore default** puts the normal layout back for that language and page only. While a text layout is on, the drag-and-drop key editor tells you instead of changing it.
+
 ## 12.2.0 beta 67
 
 - **Fixed: pressed keys are no longer cut off at the top.** With a Flair panel style (Sprout and the other new ones) the key grid sat inside a box that cropped everything to its size, even at rest. A key of the top row grows and lifts when pressed, so its top was cut flat at the edge of the grid, as if the toolbar lay over it. The grid is now cropped only while a panel is moving; at rest nothing is cropped, so the key can lift over the toolbar. The other panels keep their crop.

@@ -26,7 +26,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
@@ -343,9 +345,13 @@ internal fun LayoutEditorPage(settings: KeyboardSettings) {
     var page by remember { mutableStateOf(0) }
     var selected by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<EditorSlot?>(null) }
+    var fullEdit by remember { mutableStateOf(false) }
     val lang = languages.firstOrNull { it.id == langId } ?: languages.first()
     val id = KeyboardLayouts.userLayoutId(lang, page)
     val user = settings.userLayoutMap
+    // свой полный макет текстом заменяет раскладку целиком: перестановка клавиш на нём не действует
+    val fullId = FullLayouts.id(id)
+    val fullActive = user.containsKey(fullId)
     val langLabels = remember(languages) { languages.map { it.label } }
     // те же ряды, что на клавиатуре: с нижним рядом и рядом цифр
     val rows = remember(lang, lang.rows, page, user, settings.showGlobeKey, settings.showEmojiKey, settings.punctuationKeys, settings.spaceLeftKey, settings.spaceRightKey, settings.showNumberRow, langLabels, PluginRepository.layouts, ScriptHost.layoutOverrides) {
@@ -389,6 +395,11 @@ internal fun LayoutEditorPage(settings: KeyboardSettings) {
     fun sectionRows(section: String): List<List<EditorSlot>> = slots.filter { r -> r.firstOrNull()?.section == section }
 
     fun saveSection(section: String, rowsOf: List<List<KeyModel>>?) {
+        if (fullActive) {
+            android.widget.Toast.makeText(context, tr("Это свой полный макет: меняйте его текстом или верните как было"), android.widget.Toast.LENGTH_LONG).show()
+            selected = null
+            return
+        }
         UserLayouts.save(context, user, section, rowsOf?.let { UserLayouts.encode(it) })
         selected = null
     }
@@ -531,14 +542,78 @@ internal fun LayoutEditorPage(settings: KeyboardSettings) {
             tr("Новая клавиша с любым символом, словом или смайлом. Её можно перетащить на любое место"),
             onClick = { adding = pickedSlot?.let { it.section to it.row } ?: (id to 0) }
         )
-        if (user.containsKey(id) || (hasNumbers && user.containsKey(UserLayouts.NUMBERS))) {
+        ActionItem(
+            Icons.Rounded.Edit, "Весь макет текстом",
+            "Любые ряды и клавиши: ширина, высота, форма, цвет, команды (Home, Copy…), свои символы при удержании. Можно вставить готовый макет",
+            onClick = { fullEdit = true }
+        )
+        if (fullActive || user.containsKey(id) || (hasNumbers && user.containsKey(UserLayouts.NUMBERS))) {
             ActionItem(Icons.Rounded.RestartAlt, "Вернуть как было", "Только для этой раскладки", onClick = {
-                var next = user - id
+                var next = user - id - fullId
                 if (hasNumbers) next = next - UserLayouts.NUMBERS
                 UserLayouts.save(context, next, id, null)
                 selected = null
             })
         }
+    }
+
+    if (fullEdit) {
+        // текст макета: свой сохранённый или тот, что сейчас стоит на клавиатуре
+        var text by remember { mutableStateOf(user[fullId]?.joinToString("\n") ?: FullLayouts.export(rows)) }
+        var error by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { fullEdit = false },
+            icon = { Icon(Icons.Rounded.Edit, null) },
+            title = { Text(tr("Весь макет текстом")) },
+            text = {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(tr(FullLayouts.HELP), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = text, onValueChange = { text = it; error = null },
+                        minLines = 8, maxLines = 16,
+                        textStyle = androidx.compose.ui.text.TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 13.sp),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    val problem = error
+                    if (problem != null) Text(problem, color = cs.error, style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("keyboard layout", text))
+                            if (android.os.Build.VERSION.SDK_INT < 33) {
+                                android.widget.Toast.makeText(context, tr("Скопировано"), android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }) { Text(tr("Копировать")) }
+                        TextButton(onClick = {
+                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            val clip = cm.primaryClip
+                            val pasted = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(context).toString() else ""
+                            if (pasted.isNotBlank()) {
+                                text = pasted
+                                error = null
+                            }
+                        }) { Text(tr("Вставить")) }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val parsed = FullLayouts.parse(text)
+                    if (parsed.rows == null) {
+                        error = parsed.error
+                    } else {
+                        UserLayouts.save(context, user, fullId, text.lines())
+                        selected = null
+                        fullEdit = false
+                    }
+                }) { Text(tr("Применить")) }
+            },
+            dismissButton = { TextButton(onClick = { fullEdit = false }) { Text(tr("Отмена")) } }
+        )
     }
 
     adding?.let { start ->

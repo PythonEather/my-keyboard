@@ -680,8 +680,13 @@ internal fun KeyboardScreen(
     // The letter layout sets the height; symbol rows share that space.
     val letters = if (state.numberPad) 4 else lang.rows.size + 1
     val numbers = settings.showNumberRow && !state.numberPad
-    val rowWeight = letters + if (numbers) settings.numberRowScale else 0f
-    val rowGaps = letters - if (numbers) 0 else 1
+    // свой полный макет текстом сам задаёт число и высоту рядов
+    val fullSize = remember(settings.userLayouts, lang, settings.numberRowScale) {
+        FullLayouts.size(settings.userLayoutMap[FullLayouts.id(KeyboardLayouts.userLayoutId(lang, 0))], settings.numberRowScale)
+    }
+    val useFull = fullSize != null && !state.numberPad
+    val rowWeight = if (useFull) fullSize!!.first else letters + if (numbers) settings.numberRowScale else 0f
+    val rowGaps = if (useFull) fullSize!!.second - 1 else letters - if (numbers) 0 else 1
     val bodyHeight = (settings.keyHeightDp * rowWeight + settings.rowSpacingDp * rowGaps).dp
     val trailColor = LocalSkin.current?.trail ?: palette.accent.copy(alpha = 0.85f)
     val density = LocalDensity.current

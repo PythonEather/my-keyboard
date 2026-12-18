@@ -104,7 +104,10 @@ internal class PocketActions(
     override fun commitKey(key: KeyModel, text: String) {
         when (key.type) {
             KeyType.CHARACTER -> {
-                key.action?.let { if (ScriptHost.runCommand(it)) return }
+                key.action?.let { a ->
+                    if (a.startsWith(FullLayouts.BUILTIN)) return
+                    if (ScriptHost.runCommand(a)) return
+                }
                 val typed = if (ScriptHost.has("key")) (ScriptHost.filterKey(text) ?: return) else text
                 super.commitKey(key, typed)
             }
