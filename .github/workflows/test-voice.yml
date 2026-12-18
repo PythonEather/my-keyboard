@@ -1,0 +1,11 @@
+name: Test voice acting
+# Run by hand (Actions tab -> this workflow -> Run workflow). PocketLight Voice Acting: the shared state, the measuring of a take, the four MCP voice tools,
+# their team permissions and docs/MCP.md. It does not stop the APK build.
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/android-setup
+      - run: ./gradlew testDebugUnitTest --tests '*VoiceActingTest' --tests '*McpDocsTest' --tests '*McpTeamTest' --tests '*McpDispatcherTest' --stacktrace

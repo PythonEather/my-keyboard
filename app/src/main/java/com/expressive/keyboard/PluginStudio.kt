@@ -275,6 +275,16 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     var texturing by remember { mutableStateOf(false) }
     // 12.2.0 beta 22: the Sound Lab
     var soundLab by remember { mutableStateOf(false) }
+    // 12.2.0 beta 65: Voice Acting. The MCP sends lines, the user records them; [voiceOpen] is how many still wait (the red number on the Voice button)
+    var voiceActing by remember { mutableStateOf(false) }
+    var voiceOpen by remember(plugin.id) { mutableIntStateOf(VoiceDirector.open(plugin.id)) }
+    DisposableEffect(plugin.id) {
+        val changed: () -> Unit = { voiceOpen = VoiceDirector.open(plugin.id) }
+        VoiceDirector.listen(changed)
+        VoiceDirector.log = { project, line -> ScriptHost.log(project, line) }
+        voiceOpen = VoiceDirector.open(plugin.id)
+        onDispose { VoiceDirector.unlisten(changed) }
+    }
     var importingModel by remember { mutableStateOf(false) }
     // 12.2.0 beta 16: the mesh editor (the Mesh button of the docked top bar)
     var meshEditing by remember { mutableStateOf(false) }
@@ -533,6 +543,28 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             )
         }
     }
+    // 12.2.0 beta 65: a voice take that was kept goes into the installed project at once (so sound_info and kb.playAudio see it) and into the open
+    // package, without saving anything else that is waiting in the Studio. Returns null when it worked, or the reason it did not.
+    suspend fun keepVoice(path: String, wav: ByteArray): String? {
+        if (!isPkg || !editable) return uiL("This project cannot hold sound files.", "В этот проект нельзя добавлять звуки.")
+        val r = withContext(Dispatchers.IO) {
+            runCatching {
+                val before = pkgSaved
+                val after = PluginPackage.putBytes(before, path, wav, replace = true)
+                snaps.save(id, before)
+                PluginRepository.importText(context, after, startOn = if (unity && !PluginRepository.isEnabled(id)) false else null).getOrThrow()
+                after
+            }
+        }
+        return r.fold(
+            { after ->
+                pkgSaved = after
+                pkg = PluginPackage.putBytes(pkg, path, wav, replace = true)
+                null
+            },
+            { it.message ?: it.toString() }
+        )
+    }
     val unityTopBar: @Composable () -> Unit = {
         val ucs = MaterialTheme.colorScheme
         Row(
@@ -589,6 +621,18 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 Icon(Icons.Rounded.MusicNote, null, Modifier.size(16.dp))
                 Text(uiL("Sound", "Звук"), fontSize = 12.sp, maxLines = 1)
             }
+            // 12.2.0 beta 65: Voice sits next to Sound and keeps its label on every screen; the red number is how many lines wait for the user
+            if (isPkg && editable) Row(
+                Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(ucs.surfaceVariant).clickable(enabled = loaded) { voiceActing = true }.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(Icons.Rounded.Mic, null, Modifier.size(16.dp))
+                Text(uiL("Voice", "Голос"), fontSize = 12.sp, maxLines = 1)
+                if (voiceOpen > 0) Text(
+                    voiceOpen.toString(), fontSize = 10.sp, color = Color.White, maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFFC53A26)).padding(horizontal = 5.dp)
+                )
+            }
             // Textures sits in the toolbar, where it is easy to find
             if (isPkg && editable) Row(
                 Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(ucs.surfaceVariant).clickable(enabled = loaded) { texturing = true }.padding(horizontal = 8.dp),
@@ -636,6 +680,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     ) {
         if (texturing) TexturesDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { texturing = false })
         if (soundLab) SoundLabDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { soundLab = false })
+        if (voiceActing) VoiceActingDialog(project = plugin.id, onKeep = { path, wav -> keepVoice(path, wav) }, onClose = { voiceActing = false })
         if (meshEditing) MeshEditorDialog(
             pkg = pkg, pluginId = plugin.id,
             onSaved = { stored, glbPath ->

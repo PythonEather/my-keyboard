@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 65
+
+- **Voice Acting in PocketLight:** a **Voice** button on the Plugin Studio toolbar, next to Sound, with a red number for the lines that wait. The AI (over MCP) is the director: it sends a line and a delivery note. You are the actor: hold the red button and say it in your own voice (nothing is generated or cloned), play the take back, then Retake or Keep. A kept take is saved as `sounds/voice/<name>.wav` in the project and the project is saved, so `kb.playAudio` finds it. The panel is landscape, dark, with a live wave while you record and the length, peak and loudness of the take.
+- **MCP:** four new tools. `voice_line` sends one line or up to 12, `voice_status` shows what the user did (it can wait for the next change), `voice_feedback` puts a note from the director under a take, `voice_clear` empties the panel. The AI cannot hear, so takes are measured (length, peak, rms, clipping, a level word) and the notes say to judge only the numbers. No Write switch is needed; team slots need the assets permission (`voice_status` is open).
+- **Safe by design:** a take is only in memory until Keep, a name that is already a file in the project is refused unless `replace` is true, a take is cut at 20 seconds, and recording uses its own microphone handle that does not touch plugins listening with `kb.audio`.
+
 ## 12.2.0 beta 64
 
 - **New icon set, on by default:** the toolbar, the keys and the icon settings list now use one Expressive drawing style: a bold round-ended outline with a soft second tone behind it, in the colour of your theme (so every theme and every pressed state keeps working). Settings gear is a wavy cookie, like the badges of the app.

@@ -75,7 +75,7 @@ object McpTeam {
     private val PATH_NAMES = setOf("write_file", "replace_in_file", "lock_file", "move_file", "delete_file")
     private val SCRIPT_NAMES = setOf("set_controls", "write_mod", "edit_mod")
     private val SCENE_NAMES = setOf("edit_object", "add_object", "set_object_texture", "set_object_shader", "set_material_slot", "make_terrain", "import_heightmap", "edit_terrain")
-    private val ASSET_NAMES = setOf("import_model", "mesh_edit", "make_texture", "write_shader_graph", "make_sfx", "edit_sound", "remix_sound", "import_sound", "import_texture")
+    private val ASSET_NAMES = setOf("import_model", "mesh_edit", "make_texture", "write_shader_graph", "make_sfx", "edit_sound", "remix_sound", "import_sound", "voice_line", "voice_feedback", "voice_clear", "import_texture")
     private val PLAY_NAMES = setOf("set_enabled", "undo", "play_project", "stop_project", "run_mod", "restore_mod")
 
     private class Slot(val id: String, var name: String, var token: String) {

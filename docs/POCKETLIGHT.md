@@ -700,3 +700,18 @@ An AI can run out of usage in the middle of a job, and the phone cannot know: it
 - **The material buffer.** On OpenGL ES 3.0 the picture-yes-or-no, unlit, alpha-cut and reflection numbers of every instanced group go into one uniform buffer, written once a frame as a new buffer so the GPU never waits for the last frame, and each group binds its own record. Groups that follow each other with the same numbers share one record.
 - **Fallbacks.** If the phone refuses the block, or the first frames give a GL error, the plain uniforms are used from then on and the report says so.
 - **Always on (12.2.0 beta 63).** The two Diagnostics switches, "Sort 3D objects by material" and "Material buffer for instanced groups", are gone: both are the way PocketLight draws now. The material buffer still falls back to plain uniforms on a phone that refuses it.
+
+## Voice Acting (12.2.0 beta 65)
+
+The AI is the director and you are the voice actor. The AI sends a line (the words and a delivery note, for example "Help" and "Panicked and hopeless. Barely a whisper. Out of breath."), you say it in your own voice, and the take you keep becomes a sound in the game. Nothing is generated and nothing is cloned: the phone only records what you say.
+
+**On the phone.** Open a project in the Studio and tap **Voice** on the toolbar, next to Sound. A red number on the button is how many lines wait for you. The panel is landscape and shows one line at a time:
+
+- **The line.** The words, the director's note and "LINE 2 OF 6". **Skip line** leaves it out.
+- **Record.** Hold the red button and speak, let go to stop. A quick tap starts a take and a second tap ends it. A live wave and a timer show while it records. **Cancel take** throws it away. A take is cut at 20 seconds and a take under 0.3 seconds is refused as too short. The first time, Android asks for the microphone.
+- **Review.** Play the take back. The panel shows its length, its peak in dB and a loudness word: Silent, Clipping, Very quiet, Quiet or Good. These are measured, not heard: the panel cannot tell panic from calm. **Retake** records the line again and **Keep** saves it.
+- **Keep.** The take is saved as `sounds/voice/<name>.wav` (16-bit mono WAV, at most 44.1 kHz) in the project and the project is saved, so `kb.playAudio("sounds/voice/help.wav")` and the Sound Lab see it at once. Saving reloads the plugin like Save & Run, and the earlier version stays in Versions. Until Keep, a take is only in memory.
+
+**MCP.** `voice_line` sends one line, or up to 12 with `lines`, each with `text`, `note` and an optional file `name` (made from the text when left out; a name that is already a file is refused unless `replace` is true). `voice_status` lists the lines with their state (waiting, recorded not kept, kept with its file, skipped) and measures every take; with `wait_seconds` (1 to 20) and `since` (the `state:` code of the last answer) it waits until the user records or keeps something, so the AI hears about it without polling. `voice_feedback` puts a short note from the director under the take that waits for review, and with `retake: true` the panel suggests Retake. `voice_clear` empties the panel; files already kept stay. None of these needs the Write switch, because the user decides on every take. For a team slot, `voice_status` is open and the other three need the **assets** permission. The AI cannot hear a take: it judges length and level from the numbers and then measures the file with `sound_info`. The full text is in docs/MCP.md.
+
+**Limits.** Lines are held in memory for the app session (60 per project; finished ones go first), a take is at most 20 s (1.7 MB), and the microphone must be free: voice typing or a plugin that listens with `kb.audio` can hold it.
