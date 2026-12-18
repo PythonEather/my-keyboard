@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 67
+
+- **Fixed: pressed keys are no longer cut off at the top.** With a Flair panel style (Sprout and the other new ones) the key grid sat inside a box that cropped everything to its size, even at rest. A key of the top row grows and lifts when pressed, so its top was cut flat at the edge of the grid, as if the toolbar lay over it. The grid is now cropped only while a panel is moving; at rest nothing is cropped, so the key can lift over the toolbar. The other panels keep their crop.
+- **A smoother press:** the key used to jump to 60% of the press and stop dead. Now it starts a third of the way in (so the finger still gets an answer in the first frame) and settles in with a soft spring.
+- **A livelier release:** every built-in press animation (Shrink, Jelly, Spring, Sink, Jump, Squash, Tilt) lets go with a little rebound instead of a dead stop.
+- **Three new press animations:** **Silk** (a soft, deep press with a gentle settle), **Rubber** (squashes wide and flat, then wobbles back) and **Float** (the key rises under the finger).
+- **Hold feels alive:** while you hold a key that has variants, it slowly sinks a little deeper, like a spring-loaded button being charged. When the variants open, the key lets the charge go with a bounce. A normal release springs back from the deeper point. Nothing changes when the press animation is off (power saving).
+- **The variants open like a fan:** they come out of the selected bubble and spread to their places with one spring (the far ones start later and travel further), and the highlight starts on the selected bubble instead of sliding in from the first. The preview bubble of a plain press now rises out of the key with a softer pop.
+
 ## 12.2.0 beta 66
 
 - **The Studio follows the AI at once:** when the MCP saves a file, adds or moves an object or undoes a change, an open PocketLight Studio reads the project again, so the scene, code and Project panel update without closing the Studio. An open scene file is rebuilt from the new text. Unsaved edits in the Studio are kept and a note is shown instead of overwriting them.

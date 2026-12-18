@@ -499,8 +499,11 @@ internal fun KeyView(
                     val iw = max(1f, size.width - live.gx.toFloat())
                     val ih = max(1f, size.height - live.gy.toFloat())
                     skinCache.touch = down.position - inset
+                    // beta 67: the slow "charge" of a key that waits for a hold (started below); it stops the moment the finger leaves
+                    var chargeJob: Job? = null
                     // клавиша гаснет досрочно: палец уже жмёт следующую
                     val releaseEarly = {
+                        chargeJob?.cancel()
                         pressed = false
                         popup.clear(holder)
                         scope.launch { anim.animateTo(0f, spring(dampingRatio = 1f, stiffness = 1500f * live.speed2)) }
@@ -508,8 +511,10 @@ internal fun KeyView(
                     // нажатие видно в ближайшем же кадре: без запуска корутины «на потом» и без разгона пружины с нуля
                     if (live.settings.pressAnimation <= 0f) scope.launch(start = CoroutineStart.UNDISPATCHED) { anim.snapTo(1f) }
                     else scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                        anim.snapTo(max(anim.value, 0.6f))
-                        anim.animateTo(1f, spring(dampingRatio = 1f, stiffness = 4000f * live.speed2))
+                        // beta 67: the key starts a third of the way in, so the finger gets an answer in the very first frame, and then settles in
+                        // with a soft spring. It used to jump to 60% and stop dead, which looked like a click and not like a press
+                        anim.snapTo(max(anim.value, PRESS_IN_START))
+                        anim.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = PRESS_IN_STIFFNESS * live.speed2))
                     }
                     try {
                         when (k.type) {
@@ -798,6 +803,25 @@ internal fun KeyView(
                                 var holdAt = if ((holdable && !globeAction) || (globeAction && live.settings.globeLongPress != "OFF")) {
                                     down.uptimeMillis + live.settings.longPressMs.toLong()
                                 } else Long.MAX_VALUE
+                                // beta 67: while the finger waits for the hold, the key sinks a little deeper, like a spring-loaded button being
+                                // charged. A normal release springs back from that deeper point; the hold lets the charge go with a bounce
+                                if (holdAt != Long.MAX_VALUE && live.settings.pressAnimation > 0f) {
+                                    val waitMs = live.settings.longPressMs.toInt()
+                                    chargeJob = scope.launch {
+                                        delay(HOLD_CHARGE_AFTER_MS)
+                                        anim.animateTo(
+                                            1f + HOLD_CHARGE,
+                                            tween((waitMs - HOLD_CHARGE_AFTER_MS.toInt()).coerceAtLeast(80), easing = LinearOutSlowInEasing)
+                                        )
+                                    }
+                                }
+                                fun letGoCharge() {
+                                    chargeJob?.cancel()
+                                    chargeJob = null
+                                    if (live.settings.pressAnimation > 0f) {
+                                        scope.launch { anim.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = 900f * live.speed2)) }
+                                    }
+                                }
                                 var gesture = KeyGesture.CANCELED
                                 var last = down.position
                                 var lastT = down.uptimeMillis
@@ -898,6 +922,7 @@ internal fun KeyView(
                                         if (instant) act.replaceLast(tapOut, sym) else act.commitKey(k, sym)
                                     }
                                     KeyGesture.HOLD, KeyGesture.SLIDE -> if (globeAction) {
+                                        letGoCharge()
                                         act.keyTick()
                                         act.globeHold()
                                         // дождаться отпускания, чтобы оно не сработало как нажатие
@@ -910,6 +935,7 @@ internal fun KeyView(
                                         var sel = def
                                         val a = anchor() ?: a0
                                         if (a != null) popup.show(PopupState(holder, a.x, a.y, lbl, vars, sel, true))
+                                        letGoCharge()
                                         act.keyTick()
                                         // выбор — по ячейке под пальцем: так достаются все варианты, даже когда ряд
                                         // упёрся в край экрана и стоит не над клавишей
@@ -994,6 +1020,7 @@ internal fun KeyView(
                             }
                         }
                     } finally {
+                        chargeJob?.cancel()
                         Rollover.done(holder)
                         pressed = false
                         KeyPush.release(scope)
@@ -1208,11 +1235,17 @@ internal fun BoxScope.PopupBubbles(
     val style = remember(font) { TextStyle(fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp) }
     val items = if (s.expanded) s.variants else listOf(s.primary)
     val layouts = remember(items, style) { items.map { measurer.measure(AnnotatedString(it), style = style) } }
-    val selPos by animateFloatAsState(
-        if (s.expanded) s.selected.toFloat() else 0f,
-        spring(dampingRatio = 0.7f, stiffness = 700f),
-        label = "popupSel"
-    )
+    // beta 67: when the variants open, the highlight is already on the selected bubble (it used to start at the first one and slide across)
+    val selAnim = remember(s.expanded) { Animatable(if (s.expanded) s.selected.toFloat() else 0f) }
+    LaunchedEffect(s.expanded, s.selected) {
+        if (s.expanded) selAnim.animateTo(s.selected.toFloat(), spring(dampingRatio = 0.7f, stiffness = 700f))
+    }
+    // beta 67: a held key opens its variants like a fan: they come out of the selected bubble and spread to their places with one spring.
+    // 0 = all on the selected bubble, 1 = in place. The preview bubble of a plain press is always at 1.
+    val spread = remember(s.expanded) { Animatable(if (s.expanded && animStyle != "NONE") 0f else 1f) }
+    LaunchedEffect(s.expanded) {
+        if (s.expanded && animStyle != "NONE") spread.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 620f * speed * speed))
+    }
     // появление: пружина, из точки, выезд снизу, проявление или сразу
     val appear = remember { Animatable(if (animStyle == "NONE") 1f else if (animStyle == "ZOOM") 0.1f else if (animStyle == "POP") 0.5f else 0f) }
     LaunchedEffect(Unit) {
@@ -1221,7 +1254,7 @@ internal fun BoxScope.PopupBubbles(
             "NONE" -> Unit
             "ZOOM" -> appear.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 1300f * k))
             "SLIDE", "FADE" -> appear.animateTo(1f, spring(dampingRatio = 1f, stiffness = 1600f * k))
-            else -> appear.animateTo(1f, spring(dampingRatio = 0.65f, stiffness = 1500f * k))
+            else -> appear.animateTo(1f, spring(dampingRatio = 0.56f, stiffness = 1400f * k))
         }
     }
     val path = remember { Path() }
@@ -1236,6 +1269,7 @@ internal fun BoxScope.PopupBubbles(
             "FADE" -> alpha = appear.value.coerceIn(0f, 1f)
         }
     }) {
+        val selPos = selAnim.value
         val n = layouts.size
         val (rowLeft, slot) = popupRow(n, s.anchorX, size.width, density)
         // много вариантов — ячейки уже, и кружки уменьшаются вместе с ними
@@ -1249,6 +1283,12 @@ internal fun BoxScope.PopupBubbles(
         val baseCy = max(s.anchorTop - 4.dp.toPx() - selR, selR + margin)
         val emph = { i: Int -> if (n == 1) 1f else (1f - abs(i - selPos)).coerceIn(0f, 1f) }
         val sc = if (animStyle == "SLIDE" || animStyle == "FADE") 1f else appear.value
+        // beta 67: the fan. The bubbles of a held key all follow the same spring, the far ones start later and travel further, and they
+        // all end at exactly 1, so nothing is left off its place when the spring stops
+        val fan = animStyle != "SLIDE" && animStyle != "FADE" && animStyle != "NONE"
+        val unfold = spread.value
+        val selI = s.selected.coerceIn(0, max(0, n - 1))
+        val cxSel = if (n > 1) left + slot * (selI + 0.5f) else 0f
         // жидкое стекло: подсказка «вытекает» из клавиши каплей — перемычка с вогнутыми боками
         if (glass && n == 1 && keyWidth > 0f) {
             val r = selR * sc
@@ -1302,9 +1342,15 @@ internal fun BoxScope.PopupBubbles(
         }
         for (i in (0 until n).sortedBy { emph(it) }) {
             val e = emph(i)
-            val r = lerpF(baseR, selR, e) * sc
-            val cx = if (n == 1) left + width / 2f else left + slot * (i + 0.5f)
-            val cy = baseCy - e * 4.dp.toPx()
+            val far = if (n > 1) abs(i - selI) / (n - 1).toFloat() else 0f
+            val p = if (!fan || n == 1 || i == selI || unfold == 1f) 1f
+                else if (unfold <= 0f) 0f
+                else Math.pow(unfold.toDouble(), (1f + far).toDouble()).toFloat()
+            val grow = if (p == 1f) 1f else 0.35f + 0.65f * p
+            val r = lerpF(baseR, selR, e) * sc * grow
+            val cx = if (n == 1) left + width / 2f else cxSel + (left + slot * (i + 0.5f) - cxSel) * p
+            // the preview bubble rises out of the key while it grows (sc < 1), and a fanned bubble rises a little as it spreads
+            val cy = baseCy - e * 4.dp.toPx() + (1f - sc) * selR * 0.9f + (1f - p.coerceIn(0f, 1f)) * 6.dp.toPx()
             if (boxRadius != null) {
                 path.reset()
                 val hw = r * 0.82f
@@ -1333,3 +1379,10 @@ internal fun BoxScope.PopupBubbles(
 
 /** Режим пробела «свайп — язык, удержание — курсор»: сколько палец должен простоять, чтобы двигать курсор. */
 private const val BOTH_HOLD_MS = 250L
+
+// beta 67: the press feel. The key starts PRESS_IN_START of the way in and settles with a spring of PRESS_IN_STIFFNESS. A key that waits
+// for a hold waits HOLD_CHARGE_AFTER_MS, then sinks HOLD_CHARGE deeper (of the press) until the hold fires.
+private const val PRESS_IN_START = 0.32f
+private const val PRESS_IN_STIFFNESS = 2400f
+private const val HOLD_CHARGE = 0.14f
+private const val HOLD_CHARGE_AFTER_MS = 110L

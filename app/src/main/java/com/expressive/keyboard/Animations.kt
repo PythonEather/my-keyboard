@@ -101,14 +101,21 @@ data class PressAnim(
 object Anims {
     val presets = listOf(
         // возврат короткий: каждый кадр анимации — перерисовка всей клавиатуры, долгие покачивания грели телефон
-        PressAnim("scale", "Сжатие", 0.94f, 0.94f, damping = 0.8f, stiffness = 1400f),
-        PressAnim("jelly", "Желе", 1.07f, 0.93f, damping = 0.45f, stiffness = 1100f),
-        PressAnim("bounce", "Пружина", 1.07f, 1.07f, damping = 0.55f, stiffness = 1200f),
-        PressAnim("sink", "Вдавливание", 0.98f, 0.98f, lift = 2.5f, damping = 0.85f, stiffness = 1400f),
-        PressAnim("pop", "Прыжок", 1.1f, 1.1f, lift = -5f, damping = 0.5f, stiffness = 1000f),
-        PressAnim("squish", "Расплющивание", 1.12f, 0.82f, lift = 2f, damping = 0.5f, stiffness = 1000f),
-        PressAnim("tilt", "Наклон", 0.95f, 0.95f, rotate = -6f, damping = 0.55f, stiffness = 1000f),
+        // beta 67: every spring now lets go with a little rebound (a soft settle instead of a dead stop); the order of the first four and
+        // the last one must stay, the themes pick presets by place
+        PressAnim("scale", "Сжатие", 0.94f, 0.94f, damping = 0.66f, stiffness = 1250f),
+        PressAnim("jelly", "Желе", 1.07f, 0.93f, damping = 0.4f, stiffness = 1000f),
+        PressAnim("bounce", "Пружина", 1.07f, 1.07f, damping = 0.48f, stiffness = 1050f),
+        PressAnim("sink", "Вдавливание", 0.98f, 0.98f, lift = 2.5f, damping = 0.72f, stiffness = 1250f),
+        PressAnim("pop", "Прыжок", 1.1f, 1.1f, lift = -5f, damping = 0.44f, stiffness = 900f),
+        PressAnim("squish", "Расплющивание", 1.12f, 0.82f, lift = 2f, damping = 0.42f, stiffness = 900f),
+        PressAnim("tilt", "Наклон", 0.95f, 0.95f, rotate = -6f, damping = 0.5f, stiffness = 950f),
         PressAnim("fade", "Затухание", 0.97f, 0.97f, alpha = 0.5f, damping = 1f, stiffness = 1200f),
+        // beta 67: three new ones. Silk: a soft, deep press with a gentle settle. Rubber: squashes wide and flat, then wobbles back.
+        // Float: the key rises under the finger a little instead of sinking.
+        PressAnim("silk", "Silk", 0.955f, 0.94f, lift = 1f, damping = 0.6f, stiffness = 1150f),
+        PressAnim("rubber", "Rubber", 1.09f, 0.88f, lift = 1.5f, damping = 0.36f, stiffness = 850f),
+        PressAnim("float", "Float", 1.05f, 1.05f, lift = -3f, damping = 0.52f, stiffness = 900f),
         PressAnim("none", "Без анимации", 1f, 1f, damping = 1f, stiffness = 1500f)
     )
 

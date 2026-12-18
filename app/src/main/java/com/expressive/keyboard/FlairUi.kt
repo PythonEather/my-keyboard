@@ -35,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -109,7 +108,10 @@ internal fun FlairPanel(
         MorphPanel(morph ?: { null }, accent, { if (leave > 0f) 1f - leave else enter }, content)
         return
     }
-    Box(Modifier.fillMaxSize().clipToBounds()) {
+    // beta 67: a panel that moves is cropped to the panel area, but a panel at rest is not. The key grid used to be cropped all the time,
+    // so a pressed key of the top row (it grows and lifts) was cut flat at the top edge of the grid, as if the toolbar lay over it.
+    // Only the key grid is left uncropped at rest; the other panels keep their crop as before.
+    Box(Modifier.fillMaxSize().graphicsLayer { clip = !isKeys || enter < 0.999f || enter > 1.001f || leave > 0.001f }) {
         Box(
             Modifier.fillMaxSize().graphicsLayer {
                 if (isKeys) {
