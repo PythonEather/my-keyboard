@@ -7,7 +7,11 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.2.0beta62 | 2026-12-18 | _not committed yet_ | |
+| 12.2.0beta66 | 2026-12-18 | `2953bdd` | 12.2.0 beta 66: Studio follows the MCP live, played progress, View distance, Reset scene |
+| 12.2.0beta65 | 2026-12-18 | `2614ef2` | 12.2.0 beta 65: Voice Acting. A Voice button on the Studio toolbar, the MCP directs and you act with your own voice, and four MCP voice tools |
+| 12.2.0beta64 | 2026-12-18 | `8ddbf53` | 12.2.0 beta 64: Expressive icon set (default, old Material icons one switch away), spring move per icon, three new icon slots |
+| 12.2.0beta63 | 2026-12-18 | `1b8b48e` | 12.2.0 beta 63: add Snippets and make PocketLight rendering options permanent |
+| 12.2.0beta62 | 2026-12-18 | `fa56ec5` | 12.2.0 beta 62: smoother key vibration, Bangla digits on Shift and danda |
 | 12.2.0beta61 | 2026-12-18 | `3d00c36` | 12.2.0 beta 61: model order for the GPU and lower detail for far objects (meshoptimizer) |
 | 12.2.0beta60 | 2026-12-17 | `5f3d919` | 12.2.0 beta 60: plugin memory budget, no object limits, material batching |
 | 12.2.0beta59 | 2026-12-17 | `5590940` | 12.2.0 beta 59: max 1024 models and 4096 scene files |
