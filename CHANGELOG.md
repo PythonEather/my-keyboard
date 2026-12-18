@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 69
+
+- **4D keys:** one key with four swipes. `[4D:12345]` is tap `1`, swipe left `2`, up `3`, right `4`, down `5`. `[4D: [HOME][COPY][END][PASTE]]` is four commands (left, up, right, down) with no tap. Commands (`[DEL] [SPACE] [ENTER] [SHIFT] [GLOBE] [SLOT:2]` and all the editing ones) and signs can be mixed. The four small marks show on the key. Own keys can use `"dirs":["@HOME","a","b","c"]`.
+- **The whole layout is three pages:** a blank line starts the next page (letters, symbols 1, symbols 2). `[]` and `{}` on their own are two plain keys. **Whole layout as text** now shows and saves all three pages at once.
+- **Layout slots:** four saved layouts. Pick **Now / 1 / 2 / 3 / 4** in the layout editor, or put `[SLOT:2]` on a key (or on a 4D swipe) to switch at once. **Normal** brings the standard layout back; the slots stay saved.
+- **Text styles:** 25 styles (bold, italic, bold italic, serif, script, fraktur, double, mono, bubble, dark bubble, square, brackets, small caps, wide, tiny, upside down, underline, double line, crossed, slashed, overline). **Selection** writes the selected text, or the word at the cursor, in the style; **Normal** takes styles off. **Typing** writes the letters you type in the style until you turn it off. Not used in password fields. It is plain Unicode text, so it works in any app.
+- **Text style button instead of the microphone:** Settings → Appearance → **Text style button** (or choose **Text styles** in the right-button list). Hold it for voice input. With a style on, the button shows **Aa** written in that style. The panel grows out of the button with the panel animation you chose. There is also a **Text styles** button on the toolbar.
+
 ## 12.2.0 beta 68
 
 - **Your whole keyboard layout as text:** Settings → Layout → **Whole layout as text**. Every line is a row of keys, so you can write any layout: `qwertyuiop` is ten keys, and special keys are `[SPACE:5] [SHIFT] [BACKSPACE] [ENTER] [SYMBOLS] [ABC] [PAGE] [GLOBE] [EMOJI] [GAP:0.5]` (the number after the colon is the width). The editor opens with the layout that is on the keyboard now, so you edit instead of starting from nothing. **Copy** and **Paste** buttons let you share a layout as text.

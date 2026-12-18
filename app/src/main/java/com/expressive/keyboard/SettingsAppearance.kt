@@ -721,12 +721,19 @@ internal fun KeysPage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
         ToggleItem(Icons.Outlined.Mic, "Кнопка микрофона", null, settings.showMicButton) {
             KeyboardPrefs.edit(context) { putBoolean("show_mic_button", it) }
         }
+        // beta 69: the quick switch. On, the button opens the text styles (bold, script, bubble...); hold it for voice input
+        AnimatedVisibility(settings.showMicButton) {
+            ToggleItem(
+                Icons.Rounded.TextFields, "Text style button", "Swap the microphone for the text styles button. Hold it for voice input",
+                settings.micAction == "STYLE"
+            ) { KeyboardPrefs.edit(context) { putString("mic_action", if (it) "STYLE" else "VOICE") } }
+        }
         AnimatedVisibility(settings.showMicButton) {
             ChoiceItem(
                 Icons.Rounded.TouchApp, "Кнопка справа вверху", "Что делает кнопка микрофона. Удержание — голосовой ввод",
                 listOf(
                     "VOICE" to "Микрофон", "EMOJI" to "Эмодзи", "CLIPBOARD" to "Буфер", "TRANSLATE" to "Перевод",
-                    "GIF" to "GIF", "UNDO" to "Отменить", "HIDE" to "Скрыть", "LANG" to "Смена языка"
+                    "GIF" to "GIF", "UNDO" to "Отменить", "HIDE" to "Скрыть", "LANG" to "Смена языка", "STYLE" to "Text styles"
                 ), settings.micAction
             ) { v -> KeyboardPrefs.edit(context) { putString("mic_action", v) } }
         }

@@ -284,7 +284,10 @@ internal fun HeaderBar(
         if (settings.showMicButton && !sideHidden) {
             // правая кнопка: микрофон или другое действие из настроек («Кнопка справа»)
             val act = settings.micAction
+            // beta 69: where the button is, so the text styles panel grows out of it and closes back into it
+            val micCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
             val onMic: () -> Unit = when (act) {
+                "STYLE" -> { { PanelMorph.note(ActivePanel.TEXT_STYLE, micCoords[0], color = palette.accent); actions.togglePanel(ActivePanel.TEXT_STYLE) } }
                 "EMOJI" -> { { actions.togglePanel(ActivePanel.EMOJI) } }
                 "CLIPBOARD" -> { { actions.togglePanel(ActivePanel.CLIPBOARD) } }
                 "TRANSLATE" -> { { actions.togglePanel(ActivePanel.TRANSLATE) } }
@@ -305,10 +308,22 @@ internal fun HeaderBar(
                 "UNDO" -> Icons.AutoMirrored.Rounded.Undo
                 "HIDE" -> Icons.Rounded.KeyboardHide
                 "LANG" -> Icons.Rounded.Language
+                "STYLE" -> Icons.Rounded.TextFields
                 else -> Icons.Outlined.Mic
             }
             val mic: @Composable BoxScope.() -> Unit = {
+                Box(Modifier.matchParentSize().onGloballyPositioned { micCoords[0] = it })
                 when (act) {
+                    // with a style on, the button shows "Aa" written in that style, so it is seen at a glance that typing is styled
+                    "STYLE" -> {
+                        val sid = state.textStyle
+                        if (sid != null) {
+                            Text(
+                                TextStyles.apply(sid, "Aa"), color = btnFg, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                                maxLines = 1, softWrap = false
+                            )
+                        } else Icon(micIcon, null, tint = btnFg, modifier = Modifier.size(22.dp))
+                    }
                     "VOICE" -> SlotIcon("mic", btnFg, 22.dp) { Icon(micIcon, null, tint = btnFg, modifier = Modifier.size(22.dp)) }
                     "LANG" -> SlotIcon("globe", btnFg, 22.dp) { Icon(micIcon, null, tint = btnFg, modifier = Modifier.size(22.dp)) }
                     else -> Icon(micIcon, null, tint = btnFg, modifier = Modifier.size(22.dp))
@@ -721,6 +736,7 @@ object Toolbar {
         add(ToolDef("gif", "GIF", "gif", Icons.Rounded.GifBox, null))
         add(ToolDef("clipboard", tr("Буфер обмена"), "clipboard", Icons.Rounded.ContentPaste, null))
         add(ToolDef("text_edit", tr("Text editing"), "text_edit", Icons.Rounded.Edit, null))
+        add(ToolDef("text_style", tr("Text styles"), null, Icons.Rounded.TextFields, null))
         add(ToolDef("emoji", tr("Эмодзи"), "emoji", Icons.Rounded.EmojiEmotions, null))
         add(ToolDef("one_handed", tr("Одна рука"), "one_handed", Icons.Rounded.SwapHoriz, null))
         add(ToolDef("floating", tr("Плавающая клавиатура"), "floating", Icons.Rounded.PictureInPictureAlt, null))
@@ -791,6 +807,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
         "gif" -> ActivePanel.GIF
         "clipboard" -> ActivePanel.CLIPBOARD
         "text_edit" -> ActivePanel.TEXT_EDIT
+        "text_style" -> ActivePanel.TEXT_STYLE
         "emoji" -> ActivePanel.EMOJI
         else -> null
     }
@@ -809,6 +826,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
             id == "gif" -> actions.togglePanel(ActivePanel.GIF)
             id == "clipboard" -> actions.togglePanel(ActivePanel.CLIPBOARD)
             id == "text_edit" -> actions.togglePanel(ActivePanel.TEXT_EDIT)
+            id == "text_style" -> actions.togglePanel(ActivePanel.TEXT_STYLE)
             id == "emoji" -> actions.togglePanel(ActivePanel.EMOJI)
             id == "one_handed" -> KeyboardPrefs.edit(context) { putString("one_handed", if (settings.oneHanded == "OFF") "RIGHT" else "OFF") }
             id == "floating" -> KeyboardPrefs.edit(context) { putBoolean("floating_keyboard", !settings.floating) }
@@ -900,6 +918,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
                     "gif" -> state.panel == ActivePanel.GIF || state.panel == ActivePanel.GIF_SEARCH
                     "clipboard" -> state.panel == ActivePanel.CLIPBOARD
                     "text_edit" -> state.panel == ActivePanel.TEXT_EDIT
+                    "text_style" -> state.panel == ActivePanel.TEXT_STYLE || state.textStyle != null
                     "emoji" -> state.panel == ActivePanel.EMOJI || state.panel == ActivePanel.EMOJI_SEARCH
                     "one_handed" -> settings.oneHanded != "OFF"
                     "floating" -> settings.floating

@@ -194,6 +194,8 @@ class KeyboardState {
     var toolsDismissed by mutableStateOf(false)
     /** Режим выделения на панели редактирования: стрелки расширяют выделение, как с зажатым Shift. */
     var selectMode by mutableStateOf(false)
+    /** beta 69: the text style the keys type in (an id of TextStyles), or null for plain typing. */
+    var textStyle by mutableStateOf<String?>(null)
     /** Запрос поиска GIF: набирается в строке над клавиатурой, по Enter — результаты в панели GIF. */
     var gifQuery by mutableStateOf("")
     var pluginTab by mutableStateOf("")

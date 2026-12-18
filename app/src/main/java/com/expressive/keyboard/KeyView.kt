@@ -380,7 +380,7 @@ internal fun KeyView(
         DisposableEffect(holder) { onDispose { GlassMerge.remove(holder) } }
     }
     val isChar = key.type == KeyType.CHARACTER
-    val upHint = if (isChar) remember(label, variants, hold, userSet) {
+    val upHint = if (isChar && key.dirs == null) remember(label, variants, hold, userSet) {
         hold ?: (if (userSet) UserVariants.primary(key.label) else null) ?: hintFor(label, variants)
     } else null
     val fr = keyShapeFractions(key.type, key.shape)
@@ -530,7 +530,10 @@ internal fun KeyView(
                         anim.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = PRESS_IN_STIFFNESS * live.speed2))
                     }
                     try {
-                        when (k.type) {
+                        // beta 69: a 4D key (four swipes) has its own short gesture and leaves the typing keys' hold and glide alone
+                        if (k.dirs != null) {
+                            fourDGesture(k, live.liveUpper(), act, holder, id, down, slop * 1.3f) { releaseEarly() }
+                        } else when (k.type) {
                             KeyType.ENTER -> {
                                 if (live.editorEnter && (live.settings.enterHoldSend || live.settings.enterHoldNewline)) {
                                     val released = withTimeoutOrNull(live.settings.enterHoldMs.toLong()) { awaitPressEnd(id) }
@@ -1168,6 +1171,7 @@ internal fun KeyView(
                 modifier = labelFx
             )
         }
+        key.dirs?.let { FourDHints(it, fg, font) }
         if (hint != null) {
             // у скруглённой клавиши угол «съедает» подсказку: отступ растёт вместе со скруглением,
             // иначе «@» у правого верхнего края вылезает за плашку
@@ -1185,6 +1189,73 @@ internal fun KeyView(
             )
         }
     }
+    }
+}
+
+/** beta 69: what a 4D key does for an item: types it, or runs the command (items that start with "@key/"). */
+private fun fourDFire(act: KeyboardActions, item: String, upper: Boolean) {
+    if (item.isEmpty()) return
+    if (item.startsWith(FullLayouts.BUILTIN)) {
+        act.commitKey(KeyModel(item.removePrefix(FullLayouts.BUILTIN), action = item), "")
+    } else {
+        act.commitKey(KeyModel(item), if (upper) item.uppercase() else item)
+    }
+}
+
+/**
+ * beta 69: the gesture of a 4D key. A tap does the tap item (none on a key without a tap); a swipe of [minDist] or more does the item of its
+ * direction (left, up, right, down) when the finger goes up. A tick tells the finger the moment a swipe reaches an item. A key that is rolled
+ * over by the next finger does its tap at once, like the other keys.
+ */
+private suspend fun AwaitPointerEventScope.fourDGesture(
+    key: KeyModel, upper: Boolean, act: KeyboardActions, holder: Any, id: PointerId,
+    down: PointerInputChange, minDist: Float, releaseEarly: () -> Unit
+) {
+    val dirs = key.dirs ?: return
+    val tapItem = if (key.dirsNoTap) "" else (key.action ?: key.output ?: key.label)
+    var fired = false
+    Rollover.press(holder) {
+        if (!fired) {
+            fired = true
+            fourDFire(act, tapItem, upper)
+            releaseEarly()
+        }
+    }
+    var dir = -1
+    while (true) {
+        val ch = awaitPointerEvent().changes.firstOrNull { it.id == id } ?: break
+        val d = ch.position - down.position
+        val now = if (d.getDistance() < minDist) -1 else if (abs(d.x) >= abs(d.y)) (if (d.x < 0f) 0 else 2) else (if (d.y < 0f) 1 else 3)
+        if (now != dir) {
+            dir = now
+            if (!fired && now >= 0 && dirs.getOrElse(now) { "" }.isNotEmpty()) act.keyTick()
+        }
+        if (!ch.pressed) {
+            if (!fired) {
+                fired = true
+                fourDFire(act, if (dir >= 0) dirs.getOrElse(dir) { "" } else tapItem, upper)
+            }
+            break
+        }
+        if (dir >= 0) ch.consume()
+    }
+    Rollover.done(holder)
+}
+
+/** beta 69: the four small marks of a 4D key at its left, top, right and bottom edge. */
+@Composable
+private fun BoxScope.FourDHints(dirs: List<String>, color: Color, font: FontFamily) {
+    val c = color.copy(alpha = 0.55f)
+    val places = listOf(Alignment.CenterStart, Alignment.TopCenter, Alignment.CenterEnd, Alignment.BottomCenter)
+    for (i in 0 until 4) {
+        val t = FullLayouts.hintLabel(dirs.getOrElse(i) { "" })
+        if (t.isEmpty()) continue
+        Text(
+            t,
+            modifier = Modifier.align(places[i]).padding(horizontal = 3.dp, vertical = 1.dp),
+            color = c, fontFamily = font, fontWeight = FontWeight.Bold,
+            fontSize = 8.sp, lineHeight = 8.sp, maxLines = 1, softWrap = false
+        )
     }
 }
 

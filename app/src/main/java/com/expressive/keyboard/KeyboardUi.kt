@@ -848,7 +848,7 @@ internal fun KeyboardScreen(
         ShockwaveLayer(settings.shockwave && settings.shockwaveRing, palette.accent)
         // the typing glow belongs to the typing keys: it is not drawn over the clipboard, emoji, GIF, voice and plugin panels
         val glowPanel = panel != ActivePanel.CLIPBOARD && panel != ActivePanel.EMOJI && panel != ActivePanel.GIF && panel != ActivePanel.TEXT_EDIT &&
-            panel != ActivePanel.VOICE && panel != ActivePanel.PLUGINS
+            panel != ActivePanel.TEXT_STYLE && panel != ActivePanel.VOICE && panel != ActivePanel.PLUGINS
         if (glowPanel) TypingGlowLayer(settings, palette.accent)
         if (!inGame) ScriptOverlayLayer()
         if (fullscreen) {
@@ -884,6 +884,7 @@ internal fun PanelBody(
         ActivePanel.GIF -> GifPanel(state, actions, settings, palette, font)
         ActivePanel.CLIPBOARD -> ClipboardPanel(state, actions, palette, font)
         ActivePanel.TEXT_EDIT -> TextEditPanel(state, actions, palette, font)
+        ActivePanel.TEXT_STYLE -> TextStylePanel(state, actions, palette, font)
         ActivePanel.VOICE -> VoicePanel(state, actions, voice, palette, font, spec)
         ActivePanel.PLUGINS -> PluginTrustGate(settings, scrollable = true) { PluginsPanel(state, actions, palette, font) }
         else -> KeyArea(state, lang, actions, settings, palette, font, popup, layer, glide)

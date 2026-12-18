@@ -311,8 +311,13 @@ object UserLayouts {
     }
 
     fun save(context: Context, current: Map<String, List<String>>, id: String, order: List<String>?) {
+        saveMany(context, current, mapOf(id to order))
+    }
+
+    /** beta 69: several layouts in one write (a null value removes that layout), so the keyboard never shows a half-changed set. */
+    fun saveMany(context: Context, current: Map<String, List<String>>, changes: Map<String, List<String>?>) {
         val next = current.toMutableMap()
-        if (order == null) next.remove(id) else next[id] = order
+        for ((id, order) in changes) if (order == null) next.remove(id) else next[id] = order
         val o = JSONObject()
         next.forEach { (k, v) -> o.put(k, JSONArray(v)) }
         KeyboardPrefs.edit(context) { putString(KEY, if (next.isEmpty()) "" else o.toString()) }
@@ -542,6 +547,21 @@ internal fun LayoutEditorPage(settings: KeyboardSettings) {
             tr("Новая клавиша с любым символом, словом или смайлом. Её можно перетащить на любое место"),
             onClick = { adding = pickedSlot?.let { it.section to it.row } ?: (id to 0) }
         )
+        // beta 69: quick switch between the saved layouts
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(tr("Layout slot"), style = MaterialTheme.typography.labelLarge, color = cs.primary)
+            ButtonGroup(
+                listOf("0" to tr("Normal")) + (1..FullLayouts.SLOTS).map { n -> n.toString() to n.toString() },
+                LayoutSlots.active(user).toString()
+            ) { v ->
+                val n = v.toInt()
+                if (n == 0) LayoutSlots.off(context, user, lang) else {
+                    val problem = LayoutSlots.use(context, user, lang, n)
+                    if (problem != null) android.widget.Toast.makeText(context, problem, android.widget.Toast.LENGTH_SHORT).show()
+                }
+                selected = null
+            }
+        }
         ActionItem(
             Icons.Rounded.Edit, "Весь макет текстом",
             "Любые ряды и клавиши: ширина, высота, форма, цвет, команды (Home, Copy…), свои символы при удержании. Можно вставить готовый макет",
@@ -558,8 +578,27 @@ internal fun LayoutEditorPage(settings: KeyboardSettings) {
     }
 
     if (fullEdit) {
-        // текст макета: свой сохранённый или тот, что сейчас стоит на клавиатуре
-        var text by remember { mutableStateOf(user[fullId]?.joinToString("\n") ?: FullLayouts.export(rows)) }
+        // beta 69: the text holds the whole layout: letters, then symbols 1 and symbols 2, a blank line between the pages
+        val pageIds = remember(lang, user) { LayoutSlots.pageIds(lang) }
+        val currentText = remember(lang, user, rows) {
+            val sb = StringBuilder(FullLayouts.BEGIN).append('\n')
+            for (p in 0..2) {
+                if (p > 0) sb.append('\n')
+                val saved = user[FullLayouts.id(pageIds[p])]
+                val body = if (saved != null) FullLayouts.pageBody(saved) else {
+                    val pageRows = if (p == page) rows else KeyboardLayouts.rows(
+                        lang, p, settings.showNumberRow && p == 0, settings.showGlobeKey, settings.showEmojiKey, settings.punctuationKeys,
+                        langLabels, settings.spaceLeftKey, settings.spaceRightKey, user
+                    )
+                    FullLayouts.exportRows(pageRows).trim('\n')
+                }
+                sb.append(body).append('\n')
+            }
+            sb.append(FullLayouts.END).toString()
+        }
+        // 0: the layout in use, without a slot; 1…4: a saved layout
+        var slot by remember { mutableStateOf(LayoutSlots.active(user)) }
+        var text by remember { mutableStateOf(LayoutSlots.text(user, slot) ?: currentText) }
         var error by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { fullEdit = false },
@@ -571,6 +610,18 @@ internal fun LayoutEditorPage(settings: KeyboardSettings) {
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(tr(FullLayouts.HELP), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Text(tr(FullLayouts.HELP_NEW), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Text(tr("Layout slot"), style = MaterialTheme.typography.labelLarge, color = cs.primary)
+                    ButtonGroup(
+                        listOf("0" to tr("Now")) + (1..FullLayouts.SLOTS).map { n ->
+                            n.toString() to (if (LayoutSlots.text(user, n) != null) "$n \u25CF" else n.toString())
+                        },
+                        slot.toString()
+                    ) { v ->
+                        slot = v.toInt()
+                        text = (if (slot == 0) null else LayoutSlots.text(user, slot)) ?: currentText
+                        error = null
+                    }
                     OutlinedTextField(
                         value = text, onValueChange = { text = it; error = null },
                         minLines = 8, maxLines = 16,
@@ -602,13 +653,26 @@ internal fun LayoutEditorPage(settings: KeyboardSettings) {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val parsed = FullLayouts.parse(text)
-                    if (parsed.rows == null) {
-                        error = parsed.error
+                    if (slot > 0) {
+                        // a slot keeps the text and becomes the layout in use
+                        val problem = LayoutSlots.save(context, user, lang, slot, text)
+                        if (problem != null) error = problem else {
+                            selected = null
+                            fullEdit = false
+                        }
                     } else {
-                        UserLayouts.save(context, user, fullId, text.lines())
-                        selected = null
-                        fullEdit = false
+                        val parsed = FullLayouts.parsePages(text)
+                        val pages = parsed.pages
+                        if (pages == null) {
+                            error = parsed.error
+                        } else {
+                            val changes = LinkedHashMap<String, List<String>?>()
+                            pages.forEachIndexed { i, lines -> changes[FullLayouts.id(pageIds[i])] = lines }
+                            changes[FullLayouts.SLOT_ACTIVE] = null
+                            UserLayouts.saveMany(context, user, changes)
+                            selected = null
+                            fullEdit = false
+                        }
                     }
                 }) { Text(tr("Применить")) }
             },

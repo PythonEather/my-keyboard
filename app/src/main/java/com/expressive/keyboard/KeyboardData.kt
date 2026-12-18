@@ -145,8 +145,8 @@ enum class ShiftState { OFF, SINGLE, CAPS_LOCK }
 /** EMOJI_SEARCH / GIF_SEARCH — поиск: клавиатура печатает в строку поиска. */
 /** AI_WRITE — панель «ИИ» над клавиатурой, AI_PROMPT — клавиатура печатает своё указание для ИИ. */
 /** SCRIPT_INPUT — клавиатура печатает в поле ввода мода (kb.prompt и элемент input на панели мода). */
-/** TEXT_EDIT (12.0.0 beta 6) is the Advanced text editing panel. */
-enum class ActivePanel { KEYBOARD, EMOJI, EMOJI_SEARCH, TRANSLATE, GIF, GIF_SEARCH, CLIPBOARD, VOICE, PLUGINS, AI_WRITE, AI_PROMPT, SCRIPT_INPUT, TEXT_EDIT }
+/** TEXT_EDIT (12.0.0 beta 6) is the Advanced text editing panel. TEXT_STYLE (12.2.0 beta 69) is the text styles panel (bold, script, bubble...). */
+enum class ActivePanel { KEYBOARD, EMOJI, EMOJI_SEARCH, TRANSLATE, GIF, GIF_SEARCH, CLIPBOARD, VOICE, PLUGINS, AI_WRITE, AI_PROMPT, SCRIPT_INPUT, TEXT_EDIT, TEXT_STYLE }
 
 @Immutable
 data class KeyModel(
@@ -169,7 +169,14 @@ data class KeyModel(
     /** Форма клавиши из своего макета: round, square, pill или sharp; null — как у темы. */
     val shape: String? = null,
     /** Свой цвет клавиши (ARGB) из своего макета; null — цвет темы. */
-    val tint: Int? = null
+    val tint: Int? = null,
+    /**
+     * 12.2.0 beta 69, 4D key: what a swipe left, up, right and down does (always four entries; "" is nothing). An entry is text to type, or a
+     * command written FullLayouts.BUILTIN + name ("@key/home").
+     */
+    val dirs: List<String>? = null,
+    /** A 4D key without a tap: only the four swipes work (the label is just a mark in the middle). */
+    val dirsNoTap: Boolean = false
 ) {
     fun variants(upper: Boolean): List<String> {
         // свои символы пользователя важнее всего остального (настройка «Символы при удержании»)

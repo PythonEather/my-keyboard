@@ -732,6 +732,8 @@ class ComposeKeyboardService : InputMethodService(),
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        // beta 69: a text style is for the field it was turned on in
+        if (!restarting) kb.textStyle = null
         WindowTrace.add("input view start, restarting=$restarting")
         moveLifecycle(Lifecycle.State.RESUMED)
         // разрешение могли выдать, пока клавиатура была скрыта (например, из настроек) — обновляем панель
@@ -2745,7 +2747,9 @@ class ComposeKeyboardService : InputMethodService(),
                         if (BetaPrefs.keyHeatmap && !flags.isPassword && !privateNow && typed.length == 1) {
                             KeyAccuracyStore.press(this, typed.lowercase(), pendingTouch?.dx, pendingTouch?.dy)
                         }
-                        typeCharacter(typographic(typed), pendingTouch, typingShift)
+                        // beta 69: with a text style on, the letters are typed in that style (not in password fields)
+                        val styled = kb.textStyle?.let { if (flags.isPassword) null else TextStyles.typed(it, typed) }
+                        if (styled != null) typeStyled(styled) else typeCharacter(typographic(typed), pendingTouch, typingShift)
                     }
                 }
                 pendingTouch = null
@@ -3892,6 +3896,17 @@ class ComposeKeyboardService : InputMethodService(),
     override fun editKey(id: String) {
         val ic = currentInputConnection ?: return
         HapticsEngine.tick(this, inputView, settings)
+        // beta 69: text styles. "style:<id>" writes the selection (or the word) in the style, "style:plain" takes styles off,
+        // "styletype:<id>" types in the style from now on, "styletype:off" goes back to plain typing
+        if (id.startsWith("style:")) {
+            applyTextStyle(ic, id.removePrefix("style:"))
+            return
+        }
+        if (id.startsWith("styletype:")) {
+            val sid = id.removePrefix("styletype:")
+            kb.textStyle = if (TextStyles.get(sid) != null) sid else null
+            return
+        }
         if (advancedEdit(ic, id)) return
         if (id == "select") {
             kb.selectMode = !kb.selectMode
@@ -4428,8 +4443,82 @@ class ComposeKeyboardService : InputMethodService(),
             "backspace", "delete" -> deleteBackward()
             "shift" -> toggleShift()
             "language", "globe" -> toggleLanguage()
-            else -> pluginKey(ic, name)
+            else -> if (name.startsWith(FullLayouts.SLOT_COMMAND)) {
+                useLayoutSlot(name.removePrefix(FullLayouts.SLOT_COMMAND).toIntOrNull() ?: return)
+            } else pluginKey(ic, name)
         }
+    }
+
+    /** beta 69: a [SLOT:n] key switches the keyboard to the saved layout n. */
+    private fun useLayoutSlot(n: Int) {
+        val problem = LayoutSlots.use(this, settings.userLayoutMap, kb.language, n)
+        HapticsEngine.tick(this, inputView, settings)
+        Toast.makeText(this, problem ?: tr("Layout {0}", n), Toast.LENGTH_SHORT).show()
+    }
+
+    /** beta 69: letters typed while a text style is on; typed as plain text, the word predictor does not follow them. */
+    private fun typeStyled(text: String) {
+        val ic = currentInputConnection ?: return
+        finishComposing(ic)
+        undo = null
+        autoSpace = false
+        lastActionWasSpace = false
+        tokenHasSymbol = true
+        ic.beginBatchEdit()
+        try {
+            icCommit(ic, text)
+        } finally {
+            ic.endBatchEdit()
+        }
+    }
+
+    /**
+     * beta 69: the word around the cursor, selected. Like the editing panel's word, but a word written in a text style counts as well:
+     * its letters are outside the basic plane (two chars each), circled or marked with combining lines.
+     */
+    private fun styleSelectWord(ic: InputConnection): Boolean {
+        val sel = teSelection(ic) ?: return false
+        val before = ic.timedBefore(80, "styleSelectWord")?.toString().orEmpty()
+        val after = ic.timedAfter(80, "styleSelectWord")?.toString().orEmpty()
+        fun inWord(c: Char): Boolean {
+            if (c.isLetterOrDigit() || c.isSurrogate() || c == '_' || c == '\'' || c == '\u2019') return true
+            val t = Character.getType(c)
+            return t == Character.NON_SPACING_MARK.toInt() || t == Character.OTHER_SYMBOL.toInt() || t == Character.OTHER_NUMBER.toInt()
+        }
+        var b0 = before.length
+        while (b0 > 0 && inWord(before[b0 - 1])) b0--
+        // the 80 characters may start in the middle of a letter written with two chars
+        if (b0 == 0 && before.isNotEmpty() && before[0].isLowSurrogate()) b0 = 1
+        var a0 = 0
+        while (a0 < after.length && inWord(after[a0])) a0++
+        if (a0 > 0 && after[a0 - 1].isHighSurrogate()) a0--
+        val from = sel.first - (before.length - b0)
+        val to = sel.second + a0
+        if (to <= from) return false
+        ic.setSelection(from, to)
+        return true
+    }
+
+    /** beta 69: the selection (or the word at the cursor) written in the text style, or made plain. A word is not left selected. */
+    private fun applyTextStyle(ic: InputConnection, styleId: String) {
+        finishComposing(ic)
+        val hadSelection = !ic.getSelectedText(0).isNullOrEmpty()
+        if (!hadSelection && !styleSelectWord(ic)) return
+        val text = ic.getSelectedText(0)?.toString().orEmpty()
+        if (text.isEmpty()) return
+        val out = if (styleId == "plain") TextStyles.plain(text) else TextStyles.apply(styleId, text)
+        val sel = teSelection(ic)
+        if (out != text) {
+            ic.commitText(out, 1)
+            // a selection stays selected, so another style can be tried on the same text; a word ends with the cursor behind it
+            if (hadSelection && sel != null) ic.setSelection(sel.first, sel.first + out.length)
+        } else if (!hadSelection && sel != null) {
+            ic.setSelection(sel.second, sel.second)
+        }
+        tapWord = null
+        undo = null
+        lastTypedChar = null
+        expectUnknown()
     }
 
     override fun scriptLanguage(): String = kb.language.id
@@ -4486,6 +4575,7 @@ class ComposeKeyboardService : InputMethodService(),
             "emoji" -> ActivePanel.EMOJI
             "clipboard" -> ActivePanel.CLIPBOARD
             "text_edit", "edit", "editing" -> ActivePanel.TEXT_EDIT
+            "text_style", "style", "styles" -> ActivePanel.TEXT_STYLE
             "translate", "translator" -> ActivePanel.TRANSLATE
             "gif" -> ActivePanel.GIF
             "voice" -> ActivePanel.VOICE

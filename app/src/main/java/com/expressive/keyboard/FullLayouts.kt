@@ -63,6 +63,38 @@ object FullLayouts {
         "WDEL" to ("delete_word" to "W⌫")
     )
 
+    /** beta 69: key commands, the same keys as [DEL], [SPACE]... on the keyboard; a 4D key (and an own key with "act") can run them. name -> (command, label). */
+    private val KEY_COMMANDS: Map<String, Pair<String, String>> = linkedMapOf(
+        "DEL" to ("backspace" to "⌫"),
+        "BACKSPACE" to ("backspace" to "⌫"),
+        "SPACE" to ("space" to "␣"),
+        "ENTER" to ("enter" to "↵"),
+        "SHIFT" to ("shift" to "⇧"),
+        "GLOBE" to ("globe" to "Lang")
+    )
+
+    /** A command by its name in the text: an editing command (HOME, COPY...) or a key command (DEL, SPACE...). */
+    private fun commandNamed(name: String): Pair<String, String>? = ACTIONS[name] ?: KEY_COMMANDS[name]
+
+    /** The name in the text of a command (the first name it has), or null. */
+    private fun nameOfCommand(cmd: String): String? =
+        ACTIONS.entries.firstOrNull { it.value.first == cmd }?.key ?: KEY_COMMANDS.entries.firstOrNull { it.value.first == cmd }?.key
+
+    /** The label of a command on a key. */
+    private fun labelOfCommand(cmd: String): String? =
+        ACTIONS.values.firstOrNull { it.first == cmd }?.second ?: KEY_COMMANDS.values.firstOrNull { it.first == cmd }?.second
+
+    /** The item of a 4D key for a command written by name ("HOME", "DEL", "SLOT:2"): BUILTIN + command, or null when the name is not a command. */
+    private fun commandItem(name: String): String? {
+        val n = name.trim().uppercase()
+        if (n.startsWith("SLOT:")) {
+            val k = n.substringAfter(':').trim().toIntOrNull() ?: return null
+            return if (k in 1..SLOTS) BUILTIN + SLOT_COMMAND + k else null
+        }
+        val c = commandNamed(n) ?: return null
+        return BUILTIN + c.first
+    }
+
     private val SHAPES = setOf("round", "square", "pill", "sharp")
 
     val HELP: String = "Каждая строка — ряд клавиш. Буква, цифра или знак — одна клавиша: qwerty или q w e r t y.\n\n" +
@@ -74,7 +106,35 @@ object FullLayouts {
         "shape — round, square, pill или sharp, color — цвет.\n\n" +
         "Высота ряда: @h=1.2 в начале строки. Строки с # — заметки. Знаки [ ] { } \\ # пишите с \\ перед ними."
 
+    /** beta 69: the part of the help about pages, 4D keys and slots (a separate text, so the translated help above stays as it is). */
+    val HELP_NEW: String = "Pages: a blank line starts the next page. First the letters, then symbols 1, then symbols 2.\n\n" +
+        "4D key: one key with four swipes. [4D:12345] = tap 1, swipe left 2, up 3, right 4, down 5. " +
+        "[4D: [HOME][COPY][END][PASTE]] = four commands (left, up, right, down), no tap. Commands ([DEL] [SPACE] [ENTER] [SHIFT] [SLOT:2] too) and signs can be mixed.\n\n" +
+        "Slot key: [SLOT:2] switches the keyboard to saved layout 2. [SLOT:2:1.5] sets the width."
+
+    /** The four layout slots (beta 69). */
+    const val SLOTS = 4
+
+    /** Where the text of a slot is kept in the user layouts: "slot:1" … "slot:4"; "slot:active" holds the number of the slot in use. */
+    fun slotKey(n: Int): String = "slot:$n"
+    const val SLOT_ACTIVE = "slot:active"
+
+    /** Name of the command of a [SLOT:n] key in KeyModel.action: "@key/slot_2". */
+    const val SLOT_COMMAND = "slot_"
+
     fun id(layoutId: String): String = PREFIX + layoutId
+
+    /** The lines of a saved page without the frame lines and without blank lines at the ends, as one text. */
+    fun pageBody(lines: List<String>): String =
+        lines.filter { !isFrame(it.trim()) }.joinToString("\n").trim('\n', ' ', '\r')
+
+    /** The small mark for a 4D item: the label of a command ("Home", "←"), the number of a slot ("L2"), or the text itself. */
+    fun hintLabel(item: String): String {
+        if (!item.startsWith(BUILTIN)) return item
+        val cmd = item.removePrefix(BUILTIN)
+        if (cmd.startsWith(SLOT_COMMAND)) return "L" + cmd.removePrefix(SLOT_COMMAND)
+        return labelOfCommand(cmd) ?: ""
+    }
 
     /**
      * Высота клавиатуры для своего макета: сумма высот рядов (ряд цифр — по своему масштабу) и число рядов.
@@ -107,13 +167,59 @@ object FullLayouts {
                     KeyType.SPACE -> k.copy(label = spaceLabel)
                     KeyType.GLOBE -> k.copy(extraVariants = if (languages.size > 1) languages else emptyList())
                     KeyType.CHARACTER -> {
-                        val b = if (k.action == null && k.customVariants == null && k.langVariants == null) known[k.label] else null
+                        val b = if (k.action == null && k.customVariants == null && k.langVariants == null && k.dirs == null) known[k.label] else null
                         if (b == null) k else k.copy(langVariants = b.langVariants, upperLabel = k.upperLabel ?: b.upperLabel)
                     }
                     else -> k
                 }
             }, r.heightWeight)
         }
+    }
+
+    /** Several pages of one text: lines of every page, or the text of the error. */
+    class Pages(val pages: List<List<String>>?, val error: String?)
+
+    /**
+     * A blank line starts the next page: letters, symbols 1, symbols 2 (at most three). Every page is checked the same way as a single
+     * layout. The frame lines (EK_Layout_Begin / EK_Layout_End) and notes belong to no page.
+     */
+    fun parsePages(text: String): Pages {
+        val blocks = ArrayList<MutableList<String>>()
+        var cur = ArrayList<String>()
+        for (raw in text.lines()) {
+            val line = raw.trim()
+            if (isFrame(line)) continue
+            if (line.isEmpty()) {
+                if (cur.isNotEmpty()) {
+                    blocks += cur
+                    cur = ArrayList()
+                }
+                continue
+            }
+            cur += raw
+        }
+        if (cur.isNotEmpty()) blocks += cur
+        // a block of notes only is not a page
+        val pages = blocks.filter { b -> b.any { !it.trim().startsWith("#") } }
+        if (pages.isEmpty()) return Pages(null, tr("В макете нет ни одного ряда"))
+        if (pages.size > 3) return Pages(null, tr("At most 3 pages: letters, symbols 1, symbols 2"))
+        for ((i, b) in pages.withIndex()) {
+            val r = parse(b.joinToString("\n"))
+            if (r.rows == null) return Pages(null, if (pages.size > 1) tr("Page {0}: {1}", i + 1, r.error ?: "") else r.error)
+        }
+        return Pages(pages.map { it.toList() }, null)
+    }
+
+    /** All pages as one text: letters, then symbols 1, then symbols 2, with a blank line between them. */
+    fun exportPages(pages: List<List<KeyRow>>): String {
+        val sb = StringBuilder()
+        sb.append(BEGIN).append('\n')
+        pages.forEachIndexed { i, rows ->
+            if (i > 0) sb.append('\n')
+            sb.append(exportRows(rows))
+        }
+        sb.append(END)
+        return sb.toString()
     }
 
     fun parse(text: String): Parsed {
@@ -153,8 +259,19 @@ object FullLayouts {
             val c = body[i]
             when {
                 c.isWhitespace() -> i++
+                // beta 69: "[]" and "{}" with nothing inside are two plain keys, not a broken command
+                c == '[' && i + 1 < body.length && body[i + 1] == ']' -> {
+                    keys += KeyModel("[")
+                    keys += KeyModel("]")
+                    i += 2
+                }
+                c == '{' && i + 1 < body.length && body[i + 1] == '}' -> {
+                    keys += KeyModel("{")
+                    keys += KeyModel("}")
+                    i += 2
+                }
                 c == '[' -> {
-                    val end = body.indexOf(']', i + 1)
+                    val end = closingBracket(body, i)
                     if (end < 0) throw FormatError(tr("нет закрывающей ]"))
                     keys += named(body.substring(i + 1, end))
                     i = end + 1
@@ -182,6 +299,26 @@ object FullLayouts {
         if (keys.isEmpty()) throw FormatError(tr("в ряду нет клавиш"))
         if (keys.count { it.type != KeyType.SPACER } > MAX_KEYS) throw FormatError(tr("в ряду больше {0} клавиш", MAX_KEYS))
         return KeyRow(keys, height)
+    }
+
+    /** The ] that closes the [ at start: brackets inside count (a 4D key holds commands), a sign after \\ does not. -1: not closed. */
+    private fun closingBracket(s: String, start: Int): Int {
+        var depth = 0
+        var i = start
+        while (i < s.length) {
+            val c = s[i]
+            if (c == '\\') {
+                i += 2
+                continue
+            }
+            if (c == '[') depth++
+            else if (c == ']') {
+                depth--
+                if (depth == 0) return i
+            }
+            i++
+        }
+        return -1
     }
 
     /** Конец JSON-объекта, который начинается в start: скобки внутри строк не считаются. -1 — не закрыт. */
@@ -217,6 +354,8 @@ object FullLayouts {
         val body = raw.trim()
         val name = body.substringBefore(':').trim().uppercase()
         val arg = if (body.contains(':')) body.substringAfter(':').trim() else null
+        if (name == "4D") return fourD(arg ?: "")
+        if (name == "SLOT") return slotButton(arg, raw)
         var width: Float? = null
         if (arg != null) {
             width = arg.toFloatOrNull()?.coerceIn(0.1f, 8f) ?: throw FormatError(tr("[{0}]: после «:» нужна ширина числом", raw))
@@ -233,6 +372,65 @@ object FullLayouts {
         throw FormatError(tr("неизвестная клавиша [{0}]", raw))
     }
 
+    /** [SLOT:2] or [SLOT:2:1.5]: the key that switches the keyboard to the saved layout 2 (the number after the second ":" is the width). */
+    private fun slotButton(arg: String?, raw: String): KeyModel {
+        val parts = (arg ?: "").split(':').map { it.trim() }
+        val n = parts.firstOrNull()?.toIntOrNull()
+        if (n == null || n < 1 || n > SLOTS) throw FormatError(tr("[{0}]: the slot is a number from 1 to {1}", raw, SLOTS))
+        val w = if (parts.size > 1) (parts[1].toFloatOrNull()?.coerceIn(0.1f, 8f) ?: throw FormatError(tr("[{0}]: после «:» нужна ширина числом", raw))) else 1f
+        return KeyModel("L$n", weight = w, action = BUILTIN + SLOT_COMMAND + n)
+    }
+
+    /** A 4D item written as text in JSON: "@HOME" is a command, anything else is text to type. */
+    private fun dirItem(raw: String): String {
+        if (raw.startsWith("@")) {
+            val item = commandItem(raw.substring(1))
+            if (item != null) return item
+        }
+        return raw
+    }
+
+    /** The items of a 4D key: tap (optional) and left, up, right, down. */
+    private fun fourD(spec: String): KeyModel {
+        val items = ArrayList<String>()
+        var i = 0
+        while (i < spec.length) {
+            val c = spec[i]
+            when {
+                c.isWhitespace() -> i++
+                c == '[' -> {
+                    val end = closingBracket(spec, i)
+                    if (end < 0) throw FormatError(tr("нет закрывающей ]"))
+                    val nm = spec.substring(i + 1, end).trim().uppercase()
+                    items += commandItem(nm) ?: throw FormatError(tr("неизвестная клавиша [{0}]", nm))
+                    i = end + 1
+                }
+                c == '\\' -> {
+                    if (i + 1 >= spec.length) throw FormatError(tr("после \\ нужен знак"))
+                    val n = Character.charCount(spec.codePointAt(i + 1))
+                    items += spec.substring(i + 1, i + 1 + n)
+                    i += 1 + n
+                }
+                else -> {
+                    val n = Character.charCount(spec.codePointAt(i))
+                    items += spec.substring(i, i + n)
+                    i += n
+                }
+            }
+        }
+        return when (items.size) {
+            5 -> fourDKey(items[0], items.drop(1), true)
+            4 -> fourDKey("•", items, false)
+            else -> throw FormatError(tr("4D key: 4 values (left, up, right, down) or 5 (tap first), here {0}", items.size))
+        }
+    }
+
+    private fun fourDKey(tap: String, dirs: List<String>, hasTap: Boolean): KeyModel {
+        val cmd = if (hasTap && tap.startsWith(BUILTIN)) tap.removePrefix(BUILTIN) else null
+        val label = if (cmd != null) hintLabel(tap).ifEmpty { cmd } else tap
+        return KeyModel(label, action = if (cmd != null) tap else null, dirs = dirs, dirsNoTap = !hasTap)
+    }
+
     /** {"label":…}: своя клавиша со всеми свойствами. */
     private fun custom(json: String): KeyModel {
         val o = try {
@@ -241,8 +439,15 @@ object FullLayouts {
             throw FormatError(tr("не читается {…}: {0}", e.message ?: ""))
         }
         val act = o.optString("act").trim().uppercase()
-        val builtin: Pair<String, String>? = if (act.isEmpty()) null else (ACTIONS[act] ?: throw FormatError(tr("неизвестная команда «{0}»", act)))
-        val label = o.optString("label").trim().take(12).ifEmpty { builtin?.second ?: "" }
+        val builtin: Pair<String, String>? = if (act.isEmpty()) null else (commandNamed(act) ?: throw FormatError(tr("неизвестная команда «{0}»", act)))
+        // beta 69: "dirs" makes a 4D key: four entries, left, up, right, down ("@HOME" is a command); "tap": false leaves the tap empty
+        val dirsArr = o.optJSONArray("dirs")
+        var dirs: List<String>? = null
+        if (dirsArr != null) {
+            if (dirsArr.length() > 4) throw FormatError(tr("\"dirs\": four entries, left, up, right, down"))
+            dirs = (0 until 4).map { dirItem(dirsArr.optString(it, "")) }
+        }
+        val label = o.optString("label").trim().take(12).ifEmpty { builtin?.second ?: if (dirs != null) "•" else "" }
         if (label.isEmpty()) throw FormatError(tr("у клавиши {…} нет \"label\""))
         val w = (if (o.has("w")) o.optDouble("w", 1.0) else o.optDouble("weight", 1.0)).toFloat().coerceIn(0.2f, 8f)
         val out: String? = if (o.has("out")) o.optString("out").take(200) else if (o.has("output")) o.optString("output").take(200) else null
@@ -260,22 +465,24 @@ object FullLayouts {
             }
         }
         val upper = o.optString("upper").takeIf { it.isNotEmpty() }
+        val noTap = dirs != null && (!o.optBoolean("tap", true) || (!o.has("label") && builtin == null))
         return KeyModel(
             label, weight = w, output = out, customVariants = hold, upperLabel = upper,
-            action = builtin?.let { BUILTIN + it.first }, shape = shape, tint = tint
+            action = builtin?.let { BUILTIN + it.first }, shape = shape, tint = tint, dirs = dirs, dirsNoTap = noTap
         )
     }
 
     // ---- обратно: ряды → текст (чтобы править то, что на клавиатуре сейчас) ----
 
-    fun export(rows: List<KeyRow>): String {
+    fun export(rows: List<KeyRow>): String = BEGIN + "\n" + exportRows(rows) + END
+
+    /** The rows of one page as lines, every line ends with a line break. */
+    fun exportRows(rows: List<KeyRow>): String {
         val sb = StringBuilder()
-        sb.append(BEGIN).append('\n')
         for (r in rows) {
             if (r.heightWeight != 1f) sb.append("@h=").append(num(r.heightWeight)).append(' ')
             sb.append(r.keys.joinToString(" ") { exportKey(it) }).append('\n')
         }
-        sb.append(END)
         return sb.toString()
     }
 
@@ -297,11 +504,65 @@ object FullLayouts {
         }
     }
 
+    /** One item of a 4D key as text, or null when it cannot be written in the short form. */
+    private fun compactItem(item: String): String? {
+        if (item.startsWith(BUILTIN)) {
+            val cmd = item.removePrefix(BUILTIN)
+            if (cmd.startsWith(SLOT_COMMAND)) return "[SLOT:" + cmd.removePrefix(SLOT_COMMAND) + "]"
+            val name = nameOfCommand(cmd) ?: return null
+            return "[$name]"
+        }
+        if (item.isEmpty() || item.codePointCount(0, item.length) != 1 || item[0].isWhitespace()) return null
+        return escape(item)
+    }
+
+    private fun jsonItem(item: String): String {
+        if (item.startsWith(BUILTIN)) {
+            val cmd = item.removePrefix(BUILTIN)
+            if (cmd.startsWith(SLOT_COMMAND)) return "@SLOT:" + cmd.removePrefix(SLOT_COMMAND)
+            val name = nameOfCommand(cmd)
+            if (name != null) return "@$name"
+        }
+        return item
+    }
+
+    private fun exportFourD(k: KeyModel, dirs: List<String>): String {
+        val plain = k.weight == 1f && k.shape == null && k.tint == null && k.upperLabel == null && k.customVariants == null
+        if (plain) {
+            val tapItem = if (k.dirsNoTap) null else (k.action ?: k.output ?: k.label)
+            val tap = if (tapItem == null) "" else compactItem(tapItem) ?: ""
+            val all = dirs.map { compactItem(it) }
+            if ((k.dirsNoTap || tap.isNotEmpty()) && all.all { it != null }) {
+                return "[4D:" + tap + all.joinToString("") + "]"
+            }
+        }
+        val o = JSONObject()
+        o.put("label", k.label)
+        if (k.dirsNoTap) o.put("tap", false)
+        k.output?.let { o.put("out", it) }
+        if (k.weight != 1f) o.put("w", num(k.weight).toDouble())
+        o.put("dirs", JSONArray(dirs.map { jsonItem(it) }))
+        val cmd = k.action?.takeIf { it.startsWith(BUILTIN) }?.removePrefix(BUILTIN)
+        val name = if (cmd == null) null else nameOfCommand(cmd)
+        if (name != null) o.put("act", name)
+        k.upperLabel?.let { o.put("upper", it) }
+        k.shape?.let { o.put("shape", it) }
+        k.customVariants?.let { o.put("hold", JSONArray(it)) }
+        k.tint?.let { o.put("color", String.format("#%08X", it)) }
+        return o.toString()
+    }
+
     private fun exportChar(k: KeyModel): String {
         val cmd = k.action?.takeIf { it.startsWith(BUILTIN) }?.removePrefix(BUILTIN)
-        val name = if (cmd == null) null else ACTIONS.entries.firstOrNull { it.value.first == cmd }?.key
+        val fourDirs = k.dirs
+        if (fourDirs != null) return exportFourD(k, fourDirs)
+        if (cmd != null && cmd.startsWith(SLOT_COMMAND)) {
+            val n = cmd.removePrefix(SLOT_COMMAND)
+            return if (k.weight == 1f) "[SLOT:$n]" else "[SLOT:$n:${num(k.weight)}]"
+        }
+        val name = if (cmd == null) null else nameOfCommand(cmd)
         val plain = k.output == null && k.customVariants == null && k.upperLabel == null && k.shape == null && k.tint == null
-        if (name != null && plain && k.label == ACTIONS[name]?.second) {
+        if (name != null && plain && k.label == commandNamed(name)?.second) {
             return if (k.weight == 1f) "[$name]" else "[$name:${num(k.weight)}]"
         }
         if (k.action == null && plain && k.weight == 1f && k.label.isNotBlank() && k.label.codePointCount(0, k.label.length) == 1) {
