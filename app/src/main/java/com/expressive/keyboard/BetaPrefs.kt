@@ -46,6 +46,10 @@ internal object BetaPrefs {
     const val SCENE_MATERIAL_SORT = "scene_material_sort"
     /** 12.2.0 beta 60: the settings of an instanced group (picture yes or no, unlit, alpha cut, reflection) come from one uniform buffer (OpenGL ES 3.0). On by default. */
     const val SCENE_MATERIAL_UBO = "scene_material_ubo"
+    /** 12.2.0 beta 61: a model's triangles and vertices are put in the order the GPU reads fastest when the model is loaded onto the GPU. On by default. */
+    const val SCENE_MESH_OPTIMIZE = "scene_mesh_optimize"
+    /** 12.2.0 beta 61: far objects are drawn from lower-detail copies of their models (a scene may turn it off with `lod: false`). On by default. */
+    const val SCENE_LOD = "scene_lod"
     /** 12.1.0 beta 1: the outline of the cards on the main menu (off = flat), and how strong it is (10..100). Read when the menu opens. */
     const val MENU_OUTLINE = "menu_card_outline"
     const val MENU_OUTLINE_STRENGTH = "menu_card_outline_strength"
@@ -220,6 +224,10 @@ internal object BetaPrefs {
     val sceneMaterialSort: Boolean get() = b(SCENE_MATERIAL_SORT, true)
     /** 12.2.0 beta 60: see [SCENE_MATERIAL_UBO]. Read when the instanced programs are built, so it takes effect when a scene starts. */
     val sceneMaterialUbo: Boolean get() = b(SCENE_MATERIAL_UBO, true)
+    /** 12.2.0 beta 61: see [SCENE_MESH_OPTIMIZE]. Read when a model is loaded onto the GPU, so it takes effect for models loaded after the change. */
+    val sceneMeshOptimize: Boolean get() = b(SCENE_MESH_OPTIMIZE, true)
+    /** 12.2.0 beta 61: see [SCENE_LOD]. The copies are made when a model is loaded (only if the optimize switch is on), the choice is made every frame. */
+    val sceneLod: Boolean get() = b(SCENE_LOD, true)
     /** 12.1.0 alpha 22: "is the field empty" is asked on the helper thread, and picking a suggestion does not ask the app what stands before the cursor when the keyboard already knows. Alpha 23: the word before the previous one is asked on the helper thread, and the shortcut check on a space waits at most 40 ms. Always on since 12.1.0 beta 29. */
     val fieldWaitsOffMain: Boolean get() = true
     /** 12.1.0 alpha 22: the check of the input-method subtype when a field opens (two calls to Android) runs on a background thread. Always on since 12.1.0 beta 29. */

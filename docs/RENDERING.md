@@ -105,6 +105,15 @@ In the Studio, the docked scene view uses its own orbit camera and ignores the p
 
 One part is at least one draw call. A model with 20 materials costs about 20 times the draw calls of a model with one. Merge materials in the modelling tool.
 
+**Model order and lower detail (12.2.0 beta 61).** When a model goes onto the GPU, every part passes through meshoptimizer once (on the copy for the GPU: the file, the `.plpack` and the model editor are not changed):
+
+- The triangles are put in the order the GPU's vertex cache likes, and the vertices in the order they are first used. The picture is the same; the GPU runs the vertex shader fewer times and reads memory in order. A see-through part is left as it is, because the order of its triangles is part of how it looks. The model editor's own view is not reordered. Switch: Diagnostics, "Order model triangles for the GPU".
+- A part of 200 to 60,000 triangles gets up to two copies with fewer triangles (aiming for about half, then about a fifth, and never more than 85% of the level before; a copy that would save less than 15% is not made). A copy uses the vertex buffer of the full part and adds only its own index buffer. The simplifier may move the shape by 2% (level 1) and 6% (level 2) of the part's size, and keeps normals and texture coordinates in mind. Switch: Diagnostics, "Lower detail for far 3D objects".
+- Every frame, an object whose model has copies is drawn from level 1 when a ball round its box covers less than 16% of the screen height, and from level 2 below 7%. It leaves a level again only when it covers 25% more than where it came in, so an object on the border does not flicker. The size comes from the camera's field of view, so zooming in (a scope) brings the full detail back. Orthographic cameras always draw the full model. Parts without a copy at a level are drawn as the level before.
+- `lod: false` in the scene options keeps a scene at full detail. `kb.scene({ lod = false })` works at any time; the copies stay on the GPU. `kb.supports("sceneLod")` tells a plugin the app has it.
+- Instancing still works: objects at the same level share a call, different levels are different groups.
+- It costs time when a model is loaded (a model of a few thousand triangles: a few milliseconds; not measured on a phone yet), nothing per frame except a distance calculation for each object that has copies. It cannot lower the cost of script code: if the script side is the bottleneck, `read_perf` will say so and this will not change the frame time.
+
 An object's rotation `[x, y, z]` is applied as Y, then X, then Z (yaw, pitch, roll).
 
 ## 8. Materials
@@ -166,6 +175,7 @@ Most of the lighting maths runs in 16 bit precision; positions, distances, the s
 - `drawDistance` drops objects further than that, measured to the nearest edge of the object's box, so a big ground plane is not lost. Dropped objects cast no shadow.
 - The Low tier has its own draw distance of 100. A scene's own value is cut to it.
 - Skinned models get a wider culling box, because limbs leave the resting box.
+- Far objects draw from lower-detail copies of their models (`lod`, 12.2.0 beta 61, see section 7). Culling and the draw distance are checked first.
 
 There is no occlusion culling: a house behind a wall is still sent to the GPU. Hide far rooms yourself with `visible`.
 

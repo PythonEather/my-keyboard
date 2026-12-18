@@ -176,6 +176,7 @@ object SceneFile {
         if (r.autoQuality) m["autoQuality"] = true
         if (r.cullingSet) m["culling"] = r.culling
         if (r.drawDistance > 0f) m["drawDistance"] = r.drawDistance
+        if (!r.lod) m["lod"] = false
     }
 
     private fun obj(o: SceneObject, slots: Map<String, SceneMaterial>): Map<String, Any?> {

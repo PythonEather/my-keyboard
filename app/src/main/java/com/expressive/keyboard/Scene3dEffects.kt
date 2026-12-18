@@ -15,6 +15,8 @@ data class SceneRender(
     val cullingSet: Boolean = false,
     /** 12.1.0 beta 27: objects further than this from the camera (world units, measured to the nearest edge of the object's box) are not drawn. 0 = off. */
     val drawDistance: Float = 0f,
+    /** 12.2.0 beta 61: far objects are drawn from the lower-detail copies of their models. On by default; `lod: false` keeps a scene at full detail. */
+    val lod: Boolean = true,
     /** 12.1.0 beta 67: a sky behind everything: a gradient from [skyBottom] (below the horizon) through [skyHorizon] to [skyTop], with the sun's glow when [skySun]. */
     val skybox: Boolean = false,
     val skyTop: List<Float> = SkyPresets.DAY.top,
@@ -75,6 +77,7 @@ data class SceneRender(
         if (m.containsKey("autoQuality")) r = r.copy(autoQuality = m["autoQuality"] == true)
         if (m.containsKey("culling")) r = r.copy(culling = m["culling"] == true, cullingSet = true)
         if (m.containsKey("drawDistance")) r = r.copy(drawDistance = SceneValues.num(m["drawDistance"], 0f).coerceIn(0f, 100000f))
+        if (m.containsKey("lod")) r = r.copy(lod = m["lod"] != false)
         return r
     }
 }

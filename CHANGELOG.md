@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 61
+
+- **Models are put in GPU order when they load:** every model part passes through meshoptimizer (vertex cache and vertex fetch ordering) on its way to the GPU. The picture is the same, with fewer vertex shader runs and memory reads. See-through parts and the model editor's view are left alone.
+- **Lower detail for far objects:** a part of 200 or more triangles gets copies with about half and a fifth of the triangles, made on the same vertices. An object that covers under 16% (then 7%) of the screen height draws from a copy; zooming in brings the detail back. `lod: false` in the scene options turns it off for a scene.
+- **Two switches in Diagnostics** (both on), a line in the report, and `model_info` shows what a model gets in the game. `kb.supports("sceneLod")` for plugins.
+- **Not a fix for slow scripts:** this lowers GPU work. A scene held back by the script side does not get faster.
+
 ## 12.2.0 beta 60
 
 - **PocketLight has no fixed limits any more:** the caps on objects, models, project files and instanced groups are removed. What a plugin may hold depends on the phone's memory, like in Unity.

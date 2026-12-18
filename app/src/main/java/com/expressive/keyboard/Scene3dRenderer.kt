@@ -75,13 +75,35 @@ internal class Scene3dRenderer(
     private val bindTexture: (GlTexSpec, Int, Int) -> Unit,
     /** 12.2.0 beta 60: the id of the plugin this scene belongs to (empty: not counted, like the model editor's picture), and the layer it is drawn in. */
     private val memPlugin: () -> String = { "" },
-    private val memSource: String = "scene"
+    private val memSource: String = "scene",
+    /** 12.2.0 beta 61: false for the model editor's picture, which loads a model again after every edit and wants it exactly as it is (no reordering, no lower-detail copies). */
+    private val optimize: Boolean = true
 ) {
     /** [bytes] (12.2.0 beta 60): what the two buffers of the part hold on the GPU, for the plugin's memory count. */
     private class GpuPart(val vbo: Int, val ibo: Int, val count: Int, val wide: Boolean, val material: ModelMaterial?, val texture: GlTexSpec?, val skinned: Boolean, val bytes: Long = 0L)
 
     /** [skeleton] is set when the GPU moves the model's skinned parts (null: it has none, or it is drawn in its rest pose). */
-    private class GpuModel(val key: String, val parts: List<GpuPart>, val skeleton: Skeleton?, val clips: Map<String, AnimClip>, val bounds: FloatArray)
+    private class GpuModel(
+        val key: String, val parts: List<GpuPart>, val skeleton: Skeleton?, val clips: Map<String, AnimClip>, val bounds: FloatArray,
+        /** 12.2.0 beta 61: the parts as they are drawn at lower detail, one list for each level (null: no part has a copy for it). They share the vertex buffer of [parts] and have an index buffer of their own. */
+        val lods: Array<List<GpuPart>?> = arrayOfNulls(MeshOptimize.LEVELS),
+        /** The index buffers that belong to [lods] (the vertex buffers are the ones of [parts]). */
+        val lodIbos: IntArray = IntArray(0)
+    ) {
+        val hasLods: Boolean = lods.any { it != null }
+        /** The middle of the model's box and half its diagonal, in the model's own units: a ball that holds the whole model (before the object's scale). */
+        val ballX = (bounds[0] + bounds[3]) * 0.5f
+        val ballY = (bounds[1] + bounds[4]) * 0.5f
+        val ballZ = (bounds[2] + bounds[5]) * 0.5f
+        val ballR = 0.5f * kotlin.math.sqrt((bounds[3] - bounds[0]) * (bounds[3] - bounds[0]) + (bounds[4] - bounds[1]) * (bounds[4] - bounds[1]) + (bounds[5] - bounds[2]) * (bounds[5] - bounds[2]))
+
+        /** The parts to draw at [level]: the nearest level that has copies at or below it, level 0 being the full model. */
+        fun partsFor(level: Int): List<GpuPart> {
+            var l = if (level > lods.size) lods.size else level
+            while (l > 0 && lods[l - 1] == null) l--
+            return if (l == 0) parts else lods[l - 1]!!
+        }
+    }
 
     /** One surface after the model's own material and the mod's overrides are combined. */
     private class Surface(
@@ -185,6 +207,9 @@ internal class Scene3dRenderer(
     private val lightPos = FloatArray(Scene3dShaders.MAX_LIGHTS * 4)
     private val lightCol = FloatArray(Scene3dShaders.MAX_LIGHTS * 4)
     private val models = HashMap<String, GpuModel>()
+    /** 12.2.0 beta 61: the level an object drew last frame, by its id (only objects whose model has lower-detail copies are kept here). */
+    private val lodLevels = HashMap<String, Int>()
+    private var lodFocal = 0f
     private val failed = HashSet<String>()
     private val reported = HashSet<String>()
     private val specs = LinkedHashMap<String, GlTexSpec>()
@@ -234,6 +259,7 @@ internal class Scene3dRenderer(
         if (spec === syncedSpec) return
         syncedSpec = spec
         failed.clear()
+        lodLevels.clear()
         val keep = spec.models.values.map { it.key }.toHashSet()
         val it = models.entries.iterator()
         var freed = false
@@ -301,6 +327,7 @@ internal class Scene3dRenderer(
 
     private fun free(m: GpuModel) {
         for (p in m.parts) GLES20.glDeleteBuffers(2, intArrayOf(p.vbo, p.ibo), 0)
+        if (m.lodIbos.isNotEmpty()) GLES20.glDeleteBuffers(m.lodIbos.size, m.lodIbos, 0)
     }
 
     // ------------------------------------------------------------------ program
@@ -633,6 +660,23 @@ internal class Scene3dRenderer(
         }
     }
 
+    /** 12.2.0 beta 61: puts [indices] in the index buffer [ibo] (16 bit, or 32 bit when [wide]). Gives the bytes it takes on the GPU. */
+    private fun uploadIndices(ibo: Int, indices: IntArray, wide: Boolean): Int {
+        val ibuf: ByteBuffer
+        if (wide) {
+            ibuf = ByteBuffer.allocateDirect(indices.size * 4).order(ByteOrder.nativeOrder())
+            ibuf.asIntBuffer().put(indices)
+        } else {
+            ibuf = ByteBuffer.allocateDirect(indices.size * 2).order(ByteOrder.nativeOrder())
+            val sb = ibuf.asShortBuffer()
+            for (i in indices) sb.put(i.toShort())
+        }
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ibo)
+        GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, ibuf.capacity(), ibuf, GLES20.GL_STATIC_DRAW)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+        return ibuf.capacity()
+    }
+
     private fun upload(key: String, data: ModelData): GpuModel {
         val parts = ArrayList<GpuPart>()
         val wideOk = glVersion() >= 3 || uintOk()
@@ -643,6 +687,12 @@ internal class Scene3dRenderer(
             restWarned = true
             say("scene: a model has ${sk.paletteSize} joints, this phone's vertex shader holds ${paletteCap()}: it is drawn in its rest pose")
         }
+        // 12.2.0 beta 61: one list of parts for each lower-detail level; a part without a copy for a level is drawn as it is
+        val lodParts = Array(MeshOptimize.LEVELS) { ArrayList<GpuPart>() }
+        val lodUsed = BooleanArray(MeshOptimize.LEVELS)
+        val lodIbos = ArrayList<Int>()
+        val optimizeOn = optimize && BetaPrefs.sceneMeshOptimize && MeshOptimize.available()
+        val lodOn = optimizeOn && BetaPrefs.sceneLod
         for (src in data.parts) {
             var p = src
             if (p.skinned && !onGpu && sk != null) {
@@ -653,31 +703,35 @@ internal class Scene3dRenderer(
                 Skinning.skinPart(p, pal, op, on)
                 p = ModelPart(op, on, p.uvs, p.indices, p.material)
             }
-            val wide = p.vertexCount > 65535
+            var vb = if (p.skinned) p.interleavedSkinned() else p.interleaved()
+            var indices = p.indices
+            var lodIndices: Array<IntArray?>? = null
+            if (optimizeOn) {
+                // a see-through part keeps its order of triangles: it is part of how it looks. It gets no copies either
+                val m0 = p.material
+                val seeThrough = m0 != null && (m0.translucent || m0.color[3] < 0.999f)
+                val t0 = System.nanoTime()
+                val r = MeshOptimize.optimize(vb, if (p.skinned) 16 else 8, indices, !seeThrough, lodOn && !seeThrough)
+                MeshOptimizeStats.part(r != null, r?.lods, indices.size / 3, System.nanoTime() - t0)
+                if (r != null) {
+                    vb = r.vertices
+                    indices = r.indices
+                    if (r.hasLods) lodIndices = r.lods
+                }
+            }
+            val wide = vb.size / (if (p.skinned) 16 else 8) > 65535
             if (wide && !wideOk) {
                 if (!wideWarned) { wideWarned = true; say("scene: this device cannot draw a model part of more than 65535 vertices (no OES_element_index_uint)") }
                 continue
             }
             val ids = IntArray(2)
             GLES20.glGenBuffers(2, ids, 0)
-            val vb = if (p.skinned) p.interleavedSkinned() else p.interleaved()
             val vbuf = ByteBuffer.allocateDirect(vb.size * 4).order(ByteOrder.nativeOrder())
             vbuf.asFloatBuffer().put(vb)
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ids[0])
             GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, vb.size * 4, vbuf, GLES20.GL_STATIC_DRAW)
-            val ibuf: ByteBuffer
-            if (wide) {
-                ibuf = ByteBuffer.allocateDirect(p.indices.size * 4).order(ByteOrder.nativeOrder())
-                ibuf.asIntBuffer().put(p.indices)
-            } else {
-                ibuf = ByteBuffer.allocateDirect(p.indices.size * 2).order(ByteOrder.nativeOrder())
-                val sb = ibuf.asShortBuffer()
-                for (i in p.indices) sb.put(i.toShort())
-            }
-            GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ids[1])
-            GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, ibuf.capacity(), ibuf, GLES20.GL_STATIC_DRAW)
+            val ibufBytes = uploadIndices(ids[1], indices, wide)
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
-            GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
             val m = p.material
             val picBytes = m?.textureBytes
             val picFile = m?.textureFile
@@ -687,9 +741,33 @@ internal class Scene3dRenderer(
                 else -> null
             }
             tex?.let { specs.putIfAbsent(it.key, it) }
-            parts.add(GpuPart(ids[0], ids[1], p.indices.size, wide, m, tex, p.skinned, vb.size * 4L + ibuf.capacity()))
+            var gpuBytes = vb.size * 4L + ibufBytes
+            val copies = arrayOfNulls<GpuPart>(MeshOptimize.LEVELS)
+            if (lodIndices != null) {
+                for (l in 0 until MeshOptimize.LEVELS) {
+                    val li = lodIndices[l] ?: continue
+                    val id = IntArray(1)
+                    GLES20.glGenBuffers(1, id, 0)
+                    val bytes = uploadIndices(id[0], li, wide)
+                    lodIbos.add(id[0])
+                    gpuBytes += bytes
+                    // the copy shares the vertex buffer of the full part, so the buffer is deleted once, with the full part
+                    copies[l] = GpuPart(ids[0], id[0], li.size, wide, m, tex, p.skinned, 0L)
+                    lodUsed[l] = true
+                }
+            }
+            val full = GpuPart(ids[0], ids[1], indices.size, wide, m, tex, p.skinned, gpuBytes)
+            parts.add(full)
+            // a part with no copy for a level is drawn as the level before it (or as it is)
+            var last = full
+            for (l in 0 until MeshOptimize.LEVELS) {
+                last = copies[l] ?: last
+                lodParts[l].add(last)
+            }
         }
-        return GpuModel(key, parts, if (onGpu && parts.any { it.skinned }) sk else null, data.clips, data.bounds())
+        val lods = arrayOfNulls<List<GpuPart>>(MeshOptimize.LEVELS)
+        for (l in 0 until MeshOptimize.LEVELS) if (lodUsed[l]) lods[l] = lodParts[l]
+        return GpuModel(key, parts, if (onGpu && parts.any { it.skinned }) sk else null, data.clips, data.bounds(), lods, lodIbos.toIntArray())
     }
 
     // ------------------------------------------------------------------ drawing
@@ -702,6 +780,9 @@ internal class Scene3dRenderer(
     @JvmField var frameInstDraws = 0
     @JvmField var frameCalls = 0
     @JvmField var frameObjects = 0
+    /** 12.2.0 beta 61: how many objects were drawn at lower-detail level 1 and level 2 in the last frame. */
+    @JvmField var frameLod1 = 0
+    @JvmField var frameLod2 = 0
     /** 12.1.0 beta 10: nanoseconds of the last frame spent collecting the surfaces, and sorting them and packing the instance groups. */
     @JvmField var frameCollectNs = 0L
     @JvmField var frameGroupNs = 0L
@@ -729,6 +810,7 @@ internal class Scene3dRenderer(
         cur = mainLocs
         val now = SceneClock.nowNs()
         val fx = state.render
+        prepareLod(fx, frame)
         var sun = -1
         val lightsInUse = minOf(state.lights.size, lightLimit())
         for (k in 0 until lightsInUse) if (state.lights[k].directional) { sun = k; break }
@@ -747,6 +829,7 @@ internal class Scene3dRenderer(
         lastInstanced = 0
         lastInstDraws = 0
         frameObjects = opaque.size + translucent.size
+        MeshOptimizeStats.frame(frameLod1, frameLod2)
         if (opaque.isEmpty() && translucent.isEmpty()) return moving
         sortFarToNear(translucent)
         // near things first: the pixels behind them are then skipped (moved up from the main pass in alpha 17: the instances are packed in this order)
@@ -779,7 +862,7 @@ internal class Scene3dRenderer(
             if (fx.shadowBaked) {
                 // the sum does not depend on the order of the surfaces (they are sorted by distance now)
                 var acc = 0
-                for (s in opaque) acc += 31 * s.model.contentHashCode() + System.identityHashCode(s.part)
+                for (s in opaque) acc += 31 * s.model.contentHashCode() + s.part.vbo
                 key = 31 * key + acc
             }
             if (fx.shadowBaked && key == bakedKey) {
@@ -1009,7 +1092,7 @@ internal class Scene3dRenderer(
             val ov = o.material
             // animations move limbs outside the resting box, so skinned models get a wider one
             val seen = !cullOn(state.render) || SceneEffects.visible(frame.viewProj, model, gpu.bounds, if (sk != null) 0.6f else 0.02f)
-            for (p in gpu.parts) {
+            for (p in lodPartsOf(gpu, o, model, cam)) {
                 val m = p.material
                 val color = ov.color ?: m?.color ?: floatArrayOf(1f, 1f, 1f, 1f)
                 val emissive = ov.emissive ?: m?.emissive ?: floatArrayOf(0f, 0f, 0f)
@@ -1136,7 +1219,7 @@ internal class Scene3dRenderer(
                 if (o.anim.isMoving(now, gpu.clips)) moving = true
             }
             val ov = o.material
-            for (p in gpu.parts) {
+            for (p in lodPartsOf(gpu, o, model, cam)) {
                 val m = p.material
                 val color = ov.color ?: m?.color ?: WHITE
                 val emissive = ov.emissive ?: m?.emissive ?: NO_EMISSIVE
@@ -1161,6 +1244,34 @@ internal class Scene3dRenderer(
         }
         if (particlesActive) moving = true
         return moving
+    }
+
+    /** 12.2.0 beta 61: reads whether lower-detail copies may be used this frame, and what the camera's field of view is. */
+    private fun prepareLod(fx: SceneRender, frame: SceneFrame) {
+        frameLod1 = 0
+        frameLod2 = 0
+        lodFocal = if (optimize && fx.lod && BetaPrefs.sceneLod) MeshOptimize.focalOf(frame.viewProj) else 0f
+        if (lodLevels.size > 8192) lodLevels.clear()
+    }
+
+    /**
+     * 12.2.0 beta 61: the parts of [gpu] to draw for [o] this frame. A model with lower-detail copies is drawn from them when the object covers
+     * little of the screen (a ball round its box, seen from [cam], against the camera's field of view, so zooming in brings the detail back).
+     * [model] is the object's model matrix, which holds its scale and turn.
+     */
+    private fun lodPartsOf(gpu: GpuModel, o: SceneObject, model: FloatArray, cam: FloatArray): List<GpuPart> {
+        if (lodFocal <= 0f || !gpu.hasLods) return gpu.parts
+        val x = model[0] * gpu.ballX + model[4] * gpu.ballY + model[8] * gpu.ballZ + model[12] - cam[0]
+        val y = model[1] * gpu.ballX + model[5] * gpu.ballY + model[9] * gpu.ballZ + model[13] - cam[1]
+        val z = model[2] * gpu.ballX + model[6] * gpu.ballY + model[10] * gpu.ballZ + model[14] - cam[2]
+        val sc = maxOf(kotlin.math.abs(o.scale[0]), maxOf(kotlin.math.abs(o.scale[1]), kotlin.math.abs(o.scale[2])))
+        val share = MeshOptimize.screenShare(gpu.ballR * sc, kotlin.math.sqrt(x * x + y * y + z * z), lodFocal)
+        val before = lodLevels[o.id] ?: 0
+        val level = MeshOptimize.levelFor(share, before, MeshOptimize.LEVELS)
+        if (level != before) lodLevels[o.id] = level
+        val list = gpu.partsFor(level)
+        if (list !== gpu.parts) { if (level == 1) frameLod1++ else frameLod2++ }
+        return list
     }
 
     /**

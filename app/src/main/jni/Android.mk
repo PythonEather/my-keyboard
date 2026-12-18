@@ -63,7 +63,8 @@ include $(BUILD_STATIC_LIBRARY)
 # xatlas (xatlas/, MIT) + kb_mesh_jni: UV packing for the Model editor. Loaded only on an unwrap (see MeshAtlas.kt).
 include $(CLEAR_VARS)
 LOCAL_MODULE := materialboard_mesh
-LOCAL_SRC_FILES := kb_mesh_jni.cpp kb_boolean_jni.cpp xatlas/xatlas.cpp meshoptimizer/simplifier.cpp meshoptimizer/allocator.cpp
+LOCAL_SRC_FILES := kb_mesh_jni.cpp kb_boolean_jni.cpp xatlas/xatlas.cpp meshoptimizer/simplifier.cpp meshoptimizer/allocator.cpp \
+    meshoptimizer/vcacheoptimizer.cpp meshoptimizer/vfetchoptimizer.cpp
 LOCAL_STATIC_LIBRARIES := kb_manifold
 LOCAL_C_INCLUDES := $(LOCAL_PATH)/xatlas $(LOCAL_PATH)/meshoptimizer
 LOCAL_CPPFLAGS := -std=c++17 -fno-rtti -fexceptions -fvisibility=hidden -O2 -DNDEBUG -DXA_MULTITHREADED=0 -ffunction-sections -fdata-sections

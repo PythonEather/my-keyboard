@@ -1,10 +1,12 @@
 // 12.2.0 beta 41: native mesh tools for the Model editor. xatlas (xatlas/, MIT) packs UV islands, see MeshAtlas.kt.
 // 12.2.0 beta 42: meshoptimizer (meshoptimizer/, MIT) reduces triangles, see MeshReduce.kt.
+// 12.2.0 beta 61: meshoptimizer also orders the triangles and vertices for the GPU and makes the lower-detail copies of a model part, see MeshOptimize.kt.
 #include <jni.h>
 #include <stdint.h>
 #include <vector>
 #include "xatlas.h"
 #include "kb_reduce.h"
+#include "kb_optimize.h"
 
 extern "C" JNIEXPORT jfloatArray JNICALL
 Java_com_expressive_keyboard_MeshAtlas_nativePack(JNIEnv *env, jobject, jfloatArray jpoints, jintArray jcounts, jint size, jint padding) {
@@ -88,5 +90,42 @@ Java_com_expressive_keyboard_MeshReduce_nativeReduce(JNIEnv *env, jobject, jfloa
     if (!kbReduce(pos.data(), (uint32_t)pointCount, tris.data(), (uint32_t)triCount, groups.data(), (uint32_t)groupCount, ratio, out)) return nullptr;
     jintArray result = env->NewIntArray((jsize)out.size());
     if (result != nullptr) env->SetIntArrayRegion(result, 0, (jsize)out.size(), (const jint *)out.data());
+    return result;
+}
+
+// vertices: strideFloats floats per vertex, changed in place. indices: changed in place. flags: bit 0 = reorder. keep and error: one number per level.
+// Gives: [number of vertices left, number of indices of level 1, ... of level N, then the indices of level 1, ... of level N], or null.
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_expressive_keyboard_MeshOptimize_nativeOptimize(JNIEnv *env, jobject, jfloatArray jvertices, jint strideFloats, jintArray jindices, jint flags, jfloatArray jkeep, jfloatArray jerror) {
+    const jsize floats = env->GetArrayLength(jvertices);
+    const jsize indexCount = env->GetArrayLength(jindices);
+    const jsize levels = env->GetArrayLength(jkeep);
+    if (strideFloats < 1 || floats < strideFloats || floats % strideFloats != 0 || indexCount < 3 || levels < 0 || levels > 4 || env->GetArrayLength(jerror) != levels) return nullptr;
+    const uint32_t vertexCount = (uint32_t)(floats / strideFloats);
+    std::vector<float> vb(floats);
+    env->GetFloatArrayRegion(jvertices, 0, floats, vb.data());
+    std::vector<uint32_t> idx(indexCount);
+    env->GetIntArrayRegion(jindices, 0, indexCount, (jint *)idx.data());
+    float keep[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, error[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    if (levels > 0) {
+        env->GetFloatArrayRegion(jkeep, 0, levels, keep);
+        env->GetFloatArrayRegion(jerror, 0, levels, error);
+    }
+    uint32_t newCount = 0;
+    std::vector<std::vector<uint32_t> > lods;
+    if (!kbOptimize(vb.data(), vertexCount, (uint32_t)strideFloats, idx.data(), (uint32_t)indexCount, (flags & 1) != 0, (uint32_t)levels, keep, error, newCount, lods)) return nullptr;
+    env->SetFloatArrayRegion(jvertices, 0, (jsize)((size_t)newCount * strideFloats), vb.data());
+    env->SetIntArrayRegion(jindices, 0, indexCount, (const jint *)idx.data());
+    size_t total = 1 + (size_t)levels;
+    for (jsize l = 0; l < levels; l++) total += lods[l].size();
+    std::vector<jint> packed(total);
+    packed[0] = (jint)newCount;
+    size_t at = 1 + (size_t)levels;
+    for (jsize l = 0; l < levels; l++) {
+        packed[1 + l] = (jint)lods[l].size();
+        for (size_t i = 0; i < lods[l].size(); i++) packed[at++] = (jint)lods[l][i];
+    }
+    jintArray result = env->NewIntArray((jsize)total);
+    if (result != nullptr) env->SetIntArrayRegion(result, 0, (jsize)total, packed.data());
     return result;
 }

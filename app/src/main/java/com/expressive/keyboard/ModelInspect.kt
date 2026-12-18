@@ -65,7 +65,9 @@ internal class ModelReport(
     /** width (x), height (y) and depth (z) in the model's own units */
     val size: FloatArray,
     val error: String?,
-    val warnings: List<String>
+    val warnings: List<String>,
+    /** 12.2.0 beta 61: what the model gets in the game (lower-detail copies). Empty where the native library is not there. */
+    val lod: List<String> = emptyList()
 ) {
     class Picture(val name: String, val width: Int, val height: Int, val bytes: Int)
     class Clip(val name: String, val seconds: Float)
@@ -86,6 +88,7 @@ internal class ModelReport(
             }
             for (p in pictures) out += "Picture ${p.name}" + (if (p.width > 0) " ${p.width}x${p.height}" else "") + ", " + sizeText(p.bytes)
         }
+        out += lod
         if (missing.isNotEmpty()) out += "Missing files: " + missing.joinToString(", ")
         for (w in warnings) out += "Warning: $w"
         return out
@@ -180,7 +183,8 @@ internal object ModelInspector {
             warnings += "The file is ${ModelReport.sizeText(bytes.size)}. A project keeps it inside itself as base64 text, so many big files make the project slower to open and save. Not measured."
         }
 
-        return ModelReport(path, bytes.size, fmt, model.parts.size, tris, model.vertexCount, materials.size, pictures, missing.toList(), bones, clips, size, null, warnings)
+        val lod = runCatching { MeshOptimize.preview(model) }.getOrDefault(emptyList())
+        return ModelReport(path, bytes.size, fmt, model.parts.size, tris, model.vertexCount, materials.size, pictures, missing.toList(), bones, clips, size, null, warnings, lod)
     }
 
     private fun picture(name: String, data: ByteArray): ModelReport.Picture {

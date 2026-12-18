@@ -7,7 +7,15 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.2.0beta53 | 2026-12-16 | _not committed yet_ | |
+| 12.2.0beta61 | 2026-12-18 | `2df3b6f` | 12.2.0 beta 61: model order for the GPU and lower detail for far objects (meshoptimizer) |
+| 12.2.0beta60 | 2026-12-17 | `5f3d919` | 12.2.0 beta 60: plugin memory budget, no object limits, material batching |
+| 12.2.0beta59 | 2026-12-17 | `5590940` | 12.2.0 beta 59: max 1024 models and 4096 scene files |
+| 12.2.0beta58 | 2026-12-16 | `76a955d` | 12.2.0 beta 58: raise version, add release notes |
+| 12.2.0beta57 | 2026-12-16 | `ac755ea` | 12.2.0 beta 57: concept layout on the floating-bar pages |
+| 12.2.0beta56 | 2026-12-16 | `23827f1` | 12.2.0 beta 56: try button on the floating bar, hero cards, playful tiles |
+| 12.2.0beta55 | 2026-12-16 | `72187d4` | 12.2.0 beta 55: live preview with effects, 4 more pages |
+| 12.2.0beta54 | 2026-12-16 | `77d9226` | 12.2.0 beta 54: expressive settings screens |
+| 12.2.0beta53 | 2026-12-16 | `79bb434` | 12.2.0 beta 53: floating dock and animated icons |
 | 12.2.0beta52 | 2026-12-16 | `d1b1932` | 12.2.0 beta 52: concept layout for Plugins and Colors |
 | 12.2.0beta51 | 2026-12-16 | `073aabf` | 12.2.0 beta 51: playful Expressive Plugins and Colors pages |
 | 12.2.0beta50 | 2026-12-16 | `9fdda65` | 12.2.0 beta 50: panel goes to where its button is now, fades when there is none |

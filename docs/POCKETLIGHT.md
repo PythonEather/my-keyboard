@@ -252,7 +252,7 @@ A template is a project: a plugin with its files. A project made from one is a n
 
 **Proposal for experimental:**
 
-- Scene options `shadows`, `gi`, `culling`, `drawDistance`, `ao`, `autoQuality`, and the material fields `reflect` and `mirror`.
+- Scene options `shadows`, `gi`, `culling`, `drawDistance`, `lod`, `ao`, `autoQuality`, and the material fields `reflect` and `mirror`.
 - Sharing depth with a shader (the `uViewProj` family of uniforms).
 - `kb.physics` (Jolt). **Decided:** experimental for now.
 - Tile sets for big meshes (`glTiles`).
@@ -410,7 +410,7 @@ The Files tab of the Studio has an **Import model** button. Pick every file of a
 - **Licence.** For a model you did not make, fill in licence, author and source. They are written to `models/<name>.license.json` (`{ "format": "kb-model-credit", "version": 1, "model": ..., "license": ..., "author": ..., "source": ... }`, only the fields you filled in). A model without a stated licence should stay out of a project you share. Not built yet: listing these on the Licenses screen.
 - **Replacing.** A file that is already in `models/` is replaced, and the dialog marks it in red before you press Import. Nothing is saved until the project is saved, like every other Files tab change.
 - **Log.** The Log tab shows `import: N files into models/ (...)` and one line per model (`import: models/fox.glb 1728 triangles, 24 bones, 3 clips, 1 warnings`).
-- **MCP.** `model_info` (read, no Write switch) reports the same numbers for the models already in a project. `import_model` (needs Write) adds files sent as base64 or text, reads them first, refuses a model that cannot be read, keeps the old project for undo, and with `dry_run: true` shows the report and saves nothing. One call carries about 700 KB of files (the request body is limited to 1 MB); a bigger model goes in with the button. Errors: `E_WRITE_OFF`, `E_ARGS` (bad files, a model that cannot be read), `E_NOT_FOUND`. The full text is in docs/MCP.md.
+- **MCP.** `model_info` (read, no Write switch) reports the same numbers for the models already in a project, and (12.2.0 beta 61, on a phone) a line with the triangles each lower-detail level of the model would have in a game. `import_model` (needs Write) adds files sent as base64 or text, reads them first, refuses a model that cannot be read, keeps the old project for undo, and with `dry_run: true` shows the report and saves nothing. One call carries about 700 KB of files (the request body is limited to 1 MB); a bigger model goes in with the button. Errors: `E_WRITE_OFF`, `E_ARGS` (bad files, a model that cannot be read), `E_NOT_FOUND`. The full text is in docs/MCP.md.
 - **Tested on a computer** (the Test model import workflow, started by hand): file names, PNG and JPEG sizes read from the header, `putBytes`, an `.obj` read with the engine's parser, a broken `.glb` coming back with an error, renamed files renamed inside a `.gltf`, the credit file, both MCP tools with a fake writer (save, dry run, Write switch off, unreadable model, bad arguments), and docs/MCP.md against the tool list. **Not tested:** the dialog on a phone, a real `.glb` (such as the Fox), a model over 1 MB, and the warning limits against real frame times.
 
 ## Textures (12.2.0 beta 5)

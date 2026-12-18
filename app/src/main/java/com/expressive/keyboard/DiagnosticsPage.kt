@@ -189,6 +189,17 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
             "The picture-yes-or-no, unlit, alpha-cut and reflection numbers of each instanced group are written once a frame into one uniform buffer and bound per group, instead of four uniform calls per group. If the phone refuses the buffer, the plain calls are used and the report says so. Takes effect when a 3D scene starts. On by default",
             BetaPrefs.SCENE_MATERIAL_UBO, true
         )
+        // 12.2.0 beta 61: meshoptimizer on every model that goes to the GPU. Both are on by default; turn one off to compare two read_perf reports on the same phone.
+        BetaToggle(
+            Icons.Rounded.Speed, "Order model triangles for the GPU",
+            "When a model is loaded onto the GPU its triangles are put in the order the vertex cache likes and its vertices in the order they are first used (meshoptimizer). The picture is the same, with fewer vertex shader runs and memory reads. See-through parts are left alone. Takes effect for models loaded after the change, so restart the game to compare. On by default",
+            BetaPrefs.SCENE_MESH_OPTIMIZE, true
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Lower detail for far 3D objects",
+            "Models of 200 or more triangles get a copy with about half and one with about a fifth of the triangles. An object that covers less than 16% (then 7%) of the screen height is drawn from a copy, and zooming in brings the detail back. A scene can turn it off with lod: false. The copies are made when a model is loaded, so restart the game after changing this. Needs the triangle ordering switch above. On by default",
+            BetaPrefs.SCENE_LOD, true
+        )
     }
 
     // 12.1.0 beta 79: the rendering test switches became the default way or were removed; the profiler and the old game window stay
