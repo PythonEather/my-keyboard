@@ -145,7 +145,7 @@ object HapticsEngine {
     @Volatile private var audio: AudioManager? = null
     /** Вибрация — системный вызов; он уходит в свой поток, чтобы не задерживать обработку касания. */
     private val worker: android.os.Handler by lazy {
-        android.os.Handler(android.os.HandlerThread("haptics").also { it.start() }.looper)
+        android.os.Handler(android.os.HandlerThread("haptics", android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY).also { it.start() }.looper)
     }
 
     private fun vibrator(context: Context): Vibrator? {
@@ -278,31 +278,34 @@ object HapticsEngine {
     }
 
     fun keyPress(context: Context, view: View?, s: KeyboardSettings, special: Boolean, keyName: String = "") {
+        // 12.2.0 beta 62: the buzz is started first. The sound work (pool check, key pitch) used to run before it and
+        // pushed the vibration a little behind the finger.
+        if (s.hapticsEnabled) runCatching { buzzKey(context, view, s, special) }
         playSound(context, s, special, keyName)
-        if (!s.hapticsEnabled) return
-        runCatching {
-            val v = motor(context)
-            if (v == null) {
-                view?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                return
-            }
-            val boost = s.strongSpecialKeys && special
-            val q = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-            when (HapticMode.fromId(s.hapticMode)) {
-                HapticMode.CLICK -> if (q) play(v,
-                    VibrationEffect.createPredefined(if (boost) VibrationEffect.EFFECT_HEAVY_CLICK else VibrationEffect.EFFECT_CLICK)
-                ) else oneShot(v, if (boost) 22L else 12L, if (boost) 200 else 140)
-                HapticMode.TICK -> if (q) play(v,
-                    VibrationEffect.createPredefined(if (boost) VibrationEffect.EFFECT_CLICK else VibrationEffect.EFFECT_TICK)
-                ) else oneShot(v, if (boost) 14L else 8L, if (boost) 130 else 80)
-                HapticMode.HEAVY -> if (q) play(v,
-                    VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
-                ) else oneShot(v, 28L, 255)
-                HapticMode.CUSTOM -> {
-                    val d = s.vibrationMs.toLong().coerceIn(1L, 100L)
-                    val a = s.vibrationAmplitude.toInt().coerceIn(1, 255)
-                    oneShot(v, if (boost) (d * 1.3f).toLong() else d, if (boost) (a * 1.25f).toInt() else a)
-                }
+    }
+
+    private fun buzzKey(context: Context, view: View?, s: KeyboardSettings, special: Boolean) {
+        val v = motor(context)
+        if (v == null) {
+            view?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            return
+        }
+        val boost = s.strongSpecialKeys && special
+        val q = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        when (HapticMode.fromId(s.hapticMode)) {
+            HapticMode.CLICK -> if (q) play(v,
+                VibrationEffect.createPredefined(if (boost) VibrationEffect.EFFECT_HEAVY_CLICK else VibrationEffect.EFFECT_CLICK)
+            ) else pulse(v, if (boost) 22L else 12L, if (boost) 200 else 140)
+            HapticMode.TICK -> if (q) play(v,
+                VibrationEffect.createPredefined(if (boost) VibrationEffect.EFFECT_CLICK else VibrationEffect.EFFECT_TICK)
+            ) else pulse(v, if (boost) 14L else 8L, if (boost) 130 else 80)
+            HapticMode.HEAVY -> if (q) play(v,
+                VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
+            ) else pulse(v, 28L, 255)
+            HapticMode.CUSTOM -> {
+                val d = s.vibrationMs.toLong().coerceIn(1L, 100L)
+                val a = s.vibrationAmplitude.toInt().coerceIn(1, 255)
+                pulse(v, if (boost) (d * 1.3f).toLong() else d, if (boost) (a * 1.25f).toInt() else a)
             }
         }
     }
@@ -352,7 +355,7 @@ object HapticsEngine {
         if (!s.hapticsEnabled || !s.vibrateOnRelease) return
         runCatching {
             val v = motor(context) ?: return
-            oneShot(v, (s.vibrationMs * 0.45f).toLong(), (s.vibrationAmplitude * 0.5f).toInt())
+            pulse(v, (s.vibrationMs * 0.45f).toLong(), (s.vibrationAmplitude * 0.5f).toInt())
         }
     }
 
@@ -362,6 +365,40 @@ object HapticsEngine {
             KeyboardSettings(hapticMode = mode.id, vibrationMs = durationMs, vibrationAmplitude = amplitude),
             false
         )
+    }
+
+    private val pulseCache = ConcurrentHashMap<Int, VibrationEffect>()
+
+    /**
+     * 12.2.0 beta 62: a key buzz with a soft start and a short fade (about 25% rise, 40% hold, 35% fade) instead of a flat
+     * square pulse. A flat pulse starts and stops like a switch and feels buzzy on most motors; this one feels rounder
+     * and shorter at the same strength. The effect is built once per duration and strength, so a key press allocates nothing.
+     * Phones whose motor has no strength control (or a pulse under 8 ms) get the flat pulse as before.
+     */
+    private fun pulse(v: Vibrator, duration: Long, amplitude: Int) {
+        runCatching {
+            val d = duration.coerceIn(1L, 100L)
+            val a = amplitude.coerceIn(1, 255)
+            if (!amplitudeControl || d < 8L) {
+                oneShot(v, d, a)
+                return
+            }
+            val key = (d.toInt() shl 8) or a
+            val effect = pulseCache[key] ?: run {
+                val rise = max(2L, (d * 0.25f).toLong())
+                val fade = max(2L, (d * 0.35f).toLong())
+                val hold = max(1L, d - rise - fade)
+                VibrationEffect.createWaveform(
+                    longArrayOf(rise, hold, fade),
+                    intArrayOf(max(1, (a * 0.45f).toInt()), a, max(1, (a * 0.25f).toInt())),
+                    -1
+                ).also {
+                    if (pulseCache.size > 64) pulseCache.clear()
+                    pulseCache[key] = it
+                }
+            }
+            play(v, effect)
+        }
     }
 
     private fun oneShot(v: Vibrator, duration: Long, amplitude: Int) {

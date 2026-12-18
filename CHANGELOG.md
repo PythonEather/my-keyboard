@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 62
+
+- **Smoother key vibration:** a key press is a short pulse with a soft start and a quick fade, not a flat square pulse. Rounder and less buzzy at the same strength. Applies to the Custom feel (the sliders still work), the key-up buzz, and the Click, Tick and Strong feels on Android 9 and older. Phones whose motor has no strength control keep the flat pulse.
+- **Vibration starts first:** it runs before the key sound is prepared, on a higher-priority thread, and the pulse is built once per length and strength.
+- **Bangla digits with Shift:** on the Bangla layouts the number row types ১ ২ ৩ ৪ ৫ ৬ ৭ ৮ ৯ ০ with Shift and English digits without it.
+- **Bangla full stop "।":** hold "." and let go to type it (also under a hold on "?123" when the punctuation keys are hidden). "." stays one tap away.
+
 ## 12.2.0 beta 61
 
 - **Models are put in GPU order when they load:** every model part passes through meshoptimizer (vertex cache and vertex fetch ordering) on its way to the GPU. The picture is the same, with fewer vertex shader runs and memory reads. See-through parts and the model editor's view are left alone.

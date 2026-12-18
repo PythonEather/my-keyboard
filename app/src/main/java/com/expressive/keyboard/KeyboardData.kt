@@ -292,6 +292,21 @@ object KeyboardLayouts {
     }
     private val PERIOD_VARIANTS = listOf("?", "!", "…", ".", ",", ":", "-")
 
+    /** Bangla: hold "." for the full stop "।" (danda); it is the middle key, so hold and let go types it. "." stays one tap away for links and numbers. */
+    private val BN_PERIOD = listOf("?", "!", "…", "।", ".", ":", "-")
+
+    private fun withBanglaPunct(rows: List<KeyRow>): List<KeyRow> = rows.map { r ->
+        KeyRow(r.keys.map { k ->
+            when {
+                k.type == KeyType.CHARACTER && k.label == "." -> k.copy(customVariants = BN_PERIOD)
+                // punctuation keys hidden: the "?123" key holds the marks instead
+                k.type == KeyType.MODE_SYMBOLS && "." in k.extraVariants ->
+                    k.copy(extraVariants = k.extraVariants.flatMap { if (it == ".") listOf("।", ".") else listOf(it) })
+                else -> k
+            }
+        }, r.heightWeight)
+    }
+
     /** Своя клавиша у пробела на буквенной раскладке: «,» и «.» с вариантами как в Gboard, остальное — из каталога. */
     private fun slotKey(symbol: String): KeyModel? {
         val s = symbol.trim().take(4)
@@ -350,6 +365,13 @@ object KeyboardLayouts {
 
     const val NUMBER_ROW_WEIGHT = 0.78f
     private val numberRow = KeyRow(c("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"), NUMBER_ROW_WEIGHT)
+
+    /** 12.2.0 beta 62: on the Bangla layouts the number row types Bangla digits with Shift (1 → ১ … 0 → ০). */
+    private const val BN_DIGITS = "১২৩৪৫৬৭৮৯০"
+    private val banglaNumberRow = KeyRow(
+        "1234567890".mapIndexed { i, d -> KeyModel(d.toString(), upperLabel = BN_DIGITS[i].toString()) }, NUMBER_ROW_WEIGHT
+    )
+    private fun isBangla(lang: KeyboardLanguage) = lang.fromPlugin == null && lang.id.startsWith("bn")
 
     private val englishLetters = listOf(
         KeyRow(c("q", "w", "e", "r", "t", "y", "u", "i", "o", "p")),
@@ -476,8 +498,12 @@ object KeyboardLayouts {
                     custom ?: lettersFor(lang), order,
                     bottom("?123", lang.spaceLabel, true, globe, emoji, punct, languages, leftSlot, rightSlot, emojiW, emojiPos)
                 )
-                val rows = if (withNumbers) UserLayouts.apply(listOf(numberRow), user[UserLayouts.NUMBERS]) + base else base
-                if (lang.composer == Composer.ETHIOPIC) withEthiopicPunct(rows) else rows
+                val rows = if (withNumbers) UserLayouts.apply(listOf(if (isBangla(lang)) banglaNumberRow else numberRow), user[UserLayouts.NUMBERS]) + base else base
+                when {
+                    lang.composer == Composer.ETHIOPIC -> withEthiopicPunct(rows)
+                    isBangla(lang) -> withBanglaPunct(rows)
+                    else -> rows
+                }
             }
         }
         return if (custom == null) RtlKeys.apply(lang.id, built, page != 1 && page != 2) else built

@@ -7,7 +7,8 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.2.0beta61 | 2026-12-18 | `2df3b6f` | 12.2.0 beta 61: model order for the GPU and lower detail for far objects (meshoptimizer) |
+| 12.2.0beta62 | 2026-12-18 | _not committed yet_ | |
+| 12.2.0beta61 | 2026-12-18 | `3d00c36` | 12.2.0 beta 61: model order for the GPU and lower detail for far objects (meshoptimizer) |
 | 12.2.0beta60 | 2026-12-17 | `5f3d919` | 12.2.0 beta 60: plugin memory budget, no object limits, material batching |
 | 12.2.0beta59 | 2026-12-17 | `5590940` | 12.2.0 beta 59: max 1024 models and 4096 scene files |
 | 12.2.0beta58 | 2026-12-16 | `76a955d` | 12.2.0 beta 58: raise version, add release notes |
