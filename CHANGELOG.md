@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 63
+
+- **Snippets (Settings → Smart tools):** your own text shortcuts. Type the shortcut word and the suggestion strip offers the text; tap to replace the word. Fields: `{date}` `{time}` `{datetime}` `{clipboard}` `{newline}` `{random:a|b|c}` and `{cursor}` (where the cursor stops; no trailing space then). Add, edit and delete in an editor, copy all to the clipboard and paste them on another phone, kept by the full backup, not learned as words, one switch. Plugin shortcuts win over snippets, snippets over Android's personal dictionary.
+- **Always on in PocketLight:** sort solid objects by material, the material buffer for instanced groups (plain uniforms still used if the phone refuses it), model triangle order for the GPU, and lower detail for far objects (`lod: false` still keeps a scene at full detail). Their four switches are removed from Diagnostics and the old stored values are forgotten once.
+
 ## 12.2.0 beta 62
 
 - **Smoother key vibration:** a key press is a short pulse with a soft start and a quick fade, not a flat square pulse. Rounder and less buzzy at the same strength. Applies to the Custom feel (the sliders still work), the key-up buzz, and the Click, Tick and Strong feels on Android 9 and older. Phones whose motor has no strength control keep the flat pulse.

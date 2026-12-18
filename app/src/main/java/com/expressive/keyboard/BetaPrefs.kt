@@ -42,14 +42,10 @@ internal object BetaPrefs {
     const val GL_TIER = "gl_tier"
     /** 12.2.0 beta 36: PocketLight scenes (3D layers made by kb.scene) are always drawn at 100% resolution: layer scale 1 and no resolution step down. Off by default. */
     const val SCENE_FULL_RES = "scene_full_res"
-    /** 12.2.0 beta 60: PocketLight draws its solid objects sorted by material (shader, picture, settings), not by distance. On by default. */
-    const val SCENE_MATERIAL_SORT = "scene_material_sort"
-    /** 12.2.0 beta 60: the settings of an instanced group (picture yes or no, unlit, alpha cut, reflection) come from one uniform buffer (OpenGL ES 3.0). On by default. */
-    const val SCENE_MATERIAL_UBO = "scene_material_ubo"
-    /** 12.2.0 beta 61: a model's triangles and vertices are put in the order the GPU reads fastest when the model is loaded onto the GPU. On by default. */
-    const val SCENE_MESH_OPTIMIZE = "scene_mesh_optimize"
-    /** 12.2.0 beta 61: far objects are drawn from lower-detail copies of their models (a scene may turn it off with `lod: false`). On by default. */
-    const val SCENE_LOD = "scene_lod"
+    /** 12.2.0 beta 63: Snippets (the person's own text shortcuts in the suggestion strip). On by default; with none saved it does nothing. */
+    const val SNIPPETS = "snippets_on"
+    /** 12.2.0 beta 63: the snippets as a JSON list of {trigger, text}. Part of the full backup like every preference. */
+    const val SNIPPETS_JSON = "snippets_json"
     /** 12.1.0 beta 1: the outline of the cards on the main menu (off = flat), and how strong it is (10..100). Read when the menu opens. */
     const val MENU_OUTLINE = "menu_card_outline"
     const val MENU_OUTLINE_STRENGTH = "menu_card_outline_strength"
@@ -62,6 +58,12 @@ internal object BetaPrefs {
     /** Keys of the performance switches that are gone: the way they switched on is the only way now. Their stored values are removed once. */
     private val PERF_GONE = arrayOf("frame_budget", "gl_feed", "scene_fast", "scene_instanced", "scene_reuse", "scene_inst_alpha", "scene_flat", "scene_inplace", "gl_data_feed", "lua_packed", "lua_gc_tight", "lua_flat", "lua_native_json", "native_noise", "gl_async_close", "physics_bg_mesh", "physics_step_no_wait", "texture_quick_stamp", "media_stop_off_main", "lua_fast_deadline", "lua_pool", "lua_mem_scale", "prev_word_cache", "ask_later", "clip_offer_slide", "emoji_ahead", "ask_off_thread", "field_waits_off_main", "subtype_off_thread", "dict_binary", "qjs_packed", "qjs_raw", "gl_priority", "gl_surface_view", "gl_remember_level", "gl_smooth_scale", "gl_sharpen", "game_activity", "voice_thread", "panel_steps", "telex_fix", "turkish_case", "wordlist_clean", "wavy_sliders", "themes_stagger", "toolbar_cache", "audio_off_main", "stable_screen_turn", "physics_fast_convert")
 
+    /** Set once the stored values of the four PocketLight rendering switches that became permanent were forgotten (12.2.0 beta 63). */
+    private const val PERF_BETA63_DONE = "perf_permanent_beta63"
+
+    /** 12.2.0 beta 63: always on now: sort by material, the material buffer, model order for the GPU and lower detail for far objects. */
+    private val PERF_GONE_63 = arrayOf("scene_material_sort", "scene_material_ubo", "scene_mesh_optimize", "scene_lod")
+
     /** Set once the stored values of the test switches that became permanent or were removed were forgotten (12.1.0 beta 79). */
     private const val PERF_BETA79_DONE = "perf_permanent_beta79"
 
@@ -71,11 +73,12 @@ internal object BetaPrefs {
     fun init(context: Context) {
         if (sp == null) {
             val p = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            if (!p.getBoolean(PERF_BETA29_DONE, false) || !p.getBoolean(PERF_BETA79_DONE, false)) {
+            if (!p.getBoolean(PERF_BETA29_DONE, false) || !p.getBoolean(PERF_BETA79_DONE, false) || !p.getBoolean(PERF_BETA63_DONE, false)) {
                 val e = p.edit()
                 for (k in PERF_GONE) e.remove(k)
                 for (k in PERF_GONE_79) e.remove(k)
-                e.putBoolean(PERF_BETA29_DONE, true).putBoolean(PERF_BETA79_DONE, true).apply()
+                for (k in PERF_GONE_63) e.remove(k)
+                e.putBoolean(PERF_BETA29_DONE, true).putBoolean(PERF_BETA79_DONE, true).putBoolean(PERF_BETA63_DONE, true).apply()
             }
             sp = p
         }
@@ -90,6 +93,7 @@ internal object BetaPrefs {
     private fun i(key: String, def: Int) = sp?.getInt(key, def) ?: def
 
     val linkCleaner: Boolean get() = b(LINK_CLEANER, true)
+    val snippetsOn: Boolean get() = b(SNIPPETS, true)
     val plainPaste: Boolean get() = b(PLAIN_PASTE, false)
     val unitConvert: Boolean get() = b(UNIT_CONVERT, true)
     val emojiSuggestions: Boolean get() = b(EMOJI_SUGGESTIONS, true)
@@ -220,14 +224,6 @@ internal object BetaPrefs {
     val glTier: String get() = sp?.getString(GL_TIER, "auto") ?: "auto"
     /** 12.2.0 beta 36: see [SCENE_FULL_RES]. Read on every frame of a scene layer, so it is one preference lookup and nothing more. */
     val sceneFullRes: Boolean get() = b(SCENE_FULL_RES, false)
-    /** 12.2.0 beta 60: see [SCENE_MATERIAL_SORT]. Read once a frame. */
-    val sceneMaterialSort: Boolean get() = b(SCENE_MATERIAL_SORT, true)
-    /** 12.2.0 beta 60: see [SCENE_MATERIAL_UBO]. Read when the instanced programs are built, so it takes effect when a scene starts. */
-    val sceneMaterialUbo: Boolean get() = b(SCENE_MATERIAL_UBO, true)
-    /** 12.2.0 beta 61: see [SCENE_MESH_OPTIMIZE]. Read when a model is loaded onto the GPU, so it takes effect for models loaded after the change. */
-    val sceneMeshOptimize: Boolean get() = b(SCENE_MESH_OPTIMIZE, true)
-    /** 12.2.0 beta 61: see [SCENE_LOD]. The copies are made when a model is loaded (only if the optimize switch is on), the choice is made every frame. */
-    val sceneLod: Boolean get() = b(SCENE_LOD, true)
     /** 12.1.0 alpha 22: "is the field empty" is asked on the helper thread, and picking a suggestion does not ask the app what stands before the cursor when the keyboard already knows. Alpha 23: the word before the previous one is asked on the helper thread, and the shortcut check on a space waits at most 40 ms. Always on since 12.1.0 beta 29. */
     val fieldWaitsOffMain: Boolean get() = true
     /** 12.1.0 alpha 22: the check of the input-method subtype when a field opens (two calls to Android) runs on a background thread. Always on since 12.1.0 beta 29. */

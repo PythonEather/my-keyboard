@@ -356,7 +356,7 @@ internal object Diag {
             PerfRecorder.reportBlock()?.let { append('\n').append(it).append("\n\n") }
             PerfTicks.reportBlock()?.let { append(it).append("\n\n") }
             append(PluginMemory.reportBlock()).append("\n\n")
-            append("3D batching (beta 60): sort by material ").append(if (BetaPrefs.sceneMaterialSort) "on" else "off").append(", material buffer ").append(Scene3dRenderer.materialBuffer).append("\n")
+            append("3D batching (beta 60, always on since beta 63): sorted by material, material buffer ").append(Scene3dRenderer.materialBuffer).append("\n")
             MeshOptimizeStats.line()?.let { append(it).append('\n') }
             PackStore.line()?.let { append(it).append('\n') }
             PackStore.pictureLine()?.let { append(it).append('\n') }

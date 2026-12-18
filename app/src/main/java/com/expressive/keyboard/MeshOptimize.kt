@@ -207,9 +207,8 @@ internal object MeshOptimizeStats {
 
     fun line(): String? {
         if (parts == 0 && drewFrames == 0L) return null
-        val sb = StringBuilder("Model order and lower detail (beta 61): order ")
-        sb.append(if (BetaPrefs.sceneMeshOptimize) "on" else "off").append(", lower detail ").append(if (BetaPrefs.sceneLod) "on" else "off")
-        sb.append(", ").append(parts).append(" parts loaded, ").append(optimized).append(" through meshoptimizer in ").append(nanos / 1_000_000L).append(" ms")
+        val sb = StringBuilder("Model order and lower detail (beta 61, always on since beta 63): ")
+        sb.append(parts).append(" parts loaded, ").append(optimized).append(" through meshoptimizer in ").append(nanos / 1_000_000L).append(" ms")
         if (withLods > 0) sb.append(", ").append(withLods).append(" with copies (level 1 has ").append(level1Triangles * 100L / maxOf(fullTriangles, 1L)).append("% of the triangles)")
         sb.append("; last frame: ").append(lod1Objects).append(" objects at level 1, ").append(lod2Objects).append(" at level 2")
         if (!MeshOptimize.available()) sb.append(" (the native library is not loaded here)")

@@ -1723,7 +1723,9 @@ class ComposeKeyboardService : InputMethodService(),
         val correct = s.autoCorrect && flags.autoCorrect && !(noCorrectWord && word.isNotEmpty())
         val touches = touchesOf(word)
         val shortcut = if (word.isNotEmpty()) PluginRepository.shortcuts[word.lowercase()] else null
-        val personalShortcut = if (word.isNotEmpty() && shortcut == null) WordPredictorEngine.personalShortcuts[word.lowercase()] else null
+        // 12.2.0 beta 63: the person's own snippets come after the shortcuts of plugins and before Android's personal dictionary
+        val snippet = if (word.isNotEmpty() && shortcut == null && BetaPrefs.snippetsOn) SnippetStore.find(this, word) else null
+        val personalShortcut = if (word.isNotEmpty() && shortcut == null && snippet == null) WordPredictorEngine.personalShortcuts[word.lowercase()] else null
         val sys = if (word.isNotEmpty() && systemSpellAllowed()) {
             // в чужой процесс — только когда пальцы остановились; к пробелу запрос уходит сразу (flush)
             SystemSpell.request(this, lang, word, debounceMs = 90L)
@@ -1749,6 +1751,9 @@ class ComposeKeyboardService : InputMethodService(),
                 // сокращение плагина показываем главной подсказкой
                 val expanded = PluginTemplates.expand(shortcut, clipboard = firstTextClip())
                 chips[1] = SuggestionChipModel("→ " + expanded.replace('\n', ' ').take(24), expanded, isPrimary = true, isKeepExact = true)
+            } else if (snippet != null) {
+                val (out, back) = SnippetStore.splitCursor(PluginTemplates.expand(snippet, clipboard = firstTextClip()))
+                chips[1] = SuggestionChipModel("→ " + out.replace('\n', ' ').take(24), out, isPrimary = true, isKeepExact = true, isSnippet = true, cursorBack = back)
             } else if (personalShortcut != null) {
                 // сокращение из личного словаря Android
                 chips[1] = SuggestionChipModel("→ " + personalShortcut.take(24), personalShortcut, isPrimary = true, isKeepExact = true)
@@ -3091,14 +3096,24 @@ class ComposeKeyboardService : InputMethodService(),
             // or the start of the field. Any doubt is the old question. Switch: BetaPrefs.fieldWaitsOffMain
             val knownNoGlue = BetaPrefs.fieldWaitsOffMain && (autoSpace || lastActionWasSpace || selectionStart() == 0)
             val glue = composing.isEmpty() && !knownNoGlue && ic.timedBefore(1, "pickSuggestion")?.lastOrNull()?.let { isWordLetter(it) || it.isDigit() } == true
-            icCommit(ic, (if (glue) " " else "") + "$word ")
+            // 12.2.0 beta 63: a snippet with {cursor} gets no trailing space and the cursor walks back to the marker
+            icCommit(ic, (if (glue) " " else "") + (if (chip.cursorBack >= 0) word else "$word "))
             charBeforeAutoSpace = word.lastOrNull()
-            // выбранная подсказка — сигнал сильнее, чем просто набранное слово
-            learn(lastCommittedWord, word, if (chip.isKeepExact) WordPredictorEngine.LEARNED_TYPO else 2)
-            lastCommittedWord = word
+            if (chip.isSnippet) {
+                // the person's own text: not learned as a word
+                lastCommittedWord = ""
+                if (chip.cursorBack > 0) {
+                    expectUnknown()
+                    repeat(chip.cursorBack) { sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT) }
+                }
+            } else {
+                // выбранная подсказка — сигнал сильнее, чем просто набранное слово
+                learn(lastCommittedWord, word, if (chip.isKeepExact) WordPredictorEngine.LEARNED_TYPO else 2)
+                lastCommittedWord = word
+            }
         }
         undo = null
-        autoSpace = true
+        autoSpace = chip.cursorBack < 0
         lastActionWasSpace = false
         if (kb.shift == ShiftState.SINGLE) kb.shift = ShiftState.OFF
         schedulePredictions()

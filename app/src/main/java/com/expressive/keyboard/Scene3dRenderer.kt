@@ -691,8 +691,8 @@ internal class Scene3dRenderer(
         val lodParts = Array(MeshOptimize.LEVELS) { ArrayList<GpuPart>() }
         val lodUsed = BooleanArray(MeshOptimize.LEVELS)
         val lodIbos = ArrayList<Int>()
-        val optimizeOn = optimize && BetaPrefs.sceneMeshOptimize && MeshOptimize.available()
-        val lodOn = optimizeOn && BetaPrefs.sceneLod
+        val optimizeOn = optimize && MeshOptimize.available()
+        val lodOn = optimizeOn
         for (src in data.parts) {
             var p = src
             if (p.skinned && !onGpu && sk != null) {
@@ -833,9 +833,8 @@ internal class Scene3dRenderer(
         if (opaque.isEmpty() && translucent.isEmpty()) return moving
         sortFarToNear(translucent)
         // near things first: the pixels behind them are then skipped (moved up from the main pass in alpha 17: the instances are packed in this order)
-        // 12.2.0 beta 60: or, with the material switch (on by default), grouped by material first and near to far inside a material
-        if (BetaPrefs.sceneMaterialSort) opaque.sortWith(materialOrder)
-        else if (cullOn(fx)) opaque.sortBy { it.distance }
+        // 12.2.0 beta 60 (always, since beta 63): grouped by material first and near to far inside a material
+        opaque.sortWith(materialOrder)
         var useInst = false
         var useTransInst = false
         if (inst) {
@@ -1250,7 +1249,7 @@ internal class Scene3dRenderer(
     private fun prepareLod(fx: SceneRender, frame: SceneFrame) {
         frameLod1 = 0
         frameLod2 = 0
-        lodFocal = if (optimize && fx.lod && BetaPrefs.sceneLod) MeshOptimize.focalOf(frame.viewProj) else 0f
+        lodFocal = if (optimize && fx.lod) MeshOptimize.focalOf(frame.viewProj) else 0f
         if (lodLevels.size > 8192) lodLevels.clear()
     }
 
@@ -1418,8 +1417,8 @@ internal class Scene3dRenderer(
         if (instProgram != 0 && instDepthProgram != 0) return true
         val what = "3D scene instanced"
         val vert = Scene3dShaders.instVert()
-        // 12.2.0 beta 60: the group settings come from a uniform block, unless the switch is off or the phone refused it before
-        val useUbo = BetaPrefs.sceneMaterialUbo && !uboOff && glVersion() >= 3
+        // 12.2.0 beta 60: the group settings come from a uniform block, unless the phone refused it before
+        val useUbo = !uboOff && glVersion() >= 3
         val frag = testFrag(true, useUbo)
         val depthFrag = Scene3dShaders.instDepthFrag()
         val keyA = binaryKey(vert, frag)
@@ -1478,7 +1477,7 @@ internal class Scene3dRenderer(
             }
             materialBuffer = "on (record stride $matStride bytes)"
         } else {
-            materialBuffer = if (!BetaPrefs.sceneMaterialUbo) "off (switch)" else if (glVersion() < 3) "off (no OpenGL ES 3.0)" else materialBuffer
+            materialBuffer = if (glVersion() < 3) "off (no OpenGL ES 3.0)" else materialBuffer
         }
         instProgram = a
         instDepthProgram = b

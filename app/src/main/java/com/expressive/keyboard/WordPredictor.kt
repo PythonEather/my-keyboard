@@ -170,7 +170,11 @@ data class SuggestionChipModel(
     val isKeepExact: Boolean = false,
     val isUndo: Boolean = false,
     val isCalculation: Boolean = false,
-    val isEmoji: Boolean = false
+    val isEmoji: Boolean = false,
+    /** 12.2.0 beta 63: the text of one of the person's snippets: not learned as a word. */
+    val isSnippet: Boolean = false,
+    /** Snippets only: -1 when the text has no {cursor}; else no trailing space is added and the cursor goes this many characters back. */
+    val cursorBack: Int = -1
 ) {
     val isEmpty: Boolean get() = commitWord.isEmpty() && !isUndo
 

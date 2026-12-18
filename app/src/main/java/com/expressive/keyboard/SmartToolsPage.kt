@@ -107,6 +107,7 @@ internal fun SmartToolsPage(settings: KeyboardSettings) {
             })
         }
     }
+    SnippetsSection()
     PartsSection()
     AutoBackupSection()
     SettingsSection("Settings look") {
