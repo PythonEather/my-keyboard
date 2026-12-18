@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Edit
@@ -37,7 +38,7 @@ import org.json.JSONObject
 
 // ============================================================================
 // Snippets (12.2.0 beta 63): the person's own text shortcuts. Type the shortcut word and the suggestion strip offers the text
-// ("→ On my way, back in {time}"). Tap it and the word is replaced. The text can hold {date}, {time}, {datetime},
+// ("→ On my way, back in {time}"). Tap it and the word is replaced. Since beta 70 space does the same by itself (KeyboardService.trySnippetOnSpace). The text can hold {date}, {time}, {datetime},
 // {clipboard}, {random:a|b|c}, {newline} (the same fields as the shortcuts of plugins) and {cursor}: where the cursor stops.
 // Stored on the phone in the beta preference file, so the full backup keeps them. Nothing is sent anywhere.
 // ============================================================================
@@ -153,9 +154,14 @@ internal fun SnippetsSection() {
             "Type a shortcut word and the suggestion strip offers your text. Tap it to replace the word. Stays on this phone and is part of the full backup",
             BetaPrefs.SNIPPETS, true
         )
+        BetaToggle(
+            Icons.Rounded.Bolt, "Expand on space",
+            "Press space right after a shortcut and your text is typed at once. Backspace right after brings the shortcut back. Off: only the suggestion expands it",
+            BetaPrefs.SNIPPETS_AUTO, true
+        )
         InfoCard(
             Icons.Rounded.Info,
-            "Fields you can use in a text: {date} {time} {datetime} {clipboard} {newline} {random:a|b|c}. {cursor} marks where the cursor stops after the text is typed."
+            "Fields you can use in a text: {date} {time} {datetime} {clipboard} {newline} {random:a|b|c}. {cursor} marks where the cursor stops after the text is typed (no trailing space then, and backspace does not take it back). The text is typed exactly as saved."
         )
         for (s in items) {
             ActionItem(Icons.Rounded.Edit, s.trigger, s.text.replace('\n', ' ').take(70), onClick = { editing = s })

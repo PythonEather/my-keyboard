@@ -7,6 +7,10 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
+| 12.2.0beta70 | 2026-12-18 | _not committed yet_ | |
+| 12.2.0beta69 | 2026-12-18 | `70b9716` | 12.2.0 beta 69: 4D keys, layout pages and slots, text styles, text style button |
+| 12.2.0beta68 | 2026-12-18 | `9f54fb1` | 12.2.0 beta 68: whole keyboard layout as text, row heights, command keys, own keys with shape and colour |
+| 12.2.0beta67 | 2026-12-18 | `e1386b8` | 12.2.0 beta 67: pressed keys are no longer cut off at the top, a smoother press, a live hold, variants open like a fan |
 | 12.2.0beta66 | 2026-12-18 | `2953bdd` | 12.2.0 beta 66: Studio follows the MCP live, played progress, View distance, Reset scene |
 | 12.2.0beta65 | 2026-12-18 | `2614ef2` | 12.2.0 beta 65: Voice Acting. A Voice button on the Studio toolbar, the MCP directs and you act with your own voice, and four MCP voice tools |
 | 12.2.0beta64 | 2026-12-18 | `8ddbf53` | 12.2.0 beta 64: Expressive icon set (default, old Material icons one switch away), spring move per icon, three new icon slots |

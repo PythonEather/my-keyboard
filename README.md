@@ -54,7 +54,7 @@ Docs: [PocketLight contract](docs/POCKETLIGHT.md) · [Plugin API](PLUGINS.md) ·
 - Press shockwave, tilt parallax, typing speed glow, and an edge swipe for one-hand mode, each with its own switch and sliders
 - Themes by app and by time of day (day and night, at sunset or with system dark mode), without changing your own theme
 - Layout profiles: save size, position, DPI and gaps under a name, switch, and share one as a file
-- **Snippets** (Settings → Smart tools): your own text shortcuts in the suggestion strip, with `{date}`, `{time}`, `{clipboard}` and `{cursor}`; copied to another phone through the clipboard and kept by the full backup
+- **Snippets** (Settings → Smart tools): your own text shortcuts, typed when you press space (backspace takes it back) or tapped in the suggestion strip, with `{date}`, `{time}`, `{clipboard}` and `{cursor}`; copied to another phone through the clipboard and kept by the full backup
 - Typewriter and Clicky sounds, pitch per key, cursor ticks on the space bar, and a typing stats page that stays on the phone
 
 **Look**

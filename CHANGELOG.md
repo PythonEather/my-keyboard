@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 70
+
+- **Snippets expand on space:** type a shortcut and press space, and your text is typed at once; no need to tap the suggestion any more. **Backspace right after** puts the shortcut back as the word you were typing, and the next space keeps it as it is, so you can still write the shortcut itself. Plugin shortcuts are still asked first, then your snippets. The text is typed exactly as saved. A snippet with `{cursor}` gets no trailing space and the cursor stops at the marker (backspace does not take that one back). Not used in password fields, and nothing is learned as a word. New switch **Expand on space** (Settings → Smart tools → Snippets, on by default); off = only the suggestion expands a snippet, like beta 63 to 69. The suggestion still works while typing the shortcut.
+
 ## 12.2.0 beta 69
 
 - **4D keys:** one key with four swipes. `[4D:12345]` is tap `1`, swipe left `2`, up `3`, right `4`, down `5`. `[4D: [HOME][COPY][END][PASTE]]` is four commands (left, up, right, down) with no tap. Commands (`[DEL] [SPACE] [ENTER] [SHIFT] [GLOBE] [SLOT:2]` and all the editing ones) and signs can be mixed. The four small marks show on the key. Own keys can use `"dirs":["@HOME","a","b","c"]`.

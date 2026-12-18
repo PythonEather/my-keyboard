@@ -289,6 +289,8 @@ class ComposeKeyboardService : InputMethodService(),
     private var prev2CacheValue = ""
     private var lastTypedChar: Char? = null
     private var undo: UndoAutoCorrectState? = null
+    /** 12.2.0 beta 70: the shortcut the person just took back with backspace; the next space types it as it is instead of expanding it again. */
+    private var snippetDeclined: String? = null
     private var autoSpace = false
     private var lastActionWasSpace = false
     private var charBeforeSpace: Char? = null
@@ -2287,6 +2289,37 @@ class ComposeKeyboardService : InputMethodService(),
         return true
     }
 
+    /**
+     * 12.2.0 beta 70: a snippet expands by itself when space is pressed right after its shortcut (switch: BetaPrefs.snippetsAuto).
+     * Shortcuts of plugins are asked first (tryExpandShortcut). The text is typed exactly as saved. A snippet with {cursor} gets no
+     * trailing space and the cursor walks back to the marker. Backspace right after puts the shortcut back as the word being typed,
+     * and the next space does not expand it again. Not used in password fields. Nothing here is learned as a word.
+     */
+    private fun trySnippetOnSpace(ic: InputConnection): Boolean {
+        if (!BetaPrefs.snippetsOn || !BetaPrefs.snippetsAuto || flags.isPassword) return false
+        val word = composing
+        if (word.isEmpty()) return false
+        val declined = snippetDeclined
+        snippetDeclined = null
+        if (declined != null && declined.equals(word, ignoreCase = true)) return false
+        val template = SnippetStore.find(this, word) ?: return false
+        val (out, back) = SnippetStore.splitCursor(PluginTemplates.expand(template, clipboard = firstTextClip()))
+        val committed = if (back >= 0) out else "$out "
+        ic.beginBatchEdit()
+        icCommit(ic, committed)
+        ic.endBatchEdit()
+        if (back > 0) {
+            expectUnknown()
+            repeat(back) { sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT) }
+        }
+        undo = if (back < 0) UndoAutoCorrectState(word, committed, isSnippet = true) else null
+        autoSpace = false
+        lastActionWasSpace = false
+        lastCommittedWord = ""
+        schedulePredictions()
+        return true
+    }
+
     private fun typeSpace() {
         val ic = currentInputConnection ?: return
         glideWord = false
@@ -2297,6 +2330,10 @@ class ComposeKeyboardService : InputMethodService(),
             return
         }
         if (tryExpandShortcut(ic)) {
+            tokenHasSymbol = false
+            return
+        }
+        if (trySnippetOnSpace(ic)) {
             tokenHasSymbol = false
             return
         }
@@ -2403,8 +2440,13 @@ class ComposeKeyboardService : InputMethodService(),
             undo = null
             // отменённое исправление какое-то время не повторяется. Одна отмена слово навсегда не запоминает (⌫ часто
             // жмут не ради отмены), но вторая отмена того же слова выучивает его: клавиатура больше его не исправляет
-            WordPredictorEngine.rejectCorrection(kb.language, u.originalWord)
-            learn("", u.originalWord, WordPredictorEngine.UNDO_BOOST)
+            if (u.isSnippet) {
+                // 12.2.0 beta 70: a snippet taken back is not a mistake of the autocorrect: nothing is learned, and the next space keeps the shortcut
+                snippetDeclined = u.originalWord
+            } else {
+                WordPredictorEngine.rejectCorrection(kb.language, u.originalWord)
+                learn("", u.originalWord, WordPredictorEngine.UNDO_BOOST)
+            }
             schedulePredictions()
             return
         }
@@ -3092,8 +3134,10 @@ class ComposeKeyboardService : InputMethodService(),
             icDeleteBefore(ic, u.committedText.length)
             icCommit(ic, u.originalWord + " ")
             ic.endBatchEdit()
-            WordPredictorEngine.rejectCorrection(kb.language, u.originalWord)
-            learn("", u.originalWord, WordPredictorEngine.LEARNED_TYPO)
+            if (!u.isSnippet) {
+                WordPredictorEngine.rejectCorrection(kb.language, u.originalWord)
+                learn("", u.originalWord, WordPredictorEngine.LEARNED_TYPO)
+            }
             lastCommittedWord = u.originalWord
         } else {
             var word = chip.commitWord

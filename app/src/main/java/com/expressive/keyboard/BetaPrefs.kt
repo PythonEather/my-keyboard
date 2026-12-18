@@ -46,6 +46,8 @@ internal object BetaPrefs {
     const val SNIPPETS = "snippets_on"
     /** 12.2.0 beta 63: the snippets as a JSON list of {trigger, text}. Part of the full backup like every preference. */
     const val SNIPPETS_JSON = "snippets_json"
+    /** 12.2.0 beta 70: a snippet expands by itself when space is pressed right after its shortcut (backspace right after brings the shortcut back). On by default; off = only the suggestion chip expands it. */
+    const val SNIPPETS_AUTO = "snippets_auto_expand"
     /** 12.1.0 beta 1: the outline of the cards on the main menu (off = flat), and how strong it is (10..100). Read when the menu opens. */
     const val MENU_OUTLINE = "menu_card_outline"
     const val MENU_OUTLINE_STRENGTH = "menu_card_outline_strength"
@@ -94,6 +96,7 @@ internal object BetaPrefs {
 
     val linkCleaner: Boolean get() = b(LINK_CLEANER, true)
     val snippetsOn: Boolean get() = b(SNIPPETS, true)
+    val snippetsAuto: Boolean get() = b(SNIPPETS_AUTO, true)
     val plainPaste: Boolean get() = b(PLAIN_PASTE, false)
     val unitConvert: Boolean get() = b(UNIT_CONVERT, true)
     val emojiSuggestions: Boolean get() = b(EMOJI_SUGGESTIONS, true)

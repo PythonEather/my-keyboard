@@ -160,7 +160,8 @@ import kotlin.math.sqrt
 /** Куда попал палец: смещение от центра нажатой клавиши в долях её ширины и высоты (-0.5…0.5). */
 data class KeyTouch(val dx: Float, val dy: Float)
 
-data class UndoAutoCorrectState(val originalWord: String, val committedText: String)
+/** [isSnippet] (12.2.0 beta 70): the text came from a snippet, so undoing it must not teach or reject any word. */
+data class UndoAutoCorrectState(val originalWord: String, val committedText: String, val isSnippet: Boolean = false)
 
 @Immutable
 data class SuggestionChipModel(
