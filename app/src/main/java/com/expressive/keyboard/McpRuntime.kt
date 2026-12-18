@@ -89,6 +89,7 @@ internal class AndroidStudioWriter(private val app: Context) : StudioWriter {
     override fun stored(project: String): String? = find(project)?.let { PluginRepository.exportSource(app, it)?.second }
     private fun install(project: String, text: String) {
         PluginRepository.importText(app, text, startOn = if (PluginRepository.isEnabled(project)) null else false).getOrThrow()
+        StudioExternal.bump(project)   // beta 66: an open Studio reads the project again
     }
     override fun validate(stored: String) { PluginParser.parse(stored, false) }
     override fun save(project: String, old: String, new: String) { snaps.save(project, old); install(project, new) }

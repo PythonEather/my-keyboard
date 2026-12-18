@@ -63,16 +63,36 @@ internal object SceneCallStats {
 
 /** The live scenes, by `<plugin id>/<layer id>`. A new kb.overlay starts every scene again from its description. */
 internal object SceneStore {
-    private class Live(val state: SceneState) {
+    private class Live(val state: SceneState, val stamp: Int = 0) {
         var version = 0
     }
 
     private const val MAX = 64
     private val map = ConcurrentHashMap<String, Live>()
 
-    fun reset(key: String, spec: SceneSpec) {
+    fun reset(key: String, spec: SceneSpec, stamp: Int = 0) {
         if (map.size >= MAX && !map.containsKey(key)) map.clear()
-        map[key] = Live(spec.initial.copy())
+        map[key] = Live(spec.initial.copy(), stamp)
+    }
+
+    /**
+     * 12.2.0 beta 66: what a game left in this scene (a copy), or null when nothing changed in it since it began or when the project has
+     * been changed since ([stamp] is the project's content). The Studio opening the game's screen starts from this, so what you played shows.
+     */
+    fun playedState(key: String, stamp: Int): SceneState? {
+        val live = map[key] ?: return null
+        synchronized(live) {
+            if (live.stamp != stamp || live.version == 0) return null
+            return live.state.copy()
+        }
+    }
+
+    /** Like [reset], but starts from [keep] (a played state) when there is one. */
+    fun resetKeeping(key: String, spec: SceneSpec, stamp: Int, keep: SceneState?) {
+        if (map.size >= MAX && !map.containsKey(key)) map.clear()
+        val live = Live((keep ?: spec.initial).copy(), stamp)
+        if (keep != null) live.version = 1
+        map[key] = live
     }
 
     /**

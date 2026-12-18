@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 66
+
+- **The Studio follows the AI at once:** when the MCP saves a file, adds or moves an object or undoes a change, an open PocketLight Studio reads the project again, so the scene, code and Project panel update without closing the Studio. An open scene file is rebuilt from the new text. Unsaved edits in the Studio are kept and a note is shown instead of overwriting them.
+- **View distance on the toolbar:** a **View** button cycles Auto (the quality tier decides), 100, 250, 500, 1000 m and no limit. It wins over the scene's own `drawDistance` and the tier's cut (Low cuts at 100 m), only while the Studio is open.
+- **What you play shows in the Studio:** opening the Studio after playing a game on the phone starts the Scene tab from the state the game left, while the project is unchanged. Play and Stop in the Studio still start from the first state. A new **Reset scene** toolbar button puts the scene back to its first state (Save writes the scene as shown, so reset first if you do not want the played state saved).
+
 ## 12.2.0 beta 65
 
 - **Voice Acting in PocketLight:** a **Voice** button on the Plugin Studio toolbar, next to Sound, with a red number for the lines that wait. The AI (over MCP) is the director: it sends a line and a delivery note. You are the actor: hold the red button and say it in your own voice (nothing is generated or cloned), play the take back, then Retake or Keep. A kept take is saved as `sounds/voice/<name>.wav` in the project and the project is saved, so `kb.playAudio` finds it. The panel is landscape, dark, with a live wave while you record and the length, peak and loudness of the take.

@@ -285,6 +285,13 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
         voiceOpen = VoiceDirector.open(plugin.id)
         onDispose { VoiceDirector.unlisten(changed) }
     }
+    // 12.2.0 beta 66: the view distance of the Studio scene, picked on the toolbar (below 0: the quality tier decides). It counts only while this Studio is open.
+    var viewDistance by remember { mutableFloatStateOf(GlTier.studioDistance) }
+    DisposableEffect(Unit) {
+        GlTier.studioOpen = true
+        GlSupport.liveVersion++
+        onDispose { GlTier.studioOpen = false; GlSupport.liveVersion++ }
+    }
     var importingModel by remember { mutableStateOf(false) }
     // 12.2.0 beta 16: the mesh editor (the Mesh button of the docked top bar)
     var meshEditing by remember { mutableStateOf(false) }
@@ -392,6 +399,37 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     var sceneFilePath by remember(id) { mutableStateOf<String?>(null) }
     var sceneFileText by remember(id) { mutableStateOf("") }
     var sceneFileRev by remember(id) { mutableIntStateOf(0) }
+    // 12.2.0 beta 66: when the MCP installs a new version of this project, read it again at once (like Roblox Studio), so the scene,
+    // the code and the Project panel show it without closing the Studio. Unsaved edits here are never thrown away.
+    val externalRev = StudioExternal.rev
+    LaunchedEffect(id, externalRev) {
+        if (externalRev == 0 || StudioExternal.lastProject != id || !loaded) return@LaunchedEffect
+        val r = withContext(Dispatchers.IO) {
+            if (isPkg) {
+                val stored = PluginRepository.exportSource(context, plugin)?.second.orEmpty()
+                val script = runCatching { PluginPackage.read(stored, PluginPackage.mainPath(stored)) }.getOrNull() ?: plugin.script.orEmpty()
+                stored to script
+            } else {
+                null to (PluginRepository.exportScript(context, plugin) ?: PluginRepository.exportSource(context, plugin)?.second ?: "")
+            }
+        }
+        val newPkg = r.first
+        val newScript = r.second
+        if (newScript == saved && (newPkg == null || newPkg == pkgSaved)) return@LaunchedEffect
+        if (tfv.text != saved || (isPkg && pkg != pkgSaved)) {
+            Toast.makeText(context, tr("The project was changed from outside, but you have unsaved edits here. Save & Run keeps yours."), Toast.LENGTH_LONG).show()
+            return@LaunchedEffect
+        }
+        newPkg?.let { pkg = it; pkgSaved = it }
+        saved = newScript
+        tfv = TextFieldValue(newScript)
+        // an open scene file is made again from the new text (the number goes up)
+        val open = sceneFilePath
+        if (open != null && newPkg != null) {
+            val t = runCatching { PluginPackage.read(newPkg, open) }.getOrNull()
+            if (t != null && t != sceneFileText) { sceneFileText = t; sceneFileRev++ }
+        }
+    }
     fun openSceneFile(path: String) {
         val text = runCatching { PluginPackage.read(pkg, path) }.getOrNull()
         if (text == null) { Toast.makeText(context, tr("This file is not text: it cannot be edited here"), Toast.LENGTH_SHORT).show(); return }
@@ -665,6 +703,38 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             ) {
                 Icon(Icons.Rounded.Code, uiL("Shader", "Шейдер"), Modifier.size(16.dp), tint = if (shaderOpen) ucs.onPrimary else ucs.onSurface)
                 if (!compactTools) Text(uiL("Shader", "Шейдер"), fontSize = 12.sp, maxLines = 1, color = if (shaderOpen) ucs.onPrimary else ucs.onSurface)
+            }
+            // 12.2.0 beta 66: View distance sits in the toolbar. Each tap goes to the next one: Auto (the quality tier decides), 100, 250, 500, 1000 m, no limit
+            val distSet = viewDistance >= 0f
+            Row(
+                Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(if (distSet) ucs.primary else ucs.surfaceVariant)
+                    .clickable {
+                        val steps = floatArrayOf(-1f, 100f, 250f, 500f, 1000f, 0f)
+                        val at = steps.indexOfFirst { it == viewDistance }
+                        viewDistance = steps[(at + 1) % steps.size]
+                        GlTier.studioDistance = viewDistance
+                        GlSupport.liveVersion++
+                    }.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(Icons.Rounded.Visibility, uiL("View distance", "Дальность"), Modifier.size(16.dp), tint = if (distSet) ucs.onPrimary else ucs.onSurface)
+                Text(
+                    when {
+                        viewDistance < 0f -> uiL("View: Auto", "Вид: авто")
+                        viewDistance == 0f -> uiL("View: no limit", "Вид: без лимита")
+                        else -> uiL("View: ${viewDistance.toInt()} m", "Вид: ${viewDistance.toInt()} м")
+                    },
+                    fontSize = 12.sp, maxLines = 1, color = if (distSet) ucs.onPrimary else ucs.onSurface
+                )
+            }
+            // 12.2.0 beta 66: Reset scene puts the scene back to its first state (a game that was played leaves its progress in it, and the Studio shows that)
+            Row(
+                Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(ucs.surfaceVariant)
+                    .clickable(enabled = loaded) { StudioRuntime.resetTick++ }.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(Icons.Rounded.Refresh, uiL("Reset scene", "Сбросить сцену"), Modifier.size(16.dp))
+                if (!compactTools) Text(uiL("Reset scene", "Сбросить сцену"), fontSize = 12.sp, maxLines = 1)
             }
             Spacer(Modifier.width(6.dp))
             val dockCodes = if (isPkg) listOf(1, 5, 0, 2, 3, 4) else listOf(1, 0, 2, 3, 4)

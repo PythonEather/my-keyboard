@@ -136,8 +136,16 @@ object GlTier {
             (if (current.distance > 0f) ", draw distance " + current.distance.toInt() + " m" else "") +
             (if (current.fastShadow) ", cheap sun shadow" else "") + "), " + (note ?: "not set yet") + ", changes since start: " + changes
 
+    /**
+     * 12.2.0 beta 66: the view distance picked on the Studio toolbar, in metres: 0 is no limit, below 0 is not picked (the tier decides).
+     * It counts only while a Studio is open ([studioOpen]) and then wins over the scene's own distance and the tier's.
+     */
+    @Volatile var studioDistance: Float = -1f
+    @Volatile var studioOpen: Boolean = false
+
     /** The draw distance in force: the scene's own, cut to the tier's when the tier has one. 0 = none. */
     fun distanceFor(scene: Float): Float {
+        if (studioOpen && studioDistance >= 0f) return studioDistance
         val t = current.distance
         return if (t <= 0f) scene else if (scene <= 0f) t else minOf(scene, t)
     }

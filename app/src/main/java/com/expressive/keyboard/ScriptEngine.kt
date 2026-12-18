@@ -885,7 +885,12 @@ object ScriptHost {
                     // новый kb.overlay задаёт uniform заново: прежние kb.glUniforms больше не действуют (и сцена начинается сначала)
                     g.liveKey?.let { k ->
                         GlSupport.dropLive(k)
-                        if (scene != null) GlSupport.resetScene(k, scene) else GlSupport.dropScene(k)
+                        if (scene != null) {
+                            // 12.2.0 beta 66: the Studio opening the game's screen keeps what the game played on the phone, while the project is the same
+                            val stamp = m.plugin.script.hashCode() * 31 + m.plugin.files.hashCode()
+                            val played = if (studioKeepPlayed && studioPlugin == m.plugin.id) SceneStore.playedState(k, stamp) else null
+                            GlSupport.resetSceneKeeping(k, scene, stamp, played)
+                        } else GlSupport.dropScene(k)
                     }
                     watchGl(m.plugin.id, g.frag)
                     registerGlTextures(m, g)
@@ -951,6 +956,8 @@ object ScriptHost {
     private var studioKeptOverlay: List<OverlayItem> = emptyList()
     private var studioKeptBackground: List<OverlayItem> = emptyList()
     private var studioFrameNow = false
+    // 12.2.0 beta 66: true while the Studio opens the game's screen for the first time in a load (not for Play or Stop): the scene keeps what was played
+    @Volatile private var studioKeepPlayed = false
     // beta 60: edit mode. A game the Studio opened stands still and is silent until Play; its timers only run while it loads
     private var studioLoadUntil = 0L
     private var studioLoadCap = 0L
@@ -981,6 +988,7 @@ object ScriptHost {
         StudioRuntime.session = true
         StudioRuntime.sessionId++
         StudioRuntime.playing = true
+        studioKeepPlayed = false
         if (m != null && id != null) { studioClose(); mods[id]?.let(::studioScreen) }
     }
 
@@ -1066,6 +1074,7 @@ object ScriptHost {
         val m = studioOpened
         StudioRuntime.playing = false
         StudioRuntime.session = false
+        studioKeepPlayed = false
         if (m != null && id != null) { silence(m); studioClose(); mods[id]?.let(::studioScreen) }
     }
     /** Grows when the plugin the Studio opened publishes: its layers are not in [overlayItems], so the Studio watches this. */
@@ -1086,11 +1095,15 @@ object ScriptHost {
         if (studioTried === m || screenOwner === m) return
         studioTried = m
         if (m.plugin.display == null) return
+        studioKeepPlayed = !StudioRuntime.session
         // the plugin's own button is tried first; its kb.screenOpen comes here instead of opening a window
         val button = m.buttons.entries.firstOrNull { it.value.first.toolbar } ?: m.buttons.entries.firstOrNull()
         if (button != null) runButton(pluginId, button.key)
         // queued after a kb.screenOpen of the button: without one, the "screen" handler is called directly
-        main.post { if (studioPlugin == pluginId && mods[pluginId] === m) studioScreen(m) }
+        main.post {
+            if (studioPlugin == pluginId && mods[pluginId] === m) studioScreen(m)
+            studioKeepPlayed = false
+        }
     }
 
     private fun studioScreen(m: Mod) {

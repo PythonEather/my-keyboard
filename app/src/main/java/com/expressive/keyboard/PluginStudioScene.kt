@@ -458,6 +458,19 @@ private fun SceneViewport(
         }
     }
 
+    // 12.2.0 beta 66: Reset scene (toolbar) puts the scene back to its first state, e.g. after a game left its progress in it
+    val resetTickNow = StudioRuntime.resetTick
+    var lastReset by remember { mutableIntStateOf(StudioRuntime.resetTick) }
+    LaunchedEffect(resetTickNow) {
+        if (resetTickNow == lastReset) return@LaunchedEffect
+        lastReset = resetTickNow
+        val k = currentLayer.liveKey
+        if (k != null) GlSupport.resetScene(k, currentSpec)
+        holder.snap = null
+        selected = null
+        refresh()
+    }
+
     /** Changes the live scene (what the keyboard draws) or, when the scene is not running, the preview's own copy. */
     fun patch(p: Map<String, Any?>) {
         val k = currentLayer.liveKey

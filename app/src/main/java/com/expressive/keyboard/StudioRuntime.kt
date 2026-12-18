@@ -54,6 +54,9 @@ internal object StudioRuntime {
     @Volatile var sessionId = 0
     var stepTick by mutableIntStateOf(0)
 
+    /** 12.2.0 beta 66: goes up when Reset scene is tapped on the toolbar; the Scene tab then puts the scene back to its first state. */
+    var resetTick by mutableIntStateOf(0)
+
     /** The Scene tab is the one on screen. The frames are sent only then: with the Code tab open the game would only slow the typing. */
     var sceneVisible by mutableStateOf(true)
 
@@ -86,6 +89,22 @@ internal fun StudioFrameDriver() {
  * The camera of the Studio's scene view. The GL thread draws a layer with this camera instead of the plugin's own while the Studio
  * has set one for the layer's live key, so the orbit view moves without touching what the plugin sends. Cleared when the Studio closes.
  */
+/**
+ * 12.2.0 beta 66: raised when the MCP installs a new version of a project (a file written, an object added, an undo), so an open Studio
+ * reads the project again at once instead of showing the old one until it is closed and opened.
+ */
+internal object StudioExternal {
+    var rev by mutableIntStateOf(0)
+        private set
+    @Volatile var lastProject: String? = null
+        private set
+
+    fun bump(project: String) {
+        lastProject = project
+        rev++
+    }
+}
+
 internal object StudioView {
     private val cameras = ConcurrentHashMap<String, SceneCamera>()
 

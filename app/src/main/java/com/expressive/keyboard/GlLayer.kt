@@ -268,6 +268,12 @@ object GlSupport {
         liveVersion++
     }
 
+    /** 12.2.0 beta 66: like [resetScene], but the scene starts from [keep] (what a game played) when it is not null. */
+    fun resetSceneKeeping(key: String, spec: SceneSpec, stamp: Int, keep: SceneState?) {
+        SceneStore.resetKeeping(key, spec, stamp, keep)
+        liveVersion++
+    }
+
     fun dropScene(key: String) {
         SceneStore.drop(key)
     }
