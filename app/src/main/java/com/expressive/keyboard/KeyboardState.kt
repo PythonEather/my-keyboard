@@ -373,6 +373,13 @@ class VoiceInput(
         private set
     var partial by mutableStateOf("")
         private set
+    /** beta 72: the sentence that was just typed into the field; the voice panel keeps it on screen for a few seconds. */
+    var lastHeard by mutableStateOf("")
+        private set
+
+    fun clearHeard() {
+        lastHeard = ""
+    }
     var rms by mutableFloatStateOf(0f)
         private set
     /** Встроенное распознавание не работает — показать кнопку другого голосового ввода. */
@@ -459,6 +466,7 @@ class VoiceInput(
             val best = (all.firstOrNull { '*' !in it } ?: all.firstOrNull())?.trim().orEmpty()
             if (best.isNotEmpty()) {
                 partial = ""
+                lastHeard = best
                 status = tr("Вставлено: {0}", best)
                 onResult(best)
             } else status = tr("Речь не распознана")
@@ -466,7 +474,10 @@ class VoiceInput(
         }
         override fun onPartialResults(partialResults: Bundle?) {
             val p = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-            if (p.isNotEmpty()) partial = p
+            if (p.isNotEmpty()) {
+                partial = p
+                lastHeard = ""
+            }
         }
         override fun onEvent(eventType: Int, params: Bundle?) {}
     }

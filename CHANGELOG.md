@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 72
+
+- **The voice panel keeps what you said:** after the text is typed, the sentence stays in the big text of the voice panel for 4 seconds, so you can check it. This also works when your phone's speech service sends no live words while you talk. Live words still appear while you speak when the service sends them. If you pick another voice app with the chip, that app listens in its own window, so there are no live words from it.
+
 ## 12.2.0 beta 71
 
 - **New voice panel (Material 3 Expressive):** the microphone is a big shape that morphs into another shape while you speak and breathes with the loudness of your voice. Soft rings spread around it, live bars run under the words, and the last word you said is highlighted. Every button gives a little spring when pressed, and the screens inside the panel slide and fade into each other.

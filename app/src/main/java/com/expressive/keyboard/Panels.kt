@@ -1361,11 +1361,20 @@ private fun VoiceMicView(
             )
         }
         Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-            val partial = voice.partial
+            // beta 72: the typed sentence stays here for 4 seconds, even when the speech service sends no live words
+            val heard = voice.lastHeard
+            LaunchedEffect(heard) {
+                if (heard.isNotEmpty()) {
+                    delay(4000)
+                    voice.clearHeard()
+                }
+            }
+            val live = voice.partial
+            val partial = live.ifEmpty { heard }
             Crossfade(targetState = partial.isEmpty(), animationSpec = tween(260), label = "voiceText") { empty ->
                 if (!empty) {
                     val shown = if (partial.length > 90) "…" + partial.takeLast(90) else partial
-                    val cut = shown.trimEnd().lastIndexOf(' ') + 1
+                    val cut = if (live.isEmpty()) shown.length else shown.trimEnd().lastIndexOf(' ') + 1
                     val text = buildAnnotatedString {
                         withStyle(SpanStyle(color = palette.onLetter)) { append(shown.substring(0, cut)) }
                         withStyle(SpanStyle(color = accent, fontWeight = FontWeight.ExtraBold)) { append(shown.substring(cut)) }
