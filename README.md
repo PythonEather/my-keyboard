@@ -16,7 +16,7 @@ games on an Android phone, without a computer. Open it with **Settings → Plugi
 
 - **17 templates** to start from, including Village, Castle, Racing and Pirate island
 - **Landscape Studio** with the real renderer: move, rotate and scale objects, paint terrain, set sky and fog, press Play
-- **Lua or JavaScript** (QuickJS), with physics, skeletal animation, particles, positional audio, save data and pathfinding (Lua)
+- **Lua or JavaScript** (QuickJS), with physics, skeletal animation, particles, positional audio, save data, pathfinding (Lua) and navigation meshes
 - **AI assistant support (MCP):** off by default; lets an AI app read your project and, if you turn Write on, change it
 
 Docs: [PocketLight contract](docs/POCKETLIGHT.md) · [Plugin API](PLUGINS.md) · [MCP tools](docs/MCP.md)
@@ -35,6 +35,7 @@ Docs: [PocketLight contract](docs/POCKETLIGHT.md) · [Plugin API](PLUGINS.md) ·
 - Mod API additions: retained groups, host-side pan/zoom, GL shape batches
 - **Built-in 3D engine** (`scene: { ... }` in a `gl` layer, `kb.scene` to change it): load `.obj` and `.glb` / `.gltf` models (with **skeletal animation**: clips, blending and per-bone poses) or use built-in shapes, a camera, point and sun lights, materials, fog, and objects that **share the depth buffer** with the layer's own shader; example `gl_scene.js`
 - **Physics** (`kb.physics`, Jolt Physics, 12.0.0): rigid bodies, a character controller (slopes, stairs, jump), raycasts, contacts and sensors for JavaScript and Lua mods; loaded only when a mod uses it. Optional 3D shadows, ambient light, reflections, ambient occlusion and mirror floors
+- **Navigation meshes** (`kb.nav`, Recast and Detour, 12.2.0 beta 73): bots that walk around walls and buildings and do not get stuck. A mod gives the ground and the boxes, the engine bakes a navmesh in the background and finds paths on it; loaded only when a mod uses it
 - **Lua 5.5 as a third script engine** (5.4 before 12.1.0 alpha 4): write a mod as a `.lua` file (manifest in a `--[=[ @plugin { … } ]=]` comment) with the same `kb.*` API, a sandbox and the same time limits; example `hello.lua`
 - Faster GL layer and QuickJS (idle frames skipped, uniform caching, 32-bit mesh indices)
 - Music and other big files in a `.zip` mod: up to 256 MB, kept on disk and played straight from there
@@ -180,7 +181,7 @@ cd my-keyboard
 ./gradlew assembleDebug
 ```
 
-Install Android NDK (Side by side) version `28.2.13676358` from the Android Studio SDK Manager to build QuickJS, Lua and Jolt Physics (ARM only: armeabi-v7a and arm64-v8a).
+Install Android NDK (Side by side) version `28.2.13676358` from the Android Studio SDK Manager to build QuickJS, Lua, Jolt Physics and Recast (ARM only: armeabi-v7a and arm64-v8a).
 The APK will be in `app/build/outputs/apk/debug/`.
 
 No computer? Push to GitHub and the **Build APK** workflow (`.github/workflows/build.yml`) builds the release and
@@ -191,7 +192,7 @@ To enable GIF search, put your own Giphy key into `GIPHY_API_KEY` in
 
 ## License
 
-[MIT](LICENSE). The native physics engine [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT) is included in `app/src/main/jni/jolt`.
+[MIT](LICENSE). The native physics engine [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT) is included in `app/src/main/jni/jolt`. The navigation library [Recast Navigation](https://github.com/recastnavigation/recastnavigation) (zlib) is included in `app/src/main/jni/recast`.
 
 ## 💬 Feedback
 

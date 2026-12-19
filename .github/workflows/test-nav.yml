@@ -1,0 +1,19 @@
+name: Test navigation (native)
+# Run by hand (Actions tab -> this workflow -> Run workflow). 12.2.0 beta 73: builds kb_nav.cpp with Recast and Detour on the runner and runs
+# tools/nav-test/test_nav.cpp under AddressSanitizer and UBSan: a path around a wall, partial paths, random points inside their radius,
+# a walk test, a bake that runs while queries run, destroying a navmesh in the middle of a bake, and a 400 x 400 m map with 300 boxes.
+# No Gradle and no Android here. It does not stop the APK build.
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the native test
+        run: |
+          J=app/src/main/jni
+          g++ -std=c++17 -O1 -g -fno-rtti -fno-exceptions -fsanitize=address,undefined -pthread -DNDEBUG \
+            -I$J -I$J/recast/Recast/Include -I$J/recast/Detour/Include \
+            tools/nav-test/test_nav.cpp $J/kb_nav.cpp $J/recast/Recast/Source/*.cpp $J/recast/Detour/Source/*.cpp -o test_nav
+      - name: Run the test
+        run: ./test_nav

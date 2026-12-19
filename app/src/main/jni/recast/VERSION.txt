@@ -1,0 +1,3 @@
+v1.6.0
+6dc1667
+Recast and Detour (https://github.com/recastnavigation/recastnavigation), zlib license (recast/LICENSE). Vendored from the tag above, only Recast/ and Detour/ (no DetourCrowd, DetourTileCache, DebugUtils, demo, tests, docs; RecastLayers.cpp is left out, it is only for tile layers). Do not edit: update by replacing the two folders.

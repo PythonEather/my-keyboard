@@ -42,6 +42,17 @@ LOCAL_CPPFLAGS := -std=c++17 -fno-rtti -fno-exceptions -fvisibility=hidden -O2 -
 LOCAL_LDFLAGS := -Wl,--gc-sections
 include $(BUILD_SHARED_LIBRARY)
 
+# Recast + Detour (recast/, zlib) + kb_nav: kb.nav (navigation meshes) for mods. Loaded only when a mod asks for it (see PluginNav.kt).
+# Only the Recast/ and Detour/ folders of recastnavigation are in the tree: no crowd, no tile cache, no debug drawing.
+include $(CLEAR_VARS)
+LOCAL_MODULE := materialboard_nav
+NAV_SOURCES := $(shell cd $(LOCAL_PATH) && find recast/Recast/Source recast/Detour/Source -name '*.cpp' | sort)
+LOCAL_SRC_FILES := kb_nav.cpp kb_nav_jni.cpp $(NAV_SOURCES)
+LOCAL_C_INCLUDES := $(LOCAL_PATH)/recast/Recast/Include $(LOCAL_PATH)/recast/Detour/Include
+LOCAL_CPPFLAGS := -std=c++17 -fno-rtti -fno-exceptions -fvisibility=hidden -O2 -DNDEBUG -ffunction-sections -fdata-sections
+LOCAL_LDFLAGS := -Wl,--gc-sections
+include $(BUILD_SHARED_LIBRARY)
+
 # Manifold (manifold/, Apache-2.0): cut, join and intersect for the Model editor. Linked into materialboard_mesh. It needs exceptions.
 include $(CLEAR_VARS)
 LOCAL_MODULE := kb_manifold

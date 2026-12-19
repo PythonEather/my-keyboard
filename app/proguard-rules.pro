@@ -53,3 +53,8 @@
 -keep class com.expressive.keyboard.PhysicsNative {
     native <methods>;
 }
+
+# kb.nav: JNI looks these static native methods up by name (kb_nav_jni.cpp)
+-keep class com.expressive.keyboard.NavNative {
+    native <methods>;
+}

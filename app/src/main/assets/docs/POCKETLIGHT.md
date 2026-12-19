@@ -335,6 +335,36 @@ local route = graph:find(graph:nearest(npc.x, npc.y, npc.z), b)
 
 Rules: a diagonal step never cuts a corner. With `smooth` (default) the path keeps only the corners, and a straight piece never crosses a blocked cell or a cell with a cost above 1. The search is a cheap one on purpose: one search on a 64 x 64 grid is a small part of a millisecond, so search when the target moves, not on every frame. For a big map use a bigger `cell` or search a few characters per frame. Check `kb.supports("pathfinding")`. The MCP tool `path_kit` shows this reference and the `kb.path` lines of a project.
 
+## Navigation meshes (`kb.nav`, Lua and JavaScript, 12.2.0 beta 73)
+
+Bots that walk around walls and buildings and do not get stuck. You give the engine the walkable ground and the solid boxes, it bakes a navmesh on a background thread (Recast) and finds paths on it (Detour). `kb.path` above is the cheap grid search; a navmesh follows the real ground (slopes, low steps, ramps, a roof you can reach), keeps the body of the agent away from walls, and a path is a few corner points.
+
+```lua
+local nav = kb.nav.create({ cell = 0.5, radius = 0.4, height = 1.8, climb = 0.5, slope = 50 })
+kb.nav.addMesh(nav, { vertices = groundVerts, indices = groundTris })   -- walkable ground: flat lists, x y z per vertex, triangle corners counting from 0
+kb.nav.addBoxes(nav, { { pos = { 10, 3, 5 }, size = { 4, 3, 4 }, rot = { 0, 30, 0 } } })   -- walls, buildings: the same boxes as kb.physics.addBoxes (half sizes, degrees)
+kb.nav.bake(nav)                                  -- runs in the background and returns at once
+
+local s = kb.nav.status(nav)                      -- s.state: "empty", "baking", "ready" or "failed"; s.progress 0 to 1; s.error when failed
+if s.state == "ready" then
+  local r = kb.nav.find(nav, { npc.x, npc.y, npc.z }, { player.x, player.y, player.z })
+  if r.points then                                -- r.points[i] = { x, y, z }; r.points[1] is where you start; r.length, r.reached, r.ms
+    walkTo(r.points[2][1], r.points[2][3])
+  else
+    -- r.error: "not ready", "start off navmesh", "goal off navmesh", "no path", "bad arguments"
+  end
+end
+```
+
+- `kb.nav.create(opts)`: `cell` (0.5, the size of a cell on the ground; smaller is more exact, bakes slower and uses more memory), `cellHeight` (0.25), `radius` (0.4, the navmesh keeps this far from walls), `height` (1.8, lower space is not walkable), `climb` (0.5, the highest step), `slope` (50, the steepest walkable slope in degrees), `tile` (64, tile edge in cells, 16 to 256), `maxNodes` (4096, search nodes of one path), `minRegion` (8), `mergeRegion` (20), `edgeLength` (12), `edgeError` (1.3), `detail` (true, points follow the ground more exactly). A value out of range is cut to the nearest allowed one. Returns a number, or nothing when the library cannot start.
+- `kb.nav.addMesh(nav, { vertices, indices })` and `kb.nav.addBoxes(nav, list)` add geometry (only while no bake runs). Every face that is not too steep is walkable, so the top of a box is walkable like a roof, but a path only goes there when the navmesh has a way up (a ramp, steps).
+- `kb.nav.bake(nav)` returns `true` when the bake started and `false` when one already runs. Searches keep working on the old navmesh while a new bake runs; the new one replaces it when it is done. The plugin log shows `nav: bake done` with tiles, polygons, milliseconds and memory.
+- `kb.nav.find(nav, start, goal, { extents = { 2, 4, 2 }, maxPoints = 64 })`: positions are `{ x, y, z }` or `{ x =, y =, z = }`; `extents` is the half size of the box that looks for the navmesh around the start and the goal. When the goal cannot be reached, `r.reached` is `false` and the path ends at the nearest point that can be reached.
+- `kb.nav.nearest(nav, pos, { extents })` gives the nearest point of the navmesh or `nil`. `kb.nav.randomPoint(nav)` gives a point anywhere, `kb.nav.randomPoint(nav, pos, radius)` one within `radius` of `pos` (or `nil`). `kb.nav.walk(nav, start, goal)` tells if the agent can walk straight there: `{ reached, point }`, where `point` is where the walk ends.
+- `kb.nav.clear(nav)` forgets the geometry (the baked navmesh stays), `kb.nav.destroy(nav)` frees the navmesh. A mod that stops frees its navmeshes itself.
+
+Limits: 4 navmeshes per mod, 3 million vertices and 3 million triangles per navmesh, 20000 boxes per call, 512 points per path. A search is small next to a frame, but search when the target moved, not on every frame, and for many bots let a few of them search each frame. A big map wants a bigger `cell`. Check `kb.supports("nav")`.
+
 ## Save data (`kb.saves`, Lua and JS, beta 76)
 
 ```lua

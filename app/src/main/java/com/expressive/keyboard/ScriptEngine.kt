@@ -620,6 +620,8 @@ object ScriptHost {
         m.runtime = runtime
         // 12.1.0 beta 19: a script that uses physics gets the library loaded on another thread now, not on the main thread at its first call
         if (src.contains("kb.physics")) PluginPhysics.warmUp()
+        // 12.2.0 beta 73: the same for navigation meshes (kb.nav)
+        if (src.contains("kb.nav")) PluginNav.warmUp()
         var ok = false
         exec(m, maxOf(LOAD_BUDGET_MS, m.plugin.callBudgetMs.toLong()), "load") {
             runtime.load(bindings(m), PRELUDE + "\n" + preludeExtra(context), src, p.id + (if (p.scriptEngine == PluginScriptEngine.LUA) ".lua" else ".js"))
@@ -689,6 +691,7 @@ object ScriptHost {
         m.reverb.release()
         m.runtime.close()
         PluginPhysics.release(m.plugin.id)
+        PluginNav.release(m.plugin.id)
         GlSupport.tiles.clearPlugin(m.plugin.id)
         PluginMemory.onUnloaded(m.plugin.id)
     }
@@ -2211,6 +2214,8 @@ object ScriptHost {
         kb["scene"] = ScriptBinding("scene", sceneFlat) { a -> sceneCall(a) }
         // physics (Jolt): kb.physics.create / addBody / addCharacter / step ..., see PLUGINS.md "Physics". The library is loaded on the first call.
         kb["physics"] = PluginPhysics.api(id)
+        // navigation meshes (Recast + Detour): kb.nav.create / addMesh / addBoxes / bake / find ..., see POCKETLIGHT.md "Navigation meshes". The library is loaded on the first call.
+        kb["nav"] = PluginNav.api(id)
         // maps, entities and models as separate files of the mod: kb.loadMap("maps/valley.json"), kb.loadEntity("villager")
         def(kb, "loadMap") { a ->
             val path = WorldFiles.cleanPath(str(a, 0)) ?: throw IllegalArgumentException("loadMap: \"${str(a, 0)}\" is not a valid file name")
@@ -2304,6 +2309,7 @@ object ScriptHost {
                 "luaNoise" -> m.plugin.scriptEngine == PluginScriptEngine.LUA && BetaPrefs.nativeNoise
                 "noiseGrid" -> BetaPrefs.nativeNoise
                 "physics" -> PluginPhysics.available
+                "nav" -> PluginNav.available
                 else -> false
             }
         }
