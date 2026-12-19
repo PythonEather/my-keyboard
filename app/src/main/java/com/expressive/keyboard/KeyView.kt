@@ -234,6 +234,8 @@ internal const val DELETE_WORD = "\u0000word"
 
 internal fun hintFor(label: String, variants: List<String>): String? {
     if (variants.size <= 1) return null
+    // 12.2.0 beta 75: the digits hold more symbols now, but the swipe up still types the same one as before
+    KeyVariantsCatalog.digitHint(label)?.let { if (it in variants) return it }
     return variants.firstOrNull { it.length == 1 && it[0].isDigit() }
         ?: variants.firstOrNull { !it.equals(label, ignoreCase = true) }
 }

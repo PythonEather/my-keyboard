@@ -299,7 +299,16 @@ void main() {
      * (`in`, `texture`, an output variable), with the colour, the emissive colour and the specular numbers read from the vertex shader
      * instead of from uniforms. The names are the same as in the plain shader, except those three, which start with `v`.
      */
-    fun instFrag(fastShadow: Boolean = false, mediump: Boolean = false, ubo: Boolean = false): String = materialBlock("#version 300 es\n" + frag(fastShadow, mediump)
+    fun instFrag(fastShadow: Boolean = false, mediump: Boolean = false, ubo: Boolean = false): String = instFromPlain(frag(fastShadow, mediump), ubo)
+
+    /**
+     * 12.2.0 beta 75: [instFrag]'s change of words as a function of any plain fragment shader text, so the fragment shader of a shader file
+     * ([ShaderHook.build]) can be drawn in instanced groups too. The derivatives are part of GLSL ES 3.00, so the extension line goes and the branch
+     * that `#ifdef GL_OES_standard_derivatives` guards is always on. `textureCube` becomes `texture`.
+     */
+    fun instFromPlain(plain: String, ubo: Boolean): String = materialBlock("#version 300 es\n" + plain
+        .replace("#extension GL_OES_standard_derivatives : enable\n", "")
+        .replace("#ifdef GL_OES_standard_derivatives", "#if 1")
         .replace("varying vec3 vWorld;", "in vec3 vWorld;")
         .replace("varying vec3 vNormal;", "in vec3 vNormal;")
         .replace("varying vec2 vUv;", "in vec2 vUv;")
@@ -310,6 +319,7 @@ void main() {
         .replace("uEmissive", "vEmissive")
         .replace("uSpec", "vSpec")
         .replace("texture2D(", "texture(")
+        .replace("textureCube(", "texture(")
         .replace("#define MAXL 8", "#define MAXL 8\nout vec4 fragColor;")
         .replace("gl_FragColor", "fragColor"),
         ubo)

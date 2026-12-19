@@ -7,6 +7,7 @@ import org.json.JSONObject
  *
  *  - check_shader reads the text of a shader file (or code you send) and says what is wrong with it. It does not compile (the phone does that).
  *  - set_object_shader puts a shader file on one object of a scene file, or takes it off.
+ *  - 12.2.0 beta 75: write_starter_shader writes one of the ready-made shaders (toon, pbr_lite, see StarterShaders) as a new file of the project.
  *  - 12.2.0 beta 12: shader_status says what the phone's compiler did with a shader file the last time a scene drew it (see ShaderStatus).
  *
  * A shader file itself is written and read with write_file and read_file, like any text file of the project. set_object_shader needs the
@@ -60,6 +61,30 @@ internal object McpShaders {
         return ShaderStatus.text(id, clean)
     }
 
+    fun writeStarterShader(w: StudioWriter, a: JSONObject): String {
+        if (!w.allowed()) throw McpError("E_WRITE_OFF", "Writing is switched off.", "Ask the user to turn on Write on the AI (MCP) page.")
+        return synchronized(w) {
+            val (id, stored) = McpMaterials.project(w, a)
+            val name = a.optString("starter")
+            val code = StarterShaders.text(name)
+                ?: McpMaterials.bad("\"$name\" is not a starter shader.", "Send \"starter\": one of " + StarterShaders.NAMES.joinToString(", ") + ".")
+            val raw = a.optString("path").ifBlank { "shaders/$name.frag" }
+            val path = ShaderHook.cleanPath(raw) ?: McpMaterials.bad("\"$raw\" is not a shader file name (a .frag or .glsl file of the project).", "For example shaders/$name.frag.")
+            if (PluginPackage.list(stored).any { it.path == path }) {
+                McpMaterials.bad("\"$path\" already exists. A starter never replaces a file.", "Choose another path, for example shaders/${name}2.frag. Nothing was saved.")
+            }
+            val check = ShaderHook.check(code)
+            if (!check.ok) McpMaterials.bad("The starter has a problem: " + check.errors.joinToString(" "), "Nothing was saved.")
+            val summary = "Starter shader \"$name\" as $path."
+            if (a.optBoolean("dry_run", false)) return@synchronized "Dry run: $summary Nothing was saved."
+            val saved = try { ShaderGraph.putText(stored, path, code) } catch (e: IllegalArgumentException) {
+                McpMaterials.bad("Not saved: ${e.message}", "Nothing was changed.")
+            }
+            w.save(id, stored, saved)
+            "Saved. $summary The undo tool brings the previous version back. Put it on an object with set_object_shader (or on a slot with set_material_slot), and use shader_status to see if the phone compiled it."
+        }
+    }
+
     fun tools(w: StudioWriter): List<McpTool> = listOf(
         McpTool(
             "check_shader", "Check the text of a shader file",
@@ -81,6 +106,13 @@ internal object McpShaders {
             """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"A shader file of the project, for example shaders/pulse.frag."}},"required":["project","path"]}""",
             "Use it after write_file and set_object_shader to find out whether a shader really works: check_shader reads the text only, and this tool reports what the phone's compiler said. The phone compiles a shader the first time a scene draws an object that names the file, so the Scene tab of the Studio must be open on that scene (or the plugin running); until then the answer says the phone has not tried it. The answer is for the text the phone tried last: after a change, the scene must draw once more before the answer changes. A shader that did not compile leaves the last version that worked in use, or the built-in shader if none ever worked. While the shader editor of the Studio is open, the text being typed there is what the scene draws and what this tool reports. The Studio forgets the answer when it closes. It changes nothing and needs no Write switch. Errors: `E_NOT_FOUND`, `E_ARGS`.",
             readOnly = true
-        ) { a -> shaderStatus(w, a) }
+        ) { a -> shaderStatus(w, a) },
+        McpTool(
+            "write_starter_shader", "Write a ready-made shader into a project",
+            "Writes one of the ready-made shaders (`toon` or `pbr_lite`) as a new shader file of a project. It never replaces a file that exists. Needs the Write switch on the phone.",
+            """{"type":"object","properties":{"project":{"type":"string"},"starter":{"type":"string","description":"toon or pbr_lite."},"path":{"type":"string","description":"The new shader file. Default: shaders/<starter>.frag."},"dry_run":{"type":"boolean","description":"Say what would be written and save nothing."}},"required":["project","starter"]}""",
+            "`toon` is a cel shader: the light in 3 bands, a hard highlight, a rim light and a fake outline. `pbr_lite` has metallic and roughness as two numbers at the top of the file (`kMetallic`, `kRoughness`), a GGX highlight, Fresnel and an environment; it also reads the `normalMap` and `envMap` pictures of the material (see set_material_slot). Both are written in the functions `shadeLight` and `shadeFinish` of POCKETLIGHT.md. Put the file on an object with set_object_shader. With dry_run: true nothing is saved. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`, `E_FAILED`.",
+            readOnly = false
+        ) { a -> writeStarterShader(w, a) }
     )
 }

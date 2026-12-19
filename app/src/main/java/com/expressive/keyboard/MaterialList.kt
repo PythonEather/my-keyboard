@@ -71,6 +71,20 @@ internal object MaterialList {
         return SceneMaterials.setSlot(path, text, slot, mapOf("shader" to clean), emptyList())
     }
 
+    /** 12.2.0 beta 75: a picture file name for the `normalMap` / `envMap` fields ("" or null takes the picture off). */
+    private fun pictureOk(picture: String): String =
+        GlTextures.cleanSrc(picture) ?: throw IllegalArgumentException("\"$picture\" is not a picture file name (a file of the project, for example textures/brick_n.png).")
+
+    fun pictureOnObject(path: String, text: String, objectId: String, field: String, picture: String?): SceneMaterials.Edit =
+        SceneMaterials.setObjectPicture(path, text, objectId, field, if (picture.isNullOrEmpty()) null else pictureOk(picture))
+
+    fun pictureOnSlot(path: String, text: String, slot: String, field: String, picture: String?): SceneMaterials.Edit {
+        require(field == "normalMap" || field == "envMap") { "\"$field\" is not a picture field of a material." }
+        needSlot(path, text, slot)
+        val clean: String? = if (picture.isNullOrEmpty()) null else pictureOk(picture)
+        return SceneMaterials.setSlot(path, text, slot, mapOf(field to clean), emptyList())
+    }
+
     /** The first free `materialN` among [existing]. */
     fun freshSlotName(existing: Collection<String>): String {
         var n = 1

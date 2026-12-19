@@ -124,6 +124,39 @@ internal object SceneMaterials {
     }
 
     /**
+     * 12.2.0 beta 75: puts the picture [picture] (a file of the project) in the material field [field] (`normalMap` or `envMap`) of the object [objectId],
+     * or takes it off with null or "". Like [setObjectShader], an object that used a material slot takes the slot's values as its own first.
+     */
+    fun setObjectPicture(path: String, text: String, objectId: String, field: String, picture: String?): Edit {
+        require(field == "normalMap" || field == "envMap") { "\"$field\" is not a picture field of a material" }
+        val m = root(path, text)
+        val objects = objectsOf(m)
+        val i = indexOf(objects, objectId)
+        if (i < 0) notThere(objectId)
+        val clean: String? = if (picture.isNullOrEmpty()) null else (GlTextures.cleanSrc(picture)
+            ?: throw IllegalArgumentException("\"$picture\" is not a usable picture file name (a file of the project, for example textures/brick_n.png)"))
+        val t = plain(objects[i] as Map<*, *>)
+        val had = t["material"]
+        val own = LinkedHashMap<String, Any?>()
+        var left: String? = null
+        when (had) {
+            is Map<*, *> -> own.putAll(plain(had))
+            is String -> {
+                (slotsOf(m)[had] as? Map<*, *>)?.let { own.putAll(plain(it)) }
+                left = had
+            }
+            else -> {}
+        }
+        if (clean == null) own.remove(field) else own[field] = clean
+        if (own.isEmpty()) t.remove("material") else t["material"] = own
+        objects[i] = t
+        m["objects"] = objects
+        val what = if (clean == null) "no $field" else "the $field $clean"
+        val summary = "$objectId now has $what" + (left?.let { " (it let go of the material slot \"$it\"; the slot itself is unchanged)" } ?: "") + "."
+        return Edit(SceneFile.toText(m), summary)
+    }
+
+    /**
      * Makes the slot [name], or changes it: each key of [fields] (texture, color, emissive, specular, shininess ...) replaces that key of the
      * slot, a null value removes it, and keys not named stay as they were. [assign] are ids of objects that then use the slot (what they had
      * as their own material is replaced by the name).

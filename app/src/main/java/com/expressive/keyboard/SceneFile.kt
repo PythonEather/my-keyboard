@@ -213,6 +213,8 @@ object SceneFile {
         x.reflect?.let { m["reflect"] = it }
         x.mirror?.let { m["mirror"] = it }
         x.shader?.let { m["shader"] = it }
+        x.normalMap?.let { m["normalMap"] = it }
+        x.envMap?.let { m["envMap"] = it }
         return if (m.isEmpty()) null else m
     }
 

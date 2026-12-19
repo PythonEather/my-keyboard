@@ -1,0 +1,1735 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 4c32313..2413602 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,16 @@
+ 
+ Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
+ 
++## 12.2.0 beta 75
++
++- **Digit keys hold more symbols** (fractions, subscripts, maths, currencies, arrows). The plain hold symbol and the swipe-up symbol are the same as before
++- **Shift in Persian, Arabic and Sorani Kurdish** now follows the standard layouts; in Persian, Arabic, Urdu, Pashto, Sorani, Uyghur and Sindhi a hold-and-release keeps the plain letter (the Shift character is one slide away)
++- **Shaders:** optional `shadeLight` and `shadeFinish` functions in a shader file, with `toon.frag` and `pbr_lite.frag` examples in `docs/shaders/`
++- **Normal map and environment picture** (`normalMap`, `envMap` in a material) for shader files, a real **cube map** for `envMap` (a 6:1 strip or a 4:3 cross picture), and the MCP tool `write_starter_shader`
++- **Shaders in instanced groups:** solid objects that share a model, picture and shader file are drawn in one call now. If the phone refuses the instanced version they are drawn one by one, as before
++- **Studio:** the material list of the shader editor has **Normal map** and **Env map** buttons
++- Not compiled or run on a phone yet
++
+ ## 12.2.0 beta 74
+ 
+ - **Terrain noise for mods (`kb.fnl`, Lua and JavaScript):** FastNoiseLite is in the app now: OpenSimplex2, OpenSimplex2S, Cellular (Voronoi), Perlin, value and cubic value noise, with fractals (fBm, ridged, ping-pong) and domain warp. A mod makes a generator with `kb.fnl.create`, then asks for one value (`get`, 2D or 3D), a warped position (`warp`) or a whole grid in one call (`grid`, up to 262144 values; the one to use from QuickJS). The settings and the grid layout are in the section **Terrain noise** of POCKETLIGHT.md. `kb.noise` and `kb.noiseGrid` are unchanged; `kb.fnl` makes other numbers than they do. Check `kb.supports("fnl")`.
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index b0ac87d..6daece4 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -26,8 +26,8 @@ android {
+         applicationId = "com.pythoneather.expressivekeyboardpro"
+         minSdk = 26
+         targetSdk = 35
+-        versionCode = 287
+-        versionName = "12.2.0beta74"
++        versionCode = 288
++        versionName = "12.2.0beta75"
+         // QuickJS is compiled with optimizations in every build type: debug builds used -O0 and ran scripts several times slower
+         externalNativeBuild {
+             ndkBuild {
+diff --git a/app/src/main/assets/docs/POCKETLIGHT.md b/app/src/main/assets/docs/POCKETLIGHT.md
+index d0aabc6..da43d27 100644
+--- a/app/src/main/assets/docs/POCKETLIGHT.md
++++ b/app/src/main/assets/docs/POCKETLIGHT.md
+@@ -66,7 +66,7 @@ A scene is a description of a 3D world drawn by the built-in engine. A plugin gi
+ 
+ | Field | Contents | Limits and defaults |
+ |---|---|---|
+-| `models` | `{ name: "cube" }` or `{ name: { src, rotate, center, fit, scale, anims } }` | Up to 1024 models |
++| `models` | `{ name: "cube" }` or `{ name: { src, rotate, center, fit, scale, anims } }` | No fixed number; the plugin's memory budget is the limit |
+ | `camera` | `pos`, `yaw`, `pitch`, `roll`, `fov`, `near`, `far`, `target` | `fov` 5 to 170 (default 60), `pitch` -89.9 to 89.9, `near` 0.05, `far` 200. `target` makes `yaw` and `pitch` ignored |
+ | `ambient` | A colour | Default `#333333` |
+ | `lights` | `{ type: "sun", dir, color, intensity }` or `{ type: "point", pos, color, intensity, range }` | Up to 8 lights. `range` 0 fades with distance squared |
+@@ -252,7 +252,7 @@ A template is a project: a plugin with its files. A project made from one is a n
+ 
+ **Proposal for experimental:**
+ 
+-- Scene options `shadows`, `gi`, `culling`, `drawDistance`, `ao`, `autoQuality`, and the material fields `reflect` and `mirror`.
++- Scene options `shadows`, `gi`, `culling`, `drawDistance`, `lod`, `ao`, `autoQuality`, and the material fields `reflect` and `mirror`.
+ - Sharing depth with a shader (the `uViewProj` family of uniforms).
+ - `kb.physics` (Jolt). **Decided:** experimental for now.
+ - Tile sets for big meshes (`glTiles`).
+@@ -471,7 +471,7 @@ The Files tab of the Studio has an **Import model** button. Pick every file of a
+ - **Licence.** For a model you did not make, fill in licence, author and source. They are written to `models/<name>.license.json` (`{ "format": "kb-model-credit", "version": 1, "model": ..., "license": ..., "author": ..., "source": ... }`, only the fields you filled in). A model without a stated licence should stay out of a project you share. Not built yet: listing these on the Licenses screen.
+ - **Replacing.** A file that is already in `models/` is replaced, and the dialog marks it in red before you press Import. Nothing is saved until the project is saved, like every other Files tab change.
+ - **Log.** The Log tab shows `import: N files into models/ (...)` and one line per model (`import: models/fox.glb 1728 triangles, 24 bones, 3 clips, 1 warnings`).
+-- **MCP.** `model_info` (read, no Write switch) reports the same numbers for the models already in a project. `import_model` (needs Write) adds files sent as base64 or text, reads them first, refuses a model that cannot be read, keeps the old project for undo, and with `dry_run: true` shows the report and saves nothing. One call carries about 700 KB of files (the request body is limited to 1 MB); a bigger model goes in with the button. Errors: `E_WRITE_OFF`, `E_ARGS` (bad files, a model that cannot be read), `E_NOT_FOUND`. The full text is in docs/MCP.md.
++- **MCP.** `model_info` (read, no Write switch) reports the same numbers for the models already in a project, and (12.2.0 beta 61, on a phone) a line with the triangles each lower-detail level of the model would have in a game. `import_model` (needs Write) adds files sent as base64 or text, reads them first, refuses a model that cannot be read, keeps the old project for undo, and with `dry_run: true` shows the report and saves nothing. One call carries about 700 KB of files (the request body is limited to 1 MB); a bigger model goes in with the button. Errors: `E_WRITE_OFF`, `E_ARGS` (bad files, a model that cannot be read), `E_NOT_FOUND`. The full text is in docs/MCP.md.
+ - **Tested on a computer** (the Test model import workflow, started by hand): file names, PNG and JPEG sizes read from the header, `putBytes`, an `.obj` read with the engine's parser, a broken `.glb` coming back with an error, renamed files renamed inside a `.gltf`, the credit file, both MCP tools with a fake writer (save, dry run, Write switch off, unreadable model, bad arguments), and docs/MCP.md against the tool list. **Not tested:** the dialog on a phone, a real `.glb` (such as the Fox), a model over 1 MB, and the warning limits against real frame times.
+ 
+ ## Textures (12.2.0 beta 5)
+@@ -553,7 +553,7 @@ A material may name its own shader: a text file of the project that decides the
+     return vec4(tint, base.a);
+   }
+   ```
+-- **Cost.** An object with a shader is drawn on its own, never in an instanced group, so give shaders to a few objects. It still casts a shadow like any object, and it receives the sun shadow because the lighting is the engine's. `highp` and `discard` in the file are fine but cost time on the Redmi 9C.
++- **Cost.** From 12.2.0 beta 75 solid objects that share a model, a picture and a shader file are drawn together in instanced groups; before that, and for see-through objects, an object with a shader is drawn on its own, so give shaders to a few objects. It still casts a shadow like any object, and it receives the sun shadow because the lighting is the engine's. `highp` and `discard` in the file are fine but cost time on the Redmi 9C.
+ - **Errors.** A shader that does not exist, does not pass the text check or does not compile is written to the Log tab once, for example `scene: shader shaders/pulse.frag did not compile: ERROR line 3: ...` (the line is the line of your file). The object then keeps the built-in look. A new version that does not compile leaves the last version that did.
+ - **When a change shows.** The engine reads shader files when the plugin is updated, like models and pictures: save the file, then **Update plugin** or **Save & Run**. Typing with a live preview is not built yet.
+ - **MCP.** `check_shader` (read) checks the text of a shader file or of code you send. `set_object_shader` (needs Write) puts a shader file on one object of a scene file, or an empty string takes it off. The shader file itself is written with `write_file`. Both are in `docs/MCP.md`, and `scene_materials` now shows the shader of a slot or an object.
+@@ -642,6 +642,9 @@ The **Mesh** button of the docked Studio opens an editor that makes low poly mod
+ - **Clips in the `.glb`, `mesh_read` and `mesh_render` (12.2.0 beta 36).** When a model has clips, **Save** writes the `.glb` as a rigged file: one joint per part, the pivots kept, each clip a glTF animation named like the clip. A game plays it like any skinned model, for example `anim = { clip = "walk" }` or a state machine whose states name the clips. A model with no clip is written as before. `mesh_read` answers with numbers (size, every part's box, pivot and parent, checks for floating, buried or inside-out parts and left against right, what each part covers of the front, right and top views, letter pictures); `mesh_render` answers with a lit PNG and the same numbers. Both are read-only.
+ - **Modifiers, camo, Knife, Bridge, Merge and handles on points (12.2.0 beta 38).** The **Model** tab has a **Modifiers** list for the chosen part: **Mirror** (about the plane at 0 of the Axis row), **Array** (the count and the Step), **Solidify** (a second skin inside, as thick as the Step), **Subdivide** (every face cut in four), **Smooth** and **Smooth 2** (the same, then the points move toward the middle of their faces, so a box rounds off) and **Camo** (woodland, desert or winter, over the whole part; the size row says how many units one tile of the picture covers, **New pattern** changes the blobs). A part holds up to 6 modifiers and one camo; the order counts (Mirror then Array copies the mirrored part too). The mesh file keeps the plain faces and the list (`mods` on the part), so a modifier can be taken off with **Remove last** or **Clear**. The Lit view, the saved `.glb` (plain and rigged) and `mesh_read`, `mesh_render`, `mesh_view` show the result; **Apply this part** and **Apply all** turn it into real faces (the faces are numbered again). A camo part gets UV coordinates from the way each face looks (top and bottom use x and z) and the picture is a 64 by 64 PNG inside the `.glb`; the modifiers may make up to 60000 faces. **Knife (2 points)** cuts the face that has both points as corners, not next to each other; **Knife (2 edges)** cuts between the middles of two edges of one face, and the faces on the other side get the new point so no gap opens. **Bridge** (two picked faces with the same number of corners) joins them by a ring of four-sided faces and removes the two faces. **Merge** joins the picked points, or every point when none is picked, that are closer than 0.01, 0.05, 0.1 or 0.25 units: Mirror and Array leave doubled points where copies touch. With **Pick: Points** the Move, Turn and Scale handles work on the picked points. The Animate tab also has easing for each key (linear, smooth, in, out or step; the `.glb` plays the same), **Copy pose**, **Paste** and **Paste mirrored**, and the Model tab has **Loop cut** (pick one edge; the strip of four-sided faces that it crosses is cut). Log: `mesh: ...` lines say what a tool did. MCP: `mesh_edit` steps `modifier { type: mirror|array|solidify|subdivide|camo, part, axis, at, count, offset, thickness, levels, smooth, colors or preset, size, seed }`, `remove_modifier { part, index }`, `clear_modifiers { part }`, `apply_modifiers { part }`, `knife { points } or { edges, ratio }`, `bridge { faces }` and `merge { points, distance }`. Tested: not compiled or run by the author; `MeshModsTest` (started by hand from the Actions tab, Test mesh editor) checks the face counts of every modifier, the mesh file round trip, the camo `.glb`, knife, bridge and merge.
+ - **UV unwrap, texture painting and bones (12.2.0 beta 39).** The **Paint** tab has **Unwrap**: the faces (as the `.glb` has them, with the modifiers applied) are cut into islands of neighbours that face about the same way and belong to the same part, each island is flattened along the normal of its first face, all islands are packed into a square picture of 128, 256 or 512 pixels at one scale, and the colours the faces have now are painted into it, so the model looks as before. A part with a camo modifier keeps its camo and is not painted. **Finger paints** lets one finger paint the model with a round brush (radius 1, 2, 4, 8 or 16 picture pixels, the palette colour; a second finger stops the stroke); **Finger turns view** gives the finger back to the camera. The **Picture panel** in the corner of the view shows the picture with the layout lines and can be painted on as well. **Fill picked faces** fills the picked faces in the picture and **Undo stroke** takes back the last 12 strokes (painting is not part of the Undo above). The picture is saved as `models/<name>.paint.png`, the layout in the mesh file (`uv`, a version 3 file), and the `.glb` carries the picture as the base colour picture. The layout belongs to the faces as they were unwrapped: move, turn, scale and the handles keep it and the picture stretches with the faces; a step that adds, cuts or deletes faces makes the `.glb` leave the picture out and the editor says to unwrap again (the painting is lost). The GPU view shows the picture; the CPU Lit view and the flat views show the face colours. The **Bones** tab makes bones: **+ Bone** puts one at the middle of the picked faces (or at the origin) pointing up, the Step buttons move the head, the tail or both, **Head to picked** and **Tail to picked** place an end, **Sits on** sets the parent bone (a bone turns round its head and carries the bones that sit on it), and a mesh holds up to 32 bones. With bones the `.glb` is a skin whose joints are the bones: every point follows up to four bones, the nearest the most, from the distance to the line between the head and the tail; **Smooth** (0, 0.3, 0.6 or 1) says how far a bone's pull reaches over the next one (0 is hard). **Bind** makes every point of a part follow one bone alone (a turret, a wheel) and **Let go** frees it. The Animate tab then has a chip for each bone and keys the bone the way it keys a part (a track called `bone:` and the name); with bones only the bone tracks are written to the `.glb`, the keys of parts are not, and the view shows the pose through the same weights. Bones are not part of Undo. MCP: `mesh_edit` steps `unwrap { size }`, `tex_fill { color, part or faces }`, `tex_dab { color, at, to, radius }`, `tex_remove`, `bone { name, head, tail, parent }`, `delete_bone { name }`, `bind { part, bone }` and `smooth_bones { value }`, and `key`, `delete_key`, `clear_track` and `copy_pose` take `bone` (and `to_bone`) in place of `part`; `mesh_info` lists the picture and the bones, and `mesh_view`, `mesh_read` and `mesh_render` pose a clip through the bones. Tested: not compiled or run by the author; `MeshTexRigTest` (started by hand from the Actions tab, Test mesh editor) checks that every corner gets a place inside the picture, that the face colours are in it, that the layout fits again after points move and not after faces are added, the PNG round trip, the mesh file round trip of the picture and the bones, the weights (they add up to 1, hard weights follow the nearest bone, a bound part follows one bone), the rest pose and a turned bone, the `.glb` with the picture and with the skin and a bone clip, and the `mesh_edit` steps.
++- **Cylinder sides and bigger meshes (12.2.0 beta 40).** Model editor: cylinder sides. Choose 8, 12, 16, 24, 32, 48 or 64 sides (8 stays the default). Model editor: bigger meshes. The limit goes from 10,000 faces to 20,000 (about 40,000 triangles of four-sided faces). Project files are still limited to 4 MB, so a painted or camo model reaches that sooner. Model editor: big meshes. Above 4,000 faces there are no edge lines and, over the lit picture, only picked faces are outlined; above 5,000 faces undo keeps 15 steps. MCP: `mesh_edit` `add` takes `sides` (3 to 64) for a cylinder. Model check: a warning above 140,000 triangles.
++- **Fewer triangles (12.2.0 beta 42).** The **Modifiers** list of the **Model** tab has **Decimate 75%**, **Decimate 50%** and **Decimate 25%**. Every face of the part is cut into triangles and about that share of them stays. The triangles are reduced for each colour on its own and the border of each colour (and of the part) does not move, so no gap opens between colours. No point moves and none is made. A round shape may keep more than the share, because the reduction stops before it bends the shape by more than a tenth of its size. Like the other modifiers it stays on the part, the Lit view and the `.glb` show the result, and **Apply this part** makes it real; the result is triangles, and the layout of an earlier unwrap no longer fits, so unwrap again. MCP: `mesh_edit` step `modifier` with `type` `decimate` and `ratio` (0.05 to 0.95, default 0.5). The reduction is done by meshoptimizer (MIT).
++- **Cut and join (12.2.0 beta 43).** The **Parts** tools of the **Model** tab have **Subtract**, **Join** and **Intersect**. They work on the chosen part and the part picked under **With**. To cut a window: add a box where the window goes, press **New part**, choose the wall part, set **With** to the new part and press **Subtract**. Both parts must be closed shapes. Their modifiers are applied first. The result is triangles with the old colours, all in the chosen part, and the second part is left empty. Unwrap again after it. MCP: `mesh_edit` step `boolean`. The work is done by Manifold (Apache-2.0).
+ - **MCP.** `mesh_info` reads the meshes. `mesh_view` (beta 33) draws a text picture of one from the front, back, left, right, top or iso, and with `mode` `lit` (beta 34) with the engine's own lights, and (beta 35) with `clip` and `time` in the pose of a clip. `mesh_info` (beta 35) lists the clips and, with `points: true`, the numbered points. `mesh_edit` builds or changes one with a list of steps (add a shape of a size at a place, select, move, scale, rotate, mirror, array, extrude, inset, paint, delete, part, and from beta 35 bevel, shadow, move_points, weld, delete_points, clip, key, delete_key, clear_track, delete_clip) and saves the `.glb` beside it; it needs the Write switch and the assets permission.
+ - **Log.** Lines that start with `mesh:`.
+ 
+@@ -741,3 +744,52 @@ An AI can run out of usage in the middle of a job, and the phone cannot know: it
+ - **Fixed: the screen label.** The layers block said "not on the game screen" for a layer whenever its last frame was drawn off the game screen, so a report shared after closing the game was wrong. It now says where most of the frames were drawn.
+ - **Objects sent as a list.** `objects = { {id=..., model=...}, ... }` (a list) replaces every object of the scene. Before beta 31 each entry made a new object; now an id the list names again is read into its old object, set back to the defaults first, so what is drawn is the same. `objects = { id = {...} }` (a map) patches objects in place and was never affected. The tick lines count an object read again as not new.
+ - **Tested.** Nothing was compiled as an Android app, no unit test was run and nothing was tried on a phone. New tests are in `SceneRecycleTest`, `PerfTicksTest` and `PerfRecorderTest`.
++
++### Plugin memory budget (12.2.0 beta 60)
++
++- **No fixed limits.** The 256 and 4096 objects, 1024 models, 4096 files and 64 instanced groups are gone. What a plugin may hold depends on the phone's memory, like in Unity.
++- **The budget.** An eighth of the phone's RAM per plugin, at least 128 MB and at most 1 GB (384 MB for a 32-bit app); 256 MB when the phone's memory is not known. It shrinks while Android has little free memory, but never below what the plugin already holds and never below 64 MB, so another app cannot stop a small plugin.
++- **What is counted, per plugin.** Scene objects (an estimate per object), models on the GPU (the real size of their buffers), pictures on the GPU (width times height times 4) and the Lua heap (the VM's own count, QuickJS plugins excluded). The numbers are a floor, not the whole use.
++- **The stop.** A plugin that reaches 95% of its budget is stopped on the spot: no more events, timers or drawing, its scene stops loading and drawing, and it is switched off until it is turned on again on the Plugins page, so it cannot start and run out of memory in a loop. The keyboard and the other plugins keep running. This is the same idea as the keyboard's safe mode.
++- **The notice.** A see-through screen opens on top of whatever is on screen with the text "Out of memory click for more details or contact the developer of this plugin". Tapping the card shows the details: the plugin, the percent, the memory by kind, the number of scene objects and the last change that tipped it over, with a button to copy the text.
++- **For plugin makers.** From 80% `read_perf` says "close to the limit". Send fewer objects, reuse models and use smaller pictures.
++- **MCP and the report.** Every `read_perf` answer starts with a memory line, the `report` view and the diagnostic report have a Plugin memory block, and a stop is logged in the plugin's log.
++
++### Material sorting and the material buffer (12.2.0 beta 60)
++
++- **Sorting.** Solid surfaces are drawn grouped by material (shader file, picture, model part, then unlit, double sided, alpha cut, reflection) and near to far inside one material. On a tile-based GPU such as the PowerVR of the Redmi 9C the hidden pixels are skipped by the GPU, so fewer state changes are worth more than near-to-far order.
++- **The material buffer.** On OpenGL ES 3.0 the picture-yes-or-no, unlit, alpha-cut and reflection numbers of every instanced group go into one uniform buffer, written once a frame as a new buffer so the GPU never waits for the last frame, and each group binds its own record. Groups that follow each other with the same numbers share one record.
++- **Fallbacks.** If the phone refuses the block, or the first frames give a GL error, the plain uniforms are used from then on and the report says so.
++- **Always on (12.2.0 beta 63).** The two Diagnostics switches, "Sort 3D objects by material" and "Material buffer for instanced groups", are gone: both are the way PocketLight draws now. The material buffer still falls back to plain uniforms on a phone that refuses it.
++
++## Voice Acting (12.2.0 beta 65)
++
++The AI is the director and you are the voice actor. The AI sends a line (the words and a delivery note, for example "Help" and "Panicked and hopeless. Barely a whisper. Out of breath."), you say it in your own voice, and the take you keep becomes a sound in the game. Nothing is generated and nothing is cloned: the phone only records what you say.
++
++**On the phone.** Open a project in the Studio and tap **Voice** on the toolbar, next to Sound. A red number on the button is how many lines wait for you. The panel is landscape and shows one line at a time:
++
++- **The line.** The words, the director's note and "LINE 2 OF 6". **Skip line** leaves it out.
++- **Record.** Hold the red button and speak, let go to stop. A quick tap starts a take and a second tap ends it. A live wave and a timer show while it records. **Cancel take** throws it away. A take is cut at 20 seconds and a take under 0.3 seconds is refused as too short. The first time, Android asks for the microphone.
++- **Review.** Play the take back. The panel shows its length, its peak in dB and a loudness word: Silent, Clipping, Very quiet, Quiet or Good. These are measured, not heard: the panel cannot tell panic from calm. **Retake** records the line again and **Keep** saves it.
++- **Keep.** The take is saved as `sounds/voice/<name>.wav` (16-bit mono WAV, at most 44.1 kHz) in the project and the project is saved, so `kb.playAudio("sounds/voice/help.wav")` and the Sound Lab see it at once. Saving reloads the plugin like Save & Run, and the earlier version stays in Versions. Until Keep, a take is only in memory.
++
++**MCP.** `voice_line` sends one line, or up to 12 with `lines`, each with `text`, `note` and an optional file `name` (made from the text when left out; a name that is already a file is refused unless `replace` is true). `voice_status` lists the lines with their state (waiting, recorded not kept, kept with its file, skipped) and measures every take; with `wait_seconds` (1 to 20) and `since` (the `state:` code of the last answer) it waits until the user records or keeps something, so the AI hears about it without polling. `voice_feedback` puts a short note from the director under the take that waits for review, and with `retake: true` the panel suggests Retake. `voice_clear` empties the panel; files already kept stay. None of these needs the Write switch, because the user decides on every take. For a team slot, `voice_status` is open and the other three need the **assets** permission. The AI cannot hear a take: it judges length and level from the numbers and then measures the file with `sound_info`. The full text is in docs/MCP.md.
++
++**Limits.** Lines are held in memory for the app session (60 per project; finished ones go first), a take is at most 20 s (1.7 MB), and the microphone must be free: voice typing or a plugin that listens with `kb.audio` can hold it.
++
++## Toon and PBR-lite shaders (12.2.0 beta 75)
++
++A shader file (see Material shaders) may now define two more functions. Each is optional and the file needs at least one of the three. Nothing changes for a file that only has `shade`.
++
++- `vec3 shadeLight(vec3 base, vec3 normal, vec3 view, vec3 light, vec3 lightColor, float atten)` is called once for every light instead of the built-in diffuse and highlight. Give back the whole colour that light adds (the surface colour included): `base` is the colour of the surface (colour times picture, after `shade`), `normal`, `view` and `light` are unit vectors, `lightColor` is the light's colour and `atten` is its fall-off with the sun shadow already in it. The ambient light and the sum of the lights stay the engine's.
++- `vec3 shadeFinish(vec3 base, vec3 lit, vec3 normal, vec3 view, float time)` is called once after all lights, for a lit object, before `reflect` / `mirror`, the emission and the fog. `lit` is the colour so far; give back the new one.
++- The uniforms of the built-in shader are in the file's reach, for example `uSky` and `uGround` (the gradient colours of the scene).
++- **Examples:** `docs/shaders/toon.frag` (3 light bands, hard highlight, rim light, fake outline) and `docs/shaders/pbr_lite.frag` (metallic, roughness, GGX highlight, Fresnel, an environment). The MCP tool `write_starter_shader` writes either into a project as a new file. In `pbr_lite.frag` change `kMetallic` and `kRoughness` at the top (0 to 1); one file is one material. Name a file in a material: `"material": { "shader": "shaders/toon.frag" }`.
++- **Normal map.** Put `"normalMap": "textures/brick_n.png"` in a material (an object's, a slot's, or a `kb.scene` patch) and the line `// kb: normalmap` in the shader file. The engine then bends the normal with the picture before any light is added, so `shade` is not affected, and `shadeLight` and `shadeFinish` get the bent normal. The picture is OpenGL style (green up); if the bumps look hollow, flip the green channel. There are no tangents in the models: the engine builds the frame from the screen derivatives (`GL_OES_standard_derivatives`). On a phone without that extension the map is ignored and the compiler gives no error.
++- **Environment picture.** Put `"envMap": "textures/sky.png"` in a material and use `kbEnv(vec3 direction, float roughness)` in the file; the engine declares it when the file mentions `kbEnv`, `uEnvMap` or `uEnvCube`. It reads the picture with the roughness as a mip bias, so a rough surface sees a blurred sky. The shape of the picture says what it is: **2:1** is the sky in one picture (the sky at the top, the horizon in the middle). **6:1** is a cube map as a strip of six squares, left to right `+X, -X, +Y, -Y, +Z, -Z`. **4:3** is a cube map as the usual horizontal cross (`+Y` above `+Z`; the row `-X, +Z, +X, -Z`; `-Y` below `+Z`). Any other shape is read as the 2:1 picture. A cube map is uploaded once, each face at most 512 pixels wide and made a power of two, with mip levels. If a cube map looks flipped or mirrored, send the picture and which way it looks wrong: the face directions are written from the usual layouts and have not been looked at on a phone. Without a picture `kbEnv` gives the scene's sky and ground gradient.
++- **Units.** The normal map is on texture unit 2, the 2:1 environment picture on unit 3 and the cube map on unit 4 (unit 1 is the colour picture, 7 the shadow map). A material that names a picture but has no shader file that reads it ignores it.
++- **Cost:** neither example has a loop. The normal map costs one picture read and a few derivative operations per pixel, `kbEnv` one picture read (a cube map: no `atan` or `asin`, a direction goes straight in). The speed on the Redmi 9C is not measured.
++- **Instanced groups.** Solid objects that share a model, a picture, the flags and the same shader file with the same normal map and environment picture are now drawn together in one instanced call, like objects with the built-in shader. The file is built a second time in OpenGL ES 3.00 words (`Scene3dShaders.instFromPlain`); if the phone refuses that version the Log tab says "has no instanced version on this phone" and those objects are drawn one by one, as before. See-through objects with a shader file are still drawn one by one. A group needs at least as many objects as any other group (`InstanceLayout.MIN_GROUP`). The shadow pass already drew grouped objects through the instanced shadow program, so a grouped object with a shader casts its shadow the same way.
++- **Studio.** The material list on the left of the shader editor has two more buttons, **Normal map** and **Env map**: tap a slot or an object, tap a button, and choose a picture of the project (or **none**). The change goes into the scene text like the other buttons there.
++- **Not built:** a cube map made of six separate files, and the hook in see-through instanced steps.
++- **Tested:** nothing was compiled and nothing was run on a phone. The new tests (`ShaderHookTest`, `StarterShadersTest`, `McpShaderToolsTest`, `CubeLayoutTest`) have not run, and `McpDocsTest` has not checked the edited docs/MCP.md. The instanced version of a shader file, the cube map upload and the Studio buttons are the parts with the most risk: they are written but have not been compiled or drawn.
+diff --git a/app/src/main/java/com/expressive/keyboard/GlCubeMap.kt b/app/src/main/java/com/expressive/keyboard/GlCubeMap.kt
+new file mode 100644
+index 0000000..571dacd
+--- /dev/null
++++ b/app/src/main/java/com/expressive/keyboard/GlCubeMap.kt
+@@ -0,0 +1,121 @@
++package com.expressive.keyboard
++
++import android.graphics.Bitmap
++import android.graphics.BitmapFactory
++import android.opengl.GLES20
++import android.opengl.GLUtils
++
++/*
++ * 12.2.0 beta 75: a real cube map for the `envMap` of a material.
++ *
++ * One picture holds all six faces, so no new file format is needed. The material's `envMap` picture is read by its shape:
++ *  - 2 : 1   the sky as one picture (the plain environment picture, as before)
++ *  - 6 : 1   a strip of six squares, left to right: +X, -X, +Y, -Y, +Z, -Z
++ *  - 4 : 3   the usual horizontal cross (the layout most cube map tools save):
++ *                 .  +Y  .   .
++ *                -X  +Z +X  -Z
++ *                 .  -Y  .   .
++ * A picture of another shape is not a cube map; it is read as the 2 : 1 picture, like before.
++ *
++ * [CubeLayout] is plain logic (unit-tested). [CubeMaps] decodes and uploads, and needs the GL thread.
++ */
++internal object CubeLayout {
++    enum class Kind { NONE, STRIP, CROSS }
++
++    /** The faces in the order OpenGL numbers them: +X, -X, +Y, -Y, +Z, -Z. */
++    const val FACES = 6
++
++    fun kind(w: Int, h: Int): Kind = when {
++        w <= 0 || h <= 0 -> Kind.NONE
++        w == FACES * h -> Kind.STRIP
++        w * 3 == h * 4 -> Kind.CROSS
++        else -> Kind.NONE
++    }
++
++    /** The side of one square face of a picture that is [w] x [h], or 0 when the picture is not a cube layout. */
++    fun faceSize(w: Int, h: Int): Int = when (kind(w, h)) {
++        Kind.STRIP -> h
++        Kind.CROSS -> w / 4
++        Kind.NONE -> 0
++    }
++
++    /** The column and row (in squares) of [face] (0 to 5) in a picture of this [kind]. */
++    fun cell(kind: Kind, face: Int): Pair<Int, Int> = when (kind) {
++        Kind.STRIP -> face to 0
++        Kind.CROSS -> when (face) {
++            0 -> 2 to 1 // +X
++            1 -> 0 to 1 // -X
++            2 -> 1 to 0 // +Y
++            3 -> 1 to 2 // -Y
++            4 -> 1 to 1 // +Z
++            else -> 3 to 1 // -Z
++        }
++        Kind.NONE -> 0 to 0
++    }
++}
++
++internal object CubeMaps {
++    /** The largest side of an uploaded face (six faces at this size and mip levels are about 32 MB at 1024 on the GPU, so it stays small). */
++    const val MAX_FACE = 512
++
++    /**
++     * Decodes [bytes] and uploads them as a cube texture on the current context. Returns the texture name, or 0 when the picture is not a cube layout
++     * (see [CubeLayout]) or cannot be read. Uses texture unit 4 while it works and leaves unit 0 active.
++     */
++    fun upload(bytes: ByteArray): Int {
++        val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
++        val bmp = try { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) } catch (t: Throwable) { null } ?: return 0
++        val kind = CubeLayout.kind(bmp.width, bmp.height)
++        if (kind == CubeLayout.Kind.NONE) { bmp.recycle(); return 0 }
++        val face = CubeLayout.faceSize(bmp.width, bmp.height)
++        // OpenGL ES 2 wants power-of-two sizes for mip levels; the faces are scaled to the nearest ones that do not pass MAX_FACE
++        val side = GlTextures.targetSize(face, face, MAX_FACE, true).first
++        val id = IntArray(1)
++        GLES20.glGenTextures(1, id, 0)
++        if (id[0] == 0) { bmp.recycle(); return 0 }
++        GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + 4)
++        GLES20.glBindTexture(GLES20.GL_TEXTURE_CUBE_MAP, id[0])
++        var ok = true
++        for (f in 0 until CubeLayout.FACES) {
++            val (cx, cy) = CubeLayout.cell(kind, f)
++            var piece: Bitmap? = null
++            var scaled: Bitmap? = null
++            try {
++                piece = Bitmap.createBitmap(bmp, cx * face, cy * face, face, face)
++                scaled = if (face == side) piece else Bitmap.createScaledBitmap(piece, side, side, true)
++                GLUtils.texImage2D(GLES20.GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, scaled, 0)
++            } catch (t: Throwable) {
++                ok = false
++            } finally {
++                if (scaled != null && scaled !== piece) scaled.recycle()
++                piece?.recycle()
++            }
++            if (!ok) break
++        }
++        bmp.recycle()
++        if (ok) {
++            GLES20.glTexParameteri(GLES20.GL_TEXTURE_CUBE_MAP, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
++            GLES20.glTexParameteri(GLES20.GL_TEXTURE_CUBE_MAP, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
++            GLES20.glTexParameteri(GLES20.GL_TEXTURE_CUBE_MAP, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
++            GLES20.glTexParameteri(GLES20.GL_TEXTURE_CUBE_MAP, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
++            GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_CUBE_MAP)
++        }
++        GLES20.glBindTexture(GLES20.GL_TEXTURE_CUBE_MAP, 0)
++        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
++        if (!ok || GLES20.glGetError() != GLES20.GL_NO_ERROR) {
++            GLES20.glDeleteTextures(1, id, 0)
++            return 0
++        }
++        return id[0]
++    }
++
++    /** The bytes of a picture source: a `data:...;base64,` URI, or a file of the plugin through [readFile]. */
++    fun bytesOf(src: String, readFile: (String) -> ByteArray?): ByteArray? {
++        if (src.startsWith("data:")) {
++            val comma = src.indexOf(',')
++            if (comma < 0 || !src.substring(0, comma).contains(";base64")) return null
++            return try { android.util.Base64.decode(src.substring(comma + 1), android.util.Base64.DEFAULT) } catch (t: Throwable) { null }
++        }
++        return try { readFile(src) } catch (t: Throwable) { null }
++    }
++}
+diff --git a/app/src/main/java/com/expressive/keyboard/KeyView.kt b/app/src/main/java/com/expressive/keyboard/KeyView.kt
+index 45d0170..5a6be43 100644
+--- a/app/src/main/java/com/expressive/keyboard/KeyView.kt
++++ b/app/src/main/java/com/expressive/keyboard/KeyView.kt
+@@ -234,6 +234,8 @@ internal const val DELETE_WORD = "\u0000word"
+ 
+ internal fun hintFor(label: String, variants: List<String>): String? {
+     if (variants.size <= 1) return null
++    // 12.2.0 beta 75: the digits hold more symbols now, but the swipe up still types the same one as before
++    KeyVariantsCatalog.digitHint(label)?.let { if (it in variants) return it }
+     return variants.firstOrNull { it.length == 1 && it[0].isDigit() }
+         ?: variants.firstOrNull { !it.equals(label, ignoreCase = true) }
+ }
+diff --git a/app/src/main/java/com/expressive/keyboard/KeyboardData.kt b/app/src/main/java/com/expressive/keyboard/KeyboardData.kt
+index 561e73b..02e0dd7 100644
+--- a/app/src/main/java/com/expressive/keyboard/KeyboardData.kt
++++ b/app/src/main/java/com/expressive/keyboard/KeyboardData.kt
+@@ -226,10 +226,19 @@ object KeyVariantsCatalog {
+         "j" to listOf("-", "j", "+"), "k" to listOf(":", "k", ";"), "l" to listOf("ł", "l", "/"),
+         "x" to listOf("×", "x", "÷"), "v" to listOf("!", "v", "?"), "b" to listOf("\"", "b", "'"),
+         "m" to listOf("µ", "m", "№"),
+-        "1" to listOf("¹", "½", "⅓", "¼"), "2" to listOf("²", "⅔", "№"), "3" to listOf("³", "¾", "⅜"),
+-        "4" to listOf("⁴", "₽", "$", "€"), "5" to listOf("⁵", "‰", "⅝"), "6" to listOf("⁶", "^", "↑"),
+-        "7" to listOf("⁷", "&", "⅞"), "8" to listOf("⁸", "∞", "×"), "9" to listOf("⁹", "(", "«"),
+-        "0" to listOf("°", "∅", "⁰"), "." to listOf("…", "!", "?", ",", ":"),
++        // 12.2.0 beta 75: more symbols on the digits. The old list sits in the middle and the new symbols are added on both sides, so the symbol that a
++        // hold-and-release types (the middle one) is the same as before, and DIGIT_HINTS keeps the symbol that a swipe up types
++        "1" to listOf("⅒", "⅑", "⅛", "¹", "½", "⅓", "¼", "⅕", "⅙", "⅐"),
++        "2" to listOf("₂", "⅖", "²", "⅔", "№", "√", "≈"),
++        "3" to listOf("₃", "⅗", "³", "¾", "⅜", "π", "∑"),
++        "4" to listOf("₄", "⅘", "⁴", "₽", "$", "€", "£", "¥"),
++        "5" to listOf("₅", "⅚", "⁵", "‰", "⅝", "≠", "±"),
++        "6" to listOf("₆", "←", "⁶", "^", "↑", "→", "↓"),
++        "7" to listOf("₇", "§", "⁷", "&", "⅞", "¶", "†"),
++        "8" to listOf("₈", "÷", "⁸", "∞", "×", "∫", "∂"),
++        "9" to listOf("₉", "‹", "⁹", "(", "«", "»", ")"),
++        "0" to listOf("₀", "℃", "°", "∅", "⁰", "℉", "‱"),
++        "." to listOf("…", "!", "?", ",", ":"),
+         "," to listOf(";", "!", "?", "—", "…"),
+         "-" to listOf("–", "—", "•", "±"), "+" to listOf("±", "×", "÷", "="),
+         // сам знак стоит в середине — это вариант по умолчанию (ровно посередине выбирается при удержании и сдвиге);
+@@ -238,6 +247,14 @@ object KeyVariantsCatalog {
+         "?" to listOf("¿", "?", "‽"), "!" to listOf("¡", "!", "‼")
+     )
+ 
++    /** 12.2.0 beta 75: the symbol that is shown small above a digit key and typed by a swipe up (the first symbol of the old list). */
++    private val DIGIT_HINTS = mapOf(
++        "1" to "¹", "2" to "²", "3" to "³", "4" to "⁴", "5" to "⁵", "6" to "⁶", "7" to "⁷", "8" to "⁸", "9" to "⁹", "0" to "°"
++    )
++
++    /** The fixed swipe-up symbol of a digit key; null for any other key, or when the person set their own symbols for it. */
++    fun digitHint(label: String): String? = if (UserVariants.has(label)) null else DIGIT_HINTS[label]
++
+     /** Валюты: на любой из них удержанием — остальные, сама она посередине. */
+     private val CURRENCIES = listOf("$", "€", "£", "¥", "₽", "₴", "₸", "₹", "₺", "₩", "₿", "¢")
+     private val currencyVariants: Map<String, List<String>> = buildMap {
+diff --git a/app/src/main/java/com/expressive/keyboard/Languages.kt b/app/src/main/java/com/expressive/keyboard/Languages.kt
+index 8990be7..664510c 100644
+--- a/app/src/main/java/com/expressive/keyboard/Languages.kt
++++ b/app/src/main/java/com/expressive/keyboard/Languages.kt
+@@ -260,7 +260,10 @@ object Languages {
+         L(
+             "ar", "AR", "العربية", "Арабский", "ar-SA",
+             ARABIC_ROWS,
+-            "اأإآ يى هة وؤ", dict = "ar", hasCase = false, rtl = true
++            "اأإآ يى هة وؤ",
++            // 12.2.0 beta 75: Shift types the short vowel marks, tanwin, sukun and the hamza forms of the standard Arabic layout, second level
++            shift = "ضَ صً ثُ قٌ غإ شِ سٍ اأ تـ ءْ ىآ",
++            dict = "ar", hasCase = false, rtl = true
+         ),
+         L(
+             "ar-eg", "EG", "العربية (مصر)", "Арабский (Египет)", "ar-EG", ARABIC_ROWS,
+@@ -270,12 +273,18 @@ object Languages {
+         L(
+             "fa", "FA", "فارسی", "Персидский", "fa-IR",
+             listOf("ض ص ث ق ف غ ع ه خ ح ج چ", "ش س ی ب ل ا ت ن م ک گ", "ظ ط ز ر ذ د پ و ژ"),
+-            "اآأ یئ هۀ وؤ", dict = "fa", hasCase = false, rtl = true
++            "اآأ یئ هۀ وؤ",
++            // 12.2.0 beta 75: Shift types the marks and letters of the Iranian standard layout (ISIRI 9147, second level) for the keys this layout has
++            shift = "ضْ صٌ ثٍ قً فُ غِ عَ هّ شؤ سئ یي بإ لأ اآ تة ن» م« ک: گ؛ ظك طٓ رٰ دٔ پء",
++            dict = "fa", hasCase = false, rtl = true
+         ),
+         L(
+             "ur", "UR", "اردو", "Урду", "ur-PK",
+             listOf("ط ص ھ د ٹ پ ت ب ج ح", "م و ر ن ل ہ ا ک ی", "ق ف ے س ش غ ع"),
+-            "دڈذ رڑزژ نں سث تث ضظ حخ جچ کگ اآ یئ ہۃ", dict = "ur", hasCase = false, rtl = true
++            "دڈذ رڑزژ نں سث تث ضظ حخ جچ کگ اآ یئ ہۃ",
++            // 12.2.0 beta 75: Shift types the first letter of the hold menu of the key, and ص ط give ض ظ
++            shift = "طظ صض دڈ رڑ نں سث حخ جچ کگ اآ یئ ہۃ وؤ عء",
++            dict = "ur", hasCase = false, rtl = true
+         ),
+         L(
+             "hi", "HI", "हिन्दी", "Хинди", "hi-IN",
+@@ -337,17 +346,26 @@ object Languages {
+         L(
+             "ps", "PS", "پښتو", "Пушту", "ps-AF",
+             listOf("ض ص ث ق ف غ ع ه خ ح ج چ", "ش س ی ب ل ا ت ن م ک ګ", "ظ ط ز ر ذ د پ و ږ ژ"),
+-            "تټ دډ رړ سښ نڼ یۍېئ جځ حڅ اآ", dict = null, hasCase = false, rtl = true
++            "تټ دډ رړ سښ نڼ یۍېئ جځ حڅ اآ",
++            // 12.2.0 beta 75: Shift types the first letter of the hold menu, and ی gives ې (the hold menu keeps ۍ ې ئ)
++            shift = "تټ دډ رړ سښ نڼ یې جځ حڅ اآ هۀ",
++            dict = null, hasCase = false, rtl = true
+         ),
+         L(
+             "ckb", "CKB", "کوردی", "Курдский (сорани)", "ckb-IQ",
+             listOf("ق و ە ر ت ی ئ ح ۆ پ ع", "ا س ش د ف گ ھ ژ ک ل", "ز خ ج چ ڤ ب ن م غ"),
+-            "رڕ لڵ یێ", dict = null, hasCase = false, rtl = true
++            "رڕ لڵ یێ",
++            // 12.2.0 beta 75: Shift types ڕ ڵ ێ and the letters of the Kurdish (Sorani) layout second level that are not on the keys
++            shift = "رڕ لڵ یێ کك ئء اآ تط ەه ۆؤ دذ فإ ژأ پث زض خص ڤظ بى نة مـ",
++            dict = null, hasCase = false, rtl = true
+         ),
+         L(
+             "ug", "UG", "ئۇيغۇرچە", "Уйгурский", "ug-CN",
+             listOf("چ ۋ ې ر ت ي ۇ ڭ و پ ف ج", "ھ س د ا ە ى ق ك ل گ خ", "ز ش غ ۈ ب ن م ۆ ژ"),
+-            "ىئ", dict = null, hasCase = false, rtl = true
++            "ىئ",
++            // 12.2.0 beta 75: Shift types the hamza ئ on ى (the hold menu of ى keeps both)
++            shift = "ىئ",
++            dict = null, hasCase = false, rtl = true
+         ),
+         // языки России и соседей на кириллице: русская раскладка и ряд своих букв
+         L("cv", "CV", "Чӑвашла", "Чувашский", "cv-RU", listOf("ӑӗҫӳ", RU_ROWS_1 + "ъ", RU_ROWS_2, RU_ROWS_3 + "ё"), dict = null),
+@@ -491,7 +509,10 @@ object Languages {
+         L(
+             "sd", "SD", "سنڌي", "Синдхи", "sd-PK",
+             listOf("ق ص ي ر ت ٽ ث ع ڳ و ڦ", "ا س د ف گ ه ج ڪ ل ک", "ز خ ط ڄ ب ن م ڇ چ"),
+-            "دڏڌڊڍ جڃڄ بٻڀ نڻ گڱ ڪک اآ يئ", dict = null, hasCase = false, rtl = true
++            "دڏڌڊڍ جڃڄ بٻڀ نڻ گڱ ڪک اآ يئ",
++            // 12.2.0 beta 75: Shift types the first letter of the hold menu of the key
++            shift = "دڏ جڃ بٻ نڻ گڱ ڪک اآ يئ",
++            dict = null, hasCase = false, rtl = true
+         ),
+         L(
+             "dv", "DV", "ދިވެހި", "Мальдивский", "dv-MV",
+@@ -647,6 +668,9 @@ object Languages {
+         )
+     }
+ 
++    /** 12.2.0 beta 75: the languages whose Shift layer is extra marks and letters, not the main way to type (see variantsFor). */
++    private val SHIFT_IS_EXTRA_LAYER = setOf("fa", "ar", "ur", "ps", "ckb", "ug", "sd")
++
+     /** Варианты при удержании: главный (цифра в верхнем ряду или первая буква с диакритикой) встаёт по центру. */
+     fun variantsFor(lang: KeyboardLanguage, key: String, digit: String?): List<String>? {
+         val acc = lang.accents[key].orEmpty()
+@@ -666,8 +690,9 @@ object Languages {
+                 others += acc.drop(1)
+             }
+             shifted != null && !lang.hasCase -> {
+-                primary = shifted
+-                others += key
++                // 12.2.0 beta 75: in these languages Shift is an extra layer of marks and letters, so a hold-and-release keeps the letter
++                // (the mark or letter is one slide away); in the other languages without capitals the hold still types the Shift symbol
++                if (lang.id in SHIFT_IS_EXTRA_LAYER) { primary = key; others += shifted } else { primary = shifted; others += key }
+             }
+             else -> return null
+         }
+diff --git a/app/src/main/java/com/expressive/keyboard/MaterialList.kt b/app/src/main/java/com/expressive/keyboard/MaterialList.kt
+index c3b5f31..0442fed 100644
+--- a/app/src/main/java/com/expressive/keyboard/MaterialList.kt
++++ b/app/src/main/java/com/expressive/keyboard/MaterialList.kt
+@@ -71,6 +71,20 @@ internal object MaterialList {
+         return SceneMaterials.setSlot(path, text, slot, mapOf("shader" to clean), emptyList())
+     }
+ 
++    /** 12.2.0 beta 75: a picture file name for the `normalMap` / `envMap` fields ("" or null takes the picture off). */
++    private fun pictureOk(picture: String): String =
++        GlTextures.cleanSrc(picture) ?: throw IllegalArgumentException("\"$picture\" is not a picture file name (a file of the project, for example textures/brick_n.png).")
++
++    fun pictureOnObject(path: String, text: String, objectId: String, field: String, picture: String?): SceneMaterials.Edit =
++        SceneMaterials.setObjectPicture(path, text, objectId, field, if (picture.isNullOrEmpty()) null else pictureOk(picture))
++
++    fun pictureOnSlot(path: String, text: String, slot: String, field: String, picture: String?): SceneMaterials.Edit {
++        require(field == "normalMap" || field == "envMap") { "\"$field\" is not a picture field of a material." }
++        needSlot(path, text, slot)
++        val clean: String? = if (picture.isNullOrEmpty()) null else pictureOk(picture)
++        return SceneMaterials.setSlot(path, text, slot, mapOf(field to clean), emptyList())
++    }
++
+     /** The first free `materialN` among [existing]. */
+     fun freshSlotName(existing: Collection<String>): String {
+         var n = 1
+diff --git a/app/src/main/java/com/expressive/keyboard/McpMaterialTools.kt b/app/src/main/java/com/expressive/keyboard/McpMaterialTools.kt
+index 6901720..e0c593e 100644
+--- a/app/src/main/java/com/expressive/keyboard/McpMaterialTools.kt
++++ b/app/src/main/java/com/expressive/keyboard/McpMaterialTools.kt
+@@ -124,6 +124,8 @@ internal object McpMaterials {
+                 fields["specular"] = v.toFloat()
+             }
+             if (a.has("shader")) fields["shader"] = shaderFile(stored, a.optString("shader"))
++            if (a.has("normalMap")) fields["normalMap"] = picture(stored, a.optString("normalMap"))
++            if (a.has("envMap")) fields["envMap"] = picture(stored, a.optString("envMap"))
+             val assign = ArrayList<String>()
+             a.optJSONArray("objects")?.let { arr -> for (i in 0 until arr.length()) assign += arr.optString(i) }
+             if (assign.any { it.isBlank() }) bad("\"objects\" must be a list of object ids.", "For example [\"wall1\", \"wall2\"].")
+@@ -155,10 +157,10 @@ internal object McpMaterials {
+         McpTool(
+             "set_material_slot", "Make or change a named material of a scene file",
+             "Makes the material slot `name` in a scene file (the `materials` field), or changes it, and can hand it to objects. A slot holds a picture and/or colour, emission, shininess, specular and a shader file. Needs the Write switch on the phone.",
+-            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"The scene file. Default: the first scene file."},"name":{"type":"string","description":"Letters, digits, _ and - only, up to 40, for example brick."},"texture":{"type":"string","description":"A picture of the project. An empty string means no picture."},"color":{"type":"string","description":"#RRGGBB. It multiplies the picture."},"emissive":{"type":"string","description":"#RRGGBB. The light the surface gives."},"shininess":{"type":"number","description":"1 to 512."},"specular":{"type":"number","description":"0 to 4."},"shader":{"type":"string","description":"A shader file of the project, for example shaders/pulse.frag. An empty string takes the shader off the slot."},"objects":{"type":"array","items":{"type":"string"},"description":"Ids of objects of the scene file that use the slot from now on."},"dry_run":{"type":"boolean"}},"required":["project","name"]}""",
++            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"The scene file. Default: the first scene file."},"name":{"type":"string","description":"Letters, digits, _ and - only, up to 40, for example brick."},"texture":{"type":"string","description":"A picture of the project. An empty string means no picture."},"color":{"type":"string","description":"#RRGGBB. It multiplies the picture."},"emissive":{"type":"string","description":"#RRGGBB. The light the surface gives."},"shininess":{"type":"number","description":"1 to 512."},"specular":{"type":"number","description":"0 to 4."},"shader":{"type":"string","description":"A shader file of the project, for example shaders/pulse.frag. An empty string takes the shader off the slot."},"normalMap":{"type":"string","description":"A normal map picture of the project (OpenGL style, green up). An empty string takes it off. Read only by a shader file that has the line // kb: normalmap."},"envMap":{"type":"string","description":"An environment picture of the project: a 2:1 picture (the sky in one picture), or a cube map in one picture (a 6:1 strip or a 4:3 cross). An empty string takes it off. Read only by a shader file that uses kbEnv or uEnvMap."},"objects":{"type":"array","items":{"type":"string"},"description":"Ids of objects of the scene file that use the slot from now on."},"dry_run":{"type":"boolean"}},"required":["project","name"]}""",
+             "A slot is a named material: every object that names it shows its picture and values, and a change to the slot changes them all. Fields you send replace the same fields of the slot; fields you leave out stay as they were (a new slot starts empty). " +
+                 "`objects` hands the slot to those objects and replaces the material values they had of their own. The picture must be a file of the project. A scene file holds up to ${SceneMaterials.MAX_SLOTS} slots. `shader` puts a shader file of the project on the slot, so every object that names the slot gets it; an empty string takes it off. The file must be in the project and must pass check_shader. " +
+-                "In a scene file an object names a slot like this: `\"material\": \"brick\"`; a game that loads the scene with kb.loadScene gets the slot's values on the object. With dry_run: true nothing is saved. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`, `E_FAILED`.",
++                "In a scene file an object names a slot like this: `\"material\": \"brick\"`; a game that loads the scene with kb.loadScene gets the slot's values on the object. With dry_run: true nothing is saved. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`, `E_FAILED`. `normalMap` and `envMap` are pictures for a shader file such as the pbr_lite starter (write_starter_shader); a material without such a shader ignores them.",
+             readOnly = false
+         ) { a -> setMaterialSlot(w, a) }
+     )
+diff --git a/app/src/main/java/com/expressive/keyboard/McpShaderTools.kt b/app/src/main/java/com/expressive/keyboard/McpShaderTools.kt
+index d5fd12c..a79e861 100644
+--- a/app/src/main/java/com/expressive/keyboard/McpShaderTools.kt
++++ b/app/src/main/java/com/expressive/keyboard/McpShaderTools.kt
+@@ -7,6 +7,7 @@ import org.json.JSONObject
+  *
+  *  - check_shader reads the text of a shader file (or code you send) and says what is wrong with it. It does not compile (the phone does that).
+  *  - set_object_shader puts a shader file on one object of a scene file, or takes it off.
++ *  - 12.2.0 beta 75: write_starter_shader writes one of the ready-made shaders (toon, pbr_lite, see StarterShaders) as a new file of the project.
+  *  - 12.2.0 beta 12: shader_status says what the phone's compiler did with a shader file the last time a scene drew it (see ShaderStatus).
+  *
+  * A shader file itself is written and read with write_file and read_file, like any text file of the project. set_object_shader needs the
+@@ -60,6 +61,30 @@ internal object McpShaders {
+         return ShaderStatus.text(id, clean)
+     }
+ 
++    fun writeStarterShader(w: StudioWriter, a: JSONObject): String {
++        if (!w.allowed()) throw McpError("E_WRITE_OFF", "Writing is switched off.", "Ask the user to turn on Write on the AI (MCP) page.")
++        return synchronized(w) {
++            val (id, stored) = McpMaterials.project(w, a)
++            val name = a.optString("starter")
++            val code = StarterShaders.text(name)
++                ?: McpMaterials.bad("\"$name\" is not a starter shader.", "Send \"starter\": one of " + StarterShaders.NAMES.joinToString(", ") + ".")
++            val raw = a.optString("path").ifBlank { "shaders/$name.frag" }
++            val path = ShaderHook.cleanPath(raw) ?: McpMaterials.bad("\"$raw\" is not a shader file name (a .frag or .glsl file of the project).", "For example shaders/$name.frag.")
++            if (PluginPackage.list(stored).any { it.path == path }) {
++                McpMaterials.bad("\"$path\" already exists. A starter never replaces a file.", "Choose another path, for example shaders/${name}2.frag. Nothing was saved.")
++            }
++            val check = ShaderHook.check(code)
++            if (!check.ok) McpMaterials.bad("The starter has a problem: " + check.errors.joinToString(" "), "Nothing was saved.")
++            val summary = "Starter shader \"$name\" as $path."
++            if (a.optBoolean("dry_run", false)) return@synchronized "Dry run: $summary Nothing was saved."
++            val saved = try { ShaderGraph.putText(stored, path, code) } catch (e: IllegalArgumentException) {
++                McpMaterials.bad("Not saved: ${e.message}", "Nothing was changed.")
++            }
++            w.save(id, stored, saved)
++            "Saved. $summary The undo tool brings the previous version back. Put it on an object with set_object_shader (or on a slot with set_material_slot), and use shader_status to see if the phone compiled it."
++        }
++    }
++
+     fun tools(w: StudioWriter): List<McpTool> = listOf(
+         McpTool(
+             "check_shader", "Check the text of a shader file",
+@@ -81,6 +106,13 @@ internal object McpShaders {
+             """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string","description":"A shader file of the project, for example shaders/pulse.frag."}},"required":["project","path"]}""",
+             "Use it after write_file and set_object_shader to find out whether a shader really works: check_shader reads the text only, and this tool reports what the phone's compiler said. The phone compiles a shader the first time a scene draws an object that names the file, so the Scene tab of the Studio must be open on that scene (or the plugin running); until then the answer says the phone has not tried it. The answer is for the text the phone tried last: after a change, the scene must draw once more before the answer changes. A shader that did not compile leaves the last version that worked in use, or the built-in shader if none ever worked. While the shader editor of the Studio is open, the text being typed there is what the scene draws and what this tool reports. The Studio forgets the answer when it closes. It changes nothing and needs no Write switch. Errors: `E_NOT_FOUND`, `E_ARGS`.",
+             readOnly = true
+-        ) { a -> shaderStatus(w, a) }
++        ) { a -> shaderStatus(w, a) },
++        McpTool(
++            "write_starter_shader", "Write a ready-made shader into a project",
++            "Writes one of the ready-made shaders (`toon` or `pbr_lite`) as a new shader file of a project. It never replaces a file that exists. Needs the Write switch on the phone.",
++            """{"type":"object","properties":{"project":{"type":"string"},"starter":{"type":"string","description":"toon or pbr_lite."},"path":{"type":"string","description":"The new shader file. Default: shaders/<starter>.frag."},"dry_run":{"type":"boolean","description":"Say what would be written and save nothing."}},"required":["project","starter"]}""",
++            "`toon` is a cel shader: the light in 3 bands, a hard highlight, a rim light and a fake outline. `pbr_lite` has metallic and roughness as two numbers at the top of the file (`kMetallic`, `kRoughness`), a GGX highlight, Fresnel and an environment; it also reads the `normalMap` and `envMap` pictures of the material (see set_material_slot). Both are written in the functions `shadeLight` and `shadeFinish` of POCKETLIGHT.md. Put the file on an object with set_object_shader. With dry_run: true nothing is saved. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`, `E_FAILED`.",
++            readOnly = false
++        ) { a -> writeStarterShader(w, a) }
+     )
+ }
+diff --git a/app/src/main/java/com/expressive/keyboard/McpTeam.kt b/app/src/main/java/com/expressive/keyboard/McpTeam.kt
+index dd8390c..b59f475 100644
+--- a/app/src/main/java/com/expressive/keyboard/McpTeam.kt
++++ b/app/src/main/java/com/expressive/keyboard/McpTeam.kt
+@@ -75,7 +75,7 @@ object McpTeam {
+     private val PATH_NAMES = setOf("write_file", "replace_in_file", "lock_file", "move_file", "delete_file")
+     private val SCRIPT_NAMES = setOf("set_controls", "write_mod", "edit_mod")
+     private val SCENE_NAMES = setOf("edit_object", "add_object", "set_object_texture", "set_object_shader", "set_material_slot", "make_terrain", "import_heightmap", "edit_terrain")
+-    private val ASSET_NAMES = setOf("import_model", "mesh_edit", "make_texture", "write_shader_graph", "make_sfx", "edit_sound", "remix_sound", "import_sound", "voice_line", "voice_feedback", "voice_clear", "import_texture")
++    private val ASSET_NAMES = setOf("import_model", "mesh_edit", "make_texture", "write_shader_graph", "write_starter_shader", "make_sfx", "edit_sound", "remix_sound", "import_sound", "voice_line", "voice_feedback", "voice_clear", "import_texture")
+     private val PLAY_NAMES = setOf("set_enabled", "undo", "play_project", "stop_project", "run_mod", "restore_mod")
+ 
+     private class Slot(val id: String, var name: String, var token: String) {
+diff --git a/app/src/main/java/com/expressive/keyboard/PluginStudio.kt b/app/src/main/java/com/expressive/keyboard/PluginStudio.kt
+index 0285650..6fa238a 100644
+--- a/app/src/main/java/com/expressive/keyboard/PluginStudio.kt
++++ b/app/src/main/java/com/expressive/keyboard/PluginStudio.kt
+@@ -502,6 +502,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false,
+                 sceneFile = sceneFilePath?.let { StudioSceneFile(it, sceneFileText, sceneFileRev) },
+                 openShader = openShader,
+                 shaderFiles = projectFiles.filter { ShaderHook.cleanPath(it) != null },
++                pictureFiles = projectFiles.filter { f -> f.substringAfterLast('.', "").lowercase().let { it == "png" || it == "jpg" || it == "jpeg" || it == "webp" } },
+                 editable = editable,
+                 onSceneText = { sceneFileText = it; sceneFileRev++ },
+                 onOpenShader = { requestPath = it; requestRev++ },
+diff --git a/app/src/main/java/com/expressive/keyboard/PluginStudioMaterials.kt b/app/src/main/java/com/expressive/keyboard/PluginStudioMaterials.kt
+index 09ee99e..d46eb56 100644
+--- a/app/src/main/java/com/expressive/keyboard/PluginStudioMaterials.kt
++++ b/app/src/main/java/com/expressive/keyboard/PluginStudioMaterials.kt
+@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
+  *  - Use shader   puts the open shader on the picked slot or object.
+  *  - No shader    takes the shader off the picked slot or object.
+  *  - To slot      makes the picked object name the picked slot (an object and a slot can both be picked: one of each).
++ *  - Normal map / Env map (12.2.0 beta 75)  open a list of the project's pictures; the one you tap goes on the picked slot or object (\"none\" takes it off).
+  * A change goes into the scene text the Scene tab shows, like a change in the Inspector: the scene changes at once, and Save scene writes
+  * it into the project. Each change writes a `materials:` line to the Log tab.
+  */
+@@ -34,6 +35,8 @@ internal fun MaterialStrip(
+     sceneFile: StudioSceneFile?,
+     openShader: String?,
+     shaderFiles: List<String>,
++    /** 12.2.0 beta 75: the picture files of the project, for the Normal map and Env map buttons. */
++    pictureFiles: List<String> = emptyList(),
+     editable: Boolean,
+     onSceneText: (String) -> Unit,
+     onOpenShader: (String) -> Unit,
+@@ -44,6 +47,7 @@ internal fun MaterialStrip(
+     var pickedSlot by remember(sceneFile?.path) { mutableStateOf<String?>(null) }
+     var pickedObj by remember(sceneFile?.path) { mutableStateOf<String?>(null) }
+     var note by remember(sceneFile?.path) { mutableStateOf<String?>(null) }
++    var menuField by remember(sceneFile?.path) { mutableStateOf<String?>(null) } // "normalMap", "envMap" or null (no list open)
+ 
+     val parsed: Pair<MaterialList.Listing?, String?>? = remember(sceneFile?.path, sceneFile?.text) {
+         if (sceneFile == null) null
+@@ -146,6 +150,22 @@ internal fun MaterialStrip(
+                 change { p, x -> MaterialList.giveToSlot(p, x, o, s) }
+             }
+         }
++        Row(Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 1.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
++            Box(Modifier.weight(1f)) {
++                StripButton(uiL("Normal map", "Карта нормалей"), canRemove, Modifier.fillMaxWidth()) { menuField = "normalMap" }
++                PictureMenu(menuField == "normalMap", pictureFiles, onDismiss = { menuField = null }) { pic ->
++                    val tt = t ?: return@PictureMenu
++                    change { p, x -> if (tt.startsWith("s:")) MaterialList.pictureOnSlot(p, x, tt.substring(2), "normalMap", pic) else MaterialList.pictureOnObject(p, x, tt.substring(2), "normalMap", pic) }
++                }
++            }
++            Box(Modifier.weight(1f)) {
++                StripButton(uiL("Env map", "Окружение"), canRemove, Modifier.fillMaxWidth()) { menuField = "envMap" }
++                PictureMenu(menuField == "envMap", pictureFiles, onDismiss = { menuField = null }) { pic ->
++                    val tt = t ?: return@PictureMenu
++                    change { p, x -> if (tt.startsWith("s:")) MaterialList.pictureOnSlot(p, x, tt.substring(2), "envMap", pic) else MaterialList.pictureOnObject(p, x, tt.substring(2), "envMap", pic) }
++                }
++            }
++        }
+         Spacer(Modifier.height(3.dp))
+     }
+ }
+@@ -174,3 +194,17 @@ private fun StripButton(label: String, enabled: Boolean, modifier: Modifier, onC
+         contentAlignment = Alignment.Center
+     ) { Text(label, fontSize = 10.sp, color = if (enabled) cs.onSurface else cs.outline, maxLines = 1) }
+ }
++
++/** 12.2.0 beta 75: the list of the project's pictures under the Normal map / Env map buttons. [onPick] gets the file, or "" for none. */
++@Composable
++private fun PictureMenu(open: Boolean, files: List<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
++    DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
++        DropdownMenuItem(text = { Text(uiL("none", "нет"), fontSize = 12.sp) }, onClick = { onDismiss(); onPick("") })
++        if (files.isEmpty()) {
++            DropdownMenuItem(text = { Text(uiL("no pictures in the project", "в проекте нет картинок"), fontSize = 12.sp) }, enabled = false, onClick = {})
++        }
++        files.take(40).forEach { f ->
++            DropdownMenuItem(text = { Text(f, fontSize = 12.sp, maxLines = 1) }, onClick = { onDismiss(); onPick(f) })
++        }
++    }
++}
+diff --git a/app/src/main/java/com/expressive/keyboard/Scene3dRenderer.kt b/app/src/main/java/com/expressive/keyboard/Scene3dRenderer.kt
+index 30fdaeb..bb7710a 100644
+--- a/app/src/main/java/com/expressive/keyboard/Scene3dRenderer.kt
++++ b/app/src/main/java/com/expressive/keyboard/Scene3dRenderer.kt
+@@ -45,6 +45,14 @@ internal class Locs(p: Int, depthOnly: Boolean) {
+     val uAo = if (depthOnly) -1 else u("uAo")
+     /** 12.2.0 beta 11: only a program made from a material's shader file has it (the others give -1, and a call with -1 does nothing). */
+     val uTime = if (depthOnly) -1 else u("uTime")
++    /** 12.2.0 beta 75: the picture slots of a shader file (a program that does not declare them gives -1). */
++    val uNormalMap = if (depthOnly) -1 else u("uNormalMap")
++    val uHasNormalMap = if (depthOnly) -1 else u("uHasNormalMap")
++    val uEnvMap = if (depthOnly) -1 else u("uEnvMap")
++    val uHasEnvMap = if (depthOnly) -1 else u("uHasEnvMap")
++    /** 12.2.0 beta 75: the cube map version of the environment picture (texture unit 4). */
++    val uEnvCube = if (depthOnly) -1 else u("uEnvCube")
++    val uHasEnvCube = if (depthOnly) -1 else u("uHasEnvCube")
+ 
+     companion object {
+         /** No program: every location is -1, and a call with -1 does nothing. */
+@@ -121,8 +129,11 @@ internal class Scene3dRenderer(
+     ) {
+         /** 12.1.0 beta 66: the id of the scene object this surface belongs to (for the Studio's per-object cost). */
+         @JvmField var owner: String? = null
+-        /** 12.2.0 beta 11: the shader file of the object's material (null: the built-in shader). Such a surface is drawn on its own, never in a group. */
++        /** 12.2.0 beta 11: the shader file of the object's material (null: the built-in shader). 12.2.0 beta 75: a solid surface joins an instanced group when the file has an instanced program; a see-through one is drawn on its own. */
+         @JvmField var shader: String? = null
++        /** 12.2.0 beta 75: the normal map and environment pictures of the object's material (only a surface with a shader file reads them). */
++        @JvmField var normalMap: String? = null
++        @JvmField var envMap: String? = null
+     }
+ 
+     private val quality = AutoQuality()
+@@ -161,8 +172,13 @@ internal class Scene3dRenderer(
+         var plain = false
+         /** 12.2.0 beta 60: which record of the material buffer holds this group's settings this frame. */
+         var matSlot = 0
+-        fun matches(s: Surface) = s.part === part && s.texture == texture && s.unlit == unlit && s.doubleSided == doubleSided && s.alphaCut == alphaCut && s.reflect == reflect
+-        fun reset(s: Surface) { part = s.part; texture = s.texture; unlit = s.unlit; doubleSided = s.doubleSided; alphaCut = s.alphaCut; reflect = s.reflect; plain = false; items.clear() }
++        /** 12.2.0 beta 75: the shader file and the two pictures of the group's material (null: the built-in shader). Only solid groups have them. */
++        var shader: String? = null
++        var normalMap: String? = null
++        var envMap: String? = null
++        fun matches(s: Surface) = s.part === part && s.texture == texture && s.unlit == unlit && s.doubleSided == doubleSided && s.alphaCut == alphaCut && s.reflect == reflect &&
++            s.shader == shader && s.normalMap == normalMap && s.envMap == envMap
++        fun reset(s: Surface) { part = s.part; texture = s.texture; unlit = s.unlit; doubleSided = s.doubleSided; alphaCut = s.alphaCut; reflect = s.reflect; shader = s.shader; normalMap = s.normalMap; envMap = s.envMap; plain = false; items.clear() }
+     }
+     private val groups = ArrayList<InstGroup>()
+     private var groupCount = 0
+@@ -294,10 +310,13 @@ internal class Scene3dRenderer(
+         memObjects = -1
+         specs.clear()
+         objectSpecs.clear()
++        cubes.clear()   // 12.2.0 beta 75: the cube textures go with the context
+         program = 0
+         programFailed = false
+         // 12.2.0 beta 11: the programs of shader files go with the context too
+         customProgs.clear()
++        customInsts.clear()   // 12.2.0 beta 75: with the context
++        customInstFailed.clear()
+         customTried.clear()
+         customSeen.clear()
+         spState = null; spFrame = null; spFx = null; spSunMat = null
+@@ -489,7 +508,7 @@ internal class Scene3dRenderer(
+     // ------------------------------------------------------------------ 12.2.0 beta 11: a material's own shader (see ShaderHook)
+ 
+     /** The program made from one shader file, with the stamp of the file text it was made from. */
+-    private class CustomProg(val stamp: Int, val program: Int, val locs: Locs, /** 12.2.0 beta 12: the shader reads the time, so the scene must be drawn every frame. */ val animated: Boolean)
++    private class CustomProg(val stamp: Int, val program: Int, val locs: Locs, /** 12.2.0 beta 12: the shader reads the time, so the scene must be drawn every frame. */ val animated: Boolean, /** 12.2.0 beta 75: the plain fragment text, for the instanced version. */ val text: String = "")
+ 
+     /** The last program of each shader file that compiled. A new version that does not compile leaves it in use. */
+     private val customProgs = HashMap<String, CustomProg>()
+@@ -549,7 +568,7 @@ internal class Scene3dRenderer(
+             return have
+         }
+         have?.let { GLES20.glDeleteProgram(it.program) }
+-        val made = CustomProg(stamp, p, Locs(p, false), ShaderHook.usesTime(code))
++        val made = CustomProg(stamp, p, Locs(p, false), ShaderHook.usesTime(code), built.text)
+         customProgs[path] = made
+         shaderResult(path, stamp, true, found + report.warnings.map { ShaderHook.Problem(null, it, true) })
+         return made
+@@ -594,6 +613,87 @@ internal class Scene3dRenderer(
+         return p
+     }
+ 
++    // ------------------------------------------------------------------ 12.2.0 beta 75: shader files in instanced groups
++
++    /** The instanced (OpenGL ES 3.0) program of one shader file: the instanced vertex shader and the file's fragment shader in ES 3.00 words. */
++    private class CustomInst(val stamp: Int, val program: Int, val locs: Locs, val ubo: Boolean, val animated: Boolean)
++    private val customInsts = HashMap<String, CustomInst>()
++    /** What was tried and refused, as "stamp|ubo", so a refused file is not built again every frame. */
++    private val customInstFailed = HashMap<String, String>()
++
++    /**
++     * The instanced program of the shader file [path], or null when the surface has to be drawn on its own (the plain program did not build, the phone
++     * refused the instanced version, or instancing is off). The plain program is looked up first, so the file's problems are reported once, as before.
++     */
++    private fun customInstFor(path: String): CustomInst? {
++        if (instProgram == 0) return null
++        val cp = customFor(path) ?: return null
++        val have = customInsts[path]
++        if (have != null && have.stamp == cp.stamp && have.ubo == matUboOn) return have
++        val tag = cp.stamp.toString() + "|" + matUboOn
++        if (customInstFailed[path] == tag) return null
++        have?.let { GLES20.glDeleteProgram(it.program); customInsts.remove(path) }
++        var made: CustomInst? = null
++        val vs = compile(GLES20.GL_VERTEX_SHADER, Scene3dShaders.instVert())
++        if (vs != 0) {
++            val fs = compile(GLES20.GL_FRAGMENT_SHADER, Scene3dShaders.instFromPlain(cp.text, matUboOn))
++            if (fs != 0) {
++                val p = linkProgram(vs, fs, "3D")
++                GLES20.glDeleteShader(fs)
++                if (p != 0) {
++                    var ok = true
++                    if (matUboOn) {
++                        val bi = GLES30.glGetUniformBlockIndex(p, Scene3dShaders.MATERIAL_BLOCK_NAME)
++                        if (bi == GLES30.GL_INVALID_INDEX) ok = false else GLES30.glUniformBlockBinding(p, bi, MAT_BINDING)
++                    }
++                    if (ok) made = CustomInst(cp.stamp, p, Locs(p, false), matUboOn, cp.animated) else GLES20.glDeleteProgram(p)
++                }
++            }
++            GLES20.glDeleteShader(vs)
++        }
++        if (made == null) {
++            customInstFailed[path] = tag
++            say("scene: shader $path has no instanced version on this phone, so its objects are drawn one by one")
++            return null
++        }
++        customInsts[path] = made
++        return made
++    }
++
++    /** Throws the instanced programs of the shader files away (with the instanced programs; they are made again on use). */
++    private fun dropCustomInsts() {
++        for (ci in customInsts.values) GLES20.glDeleteProgram(ci.program)
++        customInsts.clear()
++        customInstFailed.clear()
++    }
++
++    /**
++     * 12.2.0 beta 75: points a shader file's picture samplers at its material's pictures: the normal map on unit 2, the 2 : 1 environment picture on
++     * unit 3 and the cube map on unit 4 (unit 1 is the colour picture and 7 the shadow map). Used for a surface drawn on its own and for an instanced group.
++     */
++    private fun bindCustomPictures(pl: Locs, normalMap: String?, envMap: String?) {
++        if (pl.uNormalMap >= 0) {
++            val nm = normalMap
++            GLES20.glUniform1f(pl.uHasNormalMap, if (nm != null) 1f else 0f)
++            if (nm != null) bindTexture(texSpec(nm), pl.uNormalMap, 2) else GLES20.glUniform1i(pl.uNormalMap, 2)
++        }
++        if (pl.uEnvMap >= 0 || pl.uEnvCube >= 0) {
++            val em = envMap
++            // a 6 : 1 or 4 : 3 picture is a cube map (unit 4), any other is the 2 : 1 picture (unit 3); the shader prefers the cube map
++            val cube = if (em != null) cubeFor(em) else 0
++            val flat = if (em != null && cube == 0) em else null
++            GLES20.glUniform1f(pl.uHasEnvMap, if (flat != null) 1f else 0f)
++            if (flat != null) bindTexture(texSpec(flat), pl.uEnvMap, 3) else GLES20.glUniform1i(pl.uEnvMap, 3)
++            GLES20.glUniform1f(pl.uHasEnvCube, if (cube != 0) 1f else 0f)
++            GLES20.glUniform1i(pl.uEnvCube, 4)   // two sampler types must never share a unit, so it is set even when there is no cube map
++            if (cube != 0) {
++                GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + 4)
++                GLES20.glBindTexture(GLES20.GL_TEXTURE_CUBE_MAP, cube)
++                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
++            }
++        }
++    }
++
+     /** Draws [s] with the program of its shader file, then goes back to the main program. */
+     private fun drawCustom(s: Surface, cp: CustomProg, culling: Boolean): Boolean {
+         val st = spState ?: return drawBuiltIn(s, culling)
+@@ -603,6 +703,7 @@ internal class Scene3dRenderer(
+         cur = cp.locs
+         setSceneUniforms(cp.locs, st, fr, fx, spLights, spSunMat, spSun, spShadowSize)
+         GLES20.glUniform1f(cp.locs.uTime, customTime())
++        bindCustomPictures(cp.locs, s.normalMap, s.envMap)
+         if (cp.animated) customMoving = true
+         val c = drawSurface(s, culling)   // `cur` is not the main program now, so this is the normal way of drawing a surface
+         GLES20.glUseProgram(program)
+@@ -622,6 +723,23 @@ internal class Scene3dRenderer(
+ 
+     // ------------------------------------------------------------------ models
+ 
++    /** 12.2.0 beta 75: the cube textures of the environment pictures. [id] 0 means the picture is not a cube layout (or could not be read). */
++    private class CubeTex(val stamp: Int, val id: Int)
++    private val cubes = HashMap<String, CubeTex>()
++
++    /** The cube texture of the picture [src], or 0 when it is not a cube layout (see [CubeLayout]). Made once per picture and file stamp. */
++    private fun cubeFor(src: String): Int {
++        val stamp = if (src.startsWith("data:")) src.length else stampOf(src)
++        val have = cubes[src]
++        if (have != null && have.stamp == stamp) return have.id
++        if (have != null && have.id != 0) GLES20.glDeleteTextures(1, intArrayOf(have.id), 0)
++        val bytes = CubeMaps.bytesOf(src, readFile)
++        val id = if (bytes == null) 0 else CubeMaps.upload(bytes)
++        cubes[src] = CubeTex(stamp, id)
++        if (id != 0) say("scene: environment cube map $src is on the GPU")
++        return id
++    }
++
+     private val objectSpecs = HashMap<String, GlTexSpec>()
+ 
+     /** The picture an object's material names; made once per source, not every frame. */
+@@ -1109,6 +1227,8 @@ internal class Scene3dRenderer(
+                 )
+                 s.owner = o.id
+                 s.shader = ov.shader
++                s.normalMap = ov.normalMap?.takeIf { it.isNotEmpty() }
++                s.envMap = ov.envMap?.takeIf { it.isNotEmpty() }
+                 if (s.translucent) translucent.add(s) else opaque.add(s)
+             }
+         }
+@@ -1238,6 +1358,8 @@ internal class Scene3dRenderer(
+                 )
+                 s.owner = o.id
+                 s.shader = ov.shader
++                s.normalMap = ov.normalMap?.takeIf { it.isNotEmpty() }
++                s.envMap = ov.envMap?.takeIf { it.isNotEmpty() }
+                 if (isTranslucent) translucent.add(s) else opaque.add(s)
+             }
+         }
+@@ -1587,6 +1709,7 @@ internal class Scene3dRenderer(
+ 
+     /** Throws the instanced programs away (the material buffer gave an error): they are built again, without the block, on the next frame. */
+     private fun dropInstPrograms() {
++        dropCustomInsts()
+         if (instProgram != 0) GLES20.glDeleteProgram(instProgram)
+         if (instDepthProgram != 0) GLES20.glDeleteProgram(instDepthProgram)
+         if (instVbo != 0) GLES20.glDeleteBuffers(1, intArrayOf(instVbo), 0)
+@@ -1610,12 +1733,15 @@ internal class Scene3dRenderer(
+         groupCount = 0
+         for (s in opaque) {
+             s.inGroup = false
+-            if (s.part.skinned || s.mirror > 0f || s.shader != null) continue
++            if (s.part.skinned || s.mirror > 0f) continue
++            // 12.2.0 beta 75: a surface with a shader file joins a group when the file has an instanced program that built; if not, it is drawn on its own as before
++            val sh = s.shader
++            if (sh != null && customInstFor(sh) == null) continue
+             var g: InstGroup? = null
+             for (i in 0 until groupCount) if (groups[i].matches(s)) { g = groups[i]; break }
+             if (g == null) {
+                 if (groupCount < groups.size) g = groups[groupCount].also { it.reset(s) }
+-                else { g = InstGroup(s.part, s.texture, s.unlit, s.doubleSided, s.alphaCut, s.reflect); groups.add(g) }
++                else { g = InstGroup(s.part, s.texture, s.unlit, s.doubleSided, s.alphaCut, s.reflect).also { it.reset(s) }; groups.add(g) }
+                 groupCount++
+             }
+             g.items.add(s)
+@@ -1905,9 +2031,27 @@ internal class Scene3dRenderer(
+         cur = instLocs
+         setSceneUniforms(instLocs, state, frame, fx, n, sunMat, sun, shadowSize)
+         instBegin()
++        var active = instProgram
+         for (i in 0 until groupCount) {
+             val g = groups[i]
+             if (g.seenCount == 0) continue
++            // 12.2.0 beta 75: a group with a shader file uses that file's instanced program; the others the built-in one
++            val gs = g.shader
++            val ci = if (gs != null) customInstFor(gs) else null
++            val want = ci?.program ?: instProgram
++            if (want != active) {
++                GLES20.glUseProgram(want)
++                active = want
++                cur = ci?.locs ?: instLocs
++                if (ci != null) {
++                    setSceneUniforms(ci.locs, state, frame, fx, n, sunMat, sun, shadowSize)
++                    GLES20.glUniform1f(ci.locs.uTime, customTime())
++                }
++            }
++            if (ci != null) {
++                if (ci.animated) customMoving = true
++                bindCustomPictures(ci.locs, g.normalMap, g.envMap)
++            }
+             c = applyCull(g.doubleSided, c)
+             setGroupMaterial(g)
+             val tex = g.texture
+diff --git a/app/src/main/java/com/expressive/keyboard/Scene3dShaders.kt b/app/src/main/java/com/expressive/keyboard/Scene3dShaders.kt
+index bd60835..51ce264 100644
+--- a/app/src/main/java/com/expressive/keyboard/Scene3dShaders.kt
++++ b/app/src/main/java/com/expressive/keyboard/Scene3dShaders.kt
+@@ -299,7 +299,16 @@ void main() {
+      * (`in`, `texture`, an output variable), with the colour, the emissive colour and the specular numbers read from the vertex shader
+      * instead of from uniforms. The names are the same as in the plain shader, except those three, which start with `v`.
+      */
+-    fun instFrag(fastShadow: Boolean = false, mediump: Boolean = false, ubo: Boolean = false): String = materialBlock("#version 300 es\n" + frag(fastShadow, mediump)
++    fun instFrag(fastShadow: Boolean = false, mediump: Boolean = false, ubo: Boolean = false): String = instFromPlain(frag(fastShadow, mediump), ubo)
++
++    /**
++     * 12.2.0 beta 75: [instFrag]'s change of words as a function of any plain fragment shader text, so the fragment shader of a shader file
++     * ([ShaderHook.build]) can be drawn in instanced groups too. The derivatives are part of GLSL ES 3.00, so the extension line goes and the branch
++     * that `#ifdef GL_OES_standard_derivatives` guards is always on. `textureCube` becomes `texture`.
++     */
++    fun instFromPlain(plain: String, ubo: Boolean): String = materialBlock("#version 300 es\n" + plain
++        .replace("#extension GL_OES_standard_derivatives : enable\n", "")
++        .replace("#ifdef GL_OES_standard_derivatives", "#if 1")
+         .replace("varying vec3 vWorld;", "in vec3 vWorld;")
+         .replace("varying vec3 vNormal;", "in vec3 vNormal;")
+         .replace("varying vec2 vUv;", "in vec2 vUv;")
+@@ -310,6 +319,7 @@ void main() {
+         .replace("uEmissive", "vEmissive")
+         .replace("uSpec", "vSpec")
+         .replace("texture2D(", "texture(")
++        .replace("textureCube(", "texture(")
+         .replace("#define MAXL 8", "#define MAXL 8\nout vec4 fragColor;")
+         .replace("gl_FragColor", "fragColor"),
+         ubo)
+diff --git a/app/src/main/java/com/expressive/keyboard/Scene3dState.kt b/app/src/main/java/com/expressive/keyboard/Scene3dState.kt
+index c8b179f..6fab7b7 100644
+--- a/app/src/main/java/com/expressive/keyboard/Scene3dState.kt
++++ b/app/src/main/java/com/expressive/keyboard/Scene3dState.kt
+@@ -79,13 +79,20 @@ class SceneMaterial(
+      * 12.2.0 beta 11: a shader file of the plugin (.frag or .glsl) that makes the colour of this surface before it is lit (see [ShaderHook]), or
+      * null for the built-in shader. A name that is not a usable shader file name is dropped.
+      */
+-    var shader: String? = null
++    var shader: String? = null,
++    /**
++     * 12.2.0 beta 75: a normal map picture (OpenGL style, green up) for a shader file that asks for it with the line `// kb: normalmap`, or null. "" means none.
++     * Only an object whose material also names such a shader file uses it.
++     */
++    var normalMap: String? = null,
++    /** 12.2.0 beta 75: an environment picture (2:1, sky at the top) a shader file reads with kbEnv or uEnvMap, or null. "" means none. */
++    var envMap: String? = null
+ ) {
+     /**
+      * 12.1.0 beta 12: the colour arrays are shared, not copied. A patch always puts a new array into [color] and [emissive] (it never
+      * writes into the old one), so a copy cannot be changed through the original.
+      */
+-    fun copy() = SceneMaterial(color, emissive, specular, shininess, texture, unlit, doubleSided, alphaCut, reflect, mirror, slot, shader)
++    fun copy() = SceneMaterial(color, emissive, specular, shininess, texture, unlit, doubleSided, alphaCut, reflect, mirror, slot, shader, normalMap, envMap)
+ 
+     fun apply(m: Map<*, *>) {
+         if (m.containsKey("slot")) slot = (m["slot"] as? String)?.takeIf { it.isNotBlank() } else if (m.isNotEmpty()) slot = null
+@@ -100,6 +107,8 @@ class SceneMaterial(
+         if (m.containsKey("reflect")) reflect = (m["reflect"] as? Number)?.toFloat()?.coerceIn(0f, 1f)
+         if (m.containsKey("alphaCut")) alphaCut = (m["alphaCut"] as? Number)?.toFloat()?.coerceIn(0f, 1f)
+         if (m.containsKey("shader")) shader = (m["shader"] as? String)?.let { ShaderHook.cleanPath(it) }
++        if (m.containsKey("normalMap")) normalMap = m["normalMap"]?.toString()?.let { if (it.isBlank()) "" else GlTextures.cleanSrc(it) ?: "" }
++        if (m.containsKey("envMap")) envMap = m["envMap"]?.toString()?.let { if (it.isBlank()) "" else GlTextures.cleanSrc(it) ?: "" }
+     }
+ }
+ 
+diff --git a/app/src/main/java/com/expressive/keyboard/SceneFile.kt b/app/src/main/java/com/expressive/keyboard/SceneFile.kt
+index 852f671..e9a63f8 100644
+--- a/app/src/main/java/com/expressive/keyboard/SceneFile.kt
++++ b/app/src/main/java/com/expressive/keyboard/SceneFile.kt
+@@ -213,6 +213,8 @@ object SceneFile {
+         x.reflect?.let { m["reflect"] = it }
+         x.mirror?.let { m["mirror"] = it }
+         x.shader?.let { m["shader"] = it }
++        x.normalMap?.let { m["normalMap"] = it }
++        x.envMap?.let { m["envMap"] = it }
+         return if (m.isEmpty()) null else m
+     }
+ 
+diff --git a/app/src/main/java/com/expressive/keyboard/SceneMaterials.kt b/app/src/main/java/com/expressive/keyboard/SceneMaterials.kt
+index b6ebcc1..7e06697 100644
+--- a/app/src/main/java/com/expressive/keyboard/SceneMaterials.kt
++++ b/app/src/main/java/com/expressive/keyboard/SceneMaterials.kt
+@@ -123,6 +123,39 @@ internal object SceneMaterials {
+         return Edit(SceneFile.toText(m), summary)
+     }
+ 
++    /**
++     * 12.2.0 beta 75: puts the picture [picture] (a file of the project) in the material field [field] (`normalMap` or `envMap`) of the object [objectId],
++     * or takes it off with null or "". Like [setObjectShader], an object that used a material slot takes the slot's values as its own first.
++     */
++    fun setObjectPicture(path: String, text: String, objectId: String, field: String, picture: String?): Edit {
++        require(field == "normalMap" || field == "envMap") { "\"$field\" is not a picture field of a material" }
++        val m = root(path, text)
++        val objects = objectsOf(m)
++        val i = indexOf(objects, objectId)
++        if (i < 0) notThere(objectId)
++        val clean: String? = if (picture.isNullOrEmpty()) null else (GlTextures.cleanSrc(picture)
++            ?: throw IllegalArgumentException("\"$picture\" is not a usable picture file name (a file of the project, for example textures/brick_n.png)"))
++        val t = plain(objects[i] as Map<*, *>)
++        val had = t["material"]
++        val own = LinkedHashMap<String, Any?>()
++        var left: String? = null
++        when (had) {
++            is Map<*, *> -> own.putAll(plain(had))
++            is String -> {
++                (slotsOf(m)[had] as? Map<*, *>)?.let { own.putAll(plain(it)) }
++                left = had
++            }
++            else -> {}
++        }
++        if (clean == null) own.remove(field) else own[field] = clean
++        if (own.isEmpty()) t.remove("material") else t["material"] = own
++        objects[i] = t
++        m["objects"] = objects
++        val what = if (clean == null) "no $field" else "the $field $clean"
++        val summary = "$objectId now has $what" + (left?.let { " (it let go of the material slot \"$it\"; the slot itself is unchanged)" } ?: "") + "."
++        return Edit(SceneFile.toText(m), summary)
++    }
++
+     /**
+      * Makes the slot [name], or changes it: each key of [fields] (texture, color, emissive, specular, shininess ...) replaces that key of the
+      * slot, a null value removes it, and keys not named stay as they were. [assign] are ids of objects that then use the slot (what they had
+diff --git a/app/src/main/java/com/expressive/keyboard/ShaderHook.kt b/app/src/main/java/com/expressive/keyboard/ShaderHook.kt
+index d6dea69..2c88847 100644
+--- a/app/src/main/java/com/expressive/keyboard/ShaderHook.kt
++++ b/app/src/main/java/com/expressive/keyboard/ShaderHook.kt
+@@ -10,7 +10,8 @@ package com.expressive.keyboard
+  * [base] is the colour the surface has before lighting (the object's colour times its picture), [world] and [normal] are the position and
+  * the direction of the surface in the world, [uv] is the picture coordinate and [time] is `uTime`, in seconds (it starts again every hour).
+  * The function returns the colour that is then lit: the lights, the sun shadow, the reflection, the emission and the fog stay the engine's.
+- * An object with a shader is drawn on its own (never in an instanced group), and still casts a shadow like any other object.
++ * 12.2.0 beta 75: solid objects that share a model, a picture and a shader file are drawn together in instanced groups (the file is also built in OpenGL ES 3.00 words, see
++ * Scene3dShaders.instFromPlain); a see-through object, or one whose file has no instanced version on the phone, is drawn on its own. Either way it casts a shadow like any other object.
+  *
+  * [build] makes the whole fragment shader text from the built-in one, so the lighting exists once. [check] reads the file text only (the
+  * phone's driver is the real compiler). [explain] puts the line numbers of a driver's error text back to the lines of the shader file.
+@@ -28,6 +29,62 @@ internal object ShaderHook {
+     private const val HOOK_LINE = "  if (base.a < uAlphaCut) discard;"
+     private const val HOOK_CALL = "  base = shade(base, vWorld, vNormal, vUv, uTime);\n"
+ 
++    // 12.2.0 beta 75: two more optional functions, so a shader file can change how a light is added up (Toon bands, PBR-lite) and how the lit colour is finished
++    const val SIGNATURE_LIGHT = "vec3 shadeLight(vec3 base, vec3 normal, vec3 view, vec3 light, vec3 lightColor, float atten)"
++    const val SIGNATURE_FINISH = "vec3 shadeFinish(vec3 base, vec3 lit, vec3 normal, vec3 view, float time)"
++    /** The line of the built-in fragment shader the shadeFinish call is put in front of: the lit colour is known there, the reflection and fog follow. */
++    private const val FINISH_LINE = "  if (uReflect > 0.0 && uUnlit < 0.5) {"
++    private const val FINISH_CALL = "  if (uUnlit < 0.5) col = shadeFinish(base.rgb, col, N, V, uTime);\n"
++    /** The built-in sum of one light (diffuse, then a Blinn-Phong highlight). With shadeLight the shader file gives the light's whole colour instead. */
++    private val LIGHT_BLOCK = Regex(
++        """float nl = max\(dot\(N, L\), 0\.0\);\s*lit \+= uLightCol\[i\]\.rgb \* \(nl \* att\);\s*if \(nl > 0\.0\) \{\s*vec3 H = normalize\(L \+ V\);\s*spec \+= [^\n]*\n\s*\}"""
++    )
++    /** 12.2.0 beta 75: the line `// kb: normalmap` in a shader file asks the engine to bend the normal with the material's `normalMap` picture before any light is added. */
++    private val NORMAL_DIRECTIVE = Regex("""(?m)^\s*//\s*kb:\s*normalmap\b""")
++    /** The environment picture is declared by the engine when the file uses one of these words. */
++    private val ENV_WORDS = Regex("""\b(?:uEnvMap|uHasEnvMap|uEnvCube|uHasEnvCube|kbEnv)\b""")
++    private val OWN_PICTURES = Regex("""\buniform\s+(?:(?:lowp|mediump|highp)\s+)?(?:sampler2D|samplerCube|float)\s+(?:uNormalMap|uHasNormalMap|uEnvMap|uHasEnvMap|uEnvCube|uHasEnvCube)\b""")
++    private const val NORMAL_LINE = "  if (!gl_FrontFacing) N = -N;\n"
++    private const val NORMAL_CALL = "  if (uHasNormalMap > 0.5) N = kbNormalMap(N, vWorld, vUv);\n"
++    /** The cotangent frame from screen derivatives (no tangents in the models), after Christian Schüler's "Followup: Normal Mapping Without Precomputed Tangents". */
++    private const val NORMAL_HELPER = """#ifdef GL_OES_standard_derivatives
++vec3 kbNormalMap(vec3 N, vec3 world, vec2 uv) {
++  vec3 t = texture2D(uNormalMap, uv).xyz * 2.0 - 1.0;
++  vec3 dp1 = dFdx(world);
++  vec3 dp2 = dFdy(world);
++  vec2 du1 = dFdx(uv);
++  vec2 du2 = dFdy(uv);
++  vec3 dp2perp = cross(dp2, N);
++  vec3 dp1perp = cross(N, dp1);
++  vec3 T = dp2perp * du1.x + dp1perp * du2.x;
++  vec3 B = dp2perp * du1.y + dp1perp * du2.y;
++  float invmax = inversesqrt(max(max(dot(T, T), dot(B, B)), 0.00000001));
++  return normalize(mat3(T * invmax, B * invmax, N) * t);
++}
++#else
++vec3 kbNormalMap(vec3 N, vec3 world, vec2 uv) { return N; }
++#endif
++"""
++    /**
++     * kbEnv(direction, roughness): the environment picture blurred by roughness through its mip levels. A 6 : 1 or 4 : 3 picture is read as a cube map
++     * (uEnvCube, texture unit 4; see GlCubeMap.kt), a 2 : 1 picture as the sky in one picture (uEnvMap, unit 3), and a material with no picture gets the scene's sky and ground gradient.
++     */
++    private const val ENV_HELPER = """vec3 kbEnv(vec3 dir, float rough) {
++  if (uHasEnvCube > 0.5) return textureCube(uEnvCube, normalize(dir), rough * 6.0).rgb;
++  if (uHasEnvMap < 0.5) return mix(uGround, uSky, smoothstep(-0.2, 0.4, dir.y));
++  vec3 d = normalize(dir);
++  vec2 e = vec2(atan(d.z, d.x) * 0.15915494 + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) * 0.31830989);
++  return texture2D(uEnvMap, e, rough * 6.0).rgb;
++}
++"""
++    private const val LIGHT_CALL = "spec += shadeLight(base.rgb, N, V, L, uLightCol[i].rgb, att);"
++    private val SHADE_LIGHT = Regex(
++        """\b${P}vec3\s+shadeLight\s*\(\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}float\s+\w+\s*\)"""
++    )
++    private val SHADE_FINISH = Regex(
++        """\b${P}vec3\s+shadeFinish\s*\(\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}float\s+(\w+)\s*\)"""
++    )
++
+     private const val P = """(?:(?:lowp|mediump|highp)\s+)?"""
+     private val SHADE = Regex(
+         """\b${P}vec4\s+shade\s*\(\s*(?:in\s+)?${P}vec4\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec2\s+\w+\s*,\s*(?:in\s+)?${P}float\s+\w+\s*\)"""
+@@ -84,7 +141,9 @@ internal object ShaderHook {
+         val plain = COMMENTS.replace(code, " ")
+         if (VERSION.containsMatchIn(plain)) errors += "Remove #version: the engine writes the header of the shader."
+         if (MAIN.containsMatchIn(plain)) errors += "Remove main(): the engine has its own main. Write the function shade instead."
+-        if (!SHADE.containsMatchIn(plain)) errors += "The file must define: $SIGNATURE"
++        if (!SHADE.containsMatchIn(plain) && !SHADE_LIGHT.containsMatchIn(plain) && !SHADE_FINISH.containsMatchIn(plain))
++            errors += "The file must define: $SIGNATURE (and/or $SIGNATURE_LIGHT, and/or $SIGNATURE_FINISH)"
++        if (OWN_PICTURES.containsMatchIn(plain)) errors += "Remove your own uNormalMap, uHasNormalMap, uEnvMap, uHasEnvMap, uEnvCube or uHasEnvCube: the engine declares them when the file asks for them (the line // kb: normalmap, or the word kbEnv or uEnvMap)."
+         if (OWN_TIME.containsMatchIn(plain)) errors += "Remove your own uTime: the engine declares it (it is also the last argument of shade)."
+         var depth = 0
+         for (c in plain) {
+@@ -128,8 +187,11 @@ internal object ShaderHook {
+     fun usesTime(code: String): Boolean {
+         val plain = COMMENTS.replace(code, " ")
+         if (UTIME.containsMatchIn(plain)) return true
+-        val name = SHADE_TIME.find(plain)?.groupValues?.get(1) ?: return false
+-        return Regex("""\b$name\b""").findAll(plain).count() > 1
++        for (rx in listOf(SHADE_TIME, SHADE_FINISH)) {
++            val name = rx.find(plain)?.groupValues?.get(1) ?: continue
++            if (Regex("""\b$name\b""").findAll(plain).count() > 1) return true
++        }
++        return false
+     }
+ 
+     class Built(val text: String, /** Subtract this from a line number of the driver's error text to get the line of the shader file. */ val offset: Int)
+@@ -139,12 +201,36 @@ internal object ShaderHook {
+         val src = Scene3dShaders.frag(fastShadow, false)
+         val at = src.indexOf("void main() {")
+         if (at < 0) throw IllegalStateException("the built-in fragment shader has no main")
+-        val head = src.substring(0, at).replace("#define MAXL 8", "#define MAXL 8\nuniform float uTime;")
++        val plainCode = COMMENTS.replace(code, " ")
++        val wantsNormal = NORMAL_DIRECTIVE.containsMatchIn(code)
++        val wantsEnv = ENV_WORDS.containsMatchIn(plainCode)
++        var uniforms = "\nuniform float uTime;"
++        if (wantsNormal) uniforms += "\nuniform sampler2D uNormalMap;\nuniform float uHasNormalMap;"
++        if (wantsEnv) uniforms += "\nuniform sampler2D uEnvMap;\nuniform float uHasEnvMap;\nuniform samplerCube uEnvCube;\nuniform float uHasEnvCube;"
++        val head = src.substring(0, at).replace("#define MAXL 8", "#define MAXL 8" + uniforms)
+         val body = src.substring(at)
+         if (!body.contains(HOOK_LINE)) throw IllegalStateException("the built-in fragment shader has no place for the shade call")
+-        val hooked = body.replace(HOOK_LINE, HOOK_CALL + HOOK_LINE)
+-        val text = head + "// ---- shader file ----\n" + code.trimEnd() + "\n// ---- end of shader file ----\n" + hooked
+-        return Built(text, head.count { it == '\n' } + 1)
++        val plain = plainCode
++        var hooked = body
++        if (wantsNormal) {
++            if (!hooked.contains(NORMAL_LINE)) throw IllegalStateException("the built-in fragment shader has no place for the normal map")
++            hooked = hooked.replace(NORMAL_LINE, NORMAL_LINE + NORMAL_CALL)
++        }
++        // 12.2.0 beta 75: each function is called only when the file defines it, so a file with only shadeLight or shadeFinish compiles
++        if (SHADE_LIGHT.containsMatchIn(plain)) {
++            if (!LIGHT_BLOCK.containsMatchIn(hooked)) throw IllegalStateException("the built-in fragment shader has no place for the shadeLight call")
++            hooked = LIGHT_BLOCK.replace(hooked) { LIGHT_CALL }
++        }
++        if (SHADE_FINISH.containsMatchIn(plain)) {
++            if (!hooked.contains(FINISH_LINE)) throw IllegalStateException("the built-in fragment shader has no place for the shadeFinish call")
++            hooked = hooked.replace(FINISH_LINE, FINISH_CALL + FINISH_LINE)
++        }
++        if (SHADE.containsMatchIn(plain)) hooked = hooked.replace(HOOK_LINE, HOOK_CALL + HOOK_LINE)
++        // 12.2.0 beta 75: the derivatives extension has to come before any code; the helpers come after the engine's uniforms and before the file
++        val pre = (if (wantsNormal) "#extension GL_OES_standard_derivatives : enable\n" else "") + head +
++            (if (wantsNormal) NORMAL_HELPER else "") + (if (wantsEnv) ENV_HELPER else "")
++        val text = pre + "// ---- shader file ----\n" + code.trimEnd() + "\n// ---- end of shader file ----\n" + hooked
++        return Built(text, pre.count { it == '\n' } + 1)
+     }
+ 
+     /** The driver's error text with its line numbers moved to the lines of the shader file (a line in the engine's own part says so). */
+diff --git a/app/src/main/java/com/expressive/keyboard/StarterShaders.kt b/app/src/main/java/com/expressive/keyboard/StarterShaders.kt
+new file mode 100644
+index 0000000..9cca1e4
+--- /dev/null
++++ b/app/src/main/java/com/expressive/keyboard/StarterShaders.kt
+@@ -0,0 +1,75 @@
++package com.expressive.keyboard
++
++/**
++ * 12.2.0 beta 75: the starter shaders of the MCP tool write_starter_shader. docs/shaders/<name>.frag holds the same text.
++ * Both pass [ShaderHook.check] (StarterShadersTest). No Android classes here, so it is unit-tested on a plain JVM.
++ */
++internal object StarterShaders {
++    val NAMES = listOf("toon", "pbr_lite")
++
++    fun text(name: String): String? = when (name) {
++        "toon" -> TOON
++        "pbr_lite" -> PBR_LITE
++        else -> null
++    }
++
++    private const val TOON = """// Toon / cel shader (12.2.0 beta 75). Light cut into 3 bands, a small hard highlight, a rim light and a dark fake outline.
++// Put it on an object: "material": { "shader": "shaders/toon.frag" }. No picture reads, no loops, no pow: cheap on the Redmi 9C.
++
++vec3 shadeLight(vec3 base, vec3 normal, vec3 view, vec3 light, vec3 lightColor, float atten) {
++  float nl = dot(normal, light);
++  // 3 bands: dark (0), middle (0.6), bright (1.0), with a very short smooth edge so the band lines do not crawl
++  float band = 0.6 * smoothstep(0.10, 0.16, nl) + 0.4 * smoothstep(0.50, 0.56, nl);
++  float spot = smoothstep(0.965, 0.975, dot(normal, normalize(light + view))) * step(0.0, nl);
++  return (base * band + vec3(spot * 0.25)) * lightColor * atten;
++}
++
++vec3 shadeFinish(vec3 base, vec3 lit, vec3 normal, vec3 view, float time) {
++  float edgeness = 1.0 - max(dot(normal, view), 0.0);
++  float rim = smoothstep(0.62, 0.70, edgeness);   // light band along the edge
++  float line = smoothstep(0.90, 0.95, edgeness);  // thin dark band at the very edge = fake outline
++  return mix(lit + base * rim * 0.35, vec3(0.03), line);
++}
++"""
++
++    private const val PBR_LITE = """// PBR-lite (12.2.0 beta 75). Metallic and roughness as two numbers, GGX highlight, Schlick Fresnel, and a fake environment from the scene's sky and ground colours.
++// Change kMetallic and kRoughness (0 to 1) per file. One file = one material.
++// Normal map: name a picture in the material ("normalMap": "textures/brick_n.png", OpenGL style, green up). The line below asks the engine to use it.
++// Environment: name a picture in the material ("envMap": "textures/sky.png"): 2:1 with the sky at the top, or a cube map as a 6:1 strip or a 4:3 cross. Without one the engine's sky / ground gradient is used, so it is flat.
++// kb: normalmap
++
++const float kMetallic = 0.0;
++const float kRoughness = 0.5;
++
++vec3 shadeLight(vec3 base, vec3 normal, vec3 view, vec3 light, vec3 lightColor, float atten) {
++  float nl = max(dot(normal, light), 0.0);
++  if (nl <= 0.0) return vec3(0.0);
++  vec3 H = normalize(light + view);
++  float nh = max(dot(normal, H), 0.0);
++  float vh = max(dot(view, H), 0.0);
++  float a = max(kRoughness, 0.08);
++  a = a * a;
++  float a2 = a * a;
++  float d = nh * nh * (a2 - 1.0) + 1.0;
++  float D = a2 / (d * d + 0.0001);                          // GGX, written without the 1/pi so it matches the engine's light scale
++  vec3 F0 = mix(vec3(0.04), base, kMetallic);
++  float f = 1.0 - vh;
++  f = f * f * f * f * f;                                    // Schlick (1 - vh)^5 without pow
++  vec3 F = F0 + (1.0 - F0) * f;
++  vec3 spec = min(D * F / (4.0 * max(vh * vh, 0.05)), vec3(4.0));
++  vec3 diffuse = base * (1.0 - kMetallic);
++  return (diffuse + spec) * lightColor * (nl * atten);
++}
++
++vec3 shadeFinish(vec3 base, vec3 lit, vec3 normal, vec3 view, float time) {
++  float ndv = max(dot(normal, view), 0.0);
++  vec3 R = reflect(-view, normal);
++  vec3 env = kbEnv(R, kRoughness);                          // the environment picture blurred by roughness, or the sky / ground gradient
++  vec3 F0 = mix(vec3(0.04), base, kMetallic);
++  float f = 1.0 - ndv;
++  f = f * f * f * f * f;
++  vec3 F = F0 + (max(vec3(1.0 - kRoughness), F0) - F0) * f;
++  return lit + env * F * (1.0 - 0.8 * kRoughness);
++}
++"""
++}
+diff --git a/app/src/test/java/com/expressive/keyboard/CubeLayoutTest.kt b/app/src/test/java/com/expressive/keyboard/CubeLayoutTest.kt
+new file mode 100644
+index 0000000..93c3bc8
+--- /dev/null
++++ b/app/src/test/java/com/expressive/keyboard/CubeLayoutTest.kt
+@@ -0,0 +1,52 @@
++package com.expressive.keyboard
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/** 12.2.0 beta 75: which pictures are cube maps, and where each face sits in them (GlCubeMap.kt). */
++class CubeLayoutTest {
++    @Test fun aStripIsSixSquares() {
++        assertEquals(CubeLayout.Kind.STRIP, CubeLayout.kind(3072, 512))
++        assertEquals(512, CubeLayout.faceSize(3072, 512))
++    }
++
++    @Test fun aCrossIsFourByThree() {
++        assertEquals(CubeLayout.Kind.CROSS, CubeLayout.kind(2048, 1536))
++        assertEquals(512, CubeLayout.faceSize(2048, 1536))
++    }
++
++    @Test fun otherShapesAreNotCubeMaps() {
++        assertEquals(CubeLayout.Kind.NONE, CubeLayout.kind(2048, 1024))   // the 2 : 1 sky picture
++        assertEquals(CubeLayout.Kind.NONE, CubeLayout.kind(1024, 1024))
++        assertEquals(CubeLayout.Kind.NONE, CubeLayout.kind(0, 0))
++        assertEquals(CubeLayout.Kind.NONE, CubeLayout.kind(1000, 600))
++        assertEquals(0, CubeLayout.faceSize(2048, 1024))
++    }
++
++    @Test fun everyFaceHasItsOwnCell() {
++        for (kind in listOf(CubeLayout.Kind.STRIP, CubeLayout.Kind.CROSS)) {
++            val cells = (0 until CubeLayout.FACES).map { CubeLayout.cell(kind, it) }
++            assertEquals(kind.name, CubeLayout.FACES, cells.toSet().size)
++        }
++    }
++
++    @Test fun theCellsStayInsideThePicture() {
++        for (f in 0 until CubeLayout.FACES) {
++            val (sx, sy) = CubeLayout.cell(CubeLayout.Kind.STRIP, f)
++            assertTrue(sx in 0..5 && sy == 0)
++            val (cx, cy) = CubeLayout.cell(CubeLayout.Kind.CROSS, f)
++            assertTrue(cx in 0..3 && cy in 0..2)
++        }
++    }
++
++    @Test fun theCrossIsTheUsualHorizontalOne() {
++        // faces are numbered +X, -X, +Y, -Y, +Z, -Z
++        assertEquals(2 to 1, CubeLayout.cell(CubeLayout.Kind.CROSS, 0))
++        assertEquals(0 to 1, CubeLayout.cell(CubeLayout.Kind.CROSS, 1))
++        assertEquals(1 to 0, CubeLayout.cell(CubeLayout.Kind.CROSS, 2))
++        assertEquals(1 to 2, CubeLayout.cell(CubeLayout.Kind.CROSS, 3))
++        assertEquals(1 to 1, CubeLayout.cell(CubeLayout.Kind.CROSS, 4))
++        assertEquals(3 to 1, CubeLayout.cell(CubeLayout.Kind.CROSS, 5))
++    }
++}
+diff --git a/app/src/test/java/com/expressive/keyboard/McpShaderToolsTest.kt b/app/src/test/java/com/expressive/keyboard/McpShaderToolsTest.kt
+index 5a0a672..46ee040 100644
+--- a/app/src/test/java/com/expressive/keyboard/McpShaderToolsTest.kt
++++ b/app/src/test/java/com/expressive/keyboard/McpShaderToolsTest.kt
+@@ -45,13 +45,51 @@ class McpShaderToolsTest {
+ 
+     private fun sceneText(w: FakeWriter): String = PluginPackage.read(w.text!!, "scenes/t.json")!!
+ 
+-    @Test fun threeToolsEachWithDescriptionAndDoc() {
++    @Test fun fourToolsEachWithDescriptionAndDoc() {
+         val tools = McpShaders.tools(writer())
+-        assertEquals(listOf("check_shader", "set_object_shader", "shader_status"), tools.map { it.name })
++        assertEquals(listOf("check_shader", "set_object_shader", "shader_status", "write_starter_shader"), tools.map { it.name })
+         for (t in tools) { assertTrue(t.description.isNotBlank()); assertTrue(t.doc.isNotBlank()); JSONObject(t.schema) }
+         assertTrue(tools[0].readOnly)
+         assertFalse(tools[1].readOnly)
+         assertTrue(tools[2].readOnly)
++        assertFalse(tools[3].readOnly)
++    }
++
++    // 12.2.0 beta 75: write_starter_shader
++    @Test fun aStarterShaderIsWrittenAsANewFileAndNeverReplacesOne() {
++        val w = writer()
++        val said = call(w, "write_starter_shader", """{"project":"my.t","starter":"toon"}""")
++        assertTrue(said, said.startsWith("Saved."))
++        assertEquals(1, w.saves)
++        assertEquals(StarterShaders.text("toon"), PluginPackage.read(w.text!!, "shaders/toon.frag"))
++        assertEquals("E_ARGS", codeOf { call(w, "write_starter_shader", """{"project":"my.t","starter":"toon"}""") })
++        assertEquals("E_ARGS", codeOf { call(w, "write_starter_shader", """{"project":"my.t","starter":"glass"}""") })
++        assertEquals("E_ARGS", codeOf { call(w, "write_starter_shader", """{"project":"my.t","starter":"pbr_lite","path":"scenes/x.json"}""") })
++        assertEquals(1, w.saves)
++        val dry = call(w, "write_starter_shader", """{"project":"my.t","starter":"pbr_lite","dry_run":true}""")
++        assertTrue(dry, dry.startsWith("Dry run:"))
++        assertEquals(1, w.saves)
++    }
++
++    @Test fun writeSwitchOffRefusesTheStarterShader() {
++        val w = writer().also { it.on = false }
++        assertEquals("E_WRITE_OFF", codeOf { call(w, "write_starter_shader", """{"project":"my.t","starter":"toon"}""") })
++        assertEquals(0, w.saves)
++    }
++
++    @Test fun aSlotTakesANormalMapAndAnEnvironmentPicture() {
++        var p = writer().text!!
++        p = PluginPackage.add(p, "textures/n.png", "x")
++        p = PluginPackage.add(p, "textures/e.png", "x")
++        val w = FakeWriter(p)
++        val said = call(w, "set_material_slot", """{"project":"my.t","name":"metal","shader":"shaders/pulse.frag","normalMap":"textures/n.png","envMap":"textures/e.png","objects":["w1"]}""")
++        assertTrue(said, said.contains("metal"))
++        val t = sceneText(w)
++        assertTrue(t, t.contains("normalMap") && t.contains("textures/n.png") && t.contains("envMap") && t.contains("textures/e.png"))
++        val m = SceneMaterial()
++        m.apply(mapOf("normalMap" to "textures/n.png", "envMap" to "textures/e.png"))
++        assertEquals("textures/n.png", m.normalMap)
++        assertEquals("textures/e.png", m.copy().envMap)
+     }
+ 
+     @Test fun checkShaderReadsAFileOrCode() {
+diff --git a/app/src/test/java/com/expressive/keyboard/ShaderHookTest.kt b/app/src/test/java/com/expressive/keyboard/ShaderHookTest.kt
+index f65b1e0..260da50 100644
+--- a/app/src/test/java/com/expressive/keyboard/ShaderHookTest.kt
++++ b/app/src/test/java/com/expressive/keyboard/ShaderHookTest.kt
+@@ -119,4 +119,127 @@ class ShaderHookTest {
+         assertNotNull(t)
+         assertEquals(1, Regex("if \\(base\\.a < uAlphaCut\\) discard;").findAll(t).count())
+     }
++
++    // 12.2.0 beta 75: shadeLight and shadeFinish
++    private val lightOnly = "vec3 shadeLight(vec3 base, vec3 normal, vec3 view, vec3 light, vec3 lightColor, float atten) { return base * lightColor * atten; }"
++    private val finishOnly = "vec3 shadeFinish(vec3 base, vec3 lit, vec3 normal, vec3 view, float time) { return lit + base * time; }"
++
++    @Test fun aFileWithOnlyShadeLightOrShadeFinishPassesTheCheck() {
++        assertTrue(ShaderHook.check(lightOnly).ok)
++        assertTrue(ShaderHook.check(finishOnly).ok)
++        assertFalse(ShaderHook.check("vec3 shadeLight(vec3 a) { return a; }").ok)
++    }
++
++    @Test fun shadeLightReplacesTheBuiltInLightSumAndNoShadeCallIsMade() {
++        val t = ShaderHook.build(lightOnly, false).text
++        assertTrue(t.contains("spec += shadeLight(base.rgb, N, V, L, uLightCol[i].rgb, att);"))
++        assertFalse(t.contains("lit += uLightCol[i].rgb * (nl * att);"))
++        assertFalse(t.contains("base = shade(base"))
++        assertFalse(t.contains("shadeFinish("))
++    }
++
++    @Test fun shadeFinishIsCalledBeforeTheReflectionAndTheOldShadeStillWorks() {
++        val t = ShaderHook.build(finishOnly + "\n" + good, false).text
++        val finishAt = t.indexOf("col = shadeFinish(base.rgb, col, N, V, uTime);")
++        val reflectAt = t.indexOf("if (uReflect > 0.0 && uUnlit < 0.5) {")
++        assertTrue(finishAt in 1 until reflectAt)
++        assertTrue(t.contains("base = shade(base, vWorld, vNormal, vUv, uTime);"))
++        assertTrue(t.contains("lit += uLightCol[i].rgb * (nl * att);"))
++    }
++
++    @Test fun theTimeArgumentOfShadeFinishKeepsTheSceneDrawing() {
++        assertTrue(ShaderHook.usesTime(finishOnly))
++        assertFalse(ShaderHook.usesTime(finishOnly.replace(" + base * time", "")))
++    }
++
++    // 12.2.0 beta 75: normal map and environment picture
++    private val normalFile = "// kb: normalmap\n" + lightOnly
++
++    @Test fun theNormalMapLineMakesTheEngineDeclareAndApplyTheMap() {
++        val t = ShaderHook.build(normalFile, false).text
++        assertTrue(t.startsWith("#extension GL_OES_standard_derivatives : enable"))
++        assertEquals(1, Regex("uniform sampler2D uNormalMap;").findAll(t).count())
++        assertEquals(1, Regex("uniform float uHasNormalMap;").findAll(t).count())
++        val helperAt = t.indexOf("vec3 kbNormalMap(")
++        val fileAt = t.indexOf("// ---- shader file ----")
++        val bendAt = t.indexOf("if (uHasNormalMap > 0.5) N = kbNormalMap(N, vWorld, vUv);")
++        val lightAt = t.indexOf("spec += shadeLight(")
++        assertTrue(helperAt in 1 until fileAt)
++        assertTrue(bendAt > fileAt && bendAt < lightAt)
++        assertTrue(t.indexOf("if (!gl_FrontFacing) N = -N;") < bendAt)
++    }
++
++    @Test fun aFileWithoutTheLineHasNoNormalMapAndNoExtension() {
++        val t = ShaderHook.build(lightOnly, false).text
++        assertFalse(t.contains("#extension"))
++        assertFalse(t.contains("uNormalMap"))
++        assertFalse(t.contains("uEnvMap"))
++    }
++
++    @Test fun theEnvironmentPictureIsDeclaredWhenTheFileUsesIt() {
++        val code = "vec3 shadeFinish(vec3 base, vec3 lit, vec3 normal, vec3 view, float time) { return lit + kbEnv(reflect(-view, normal), 0.5); }"
++        val t = ShaderHook.build(code, false).text
++        assertEquals(1, Regex("uniform sampler2D uEnvMap;").findAll(t).count())
++        assertTrue(t.indexOf("vec3 kbEnv(") in 1 until t.indexOf("// ---- shader file ----"))
++        assertFalse(t.contains("#extension"))
++    }
++
++    @Test fun theLinesOfTheFileStayRightWithTheHelpers() {
++        val b = ShaderHook.build(normalFile, false)
++        val lines = b.text.lines()
++        val shaderLine = lines.indexOfFirst { it.startsWith("vec3 shadeLight(") } + 1
++        assertEquals(2, shaderLine - b.offset)   // the file's first line is the comment, the function is its line 2
++    }
++
++    @Test fun ownDeclarationsOfTheEngineNamesAreErrors() {
++        assertTrue(ShaderHook.check("uniform sampler2D uNormalMap;\n$lightOnly").errors.any { it.contains("uNormalMap") })
++        assertTrue(ShaderHook.check("uniform float uHasEnvMap;\n$lightOnly").errors.any { it.contains("uEnvMap") })
++        assertTrue(ShaderHook.check(normalFile).ok)
++    }
++
++    @Test fun theCubeMapIsDeclaredWithTheEnvironmentPicture() {
++        val code = "vec3 shadeFinish(vec3 base, vec3 lit, vec3 normal, vec3 view, float time) { return lit + kbEnv(reflect(-view, normal), 0.5); }"
++        val t = ShaderHook.build(code, false).text
++        assertEquals(1, Regex("uniform samplerCube uEnvCube;").findAll(t).count())
++        assertEquals(1, Regex("uniform float uHasEnvCube;").findAll(t).count())
++        assertTrue(t.contains("textureCube(uEnvCube,"))
++        assertTrue(t.indexOf("uniform samplerCube uEnvCube;") < t.indexOf("vec3 kbEnv("))
++    }
++
++    @Test fun aFileWithoutKbEnvHasNoCubeSampler() {
++        assertFalse(ShaderHook.build(lightOnly, false).text.contains("uEnvCube"))
++    }
++
++    @Test fun ownCubeDeclarationsAreErrors() {
++        assertTrue(ShaderHook.check("uniform samplerCube uEnvCube;\n$lightOnly").errors.any { it.contains("uEnvCube") })
++        assertTrue(ShaderHook.check("uniform float uHasEnvCube;\n$lightOnly").errors.any { it.contains("uEnvCube") })
++    }
++
++    @Test fun theInstancedTextIsThePlainTextInEs300Words() {
++        val code = normalFile + "\nvec3 shadeFinish(vec3 base, vec3 lit, vec3 normal, vec3 view, float time) { return lit + kbEnv(reflect(-view, normal), 0.5); }"
++        val plain = ShaderHook.build(code, false).text
++        assertTrue(plain.contains("#extension GL_OES_standard_derivatives : enable"))
++        val inst = Scene3dShaders.instFromPlain(plain, false)
++        assertTrue(inst.startsWith("#version 300 es\n"))
++        assertFalse(inst.contains("#extension"))
++        assertFalse(inst.contains("#ifdef GL_OES_standard_derivatives"))
++        assertTrue(inst.contains("#if 1"))
++        assertFalse(inst.contains("texture2D("))
++        assertFalse(inst.contains("textureCube("))
++        assertTrue(inst.contains("texture(uEnvCube,"))
++        assertFalse(inst.contains("gl_FragColor"))
++        assertEquals(1, Regex("out vec4 fragColor;").findAll(inst).count())
++        assertFalse(inst.contains("layout(std140)"))
++    }
++
++    @Test fun theInstancedTextCanReadTheGroupSettingsFromTheBlock() {
++        val inst = Scene3dShaders.instFromPlain(ShaderHook.build(lightOnly, false).text, true)
++        assertEquals(1, Regex("layout\\(std140\\) uniform KbMaterial").findAll(inst).count())
++        assertFalse(inst.contains("uniform float uHasTex;"))
++    }
++
++    @Test fun theBuiltInInstancedTextIsStillTheSame() {
++        // instFrag was split into instFromPlain; it must still give the plain text in ES 3.00 words
++        assertEquals(Scene3dShaders.instFrag(false, false, false), Scene3dShaders.instFromPlain(Scene3dShaders.frag(false, false), false))
++    }
+ }
+diff --git a/app/src/test/java/com/expressive/keyboard/StarterShadersTest.kt b/app/src/test/java/com/expressive/keyboard/StarterShadersTest.kt
+new file mode 100644
+index 0000000..f3e434e
+--- /dev/null
++++ b/app/src/test/java/com/expressive/keyboard/StarterShadersTest.kt
+@@ -0,0 +1,36 @@
++package com.expressive.keyboard
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/** 12.2.0 beta 75: the starter shaders pass the text check, build, and are the same text as docs/shaders. */
++class StarterShadersTest {
++    @Test fun everyStarterPassesTheCheckAndBuilds() {
++        for (n in StarterShaders.NAMES) {
++            val code = StarterShaders.text(n)
++            assertNotNull(n, code)
++            val r = ShaderHook.check(code!!)
++            assertTrue(n + ": " + r.errors, r.ok)
++            val t = ShaderHook.build(code, false).text
++            assertTrue(n, t.contains("spec += shadeLight("))
++            assertTrue(n, t.contains("col = shadeFinish("))
++        }
++        assertNull(StarterShaders.text("glass"))
++    }
++
++    @Test fun pbrLiteAsksForTheNormalMapAndTheEnvironment() {
++        val t = ShaderHook.build(StarterShaders.text("pbr_lite")!!, false).text
++        assertTrue(t.contains("uNormalMap"))
++        assertTrue(t.contains("vec3 kbEnv("))
++    }
++
++    @Test fun theDocsFilesHoldTheSameText() {
++        for (n in StarterShaders.NAMES) {
++            val f = java.io.File("../docs/shaders/$n.frag")
++            if (f.exists()) assertEquals(n, StarterShaders.text(n), f.readText())
++        }
++    }
++}
+diff --git a/docs/MCP.md b/docs/MCP.md
+index 6e6b7c5..9423c50 100644
+--- a/docs/MCP.md
++++ b/docs/MCP.md
+@@ -70,6 +70,7 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
+ | `check_shader` | Check the text of a shader file (read-only) |
+ | `set_object_shader` | Put a shader on an object of a scene file (changes a project) |
+ | `shader_status` | Say if the phone compiled a shader file (read-only) |
++| `write_starter_shader` | Write a ready-made shader into a project (changes a project) |
+ | `shader_graph` | Read the node graph of a shader (read-only) |
+ | `write_shader_graph` | Save a node graph and the shader it makes (changes a project) |
+ | `sound_info` | Look at the sounds of a project (read-only) |
+@@ -1663,7 +1664,7 @@ Arguments (JSON schema):
+ 
+ Makes the material slot `name` in a scene file (the `materials` field), or changes it, and can hand it to objects. A slot holds a picture and/or colour, emission, shininess, specular and a shader file. Needs the Write switch on the phone.
+ 
+-A slot is a named material: every object that names it shows its picture and values, and a change to the slot changes them all. Fields you send replace the same fields of the slot; fields you leave out stay as they were (a new slot starts empty). `objects` hands the slot to those objects and replaces the material values they had of their own. The picture must be a file of the project. A scene file holds up to 32 slots. `shader` puts a shader file of the project on the slot, so every object that names the slot gets it; an empty string takes it off. The file must be in the project and must pass check_shader. In a scene file an object names a slot like this: `"material": "brick"`; a game that loads the scene with kb.loadScene gets the slot's values on the object. With dry_run: true nothing is saved. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`, `E_FAILED`.
++A slot is a named material: every object that names it shows its picture and values, and a change to the slot changes them all. Fields you send replace the same fields of the slot; fields you leave out stay as they were (a new slot starts empty). `objects` hands the slot to those objects and replaces the material values they had of their own. The picture must be a file of the project. A scene file holds up to 32 slots. `shader` puts a shader file of the project on the slot, so every object that names the slot gets it; an empty string takes it off. The file must be in the project and must pass check_shader. In a scene file an object names a slot like this: `"material": "brick"`; a game that loads the scene with kb.loadScene gets the slot's values on the object. With dry_run: true nothing is saved. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`, `E_FAILED`. `normalMap` and `envMap` are pictures for a shader file such as the pbr_lite starter (write_starter_shader); a material without such a shader ignores them.
+ 
+ Arguments (JSON schema):
+ 
+@@ -1706,6 +1707,14 @@ Arguments (JSON schema):
+       "type": "string",
+       "description": "A shader file of the project, for example shaders/pulse.frag. An empty string takes the shader off the slot."
+     },
++    "normalMap": {
++      "type": "string",
++      "description": "A normal map picture of the project (OpenGL style, green up). An empty string takes it off. Read only by a shader file that has the line // kb: normalmap."
++    },
++    "envMap": {
++      "type": "string",
++      "description": "An environment picture of the project: a 2:1 picture (the sky in one picture), or a cube map in one picture (a 6:1 strip or a 4:3 cross). An empty string takes it off. Read only by a shader file that uses kbEnv or uEnvMap."
++    },
+     "objects": {
+       "type": "array",
+       "items": {
+@@ -1820,6 +1829,41 @@ Arguments (JSON schema):
+ }
+ ```
+ 
++### `write_starter_shader`
++
++Writes one of the ready-made shaders (`toon` or `pbr_lite`) as a new shader file of a project. It never replaces a file that exists. Needs the Write switch on the phone.
++
++`toon` is a cel shader: the light in 3 bands, a hard highlight, a rim light and a fake outline. `pbr_lite` has metallic and roughness as two numbers at the top of the file (`kMetallic`, `kRoughness`), a GGX highlight, Fresnel and an environment; it also reads the `normalMap` and `envMap` pictures of the material (see set_material_slot). Both are written in the functions `shadeLight` and `shadeFinish` of POCKETLIGHT.md. Put the file on an object with set_object_shader. With dry_run: true nothing is saved. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`, `E_FAILED`.
++
++Arguments (JSON schema):
++
++```json
++{
++  "type": "object",
++  "properties": {
++    "project": {
++      "type": "string"
++    },
++    "starter": {
++      "type": "string",
++      "description": "toon or pbr_lite."
++    },
++    "path": {
++      "type": "string",
++      "description": "The new shader file. Default: shaders/<starter>.frag."
++    },
++    "dry_run": {
++      "type": "boolean",
++      "description": "Say what would be written and save nothing."
++    }
++  },
++  "required": [
++    "project",
++    "starter"
++  ]
++}
++```
++
+ ### `shader_graph`
+ 
+ Reads the node graph that makes a shader file: its nodes and wires, the graph file, and the shader text the graph makes. With graph it takes a graph you send and shows what it would make, without saving.
+diff --git a/docs/POCKETLIGHT.md b/docs/POCKETLIGHT.md
+index aeeca65..da43d27 100644
+--- a/docs/POCKETLIGHT.md
++++ b/docs/POCKETLIGHT.md
+@@ -553,7 +553,7 @@ A material may name its own shader: a text file of the project that decides the
+     return vec4(tint, base.a);
+   }
+   ```
+-- **Cost.** An object with a shader is drawn on its own, never in an instanced group, so give shaders to a few objects. It still casts a shadow like any object, and it receives the sun shadow because the lighting is the engine's. `highp` and `discard` in the file are fine but cost time on the Redmi 9C.
++- **Cost.** From 12.2.0 beta 75 solid objects that share a model, a picture and a shader file are drawn together in instanced groups; before that, and for see-through objects, an object with a shader is drawn on its own, so give shaders to a few objects. It still casts a shadow like any object, and it receives the sun shadow because the lighting is the engine's. `highp` and `discard` in the file are fine but cost time on the Redmi 9C.
+ - **Errors.** A shader that does not exist, does not pass the text check or does not compile is written to the Log tab once, for example `scene: shader shaders/pulse.frag did not compile: ERROR line 3: ...` (the line is the line of your file). The object then keeps the built-in look. A new version that does not compile leaves the last version that did.
+ - **When a change shows.** The engine reads shader files when the plugin is updated, like models and pictures: save the file, then **Update plugin** or **Save & Run**. Typing with a live preview is not built yet.
+ - **MCP.** `check_shader` (read) checks the text of a shader file or of code you send. `set_object_shader` (needs Write) puts a shader file on one object of a scene file, or an empty string takes it off. The shader file itself is written with `write_file`. Both are in `docs/MCP.md`, and `scene_materials` now shows the shader of a slot or an object.
+@@ -776,3 +776,20 @@ The AI is the director and you are the voice actor. The AI sends a line (the wor
+ **MCP.** `voice_line` sends one line, or up to 12 with `lines`, each with `text`, `note` and an optional file `name` (made from the text when left out; a name that is already a file is refused unless `replace` is true). `voice_status` lists the lines with their state (waiting, recorded not kept, kept with its file, skipped) and measures every take; with `wait_seconds` (1 to 20) and `since` (the `state:` code of the last answer) it waits until the user records or keeps something, so the AI hears about it without polling. `voice_feedback` puts a short note from the director under the take that waits for review, and with `retake: true` the panel suggests Retake. `voice_clear` empties the panel; files already kept stay. None of these needs the Write switch, because the user decides on every take. For a team slot, `voice_status` is open and the other three need the **assets** permission. The AI cannot hear a take: it judges length and level from the numbers and then measures the file with `sound_info`. The full text is in docs/MCP.md.
+ 
+ **Limits.** Lines are held in memory for the app session (60 per project; finished ones go first), a take is at most 20 s (1.7 MB), and the microphone must be free: voice typing or a plugin that listens with `kb.audio` can hold it.
++
++## Toon and PBR-lite shaders (12.2.0 beta 75)
++
++A shader file (see Material shaders) may now define two more functions. Each is optional and the file needs at least one of the three. Nothing changes for a file that only has `shade`.
++
++- `vec3 shadeLight(vec3 base, vec3 normal, vec3 view, vec3 light, vec3 lightColor, float atten)` is called once for every light instead of the built-in diffuse and highlight. Give back the whole colour that light adds (the surface colour included): `base` is the colour of the surface (colour times picture, after `shade`), `normal`, `view` and `light` are unit vectors, `lightColor` is the light's colour and `atten` is its fall-off with the sun shadow already in it. The ambient light and the sum of the lights stay the engine's.
++- `vec3 shadeFinish(vec3 base, vec3 lit, vec3 normal, vec3 view, float time)` is called once after all lights, for a lit object, before `reflect` / `mirror`, the emission and the fog. `lit` is the colour so far; give back the new one.
++- The uniforms of the built-in shader are in the file's reach, for example `uSky` and `uGround` (the gradient colours of the scene).
++- **Examples:** `docs/shaders/toon.frag` (3 light bands, hard highlight, rim light, fake outline) and `docs/shaders/pbr_lite.frag` (metallic, roughness, GGX highlight, Fresnel, an environment). The MCP tool `write_starter_shader` writes either into a project as a new file. In `pbr_lite.frag` change `kMetallic` and `kRoughness` at the top (0 to 1); one file is one material. Name a file in a material: `"material": { "shader": "shaders/toon.frag" }`.
++- **Normal map.** Put `"normalMap": "textures/brick_n.png"` in a material (an object's, a slot's, or a `kb.scene` patch) and the line `// kb: normalmap` in the shader file. The engine then bends the normal with the picture before any light is added, so `shade` is not affected, and `shadeLight` and `shadeFinish` get the bent normal. The picture is OpenGL style (green up); if the bumps look hollow, flip the green channel. There are no tangents in the models: the engine builds the frame from the screen derivatives (`GL_OES_standard_derivatives`). On a phone without that extension the map is ignored and the compiler gives no error.
++- **Environment picture.** Put `"envMap": "textures/sky.png"` in a material and use `kbEnv(vec3 direction, float roughness)` in the file; the engine declares it when the file mentions `kbEnv`, `uEnvMap` or `uEnvCube`. It reads the picture with the roughness as a mip bias, so a rough surface sees a blurred sky. The shape of the picture says what it is: **2:1** is the sky in one picture (the sky at the top, the horizon in the middle). **6:1** is a cube map as a strip of six squares, left to right `+X, -X, +Y, -Y, +Z, -Z`. **4:3** is a cube map as the usual horizontal cross (`+Y` above `+Z`; the row `-X, +Z, +X, -Z`; `-Y` below `+Z`). Any other shape is read as the 2:1 picture. A cube map is uploaded once, each face at most 512 pixels wide and made a power of two, with mip levels. If a cube map looks flipped or mirrored, send the picture and which way it looks wrong: the face directions are written from the usual layouts and have not been looked at on a phone. Without a picture `kbEnv` gives the scene's sky and ground gradient.
++- **Units.** The normal map is on texture unit 2, the 2:1 environment picture on unit 3 and the cube map on unit 4 (unit 1 is the colour picture, 7 the shadow map). A material that names a picture but has no shader file that reads it ignores it.
++- **Cost:** neither example has a loop. The normal map costs one picture read and a few derivative operations per pixel, `kbEnv` one picture read (a cube map: no `atan` or `asin`, a direction goes straight in). The speed on the Redmi 9C is not measured.
++- **Instanced groups.** Solid objects that share a model, a picture, the flags and the same shader file with the same normal map and environment picture are now drawn together in one instanced call, like objects with the built-in shader. The file is built a second time in OpenGL ES 3.00 words (`Scene3dShaders.instFromPlain`); if the phone refuses that version the Log tab says "has no instanced version on this phone" and those objects are drawn one by one, as before. See-through objects with a shader file are still drawn one by one. A group needs at least as many objects as any other group (`InstanceLayout.MIN_GROUP`). The shadow pass already drew grouped objects through the instanced shadow program, so a grouped object with a shader casts its shadow the same way.
++- **Studio.** The material list on the left of the shader editor has two more buttons, **Normal map** and **Env map**: tap a slot or an object, tap a button, and choose a picture of the project (or **none**). The change goes into the scene text like the other buttons there.
++- **Not built:** a cube map made of six separate files, and the hook in see-through instanced steps.
++- **Tested:** nothing was compiled and nothing was run on a phone. The new tests (`ShaderHookTest`, `StarterShadersTest`, `McpShaderToolsTest`, `CubeLayoutTest`) have not run, and `McpDocsTest` has not checked the edited docs/MCP.md. The instanced version of a shader file, the cube map upload and the Studio buttons are the parts with the most risk: they are written but have not been compiled or drawn.
+diff --git a/docs/shaders/pbr_lite.frag b/docs/shaders/pbr_lite.frag
+new file mode 100644
+index 0000000..d04614a
+--- /dev/null
++++ b/docs/shaders/pbr_lite.frag
+@@ -0,0 +1,39 @@
++// PBR-lite (12.2.0 beta 75). Metallic and roughness as two numbers, GGX highlight, Schlick Fresnel, and a fake environment from the scene's sky and ground colours.
++// Change kMetallic and kRoughness (0 to 1) per file. One file = one material.
++// Normal map: name a picture in the material ("normalMap": "textures/brick_n.png", OpenGL style, green up). The line below asks the engine to use it.
++// Environment: name a picture in the material ("envMap": "textures/sky.png"): 2:1 with the sky at the top, or a cube map as a 6:1 strip or a 4:3 cross. Without one the engine's sky / ground gradient is used, so it is flat.
++// kb: normalmap
++
++const float kMetallic = 0.0;
++const float kRoughness = 0.5;
++
++vec3 shadeLight(vec3 base, vec3 normal, vec3 view, vec3 light, vec3 lightColor, float atten) {
++  float nl = max(dot(normal, light), 0.0);
++  if (nl <= 0.0) return vec3(0.0);
++  vec3 H = normalize(light + view);
++  float nh = max(dot(normal, H), 0.0);
++  float vh = max(dot(view, H), 0.0);
++  float a = max(kRoughness, 0.08);
++  a = a * a;
++  float a2 = a * a;
++  float d = nh * nh * (a2 - 1.0) + 1.0;
++  float D = a2 / (d * d + 0.0001);                          // GGX, written without the 1/pi so it matches the engine's light scale
++  vec3 F0 = mix(vec3(0.04), base, kMetallic);
++  float f = 1.0 - vh;
++  f = f * f * f * f * f;                                    // Schlick (1 - vh)^5 without pow
++  vec3 F = F0 + (1.0 - F0) * f;
++  vec3 spec = min(D * F / (4.0 * max(vh * vh, 0.05)), vec3(4.0));
++  vec3 diffuse = base * (1.0 - kMetallic);
++  return (diffuse + spec) * lightColor * (nl * atten);
++}
++
++vec3 shadeFinish(vec3 base, vec3 lit, vec3 normal, vec3 view, float time) {
++  float ndv = max(dot(normal, view), 0.0);
++  vec3 R = reflect(-view, normal);
++  vec3 env = kbEnv(R, kRoughness);                          // the environment picture blurred by roughness, or the sky / ground gradient
++  vec3 F0 = mix(vec3(0.04), base, kMetallic);
++  float f = 1.0 - ndv;
++  f = f * f * f * f * f;
++  vec3 F = F0 + (max(vec3(1.0 - kRoughness), F0) - F0) * f;
++  return lit + env * F * (1.0 - 0.8 * kRoughness);
++}
+diff --git a/docs/shaders/toon.frag b/docs/shaders/toon.frag
+new file mode 100644
+index 0000000..f424723
+--- /dev/null
++++ b/docs/shaders/toon.frag
+@@ -0,0 +1,17 @@
++// Toon / cel shader (12.2.0 beta 75). Light cut into 3 bands, a small hard highlight, a rim light and a dark fake outline.
++// Put it on an object: "material": { "shader": "shaders/toon.frag" }. No picture reads, no loops, no pow: cheap on the Redmi 9C.
++
++vec3 shadeLight(vec3 base, vec3 normal, vec3 view, vec3 light, vec3 lightColor, float atten) {
++  float nl = dot(normal, light);
++  // 3 bands: dark (0), middle (0.6), bright (1.0), with a very short smooth edge so the band lines do not crawl
++  float band = 0.6 * smoothstep(0.10, 0.16, nl) + 0.4 * smoothstep(0.50, 0.56, nl);
++  float spot = smoothstep(0.965, 0.975, dot(normal, normalize(light + view))) * step(0.0, nl);
++  return (base * band + vec3(spot * 0.25)) * lightColor * atten;
++}
++
++vec3 shadeFinish(vec3 base, vec3 lit, vec3 normal, vec3 view, float time) {
++  float edgeness = 1.0 - max(dot(normal, view), 0.0);
++  float rim = smoothstep(0.62, 0.70, edgeness);   // light band along the edge
++  float line = smoothstep(0.90, 0.95, edgeness);  // thin dark band at the very edge = fake outline
++  return mix(lit + base * rim * 0.35, vec3(0.03), line);
++}
+diff --git a/release-notes/12.2.0beta75.md b/release-notes/12.2.0beta75.md
+new file mode 100644
+index 0000000..fbbc33a
+--- /dev/null
++++ b/release-notes/12.2.0beta75.md
+@@ -0,0 +1,13 @@
++**12.2.0 beta 75**
++
++- **More symbols on the digit keys:** hold a digit and slide: 1 to 0 now hold fractions, subscripts, maths symbols, currencies, arrows and more (for example 4 has ₄ ⅘ ⁴ ₽ $ € £ ¥). The symbol a plain hold-and-release types and the small symbol a swipe up types are the same as before. A key where you set your own symbols is not changed.
++- **Shift in Persian, Arabic and Sorani Kurdish:** Persian follows the Iranian standard layout (ت gives ة, ن gives », م gives «), Arabic no longer has marks the old code made up, Sorani ت gives ط. Urdu, Pashto, Sindhi and Uyghur: Shift types the first letter of the hold menu (that is my own design, not a standard).
++- **Fix:** in languages without capitals, a slightly long press on a key typed its Shift character (in Persian ض would have typed a vowel mark). Persian, Arabic, Urdu, Pashto, Sorani, Uyghur and Sindhi now keep the plain letter for hold-and-release; the Shift character is one slide away. Other languages without capitals are unchanged.
++- **Toon and PBR-lite shaders (PocketLight):** a shader file may now define two more optional functions beside `shade`: `shadeLight` (how one light is added up) and `shadeFinish` (the lit colour before reflection and fog). A file may define any one of the three. Two examples are in `docs/shaders/`: `toon.frag` (3 light bands, hard highlight, rim light, fake outline) and `pbr_lite.frag` (metallic, roughness, GGX highlight, Fresnel, environment).
++- **Normal maps and an environment picture for shaders:** a material may name `normalMap` (put the line `// kb: normalmap` in the shader file) and `envMap` (read with `kbEnv(direction, roughness)`). `pbr_lite.frag` uses both.
++- **Cube map:** `envMap` can be a real cube map in one picture: a 6:1 strip (+X, -X, +Y, -Y, +Z, -Z) or the usual 4:3 horizontal cross. A 2:1 picture is still the sky in one picture. If a cube map looks flipped or mirrored, send the picture and tell me which way it looks wrong.
++- **Shaders in instanced groups:** solid objects that share a model, a picture, a shader file and its pictures are now drawn together in one call. If the phone refuses the instanced version of a file, the Log tab says so and those objects are drawn one by one as before. See-through objects with a shader file are still drawn one by one.
++- **Studio:** the material list of the shader editor has **Normal map** and **Env map** buttons: pick a slot or an object, tap a button, choose a picture of the project.
++- **MCP:** new tool `write_starter_shader` (`toon` or `pbr_lite`, as a new file, never replaces one). `set_material_slot` takes `normalMap` and `envMap`.
++- **Not in this version:** a cube map made of six separate files, and shaders in the see-through instanced steps.
++- **Tested:** nothing was compiled and nothing was run on a phone. The new tests in ShaderHookTest, StarterShadersTest, McpShaderToolsTest and CubeLayoutTest are written but have not run. The instanced shader version, the cube map upload and the new Studio buttons are the riskiest parts. The splice was only checked on the built-in shader text with a script. Please run the **Test shaders** workflow and send the Redmi 9C result.

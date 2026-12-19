@@ -226,10 +226,19 @@ object KeyVariantsCatalog {
         "j" to listOf("-", "j", "+"), "k" to listOf(":", "k", ";"), "l" to listOf("ł", "l", "/"),
         "x" to listOf("×", "x", "÷"), "v" to listOf("!", "v", "?"), "b" to listOf("\"", "b", "'"),
         "m" to listOf("µ", "m", "№"),
-        "1" to listOf("¹", "½", "⅓", "¼"), "2" to listOf("²", "⅔", "№"), "3" to listOf("³", "¾", "⅜"),
-        "4" to listOf("⁴", "₽", "$", "€"), "5" to listOf("⁵", "‰", "⅝"), "6" to listOf("⁶", "^", "↑"),
-        "7" to listOf("⁷", "&", "⅞"), "8" to listOf("⁸", "∞", "×"), "9" to listOf("⁹", "(", "«"),
-        "0" to listOf("°", "∅", "⁰"), "." to listOf("…", "!", "?", ",", ":"),
+        // 12.2.0 beta 75: more symbols on the digits. The old list sits in the middle and the new symbols are added on both sides, so the symbol that a
+        // hold-and-release types (the middle one) is the same as before, and DIGIT_HINTS keeps the symbol that a swipe up types
+        "1" to listOf("⅒", "⅑", "⅛", "¹", "½", "⅓", "¼", "⅕", "⅙", "⅐"),
+        "2" to listOf("₂", "⅖", "²", "⅔", "№", "√", "≈"),
+        "3" to listOf("₃", "⅗", "³", "¾", "⅜", "π", "∑"),
+        "4" to listOf("₄", "⅘", "⁴", "₽", "$", "€", "£", "¥"),
+        "5" to listOf("₅", "⅚", "⁵", "‰", "⅝", "≠", "±"),
+        "6" to listOf("₆", "←", "⁶", "^", "↑", "→", "↓"),
+        "7" to listOf("₇", "§", "⁷", "&", "⅞", "¶", "†"),
+        "8" to listOf("₈", "÷", "⁸", "∞", "×", "∫", "∂"),
+        "9" to listOf("₉", "‹", "⁹", "(", "«", "»", ")"),
+        "0" to listOf("₀", "℃", "°", "∅", "⁰", "℉", "‱"),
+        "." to listOf("…", "!", "?", ",", ":"),
         "," to listOf(";", "!", "?", "—", "…"),
         "-" to listOf("–", "—", "•", "±"), "+" to listOf("±", "×", "÷", "="),
         // сам знак стоит в середине — это вариант по умолчанию (ровно посередине выбирается при удержании и сдвиге);
@@ -237,6 +246,14 @@ object KeyVariantsCatalog {
         "\"" to listOf("«", "»", "\"", "„", "“"), "'" to listOf("‘", "’", "'", "`"),
         "?" to listOf("¿", "?", "‽"), "!" to listOf("¡", "!", "‼")
     )
+
+    /** 12.2.0 beta 75: the symbol that is shown small above a digit key and typed by a swipe up (the first symbol of the old list). */
+    private val DIGIT_HINTS = mapOf(
+        "1" to "¹", "2" to "²", "3" to "³", "4" to "⁴", "5" to "⁵", "6" to "⁶", "7" to "⁷", "8" to "⁸", "9" to "⁹", "0" to "°"
+    )
+
+    /** The fixed swipe-up symbol of a digit key; null for any other key, or when the person set their own symbols for it. */
+    fun digitHint(label: String): String? = if (UserVariants.has(label)) null else DIGIT_HINTS[label]
 
     /** Валюты: на любой из них удержанием — остальные, сама она посередине. */
     private val CURRENCIES = listOf("$", "€", "£", "¥", "₽", "₴", "₸", "₹", "₺", "₩", "₿", "¢")

@@ -7,7 +7,12 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.2.0beta70 | 2026-12-18 | _not committed yet_ | |
+| 12.2.0beta75 | 2026-12-19 | _not committed yet_ | |
+| 12.2.0beta74 | 2026-12-19 | `4627a7b` | 12.2.0 beta 74: kb.fnl FastNoiseLite terrain noise |
+| 12.2.0beta73 | 2026-12-19 | `665f1d9` | 12.2.0 beta 73: kb.nav navigation meshes (Recast + Detour) |
+| 12.2.0beta72 | 2026-12-19 | `232168b` | 12.2.0 beta 72: voice panel keeps the typed sentence |
+| 12.2.0beta71 | 2026-12-19 | `1a6e4b2` | 12.2.0 beta 71: new voice panel, key width in layout text |
+| 12.2.0beta70 | 2026-12-18 | `23b9b50` | 12.2.0 beta 70: snippets expand on space |
 | 12.2.0beta69 | 2026-12-18 | `70b9716` | 12.2.0 beta 69: 4D keys, layout pages and slots, text styles, text style button |
 | 12.2.0beta68 | 2026-12-18 | `9f54fb1` | 12.2.0 beta 68: whole keyboard layout as text, row heights, command keys, own keys with shape and colour |
 | 12.2.0beta67 | 2026-12-18 | `e1386b8` | 12.2.0 beta 67: pressed keys are no longer cut off at the top, a smoother press, a live hold, variants open like a fan |

@@ -45,6 +45,14 @@ internal class Locs(p: Int, depthOnly: Boolean) {
     val uAo = if (depthOnly) -1 else u("uAo")
     /** 12.2.0 beta 11: only a program made from a material's shader file has it (the others give -1, and a call with -1 does nothing). */
     val uTime = if (depthOnly) -1 else u("uTime")
+    /** 12.2.0 beta 75: the picture slots of a shader file (a program that does not declare them gives -1). */
+    val uNormalMap = if (depthOnly) -1 else u("uNormalMap")
+    val uHasNormalMap = if (depthOnly) -1 else u("uHasNormalMap")
+    val uEnvMap = if (depthOnly) -1 else u("uEnvMap")
+    val uHasEnvMap = if (depthOnly) -1 else u("uHasEnvMap")
+    /** 12.2.0 beta 75: the cube map version of the environment picture (texture unit 4). */
+    val uEnvCube = if (depthOnly) -1 else u("uEnvCube")
+    val uHasEnvCube = if (depthOnly) -1 else u("uHasEnvCube")
 
     companion object {
         /** No program: every location is -1, and a call with -1 does nothing. */
@@ -121,8 +129,11 @@ internal class Scene3dRenderer(
     ) {
         /** 12.1.0 beta 66: the id of the scene object this surface belongs to (for the Studio's per-object cost). */
         @JvmField var owner: String? = null
-        /** 12.2.0 beta 11: the shader file of the object's material (null: the built-in shader). Such a surface is drawn on its own, never in a group. */
+        /** 12.2.0 beta 11: the shader file of the object's material (null: the built-in shader). 12.2.0 beta 75: a solid surface joins an instanced group when the file has an instanced program; a see-through one is drawn on its own. */
         @JvmField var shader: String? = null
+        /** 12.2.0 beta 75: the normal map and environment pictures of the object's material (only a surface with a shader file reads them). */
+        @JvmField var normalMap: String? = null
+        @JvmField var envMap: String? = null
     }
 
     private val quality = AutoQuality()
@@ -161,8 +172,13 @@ internal class Scene3dRenderer(
         var plain = false
         /** 12.2.0 beta 60: which record of the material buffer holds this group's settings this frame. */
         var matSlot = 0
-        fun matches(s: Surface) = s.part === part && s.texture == texture && s.unlit == unlit && s.doubleSided == doubleSided && s.alphaCut == alphaCut && s.reflect == reflect
-        fun reset(s: Surface) { part = s.part; texture = s.texture; unlit = s.unlit; doubleSided = s.doubleSided; alphaCut = s.alphaCut; reflect = s.reflect; plain = false; items.clear() }
+        /** 12.2.0 beta 75: the shader file and the two pictures of the group's material (null: the built-in shader). Only solid groups have them. */
+        var shader: String? = null
+        var normalMap: String? = null
+        var envMap: String? = null
+        fun matches(s: Surface) = s.part === part && s.texture == texture && s.unlit == unlit && s.doubleSided == doubleSided && s.alphaCut == alphaCut && s.reflect == reflect &&
+            s.shader == shader && s.normalMap == normalMap && s.envMap == envMap
+        fun reset(s: Surface) { part = s.part; texture = s.texture; unlit = s.unlit; doubleSided = s.doubleSided; alphaCut = s.alphaCut; reflect = s.reflect; shader = s.shader; normalMap = s.normalMap; envMap = s.envMap; plain = false; items.clear() }
     }
     private val groups = ArrayList<InstGroup>()
     private var groupCount = 0
@@ -294,10 +310,13 @@ internal class Scene3dRenderer(
         memObjects = -1
         specs.clear()
         objectSpecs.clear()
+        cubes.clear()   // 12.2.0 beta 75: the cube textures go with the context
         program = 0
         programFailed = false
         // 12.2.0 beta 11: the programs of shader files go with the context too
         customProgs.clear()
+        customInsts.clear()   // 12.2.0 beta 75: with the context
+        customInstFailed.clear()
         customTried.clear()
         customSeen.clear()
         spState = null; spFrame = null; spFx = null; spSunMat = null
@@ -489,7 +508,7 @@ internal class Scene3dRenderer(
     // ------------------------------------------------------------------ 12.2.0 beta 11: a material's own shader (see ShaderHook)
 
     /** The program made from one shader file, with the stamp of the file text it was made from. */
-    private class CustomProg(val stamp: Int, val program: Int, val locs: Locs, /** 12.2.0 beta 12: the shader reads the time, so the scene must be drawn every frame. */ val animated: Boolean)
+    private class CustomProg(val stamp: Int, val program: Int, val locs: Locs, /** 12.2.0 beta 12: the shader reads the time, so the scene must be drawn every frame. */ val animated: Boolean, /** 12.2.0 beta 75: the plain fragment text, for the instanced version. */ val text: String = "")
 
     /** The last program of each shader file that compiled. A new version that does not compile leaves it in use. */
     private val customProgs = HashMap<String, CustomProg>()
@@ -549,7 +568,7 @@ internal class Scene3dRenderer(
             return have
         }
         have?.let { GLES20.glDeleteProgram(it.program) }
-        val made = CustomProg(stamp, p, Locs(p, false), ShaderHook.usesTime(code))
+        val made = CustomProg(stamp, p, Locs(p, false), ShaderHook.usesTime(code), built.text)
         customProgs[path] = made
         shaderResult(path, stamp, true, found + report.warnings.map { ShaderHook.Problem(null, it, true) })
         return made
@@ -594,6 +613,87 @@ internal class Scene3dRenderer(
         return p
     }
 
+    // ------------------------------------------------------------------ 12.2.0 beta 75: shader files in instanced groups
+
+    /** The instanced (OpenGL ES 3.0) program of one shader file: the instanced vertex shader and the file's fragment shader in ES 3.00 words. */
+    private class CustomInst(val stamp: Int, val program: Int, val locs: Locs, val ubo: Boolean, val animated: Boolean)
+    private val customInsts = HashMap<String, CustomInst>()
+    /** What was tried and refused, as "stamp|ubo", so a refused file is not built again every frame. */
+    private val customInstFailed = HashMap<String, String>()
+
+    /**
+     * The instanced program of the shader file [path], or null when the surface has to be drawn on its own (the plain program did not build, the phone
+     * refused the instanced version, or instancing is off). The plain program is looked up first, so the file's problems are reported once, as before.
+     */
+    private fun customInstFor(path: String): CustomInst? {
+        if (instProgram == 0) return null
+        val cp = customFor(path) ?: return null
+        val have = customInsts[path]
+        if (have != null && have.stamp == cp.stamp && have.ubo == matUboOn) return have
+        val tag = cp.stamp.toString() + "|" + matUboOn
+        if (customInstFailed[path] == tag) return null
+        have?.let { GLES20.glDeleteProgram(it.program); customInsts.remove(path) }
+        var made: CustomInst? = null
+        val vs = compile(GLES20.GL_VERTEX_SHADER, Scene3dShaders.instVert())
+        if (vs != 0) {
+            val fs = compile(GLES20.GL_FRAGMENT_SHADER, Scene3dShaders.instFromPlain(cp.text, matUboOn))
+            if (fs != 0) {
+                val p = linkProgram(vs, fs, "3D")
+                GLES20.glDeleteShader(fs)
+                if (p != 0) {
+                    var ok = true
+                    if (matUboOn) {
+                        val bi = GLES30.glGetUniformBlockIndex(p, Scene3dShaders.MATERIAL_BLOCK_NAME)
+                        if (bi == GLES30.GL_INVALID_INDEX) ok = false else GLES30.glUniformBlockBinding(p, bi, MAT_BINDING)
+                    }
+                    if (ok) made = CustomInst(cp.stamp, p, Locs(p, false), matUboOn, cp.animated) else GLES20.glDeleteProgram(p)
+                }
+            }
+            GLES20.glDeleteShader(vs)
+        }
+        if (made == null) {
+            customInstFailed[path] = tag
+            say("scene: shader $path has no instanced version on this phone, so its objects are drawn one by one")
+            return null
+        }
+        customInsts[path] = made
+        return made
+    }
+
+    /** Throws the instanced programs of the shader files away (with the instanced programs; they are made again on use). */
+    private fun dropCustomInsts() {
+        for (ci in customInsts.values) GLES20.glDeleteProgram(ci.program)
+        customInsts.clear()
+        customInstFailed.clear()
+    }
+
+    /**
+     * 12.2.0 beta 75: points a shader file's picture samplers at its material's pictures: the normal map on unit 2, the 2 : 1 environment picture on
+     * unit 3 and the cube map on unit 4 (unit 1 is the colour picture and 7 the shadow map). Used for a surface drawn on its own and for an instanced group.
+     */
+    private fun bindCustomPictures(pl: Locs, normalMap: String?, envMap: String?) {
+        if (pl.uNormalMap >= 0) {
+            val nm = normalMap
+            GLES20.glUniform1f(pl.uHasNormalMap, if (nm != null) 1f else 0f)
+            if (nm != null) bindTexture(texSpec(nm), pl.uNormalMap, 2) else GLES20.glUniform1i(pl.uNormalMap, 2)
+        }
+        if (pl.uEnvMap >= 0 || pl.uEnvCube >= 0) {
+            val em = envMap
+            // a 6 : 1 or 4 : 3 picture is a cube map (unit 4), any other is the 2 : 1 picture (unit 3); the shader prefers the cube map
+            val cube = if (em != null) cubeFor(em) else 0
+            val flat = if (em != null && cube == 0) em else null
+            GLES20.glUniform1f(pl.uHasEnvMap, if (flat != null) 1f else 0f)
+            if (flat != null) bindTexture(texSpec(flat), pl.uEnvMap, 3) else GLES20.glUniform1i(pl.uEnvMap, 3)
+            GLES20.glUniform1f(pl.uHasEnvCube, if (cube != 0) 1f else 0f)
+            GLES20.glUniform1i(pl.uEnvCube, 4)   // two sampler types must never share a unit, so it is set even when there is no cube map
+            if (cube != 0) {
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + 4)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_CUBE_MAP, cube)
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            }
+        }
+    }
+
     /** Draws [s] with the program of its shader file, then goes back to the main program. */
     private fun drawCustom(s: Surface, cp: CustomProg, culling: Boolean): Boolean {
         val st = spState ?: return drawBuiltIn(s, culling)
@@ -603,6 +703,7 @@ internal class Scene3dRenderer(
         cur = cp.locs
         setSceneUniforms(cp.locs, st, fr, fx, spLights, spSunMat, spSun, spShadowSize)
         GLES20.glUniform1f(cp.locs.uTime, customTime())
+        bindCustomPictures(cp.locs, s.normalMap, s.envMap)
         if (cp.animated) customMoving = true
         val c = drawSurface(s, culling)   // `cur` is not the main program now, so this is the normal way of drawing a surface
         GLES20.glUseProgram(program)
@@ -621,6 +722,23 @@ internal class Scene3dRenderer(
     }
 
     // ------------------------------------------------------------------ models
+
+    /** 12.2.0 beta 75: the cube textures of the environment pictures. [id] 0 means the picture is not a cube layout (or could not be read). */
+    private class CubeTex(val stamp: Int, val id: Int)
+    private val cubes = HashMap<String, CubeTex>()
+
+    /** The cube texture of the picture [src], or 0 when it is not a cube layout (see [CubeLayout]). Made once per picture and file stamp. */
+    private fun cubeFor(src: String): Int {
+        val stamp = if (src.startsWith("data:")) src.length else stampOf(src)
+        val have = cubes[src]
+        if (have != null && have.stamp == stamp) return have.id
+        if (have != null && have.id != 0) GLES20.glDeleteTextures(1, intArrayOf(have.id), 0)
+        val bytes = CubeMaps.bytesOf(src, readFile)
+        val id = if (bytes == null) 0 else CubeMaps.upload(bytes)
+        cubes[src] = CubeTex(stamp, id)
+        if (id != 0) say("scene: environment cube map $src is on the GPU")
+        return id
+    }
 
     private val objectSpecs = HashMap<String, GlTexSpec>()
 
@@ -1109,6 +1227,8 @@ internal class Scene3dRenderer(
                 )
                 s.owner = o.id
                 s.shader = ov.shader
+                s.normalMap = ov.normalMap?.takeIf { it.isNotEmpty() }
+                s.envMap = ov.envMap?.takeIf { it.isNotEmpty() }
                 if (s.translucent) translucent.add(s) else opaque.add(s)
             }
         }
@@ -1238,6 +1358,8 @@ internal class Scene3dRenderer(
                 )
                 s.owner = o.id
                 s.shader = ov.shader
+                s.normalMap = ov.normalMap?.takeIf { it.isNotEmpty() }
+                s.envMap = ov.envMap?.takeIf { it.isNotEmpty() }
                 if (isTranslucent) translucent.add(s) else opaque.add(s)
             }
         }
@@ -1587,6 +1709,7 @@ internal class Scene3dRenderer(
 
     /** Throws the instanced programs away (the material buffer gave an error): they are built again, without the block, on the next frame. */
     private fun dropInstPrograms() {
+        dropCustomInsts()
         if (instProgram != 0) GLES20.glDeleteProgram(instProgram)
         if (instDepthProgram != 0) GLES20.glDeleteProgram(instDepthProgram)
         if (instVbo != 0) GLES20.glDeleteBuffers(1, intArrayOf(instVbo), 0)
@@ -1610,12 +1733,15 @@ internal class Scene3dRenderer(
         groupCount = 0
         for (s in opaque) {
             s.inGroup = false
-            if (s.part.skinned || s.mirror > 0f || s.shader != null) continue
+            if (s.part.skinned || s.mirror > 0f) continue
+            // 12.2.0 beta 75: a surface with a shader file joins a group when the file has an instanced program that built; if not, it is drawn on its own as before
+            val sh = s.shader
+            if (sh != null && customInstFor(sh) == null) continue
             var g: InstGroup? = null
             for (i in 0 until groupCount) if (groups[i].matches(s)) { g = groups[i]; break }
             if (g == null) {
                 if (groupCount < groups.size) g = groups[groupCount].also { it.reset(s) }
-                else { g = InstGroup(s.part, s.texture, s.unlit, s.doubleSided, s.alphaCut, s.reflect); groups.add(g) }
+                else { g = InstGroup(s.part, s.texture, s.unlit, s.doubleSided, s.alphaCut, s.reflect).also { it.reset(s) }; groups.add(g) }
                 groupCount++
             }
             g.items.add(s)
@@ -1905,9 +2031,27 @@ internal class Scene3dRenderer(
         cur = instLocs
         setSceneUniforms(instLocs, state, frame, fx, n, sunMat, sun, shadowSize)
         instBegin()
+        var active = instProgram
         for (i in 0 until groupCount) {
             val g = groups[i]
             if (g.seenCount == 0) continue
+            // 12.2.0 beta 75: a group with a shader file uses that file's instanced program; the others the built-in one
+            val gs = g.shader
+            val ci = if (gs != null) customInstFor(gs) else null
+            val want = ci?.program ?: instProgram
+            if (want != active) {
+                GLES20.glUseProgram(want)
+                active = want
+                cur = ci?.locs ?: instLocs
+                if (ci != null) {
+                    setSceneUniforms(ci.locs, state, frame, fx, n, sunMat, sun, shadowSize)
+                    GLES20.glUniform1f(ci.locs.uTime, customTime())
+                }
+            }
+            if (ci != null) {
+                if (ci.animated) customMoving = true
+                bindCustomPictures(ci.locs, g.normalMap, g.envMap)
+            }
             c = applyCull(g.doubleSided, c)
             setGroupMaterial(g)
             val tex = g.texture

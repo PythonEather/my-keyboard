@@ -10,7 +10,8 @@ package com.expressive.keyboard
  * [base] is the colour the surface has before lighting (the object's colour times its picture), [world] and [normal] are the position and
  * the direction of the surface in the world, [uv] is the picture coordinate and [time] is `uTime`, in seconds (it starts again every hour).
  * The function returns the colour that is then lit: the lights, the sun shadow, the reflection, the emission and the fog stay the engine's.
- * An object with a shader is drawn on its own (never in an instanced group), and still casts a shadow like any other object.
+ * 12.2.0 beta 75: solid objects that share a model, a picture and a shader file are drawn together in instanced groups (the file is also built in OpenGL ES 3.00 words, see
+ * Scene3dShaders.instFromPlain); a see-through object, or one whose file has no instanced version on the phone, is drawn on its own. Either way it casts a shadow like any other object.
  *
  * [build] makes the whole fragment shader text from the built-in one, so the lighting exists once. [check] reads the file text only (the
  * phone's driver is the real compiler). [explain] puts the line numbers of a driver's error text back to the lines of the shader file.
@@ -27,6 +28,62 @@ internal object ShaderHook {
     /** The line of the built-in fragment shader the call is put in front of: the colour is known there and the alpha test follows. */
     private const val HOOK_LINE = "  if (base.a < uAlphaCut) discard;"
     private const val HOOK_CALL = "  base = shade(base, vWorld, vNormal, vUv, uTime);\n"
+
+    // 12.2.0 beta 75: two more optional functions, so a shader file can change how a light is added up (Toon bands, PBR-lite) and how the lit colour is finished
+    const val SIGNATURE_LIGHT = "vec3 shadeLight(vec3 base, vec3 normal, vec3 view, vec3 light, vec3 lightColor, float atten)"
+    const val SIGNATURE_FINISH = "vec3 shadeFinish(vec3 base, vec3 lit, vec3 normal, vec3 view, float time)"
+    /** The line of the built-in fragment shader the shadeFinish call is put in front of: the lit colour is known there, the reflection and fog follow. */
+    private const val FINISH_LINE = "  if (uReflect > 0.0 && uUnlit < 0.5) {"
+    private const val FINISH_CALL = "  if (uUnlit < 0.5) col = shadeFinish(base.rgb, col, N, V, uTime);\n"
+    /** The built-in sum of one light (diffuse, then a Blinn-Phong highlight). With shadeLight the shader file gives the light's whole colour instead. */
+    private val LIGHT_BLOCK = Regex(
+        """float nl = max\(dot\(N, L\), 0\.0\);\s*lit \+= uLightCol\[i\]\.rgb \* \(nl \* att\);\s*if \(nl > 0\.0\) \{\s*vec3 H = normalize\(L \+ V\);\s*spec \+= [^\n]*\n\s*\}"""
+    )
+    /** 12.2.0 beta 75: the line `// kb: normalmap` in a shader file asks the engine to bend the normal with the material's `normalMap` picture before any light is added. */
+    private val NORMAL_DIRECTIVE = Regex("""(?m)^\s*//\s*kb:\s*normalmap\b""")
+    /** The environment picture is declared by the engine when the file uses one of these words. */
+    private val ENV_WORDS = Regex("""\b(?:uEnvMap|uHasEnvMap|uEnvCube|uHasEnvCube|kbEnv)\b""")
+    private val OWN_PICTURES = Regex("""\buniform\s+(?:(?:lowp|mediump|highp)\s+)?(?:sampler2D|samplerCube|float)\s+(?:uNormalMap|uHasNormalMap|uEnvMap|uHasEnvMap|uEnvCube|uHasEnvCube)\b""")
+    private const val NORMAL_LINE = "  if (!gl_FrontFacing) N = -N;\n"
+    private const val NORMAL_CALL = "  if (uHasNormalMap > 0.5) N = kbNormalMap(N, vWorld, vUv);\n"
+    /** The cotangent frame from screen derivatives (no tangents in the models), after Christian Schüler's "Followup: Normal Mapping Without Precomputed Tangents". */
+    private const val NORMAL_HELPER = """#ifdef GL_OES_standard_derivatives
+vec3 kbNormalMap(vec3 N, vec3 world, vec2 uv) {
+  vec3 t = texture2D(uNormalMap, uv).xyz * 2.0 - 1.0;
+  vec3 dp1 = dFdx(world);
+  vec3 dp2 = dFdy(world);
+  vec2 du1 = dFdx(uv);
+  vec2 du2 = dFdy(uv);
+  vec3 dp2perp = cross(dp2, N);
+  vec3 dp1perp = cross(N, dp1);
+  vec3 T = dp2perp * du1.x + dp1perp * du2.x;
+  vec3 B = dp2perp * du1.y + dp1perp * du2.y;
+  float invmax = inversesqrt(max(max(dot(T, T), dot(B, B)), 0.00000001));
+  return normalize(mat3(T * invmax, B * invmax, N) * t);
+}
+#else
+vec3 kbNormalMap(vec3 N, vec3 world, vec2 uv) { return N; }
+#endif
+"""
+    /**
+     * kbEnv(direction, roughness): the environment picture blurred by roughness through its mip levels. A 6 : 1 or 4 : 3 picture is read as a cube map
+     * (uEnvCube, texture unit 4; see GlCubeMap.kt), a 2 : 1 picture as the sky in one picture (uEnvMap, unit 3), and a material with no picture gets the scene's sky and ground gradient.
+     */
+    private const val ENV_HELPER = """vec3 kbEnv(vec3 dir, float rough) {
+  if (uHasEnvCube > 0.5) return textureCube(uEnvCube, normalize(dir), rough * 6.0).rgb;
+  if (uHasEnvMap < 0.5) return mix(uGround, uSky, smoothstep(-0.2, 0.4, dir.y));
+  vec3 d = normalize(dir);
+  vec2 e = vec2(atan(d.z, d.x) * 0.15915494 + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) * 0.31830989);
+  return texture2D(uEnvMap, e, rough * 6.0).rgb;
+}
+"""
+    private const val LIGHT_CALL = "spec += shadeLight(base.rgb, N, V, L, uLightCol[i].rgb, att);"
+    private val SHADE_LIGHT = Regex(
+        """\b${P}vec3\s+shadeLight\s*\(\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}float\s+\w+\s*\)"""
+    )
+    private val SHADE_FINISH = Regex(
+        """\b${P}vec3\s+shadeFinish\s*\(\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}float\s+(\w+)\s*\)"""
+    )
 
     private const val P = """(?:(?:lowp|mediump|highp)\s+)?"""
     private val SHADE = Regex(
@@ -84,7 +141,9 @@ internal object ShaderHook {
         val plain = COMMENTS.replace(code, " ")
         if (VERSION.containsMatchIn(plain)) errors += "Remove #version: the engine writes the header of the shader."
         if (MAIN.containsMatchIn(plain)) errors += "Remove main(): the engine has its own main. Write the function shade instead."
-        if (!SHADE.containsMatchIn(plain)) errors += "The file must define: $SIGNATURE"
+        if (!SHADE.containsMatchIn(plain) && !SHADE_LIGHT.containsMatchIn(plain) && !SHADE_FINISH.containsMatchIn(plain))
+            errors += "The file must define: $SIGNATURE (and/or $SIGNATURE_LIGHT, and/or $SIGNATURE_FINISH)"
+        if (OWN_PICTURES.containsMatchIn(plain)) errors += "Remove your own uNormalMap, uHasNormalMap, uEnvMap, uHasEnvMap, uEnvCube or uHasEnvCube: the engine declares them when the file asks for them (the line // kb: normalmap, or the word kbEnv or uEnvMap)."
         if (OWN_TIME.containsMatchIn(plain)) errors += "Remove your own uTime: the engine declares it (it is also the last argument of shade)."
         var depth = 0
         for (c in plain) {
@@ -128,8 +187,11 @@ internal object ShaderHook {
     fun usesTime(code: String): Boolean {
         val plain = COMMENTS.replace(code, " ")
         if (UTIME.containsMatchIn(plain)) return true
-        val name = SHADE_TIME.find(plain)?.groupValues?.get(1) ?: return false
-        return Regex("""\b$name\b""").findAll(plain).count() > 1
+        for (rx in listOf(SHADE_TIME, SHADE_FINISH)) {
+            val name = rx.find(plain)?.groupValues?.get(1) ?: continue
+            if (Regex("""\b$name\b""").findAll(plain).count() > 1) return true
+        }
+        return false
     }
 
     class Built(val text: String, /** Subtract this from a line number of the driver's error text to get the line of the shader file. */ val offset: Int)
@@ -139,12 +201,36 @@ internal object ShaderHook {
         val src = Scene3dShaders.frag(fastShadow, false)
         val at = src.indexOf("void main() {")
         if (at < 0) throw IllegalStateException("the built-in fragment shader has no main")
-        val head = src.substring(0, at).replace("#define MAXL 8", "#define MAXL 8\nuniform float uTime;")
+        val plainCode = COMMENTS.replace(code, " ")
+        val wantsNormal = NORMAL_DIRECTIVE.containsMatchIn(code)
+        val wantsEnv = ENV_WORDS.containsMatchIn(plainCode)
+        var uniforms = "\nuniform float uTime;"
+        if (wantsNormal) uniforms += "\nuniform sampler2D uNormalMap;\nuniform float uHasNormalMap;"
+        if (wantsEnv) uniforms += "\nuniform sampler2D uEnvMap;\nuniform float uHasEnvMap;\nuniform samplerCube uEnvCube;\nuniform float uHasEnvCube;"
+        val head = src.substring(0, at).replace("#define MAXL 8", "#define MAXL 8" + uniforms)
         val body = src.substring(at)
         if (!body.contains(HOOK_LINE)) throw IllegalStateException("the built-in fragment shader has no place for the shade call")
-        val hooked = body.replace(HOOK_LINE, HOOK_CALL + HOOK_LINE)
-        val text = head + "// ---- shader file ----\n" + code.trimEnd() + "\n// ---- end of shader file ----\n" + hooked
-        return Built(text, head.count { it == '\n' } + 1)
+        val plain = plainCode
+        var hooked = body
+        if (wantsNormal) {
+            if (!hooked.contains(NORMAL_LINE)) throw IllegalStateException("the built-in fragment shader has no place for the normal map")
+            hooked = hooked.replace(NORMAL_LINE, NORMAL_LINE + NORMAL_CALL)
+        }
+        // 12.2.0 beta 75: each function is called only when the file defines it, so a file with only shadeLight or shadeFinish compiles
+        if (SHADE_LIGHT.containsMatchIn(plain)) {
+            if (!LIGHT_BLOCK.containsMatchIn(hooked)) throw IllegalStateException("the built-in fragment shader has no place for the shadeLight call")
+            hooked = LIGHT_BLOCK.replace(hooked) { LIGHT_CALL }
+        }
+        if (SHADE_FINISH.containsMatchIn(plain)) {
+            if (!hooked.contains(FINISH_LINE)) throw IllegalStateException("the built-in fragment shader has no place for the shadeFinish call")
+            hooked = hooked.replace(FINISH_LINE, FINISH_CALL + FINISH_LINE)
+        }
+        if (SHADE.containsMatchIn(plain)) hooked = hooked.replace(HOOK_LINE, HOOK_CALL + HOOK_LINE)
+        // 12.2.0 beta 75: the derivatives extension has to come before any code; the helpers come after the engine's uniforms and before the file
+        val pre = (if (wantsNormal) "#extension GL_OES_standard_derivatives : enable\n" else "") + head +
+            (if (wantsNormal) NORMAL_HELPER else "") + (if (wantsEnv) ENV_HELPER else "")
+        val text = pre + "// ---- shader file ----\n" + code.trimEnd() + "\n// ---- end of shader file ----\n" + hooked
+        return Built(text, pre.count { it == '\n' } + 1)
     }
 
     /** The driver's error text with its line numbers moved to the lines of the shader file (a line in the engine's own part says so). */

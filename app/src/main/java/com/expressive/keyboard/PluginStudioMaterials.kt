@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
  *  - Use shader   puts the open shader on the picked slot or object.
  *  - No shader    takes the shader off the picked slot or object.
  *  - To slot      makes the picked object name the picked slot (an object and a slot can both be picked: one of each).
+ *  - Normal map / Env map (12.2.0 beta 75)  open a list of the project's pictures; the one you tap goes on the picked slot or object (\"none\" takes it off).
  * A change goes into the scene text the Scene tab shows, like a change in the Inspector: the scene changes at once, and Save scene writes
  * it into the project. Each change writes a `materials:` line to the Log tab.
  */
@@ -34,6 +35,8 @@ internal fun MaterialStrip(
     sceneFile: StudioSceneFile?,
     openShader: String?,
     shaderFiles: List<String>,
+    /** 12.2.0 beta 75: the picture files of the project, for the Normal map and Env map buttons. */
+    pictureFiles: List<String> = emptyList(),
     editable: Boolean,
     onSceneText: (String) -> Unit,
     onOpenShader: (String) -> Unit,
@@ -44,6 +47,7 @@ internal fun MaterialStrip(
     var pickedSlot by remember(sceneFile?.path) { mutableStateOf<String?>(null) }
     var pickedObj by remember(sceneFile?.path) { mutableStateOf<String?>(null) }
     var note by remember(sceneFile?.path) { mutableStateOf<String?>(null) }
+    var menuField by remember(sceneFile?.path) { mutableStateOf<String?>(null) } // "normalMap", "envMap" or null (no list open)
 
     val parsed: Pair<MaterialList.Listing?, String?>? = remember(sceneFile?.path, sceneFile?.text) {
         if (sceneFile == null) null
@@ -146,6 +150,22 @@ internal fun MaterialStrip(
                 change { p, x -> MaterialList.giveToSlot(p, x, o, s) }
             }
         }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 1.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Box(Modifier.weight(1f)) {
+                StripButton(uiL("Normal map", "Карта нормалей"), canRemove, Modifier.fillMaxWidth()) { menuField = "normalMap" }
+                PictureMenu(menuField == "normalMap", pictureFiles, onDismiss = { menuField = null }) { pic ->
+                    val tt = t ?: return@PictureMenu
+                    change { p, x -> if (tt.startsWith("s:")) MaterialList.pictureOnSlot(p, x, tt.substring(2), "normalMap", pic) else MaterialList.pictureOnObject(p, x, tt.substring(2), "normalMap", pic) }
+                }
+            }
+            Box(Modifier.weight(1f)) {
+                StripButton(uiL("Env map", "Окружение"), canRemove, Modifier.fillMaxWidth()) { menuField = "envMap" }
+                PictureMenu(menuField == "envMap", pictureFiles, onDismiss = { menuField = null }) { pic ->
+                    val tt = t ?: return@PictureMenu
+                    change { p, x -> if (tt.startsWith("s:")) MaterialList.pictureOnSlot(p, x, tt.substring(2), "envMap", pic) else MaterialList.pictureOnObject(p, x, tt.substring(2), "envMap", pic) }
+                }
+            }
+        }
         Spacer(Modifier.height(3.dp))
     }
 }
@@ -173,4 +193,18 @@ private fun StripButton(label: String, enabled: Boolean, modifier: Modifier, onC
         modifier.height(26.dp).clip(RoundedCornerShape(4.dp)).background(cs.surfaceVariant).clickable(enabled = enabled) { onClick() },
         contentAlignment = Alignment.Center
     ) { Text(label, fontSize = 10.sp, color = if (enabled) cs.onSurface else cs.outline, maxLines = 1) }
+}
+
+/** 12.2.0 beta 75: the list of the project's pictures under the Normal map / Env map buttons. [onPick] gets the file, or "" for none. */
+@Composable
+private fun PictureMenu(open: Boolean, files: List<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
+        DropdownMenuItem(text = { Text(uiL("none", "нет"), fontSize = 12.sp) }, onClick = { onDismiss(); onPick("") })
+        if (files.isEmpty()) {
+            DropdownMenuItem(text = { Text(uiL("no pictures in the project", "в проекте нет картинок"), fontSize = 12.sp) }, enabled = false, onClick = {})
+        }
+        files.take(40).forEach { f ->
+            DropdownMenuItem(text = { Text(f, fontSize = 12.sp, maxLines = 1) }, onClick = { onDismiss(); onPick(f) })
+        }
+    }
 }

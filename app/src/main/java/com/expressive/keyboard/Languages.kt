@@ -260,7 +260,10 @@ object Languages {
         L(
             "ar", "AR", "العربية", "Арабский", "ar-SA",
             ARABIC_ROWS,
-            "اأإآ يى هة وؤ", dict = "ar", hasCase = false, rtl = true
+            "اأإآ يى هة وؤ",
+            // 12.2.0 beta 75: Shift types the short vowel marks, tanwin, sukun and the hamza forms of the standard Arabic layout, second level
+            shift = "ضَ صً ثُ قٌ غإ شِ سٍ اأ تـ ءْ ىآ",
+            dict = "ar", hasCase = false, rtl = true
         ),
         L(
             "ar-eg", "EG", "العربية (مصر)", "Арабский (Египет)", "ar-EG", ARABIC_ROWS,
@@ -270,12 +273,18 @@ object Languages {
         L(
             "fa", "FA", "فارسی", "Персидский", "fa-IR",
             listOf("ض ص ث ق ف غ ع ه خ ح ج چ", "ش س ی ب ل ا ت ن م ک گ", "ظ ط ز ر ذ د پ و ژ"),
-            "اآأ یئ هۀ وؤ", dict = "fa", hasCase = false, rtl = true
+            "اآأ یئ هۀ وؤ",
+            // 12.2.0 beta 75: Shift types the marks and letters of the Iranian standard layout (ISIRI 9147, second level) for the keys this layout has
+            shift = "ضْ صٌ ثٍ قً فُ غِ عَ هّ شؤ سئ یي بإ لأ اآ تة ن» م« ک: گ؛ ظك طٓ رٰ دٔ پء",
+            dict = "fa", hasCase = false, rtl = true
         ),
         L(
             "ur", "UR", "اردو", "Урду", "ur-PK",
             listOf("ط ص ھ د ٹ پ ت ب ج ح", "م و ر ن ل ہ ا ک ی", "ق ف ے س ش غ ع"),
-            "دڈذ رڑزژ نں سث تث ضظ حخ جچ کگ اآ یئ ہۃ", dict = "ur", hasCase = false, rtl = true
+            "دڈذ رڑزژ نں سث تث ضظ حخ جچ کگ اآ یئ ہۃ",
+            // 12.2.0 beta 75: Shift types the first letter of the hold menu of the key, and ص ط give ض ظ
+            shift = "طظ صض دڈ رڑ نں سث حخ جچ کگ اآ یئ ہۃ وؤ عء",
+            dict = "ur", hasCase = false, rtl = true
         ),
         L(
             "hi", "HI", "हिन्दी", "Хинди", "hi-IN",
@@ -337,17 +346,26 @@ object Languages {
         L(
             "ps", "PS", "پښتو", "Пушту", "ps-AF",
             listOf("ض ص ث ق ف غ ع ه خ ح ج چ", "ش س ی ب ل ا ت ن م ک ګ", "ظ ط ز ر ذ د پ و ږ ژ"),
-            "تټ دډ رړ سښ نڼ یۍېئ جځ حڅ اآ", dict = null, hasCase = false, rtl = true
+            "تټ دډ رړ سښ نڼ یۍېئ جځ حڅ اآ",
+            // 12.2.0 beta 75: Shift types the first letter of the hold menu, and ی gives ې (the hold menu keeps ۍ ې ئ)
+            shift = "تټ دډ رړ سښ نڼ یې جځ حڅ اآ هۀ",
+            dict = null, hasCase = false, rtl = true
         ),
         L(
             "ckb", "CKB", "کوردی", "Курдский (сорани)", "ckb-IQ",
             listOf("ق و ە ر ت ی ئ ح ۆ پ ع", "ا س ش د ف گ ھ ژ ک ل", "ز خ ج چ ڤ ب ن م غ"),
-            "رڕ لڵ یێ", dict = null, hasCase = false, rtl = true
+            "رڕ لڵ یێ",
+            // 12.2.0 beta 75: Shift types ڕ ڵ ێ and the letters of the Kurdish (Sorani) layout second level that are not on the keys
+            shift = "رڕ لڵ یێ کك ئء اآ تط ەه ۆؤ دذ فإ ژأ پث زض خص ڤظ بى نة مـ",
+            dict = null, hasCase = false, rtl = true
         ),
         L(
             "ug", "UG", "ئۇيغۇرچە", "Уйгурский", "ug-CN",
             listOf("چ ۋ ې ر ت ي ۇ ڭ و پ ف ج", "ھ س د ا ە ى ق ك ل گ خ", "ز ش غ ۈ ب ن م ۆ ژ"),
-            "ىئ", dict = null, hasCase = false, rtl = true
+            "ىئ",
+            // 12.2.0 beta 75: Shift types the hamza ئ on ى (the hold menu of ى keeps both)
+            shift = "ىئ",
+            dict = null, hasCase = false, rtl = true
         ),
         // языки России и соседей на кириллице: русская раскладка и ряд своих букв
         L("cv", "CV", "Чӑвашла", "Чувашский", "cv-RU", listOf("ӑӗҫӳ", RU_ROWS_1 + "ъ", RU_ROWS_2, RU_ROWS_3 + "ё"), dict = null),
@@ -491,7 +509,10 @@ object Languages {
         L(
             "sd", "SD", "سنڌي", "Синдхи", "sd-PK",
             listOf("ق ص ي ر ت ٽ ث ع ڳ و ڦ", "ا س د ف گ ه ج ڪ ل ک", "ز خ ط ڄ ب ن م ڇ چ"),
-            "دڏڌڊڍ جڃڄ بٻڀ نڻ گڱ ڪک اآ يئ", dict = null, hasCase = false, rtl = true
+            "دڏڌڊڍ جڃڄ بٻڀ نڻ گڱ ڪک اآ يئ",
+            // 12.2.0 beta 75: Shift types the first letter of the hold menu of the key
+            shift = "دڏ جڃ بٻ نڻ گڱ ڪک اآ يئ",
+            dict = null, hasCase = false, rtl = true
         ),
         L(
             "dv", "DV", "ދިވެހި", "Мальдивский", "dv-MV",
@@ -647,6 +668,9 @@ object Languages {
         )
     }
 
+    /** 12.2.0 beta 75: the languages whose Shift layer is extra marks and letters, not the main way to type (see variantsFor). */
+    private val SHIFT_IS_EXTRA_LAYER = setOf("fa", "ar", "ur", "ps", "ckb", "ug", "sd")
+
     /** Варианты при удержании: главный (цифра в верхнем ряду или первая буква с диакритикой) встаёт по центру. */
     fun variantsFor(lang: KeyboardLanguage, key: String, digit: String?): List<String>? {
         val acc = lang.accents[key].orEmpty()
@@ -666,8 +690,9 @@ object Languages {
                 others += acc.drop(1)
             }
             shifted != null && !lang.hasCase -> {
-                primary = shifted
-                others += key
+                // 12.2.0 beta 75: in these languages Shift is an extra layer of marks and letters, so a hold-and-release keeps the letter
+                // (the mark or letter is one slide away); in the other languages without capitals the hold still types the Shift symbol
+                if (lang.id in SHIFT_IS_EXTRA_LAYER) { primary = key; others += shifted } else { primary = shifted; others += key }
             }
             else -> return null
         }

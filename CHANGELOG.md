@@ -2,6 +2,16 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 75
+
+- **Digit keys hold more symbols** (fractions, subscripts, maths, currencies, arrows). The plain hold symbol and the swipe-up symbol are the same as before
+- **Shift in Persian, Arabic and Sorani Kurdish** now follows the standard layouts; in Persian, Arabic, Urdu, Pashto, Sorani, Uyghur and Sindhi a hold-and-release keeps the plain letter (the Shift character is one slide away)
+- **Shaders:** optional `shadeLight` and `shadeFinish` functions in a shader file, with `toon.frag` and `pbr_lite.frag` examples in `docs/shaders/`
+- **Normal map and environment picture** (`normalMap`, `envMap` in a material) for shader files, a real **cube map** for `envMap` (a 6:1 strip or a 4:3 cross picture), and the MCP tool `write_starter_shader`
+- **Shaders in instanced groups:** solid objects that share a model, picture and shader file are drawn in one call now. If the phone refuses the instanced version they are drawn one by one, as before
+- **Studio:** the material list of the shader editor has **Normal map** and **Env map** buttons
+- Not compiled or run on a phone yet
+
 ## 12.2.0 beta 74
 
 - **Terrain noise for mods (`kb.fnl`, Lua and JavaScript):** FastNoiseLite is in the app now: OpenSimplex2, OpenSimplex2S, Cellular (Voronoi), Perlin, value and cubic value noise, with fractals (fBm, ridged, ping-pong) and domain warp. A mod makes a generator with `kb.fnl.create`, then asks for one value (`get`, 2D or 3D), a warped position (`warp`) or a whole grid in one call (`grid`, up to 262144 values; the one to use from QuickJS). The settings and the grid layout are in the section **Terrain noise** of POCKETLIGHT.md. `kb.noise` and `kb.noiseGrid` are unchanged; `kb.fnl` makes other numbers than they do. Check `kb.supports("fnl")`.

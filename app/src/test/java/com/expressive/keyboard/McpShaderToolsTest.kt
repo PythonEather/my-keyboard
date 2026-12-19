@@ -45,13 +45,51 @@ class McpShaderToolsTest {
 
     private fun sceneText(w: FakeWriter): String = PluginPackage.read(w.text!!, "scenes/t.json")!!
 
-    @Test fun threeToolsEachWithDescriptionAndDoc() {
+    @Test fun fourToolsEachWithDescriptionAndDoc() {
         val tools = McpShaders.tools(writer())
-        assertEquals(listOf("check_shader", "set_object_shader", "shader_status"), tools.map { it.name })
+        assertEquals(listOf("check_shader", "set_object_shader", "shader_status", "write_starter_shader"), tools.map { it.name })
         for (t in tools) { assertTrue(t.description.isNotBlank()); assertTrue(t.doc.isNotBlank()); JSONObject(t.schema) }
         assertTrue(tools[0].readOnly)
         assertFalse(tools[1].readOnly)
         assertTrue(tools[2].readOnly)
+        assertFalse(tools[3].readOnly)
+    }
+
+    // 12.2.0 beta 75: write_starter_shader
+    @Test fun aStarterShaderIsWrittenAsANewFileAndNeverReplacesOne() {
+        val w = writer()
+        val said = call(w, "write_starter_shader", """{"project":"my.t","starter":"toon"}""")
+        assertTrue(said, said.startsWith("Saved."))
+        assertEquals(1, w.saves)
+        assertEquals(StarterShaders.text("toon"), PluginPackage.read(w.text!!, "shaders/toon.frag"))
+        assertEquals("E_ARGS", codeOf { call(w, "write_starter_shader", """{"project":"my.t","starter":"toon"}""") })
+        assertEquals("E_ARGS", codeOf { call(w, "write_starter_shader", """{"project":"my.t","starter":"glass"}""") })
+        assertEquals("E_ARGS", codeOf { call(w, "write_starter_shader", """{"project":"my.t","starter":"pbr_lite","path":"scenes/x.json"}""") })
+        assertEquals(1, w.saves)
+        val dry = call(w, "write_starter_shader", """{"project":"my.t","starter":"pbr_lite","dry_run":true}""")
+        assertTrue(dry, dry.startsWith("Dry run:"))
+        assertEquals(1, w.saves)
+    }
+
+    @Test fun writeSwitchOffRefusesTheStarterShader() {
+        val w = writer().also { it.on = false }
+        assertEquals("E_WRITE_OFF", codeOf { call(w, "write_starter_shader", """{"project":"my.t","starter":"toon"}""") })
+        assertEquals(0, w.saves)
+    }
+
+    @Test fun aSlotTakesANormalMapAndAnEnvironmentPicture() {
+        var p = writer().text!!
+        p = PluginPackage.add(p, "textures/n.png", "x")
+        p = PluginPackage.add(p, "textures/e.png", "x")
+        val w = FakeWriter(p)
+        val said = call(w, "set_material_slot", """{"project":"my.t","name":"metal","shader":"shaders/pulse.frag","normalMap":"textures/n.png","envMap":"textures/e.png","objects":["w1"]}""")
+        assertTrue(said, said.contains("metal"))
+        val t = sceneText(w)
+        assertTrue(t, t.contains("normalMap") && t.contains("textures/n.png") && t.contains("envMap") && t.contains("textures/e.png"))
+        val m = SceneMaterial()
+        m.apply(mapOf("normalMap" to "textures/n.png", "envMap" to "textures/e.png"))
+        assertEquals("textures/n.png", m.normalMap)
+        assertEquals("textures/e.png", m.copy().envMap)
     }
 
     @Test fun checkShaderReadsAFileOrCode() {

@@ -79,13 +79,20 @@ class SceneMaterial(
      * 12.2.0 beta 11: a shader file of the plugin (.frag or .glsl) that makes the colour of this surface before it is lit (see [ShaderHook]), or
      * null for the built-in shader. A name that is not a usable shader file name is dropped.
      */
-    var shader: String? = null
+    var shader: String? = null,
+    /**
+     * 12.2.0 beta 75: a normal map picture (OpenGL style, green up) for a shader file that asks for it with the line `// kb: normalmap`, or null. "" means none.
+     * Only an object whose material also names such a shader file uses it.
+     */
+    var normalMap: String? = null,
+    /** 12.2.0 beta 75: an environment picture (2:1, sky at the top) a shader file reads with kbEnv or uEnvMap, or null. "" means none. */
+    var envMap: String? = null
 ) {
     /**
      * 12.1.0 beta 12: the colour arrays are shared, not copied. A patch always puts a new array into [color] and [emissive] (it never
      * writes into the old one), so a copy cannot be changed through the original.
      */
-    fun copy() = SceneMaterial(color, emissive, specular, shininess, texture, unlit, doubleSided, alphaCut, reflect, mirror, slot, shader)
+    fun copy() = SceneMaterial(color, emissive, specular, shininess, texture, unlit, doubleSided, alphaCut, reflect, mirror, slot, shader, normalMap, envMap)
 
     fun apply(m: Map<*, *>) {
         if (m.containsKey("slot")) slot = (m["slot"] as? String)?.takeIf { it.isNotBlank() } else if (m.isNotEmpty()) slot = null
@@ -100,6 +107,8 @@ class SceneMaterial(
         if (m.containsKey("reflect")) reflect = (m["reflect"] as? Number)?.toFloat()?.coerceIn(0f, 1f)
         if (m.containsKey("alphaCut")) alphaCut = (m["alphaCut"] as? Number)?.toFloat()?.coerceIn(0f, 1f)
         if (m.containsKey("shader")) shader = (m["shader"] as? String)?.let { ShaderHook.cleanPath(it) }
+        if (m.containsKey("normalMap")) normalMap = m["normalMap"]?.toString()?.let { if (it.isBlank()) "" else GlTextures.cleanSrc(it) ?: "" }
+        if (m.containsKey("envMap")) envMap = m["envMap"]?.toString()?.let { if (it.isBlank()) "" else GlTextures.cleanSrc(it) ?: "" }
     }
 }
 

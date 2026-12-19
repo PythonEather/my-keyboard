@@ -70,6 +70,7 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `check_shader` | Check the text of a shader file (read-only) |
 | `set_object_shader` | Put a shader on an object of a scene file (changes a project) |
 | `shader_status` | Say if the phone compiled a shader file (read-only) |
+| `write_starter_shader` | Write a ready-made shader into a project (changes a project) |
 | `shader_graph` | Read the node graph of a shader (read-only) |
 | `write_shader_graph` | Save a node graph and the shader it makes (changes a project) |
 | `sound_info` | Look at the sounds of a project (read-only) |
@@ -1663,7 +1664,7 @@ Arguments (JSON schema):
 
 Makes the material slot `name` in a scene file (the `materials` field), or changes it, and can hand it to objects. A slot holds a picture and/or colour, emission, shininess, specular and a shader file. Needs the Write switch on the phone.
 
-A slot is a named material: every object that names it shows its picture and values, and a change to the slot changes them all. Fields you send replace the same fields of the slot; fields you leave out stay as they were (a new slot starts empty). `objects` hands the slot to those objects and replaces the material values they had of their own. The picture must be a file of the project. A scene file holds up to 32 slots. `shader` puts a shader file of the project on the slot, so every object that names the slot gets it; an empty string takes it off. The file must be in the project and must pass check_shader. In a scene file an object names a slot like this: `"material": "brick"`; a game that loads the scene with kb.loadScene gets the slot's values on the object. With dry_run: true nothing is saved. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`, `E_FAILED`.
+A slot is a named material: every object that names it shows its picture and values, and a change to the slot changes them all. Fields you send replace the same fields of the slot; fields you leave out stay as they were (a new slot starts empty). `objects` hands the slot to those objects and replaces the material values they had of their own. The picture must be a file of the project. A scene file holds up to 32 slots. `shader` puts a shader file of the project on the slot, so every object that names the slot gets it; an empty string takes it off. The file must be in the project and must pass check_shader. In a scene file an object names a slot like this: `"material": "brick"`; a game that loads the scene with kb.loadScene gets the slot's values on the object. With dry_run: true nothing is saved. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`, `E_FAILED`. `normalMap` and `envMap` are pictures for a shader file such as the pbr_lite starter (write_starter_shader); a material without such a shader ignores them.
 
 Arguments (JSON schema):
 
@@ -1705,6 +1706,14 @@ Arguments (JSON schema):
     "shader": {
       "type": "string",
       "description": "A shader file of the project, for example shaders/pulse.frag. An empty string takes the shader off the slot."
+    },
+    "normalMap": {
+      "type": "string",
+      "description": "A normal map picture of the project (OpenGL style, green up). An empty string takes it off. Read only by a shader file that has the line // kb: normalmap."
+    },
+    "envMap": {
+      "type": "string",
+      "description": "An environment picture of the project: a 2:1 picture (the sky in one picture), or a cube map in one picture (a 6:1 strip or a 4:3 cross). An empty string takes it off. Read only by a shader file that uses kbEnv or uEnvMap."
     },
     "objects": {
       "type": "array",
@@ -1816,6 +1825,41 @@ Arguments (JSON schema):
   "required": [
     "project",
     "path"
+  ]
+}
+```
+
+### `write_starter_shader`
+
+Writes one of the ready-made shaders (`toon` or `pbr_lite`) as a new shader file of a project. It never replaces a file that exists. Needs the Write switch on the phone.
+
+`toon` is a cel shader: the light in 3 bands, a hard highlight, a rim light and a fake outline. `pbr_lite` has metallic and roughness as two numbers at the top of the file (`kMetallic`, `kRoughness`), a GGX highlight, Fresnel and an environment; it also reads the `normalMap` and `envMap` pictures of the material (see set_material_slot). Both are written in the functions `shadeLight` and `shadeFinish` of POCKETLIGHT.md. Put the file on an object with set_object_shader. With dry_run: true nothing is saved. Undo brings the old project back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`, `E_FAILED`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "starter": {
+      "type": "string",
+      "description": "toon or pbr_lite."
+    },
+    "path": {
+      "type": "string",
+      "description": "The new shader file. Default: shaders/<starter>.frag."
+    },
+    "dry_run": {
+      "type": "boolean",
+      "description": "Say what would be written and save nothing."
+    }
+  },
+  "required": [
+    "project",
+    "starter"
   ]
 }
 ```
