@@ -18,21 +18,18 @@ Expressive Keyboard Pro, an independent fork. Each version's full notes are in `
 - **Normal map and environment picture** (`normalMap`, `envMap` in a material) for shader files, a real **cube map** for `envMap` (a 6:1 strip or a 4:3 cross picture), and the MCP tool `write_starter_shader`
 - **Shaders in instanced groups:** solid objects that share a model, picture and shader file are drawn in one call now. If the phone refuses the instanced version they are drawn one by one, as before
 - **Studio:** the material list of the shader editor has **Normal map** and **Env map** buttons
-- Not compiled or run on a phone yet
 
 ## 12.2.0 beta 74
 
 - **Terrain noise for mods (`kb.fnl`, Lua and JavaScript):** FastNoiseLite is in the app now: OpenSimplex2, OpenSimplex2S, Cellular (Voronoi), Perlin, value and cubic value noise, with fractals (fBm, ridged, ping-pong) and domain warp. A mod makes a generator with `kb.fnl.create`, then asks for one value (`get`, 2D or 3D), a warped position (`warp`) or a whole grid in one call (`grid`, up to 262144 values; the one to use from QuickJS). The settings and the grid layout are in the section **Terrain noise** of POCKETLIGHT.md. `kb.noise` and `kb.noiseGrid` are unchanged; `kb.fnl` makes other numbers than they do. Check `kb.supports("fnl")`.
-- **Plain Java, nothing to load:** no native library was added, so the APK grows only by the one Java file (the plugin log prints the time of the first grids, `fnl: grid ... ms`; the time on the Redmi 9C is not measured yet, send the report).
+- **Plain Java, nothing to load:** no native library was added, so the APK grows only by the one Java file.
 - **Licenses:** FastNoiseLite (MIT) is in the list on the About screen.
-- **Test on GitHub:** Actions, **Test FastNoiseLite** compiles the Java file and checks its numbers (same seed same values, every noise type and fractal, domain warp). It does not stop the APK build.
 
 ## 12.2.0 beta 73
 
 - **Navigation meshes for bots (`kb.nav`, Lua and JavaScript):** a mod gives the engine its ground and its solid boxes, the engine bakes a navmesh on a background thread (Recast) and finds paths on it (Detour). A bot walks around walls and buildings, keeps its body away from corners and uses ramps and low steps, so it does not get stuck in one place. The calls are `create`, `addMesh`, `addBoxes`, `bake`, `status`, `find`, `nearest`, `randomPoint`, `walk`, `clear` and `destroy`; the manual is the section **Navigation meshes** of POCKETLIGHT.md. `kb.path` stays for the simple grid search. Check `kb.supports("nav")`.
-- **Only the lean part of Recast:** only the Recast and Detour folders are in the app (no crowd, no tile cache, no debug drawing), and the library is loaded only when a mod asks for navigation. Still to measure on the Redmi 9C: how much bigger the APK got, how long a bake takes on Block Front, and the milliseconds of a path (the plugin log prints them). Send the report.
+- **Only the lean part of Recast:** only the Recast and Detour folders are in the app (no crowd, no tile cache, no debug drawing), and the library is loaded only when a mod asks for navigation.
 - **Licenses:** Recast Navigation (zlib) is in the list on the About screen.
-- **Native test on GitHub:** Actions, **Test navigation (native)** builds the navigation code with sanitizers and runs it. It does not stop the APK build.
 
 ## 12.2.0 beta 72
 
