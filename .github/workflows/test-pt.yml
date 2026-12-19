@@ -1,0 +1,18 @@
+name: Test path tracing (native)
+# Run by hand (Actions tab -> this workflow -> Run workflow). 12.2.0 beta 76: builds kb_pt.cpp (the path tracer behind the Diagnostics
+# "Path tracing test") on the runner with AddressSanitizer and UBSan and runs tools/pt-test/pt_test.cpp: the scene builds, rays are
+# traced, the picture is neither black nor not-a-number, 1 thread and 4 threads agree, a cancelled run ends early with valid numbers.
+# The rays per second it prints are of the runner, not of a phone. No Gradle and no Android here. It does not stop the APK build.
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the native test
+        run: |
+          J=app/src/main/jni
+          g++ -std=c++17 -O1 -g -fno-rtti -fno-exceptions -fsanitize=address,undefined -pthread -DNDEBUG \
+            -I$J tools/pt-test/pt_test.cpp $J/kb_pt.cpp -o test_pt
+      - name: Run the test
+        run: ./test_pt

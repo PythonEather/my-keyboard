@@ -1,0 +1,855 @@
+diff --git a/.github/workflows/test-pt.yml b/.github/workflows/test-pt.yml
+new file mode 100644
+index 0000000..999a806
+--- /dev/null
++++ b/.github/workflows/test-pt.yml
+@@ -0,0 +1,18 @@
++name: Test path tracing (native)
++# Run by hand (Actions tab -> this workflow -> Run workflow). 12.2.0 beta 76: builds kb_pt.cpp (the path tracer behind the Diagnostics
++# "Path tracing test") on the runner with AddressSanitizer and UBSan and runs tools/pt-test/pt_test.cpp: the scene builds, rays are
++# traced, the picture is neither black nor not-a-number, 1 thread and 4 threads agree, a cancelled run ends early with valid numbers.
++# The rays per second it prints are of the runner, not of a phone. No Gradle and no Android here. It does not stop the APK build.
++on: workflow_dispatch
++jobs:
++  test:
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - name: Build the native test
++        run: |
++          J=app/src/main/jni
++          g++ -std=c++17 -O1 -g -fno-rtti -fno-exceptions -fsanitize=address,undefined -pthread -DNDEBUG \
++            -I$J tools/pt-test/pt_test.cpp $J/kb_pt.cpp -o test_pt
++      - name: Run the test
++        run: ./test_pt
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 2413602..d2fa868 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,10 @@
+ 
+ Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
+ 
++## 12.2.0 beta 76
++
++- **Path tracing test** in Diagnostics: a tiny path tracer (160 x 90, 1 sample a pixel, about 3,700 triangles, BVH) that measures rays a second on one thread and on all cores for 30 seconds, with a second-by-second series for the heat drift. It is a benchmark for planning the lightmap baker, not a renderer. The result is in "Share report"
++
+ ## 12.2.0 beta 75
+ 
+ - **Digit keys hold more symbols** (fractions, subscripts, maths, currencies, arrows). The plain hold symbol and the swipe-up symbol are the same as before
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 6daece4..e12baab 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -26,8 +26,8 @@ android {
+         applicationId = "com.pythoneather.expressivekeyboardpro"
+         minSdk = 26
+         targetSdk = 35
+-        versionCode = 288
+-        versionName = "12.2.0beta75"
++        versionCode = 289
++        versionName = "12.2.0beta76"
+         // QuickJS is compiled with optimizations in every build type: debug builds used -O0 and ran scripts several times slower
+         externalNativeBuild {
+             ndkBuild {
+diff --git a/app/proguard-rules.pro b/app/proguard-rules.pro
+index 1fed437..220dd4c 100644
+--- a/app/proguard-rules.pro
++++ b/app/proguard-rules.pro
+@@ -58,3 +58,8 @@
+ -keep class com.expressive.keyboard.NavNative {
+     native <methods>;
+ }
++
++# path tracing test (12.2.0 beta 76): JNI looks these static native methods up by name (kb_pt_jni.cpp)
++-keep class com.expressive.keyboard.PtNative {
++    native <methods>;
++}
+diff --git a/app/src/main/java/com/expressive/keyboard/Bench.kt b/app/src/main/java/com/expressive/keyboard/Bench.kt
+index c446314..24ff334 100644
+--- a/app/src/main/java/com/expressive/keyboard/Bench.kt
++++ b/app/src/main/java/com/expressive/keyboard/Bench.kt
+@@ -162,7 +162,7 @@ internal object Bench {
+ 
+     private fun file(context: Context) = File(context.filesDir, FILE)
+ 
+-    private fun save(context: Context, line: String) {
++    internal fun save(context: Context, line: String) {
+         runCatching {
+             val f = file(context)
+             val old = if (f.exists()) f.readLines() else emptyList()
+diff --git a/app/src/main/java/com/expressive/keyboard/DiagnosticsPage.kt b/app/src/main/java/com/expressive/keyboard/DiagnosticsPage.kt
+index 24cb5cb..04e305d 100644
+--- a/app/src/main/java/com/expressive/keyboard/DiagnosticsPage.kt
++++ b/app/src/main/java/com/expressive/keyboard/DiagnosticsPage.kt
+@@ -151,6 +151,9 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
+ 
+     BenchSection(onChanged = { tick++ })
+ 
++    // ---- 12.2.0 beta 76: the path tracing test (rays per second on the CPU)
++    PathTracingSection(onChanged = { tick++ })
++
+     // ---- 12.1.0 beta 6: where plugins send data (addresses and amounts only)
+     SecurityLedgerSection()
+ 
+@@ -286,6 +289,55 @@ internal fun BenchSection(onChanged: () -> Unit) {
+     }
+ }
+ 
++/**
++ * 12.2.0 beta 76: the path tracing test. 5 seconds on one thread, then 30 seconds on every core; the saved line (rays per second, frame
++ * time, second-by-second series, battery and heat) comes back in "Share report". The test runs on a thread of its own (see PtBench).
++ */
++@Composable
++internal fun PathTracingSection(onChanged: () -> Unit) {
++    val context = LocalContext.current
++    var running by remember { mutableStateOf(PtBench.running()) }
++    var status by remember { mutableStateOf(PtBench.status()) }
++    var last by remember { mutableStateOf(PtBench.lastSaved(context)) }
++    LaunchedEffect(running) {
++        if (running) {
++            while (PtBench.running()) { status = PtBench.status(); delay(500) }
++            running = false
++            last = PtBench.lastSaved(context)
++            onChanged()
++        }
++    }
++    SettingsSection("Path tracing test (beta)", collapsible = true) {
++        InfoCard(
++            Icons.Rounded.Info,
++            "Measures how many rays a second the processor traces, with a small path tracer (160 x 90, 1 sample a pixel, about 3,700 triangles). It makes no picture. Close other apps, unplug the charger if you can, keep this screen open and the phone awake. The test takes 35 seconds and heats the phone, so the report shows how much slower it gets. The result is saved with the other benchmark lines and sent by \"Share report\"."
++        )
++        if (!running) {
++            ActionItem(
++                Icons.Rounded.Speed, "Start the path tracing test", "5 seconds on one thread, then 30 seconds on all cores",
++                onClick = {
++                    val err = PtBench.start(context)
++                    if (err.isEmpty()) { running = true; status = PtBench.status() }
++                    else Toast.makeText(context, tr(err), Toast.LENGTH_LONG).show()
++                }
++            )
++        } else {
++            ActionItem(
++                Icons.Rounded.Refresh, tr("Stop the path tracing test") + " (" + status + ")", "The numbers so far are saved",
++                onClick = { PtBench.cancel() }
++            )
++        }
++        last?.let { text ->
++            GroupItem {
++                Text(
++                    text, Modifier.fillMaxWidth().padding(16.dp), style = MaterialTheme.typography.bodySmall,
++                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
++                )
++            }
++        }
++    }
++}
++
+ /**
+  * 12.1.0 beta 82: starts and stops the deep profile (see DeepProfile) and shows its last result. The result is also in "Share report".
+  * Start it here, then open the keyboard in another app and use it: the profile looks at the main thread of this app's process, and the
+diff --git a/app/src/main/java/com/expressive/keyboard/PtBench.kt b/app/src/main/java/com/expressive/keyboard/PtBench.kt
+new file mode 100644
+index 0000000..3113323
+--- /dev/null
++++ b/app/src/main/java/com/expressive/keyboard/PtBench.kt
+@@ -0,0 +1,144 @@
++package com.expressive.keyboard
++
++import android.content.Context
++import android.util.Log
++import java.text.SimpleDateFormat
++import java.util.Date
++import java.util.Locale
++
++/**
++ * 12.2.0 beta 76: JNI side of kb_pt.cpp, a tiny path tracer that exists only as a benchmark. The library is loaded the first time the
++ * test starts. Keep this object and its method names in proguard-rules.pro.
++ */
++internal object PtNative {
++    val available: Boolean = try {
++        System.loadLibrary("materialboard_pt")
++        true
++    } catch (e: Throwable) {
++        Log.w("PtBench", "path tracing library could not be loaded: $e")
++        false
++    }
++
++    /** Blocks for `seconds`. Fills [out] (see kb_pt.h). 0 = finished, 1 = cancelled, below 0 = refused. */
++    @JvmStatic external fun run(seconds: Int, threads: Int, out: DoubleArray): Int
++    @JvmStatic external fun cancel()
++    @JvmStatic external fun elapsedMs(): Long
++}
++
++/**
++ * The "Path tracing test" of Diagnostics: 5 seconds on one thread, then 30 seconds on every core, of a 160 x 90 path tracer with
++ * 1 sample a pixel over about 3,700 triangles and a BVH. It makes no picture. It saves one line with the rays per second, the
++ * frame time, a second-by-second series (to see the phone heat up and slow down) and the battery and heat at both ends; the line comes
++ * back in "Share report" with the other benchmark lines. The numbers are about the CPU, as a lightmap baker would use it.
++ */
++internal object PtBench {
++    private const val ONE_SECONDS = 5
++    private const val ALL_SECONDS = 30
++    private const val HEAD = 10   // kb_pt.h: kOutHead
++
++    @Volatile private var thread: Thread? = null
++    @Volatile private var phase: String = ""
++    @Volatile private var phaseSeconds: Int = 0
++
++    fun running(): Boolean = thread != null
++
++    /** "all 8 cores, 12 s of 30" for the screen while the test runs. */
++    fun status(): String = if (thread == null) "" else phase + ", " + (PtNative.elapsedMs() / 1000) + " s of " + phaseSeconds
++
++    fun cancel() { if (thread != null) PtNative.cancel() }
++
++    /** Starts the test on a thread of its own. Returns an empty string when it started, otherwise the reason it did not. */
++    fun start(context: Context): String {
++        if (!PtNative.available) return "The path tracing library could not be loaded on this phone"
++        val app = context.applicationContext
++        synchronized(this) {
++            if (thread != null) return "The path tracing test is already running"
++            val t = Thread({
++                try { runAll(app) } catch (e: Throwable) { Log.w("PtBench", "test failed: $e") }
++                finally { phase = ""; thread = null }
++            }, "kb-pt-bench")
++            thread = t
++            phase = "starting"
++            phaseSeconds = ONE_SECONDS
++            t.start()
++        }
++        return ""
++    }
++
++    /** The newest saved line of this test, or null. */
++    fun lastSaved(context: Context): String? = Bench.saved(context).lastOrNull { it.contains("path tracing test") }
++
++    private fun runAll(context: Context) {
++        val cores = Runtime.getRuntime().availableProcessors().coerceIn(1, 16)
++        val start = Bench.reading(context)
++        val one = DoubleArray(PT_OUT)
++        phase = "1 thread"; phaseSeconds = ONE_SECONDS
++        val r1 = PtNative.run(ONE_SECONDS, 1, one)
++        if (r1 < 0) return
++        var all: DoubleArray? = null
++        var r2 = 0
++        if (r1 == 0) {
++            val a = DoubleArray(PT_OUT)
++            phase = "all $cores cores"; phaseSeconds = ALL_SECONDS
++            r2 = PtNative.run(ALL_SECONDS, cores, a)
++            if (r2 >= 0) all = a
++        }
++        val end = Bench.reading(context)
++        val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
++        val line = format(
++            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date()), version, one, r1 == 1, all, r2 == 1, start, end
++        )
++        Bench.save(context, line)
++    }
++
++    private const val PT_OUT = HEAD + 2 * 120
++
++    private fun fmt(v: Double, digits: Int = 2) = String.format(Locale.US, "%." + digits + "f", v)
++    private fun deg(t: Int) = if (t < 0) "?" else String.format(Locale.US, "%.1f", t / 10.0)
++
++    /** Average of the Mrays/s samples from..until (indices of whole seconds). */
++    private fun avgRate(a: DoubleArray, from: Int, until: Int): Double {
++        var s = 0.0
++        var c = 0
++        for (i in from until until) { s += a[HEAD + 2 * i]; c++ }
++        return if (c > 0) s / c else 0.0
++    }
++
++    private fun describe(a: DoubleArray, cancelled: Boolean): String {
++        val secs = a[1]
++        val mrays = if (secs > 0) a[0] / 1e6 / secs else 0.0
++        val frameMs = if (a[2] > 0) secs * 1000.0 / a[2] else 0.0
++        return fmt(secs, 1) + " s, " + (a[6].toInt()) + (if (a[6].toInt() == 1) " thread" else " threads") + ": " +
++            fmt(mrays) + " Mrays/s, " + fmt(frameMs, 1) + " ms a frame (" + fmt(a[2], 0) + " frames)" + (if (cancelled) " (stopped early)" else "")
++    }
++
++    /** One line for the report. Kept apart from everything that reads the phone, so it can be tested on a computer. */
++    internal fun format(
++        stamp: String, version: String, one: DoubleArray, oneCancelled: Boolean, all: DoubleArray?, allCancelled: Boolean,
++        start: Bench.Reading, end: Bench.Reading,
++    ): String = buildString {
++        append(stamp).append("  ").append(version).append("  path tracing test: 160x90, 1 sample a pixel, up to 4 bounces with a shadow ray each, ")
++            .append(one[4].toInt()).append(" triangles, BVH ").append(one[5].toInt()).append(" nodes (built in ").append(fmt(one[7], 1)).append(" ms)")
++        append("  |  ").append(describe(one, oneCancelled))
++        if (all != null) {
++            append("  |  ").append(describe(all, allCancelled))
++            val n = all[8].toInt()
++            if (n >= 10) {
++                val first = avgRate(all, 0, 5)
++                val last = avgRate(all, n - 5, n)
++                append(", first 5 s ").append(fmt(first)).append(", last 5 s ").append(fmt(last))
++                if (first > 0) append(" (").append(fmt((last / first - 1.0) * 100.0, 0)).append("%)")
++            }
++            if (n > 0) {
++                append("  |  Mrays/s each second:")
++                for (i in 0 until n) append(' ').append(fmt(all[HEAD + 2 * i], 1))
++            }
++        }
++        val bad = one[9].toLong() + (all?.get(9)?.toLong() ?: 0L)
++        append("  |  mean brightness ").append(fmt(one[3])).append(if (bad > 0) ", $bad bad pixels" else "")
++        append("  |  battery ").append(if (start.percent >= 0) start.percent.toString() else "?").append("% to ").append(if (end.percent >= 0) end.percent.toString() else "?").append('%')
++        if (start.charging || end.charging) append(" (charging, so the drop means little)")
++        append(", ").append(deg(start.tempTenthsC)).append(" to ").append(deg(end.tempTenthsC)).append(" °C")
++        append(", heat level ").append(if (start.thermal >= 0) start.thermal.toString() else "?").append(" to ").append(if (end.thermal >= 0) end.thermal.toString() else "?")
++    }
++}
+diff --git a/app/src/main/jni/Android.mk b/app/src/main/jni/Android.mk
+index 1854307..42013ef 100644
+--- a/app/src/main/jni/Android.mk
++++ b/app/src/main/jni/Android.mk
+@@ -81,3 +81,12 @@ LOCAL_C_INCLUDES := $(LOCAL_PATH)/xatlas $(LOCAL_PATH)/meshoptimizer
+ LOCAL_CPPFLAGS := -std=c++17 -fno-rtti -fexceptions -fvisibility=hidden -O2 -DNDEBUG -DXA_MULTITHREADED=0 -ffunction-sections -fdata-sections
+ LOCAL_LDFLAGS := -Wl,--gc-sections
+ include $(BUILD_SHARED_LIBRARY)
++
++# kb_pt: a tiny path tracer for the Diagnostics "Path tracing test" (12.2.0 beta 76). It is a benchmark, not a renderer: it counts rays per second.
++# Loaded only when the test starts (see PtBench.kt).
++include $(CLEAR_VARS)
++LOCAL_MODULE := materialboard_pt
++LOCAL_SRC_FILES := kb_pt.cpp kb_pt_jni.cpp
++LOCAL_CPPFLAGS := -std=c++17 -fno-rtti -fno-exceptions -fvisibility=hidden -O2 -DNDEBUG -ffunction-sections -fdata-sections
++LOCAL_LDFLAGS := -Wl,--gc-sections
++include $(BUILD_SHARED_LIBRARY)
+diff --git a/app/src/main/jni/kb_pt.cpp b/app/src/main/jni/kb_pt.cpp
+new file mode 100644
+index 0000000..1bb23c7
+--- /dev/null
++++ b/app/src/main/jni/kb_pt.cpp
+@@ -0,0 +1,398 @@
++// kb_pt: see kb_pt.h. Plain C++17, no exceptions, no RTTI.
++#include "kb_pt.h"
++
++#include <algorithm>
++#include <atomic>
++#include <chrono>
++#include <cmath>
++#include <cstdint>
++#include <thread>
++#include <vector>
++
++namespace kbpt {
++namespace {
++
++constexpr int W = 160;
++constexpr int H = 90;
++constexpr int kMaxBounces = 4;
++constexpr float kPi = 3.14159265f;
++
++struct V3 { float x, y, z; };
++inline V3 operator+(V3 a, V3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
++inline V3 operator-(V3 a, V3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
++inline V3 operator*(V3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
++inline V3 operator*(V3 a, V3 b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
++inline float dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
++inline V3 cross(V3 a, V3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
++inline V3 norm(V3 a) { return a * (1.f / std::sqrt(dot(a, a))); }
++inline float comp(const V3& v, int axis) { return axis == 0 ? v.x : (axis == 1 ? v.y : v.z); }
++
++struct Tri { V3 v0, e1, e2, n; int mat; };
++// leaf: count > 0, a = first triangle; inner: count == 0, a and b = the two children
++struct Node { float lo[3]; float hi[3]; int a; int b; int count; };
++struct Mat { V3 albedo; V3 emit; };
++
++// the light: a square just under the ceiling, facing down
++constexpr float kLightLo = -0.3f;
++constexpr float kLightSize = 0.6f;
++constexpr float kLightY = 1.99f;
++constexpr float kLightArea = kLightSize * kLightSize;
++constexpr float kLightLe = 15.f;
++
++struct Scene {
++    std::vector<Tri> tris;
++    std::vector<Node> nodes;
++    Mat mats[4];
++};
++
++void addTri(std::vector<Tri>& t, V3 a, V3 b, V3 c, int mat) {
++    Tri r;
++    r.v0 = a; r.e1 = b - a; r.e2 = c - a;
++    r.n = norm(cross(r.e1, r.e2));
++    r.mat = mat;
++    t.push_back(r);
++}
++
++// a flat sheet o + u s + v t (s, t in 0..1) cut into cells x cells squares, two triangles each
++void addGrid(std::vector<Tri>& t, V3 o, V3 u, V3 v, int cells, int mat) {
++    const float k = 1.f / static_cast<float>(cells);
++    for (int i = 0; i < cells; i++) {
++        for (int j = 0; j < cells; j++) {
++            const V3 p00 = o + u * (i * k) + v * (j * k);
++            const V3 p10 = o + u * ((i + 1) * k) + v * (j * k);
++            const V3 p01 = o + u * (i * k) + v * ((j + 1) * k);
++            const V3 p11 = o + u * ((i + 1) * k) + v * ((j + 1) * k);
++            addTri(t, p00, p10, p11, mat);
++            addTri(t, p00, p11, p01, mat);
++        }
++    }
++}
++
++void addBox(std::vector<Tri>& t, V3 lo, V3 hi, int mat) {
++    const float dx = hi.x - lo.x, dy = hi.y - lo.y, dz = hi.z - lo.z;
++    addGrid(t, {lo.x, lo.y, lo.z}, {dx, 0, 0}, {0, 0, dz}, 1, mat);   // bottom
++    addGrid(t, {lo.x, hi.y, lo.z}, {dx, 0, 0}, {0, 0, dz}, 1, mat);   // top
++    addGrid(t, {lo.x, lo.y, hi.z}, {dx, 0, 0}, {0, dy, 0}, 1, mat);   // front
++    addGrid(t, {lo.x, lo.y, lo.z}, {dx, 0, 0}, {0, dy, 0}, 1, mat);   // back
++    addGrid(t, {lo.x, lo.y, lo.z}, {0, 0, dz}, {0, dy, 0}, 1, mat);   // left
++    addGrid(t, {hi.x, lo.y, lo.z}, {0, 0, dz}, {0, dy, 0}, 1, mat);   // right
++}
++
++int buildNode(Scene& s, std::vector<int>& idx, const std::vector<V3>& cen, const std::vector<Tri>& src, int first, int count) {
++    const int me = static_cast<int>(s.nodes.size());
++    s.nodes.push_back(Node{});
++    float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
++    float clo[3] = {1e30f, 1e30f, 1e30f}, chi[3] = {-1e30f, -1e30f, -1e30f};
++    for (int k = first; k < first + count; k++) {
++        const Tri& t = src[idx[k]];
++        const V3 p[3] = {t.v0, t.v0 + t.e1, t.v0 + t.e2};
++        for (int q = 0; q < 3; q++) {
++            for (int a = 0; a < 3; a++) {
++                lo[a] = std::min(lo[a], comp(p[q], a));
++                hi[a] = std::max(hi[a], comp(p[q], a));
++            }
++        }
++        for (int a = 0; a < 3; a++) {
++            clo[a] = std::min(clo[a], comp(cen[idx[k]], a));
++            chi[a] = std::max(chi[a], comp(cen[idx[k]], a));
++        }
++    }
++    Node n{};
++    for (int a = 0; a < 3; a++) { n.lo[a] = lo[a]; n.hi[a] = hi[a]; }
++    int axis = 0;
++    if (chi[1] - clo[1] > chi[axis] - clo[axis]) axis = 1;
++    if (chi[2] - clo[2] > chi[axis] - clo[axis]) axis = 2;
++    if (count <= 4 || chi[axis] - clo[axis] < 1e-6f) {
++        n.a = first; n.b = 0; n.count = count;
++        s.nodes[me] = n;
++        return me;
++    }
++    const int mid = first + count / 2;
++    std::nth_element(idx.begin() + first, idx.begin() + mid, idx.begin() + first + count,
++                     [&](int p, int q) { return comp(cen[p], axis) < comp(cen[q], axis); });
++    const int l = buildNode(s, idx, cen, src, first, mid - first);
++    const int r = buildNode(s, idx, cen, src, mid, first + count - mid);
++    n.a = l; n.b = r; n.count = 0;
++    s.nodes[me] = n;
++    return me;
++}
++
++void buildScene(Scene& s) {
++    s.mats[0] = {{0.70f, 0.70f, 0.70f}, {0, 0, 0}};   // white
++    s.mats[1] = {{0.70f, 0.12f, 0.10f}, {0, 0, 0}};   // red
++    s.mats[2] = {{0.12f, 0.60f, 0.15f}, {0, 0, 0}};   // green
++    s.mats[3] = {{0, 0, 0}, {kLightLe, kLightLe, kLightLe}};
++    std::vector<Tri> src;
++    src.reserve(4096);
++    addGrid(src, {-1, 0, -1}, {2, 0, 0}, {0, 0, 2}, 32, 0);   // floor, cut up so that the BVH has work to do
++    addGrid(src, {-1, 2, -1}, {2, 0, 0}, {0, 0, 2}, 8, 0);    // ceiling
++    addGrid(src, {-1, 0, -1}, {2, 0, 0}, {0, 2, 0}, 16, 0);   // back wall
++    addGrid(src, {-1, 0, -1}, {0, 0, 2}, {0, 2, 0}, 16, 1);   // left wall, red
++    addGrid(src, {1, 0, -1}, {0, 0, 2}, {0, 2, 0}, 16, 2);    // right wall, green
++    addBox(src, {-0.55f, 0.f, -0.60f}, {-0.10f, 1.10f, -0.15f}, 0);   // tall box
++    addBox(src, {0.15f, 0.f, -0.20f}, {0.60f, 0.55f, 0.25f}, 0);      // short box
++    addGrid(src, {kLightLo, kLightY, kLightLo}, {kLightSize, 0, 0}, {0, 0, kLightSize}, 1, 3);   // the light
++    std::vector<V3> cen(src.size());
++    for (size_t i = 0; i < src.size(); i++) cen[i] = src[i].v0 + (src[i].e1 + src[i].e2) * (1.f / 3.f);
++    std::vector<int> idx(src.size());
++    for (size_t i = 0; i < idx.size(); i++) idx[i] = static_cast<int>(i);
++    s.nodes.reserve(src.size());
++    buildNode(s, idx, cen, src, 0, static_cast<int>(src.size()));
++    s.tris.resize(src.size());
++    for (size_t i = 0; i < idx.size(); i++) s.tris[i] = src[idx[i]];
++}
++
++struct Rng {
++    uint32_t s;
++    inline float next() {
++        s ^= s << 13; s ^= s >> 17; s ^= s << 5;
++        return static_cast<float>(s >> 8) * (1.f / 16777216.f);
++    }
++};
++
++inline uint32_t seedFor(uint32_t pixel, uint32_t frame) {
++    uint32_t h = pixel * 747796405u + frame * 2891336453u + 1u;
++    h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
++    return h ? h : 1u;
++}
++
++inline bool boxHit(const Node& n, V3 o, V3 inv, float tmax) {
++    float a = (n.lo[0] - o.x) * inv.x, b = (n.hi[0] - o.x) * inv.x;
++    float t0 = std::max(0.f, std::min(a, b)), t1 = std::min(tmax, std::max(a, b));
++    a = (n.lo[1] - o.y) * inv.y; b = (n.hi[1] - o.y) * inv.y;
++    t0 = std::max(t0, std::min(a, b)); t1 = std::min(t1, std::max(a, b));
++    a = (n.lo[2] - o.z) * inv.z; b = (n.hi[2] - o.z) * inv.z;
++    t0 = std::max(t0, std::min(a, b)); t1 = std::min(t1, std::max(a, b));
++    return t0 <= t1;
++}
++
++inline bool triHit(const Tri& t, V3 o, V3 d, float tmax, float& tOut) {
++    const V3 p = cross(d, t.e2);
++    const float det = dot(t.e1, p);
++    if (std::fabs(det) < 1e-9f) return false;
++    const float invDet = 1.f / det;
++    const V3 sv = o - t.v0;
++    const float u = dot(sv, p) * invDet;
++    if (u < 0.f || u > 1.f) return false;
++    const V3 q = cross(sv, t.e1);
++    const float v = dot(d, q) * invDet;
++    if (v < 0.f || u + v > 1.f) return false;
++    const float tt = dot(t.e2, q) * invDet;
++    if (tt < 1e-4f || tt >= tmax) return false;
++    tOut = tt;
++    return true;
++}
++
++inline V3 invDir(V3 d) {
++    auto inv = [](float c) { return 1.f / (std::fabs(c) < 1e-8f ? std::copysign(1e-8f, c) : c); };
++    return {inv(d.x), inv(d.y), inv(d.z)};
++}
++
++// nearest hit closer than tBest (in/out); returns the triangle index or -1
++int closest(const Scene& s, V3 o, V3 d, float& tBest) {
++    const V3 inv = invDir(d);
++    int stack[64];
++    int sp = 0;
++    stack[sp++] = 0;
++    int best = -1;
++    while (sp > 0) {
++        const Node& n = s.nodes[stack[--sp]];
++        if (!boxHit(n, o, inv, tBest)) continue;
++        if (n.count > 0) {
++            for (int k = n.a; k < n.a + n.count; k++) {
++                float tt;
++                if (triHit(s.tris[k], o, d, tBest, tt)) { tBest = tt; best = k; }
++            }
++        } else if (sp < 62) {
++            stack[sp++] = n.b;
++            stack[sp++] = n.a;
++        }
++    }
++    return best;
++}
++
++// any hit closer than tmax (a shadow ray)
++bool anyHit(const Scene& s, V3 o, V3 d, float tmax) {
++    const V3 inv = invDir(d);
++    int stack[64];
++    int sp = 0;
++    stack[sp++] = 0;
++    while (sp > 0) {
++        const Node& n = s.nodes[stack[--sp]];
++        if (!boxHit(n, o, inv, tmax)) continue;
++        if (n.count > 0) {
++            for (int k = n.a; k < n.a + n.count; k++) {
++                float tt;
++                if (triHit(s.tris[k], o, d, tmax, tt)) return true;
++            }
++        } else if (sp < 62) {
++            stack[sp++] = n.b;
++            stack[sp++] = n.a;
++        }
++    }
++    return false;
++}
++
++inline V3 cosineDir(V3 n, float u1, float u2) {
++    const float r = std::sqrt(u1), phi = 6.2831853f * u2;
++    const float x = r * std::cos(phi), y = r * std::sin(phi), z = std::sqrt(std::max(0.f, 1.f - u1));
++    const V3 a = std::fabs(n.x) > 0.9f ? V3{0, 1, 0} : V3{1, 0, 0};
++    const V3 t = norm(cross(a, n));
++    const V3 b = cross(n, t);
++    return norm(t * x + b * y + n * z);
++}
++
++// one path: a ray, then per bounce one shadow ray to a random point of the light and one ray for the next bounce
++V3 trace(const Scene& s, V3 o, V3 d, Rng& rng, uint64_t& rays) {
++    V3 L{0, 0, 0}, thr{1, 1, 1};
++    for (int depth = 0; depth <= kMaxBounces; depth++) {
++        float t = 1e30f;
++        rays++;
++        const int ti = closest(s, o, d, t);
++        if (ti < 0) break;
++        const Tri& tri = s.tris[ti];
++        const Mat& m = s.mats[tri.mat];
++        if (m.emit.x > 0.f) {
++            if (depth == 0) L = L + thr * m.emit;   // lower bounces see the light through the shadow rays instead
++            break;
++        }
++        V3 n = tri.n;
++        if (dot(n, d) > 0.f) n = n * -1.f;
++        const V3 po = o + d * t + n * 1e-3f;
++        const V3 lp = {kLightLo + rng.next() * kLightSize, kLightY, kLightLo + rng.next() * kLightSize};
++        const V3 toL = lp - po;
++        const float d2 = dot(toL, toL);
++        const float dist = std::sqrt(d2);
++        const V3 wl = toL * (1.f / dist);
++        const float cosS = dot(n, wl), cosL = wl.y;
++        if (cosS > 0.f && cosL > 0.f) {
++            rays++;
++            if (!anyHit(s, po, wl, dist - 2e-3f)) {
++                const float g = cosS * cosL * kLightArea / d2;
++                const float k = kLightLe * g / kPi;
++                L = L + thr * m.albedo * V3{k, k, k};
++            }
++        }
++        thr = thr * m.albedo;
++        d = cosineDir(n, rng.next(), rng.next());
++        o = po;
++    }
++    return L;
++}
++
++std::atomic<bool> gStop{false};
++std::atomic<bool> gBusy{false};
++std::atomic<long long> gElapsedMs{0};
++
++}  // namespace
++
++void cancel() { gStop.store(true); }
++long long elapsedMs() { return gElapsedMs.load(); }
++
++int run(int seconds, int threads, double* out, int outLen) {
++    if (!out || outLen < kOutLen) return -1;
++    if (seconds < 1) seconds = 1;
++    if (seconds > kMaxSeconds) seconds = kMaxSeconds;
++    if (threads < 1) threads = 1;
++    if (threads > 16) threads = 16;
++    bool expected = false;
++    if (!gBusy.compare_exchange_strong(expected, true)) return -2;
++    gStop.store(false);
++    gElapsedMs.store(0);
++    for (int i = 0; i < outLen; i++) out[i] = 0.0;
++
++    using Clock = std::chrono::steady_clock;
++    const auto b0 = Clock::now();
++    Scene scene;
++    buildScene(scene);
++    const double buildMs = std::chrono::duration<double, std::milli>(Clock::now() - b0).count();
++
++    std::atomic<int64_t> rowCounter{0};
++    std::atomic<int64_t> rowsDone{0};
++    std::atomic<uint64_t> raysTotal{0};
++    std::atomic<bool> done{false};
++    std::vector<double> sums(static_cast<size_t>(threads), 0.0);
++    std::vector<uint64_t> nans(static_cast<size_t>(threads), 0);
++    const Scene& sc = scene;
++
++    auto worker = [&](int ti) {
++        double sum = 0.0;
++        uint64_t bad = 0;
++        const float tanHalf = 0.3839f;   // 42 degrees across, the camera looks into the open front of the box
++        const float aspect = static_cast<float>(W) / static_cast<float>(H);
++        const V3 eye = {0.f, 1.f, 3.4f};
++        while (!done.load(std::memory_order_relaxed)) {
++            const int64_t r = rowCounter.fetch_add(1, std::memory_order_relaxed);
++            const int y = static_cast<int>(r % H);
++            const uint32_t frame = static_cast<uint32_t>(r / H);
++            uint64_t rays = 0;
++            double rowSum = 0.0;
++            for (int x = 0; x < W; x++) {
++                Rng rng{seedFor(static_cast<uint32_t>(y * W + x), frame)};
++                const float u = ((x + rng.next()) / W * 2.f - 1.f) * aspect * tanHalf;
++                const float v = (1.f - (y + rng.next()) / H * 2.f) * tanHalf;
++                const V3 c = trace(sc, eye, norm(V3{u, v, -1.f}), rng, rays);
++                if (!(c.x == c.x && c.y == c.y && c.z == c.z)) { bad++; continue; }
++                rowSum += static_cast<double>(c.x) + c.y + c.z;
++            }
++            sum += rowSum;
++            raysTotal.fetch_add(rays, std::memory_order_relaxed);
++            rowsDone.fetch_add(1, std::memory_order_relaxed);
++        }
++        sums[static_cast<size_t>(ti)] = sum;
++        nans[static_cast<size_t>(ti)] = bad;
++    };
++
++    std::vector<std::thread> pool;
++    pool.reserve(static_cast<size_t>(threads));
++    const auto t0 = Clock::now();
++    for (int i = 0; i < threads; i++) pool.emplace_back(worker, i);
++
++    // the main thread only watches the clock: it writes one sample a second and ends the run
++    int samples = 0;
++    double lastT = 0.0;
++    uint64_t lastRays = 0;
++    int64_t lastRows = 0;
++    bool cancelled = false;
++    for (;;) {
++        std::this_thread::sleep_for(std::chrono::milliseconds(20));
++        const double now = std::chrono::duration<double>(Clock::now() - t0).count();
++        gElapsedMs.store(static_cast<long long>(now * 1000.0));
++        if (gStop.load()) { cancelled = true; break; }
++        if (now >= seconds) break;
++        if (samples < kMaxSeconds && now - lastT >= 1.0) {
++            const uint64_t rays = raysTotal.load(std::memory_order_relaxed);
++            const int64_t rows = rowsDone.load(std::memory_order_relaxed);
++            const double dt = now - lastT;
++            out[kOutHead + 2 * samples] = static_cast<double>(rays - lastRays) / 1e6 / dt;
++            out[kOutHead + 2 * samples + 1] = static_cast<double>(rows - lastRows) / H / dt;
++            samples++;
++            lastT = now;
++            lastRays = rays;
++            lastRows = rows;
++        }
++    }
++    done.store(true);
++    for (auto& th : pool) th.join();
++    const double elapsed = std::chrono::duration<double>(Clock::now() - t0).count();
++
++    double sum = 0.0;
++    uint64_t bad = 0;
++    for (int i = 0; i < threads; i++) { sum += sums[static_cast<size_t>(i)]; bad += nans[static_cast<size_t>(i)]; }
++    const int64_t rows = rowsDone.load();
++    out[0] = static_cast<double>(raysTotal.load());
++    out[1] = elapsed;
++    out[2] = static_cast<double>(rows) / H;
++    out[3] = rows > 0 ? sum / (static_cast<double>(rows) * W * 3.0) : 0.0;
++    out[4] = static_cast<double>(scene.tris.size());
++    out[5] = static_cast<double>(scene.nodes.size());
++    out[6] = threads;
++    out[7] = buildMs;
++    out[8] = samples;
++    out[9] = static_cast<double>(bad);
++    gElapsedMs.store(0);
++    gBusy.store(false);
++    return cancelled ? 1 : 0;
++}
++
++}  // namespace kbpt
+diff --git a/app/src/main/jni/kb_pt.h b/app/src/main/jni/kb_pt.h
+new file mode 100644
+index 0000000..0820888
+--- /dev/null
++++ b/app/src/main/jni/kb_pt.h
+@@ -0,0 +1,28 @@
++// kb_pt: a tiny path tracer used only as a benchmark (Diagnostics, "Path tracing test"). No JNI in this file, so it can be tested on a
++// desktop. It traces a small Cornell box made of triangles (about 3,700) through a BVH, 160 x 90 pixels, 1 sample a pixel, up to 4
++// bounces, each bounce with one shadow ray to the light. It makes no picture; it counts rays and keeps one brightness number as a sanity
++// check. The point is a rays-per-second number for the phone that a future lightmap baker can be planned on.
++#pragma once
++
++namespace kbpt {
++
++constexpr int kMaxSeconds = 120;
++constexpr int kOutHead = 10;
++constexpr int kOutLen = kOutHead + 2 * kMaxSeconds;
++
++// run() fills `out` (outLen doubles, at least kOutLen):
++//   [0] rays traced      [1] seconds (measured)   [2] frames (rows done / 90)   [3] mean brightness per colour channel
++//   [4] triangles        [5] BVH nodes            [6] threads used              [7] scene build time, ms
++//   [8] n, the number of whole seconds sampled    [9] pixels that came out as not-a-number (should be 0)
++//   [kOutHead + 2 i] million rays per second during second i,   [kOutHead + 2 i + 1] frames per second during second i
++// Returns 0 when the time ran out, 1 when cancel() ended it early (the numbers so far are valid), -1 for bad arguments, -2 when
++// another run is in progress.
++int run(int seconds, int threads, double* out, int outLen);
++
++// Ends a run in progress as soon as the threads notice (within a row of pixels).
++void cancel();
++
++// Milliseconds since the run in progress started; 0 when none is running.
++long long elapsedMs();
++
++}  // namespace kbpt
+diff --git a/app/src/main/jni/kb_pt_jni.cpp b/app/src/main/jni/kb_pt_jni.cpp
+new file mode 100644
+index 0000000..d6d1bc3
+--- /dev/null
++++ b/app/src/main/jni/kb_pt_jni.cpp
+@@ -0,0 +1,22 @@
++// JNI side of kb_pt: com.expressive.keyboard.PtNative. The result array is copied out once, after the run.
++#include <jni.h>
++
++#include <vector>
++
++#include "kb_pt.h"
++
++#define FN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_com_expressive_keyboard_PtNative_##name
++
++// blocks until the run ends (seconds), so call it from a thread of your own
++FN(jint, run)(JNIEnv* e, jclass, jint seconds, jint threads, jdoubleArray out) {
++    if (!out) return -1;
++    const jsize n = e->GetArrayLength(out);
++    std::vector<double> buf(static_cast<size_t>(n), 0.0);
++    const int r = kbpt::run(seconds, threads, buf.data(), static_cast<int>(n));
++    if (r >= 0) e->SetDoubleArrayRegion(out, 0, n, buf.data());
++    return r;
++}
++
++FN(void, cancel)(JNIEnv*, jclass) { kbpt::cancel(); }
++
++FN(jlong, elapsedMs)(JNIEnv*, jclass) { return static_cast<jlong>(kbpt::elapsedMs()); }
+diff --git a/release-notes/12.2.0beta76.md b/release-notes/12.2.0beta76.md
+new file mode 100644
+index 0000000..2ffd03f
+--- /dev/null
++++ b/release-notes/12.2.0beta76.md
+@@ -0,0 +1,8 @@
++**12.2.0 beta 76**
++
++- **Path tracing test (Diagnostics):** a new section, **Path tracing test (beta)**, in Settings, Diagnostics. It runs a tiny path tracer on the processor and measures how many rays a second the phone traces. The scene is a Cornell box of about 3,700 triangles behind a BVH, 160 x 90 pixels, 1 sample a pixel, up to 4 bounces with one shadow ray each. It makes no picture. This is the number the lightmap baker (offline path tracing) will be planned on; nothing in PocketLight uses it yet.
++- **What the test does:** 5 seconds on one thread, then 30 seconds on every core. It saves one line with the rays a second (millions), the frame time, the rays a second of **each second** (so you can see the phone heat up and slow down), the first 5 s against the last 5 s, and the battery, battery temperature and heat level at both ends. The line is in **Share report**, with the other benchmark lines. Stop it any time: the numbers so far are saved.
++- **How to take the number:** close other apps, unplug the charger if you can, keep the screen open and awake, and start it on a cool phone. Run it a second time right after the first to see the hot-phone number.
++- **Not in this version:** a GPU test (compute shaders), a baker, a picture. Those wait for the number.
++- **Native library:** a new small library, `materialboard_pt` (plain C++, no third-party code), loaded only when the test starts. The APK grows by a few tens of KB for each of the two ABIs (not measured).
++- **Tested:** nothing was compiled and nothing was run on a phone. Run the **Test path tracing** workflow on GitHub (it builds `kb_pt.cpp` with AddressSanitizer and UBSan and checks the scene, brightness, thread agreement and cancel). Its rays a second are the runner's, not the phone's. Then send the Redmi 9C report.
+diff --git a/tools/pt-test/pt_test.cpp b/tools/pt-test/pt_test.cpp
+new file mode 100644
+index 0000000..f2e07da
+--- /dev/null
++++ b/tools/pt-test/pt_test.cpp
+@@ -0,0 +1,52 @@
++// Desktop test of kb_pt.cpp (the path tracer behind the Diagnostics "Path tracing test"). Run by the workflow "Test path tracing".
++#include <chrono>
++#include <cmath>
++#include <cstdio>
++#include <thread>
++#include <vector>
++
++#include "kb_pt.h"
++
++static int failures = 0;
++#define CHECK(cond, ...) do { if (!(cond)) { failures++; std::printf("FAIL: "); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
++
++int main() {
++    std::vector<double> a(kbpt::kOutLen), b(kbpt::kOutLen);
++
++    // too small an array is refused
++    CHECK(kbpt::run(1, 1, a.data(), 5) == -1, "a short array must be refused");
++
++    const int r1 = kbpt::run(2, 1, a.data(), static_cast<int>(a.size()));
++    const int r4 = kbpt::run(2, 4, b.data(), static_cast<int>(b.size()));
++    CHECK(r1 == 0 && r4 == 0, "runs must finish (got %d and %d)", r1, r4);
++    std::printf("1 thread : %.2f Mrays/s, %.1f frames/s, %d triangles, %d nodes, built in %.1f ms, brightness %.3f, %d samples\n",
++                a[0] / 1e6 / a[1], a[2] / a[1], static_cast<int>(a[4]), static_cast<int>(a[5]), a[7], a[3], static_cast<int>(a[8]));
++    std::printf("4 threads: %.2f Mrays/s, %.1f frames/s, brightness %.3f\n", b[0] / 1e6 / b[1], b[2] / b[1], b[3]);
++
++    CHECK(a[0] > 1000 && b[0] > 1000, "rays must be traced");
++    CHECK(a[4] > 3000 && a[4] < 5000, "triangle count %.0f is not the expected 3,700 or so", a[4]);
++    CHECK(a[5] > 100, "BVH has too few nodes (%.0f)", a[5]);
++    CHECK(a[3] > 0.02 && a[3] < 3.0, "mean brightness %.4f is outside 0.02 to 3 (the picture is black or blown out)", a[3]);
++    CHECK(a[9] == 0 && b[9] == 0, "pixels came out as not-a-number");
++    CHECK(a[8] >= 1 && b[8] >= 1, "no per-second sample was written");
++    CHECK(a[kbpt::kOutHead] > 0.0, "the first second has no rate");
++    // the same seeds per pixel and frame: the average picture must not depend on the number of threads
++    CHECK(std::fabs(a[3] - b[3]) < 0.05 * a[3], "brightness differs between 1 and 4 threads: %.4f and %.4f", a[3], b[3]);
++
++    // cancel ends a long run early, and the numbers so far are valid
++    std::vector<double> c(kbpt::kOutLen);
++    int rc = -9;
++    std::thread t([&] { rc = kbpt::run(30, 2, c.data(), static_cast<int>(c.size())); });
++    std::this_thread::sleep_for(std::chrono::milliseconds(400));
++    const auto t0 = std::chrono::steady_clock::now();
++    kbpt::cancel();
++    t.join();
++    const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
++    CHECK(rc == 1, "a cancelled run must return 1 (got %d)", rc);
++    CHECK(took < 3.0, "cancel took %.2f s", took);
++    CHECK(c[0] > 0 && c[1] < 5.0, "the numbers of a cancelled run must be valid");
++    CHECK(kbpt::elapsedMs() == 0, "elapsedMs must be 0 after a run");
++
++    if (failures == 0) std::printf("ALL OK\n");
++    return failures == 0 ? 0 : 1;
++}

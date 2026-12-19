@@ -81,3 +81,12 @@ LOCAL_C_INCLUDES := $(LOCAL_PATH)/xatlas $(LOCAL_PATH)/meshoptimizer
 LOCAL_CPPFLAGS := -std=c++17 -fno-rtti -fexceptions -fvisibility=hidden -O2 -DNDEBUG -DXA_MULTITHREADED=0 -ffunction-sections -fdata-sections
 LOCAL_LDFLAGS := -Wl,--gc-sections
 include $(BUILD_SHARED_LIBRARY)
+
+# kb_pt: a tiny path tracer for the Diagnostics "Path tracing test" (12.2.0 beta 76). It is a benchmark, not a renderer: it counts rays per second.
+# Loaded only when the test starts (see PtBench.kt).
+include $(CLEAR_VARS)
+LOCAL_MODULE := materialboard_pt
+LOCAL_SRC_FILES := kb_pt.cpp kb_pt_jni.cpp
+LOCAL_CPPFLAGS := -std=c++17 -fno-rtti -fno-exceptions -fvisibility=hidden -O2 -DNDEBUG -ffunction-sections -fdata-sections
+LOCAL_LDFLAGS := -Wl,--gc-sections
+include $(BUILD_SHARED_LIBRARY)

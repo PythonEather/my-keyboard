@@ -162,7 +162,7 @@ internal object Bench {
 
     private fun file(context: Context) = File(context.filesDir, FILE)
 
-    private fun save(context: Context, line: String) {
+    internal fun save(context: Context, line: String) {
         runCatching {
             val f = file(context)
             val old = if (f.exists()) f.readLines() else emptyList()

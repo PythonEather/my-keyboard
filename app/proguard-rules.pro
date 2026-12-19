@@ -58,3 +58,8 @@
 -keep class com.expressive.keyboard.NavNative {
     native <methods>;
 }
+
+# path tracing test (12.2.0 beta 76): JNI looks these static native methods up by name (kb_pt_jni.cpp)
+-keep class com.expressive.keyboard.PtNative {
+    native <methods>;
+}

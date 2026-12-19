@@ -151,6 +151,9 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
 
     BenchSection(onChanged = { tick++ })
 
+    // ---- 12.2.0 beta 76: the path tracing test (rays per second on the CPU)
+    PathTracingSection(onChanged = { tick++ })
+
     // ---- 12.1.0 beta 6: where plugins send data (addresses and amounts only)
     SecurityLedgerSection()
 
@@ -283,6 +286,55 @@ internal fun BenchSection(onChanged: () -> Unit) {
             Toast.makeText(context, tr("Deleted"), Toast.LENGTH_SHORT).show()
             onChanged()
         })
+    }
+}
+
+/**
+ * 12.2.0 beta 76: the path tracing test. 5 seconds on one thread, then 30 seconds on every core; the saved line (rays per second, frame
+ * time, second-by-second series, battery and heat) comes back in "Share report". The test runs on a thread of its own (see PtBench).
+ */
+@Composable
+internal fun PathTracingSection(onChanged: () -> Unit) {
+    val context = LocalContext.current
+    var running by remember { mutableStateOf(PtBench.running()) }
+    var status by remember { mutableStateOf(PtBench.status()) }
+    var last by remember { mutableStateOf(PtBench.lastSaved(context)) }
+    LaunchedEffect(running) {
+        if (running) {
+            while (PtBench.running()) { status = PtBench.status(); delay(500) }
+            running = false
+            last = PtBench.lastSaved(context)
+            onChanged()
+        }
+    }
+    SettingsSection("Path tracing test (beta)", collapsible = true) {
+        InfoCard(
+            Icons.Rounded.Info,
+            "Measures how many rays a second the processor traces, with a small path tracer (160 x 90, 1 sample a pixel, about 3,700 triangles). It makes no picture. Close other apps, unplug the charger if you can, keep this screen open and the phone awake. The test takes 35 seconds and heats the phone, so the report shows how much slower it gets. The result is saved with the other benchmark lines and sent by \"Share report\"."
+        )
+        if (!running) {
+            ActionItem(
+                Icons.Rounded.Speed, "Start the path tracing test", "5 seconds on one thread, then 30 seconds on all cores",
+                onClick = {
+                    val err = PtBench.start(context)
+                    if (err.isEmpty()) { running = true; status = PtBench.status() }
+                    else Toast.makeText(context, tr(err), Toast.LENGTH_LONG).show()
+                }
+            )
+        } else {
+            ActionItem(
+                Icons.Rounded.Refresh, tr("Stop the path tracing test") + " (" + status + ")", "The numbers so far are saved",
+                onClick = { PtBench.cancel() }
+            )
+        }
+        last?.let { text ->
+            GroupItem {
+                Text(
+                    text, Modifier.fillMaxWidth().padding(16.dp), style = MaterialTheme.typography.bodySmall,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                )
+            }
+        }
     }
 }
 

@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 76
+
+- **Path tracing test** in Diagnostics: a tiny path tracer (160 x 90, 1 sample a pixel, about 3,700 triangles, BVH) that measures rays a second on one thread and on all cores for 30 seconds, with a second-by-second series for the heat drift. It is a benchmark for planning the lightmap baker, not a renderer. The result is in "Share report"
+
 ## 12.2.0 beta 75
 
 - **Digit keys hold more symbols** (fractions, subscripts, maths, currencies, arrows). The plain hold symbol and the swipe-up symbol are the same as before
