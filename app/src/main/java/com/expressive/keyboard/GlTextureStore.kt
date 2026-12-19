@@ -27,7 +27,8 @@ internal object GlTextureFiles {
     /** false when the plugin has no such file (or, for a `user:` source, the user has not chosen a picture). */
     fun register(ctx: Context, plugin: KeyboardPlugin, path: String): Boolean {
         GlTextures.userOption(path)?.let { return registerUser(ctx.applicationContext, plugin, path, it) }
-        val stored = plugin.files[path] ?: return false
+        // 12.2.0 beta 77: a picture a mod made while it runs (kb.bake.texture) is known by registerBytes, so it is not "a file missing from the .zip"
+        val stored = plugin.files[path] ?: return map.containsKey(plugin.id + "/" + path)
         val app = ctx.applicationContext
         var stamp = (if (BetaPrefs.textureQuickStamp) quickStamp(stored) else stored.hashCode()) * 31 + stored.length
         if (stored.startsWith(PluginParser.MEDIA_MARK)) {

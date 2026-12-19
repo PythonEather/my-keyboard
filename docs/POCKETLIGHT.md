@@ -396,6 +396,35 @@ const cells = kb.fnl.grid(n, { x: 0, z: 0, nx: 64, nz: 64 });   // from QuickJS 
 
 Limits: 8 generators per mod and 262144 values in one grid. The noise works on 32-bit floats, so keep positions below about 100000. A grid is computed in one call on the script thread (for Lua that is the main thread, see `kb.slice`): a large grid with several octaves takes a moment, so cut a big terrain into several grids over several frames. The plugin log prints `fnl: generator`, the time of the first three grids (`fnl: grid 128 x 128 (16384 values), … ms`) and up to three slow grids (50 ms or more). The time on a phone is not known until a mod measures it there.
 
+## Lightmap baker (`kb.bake`, Lua and JavaScript, 12.2.0 beta 77)
+
+Bakes light into pictures once, so the 3D scene only has to draw a picture while playing. A mod describes flat rectangles that get a picture (surfaces), boxes and meshes that block and bounce light, and lights; the baker traces light for every texel of every surface on the processor, on a background thread, in tiles. It never runs while a frame is drawn, and a bake is a "start it and wait" job: a big bake takes seconds to minutes on a phone. Check `kb.supports("bake")`.
+
+```lua
+local b = kb.bake.create({ samples = 64, bounces = 2, sky = { top = { 0.45, 0.6, 0.9 }, bottom = { 0.2, 0.2, 0.22 } }, ambient = { 0.03, 0.03, 0.04 } })
+-- a floor of 16 x 16 metres: it covers origin + u s + v t and faces the way u x v points (here up). A built-in `plane` of size 16 has the same corners.
+kb.bake.addSurface(b, "floor", { origin = { -8, 0, 8 }, u = { 16, 0, 0 }, v = { 0, 0, -16 }, albedo = { 0.8, 0.75, 0.7 }, texel = 0.125 })
+kb.bake.addBoxes(b, { { pos = { 0, 1, 0 }, size = { 1, 1, 1 }, rot = { 0, 30, 0 } } }, { albedo = { 0.7, 0.7, 0.7 } })   -- blocks and bounces light
+kb.bake.addLight(b, { type = "sun", dir = { -0.4, -1, -0.3 }, color = { 1, 0.95, 0.85 }, intensity = 1.2 })
+kb.bake.run(b)                                    -- returns at once
+-- later (a timer, or each frame):
+local s = kb.bake.status(b)                       -- s.state: "empty", "baking", "ready", "failed" or "cancelled"; s.progress 0 to 1
+if s.ready then
+  local path = kb.bake.texture(b, "floor")        -- the picture is now known to the 3D scene; use it as material = { texture = path, unlit = true } on a plane
+  kb.bake.save(b, "floor")                        -- keep it in the mod's files, so the next start can skip the bake
+end
+-- next start: local path = kb.bake.load("floor")  (nil when nothing was saved)
+```
+
+- `kb.bake.create(opts)`: `samples` (64, paths for the bounced light of each texel, 1 to 4096), `bounces` (2, 0 to 8; 0 means only the light of the lights, with shadows), `threads` (0 = all cores but one, 1 to 8), `smooth` (1, passes of a 3 x 3 blur on the bounced light only, 0 to 4), `sky = { top, bottom }` (the light a path finds when it leaves the scene), `ambient` (flat light added everywhere), `exposure` (1, 0 to 16).
+- `kb.bake.addSurface(b, name, { origin, u, v, albedo, texel })`: the name uses Latin letters, digits, `-` and `_`. The picture is the rectangle's colour (`albedo`, 0 to 1) times the light that reaches it, times `exposure`, cut at 1. Its size is the length of `u` and `v` divided by `texel` (0.25), rounded up to a power of two between 4 and 1024; `width` and `height` set the texels yourself. Texel (0, 0) is at s = 0, t = 0. A surface also blocks light for the other surfaces.
+- `kb.bake.addBoxes(b, list, { albedo })` (the same boxes as `kb.physics.addBoxes`: `pos`, half sizes `size`, `rot` in degrees) and `kb.bake.addMesh(b, { vertices, indices, albedo })` (flat lists, indices counting from 0) add things that block and bounce light. Faces are lit from both sides.
+- `kb.bake.addLight(b, { type, ... })`: `type = "sun"` with `dir` (the way the light travels), or `type = "point"` with `pos` and `range` (0 fades with `1 / (1 + d^2)`, like the 3D scene). `color` and `intensity` as in the scene. Up to 8 lights. Adding things only works while no bake runs.
+- `kb.bake.run(b)` returns `true` when the bake started and `false` when one already runs. `kb.bake.cancel(b)` stops it at the next tile (state `"cancelled"`). `kb.bake.status(b)` also gives `ms`, `rays`, `mrays` (million rays a second), `triangles`, `threads`, `surfaces` and `error`. The first finished status is written to the plugin log with the time and the rays a second.
+- `kb.bake.texture(b, name)` gives the path of a finished picture (`nil` when the bake is not ready); `save` and `load` keep a picture as `bake_<name>.png` in the mod's files (they count against the mod's file quota). `clear(b)` forgets everything, `destroy(b)` frees the bake. A mod that stops frees its bakes, and a bake that is running stops at its next tile.
+
+The same numbers always give the same picture, whatever the number of threads. Limits: 4 bakes per mod, 32 surfaces, 1,048,576 texels in all (a 1024 x 1024 picture is the whole budget), 400,000 triangles (surfaces, boxes and meshes together), 8 lights, 20000 boxes per call. The tracer is plain C++ with no third-party code, loaded the first time a mod calls it.
+
 ## Save data (`kb.saves`, Lua and JS, beta 76)
 
 ```lua

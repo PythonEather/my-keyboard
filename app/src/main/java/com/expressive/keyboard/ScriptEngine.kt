@@ -622,6 +622,8 @@ object ScriptHost {
         if (src.contains("kb.physics")) PluginPhysics.warmUp()
         // 12.2.0 beta 73: the same for navigation meshes (kb.nav)
         if (src.contains("kb.nav")) PluginNav.warmUp()
+        // 12.2.0 beta 77: the same for the lightmap baker (kb.bake)
+        if (src.contains("kb.bake")) PluginBake.warmUp()
         var ok = false
         exec(m, maxOf(LOAD_BUDGET_MS, m.plugin.callBudgetMs.toLong()), "load") {
             runtime.load(bindings(m), PRELUDE + "\n" + preludeExtra(context), src, p.id + (if (p.scriptEngine == PluginScriptEngine.LUA) ".lua" else ".js"))
@@ -692,6 +694,7 @@ object ScriptHost {
         m.runtime.close()
         PluginPhysics.release(m.plugin.id)
         PluginNav.release(m.plugin.id)
+        PluginBake.release(m.plugin.id)
         PluginFnl.release(m.plugin.id)
         GlSupport.tiles.clearPlugin(m.plugin.id)
         PluginMemory.onUnloaded(m.plugin.id)
@@ -2217,6 +2220,11 @@ object ScriptHost {
         kb["physics"] = PluginPhysics.api(id)
         // navigation meshes (Recast + Detour): kb.nav.create / addMesh / addBoxes / bake / find ..., see POCKETLIGHT.md "Navigation meshes". The library is loaded on the first call.
         kb["nav"] = PluginNav.api(id)
+        // lightmap baker: kb.bake.create / addSurface / addBoxes / addLight / run / status / texture ..., see POCKETLIGHT.md "Lightmap baker". The library is loaded on the first call.
+        kb["bake"] = PluginBake.api(id, BakeIo(
+            write = { name, bytes -> val f = modFile(ctx, m, name); checkQuota(ctx, m, bytes.size, f); f.writeBytes(bytes) },
+            read = { name -> modFile(ctx, m, name).takeIf { it.exists() }?.readBytes() }
+        ))
         // terrain noise (FastNoiseLite): kb.fnl.create / get / warp / grid / destroy, see POCKETLIGHT.md "Terrain noise". Plain Java, nothing to load.
         kb["fnl"] = PluginFnl.api(id)
         // maps, entities and models as separate files of the mod: kb.loadMap("maps/valley.json"), kb.loadEntity("villager")
@@ -2313,6 +2321,7 @@ object ScriptHost {
                 "noiseGrid" -> BetaPrefs.nativeNoise
                 "physics" -> PluginPhysics.available
                 "nav" -> PluginNav.available
+                "bake" -> PluginBake.available
                 "fnl" -> PluginFnl.available
                 else -> false
             }

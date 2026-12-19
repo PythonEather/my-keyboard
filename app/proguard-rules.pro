@@ -63,3 +63,8 @@
 -keep class com.expressive.keyboard.PtNative {
     native <methods>;
 }
+
+# kb.bake: JNI looks these static native methods up by name (kb_bake_jni.cpp)
+-keep class com.expressive.keyboard.BakeNative {
+    native <methods>;
+}

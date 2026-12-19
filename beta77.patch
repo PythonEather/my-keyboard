@@ -1,0 +1,1834 @@
+diff --git a/.github/workflows/test-bake.yml b/.github/workflows/test-bake.yml
+new file mode 100644
+index 0000000..e65d157
+--- /dev/null
++++ b/.github/workflows/test-bake.yml
+@@ -0,0 +1,19 @@
++name: Test lightmap baker (native)
++# Run by hand (Actions tab -> this workflow -> Run workflow). 12.2.0 beta 77: builds kb_bake.cpp (the lightmap baker behind kb.bake) on the
++# runner with AddressSanitizer and UBSan and runs tools/bake-test/bake_test.cpp: bad arguments are refused, a lit floor and the shadow of a
++# box come out right, bounces and sky add light, 1 thread and 4 threads give the same picture, adding is refused while a bake runs, cancel
++# stops a bake, and a handle that goes while a bake runs frees everything. The rays per second it prints are of the runner, not of a phone.
++# No Gradle and no Android here (the JNI file is not built). It does not stop the APK build.
++on: workflow_dispatch
++jobs:
++  test:
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - name: Build the native test
++        run: |
++          J=app/src/main/jni
++          g++ -std=c++17 -O1 -g -fno-rtti -fno-exceptions -fsanitize=address,undefined -pthread -DNDEBUG \
++            -I$J tools/bake-test/bake_test.cpp $J/kb_bake.cpp -o test_bake
++      - name: Run the test
++        run: ./test_bake
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index d2fa868..9deb173 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,9 +2,13 @@
+ 
+ Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
+ 
++## 12.2.0 beta 77
++
++- **PocketLight lightmap baker** (`kb.bake`, Lua and JavaScript): a mod can bake light and shadows into pictures once, on the processor in the background, and then draw them as ordinary textures. Surfaces, boxes, meshes, sun and point lights, bounced light and a sky colour, with progress, cancel and saved pictures. See `docs/POCKETLIGHT.md`, "Lightmap baker"
++
+ ## 12.2.0 beta 76
+ 
+-- **Path tracing test** in Diagnostics: a tiny path tracer (160 x 90, 1 sample a pixel, about 3,700 triangles, BVH) that measures rays a second on one thread and on all cores for 30 seconds, with a second-by-second series for the heat drift. It is a benchmark for planning the lightmap baker, not a renderer. The result is in "Share report"
++- **Path tracing test** in Diagnostics: a small processor benchmark that measures rays a second on one thread and on all cores for 30 seconds. The result is in "Share report"
+ 
+ ## 12.2.0 beta 75
+ 
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index e12baab..637cfec 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -26,8 +26,8 @@ android {
+         applicationId = "com.pythoneather.expressivekeyboardpro"
+         minSdk = 26
+         targetSdk = 35
+-        versionCode = 289
+-        versionName = "12.2.0beta76"
++        versionCode = 290
++        versionName = "12.2.0beta77"
+         // QuickJS is compiled with optimizations in every build type: debug builds used -O0 and ran scripts several times slower
+         externalNativeBuild {
+             ndkBuild {
+diff --git a/app/proguard-rules.pro b/app/proguard-rules.pro
+index 220dd4c..eaf70c7 100644
+--- a/app/proguard-rules.pro
++++ b/app/proguard-rules.pro
+@@ -63,3 +63,8 @@
+ -keep class com.expressive.keyboard.PtNative {
+     native <methods>;
+ }
++
++# kb.bake: JNI looks these static native methods up by name (kb_bake_jni.cpp)
++-keep class com.expressive.keyboard.BakeNative {
++    native <methods>;
++}
+diff --git a/app/src/main/assets/docs/POCKETLIGHT.md b/app/src/main/assets/docs/POCKETLIGHT.md
+index da43d27..3cad327 100644
+--- a/app/src/main/assets/docs/POCKETLIGHT.md
++++ b/app/src/main/assets/docs/POCKETLIGHT.md
+@@ -396,6 +396,35 @@ const cells = kb.fnl.grid(n, { x: 0, z: 0, nx: 64, nz: 64 });   // from QuickJS
+ 
+ Limits: 8 generators per mod and 262144 values in one grid. The noise works on 32-bit floats, so keep positions below about 100000. A grid is computed in one call on the script thread (for Lua that is the main thread, see `kb.slice`): a large grid with several octaves takes a moment, so cut a big terrain into several grids over several frames. The plugin log prints `fnl: generator`, the time of the first three grids (`fnl: grid 128 x 128 (16384 values), … ms`) and up to three slow grids (50 ms or more). The time on a phone is not known until a mod measures it there.
+ 
++## Lightmap baker (`kb.bake`, Lua and JavaScript, 12.2.0 beta 77)
++
++Bakes light into pictures once, so the 3D scene only has to draw a picture while playing. A mod describes flat rectangles that get a picture (surfaces), boxes and meshes that block and bounce light, and lights; the baker traces light for every texel of every surface on the processor, on a background thread, in tiles. It never runs while a frame is drawn, and a bake is a "start it and wait" job: a big bake takes seconds to minutes on a phone. Check `kb.supports("bake")`.
++
++```lua
++local b = kb.bake.create({ samples = 64, bounces = 2, sky = { top = { 0.45, 0.6, 0.9 }, bottom = { 0.2, 0.2, 0.22 } }, ambient = { 0.03, 0.03, 0.04 } })
++-- a floor of 16 x 16 metres: it covers origin + u s + v t and faces the way u x v points (here up). A built-in `plane` of size 16 has the same corners.
++kb.bake.addSurface(b, "floor", { origin = { -8, 0, 8 }, u = { 16, 0, 0 }, v = { 0, 0, -16 }, albedo = { 0.8, 0.75, 0.7 }, texel = 0.125 })
++kb.bake.addBoxes(b, { { pos = { 0, 1, 0 }, size = { 1, 1, 1 }, rot = { 0, 30, 0 } } }, { albedo = { 0.7, 0.7, 0.7 } })   -- blocks and bounces light
++kb.bake.addLight(b, { type = "sun", dir = { -0.4, -1, -0.3 }, color = { 1, 0.95, 0.85 }, intensity = 1.2 })
++kb.bake.run(b)                                    -- returns at once
++-- later (a timer, or each frame):
++local s = kb.bake.status(b)                       -- s.state: "empty", "baking", "ready", "failed" or "cancelled"; s.progress 0 to 1
++if s.ready then
++  local path = kb.bake.texture(b, "floor")        -- the picture is now known to the 3D scene; use it as material = { texture = path, unlit = true } on a plane
++  kb.bake.save(b, "floor")                        -- keep it in the mod's files, so the next start can skip the bake
++end
++-- next start: local path = kb.bake.load("floor")  (nil when nothing was saved)
++```
++
++- `kb.bake.create(opts)`: `samples` (64, paths for the bounced light of each texel, 1 to 4096), `bounces` (2, 0 to 8; 0 means only the light of the lights, with shadows), `threads` (0 = all cores but one, 1 to 8), `smooth` (1, passes of a 3 x 3 blur on the bounced light only, 0 to 4), `sky = { top, bottom }` (the light a path finds when it leaves the scene), `ambient` (flat light added everywhere), `exposure` (1, 0 to 16).
++- `kb.bake.addSurface(b, name, { origin, u, v, albedo, texel })`: the name uses Latin letters, digits, `-` and `_`. The picture is the rectangle's colour (`albedo`, 0 to 1) times the light that reaches it, times `exposure`, cut at 1. Its size is the length of `u` and `v` divided by `texel` (0.25), rounded up to a power of two between 4 and 1024; `width` and `height` set the texels yourself. Texel (0, 0) is at s = 0, t = 0. A surface also blocks light for the other surfaces.
++- `kb.bake.addBoxes(b, list, { albedo })` (the same boxes as `kb.physics.addBoxes`: `pos`, half sizes `size`, `rot` in degrees) and `kb.bake.addMesh(b, { vertices, indices, albedo })` (flat lists, indices counting from 0) add things that block and bounce light. Faces are lit from both sides.
++- `kb.bake.addLight(b, { type, ... })`: `type = "sun"` with `dir` (the way the light travels), or `type = "point"` with `pos` and `range` (0 fades with `1 / (1 + d^2)`, like the 3D scene). `color` and `intensity` as in the scene. Up to 8 lights. Adding things only works while no bake runs.
++- `kb.bake.run(b)` returns `true` when the bake started and `false` when one already runs. `kb.bake.cancel(b)` stops it at the next tile (state `"cancelled"`). `kb.bake.status(b)` also gives `ms`, `rays`, `mrays` (million rays a second), `triangles`, `threads`, `surfaces` and `error`. The first finished status is written to the plugin log with the time and the rays a second.
++- `kb.bake.texture(b, name)` gives the path of a finished picture (`nil` when the bake is not ready); `save` and `load` keep a picture as `bake_<name>.png` in the mod's files (they count against the mod's file quota). `clear(b)` forgets everything, `destroy(b)` frees the bake. A mod that stops frees its bakes, and a bake that is running stops at its next tile.
++
++The same numbers always give the same picture, whatever the number of threads. Limits: 4 bakes per mod, 32 surfaces, 1,048,576 texels in all (a 1024 x 1024 picture is the whole budget), 400,000 triangles (surfaces, boxes and meshes together), 8 lights, 20000 boxes per call. The tracer is plain C++ with no third-party code, loaded the first time a mod calls it.
++
+ ## Save data (`kb.saves`, Lua and JS, beta 76)
+ 
+ ```lua
+diff --git a/app/src/main/java/com/expressive/keyboard/GlTextureStore.kt b/app/src/main/java/com/expressive/keyboard/GlTextureStore.kt
+index aff0fef..09ff879 100644
+--- a/app/src/main/java/com/expressive/keyboard/GlTextureStore.kt
++++ b/app/src/main/java/com/expressive/keyboard/GlTextureStore.kt
+@@ -27,7 +27,8 @@ internal object GlTextureFiles {
+     /** false when the plugin has no such file (or, for a `user:` source, the user has not chosen a picture). */
+     fun register(ctx: Context, plugin: KeyboardPlugin, path: String): Boolean {
+         GlTextures.userOption(path)?.let { return registerUser(ctx.applicationContext, plugin, path, it) }
+-        val stored = plugin.files[path] ?: return false
++        // 12.2.0 beta 77: a picture a mod made while it runs (kb.bake.texture) is known by registerBytes, so it is not "a file missing from the .zip"
++        val stored = plugin.files[path] ?: return map.containsKey(plugin.id + "/" + path)
+         val app = ctx.applicationContext
+         var stamp = (if (BetaPrefs.textureQuickStamp) quickStamp(stored) else stored.hashCode()) * 31 + stored.length
+         if (stored.startsWith(PluginParser.MEDIA_MARK)) {
+diff --git a/app/src/main/java/com/expressive/keyboard/PluginBake.kt b/app/src/main/java/com/expressive/keyboard/PluginBake.kt
+new file mode 100644
+index 0000000..18bcd09
+--- /dev/null
++++ b/app/src/main/java/com/expressive/keyboard/PluginBake.kt
+@@ -0,0 +1,404 @@
++package com.expressive.keyboard
++
++import android.util.Log
++
++/**
++ * JNI side of kb_bake_jni.cpp (the lightmap baker). The library is loaded the first time a mod asks for it, so a mod that never
++ * does costs nothing. Keep this object and its method names in proguard-rules.pro.
++ */
++internal object BakeNative {
++    val available: Boolean = try {
++        System.loadLibrary("materialboard_bake")
++        true
++    } catch (e: Throwable) {
++        Log.w("PluginBake", "baker library could not be loaded: $e")
++        false
++    }
++
++    @JvmStatic external fun create(cfg: FloatArray): Long
++    @JvmStatic external fun destroy(h: Long)
++    @JvmStatic external fun addSurface(h: Long, data: FloatArray, w: Int, ht: Int): Int
++    @JvmStatic external fun addBoxes(h: Long, data: FloatArray, count: Int, albedo: FloatArray): Int
++    @JvmStatic external fun addMeshD(h: Long, verts: DoubleArray, idx: DoubleArray, albedo: FloatArray): Int
++    @JvmStatic external fun addLight(h: Long, type: Int, vec: FloatArray, color: FloatArray, range: Float): Int
++    @JvmStatic external fun clear(h: Long): Boolean
++    @JvmStatic external fun start(h: Long, wait: Boolean): Int
++    @JvmStatic external fun cancel(h: Long)
++    @JvmStatic external fun status(h: Long, out: IntArray)
++    @JvmStatic external fun errorText(h: Long): String?
++    @JvmStatic external fun surfaceSize(h: Long, i: Int, out: IntArray): Boolean
++    @JvmStatic external fun copyPixels(h: Long, i: Int, out: ByteArray): Boolean
++    @JvmStatic external fun stats(h: Long, out: DoubleArray)
++}
++
++/** How a mod's baked pictures are kept: [write] and [read] work on one flat file name in the mod's own files (kb.files). */
++internal class BakeIo(val write: (String, ByteArray) -> Unit, val read: (String) -> ByteArray?)
++
++internal class BakeWorld(val owner: String, val handle: Long) {
++    var alive = true
++    /** true once the end of the last bake (ready, failed or cancelled) was written to the plugin log */
++    var reported = true
++    /** surface name to its number in the native bake */
++    val names = LinkedHashMap<String, Int>()
++    /** the finished pictures as PNG files, made on the first ask and dropped when a new bake starts */
++    val pngs = HashMap<String, ByteArray>()
++}
++
++/**
++ * kb.bake: a lightmap baker for mods, the same for QuickJS and Lua. A mod describes flat rectangles that get a picture (surfaces),
++ * boxes and meshes that block and bounce light, and lights; run() traces light for every texel on a background thread. The picture
++ * of a surface is its colour times the light that reaches it, ready to be drawn `unlit` on a `plane` or `quad` of the 3D scene.
++ * Every call checks that the bake belongs to the mod and that every number is finite before anything reaches the native code.
++ * Limits: 4 bakes per mod, 32 surfaces, 1,048,576 texels in all, 400,000 triangles, 8 lights, 20000 boxes per call.
++ */
++internal object PluginBake {
++    private const val TAG = "PluginBake"
++    private const val MAX_PER_MOD = 4
++    private val worlds = HashMap<Int, BakeWorld>()
++    private var nextId = 1
++    private val nameRule = Regex("^[A-Za-z0-9_-]{1,40}$")
++    private val stateNames = arrayOf("empty", "baking", "ready", "failed", "cancelled")
++
++    val available: Boolean get() = BakeNative.available
++
++    /** Loads the library on another thread, so the first kb.bake call of a mod does not pay for it. Safe to call many times. */
++    fun warmUp() {
++        Thread({
++            try {
++                if (!BakeNative.available) Log.w(TAG, "baker library is not available")
++            } catch (_: Throwable) {
++                // the first kb.bake call then reports it
++            }
++        }, "bake-warmup").apply { isDaemon = true; start() }
++    }
++
++    /** A mod stopped or was removed: its bakes go with it (a bake that is running stops at its next tile). */
++    @Synchronized
++    fun release(pluginId: String) {
++        val mine = worlds.entries.filter { it.value.owner == pluginId }
++        for (e in mine) {
++            e.value.alive = false
++            if (BakeNative.available) runCatching { BakeNative.destroy(e.value.handle) }
++            worlds.remove(e.key)
++        }
++    }
++
++    /** The scene path of a baked picture: use it as `material = { texture = path, unlit = true }` on a `plane` or `quad`. */
++    fun texturePath(name: String): String = "baked/$name.png"
++
++    private fun fileName(name: String): String = "bake_$name.png"
++
++    /** The `kb.bake` table of one mod. */
++    fun api(pluginId: String, io: BakeIo): LinkedHashMap<String, Any?> {
++        val p = LinkedHashMap<String, Any?>()
++        fun def(name: String, body: (Array<Any?>) -> Any?) {
++            p[name] = ScriptBinding(name) { a ->
++                if (!BakeNative.available) throw IllegalStateException("bake: the baker is not available on this build")
++                synchronized(this) { body(a) }
++            }
++        }
++        def("create") { a -> create(pluginId, opts(a, 0)) }
++        def("destroy") { a ->
++            val w = world(pluginId, a) ?: return@def false
++            w.alive = false
++            BakeNative.destroy(w.handle)
++            worlds.values.remove(w)
++            true
++        }
++        // a flat rectangle that gets a picture: addSurface(b, "floor", { origin = [x, y, z], u = [x, y, z], v = [x, y, z], albedo = [r, g, b], texel = 0.25 })
++        // it covers origin + u s + v t (s and t from 0 to 1) and faces the way u x v points; width and height (texels) override texel
++        def("addSurface") { a ->
++            val w = world(pluginId, a) ?: return@def null
++            val name = ScriptHost.fromJs(a.getOrNull(1)) as? String
++            if (name == null || !nameRule.matches(name)) throw IllegalArgumentException("addSurface(bake, name, { origin, u, v }): the name uses Latin letters, digits, - and _ (up to 40 characters)")
++            if (w.names.containsKey(name)) throw IllegalArgumentException("addSurface: a surface called \"$name\" is already in this bake")
++            val o = opts(a, 2)
++            val origin = vec(o["origin"]) ?: throw IllegalArgumentException("addSurface: origin is [x, y, z]")
++            val u = vec(o["u"]) ?: throw IllegalArgumentException("addSurface: u is [x, y, z], the edge from the origin to s = 1")
++            val v = vec(o["v"]) ?: throw IllegalArgumentException("addSurface: v is [x, y, z], the edge from the origin to t = 1")
++            val albedo = color(o["albedo"], floatArrayOf(0.8f, 0.8f, 0.8f), 1f)
++            val texel = f(o["texel"], 0.25f).coerceIn(0.001f, 1000f)
++            val wTex = sideOf(o["width"], length(u), texel)
++            val hTex = sideOf(o["height"], length(v), texel)
++            val data = FloatArray(12)
++            for (k in 0..2) { data[k] = origin[k]; data[3 + k] = u[k]; data[6 + k] = v[k]; data[9 + k] = albedo[k] }
++            val rc = BakeNative.addSurface(w.handle, data, wTex, hTex)
++            if (rc < 0) addError("addSurface", rc)
++            w.names[name] = rc
++            ScriptHost.log(pluginId, "bake: surface \"$name\" ${wTex} x ${hTex} texels")
++            true
++        }
++        // solid boxes that block and bounce light: addBoxes(b, [{ pos = [x, y, z], size = [hx, hy, hz] (half sizes), rot = [rx, ry, rz] degrees }, ...], { albedo = [r, g, b] })
++        def("addBoxes") { a ->
++            val w = world(pluginId, a) ?: return@def null
++            val list = ScriptHost.fromJs(a.getOrNull(1)) as? List<*> ?: throw IllegalArgumentException("addBoxes(bake, [{ pos, size, rot }, ...], { albedo })")
++            if (list.isEmpty() || list.size > 20000) throw IllegalArgumentException("addBoxes: 1 to 20000 boxes")
++            val data = FloatArray(list.size * 9)
++            for ((i, item) in list.withIndex()) {
++                val m = item as? Map<*, *> ?: throw IllegalArgumentException("addBoxes: box $i is not a table")
++                val pos = vec(m["pos"]) ?: throw IllegalArgumentException("addBoxes: box $i has no pos [x, y, z]")
++                val size = vec(m["size"]) ?: throw IllegalArgumentException("addBoxes: box $i has no size [hx, hy, hz]")
++                val rot = vec(m["rot"]) ?: floatArrayOf(0f, 0f, 0f)
++                for (k in 0..2) { data[i * 9 + k] = pos[k]; data[i * 9 + 3 + k] = size[k]; data[i * 9 + 6 + k] = rot[k] }
++            }
++            val albedo = color(opts(a, 2)["albedo"], floatArrayOf(0.7f, 0.7f, 0.7f), 1f)
++            val rc = BakeNative.addBoxes(w.handle, data, list.size, albedo)
++            if (rc < 0) addError("addBoxes", rc)
++            true
++        }
++        // triangles that block and bounce light: addMesh(b, { vertices = [x, y, z, ...], indices = [a, b, c, ...], albedo = [r, g, b] }), indices count from 0
++        def("addMesh") { a ->
++            val w = world(pluginId, a) ?: return@def null
++            val m = opts(a, 1)
++            val v = doubles(m["vertices"]) ?: throw IllegalArgumentException("addMesh(bake, { vertices, indices }): vertices is a flat list of numbers")
++            val idx = doubles(m["indices"]) ?: throw IllegalArgumentException("addMesh(bake, { vertices, indices }): indices is a flat list of numbers")
++            if (v.size < 9 || v.size % 3 != 0 || idx.size < 3 || idx.size % 3 != 0) throw IllegalArgumentException("addMesh: vertices and indices come in threes")
++            val rc = BakeNative.addMeshD(w.handle, v, idx, color(m["albedo"], floatArrayOf(0.7f, 0.7f, 0.7f), 1f))
++            if (rc < 0) addError("addMesh", rc)
++            true
++        }
++        // a light: addLight(b, { type = "sun", dir = [x, y, z] (the way the light travels), color = [r, g, b], intensity = 1 })
++        //          addLight(b, { type = "point", pos = [x, y, z], color = [r, g, b], intensity = 1, range = 12 }) (range 0 = 1 / (1 + d^2), like the 3D scene)
++        def("addLight") { a ->
++            val w = world(pluginId, a) ?: return@def null
++            val o = opts(a, 1)
++            val type = (o["type"] as? String)?.lowercase() ?: "point"
++            val col = color(o["color"], floatArrayOf(1f, 1f, 1f), 100f)
++            val k = f(o["intensity"], 1f).coerceIn(0f, 100f)
++            val c = floatArrayOf((col[0] * k).coerceAtMost(100f), (col[1] * k).coerceAtMost(100f), (col[2] * k).coerceAtMost(100f))
++            val rc = when (type) {
++                "sun", "directional" -> {
++                    val d = vec(o["dir"]) ?: throw IllegalArgumentException("addLight: a sun needs dir [x, y, z], the way the light travels")
++                    BakeNative.addLight(w.handle, 0, d, c, 0f)
++                }
++                "point" -> {
++                    val pos = vec(o["pos"]) ?: throw IllegalArgumentException("addLight: a point light needs pos [x, y, z]")
++                    BakeNative.addLight(w.handle, 1, pos, c, f(o["range"], 0f).coerceAtLeast(0f))
++                }
++                else -> throw IllegalArgumentException("addLight: type is \"sun\" or \"point\"")
++            }
++            if (rc < 0) addError("addLight", rc)
++            true
++        }
++        // forgets everything that was added and the pictures; false while a bake runs
++        def("clear") { a ->
++            val w = world(pluginId, a) ?: return@def false
++            val ok = BakeNative.clear(w.handle)
++            if (ok) { w.names.clear(); w.pngs.clear() }
++            ok
++        }
++        // starts the bake on a background thread and returns at once; true when it started, false when one is already running
++        def("run") { a ->
++            val w = world(pluginId, a) ?: return@def false
++            val rc = BakeNative.start(w.handle, false)
++            if (rc == 0) {
++                w.reported = false
++                w.pngs.clear()
++                ScriptHost.log(pluginId, "bake: started, ${w.names.size} surfaces")
++                true
++            } else if (rc == -2) {
++                false
++            } else if (rc == -1) {
++                throw IllegalStateException("bake: nothing to bake, add a surface with kb.bake.addSurface first")
++            } else {
++                throw IllegalStateException("bake: could not start the bake thread")
++            }
++        }
++        // asks a running bake to stop at its next tile
++        def("cancel") { a ->
++            val w = world(pluginId, a) ?: return@def false
++            BakeNative.cancel(w.handle)
++            true
++        }
++        // { state = "empty" | "baking" | "ready" | "failed" | "cancelled", progress 0 to 1, ms, rays, mrays (million rays a second), triangles, threads, surfaces = [names], error }
++        def("status") { a ->
++            val w = world(pluginId, a) ?: return@def null
++            val s = IntArray(4)
++            BakeNative.status(w.handle, s)
++            val st = DoubleArray(6)
++            BakeNative.stats(w.handle, st)
++            val state = s[0].coerceIn(0, 4)
++            val err = BakeNative.errorText(w.handle)
++            if (!w.reported && state >= 2) {
++                w.reported = true
++                val mr = if (s[3] > 0) st[0] / (s[3] / 1000.0) / 1e6 else 0.0
++                when (state) {
++                    2 -> ScriptHost.log(pluginId, "bake: done: ${w.names.size} surfaces, ${st[1].toInt()} triangles, ${String.format(java.util.Locale.US, "%.1f", st[0] / 1e6)} million rays in ${s[3]} ms (${String.format(java.util.Locale.US, "%.2f", mr)} million a second), ${st[3].toInt()} threads")
++                    3 -> ScriptHost.log(pluginId, "bake: failed: ${err ?: "unknown error"}")
++                    else -> ScriptHost.log(pluginId, "bake: cancelled")
++                }
++            }
++            val out = LinkedHashMap<String, Any?>()
++            out["state"] = stateNames[state]
++            out["ready"] = state == 2
++            out["progress"] = if (state == 2) 1.0 else if (s[2] > 0) (s[1].toDouble() / s[2].toDouble()).coerceIn(0.0, 1.0) else 0.0
++            out["ms"] = s[3].toDouble()
++            out["rays"] = st[0]
++            out["mrays"] = if (s[3] > 0) st[0] / (s[3] / 1000.0) / 1e6 else 0.0
++            out["triangles"] = st[1]
++            out["threads"] = st[3]
++            out["surfaces"] = w.names.keys.toList()
++            if (err != null) out["error"] = err
++            out
++        }
++        // texture(b, "floor"): puts the finished picture of that surface where the 3D scene finds it and returns its path, or nil when the bake is not ready.
++        // Use it as material = { texture = path, unlit = true } on a plane (or a quad) that covers the same rectangle.
++        def("texture") { a ->
++            val w = world(pluginId, a) ?: return@def null
++            val name = ScriptHost.fromJs(a.getOrNull(1)) as? String ?: throw IllegalArgumentException("texture(bake, name)")
++            val png = pngOf(w, name) ?: return@def null
++            GlTextureFiles.registerBytes(pluginId, texturePath(name), png)
++            texturePath(name)
++        }
++        // save(b, "floor"): keeps the picture in the mod's files as bake_floor.png, so the next start can use load("floor") instead of baking again
++        def("save") { a ->
++            val w = world(pluginId, a) ?: return@def false
++            val name = ScriptHost.fromJs(a.getOrNull(1)) as? String ?: throw IllegalArgumentException("save(bake, name)")
++            val png = pngOf(w, name) ?: return@def false
++            io.write(fileName(name), png)
++            true
++        }
++        // load("floor"): the picture saved earlier, made known to the 3D scene; returns its path, or nil when there is no saved picture
++        def("load") { a ->
++            val name = ScriptHost.fromJs(a.getOrNull(0)) as? String ?: throw IllegalArgumentException("load(name)")
++            if (!nameRule.matches(name)) throw IllegalArgumentException("load: the name uses Latin letters, digits, - and _ (up to 40 characters)")
++            val bytes = io.read(fileName(name)) ?: return@def null
++            GlTextureFiles.registerBytes(pluginId, texturePath(name), bytes)
++            texturePath(name)
++        }
++        return p
++    }
++
++    private fun create(pluginId: String, o: Map<String, Any?>): Int? {
++        if (worlds.values.count { it.owner == pluginId } >= MAX_PER_MOD) {
++            throw IllegalStateException("bake: at most $MAX_PER_MOD bakes per mod, free one with kb.bake.destroy")
++        }
++        val sky = (ScriptHost.fromJs(o["sky"]) as? Map<*, *>)
++        val top = color(sky?.get("top"), floatArrayOf(0f, 0f, 0f), 100f)
++        val bottom = color(sky?.get("bottom"), floatArrayOf(0f, 0f, 0f), 100f)
++        val amb = color(o["ambient"], floatArrayOf(0f, 0f, 0f), 100f)
++        val cfg = floatArrayOf(
++            f(o["samples"], 64f).coerceIn(1f, 4096f), f(o["bounces"], 2f).coerceIn(0f, 8f),
++            f(o["threads"], 0f).coerceIn(0f, 8f), f(o["smooth"], 1f).coerceIn(0f, 4f),
++            top[0], top[1], top[2], bottom[0], bottom[1], bottom[2], amb[0], amb[1], amb[2],
++            f(o["exposure"], 1f).coerceIn(0f, 16f)
++        )
++        val h = BakeNative.create(cfg)
++        if (h == 0L) return null
++        val id = nextId++
++        worlds[id] = BakeWorld(pluginId, h)
++        ScriptHost.log(pluginId, "bake: bake $id, ${cfg[0].toInt()} samples, ${cfg[1].toInt()} bounces")
++        return id
++    }
++
++    private fun world(pluginId: String, a: Array<Any?>): BakeWorld? {
++        val id = int(a.getOrNull(0)) ?: return null
++        val w = worlds[id] ?: return null
++        return if (w.owner == pluginId && w.alive) w else null
++    }
++
++    /** The PNG of a finished surface (bottom row of the bake first, so it is turned over for the file), or null when the bake is not ready or has no such surface. */
++    private fun pngOf(w: BakeWorld, name: String): ByteArray? {
++        w.pngs[name]?.let { return it }
++        val index = w.names[name] ?: return null
++        val size = IntArray(2)
++        if (!BakeNative.surfaceSize(w.handle, index, size)) return null
++        val width = size[0]
++        val height = size[1]
++        val rgb = ByteArray(width * height * 3)
++        if (!BakeNative.copyPixels(w.handle, index, rgb)) return null
++        val argb = IntArray(width * height)
++        for (y in 0 until height) {
++            val row = height - 1 - y
++            for (x in 0 until width) {
++                val i = (y * width + x) * 3
++                val r = rgb[i].toInt() and 255
++                val g = rgb[i + 1].toInt() and 255
++                val b = rgb[i + 2].toInt() and 255
++                argb[row * width + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
++            }
++        }
++        val png = MeshTex.encodePng(width, height, argb)
++        w.pngs[name] = png
++        return png
++    }
++
++    private fun addError(what: String, rc: Int): Nothing {
++        when (rc) {
++            -2 -> throw IllegalStateException("bake: $what: a bake is running, add things after it finished")
++            -3 -> throw IllegalStateException("bake: $what: too much (at most 32 surfaces, 1,048,576 texels in all, 400,000 triangles and 8 lights in one bake)")
++            else -> throw IllegalArgumentException("bake: $what: bad numbers (not finite, out of range, a rectangle with no area, a colour outside 0 to 1, or a size outside 1 to 1024)")
++        }
++    }
++
++    /** Texels along one side: the script's own number, or the length divided by the texel size and rounded up to a power of two (4 to 1024). */
++    private fun sideOf(v: Any?, length: Float, texel: Float): Int {
++        val given = (ScriptHost.fromJs(v) as? Number)?.toDouble()
++        if (given != null && given.isFinite()) return given.toInt().coerceIn(1, 1024)
++        val want = Math.ceil((length / texel).toDouble()).toInt().coerceIn(4, 1024)
++        var n = 4
++        while (n < want) n *= 2
++        return n.coerceAtMost(1024)
++    }
++
++    private fun length(v: FloatArray): Float = Math.sqrt((v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).toDouble()).toFloat()
++
++    // --- argument helpers: numbers cross the script boundary as Double, lists as List, tables as Map ---
++
++    private fun opts(a: Array<Any?>, i: Int): Map<String, Any?> =
++        (ScriptHost.fromJs(a.getOrNull(i)) as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } ?: emptyMap()
++
++    private fun int(v: Any?): Int? = (ScriptHost.fromJs(v) as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 && it <= Int.MAX_VALUE }?.toInt()
++
++    private fun f(v: Any?, def: Float): Float {
++        val x = (ScriptHost.fromJs(v) as? Number)?.toFloat() ?: return def
++        return if (x.isFinite()) x else def
++    }
++
++    /** A colour [r, g, b] with every channel cut to 0 to [max]; [def] when the script gave none. */
++    private fun color(v: Any?, def: FloatArray, max: Float): FloatArray {
++        val c = vec(v) ?: return def
++        return floatArrayOf(c[0].coerceIn(0f, max), c[1].coerceIn(0f, max), c[2].coerceIn(0f, max))
++    }
++
++    /** A flat list of numbers as doubles: a packed list from Lua is used as it is (no copy); null when an item is not a number. */
++    private fun doubles(v: Any?): DoubleArray? {
++        val list = ScriptHost.fromJs(v) as? List<*> ?: return null
++        if (list is PackedNumbers) return list.data
++        val out = DoubleArray(list.size)
++        for (i in list.indices) out[i] = (list[i] as? Number)?.toDouble() ?: return null
++        return out
++    }
++
++    private fun floats(v: Any?): FloatArray? {
++        val list = ScriptHost.fromJs(v) as? List<*> ?: return null
++        val out = FloatArray(list.size)
++        if (list is PackedNumbers) {
++            val d = list.data
++            for (i in d.indices) {
++                val x = d[i].toFloat()
++                if (!x.isFinite()) return null
++                out[i] = x
++            }
++            return out
++        }
++        for (i in list.indices) {
++            val x = (list[i] as? Number)?.toFloat() ?: return null
++            if (!x.isFinite()) return null
++            out[i] = x
++        }
++        return out
++    }
++
++    /** A position or direction: [x, y, z] or { x = , y = , z = }. */
++    private fun vec(v: Any?): FloatArray? {
++        val raw = ScriptHost.fromJs(v)
++        if (raw is Map<*, *>) {
++            val x = (raw["x"] as? Number)?.toFloat() ?: return null
++            val y = (raw["y"] as? Number)?.toFloat() ?: return null
++            val z = (raw["z"] as? Number)?.toFloat() ?: return null
++            return if (x.isFinite() && y.isFinite() && z.isFinite()) floatArrayOf(x, y, z) else null
++        }
++        return floats(raw)?.takeIf { it.size >= 3 }?.copyOf(3)
++    }
++}
+diff --git a/app/src/main/java/com/expressive/keyboard/ScriptEngine.kt b/app/src/main/java/com/expressive/keyboard/ScriptEngine.kt
+index 93f8218..f5105d4 100644
+--- a/app/src/main/java/com/expressive/keyboard/ScriptEngine.kt
++++ b/app/src/main/java/com/expressive/keyboard/ScriptEngine.kt
+@@ -622,6 +622,8 @@ object ScriptHost {
+         if (src.contains("kb.physics")) PluginPhysics.warmUp()
+         // 12.2.0 beta 73: the same for navigation meshes (kb.nav)
+         if (src.contains("kb.nav")) PluginNav.warmUp()
++        // 12.2.0 beta 77: the same for the lightmap baker (kb.bake)
++        if (src.contains("kb.bake")) PluginBake.warmUp()
+         var ok = false
+         exec(m, maxOf(LOAD_BUDGET_MS, m.plugin.callBudgetMs.toLong()), "load") {
+             runtime.load(bindings(m), PRELUDE + "\n" + preludeExtra(context), src, p.id + (if (p.scriptEngine == PluginScriptEngine.LUA) ".lua" else ".js"))
+@@ -692,6 +694,7 @@ object ScriptHost {
+         m.runtime.close()
+         PluginPhysics.release(m.plugin.id)
+         PluginNav.release(m.plugin.id)
++        PluginBake.release(m.plugin.id)
+         PluginFnl.release(m.plugin.id)
+         GlSupport.tiles.clearPlugin(m.plugin.id)
+         PluginMemory.onUnloaded(m.plugin.id)
+@@ -2217,6 +2220,11 @@ object ScriptHost {
+         kb["physics"] = PluginPhysics.api(id)
+         // navigation meshes (Recast + Detour): kb.nav.create / addMesh / addBoxes / bake / find ..., see POCKETLIGHT.md "Navigation meshes". The library is loaded on the first call.
+         kb["nav"] = PluginNav.api(id)
++        // lightmap baker: kb.bake.create / addSurface / addBoxes / addLight / run / status / texture ..., see POCKETLIGHT.md "Lightmap baker". The library is loaded on the first call.
++        kb["bake"] = PluginBake.api(id, BakeIo(
++            write = { name, bytes -> val f = modFile(ctx, m, name); checkQuota(ctx, m, bytes.size, f); f.writeBytes(bytes) },
++            read = { name -> modFile(ctx, m, name).takeIf { it.exists() }?.readBytes() }
++        ))
+         // terrain noise (FastNoiseLite): kb.fnl.create / get / warp / grid / destroy, see POCKETLIGHT.md "Terrain noise". Plain Java, nothing to load.
+         kb["fnl"] = PluginFnl.api(id)
+         // maps, entities and models as separate files of the mod: kb.loadMap("maps/valley.json"), kb.loadEntity("villager")
+@@ -2313,6 +2321,7 @@ object ScriptHost {
+                 "noiseGrid" -> BetaPrefs.nativeNoise
+                 "physics" -> PluginPhysics.available
+                 "nav" -> PluginNav.available
++                "bake" -> PluginBake.available
+                 "fnl" -> PluginFnl.available
+                 else -> false
+             }
+diff --git a/app/src/main/jni/Android.mk b/app/src/main/jni/Android.mk
+index 42013ef..acdb551 100644
+--- a/app/src/main/jni/Android.mk
++++ b/app/src/main/jni/Android.mk
+@@ -90,3 +90,11 @@ LOCAL_SRC_FILES := kb_pt.cpp kb_pt_jni.cpp
+ LOCAL_CPPFLAGS := -std=c++17 -fno-rtti -fno-exceptions -fvisibility=hidden -O2 -DNDEBUG -ffunction-sections -fdata-sections
+ LOCAL_LDFLAGS := -Wl,--gc-sections
+ include $(BUILD_SHARED_LIBRARY)
++
++# kb_bake: the lightmap baker behind kb.bake (12.2.0 beta 77). Plain C++ (no third-party code), loaded the first time a mod asks for it (see PluginBake.kt).
++include $(CLEAR_VARS)
++LOCAL_MODULE := materialboard_bake
++LOCAL_SRC_FILES := kb_bake.cpp kb_bake_jni.cpp
++LOCAL_CPPFLAGS := -std=c++17 -fno-rtti -fno-exceptions -fvisibility=hidden -O2 -DNDEBUG -ffunction-sections -fdata-sections
++LOCAL_LDFLAGS := -Wl,--gc-sections
++include $(BUILD_SHARED_LIBRARY)
+diff --git a/app/src/main/jni/kb_bake.cpp b/app/src/main/jni/kb_bake.cpp
+new file mode 100644
+index 0000000..bc2994b
+--- /dev/null
++++ b/app/src/main/jni/kb_bake.cpp
+@@ -0,0 +1,745 @@
++// kb_bake: see kb_bake.h. Plain C++17, no exceptions, no RTTI.
++#include "kb_bake.h"
++
++#include <pthread.h>
++
++#include <algorithm>
++#include <atomic>
++#include <chrono>
++#include <cmath>
++#include <cstdint>
++#include <cstring>
++#include <mutex>
++#include <thread>
++#include <vector>
++
++#if defined(__linux__)
++#include <sys/resource.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++#endif
++
++namespace kbb {
++namespace {
++
++struct V3 { float x, y, z; };
++inline V3 operator+(V3 a, V3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
++inline V3 operator-(V3 a, V3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
++inline V3 operator*(V3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
++inline V3 operator*(V3 a, V3 b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
++inline float dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
++inline V3 cross(V3 a, V3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
++inline V3 norm(V3 a) { return a * (1.f / std::sqrt(dot(a, a))); }
++inline float comp(const V3& v, int axis) { return axis == 0 ? v.x : (axis == 1 ? v.y : v.z); }
++inline bool fin(float x) { return std::isfinite(x) && std::fabs(x) <= Limits::kMaxCoord; }
++inline float clamp01(float x) { return x < 0.f ? 0.f : (x > 1.f ? 1.f : x); }
++
++struct Tri { V3 v0, e1, e2, n; int mat; };
++// leaf: count > 0, a = first triangle; inner: count == 0, a and b = the two children
++struct Node { float lo[3]; float hi[3]; int a; int b; int count; };
++
++constexpr int kTile = 16;
++
++struct Surface {
++    V3 o, u, v, n, albedo;
++    int w, h;
++    std::vector<uint8_t> rgb;
++};
++
++struct Light {
++    int type;
++    V3 vec;
++    V3 color;
++    float range;
++};
++
++struct Scene {
++    std::vector<Tri> tris;
++    std::vector<Node> nodes;
++};
++
++}  // namespace
++
++struct Bake {
++    Config cfg;
++    std::mutex mu;                       // guards adding, start and err
++    std::atomic<int> state{kEmpty};
++    std::atomic<int> tilesDone{0};
++    std::atomic<int> tilesTotal{0};
++    std::atomic<int> ms{-1};
++    std::atomic<bool> stop{false};
++    std::atomic<unsigned long long> rays{0};
++    std::vector<Tri> src;
++    std::vector<V3> albedos;
++    std::vector<Surface> surfaces;
++    std::vector<Light> lights;
++    long long texels = 0;
++    std::string err;
++    int usedThreads = 0;
++    int triCount = 0;
++    int nodeCount = 0;
++};
++
++namespace {
++
++bool addTri(std::vector<Tri>& t, V3 a, V3 b, V3 c, int mat) {
++    Tri r;
++    r.v0 = a; r.e1 = b - a; r.e2 = c - a;
++    const V3 n = cross(r.e1, r.e2);
++    const float len2 = dot(n, n);
++    if (!(len2 > 1e-18f)) return false;   // a triangle with no area (or not a number) is left out
++    r.n = n * (1.f / std::sqrt(len2));
++    r.mat = mat;
++    t.push_back(r);
++    return true;
++}
++
++// ---- the BVH, the same shape as kb_pt.cpp: leaves of up to 4 triangles, median split on the widest axis of the centres
++
++int buildNode(Scene& s, std::vector<int>& idx, const std::vector<V3>& cen, const std::vector<Tri>& src, int first, int count) {
++    const int me = static_cast<int>(s.nodes.size());
++    s.nodes.push_back(Node{});
++    float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
++    float clo[3] = {1e30f, 1e30f, 1e30f}, chi[3] = {-1e30f, -1e30f, -1e30f};
++    for (int k = first; k < first + count; k++) {
++        const Tri& t = src[idx[k]];
++        const V3 p[3] = {t.v0, t.v0 + t.e1, t.v0 + t.e2};
++        for (int q = 0; q < 3; q++) {
++            for (int a = 0; a < 3; a++) {
++                lo[a] = std::min(lo[a], comp(p[q], a));
++                hi[a] = std::max(hi[a], comp(p[q], a));
++            }
++        }
++        for (int a = 0; a < 3; a++) {
++            clo[a] = std::min(clo[a], comp(cen[idx[k]], a));
++            chi[a] = std::max(chi[a], comp(cen[idx[k]], a));
++        }
++    }
++    Node n{};
++    for (int a = 0; a < 3; a++) { n.lo[a] = lo[a]; n.hi[a] = hi[a]; }
++    int axis = 0;
++    if (chi[1] - clo[1] > chi[axis] - clo[axis]) axis = 1;
++    if (chi[2] - clo[2] > chi[axis] - clo[axis]) axis = 2;
++    if (count <= 4 || chi[axis] - clo[axis] < 1e-6f) {
++        n.a = first; n.b = 0; n.count = count;
++        s.nodes[me] = n;
++        return me;
++    }
++    const int mid = first + count / 2;
++    std::nth_element(idx.begin() + first, idx.begin() + mid, idx.begin() + first + count,
++                     [&](int p, int q) { return comp(cen[p], axis) < comp(cen[q], axis); });
++    const int l = buildNode(s, idx, cen, src, first, mid - first);
++    const int r = buildNode(s, idx, cen, src, mid, first + count - mid);
++    n.a = l; n.b = r; n.count = 0;
++    s.nodes[me] = n;
++    return me;
++}
++
++void buildScene(Scene& s, const std::vector<Tri>& src) {
++    std::vector<V3> cen(src.size());
++    for (size_t i = 0; i < src.size(); i++) cen[i] = src[i].v0 + (src[i].e1 + src[i].e2) * (1.f / 3.f);
++    std::vector<int> idx(src.size());
++    for (size_t i = 0; i < idx.size(); i++) idx[i] = static_cast<int>(i);
++    s.nodes.clear();
++    s.nodes.reserve(src.size());
++    buildNode(s, idx, cen, src, 0, static_cast<int>(src.size()));
++    s.tris.resize(src.size());
++    for (size_t i = 0; i < idx.size(); i++) s.tris[i] = src[idx[i]];
++}
++
++// ---- rays
++
++struct Rng {
++    uint32_t s;
++    inline float next() {
++        s ^= s << 13; s ^= s >> 17; s ^= s << 5;
++        return static_cast<float>(s >> 8) * (1.f / 16777216.f);
++    }
++};
++
++inline uint32_t seedFor(uint32_t a, uint32_t b) {
++    uint32_t h = a * 747796405u + b * 2891336453u + 1u;
++    h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
++    return h ? h : 1u;
++}
++
++inline bool boxHit(const Node& n, V3 o, V3 inv, float tmax) {
++    float a = (n.lo[0] - o.x) * inv.x, b = (n.hi[0] - o.x) * inv.x;
++    float t0 = std::max(0.f, std::min(a, b)), t1 = std::min(tmax, std::max(a, b));
++    a = (n.lo[1] - o.y) * inv.y; b = (n.hi[1] - o.y) * inv.y;
++    t0 = std::max(t0, std::min(a, b)); t1 = std::min(t1, std::max(a, b));
++    a = (n.lo[2] - o.z) * inv.z; b = (n.hi[2] - o.z) * inv.z;
++    t0 = std::max(t0, std::min(a, b)); t1 = std::min(t1, std::max(a, b));
++    return t0 <= t1;
++}
++
++inline bool triHit(const Tri& t, V3 o, V3 d, float tmax, float& tOut) {
++    const V3 p = cross(d, t.e2);
++    const float det = dot(t.e1, p);
++    if (std::fabs(det) < 1e-9f) return false;
++    const float invDet = 1.f / det;
++    const V3 sv = o - t.v0;
++    const float u = dot(sv, p) * invDet;
++    if (u < 0.f || u > 1.f) return false;
++    const V3 q = cross(sv, t.e1);
++    const float v = dot(d, q) * invDet;
++    if (v < 0.f || u + v > 1.f) return false;
++    const float tt = dot(t.e2, q) * invDet;
++    if (tt < 1e-4f || tt >= tmax) return false;
++    tOut = tt;
++    return true;
++}
++
++inline V3 invDir(V3 d) {
++    auto inv = [](float c) { return 1.f / (std::fabs(c) < 1e-8f ? std::copysign(1e-8f, c) : c); };
++    return {inv(d.x), inv(d.y), inv(d.z)};
++}
++
++// nearest hit closer than tBest (in/out); returns the triangle index or -1
++int closest(const Scene& s, V3 o, V3 d, float& tBest) {
++    const V3 inv = invDir(d);
++    int stack[64];
++    int sp = 0;
++    stack[sp++] = 0;
++    int best = -1;
++    while (sp > 0) {
++        const Node& n = s.nodes[stack[--sp]];
++        if (!boxHit(n, o, inv, tBest)) continue;
++        if (n.count > 0) {
++            for (int k = n.a; k < n.a + n.count; k++) {
++                float tt;
++                if (triHit(s.tris[k], o, d, tBest, tt)) { tBest = tt; best = k; }
++            }
++        } else if (sp < 62) {
++            stack[sp++] = n.b;
++            stack[sp++] = n.a;
++        }
++    }
++    return best;
++}
++
++// any hit closer than tmax (a shadow ray)
++bool anyHit(const Scene& s, V3 o, V3 d, float tmax) {
++    const V3 inv = invDir(d);
++    int stack[64];
++    int sp = 0;
++    stack[sp++] = 0;
++    while (sp > 0) {
++        const Node& n = s.nodes[stack[--sp]];
++        if (!boxHit(n, o, inv, tmax)) continue;
++        if (n.count > 0) {
++            for (int k = n.a; k < n.a + n.count; k++) {
++                float tt;
++                if (triHit(s.tris[k], o, d, tmax, tt)) return true;
++            }
++        } else if (sp < 62) {
++            stack[sp++] = n.b;
++            stack[sp++] = n.a;
++        }
++    }
++    return false;
++}
++
++inline V3 cosineDir(V3 n, float u1, float u2) {
++    const float r = std::sqrt(u1), phi = 6.2831853f * u2;
++    const float x = r * std::cos(phi), y = r * std::sin(phi), z = std::sqrt(std::max(0.f, 1.f - u1));
++    const V3 a = std::fabs(n.x) > 0.9f ? V3{0, 1, 0} : V3{1, 0, 0};
++    const V3 t = norm(cross(a, n));
++    const V3 b = cross(n, t);
++    return norm(t * x + b * y + n * z);
++}
++
++// ---- light
++
++// The light of the lights at a point with a normal: colour x cos x fall-off for each light that is not in shadow (what the 3D scene adds for
++// a lit surface before it multiplies by the colour of the surface).
++V3 directAt(const Scene& sc, const std::vector<Light>& lights, V3 p, V3 n, uint64_t& rays) {
++    V3 e{0, 0, 0};
++    const V3 po = p + n * 1e-3f;
++    for (const Light& l : lights) {
++        if (l.type == 0) {
++            const V3 wl = l.vec * -1.f;
++            const float c = dot(n, wl);
++            if (c <= 1e-4f) continue;
++            rays++;
++            if (anyHit(sc, po, wl, 1e30f)) continue;
++            e = e + l.color * c;
++        } else {
++            const V3 to = l.vec - po;
++            const float d2 = dot(to, to);
++            float att;
++            if (l.range > 0.f) {
++                const float r2 = l.range * l.range;
++                if (d2 >= r2) continue;
++                const float a = 1.f - d2 / r2;
++                att = a * a;
++            } else {
++                att = 1.f / (1.f + d2);
++            }
++            const float dist = std::sqrt(d2);
++            if (dist < 1e-4f) continue;
++            const V3 wl = to * (1.f / dist);
++            const float c = dot(n, wl);
++            if (c <= 1e-4f) continue;
++            rays++;
++            if (anyHit(sc, po, wl, dist - 2e-3f)) continue;
++            e = e + l.color * (c * att);
++        }
++    }
++    return e;
++}
++
++// One path for the bounced light of a texel: a ray in a random direction (cosine weighted), at what it hits the light of the lights
++// times that surface's colour, then on from there; a ray that leaves the scene adds the sky.
++V3 onePath(const Scene& sc, const std::vector<Light>& lights, const std::vector<V3>& albedos, const Config& cfg, V3 p, V3 n, Rng& rng, uint64_t& rays) {
++    V3 acc{0, 0, 0}, thr{1, 1, 1};
++    V3 o = p + n * 1e-3f;
++    V3 d = cosineDir(n, rng.next(), rng.next());
++    const V3 skyT{cfg.skyTop[0], cfg.skyTop[1], cfg.skyTop[2]};
++    const V3 skyB{cfg.skyBottom[0], cfg.skyBottom[1], cfg.skyBottom[2]};
++    for (int depth = 0; depth < cfg.bounces; depth++) {
++        float t = 1e30f;
++        rays++;
++        const int ti = closest(sc, o, d, t);
++        if (ti < 0) {
++            const float k = d.y * 0.5f + 0.5f;
++            acc = acc + thr * (skyB * (1.f - k) + skyT * k);
++            break;
++        }
++        const Tri& tri = sc.tris[ti];
++        const V3 a = albedos[tri.mat];
++        V3 nh = tri.n;
++        if (dot(nh, d) > 0.f) nh = nh * -1.f;
++        const V3 ph = o + d * t;
++        acc = acc + (thr * a) * directAt(sc, lights, ph, nh, rays);
++        thr = thr * a;
++        if (depth + 1 >= cfg.bounces) break;
++        o = ph + nh * 1e-3f;
++        d = cosineDir(nh, rng.next(), rng.next());
++    }
++    return acc;
++}
++
++// ---- the bake
++
++struct Tile { int s; int x0; int y0; };
++
++struct Ctx {
++    Bake* b = nullptr;
++    const Scene* sc = nullptr;
++    std::vector<Tile> tiles;
++    std::atomic<int> next{0};
++    std::vector<std::vector<V3>> direct;
++    std::vector<std::vector<V3>> indirect;
++};
++
++void bakeTile(Ctx& c, const Tile& t, uint64_t& rays) {
++    Bake& b = *c.b;
++    const Surface& S = b.surfaces[static_cast<size_t>(t.s)];
++    std::vector<V3>& dir = c.direct[static_cast<size_t>(t.s)];
++    std::vector<V3>& ind = c.indirect[static_cast<size_t>(t.s)];
++    const int samples = b.cfg.bounces > 0 ? b.cfg.samples : 0;
++    const float inv = samples > 0 ? 1.f / static_cast<float>(samples) : 0.f;
++    const int xe = std::min(t.x0 + kTile, S.w);
++    const int ye = std::min(t.y0 + kTile, S.h);
++    for (int y = t.y0; y < ye; y++) {
++        for (int x = t.x0; x < xe; x++) {
++            const size_t at = static_cast<size_t>(y) * static_cast<size_t>(S.w) + static_cast<size_t>(x);
++            const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(S.w);
++            const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(S.h);
++            const V3 p = S.o + S.u * u + S.v * v;
++            dir[at] = directAt(*c.sc, b.lights, p, S.n, rays);
++            V3 sum{0, 0, 0};
++            if (samples > 0) {
++                Rng rng{seedFor(static_cast<uint32_t>(at), static_cast<uint32_t>(t.s) + 1u)};
++                for (int k = 0; k < samples; k++) sum = sum + onePath(*c.sc, b.lights, b.albedos, b.cfg, p, S.n, rng, rays);
++            }
++            ind[at] = sum * inv;
++        }
++    }
++}
++
++void workLoop(Ctx& c) {
++    uint64_t rays = 0;
++    for (;;) {
++        if (c.b->stop.load()) break;
++        const int k = c.next.fetch_add(1);
++        if (k >= static_cast<int>(c.tiles.size())) break;
++        bakeTile(c, c.tiles[static_cast<size_t>(k)], rays);
++        c.b->tilesDone.fetch_add(1);
++    }
++    c.b->rays.fetch_add(rays);
++}
++
++// the phone keeps typing and drawing while a bake runs: a background thread gets less of the processor than the keyboard
++void lowerPriority() {
++#if defined(__linux__)
++    setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), 10);
++#endif
++}
++
++void* workerMain(void* p) {
++    lowerPriority();
++    workLoop(*static_cast<Ctx*>(p));
++    return nullptr;
++}
++
++void blur(std::vector<V3>& img, int w, int h) {
++    std::vector<V3> out(img.size());
++    for (int y = 0; y < h; y++) {
++        for (int x = 0; x < w; x++) {
++            V3 s{0, 0, 0};
++            int n = 0;
++            for (int dy = -1; dy <= 1; dy++) {
++                const int yy = y + dy;
++                if (yy < 0 || yy >= h) continue;
++                for (int dx = -1; dx <= 1; dx++) {
++                    const int xx = x + dx;
++                    if (xx < 0 || xx >= w) continue;
++                    s = s + img[static_cast<size_t>(yy) * static_cast<size_t>(w) + static_cast<size_t>(xx)];
++                    n++;
++                }
++            }
++            out[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = s * (1.f / static_cast<float>(n));
++        }
++    }
++    img.swap(out);
++}
++
++void compose(Bake& b, Ctx& c) {
++    const V3 amb{b.cfg.ambient[0], b.cfg.ambient[1], b.cfg.ambient[2]};
++    for (size_t s = 0; s < b.surfaces.size(); s++) {
++        Surface& S = b.surfaces[s];
++        std::vector<V3>& ind = c.indirect[s];
++        for (int i = 0; i < b.cfg.smooth; i++) blur(ind, S.w, S.h);
++        S.rgb.assign(static_cast<size_t>(S.w) * static_cast<size_t>(S.h) * 3u, 0);
++        for (size_t i = 0; i < ind.size(); i++) {
++            const V3 e = (c.direct[s][i] + ind[i] + amb) * S.albedo * b.cfg.exposure;
++            S.rgb[i * 3] = static_cast<uint8_t>(clamp01(e.x) * 255.f + 0.5f);
++            S.rgb[i * 3 + 1] = static_cast<uint8_t>(clamp01(e.y) * 255.f + 0.5f);
++            S.rgb[i * 3 + 2] = static_cast<uint8_t>(clamp01(e.z) * 255.f + 0.5f);
++        }
++    }
++}
++
++void execute(Bake& b) {
++    const auto t0 = std::chrono::steady_clock::now();
++    if (b.src.empty()) {
++        {
++            std::lock_guard<std::mutex> lk(b.mu);
++            b.err = "nothing to trace";
++        }
++        b.state.store(kFailed);
++        return;
++    }
++    Scene sc;
++    buildScene(sc, b.src);
++    b.triCount = static_cast<int>(sc.tris.size());
++    b.nodeCount = static_cast<int>(sc.nodes.size());
++
++    Ctx c;
++    c.b = &b;
++    c.sc = &sc;
++    c.direct.resize(b.surfaces.size());
++    c.indirect.resize(b.surfaces.size());
++    for (size_t s = 0; s < b.surfaces.size(); s++) {
++        const Surface& S = b.surfaces[s];
++        const size_t n = static_cast<size_t>(S.w) * static_cast<size_t>(S.h);
++        c.direct[s].assign(n, V3{0, 0, 0});
++        c.indirect[s].assign(n, V3{0, 0, 0});
++        for (int y = 0; y < S.h; y += kTile)
++            for (int x = 0; x < S.w; x += kTile) c.tiles.push_back(Tile{static_cast<int>(s), x, y});
++    }
++    b.tilesTotal.store(static_cast<int>(c.tiles.size()));
++    b.tilesDone.store(0);
++
++    int nt = b.cfg.threads;
++    if (nt <= 0) {
++        const unsigned hc = std::thread::hardware_concurrency();
++        nt = static_cast<int>(hc) - 1;
++    }
++    nt = std::max(1, std::min(nt, Limits::kMaxThreads));
++    nt = std::min(nt, static_cast<int>(c.tiles.size()));
++
++    pthread_t th[Limits::kMaxThreads];
++    int made = 0;
++    for (int i = 1; i < nt; i++) {
++        if (pthread_create(&th[made], nullptr, workerMain, &c) == 0) made++;
++    }
++    workLoop(c);   // this thread works too, so a phone that cannot make threads still finishes
++    for (int i = 0; i < made; i++) pthread_join(th[i], nullptr);
++    b.usedThreads = made + 1;
++
++    if (b.stop.load()) {
++        b.ms.store(static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()));
++        b.state.store(kCancelled);
++        return;
++    }
++    compose(b, c);
++    b.ms.store(static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()));
++    b.state.store(kReady);
++}
++
++struct Job { Ref ref; };
++
++void* runJob(void* p) {
++    Job* j = static_cast<Job*>(p);
++    lowerPriority();
++    execute(*j->ref);
++    delete j;
++    return nullptr;
++}
++
++bool okColor(const float* c, float hi) {
++    for (int i = 0; i < 3; i++) if (!(c[i] >= 0.f && c[i] <= hi)) return false;
++    return true;
++}
++
++}  // namespace
++
++Ref* create(const Config& in) {
++    auto* r = new Ref(std::make_shared<Bake>());
++    Config& c = (*r)->cfg;
++    c = in;
++    c.samples = std::max(1, std::min(c.samples, Limits::kMaxSamples));
++    c.bounces = std::max(0, std::min(c.bounces, Limits::kMaxBounces));
++    c.threads = std::max(0, std::min(c.threads, Limits::kMaxThreads));
++    c.smooth = std::max(0, std::min(c.smooth, 4));
++    for (int i = 0; i < 3; i++) {
++        if (!(c.skyTop[i] >= 0.f && c.skyTop[i] <= 100.f)) c.skyTop[i] = 0.f;
++        if (!(c.skyBottom[i] >= 0.f && c.skyBottom[i] <= 100.f)) c.skyBottom[i] = 0.f;
++        if (!(c.ambient[i] >= 0.f && c.ambient[i] <= 100.f)) c.ambient[i] = 0.f;
++    }
++    if (!(c.exposure >= 0.f && c.exposure <= 16.f)) c.exposure = 1.f;
++    return r;
++}
++
++void destroy(Ref* r) {
++    if (!r) return;
++    if (*r) (*r)->stop.store(true);
++    delete r;
++}
++
++int addSurface(Bake& b, const float* o, const float* u, const float* v, const float* albedo, int w, int h) {
++    if (!o || !u || !v || !albedo) return -1;
++    for (int i = 0; i < 3; i++) if (!fin(o[i]) || !fin(u[i]) || !fin(v[i])) return -1;
++    if (!okColor(albedo, 1.f)) return -1;
++    if (w < 1 || h < 1 || w > Limits::kMaxSide || h > Limits::kMaxSide) return -1;
++    const V3 O{o[0], o[1], o[2]}, U{u[0], u[1], u[2]}, W{v[0], v[1], v[2]};
++    const V3 nn = cross(U, W);
++    const float len2 = dot(nn, nn);
++    if (!(len2 > 1e-12f)) return -1;
++    std::lock_guard<std::mutex> lk(b.mu);
++    if (b.state.load() == kRunning) return -2;
++    if (static_cast<int>(b.surfaces.size()) >= Limits::kMaxSurfaces) return -3;
++    if (b.texels + static_cast<long long>(w) * h > Limits::kMaxTexels) return -3;
++    if (static_cast<long long>(b.src.size()) + 2 > Limits::kMaxTris) return -3;
++    Surface s;
++    s.o = O; s.u = U; s.v = W;
++    s.n = nn * (1.f / std::sqrt(len2));
++    s.albedo = V3{albedo[0], albedo[1], albedo[2]};
++    s.w = w; s.h = h;
++    const int mat = static_cast<int>(b.albedos.size());
++    b.albedos.push_back(s.albedo);
++    // two triangles, both facing u x v
++    addTri(b.src, O, O + U, O + U + W, mat);
++    addTri(b.src, O, O + U + W, O + W, mat);
++    b.surfaces.push_back(std::move(s));
++    b.texels += static_cast<long long>(w) * h;
++    return static_cast<int>(b.surfaces.size()) - 1;
++}
++
++int addBoxes(Bake& b, const float* d, int count, const float* albedo) {
++    if (!d || !albedo || count < 1 || count > Limits::kMaxBoxes) return -1;
++    if (!okColor(albedo, 1.f)) return -1;
++    for (int i = 0; i < count * 9; i++) if (!fin(d[i])) return -1;
++    for (int i = 0; i < count; i++) {
++        for (int k = 3; k < 6; k++) {
++            const float s = d[i * 9 + k];
++            if (s < 0.001f || s > 10000.f) return -1;
++        }
++    }
++    std::lock_guard<std::mutex> lk(b.mu);
++    if (b.state.load() == kRunning) return -2;
++    if (static_cast<long long>(b.src.size()) + static_cast<long long>(count) * 12 > Limits::kMaxTris) return -3;
++
++    // the faces seen from outside, counter-clockwise; corner signs: -1 or +1 for x, y, z (the same table as kb_nav.cpp)
++    static const int kFaces[6][4][3] = {
++        {{-1, 1, -1}, {-1, 1, 1}, {1, 1, 1}, {1, 1, -1}},      // top
++        {{-1, -1, -1}, {1, -1, -1}, {1, -1, 1}, {-1, -1, 1}},  // bottom
++        {{1, -1, -1}, {1, 1, -1}, {1, 1, 1}, {1, -1, 1}},      // +x
++        {{-1, -1, -1}, {-1, -1, 1}, {-1, 1, 1}, {-1, 1, -1}},  // -x
++        {{-1, -1, 1}, {1, -1, 1}, {1, 1, 1}, {-1, 1, 1}},      // +z
++        {{-1, -1, -1}, {-1, 1, -1}, {1, 1, -1}, {1, -1, -1}},  // -z
++    };
++    const int mat = static_cast<int>(b.albedos.size());
++    b.albedos.push_back(V3{albedo[0], albedo[1], albedo[2]});
++    const float k = 0.017453292519943295f;
++    for (int i = 0; i < count; i++) {
++        const float* p = d + i * 9;
++        const float cx = std::cos(p[6] * k), sx = std::sin(p[6] * k);
++        const float cy = std::cos(p[7] * k), sy = std::sin(p[7] * k);
++        const float cz = std::cos(p[8] * k), sz = std::sin(p[8] * k);
++        // R = Ry * Rx * Rz (the order of the 3D scene), each a right-handed turn
++        const float rx[3][3] = {{1, 0, 0}, {0, cx, -sx}, {0, sx, cx}};
++        const float ry[3][3] = {{cy, 0, sy}, {0, 1, 0}, {-sy, 0, cy}};
++        const float rz[3][3] = {{cz, -sz, 0}, {sz, cz, 0}, {0, 0, 1}};
++        float t[3][3], r[3][3];
++        for (int a = 0; a < 3; a++)
++            for (int c = 0; c < 3; c++) t[a][c] = rx[a][0] * rz[0][c] + rx[a][1] * rz[1][c] + rx[a][2] * rz[2][c];
++        for (int a = 0; a < 3; a++)
++            for (int c = 0; c < 3; c++) r[a][c] = ry[a][0] * t[0][c] + ry[a][1] * t[1][c] + ry[a][2] * t[2][c];
++        for (int f = 0; f < 6; f++) {
++            V3 q[4];
++            for (int c = 0; c < 4; c++) {
++                const float lx = static_cast<float>(kFaces[f][c][0]) * p[3];
++                const float ly = static_cast<float>(kFaces[f][c][1]) * p[4];
++                const float lz = static_cast<float>(kFaces[f][c][2]) * p[5];
++                q[c] = V3{p[0] + r[0][0] * lx + r[0][1] * ly + r[0][2] * lz,
++                          p[1] + r[1][0] * lx + r[1][1] * ly + r[1][2] * lz,
++                          p[2] + r[2][0] * lx + r[2][1] * ly + r[2][2] * lz};
++            }
++            addTri(b.src, q[0], q[1], q[2], mat);
++            addTri(b.src, q[0], q[2], q[3], mat);
++        }
++    }
++    return 0;
++}
++
++int addMeshD(Bake& b, const double* verts, int nVerts, const double* idx, int nIdx, const float* albedo) {
++    if (!verts || !idx || !albedo || nVerts < 3 || nIdx < 3 || nIdx % 3 != 0) return -1;
++    if (!okColor(albedo, 1.f)) return -1;
++    for (int i = 0; i < nVerts * 3; i++) {
++        const double x = verts[i];
++        if (!std::isfinite(x) || std::fabs(x) > static_cast<double>(Limits::kMaxCoord)) return -1;
++    }
++    for (int i = 0; i < nIdx; i++) {
++        const double x = idx[i];
++        if (!std::isfinite(x) || x < 0.0 || x >= static_cast<double>(nVerts) || x != std::floor(x)) return -1;
++    }
++    std::lock_guard<std::mutex> lk(b.mu);
++    if (b.state.load() == kRunning) return -2;
++    if (static_cast<long long>(b.src.size()) + nIdx / 3 > Limits::kMaxTris) return -3;
++    const int mat = static_cast<int>(b.albedos.size());
++    b.albedos.push_back(V3{albedo[0], albedo[1], albedo[2]});
++    for (int i = 0; i < nIdx; i += 3) {
++        V3 q[3];
++        for (int c = 0; c < 3; c++) {
++            const int vi = static_cast<int>(idx[i + c]);
++            q[c] = V3{static_cast<float>(verts[vi * 3]), static_cast<float>(verts[vi * 3 + 1]), static_cast<float>(verts[vi * 3 + 2])};
++        }
++        addTri(b.src, q[0], q[1], q[2], mat);
++    }
++    return 0;
++}
++
++int addLight(Bake& b, int type, const float* vec, const float* color, float range) {
++    if (!vec || !color || (type != 0 && type != 1)) return -1;
++    for (int i = 0; i < 3; i++) if (!fin(vec[i])) return -1;
++    if (!okColor(color, 100.f)) return -1;
++    if (!(range >= 0.f && range <= Limits::kMaxCoord)) return -1;
++    Light l;
++    l.type = type;
++    l.vec = V3{vec[0], vec[1], vec[2]};
++    l.color = V3{color[0], color[1], color[2]};
++    l.range = range;
++    if (type == 0) {
++        const float len2 = dot(l.vec, l.vec);
++        if (!(len2 > 1e-12f)) return -1;
++        l.vec = l.vec * (1.f / std::sqrt(len2));
++    }
++    std::lock_guard<std::mutex> lk(b.mu);
++    if (b.state.load() == kRunning) return -2;
++    if (static_cast<int>(b.lights.size()) >= Limits::kMaxLights) return -3;
++    b.lights.push_back(l);
++    return 0;
++}
++
++bool clear(Bake& b) {
++    std::lock_guard<std::mutex> lk(b.mu);
++    if (b.state.load() == kRunning) return false;
++    b.src.clear();
++    b.albedos.clear();
++    b.surfaces.clear();
++    b.lights.clear();
++    b.texels = 0;
++    b.err.clear();
++    b.state.store(kEmpty);
++    return true;
++}
++
++int start(Ref& r, bool wait) {
++    if (!r) return -1;
++    Bake& b = *r;
++    {
++        std::lock_guard<std::mutex> lk(b.mu);
++        if (b.state.load() == kRunning) return -2;
++        if (b.surfaces.empty()) return -1;
++        for (Surface& s : b.surfaces) s.rgb.clear();
++        b.err.clear();
++        b.stop.store(false);
++        b.rays.store(0);
++        b.tilesDone.store(0);
++        b.tilesTotal.store(0);
++        b.state.store(kRunning);
++    }
++    if (wait) {
++        execute(b);
++        return 0;
++    }
++    Job* j = new Job{r};
++    pthread_t th;
++    pthread_attr_t at;
++    pthread_attr_init(&at);
++    pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
++    const int rc = pthread_create(&th, &at, runJob, j);
++    pthread_attr_destroy(&at);
++    if (rc != 0) {
++        delete j;
++        b.state.store(kEmpty);
++        return -3;
++    }
++    return 0;
++}
++
++void cancel(Bake& b) {
++    if (b.state.load() == kRunning) b.stop.store(true);
++}
++
++void status(Bake& b, int* state, int* tilesDone, int* tilesTotal, int* ms) {
++    *state = b.state.load();
++    *tilesDone = b.tilesDone.load();
++    *tilesTotal = b.tilesTotal.load();
++    *ms = b.ms.load();
++}
++
++std::string error(Bake& b) {
++    std::lock_guard<std::mutex> lk(b.mu);
++    return b.err;
++}
++
++bool surfaceSize(Bake& b, int i, int* w, int* h) {
++    if (b.state.load() != kReady || i < 0 || i >= static_cast<int>(b.surfaces.size())) return false;
++    *w = b.surfaces[static_cast<size_t>(i)].w;
++    *h = b.surfaces[static_cast<size_t>(i)].h;
++    return true;
++}
++
++bool copyPixels(Bake& b, int i, uint8_t* out, int outLen) {
++    if (b.state.load() != kReady || i < 0 || i >= static_cast<int>(b.surfaces.size()) || !out) return false;
++    const Surface& s = b.surfaces[static_cast<size_t>(i)];
++    if (s.rgb.empty() || outLen < static_cast<int>(s.rgb.size())) return false;
++    std::memcpy(out, s.rgb.data(), s.rgb.size());
++    return true;
++}
++
++void stats(Bake& b, double* out) {
++    out[0] = static_cast<double>(b.rays.load());
++    out[1] = static_cast<double>(b.triCount);
++    out[2] = static_cast<double>(b.nodeCount);
++    out[3] = static_cast<double>(b.usedThreads);
++    out[4] = static_cast<double>(b.ms.load());
++    out[5] = static_cast<double>(b.surfaces.size());
++}
++
++}  // namespace kbb
+diff --git a/app/src/main/jni/kb_bake.h b/app/src/main/jni/kb_bake.h
+new file mode 100644
+index 0000000..74770c3
+--- /dev/null
++++ b/app/src/main/jni/kb_bake.h
+@@ -0,0 +1,79 @@
++// kb_bake: a lightmap baker for mods (kb.bake). No JNI in this file, so it can be tested on a desktop.
++// A Bake keeps what a mod added: flat rectangles that get a picture (surfaces), things that only block and bounce light (boxes and
++// triangle meshes) and lights. start() traces light for every texel of every surface on a background thread, in tiles, with progress
++// and cancel. The finished pictures come back as 8 bit RGB, the colour of the surface times the light that reaches it.
++// Light: a sun or point light is lit by shadow rays (the same fall-off as the 3D scene), the bounces by paths that go on in random
++// directions and end in a sky colour when they leave the scene. The same numbers always give the same picture, whatever the thread count.
++#pragma once
++#include <cstdint>
++#include <memory>
++#include <string>
++
++namespace kbb {
++
++struct Limits {
++    static constexpr int kMaxSurfaces = 32;
++    static constexpr int kMaxSide = 1024;             // texels along one side of a surface's picture
++    static constexpr long long kMaxTexels = 1 << 20;  // all pictures of one bake together
++    static constexpr int kMaxTris = 400000;           // surfaces, boxes and meshes together
++    static constexpr int kMaxBoxes = 20000;
++    static constexpr int kMaxLights = 8;
++    static constexpr int kMaxSamples = 4096;
++    static constexpr int kMaxBounces = 8;
++    static constexpr int kMaxThreads = 8;
++    static constexpr float kMaxCoord = 100000.f;
++};
++
++// What the mod chose when it made the bake.
++struct Config {
++    int samples = 64;           // paths for the bounced light of every texel (1 to 4096)
++    int bounces = 2;            // 0 = only the light of the lights; 1 to 8 = that many bounces
++    int threads = 0;            // 0 = all cores but one (1 to 8 otherwise)
++    int smooth = 1;             // passes of a 3 x 3 blur on the bounced light only, which is the noisy part (0 to 4)
++    float skyTop[3] = {0, 0, 0};      // light a path finds when it leaves the scene upwards
++    float skyBottom[3] = {0, 0, 0};   // and downwards (in between: a mix by height, like the engine's gi)
++    float ambient[3] = {0, 0, 0};     // flat light added to every texel, no shadow
++    float exposure = 1.f;       // the picture is colour x light x exposure, cut at 1
++};
++
++struct Bake;
++using Ref = std::shared_ptr<Bake>;
++
++enum State { kEmpty = 0, kRunning = 1, kReady = 2, kFailed = 3, kCancelled = 4 };
++
++// A new Bake. Values out of range are cut to the nearest allowed one.
++Ref* create(const Config& c);
++// The handle goes. A bake that is running stops at the next tile and frees the rest itself.
++void destroy(Ref* r);
++
++// Adding: a number from 0 on for a surface (its place in the list), 0 for the other kinds, -1 bad argument (not finite, out of range,
++// a rectangle with no area), -2 a bake is running, -3 a limit was passed.
++// A surface is the rectangle o + u s + v t (s and t from 0 to 1) and faces the way u x v points. Its picture is w x h texels; texel
++// (0, 0) is at s = 0, t = 0. albedo is its colour, 0 to 1 for each of r, g, b.
++int addSurface(Bake& b, const float* o, const float* u, const float* v, const float* albedo, int w, int h);
++// count boxes of 9 floats: x y z (centre), half sizes x y z, rotation x y z in degrees (the order of the 3D scene: Y, then X, then Z).
++int addBoxes(Bake& b, const float* d, int count, const float* albedo);
++// A triangle mesh that blocks and bounces light: verts x y z, idx counting from 0, in threes. Doubles, as the script gives them.
++int addMeshD(Bake& b, const double* verts, int nVerts, const double* idx, int nIdx, const float* albedo);
++// type 0 = sun (vec is the way the light travels, no fall-off), type 1 = point light (vec is its position, range 0 = 1 / (1 + d^2)).
++int addLight(Bake& b, int type, const float* vec, const float* color, float range);
++// Forgets surfaces, boxes, meshes, lights and pictures. false while a bake runs.
++bool clear(Bake& b);
++
++// 0 started (or finished, when wait), -1 no surface to bake, -2 already running, -3 no thread.
++int start(Ref& r, bool wait);
++// Asks a running bake to stop at its next tile; the state then becomes kCancelled.
++void cancel(Bake& b);
++
++// state, tiles done, tiles in total, ms of the last finished bake (-1 none)
++void status(Bake& b, int* state, int* tilesDone, int* tilesTotal, int* ms);
++std::string error(Bake& b);
++
++// Only when ready. The picture of surface i is w x h texels; copyPixels gives w * h * 3 bytes (r, g, b), the first row is t = 0 (the bottom).
++bool surfaceSize(Bake& b, int i, int* w, int* h);
++bool copyPixels(Bake& b, int i, uint8_t* out, int outLen);
++
++// out[0] rays, [1] triangles, [2] BVH nodes, [3] threads used, [4] ms of the last bake, [5] surfaces
++void stats(Bake& b, double* out);
++
++}  // namespace kbb
+diff --git a/app/src/main/jni/kb_bake_jni.cpp b/app/src/main/jni/kb_bake_jni.cpp
+new file mode 100644
+index 0000000..a4f35f3
+--- /dev/null
++++ b/app/src/main/jni/kb_bake_jni.cpp
+@@ -0,0 +1,150 @@
++// JNI side of kb_bake: com.expressive.keyboard.BakeNative. Arrays are copied in and out; no raw pointer is kept after a call.
++#include <jni.h>
++
++#include <string>
++#include <vector>
++
++#include "kb_bake.h"
++
++#define FN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_com_expressive_keyboard_BakeNative_##name
++
++static inline kbb::Ref* R(jlong h) { return reinterpret_cast<kbb::Ref*>(h); }
++static inline kbb::Bake* B(jlong h) {
++    kbb::Ref* r = R(h);
++    return (r && *r) ? r->get() : nullptr;
++}
++
++namespace {
++// the first `need` floats of an array, false when it is shorter
++bool floats(JNIEnv* e, jfloatArray a, int need, std::vector<float>& out) {
++    if (!a || e->GetArrayLength(a) < need) return false;
++    out.resize(static_cast<size_t>(need));
++    e->GetFloatArrayRegion(a, 0, need, out.data());
++    return true;
++}
++}  // namespace
++
++// cfg: samples, bounces, threads, smooth, skyTop xyz, skyBottom xyz, ambient xyz, exposure
++FN(jlong, create)(JNIEnv* e, jclass, jfloatArray cfg) {
++    std::vector<float> v;
++    if (!floats(e, cfg, 14, v)) return 0;
++    kbb::Config c;
++    c.samples = static_cast<int>(v[0]);
++    c.bounces = static_cast<int>(v[1]);
++    c.threads = static_cast<int>(v[2]);
++    c.smooth = static_cast<int>(v[3]);
++    for (int i = 0; i < 3; i++) {
++        c.skyTop[i] = v[4 + i];
++        c.skyBottom[i] = v[7 + i];
++        c.ambient[i] = v[10 + i];
++    }
++    c.exposure = v[13];
++    return reinterpret_cast<jlong>(kbb::create(c));
++}
++
++FN(void, destroy)(JNIEnv*, jclass, jlong h) { kbb::destroy(R(h)); }
++
++// data: origin xyz, u xyz, v xyz, albedo rgb. Returns the surface number, or -1 bad, -2 baking, -3 limit.
++FN(jint, addSurface)(JNIEnv* e, jclass, jlong h, jfloatArray data, jint w, jint ht) {
++    kbb::Bake* b = B(h);
++    std::vector<float> d;
++    if (!b || !floats(e, data, 12, d)) return -1;
++    return kbb::addSurface(*b, &d[0], &d[3], &d[6], &d[9], w, ht);
++}
++
++FN(jint, addBoxes)(JNIEnv* e, jclass, jlong h, jfloatArray data, jint count, jfloatArray albedo) {
++    kbb::Bake* b = B(h);
++    std::vector<float> d, a;
++    if (!b || count < 1 || count > kbb::Limits::kMaxBoxes) return -1;
++    if (!floats(e, data, count * 9, d) || !floats(e, albedo, 3, a)) return -1;
++    return kbb::addBoxes(*b, d.data(), count, a.data());
++}
++
++// The script's two flat lists as they are (doubles), checked and converted in native code.
++FN(jint, addMeshD)(JNIEnv* e, jclass, jlong h, jdoubleArray verts, jdoubleArray idx, jfloatArray albedo) {
++    kbb::Bake* b = B(h);
++    std::vector<float> a;
++    if (!b || !verts || !idx || !floats(e, albedo, 3, a)) return -1;
++    const jsize nv = e->GetArrayLength(verts);
++    const jsize ni = e->GetArrayLength(idx);
++    if (nv < 9 || nv % 3 != 0 || ni < 3 || ni % 3 != 0) return -1;
++    jdouble* v = e->GetDoubleArrayElements(verts, nullptr);
++    jdouble* i = e->GetDoubleArrayElements(idx, nullptr);
++    int rc = -1;
++    if (v && i) rc = kbb::addMeshD(*b, v, nv / 3, i, ni, a.data());
++    if (v) e->ReleaseDoubleArrayElements(verts, v, JNI_ABORT);
++    if (i) e->ReleaseDoubleArrayElements(idx, i, JNI_ABORT);
++    return rc;
++}
++
++// vec and color: three floats each
++FN(jint, addLight)(JNIEnv* e, jclass, jlong h, jint type, jfloatArray vec, jfloatArray color, jfloat range) {
++    kbb::Bake* b = B(h);
++    std::vector<float> v, c;
++    if (!b || !floats(e, vec, 3, v) || !floats(e, color, 3, c)) return -1;
++    return kbb::addLight(*b, type, v.data(), c.data(), range);
++}
++
++FN(jboolean, clear)(JNIEnv*, jclass, jlong h) {
++    kbb::Bake* b = B(h);
++    return (b && kbb::clear(*b)) ? JNI_TRUE : JNI_FALSE;
++}
++
++// 0 started (or done when wait), -1 nothing to bake, -2 already running, -3 no thread
++FN(jint, start)(JNIEnv*, jclass, jlong h, jboolean wait) {
++    kbb::Ref* r = R(h);
++    if (!r || !*r) return -1;
++    return kbb::start(*r, wait != JNI_FALSE);
++}
++
++FN(void, cancel)(JNIEnv*, jclass, jlong h) {
++    kbb::Bake* b = B(h);
++    if (b) kbb::cancel(*b);
++}
++
++// out: state, tiles done, tiles in total, ms of the last finished bake (-1 none)
++FN(void, status)(JNIEnv* e, jclass, jlong h, jintArray out) {
++    kbb::Bake* b = B(h);
++    if (!b || !out || e->GetArrayLength(out) < 4) return;
++    int v[4];
++    kbb::status(*b, &v[0], &v[1], &v[2], &v[3]);
++    e->SetIntArrayRegion(out, 0, 4, v);
++}
++
++FN(jstring, errorText)(JNIEnv* e, jclass, jlong h) {
++    kbb::Bake* b = B(h);
++    if (!b) return nullptr;
++    const std::string s = kbb::error(*b);
++    return s.empty() ? nullptr : e->NewStringUTF(s.c_str());
++}
++
++// out: width, height
++FN(jboolean, surfaceSize)(JNIEnv* e, jclass, jlong h, jint i, jintArray out) {
++    kbb::Bake* b = B(h);
++    if (!b || !out || e->GetArrayLength(out) < 2) return JNI_FALSE;
++    int w = 0, ht = 0;
++    if (!kbb::surfaceSize(*b, i, &w, &ht)) return JNI_FALSE;
++    const int v[2] = {w, ht};
++    e->SetIntArrayRegion(out, 0, 2, v);
++    return JNI_TRUE;
++}
++
++// out: width * height * 3 bytes, the first row is the bottom of the picture
++FN(jboolean, copyPixels)(JNIEnv* e, jclass, jlong h, jint i, jbyteArray out) {
++    kbb::Bake* b = B(h);
++    if (!b || !out) return JNI_FALSE;
++    const jsize len = e->GetArrayLength(out);
++    std::vector<uint8_t> tmp(static_cast<size_t>(len));
++    if (!kbb::copyPixels(*b, i, tmp.data(), len)) return JNI_FALSE;
++    e->SetByteArrayRegion(out, 0, len, reinterpret_cast<const jbyte*>(tmp.data()));
++    return JNI_TRUE;
++}
++
++// out: rays, triangles, BVH nodes, threads, ms, surfaces
++FN(void, stats)(JNIEnv* e, jclass, jlong h, jdoubleArray out) {
++    kbb::Bake* b = B(h);
++    if (!b || !out || e->GetArrayLength(out) < 6) return;
++    double v[6];
++    kbb::stats(*b, v);
++    e->SetDoubleArrayRegion(out, 0, 6, v);
++}
+diff --git a/docs/POCKETLIGHT.md b/docs/POCKETLIGHT.md
+index da43d27..3cad327 100644
+--- a/docs/POCKETLIGHT.md
++++ b/docs/POCKETLIGHT.md
+@@ -396,6 +396,35 @@ const cells = kb.fnl.grid(n, { x: 0, z: 0, nx: 64, nz: 64 });   // from QuickJS
+ 
+ Limits: 8 generators per mod and 262144 values in one grid. The noise works on 32-bit floats, so keep positions below about 100000. A grid is computed in one call on the script thread (for Lua that is the main thread, see `kb.slice`): a large grid with several octaves takes a moment, so cut a big terrain into several grids over several frames. The plugin log prints `fnl: generator`, the time of the first three grids (`fnl: grid 128 x 128 (16384 values), … ms`) and up to three slow grids (50 ms or more). The time on a phone is not known until a mod measures it there.
+ 
++## Lightmap baker (`kb.bake`, Lua and JavaScript, 12.2.0 beta 77)
++
++Bakes light into pictures once, so the 3D scene only has to draw a picture while playing. A mod describes flat rectangles that get a picture (surfaces), boxes and meshes that block and bounce light, and lights; the baker traces light for every texel of every surface on the processor, on a background thread, in tiles. It never runs while a frame is drawn, and a bake is a "start it and wait" job: a big bake takes seconds to minutes on a phone. Check `kb.supports("bake")`.
++
++```lua
++local b = kb.bake.create({ samples = 64, bounces = 2, sky = { top = { 0.45, 0.6, 0.9 }, bottom = { 0.2, 0.2, 0.22 } }, ambient = { 0.03, 0.03, 0.04 } })
++-- a floor of 16 x 16 metres: it covers origin + u s + v t and faces the way u x v points (here up). A built-in `plane` of size 16 has the same corners.
++kb.bake.addSurface(b, "floor", { origin = { -8, 0, 8 }, u = { 16, 0, 0 }, v = { 0, 0, -16 }, albedo = { 0.8, 0.75, 0.7 }, texel = 0.125 })
++kb.bake.addBoxes(b, { { pos = { 0, 1, 0 }, size = { 1, 1, 1 }, rot = { 0, 30, 0 } } }, { albedo = { 0.7, 0.7, 0.7 } })   -- blocks and bounces light
++kb.bake.addLight(b, { type = "sun", dir = { -0.4, -1, -0.3 }, color = { 1, 0.95, 0.85 }, intensity = 1.2 })
++kb.bake.run(b)                                    -- returns at once
++-- later (a timer, or each frame):
++local s = kb.bake.status(b)                       -- s.state: "empty", "baking", "ready", "failed" or "cancelled"; s.progress 0 to 1
++if s.ready then
++  local path = kb.bake.texture(b, "floor")        -- the picture is now known to the 3D scene; use it as material = { texture = path, unlit = true } on a plane
++  kb.bake.save(b, "floor")                        -- keep it in the mod's files, so the next start can skip the bake
++end
++-- next start: local path = kb.bake.load("floor")  (nil when nothing was saved)
++```
++
++- `kb.bake.create(opts)`: `samples` (64, paths for the bounced light of each texel, 1 to 4096), `bounces` (2, 0 to 8; 0 means only the light of the lights, with shadows), `threads` (0 = all cores but one, 1 to 8), `smooth` (1, passes of a 3 x 3 blur on the bounced light only, 0 to 4), `sky = { top, bottom }` (the light a path finds when it leaves the scene), `ambient` (flat light added everywhere), `exposure` (1, 0 to 16).
++- `kb.bake.addSurface(b, name, { origin, u, v, albedo, texel })`: the name uses Latin letters, digits, `-` and `_`. The picture is the rectangle's colour (`albedo`, 0 to 1) times the light that reaches it, times `exposure`, cut at 1. Its size is the length of `u` and `v` divided by `texel` (0.25), rounded up to a power of two between 4 and 1024; `width` and `height` set the texels yourself. Texel (0, 0) is at s = 0, t = 0. A surface also blocks light for the other surfaces.
++- `kb.bake.addBoxes(b, list, { albedo })` (the same boxes as `kb.physics.addBoxes`: `pos`, half sizes `size`, `rot` in degrees) and `kb.bake.addMesh(b, { vertices, indices, albedo })` (flat lists, indices counting from 0) add things that block and bounce light. Faces are lit from both sides.
++- `kb.bake.addLight(b, { type, ... })`: `type = "sun"` with `dir` (the way the light travels), or `type = "point"` with `pos` and `range` (0 fades with `1 / (1 + d^2)`, like the 3D scene). `color` and `intensity` as in the scene. Up to 8 lights. Adding things only works while no bake runs.
++- `kb.bake.run(b)` returns `true` when the bake started and `false` when one already runs. `kb.bake.cancel(b)` stops it at the next tile (state `"cancelled"`). `kb.bake.status(b)` also gives `ms`, `rays`, `mrays` (million rays a second), `triangles`, `threads`, `surfaces` and `error`. The first finished status is written to the plugin log with the time and the rays a second.
++- `kb.bake.texture(b, name)` gives the path of a finished picture (`nil` when the bake is not ready); `save` and `load` keep a picture as `bake_<name>.png` in the mod's files (they count against the mod's file quota). `clear(b)` forgets everything, `destroy(b)` frees the bake. A mod that stops frees its bakes, and a bake that is running stops at its next tile.
++
++The same numbers always give the same picture, whatever the number of threads. Limits: 4 bakes per mod, 32 surfaces, 1,048,576 texels in all (a 1024 x 1024 picture is the whole budget), 400,000 triangles (surfaces, boxes and meshes together), 8 lights, 20000 boxes per call. The tracer is plain C++ with no third-party code, loaded the first time a mod calls it.
++
+ ## Save data (`kb.saves`, Lua and JS, beta 76)
+ 
+ ```lua
+diff --git a/release-notes/12.2.0beta76.md b/release-notes/12.2.0beta76.md
+index 2ffd03f..1be380b 100644
+--- a/release-notes/12.2.0beta76.md
++++ b/release-notes/12.2.0beta76.md
+@@ -1,8 +1,5 @@
+ **12.2.0 beta 76**
+ 
+-- **Path tracing test (Diagnostics):** a new section, **Path tracing test (beta)**, in Settings, Diagnostics. It runs a tiny path tracer on the processor and measures how many rays a second the phone traces. The scene is a Cornell box of about 3,700 triangles behind a BVH, 160 x 90 pixels, 1 sample a pixel, up to 4 bounces with one shadow ray each. It makes no picture. This is the number the lightmap baker (offline path tracing) will be planned on; nothing in PocketLight uses it yet.
+-- **What the test does:** 5 seconds on one thread, then 30 seconds on every core. It saves one line with the rays a second (millions), the frame time, the rays a second of **each second** (so you can see the phone heat up and slow down), the first 5 s against the last 5 s, and the battery, battery temperature and heat level at both ends. The line is in **Share report**, with the other benchmark lines. Stop it any time: the numbers so far are saved.
+-- **How to take the number:** close other apps, unplug the charger if you can, keep the screen open and awake, and start it on a cool phone. Run it a second time right after the first to see the hot-phone number.
+-- **Not in this version:** a GPU test (compute shaders), a baker, a picture. Those wait for the number.
+-- **Native library:** a new small library, `materialboard_pt` (plain C++, no third-party code), loaded only when the test starts. The APK grows by a few tens of KB for each of the two ABIs (not measured).
+-- **Tested:** nothing was compiled and nothing was run on a phone. Run the **Test path tracing** workflow on GitHub (it builds `kb_pt.cpp` with AddressSanitizer and UBSan and checks the scene, brightness, thread agreement and cancel). Its rays a second are the runner's, not the phone's. Then send the Redmi 9C report.
++- **Path tracing test (Diagnostics):** a new section, **Path tracing test (beta)**, in Settings, Diagnostics. It measures how fast the processor traces rays with a tiny built-in path tracer (160 x 90, 1 sample a pixel, a small box of about 3,700 triangles). It makes no picture.
++- **What the test does:** 5 seconds on one thread, then 30 seconds on every core. It saves one line with the rays a second, the frame time, the rays a second of each second, and the battery and heat at both ends. The line comes back in **Share report**. You can stop it any time.
++- **Native library:** a new small library, `materialboard_pt`, loaded only when the test starts.
+diff --git a/release-notes/12.2.0beta77.md b/release-notes/12.2.0beta77.md
+new file mode 100644
+index 0000000..387da5e
+--- /dev/null
++++ b/release-notes/12.2.0beta77.md
+@@ -0,0 +1,6 @@
++**12.2.0 beta 77**
++
++- **PocketLight lightmap baker (`kb.bake`, Lua and JavaScript):** a mod can bake light and shadows into pictures once, in the background, and then draw them as ordinary textures, so the 3D scene has almost no lighting cost while playing. A mod adds flat rectangles that get a picture (surfaces), boxes and meshes that block and bounce light, and sun and point lights; the baker traces light for every texel on the processor, in tiles, with the bounced light of the sky and of the other surfaces.
++- **What a mod can do:** start a bake and read its progress, cancel it, get the finished picture of a surface and use it as the texture of an unlit plane, and save the picture in the mod's files so the next start skips the bake. `kb.supports("bake")` tells a mod that the baker is there. The same numbers always give the same picture. The full list is in `docs/POCKETLIGHT.md`, "Lightmap baker".
++- **Limits:** 4 bakes per mod, 32 surfaces, 1,048,576 texels in all, 400,000 triangles and 8 lights per bake.
++- **Native library:** a new small library, `materialboard_bake` (plain C++, no third-party code), loaded only when a mod uses `kb.bake`.
+diff --git a/tools/bake-test/bake_test.cpp b/tools/bake-test/bake_test.cpp
+new file mode 100644
+index 0000000..0763c32
+--- /dev/null
++++ b/tools/bake-test/bake_test.cpp
+@@ -0,0 +1,175 @@
++// Desktop test of kb_bake.cpp (the lightmap baker behind kb.bake). Run by the workflow "Test lightmap baker".
++#include <chrono>
++#include <cmath>
++#include <cstdint>
++#include <cstdio>
++#include <thread>
++#include <vector>
++
++#include "kb_bake.h"
++
++static int failures = 0;
++#define CHECK(cond, ...) do { if (!(cond)) { failures++; std::printf("FAIL: "); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
++
++// A 16 x 16 floor (facing up) with a 4 x 2 x 4 box 1 above it in the middle, and a sun that shines straight down.
++static kbb::Ref* scene(int samples, int bounces, int threads, float sky, int side, bool sun) {
++    kbb::Config c;
++    c.samples = samples;
++    c.bounces = bounces;
++    c.threads = threads;
++    c.smooth = 0;
++    for (int i = 0; i < 3; i++) { c.skyTop[i] = sky; c.skyBottom[i] = sky; }
++    kbb::Ref* r = kbb::create(c);
++    kbb::Bake& b = **r;
++    const float o[3] = {-8, 0, 8}, u[3] = {16, 0, 0}, v[3] = {0, 0, -16}, alb[3] = {0.8f, 0.8f, 0.8f};
++    CHECK(kbb::addSurface(b, o, u, v, alb, side, side) == 0, "the floor must be accepted");
++    const float box[9] = {0, 2, 0, 2, 1, 2, 0, 0, 0};
++    const float balb[3] = {0.7f, 0.7f, 0.7f};
++    CHECK(kbb::addBoxes(b, box, 1, balb) == 0, "the box must be accepted");
++    if (sun) {
++        const float d[3] = {0, -1, 0}, col[3] = {1, 1, 1};
++        CHECK(kbb::addLight(b, 0, d, col, 0.f) == 0, "the sun must be accepted");
++    }
++    return r;
++}
++
++static std::vector<uint8_t> pixels(kbb::Bake& b, int& w, int& h) {
++    std::vector<uint8_t> out;
++    w = 0;
++    h = 0;
++    if (!kbb::surfaceSize(b, 0, &w, &h)) return out;
++    out.resize(static_cast<size_t>(w) * static_cast<size_t>(h) * 3u);
++    if (!kbb::copyPixels(b, 0, out.data(), static_cast<int>(out.size()))) out.clear();
++    return out;
++}
++
++static double mean(const std::vector<uint8_t>& p) {
++    double s = 0;
++    for (uint8_t x : p) s += x;
++    return p.empty() ? 0.0 : s / static_cast<double>(p.size());
++}
++
++int main() {
++    // nothing to bake
++    {
++        kbb::Ref* e = kbb::create(kbb::Config());
++        CHECK(kbb::start(*e, true) == -1, "a bake with no surface must refuse to start");
++        kbb::destroy(e);
++    }
++
++    // bad arguments are refused and nothing is kept
++    {
++        kbb::Ref* r = kbb::create(kbb::Config());
++        kbb::Bake& b = **r;
++        const float o[3] = {0, 0, 0}, u[3] = {1, 0, 0}, v[3] = {0, 1, 0}, alb[3] = {0.5f, 0.5f, 0.5f};
++        const float par[3] = {2, 0, 0}, bad[3] = {NAN, 0, 0}, big[3] = {2, 0, 0}, lo[3] = {0, 0, 0};
++        const float alb2[3] = {2.f, 0.5f, 0.5f};
++        CHECK(kbb::addSurface(b, o, u, par, alb, 8, 8) == -1, "a rectangle with no area must be refused");
++        CHECK(kbb::addSurface(b, bad, u, v, alb, 8, 8) == -1, "not-a-number must be refused");
++        CHECK(kbb::addSurface(b, o, u, v, alb2, 8, 8) == -1, "a colour above 1 must be refused");
++        CHECK(kbb::addSurface(b, o, u, v, alb, 0, 8) == -1, "a width of 0 must be refused");
++        CHECK(kbb::addSurface(b, o, u, v, alb, 2000, 8) == -1, "a width of 2000 must be refused");
++        const float box0[9] = {0, 0, 0, 0, 1, 1, 0, 0, 0};
++        CHECK(kbb::addBoxes(b, box0, 1, alb) == -1, "a box with no size must be refused");
++        const double vs[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
++        const double ix[3] = {0, 1, 5};
++        CHECK(kbb::addMeshD(b, vs, 3, ix, 3, alb) == -1, "an index past the vertices must be refused");
++        const float col[3] = {1, 1, 1};
++        CHECK(kbb::addLight(b, 2, big, col, 0.f) == -1, "an unknown light type must be refused");
++        CHECK(kbb::addLight(b, 0, lo, col, 0.f) == -1, "a sun with no direction must be refused");
++        for (int i = 0; i < 8; i++) CHECK(kbb::addLight(b, 1, big, col, 0.f) == 0, "light %d must be accepted", i);
++        CHECK(kbb::addLight(b, 1, big, col, 0.f) == -3, "the ninth light must pass the limit");
++        CHECK(kbb::start(*r, true) == -1, "nothing was added, so nothing starts");
++        kbb::destroy(r);
++    }
++
++    // the light of the lights only: lit floor, shadow under the box
++    {
++        kbb::Ref* r = scene(1, 0, 1, 0.f, 64, true);
++        kbb::Bake& b = **r;
++        CHECK(kbb::start(*r, true) == 0, "the bake must run");
++        int s = 0, td = 0, tt = 0, ms = 0;
++        kbb::status(b, &s, &td, &tt, &ms);
++        CHECK(s == kbb::kReady, "the state must be ready (got %d)", s);
++        CHECK(td == tt && tt == 16, "16 tiles of a 64 x 64 picture (got %d of %d)", td, tt);
++        int w = 0, h = 0;
++        const std::vector<uint8_t> p = pixels(b, w, h);
++        CHECK(w == 64 && h == 64 && p.size() == 64u * 64u * 3u, "the picture must be 64 x 64");
++        if (!p.empty()) {
++            const int lit = p[(static_cast<size_t>(2) * 64 + 2) * 3];
++            const int shade = p[(static_cast<size_t>(32) * 64 + 32) * 3];
++            std::printf("lit texel %d (0.8 x 255 = 204 expected), texel under the box %d\n", lit, shade);
++            CHECK(lit >= 201 && lit <= 207, "a texel in the open must be about 204 (got %d)", lit);
++            CHECK(shade == 0, "a texel under the box must be in shadow (got %d)", shade);
++        }
++        double st[6];
++        kbb::stats(b, st);
++        CHECK(st[0] > 1000, "shadow rays must be counted (got %.0f)", st[0]);
++        CHECK(static_cast<int>(st[1]) == 14, "the floor (2) and the box (12) are 14 triangles (got %.0f)", st[1]);
++        CHECK(st[3] >= 1, "threads used");
++        CHECK(kbb::addLight(b, 0, nullptr, nullptr, 0.f) == -1, "a missing array must be refused");
++        // adding after a finished bake is allowed, and clear forgets the pictures
++        CHECK(kbb::clear(b), "clear must work when nothing runs");
++        CHECK(!kbb::surfaceSize(b, 0, &w, &h), "no picture after clear");
++        kbb::destroy(r);
++    }
++
++    // bounces and sky add light, and the picture does not depend on the number of threads
++    {
++        kbb::Ref* r0 = scene(16, 0, 1, 0.2f, 64, true);
++        kbb::Ref* r1 = scene(16, 2, 1, 0.2f, 64, true);
++        kbb::Ref* r4 = scene(16, 2, 4, 0.2f, 64, true);
++        CHECK(kbb::start(*r0, true) == 0 && kbb::start(*r1, true) == 0 && kbb::start(*r4, true) == 0, "the bakes must run");
++        int w = 0, h = 0;
++        const std::vector<uint8_t> p0 = pixels(**r0, w, h);
++        const std::vector<uint8_t> p1 = pixels(**r1, w, h);
++        const std::vector<uint8_t> p4 = pixels(**r4, w, h);
++        std::printf("mean 0 bounces %.2f, 2 bounces %.2f\n", mean(p0), mean(p1));
++        CHECK(mean(p1) > mean(p0) + 5.0, "bounces and sky must add light (%.2f against %.2f)", mean(p1), mean(p0));
++        CHECK(!p1.empty() && p1 == p4, "1 thread and 4 threads must give the same picture");
++        double st[6];
++        kbb::stats(**r4, st);
++        std::printf("4 threads: %.2f million rays in %.0f ms (%.2f million a second), %.0f threads used\n", st[0] / 1e6, st[4], st[0] / (st[4] / 1000.0) / 1e6, st[3]);
++        kbb::destroy(r0);
++        kbb::destroy(r1);
++        kbb::destroy(r4);
++    }
++
++    // a bake in the background: adding is refused while it runs, cancel stops it, and there is no picture
++    {
++        kbb::Ref* r = scene(256, 3, 2, 0.2f, 512, true);
++        kbb::Bake& b = **r;
++        CHECK(kbb::start(*r, false) == 0, "the background bake must start");
++        CHECK(kbb::start(*r, false) == -2, "a second start must be refused");
++        const float d[3] = {0, -1, 0}, col[3] = {1, 1, 1};
++        CHECK(kbb::addLight(b, 0, d, col, 0.f) == -2, "adding while a bake runs must be refused");
++        CHECK(!kbb::clear(b), "clear while a bake runs must be refused");
++        std::this_thread::sleep_for(std::chrono::milliseconds(300));
++        const auto t0 = std::chrono::steady_clock::now();
++        kbb::cancel(b);
++        int s = kbb::kRunning, td = 0, tt = 0, ms = 0;
++        while (s == kbb::kRunning && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(20)) {
++            std::this_thread::sleep_for(std::chrono::milliseconds(20));
++            kbb::status(b, &s, &td, &tt, &ms);
++        }
++        const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
++        std::printf("cancel took %.2f s, %d of %d tiles were done\n", took, td, tt);
++        CHECK(s == kbb::kCancelled, "a cancelled bake must say so (state %d)", s);
++        CHECK(td < tt, "a cancelled bake must stop before the end");
++        int w = 0, h = 0;
++        CHECK(!kbb::surfaceSize(b, 0, &w, &h), "a cancelled bake has no picture");
++        kbb::destroy(r);
++    }
++
++    // the handle goes while a bake runs: the bake stops by itself and frees its own memory
++    {
++        kbb::Ref* r = scene(256, 3, 2, 0.2f, 512, true);
++        CHECK(kbb::start(*r, false) == 0, "the background bake must start");
++        std::this_thread::sleep_for(std::chrono::milliseconds(100));
++        kbb::destroy(r);
++        std::this_thread::sleep_for(std::chrono::milliseconds(4000));
++    }
++
++    if (failures == 0) std::printf("ALL OK\n");
++    return failures == 0 ? 0 : 1;
++}

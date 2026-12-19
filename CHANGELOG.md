@@ -2,9 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 77
+
+- **PocketLight lightmap baker** (`kb.bake`, Lua and JavaScript): a mod can bake light and shadows into pictures once, on the processor in the background, and then draw them as ordinary textures. Surfaces, boxes, meshes, sun and point lights, bounced light and a sky colour, with progress, cancel and saved pictures. See `docs/POCKETLIGHT.md`, "Lightmap baker"
+
 ## 12.2.0 beta 76
 
-- **Path tracing test** in Diagnostics: a tiny path tracer (160 x 90, 1 sample a pixel, about 3,700 triangles, BVH) that measures rays a second on one thread and on all cores for 30 seconds, with a second-by-second series for the heat drift. It is a benchmark for planning the lightmap baker, not a renderer. The result is in "Share report"
+- **Path tracing test** in Diagnostics: a small processor benchmark that measures rays a second on one thread and on all cores for 30 seconds. The result is in "Share report"
 
 ## 12.2.0 beta 75
 

@@ -90,3 +90,11 @@ LOCAL_SRC_FILES := kb_pt.cpp kb_pt_jni.cpp
 LOCAL_CPPFLAGS := -std=c++17 -fno-rtti -fno-exceptions -fvisibility=hidden -O2 -DNDEBUG -ffunction-sections -fdata-sections
 LOCAL_LDFLAGS := -Wl,--gc-sections
 include $(BUILD_SHARED_LIBRARY)
+
+# kb_bake: the lightmap baker behind kb.bake (12.2.0 beta 77). Plain C++ (no third-party code), loaded the first time a mod asks for it (see PluginBake.kt).
+include $(CLEAR_VARS)
+LOCAL_MODULE := materialboard_bake
+LOCAL_SRC_FILES := kb_bake.cpp kb_bake_jni.cpp
+LOCAL_CPPFLAGS := -std=c++17 -fno-rtti -fno-exceptions -fvisibility=hidden -O2 -DNDEBUG -ffunction-sections -fdata-sections
+LOCAL_LDFLAGS := -Wl,--gc-sections
+include $(BUILD_SHARED_LIBRARY)

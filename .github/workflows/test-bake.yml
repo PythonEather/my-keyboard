@@ -1,0 +1,19 @@
+name: Test lightmap baker (native)
+# Run by hand (Actions tab -> this workflow -> Run workflow). 12.2.0 beta 77: builds kb_bake.cpp (the lightmap baker behind kb.bake) on the
+# runner with AddressSanitizer and UBSan and runs tools/bake-test/bake_test.cpp: bad arguments are refused, a lit floor and the shadow of a
+# box come out right, bounces and sky add light, 1 thread and 4 threads give the same picture, adding is refused while a bake runs, cancel
+# stops a bake, and a handle that goes while a bake runs frees everything. The rays per second it prints are of the runner, not of a phone.
+# No Gradle and no Android here (the JNI file is not built). It does not stop the APK build.
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the native test
+        run: |
+          J=app/src/main/jni
+          g++ -std=c++17 -O1 -g -fno-rtti -fno-exceptions -fsanitize=address,undefined -pthread -DNDEBUG \
+            -I$J tools/bake-test/bake_test.cpp $J/kb_bake.cpp -o test_bake
+      - name: Run the test
+        run: ./test_bake
