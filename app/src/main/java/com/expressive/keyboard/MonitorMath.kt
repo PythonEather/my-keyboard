@@ -193,6 +193,9 @@ internal object MonitorMath {
         )
     }
 
+    /** The battery current in mA from what BatteryManager gives: microamps on most phones, milliamps on some (10000 or more is taken as microamps). [Int.MIN_VALUE] when not given. */
+    fun currentMa(raw: Int): Int = if (raw == Int.MIN_VALUE || raw == 0) Int.MIN_VALUE else if (Math.abs(raw) >= 10000) raw / 1000 else raw
+
     /** A window of the newest [count] values. */
     fun tail(values: List<Float>, count: Int): List<Float> = if (values.size <= count) values else values.subList(values.size - count, values.size)
 }

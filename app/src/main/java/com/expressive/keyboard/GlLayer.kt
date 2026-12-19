@@ -484,6 +484,8 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     private var context: EGLContext = EGL14.EGL_NO_CONTEXT
     private var surface: EGLSurface = EGL14.EGL_NO_SURFACE
     private var glVersion = 2
+    /** 12.2.0 beta 80: the GPU's own timer for the draws of this layer (GpuTimer). */
+    private val gpuTimer = GpuTimer()
     private var depthOk = false
 
     private var program = 0
@@ -725,6 +727,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
                 if (alive) GlSupport.partFailed(app, "could not create an OpenGL ES context")
                 return
             }
+            gpuTimer.init(glVersion)
             loop()
         } catch (t: Throwable) {
             Log.w(GlSupport.TAG, "gl thread failed", t)
@@ -798,6 +801,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
 
     private fun releaseEgl() {
         dropWindowSurface()
+        gpuTimer.release()
         tileGpu.clear()
         tilesVersion = -1
         scene3d?.release()
@@ -860,7 +864,10 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             snapNs = 0L
             val startNs = System.nanoTime()
             val t = ((SystemClock.elapsedRealtimeNanos() - t0) / 1_000_000_000.0 % 3600.0).toFloat()
-            if (!draw(p, t, n++)) break
+            gpuTimer.begin()
+            val drawn = draw(p, t, n++)
+            gpuTimer.end()   // a draw that left early leaves its query open; end() does nothing when it is already closed
+            if (!drawn) break
             val cost = System.nanoTime() - startNs
             GlSupport.recordDraw(cost)
             val shown = startNs + cost
@@ -1710,6 +1717,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             upscale(surfW, surfH, w, h, smW, smH, if (turnNow) turn else 0)
         }
 
+        gpuTimer.end()   // the swap is the hand-over to the screen, not drawing, so the GPU timer stops before it
         val tSwap = System.nanoTime()
         val swapped = EGL14.eglSwapBuffers(display, surface)
         recSwapNs = System.nanoTime() - tSwap   // 12.2.0 beta 30: a swap that waits means the GPU is behind (PerfRecorder)

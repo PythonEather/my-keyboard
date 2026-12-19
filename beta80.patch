@@ -1,0 +1,552 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 2e0952a..49236cb 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,12 @@
+ 
+ Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
+ 
++## 12.2.0 beta 80
++
++- **GPU time of this app's 3D, from the GPU's own timer:** the GPU tab shows how many milliseconds the GPU spent per frame on the 3D layers of this app (a 60 fps frame has 16.7 ms), read with `GL_EXT_disjoint_timer_query`. It is not a load in percent and it says nothing about other apps. Where the driver does not list the extension, or a layer runs on OpenGL ES 2, the tab says why there is no number
++- **Battery and storage:** the CPU tab has battery temperature, battery current (as the phone reports it: the sign and the unit differ between phones), battery voltage and free storage, and the report prints the same lines. Low free storage slows the phone, so the verdict reader can rule it out
++- **Probe:** three new lines say whether the driver lists the GPU timer, whether the battery current is given, and the free storage
++
+ ## 12.2.0 beta 79
+ 
+ - **CPU tab shows two separate, labeled numbers side by side:** "This app only" (from the app's own threads) and "Whole phone, all apps". The second ring never falls back to the app's number any more. Where Android blocks it, the ring is empty and says "blocked by Android", with a short note why (`/proc/stat` is closed to apps since Android 8)
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 221b997..0026585 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -26,8 +26,8 @@ android {
+         applicationId = "com.pythoneather.expressivekeyboardpro"
+         minSdk = 26
+         targetSdk = 35
+-        versionCode = 292
+-        versionName = "12.2.0beta79"
++        versionCode = 293
++        versionName = "12.2.0beta80"
+         // QuickJS is compiled with optimizations in every build type: debug builds used -O0 and ran scripts several times slower
+         externalNativeBuild {
+             ndkBuild {
+diff --git a/app/src/main/assets/docs/POCKETLIGHT.md b/app/src/main/assets/docs/POCKETLIGHT.md
+index 2db32ab..c1bf20b 100644
+--- a/app/src/main/assets/docs/POCKETLIGHT.md
++++ b/app/src/main/assets/docs/POCKETLIGHT.md
+@@ -843,3 +843,13 @@ A shader file (see Material shaders) may now define two more functions. Each is
+ - **Not built:** a whole-phone load through Shizuku or root, the per-core load from `/proc/stat` on phones that allow it, and the exact Vulkan driver version.
+ - **Tested:** nothing was compiled and nothing was run on a phone. `MonitorMathBeta79Test` has not run. The idle-time estimate is the part with the most risk: it is written for the common cpuidle files and has not been seen working on a Redmi 9C, and the probe lines in the report will say whether this phone lists the counters.
+ 
++### GPU timer, battery and storage (12.2.0 beta 80)
++
++- **Why.** Android gives an app no GPU load for the whole phone, and `FrameMetrics.GPU_DURATION` starts with Android 12. What an app can ask is the GPU's own clock for the draw calls it sent.
++- **`GpuTimer` (one per GL drawing thread).** It uses the OpenGL ES 3 query calls (`glBeginQuery`, `glEndQuery`, `glGetQueryObjectuiv`) with the target `GL_TIME_ELAPSED_EXT` (0x88BF), which a driver that lists `GL_EXT_disjoint_timer_query` accepts. A ring of 4 queries is kept, so a frame never waits for its answer; a result that `GL_GPU_DISJOINT_EXT` marks as disjoint is thrown away. The query starts before the layer draws and stops before `eglSwapBuffers`, so the swap wait is not counted. A GL error from the first query switches the timer off for that layer and the reason goes to `GpuTimes.status`.
++- **`GpuTimes`.** The layers publish their average and peak of the last 60 frames twice a second. The monitor adds the averages of the layers that answered in the last 3 seconds (layers draw one after another). The result is in `LiveExtra.gpuAppMs`.
++- **Limits.** It times only this app's layers, never other apps. A 32-bit result holds 4.29 seconds, far above a frame. A phone whose driver does not list the extension gets no number and says so.
++- **Battery and storage.** `BatteryManager.BATTERY_PROPERTY_CURRENT_NOW` (10000 or more is taken as microamps, else milliamps; `MonitorMath.currentMa`), `EXTRA_VOLTAGE`, `EXTRA_STATUS` and `StatFs` on the files folder (every 10 seconds). All are in `LiveExtra`.
++- **Not built:** the exact Vulkan driver version (it needs native code), a GPU timer for layers on OpenGL ES 2, and the timer in Compose drawing (the system draws that, not this app's GL layers).
++- **Tested:** nothing was compiled and nothing was run on a phone. `MonitorMathTest.batteryCurrentUnits` has not run. The part with the most risk is the timer: whether the Redmi 9C's PowerVR driver accepts the query target through the ES 3 calls is only known by running it.
++
+diff --git a/app/src/main/java/com/expressive/keyboard/DiagLive.kt b/app/src/main/java/com/expressive/keyboard/DiagLive.kt
+index 87ab33e..80acd03 100644
+--- a/app/src/main/java/com/expressive/keyboard/DiagLive.kt
++++ b/app/src/main/java/com/expressive/keyboard/DiagLive.kt
+@@ -469,6 +469,39 @@ internal fun LiveCpuTab(win: String) {
+         }
+         if (tiles.isEmpty()) Text(uiL("Core clocks are not readable on this phone.", "Частоты ядер недоступны на этом телефоне."), color = cs.onSurfaceVariant)
+         else MetricGrid(tiles, 12)
++        // 12.2.0 beta 80: power and storage, the sources the phone gives without root
++        val px = now?.extra
++        if (now != null && px != null) {
++            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
++                Text(uiL("Battery and storage", "Батарея и память"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
++            }
++            val none = uiL("not given", "нет данных")
++            val ptiles = ArrayList<Tile>()
++            ptiles.add(
++                if (now.batteryC < 0f) Tile(uiL("Battery temperature", "Температура батареи"), null, 0, null, null, none)
++                else Tile(uiL("Battery temperature", "Температура батареи"), now.batteryC, 1, "°C", now.batteryC / 60f)
++            )
++            ptiles.add(
++                if (px.batteryMa == Int.MIN_VALUE) Tile(uiL("Battery current", "Ток батареи"), null, 0, null, null, none)
++                else Tile(uiL("Battery current", "Ток батареи"), px.batteryMa.toFloat(), 0, "mA", Math.abs(px.batteryMa) / 3000f)
++            )
++            ptiles.add(
++                if (px.batteryMv < 0) Tile(uiL("Battery voltage", "Напряжение батареи"), null, 0, null, null, none)
++                else Tile(uiL("Battery voltage", "Напряжение батареи"), px.batteryMv / 1000f, 2, "V", ((px.batteryMv - 3000) / 1200f).coerceIn(0f, 1f))
++            )
++            ptiles.add(
++                if (px.storageFreeB < 0L || px.storageTotalB <= 0L) Tile(uiL("Free storage", "Свободно в хранилище"), null, 0, null, null, none)
++                else Tile(uiL("Free storage", "Свободно в хранилище"), (px.storageFreeB / 1e9).toFloat(), 1, "GB", px.storageFreeB.toFloat() / px.storageTotalB.toFloat())
++            )
++            MetricGrid(ptiles, 14)
++            Text(
++                uiL(
++                    "The sign and the unit of the battery current differ between phones. Low free storage slows the phone down.",
++                    "Знак и единица тока батареи у разных телефонов разные. Мало свободного места замедляет телефон."
++                ),
++                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp)
++            )
++        }
+     }
+ }
+ 
+@@ -535,6 +568,21 @@ internal fun LiveGpuTab(win: String) {
+                 ), 6
+             )
+         }
++        // 12.2.0 beta 80: the GPU's own clock for the draws of this app (GL_EXT_disjoint_timer_query), never a load and never other apps
++        val gms = now?.extra?.gpuAppMs ?: -1f
++        val gTitle = uiL("GPU time, this app's 3D", "Время GPU, 3D этого приложения")
++        if (gms >= 0f) {
++            MetricGrid(listOf(Tile(gTitle, gms, 1, "ms", gms / (1000f / refresh))), 7)
++            Text(
++                uiL(
++                    "The GPU's own timer, per frame. Only this app's 3D drawing: not other apps, and not a load in percent.",
++                    "Собственный таймер GPU на кадр. Только 3D-рисование этого приложения: не другие приложения и не процент нагрузки."
++                ),
++                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp)
++            )
++        } else {
++            NotReadableBox(gTitle, uiL("No number yet: ", "Числа пока нет: ") + GpuTimes.status, 7)
++        }
+     }
+ }
+ 
+diff --git a/app/src/main/java/com/expressive/keyboard/GlLayer.kt b/app/src/main/java/com/expressive/keyboard/GlLayer.kt
+index 6b59a1e..14864f2 100644
+--- a/app/src/main/java/com/expressive/keyboard/GlLayer.kt
++++ b/app/src/main/java/com/expressive/keyboard/GlLayer.kt
+@@ -484,6 +484,8 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context,
+     private var context: EGLContext = EGL14.EGL_NO_CONTEXT
+     private var surface: EGLSurface = EGL14.EGL_NO_SURFACE
+     private var glVersion = 2
++    /** 12.2.0 beta 80: the GPU's own timer for the draws of this layer (GpuTimer). */
++    private val gpuTimer = GpuTimer()
+     private var depthOk = false
+ 
+     private var program = 0
+@@ -725,6 +727,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context,
+                 if (alive) GlSupport.partFailed(app, "could not create an OpenGL ES context")
+                 return
+             }
++            gpuTimer.init(glVersion)
+             loop()
+         } catch (t: Throwable) {
+             Log.w(GlSupport.TAG, "gl thread failed", t)
+@@ -798,6 +801,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context,
+ 
+     private fun releaseEgl() {
+         dropWindowSurface()
++        gpuTimer.release()
+         tileGpu.clear()
+         tilesVersion = -1
+         scene3d?.release()
+@@ -860,7 +864,10 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context,
+             snapNs = 0L
+             val startNs = System.nanoTime()
+             val t = ((SystemClock.elapsedRealtimeNanos() - t0) / 1_000_000_000.0 % 3600.0).toFloat()
+-            if (!draw(p, t, n++)) break
++            gpuTimer.begin()
++            val drawn = draw(p, t, n++)
++            gpuTimer.end()   // a draw that left early leaves its query open; end() does nothing when it is already closed
++            if (!drawn) break
+             val cost = System.nanoTime() - startNs
+             GlSupport.recordDraw(cost)
+             val shown = startNs + cost
+@@ -1710,6 +1717,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context,
+             upscale(surfW, surfH, w, h, smW, smH, if (turnNow) turn else 0)
+         }
+ 
++        gpuTimer.end()   // the swap is the hand-over to the screen, not drawing, so the GPU timer stops before it
+         val tSwap = System.nanoTime()
+         val swapped = EGL14.eglSwapBuffers(display, surface)
+         recSwapNs = System.nanoTime() - tSwap   // 12.2.0 beta 30: a swap that waits means the GPU is behind (PerfRecorder)
+diff --git a/app/src/main/java/com/expressive/keyboard/GpuTimer.kt b/app/src/main/java/com/expressive/keyboard/GpuTimer.kt
+new file mode 100644
+index 0000000..8c9560f
+--- /dev/null
++++ b/app/src/main/java/com/expressive/keyboard/GpuTimer.kt
+@@ -0,0 +1,164 @@
++package com.expressive.keyboard
++
++import android.opengl.GLES20
++import android.opengl.GLES30
++import android.os.SystemClock
++import java.util.concurrent.ConcurrentHashMap
++import java.util.concurrent.atomic.AtomicInteger
++
++/**
++ * 12.2.0 beta 80: what the GPU itself says about the time it spent on this app's own 3D layers.
++ *
++ * Android gives an app no "GPU load" number for the whole phone (and FrameMetrics.GPU_DURATION starts with Android 12). What an app can ask is the
++ * GPU's own clock for the draw calls it sent: GL_EXT_disjoint_timer_query. The calls are the OpenGL ES 3 query functions with the target
++ * GL_TIME_ELAPSED_EXT, which a driver that lists the extension accepts. It only times THIS app's layers, never other apps, and it is not a load in percent.
++ */
++internal object GpuTimes {
++    class Entry(val avgMs: Float, val maxMs: Float, val frames: Int, val atMs: Long)
++    class Snap(val avgMs: Float, val maxMs: Float, val layers: Int)
++
++    private val entries = ConcurrentHashMap<Int, Entry>()
++    private val ids = AtomicInteger(0)
++
++    /** Why there is no number (or "working"). The last layer that said something wins until one layer has worked. */
++    @Volatile var status: String = "no 3D layer has drawn yet"
++    @Volatile private var worked = false
++
++    fun newId(): Int = ids.incrementAndGet()
++
++    fun put(id: Int, e: Entry) {
++        entries[id] = e
++        worked = true
++        status = "working"
++    }
++
++    fun remove(id: Int) { entries.remove(id) }
++
++    fun note(why: String) { if (!worked) status = why }
++
++    /** Sum of the averages of the layers that gave a number in the last 3 seconds (layers draw one after another, so their times add), null when none did. */
++    fun snapshot(): Snap? {
++        val now = SystemClock.elapsedRealtime()
++        var avg = 0f
++        var max = 0f
++        var n = 0
++        for (e in entries.values) {
++            if (now - e.atMs > 3000L) continue
++            avg += e.avgMs
++            if (e.maxMs > max) max = e.maxMs
++            n++
++        }
++        return if (n == 0) null else Snap(avg, max, n)
++    }
++}
++
++/** One per GL drawing thread (a query belongs to the context of its thread). Every call comes from that thread. */
++internal class GpuTimer {
++    private val id = GpuTimes.newId()
++    private val queries = IntArray(RING)
++    private var made = false
++    private var enabled = false
++    private var active = -1
++    private var head = 0
++    private var count = 0
++    private val tmp = IntArray(1)
++    private val window = FloatArray(WINDOW)
++    private var wFill = 0
++    private var wPos = 0
++    private var frames = 0
++    private var publishedAt = 0L
++
++    fun init(glVersion: Int) {
++        try {
++            if (glVersion < 3) { GpuTimes.note("a 3D layer runs on OpenGL ES 2 here, and the timer needs ES 3"); return }
++            val ext = GLES20.glGetString(GLES20.GL_EXTENSIONS) ?: ""
++            if (!ext.contains("GL_EXT_disjoint_timer_query")) { GpuTimes.note("this phone's driver does not list GL_EXT_disjoint_timer_query"); return }
++            GLES20.glGetError()
++            GLES30.glGenQueries(RING, queries, 0)
++            val err = GLES20.glGetError()
++            if (err != 0) { GpuTimes.note("could not make the timer queries (GL error 0x" + Integer.toHexString(err) + ")"); return }
++            made = true
++            enabled = true
++        } catch (t: Throwable) {
++            GpuTimes.note("timer start failed: " + t.javaClass.simpleName)
++        }
++    }
++
++    fun begin() {
++        if (!enabled || active >= 0 || count >= RING) return
++        try {
++            val slot = (head + count) % RING
++            GLES20.glGetError()
++            GLES30.glBeginQuery(TIME_ELAPSED_EXT, queries[slot])
++            val err = GLES20.glGetError()
++            if (err != 0) {
++                enabled = false
++                GpuTimes.note("the driver refused the timer query (GL error 0x" + Integer.toHexString(err) + ")")
++                return
++            }
++            active = slot
++        } catch (t: Throwable) {
++            enabled = false
++            GpuTimes.note("timer failed: " + t.javaClass.simpleName)
++        }
++    }
++
++    fun end() {
++        if (active < 0) return
++        try {
++            GLES30.glEndQuery(TIME_ELAPSED_EXT)
++            active = -1
++            count++
++            poll()
++        } catch (t: Throwable) {
++            enabled = false
++            active = -1
++            GpuTimes.note("timer failed: " + t.javaClass.simpleName)
++        }
++    }
++
++    /** Takes the answers of the finished queries, oldest first. A result that the GPU marks as disjoint (a clock change, a power event) is thrown away. */
++    private fun poll() {
++        while (count > 0) {
++            val q = queries[head]
++            GLES30.glGetQueryObjectuiv(q, GLES30.GL_QUERY_RESULT_AVAILABLE, tmp, 0)
++            if (tmp[0] == 0) break
++            GLES30.glGetQueryObjectuiv(q, GLES30.GL_QUERY_RESULT, tmp, 0)
++            val ns = tmp[0].toLong() and 0xFFFFFFFFL
++            val disjoint = IntArray(1)
++            GLES20.glGetIntegerv(GPU_DISJOINT_EXT, disjoint, 0)
++            head = (head + 1) % RING
++            count--
++            if (disjoint[0] == 0) add(ns / 1_000_000f)
++        }
++    }
++
++    private fun add(ms: Float) {
++        window[wPos] = ms
++        wPos = (wPos + 1) % WINDOW
++        if (wFill < WINDOW) wFill++
++        frames++
++        val now = SystemClock.elapsedRealtime()
++        if (now - publishedAt < 500L) return
++        publishedAt = now
++        var sum = 0f
++        var max = 0f
++        for (i in 0 until wFill) { sum += window[i]; if (window[i] > max) max = window[i] }
++        GpuTimes.put(id, GpuTimes.Entry(sum / wFill, max, frames, now))
++    }
++
++    fun release() {
++        GpuTimes.remove(id)
++        if (!made) return
++        try { GLES30.glDeleteQueries(RING, queries, 0) } catch (t: Throwable) { }
++        made = false
++        enabled = false
++    }
++
++    private companion object {
++        const val RING = 4
++        const val WINDOW = 60
++        const val TIME_ELAPSED_EXT = 0x88BF
++        const val GPU_DISJOINT_EXT = 0x8FBB
++    }
++}
+diff --git a/app/src/main/java/com/expressive/keyboard/LiveMonitor.kt b/app/src/main/java/com/expressive/keyboard/LiveMonitor.kt
+index ca3fbe6..c4f42e2 100644
+--- a/app/src/main/java/com/expressive/keyboard/LiveMonitor.kt
++++ b/app/src/main/java/com/expressive/keyboard/LiveMonitor.kt
+@@ -16,6 +16,7 @@ import android.os.BatteryManager
+ import android.os.Build
+ import android.os.Debug
+ import android.os.PowerManager
++import android.os.StatFs
+ import android.os.SystemClock
+ import android.system.Os
+ import android.system.OsConstants
+@@ -50,12 +51,31 @@ internal class LiveSample(
+     val freeMb: Int, val lowMb: Int, val totalMb: Int,
+     /** /proc/meminfo in kilobytes in the order of the MonitorMath.MEM_ constants (-1 for a line the phone lacks). */
+     val mem: LongArray,
+-    val threads: List<ThreadRow>
++    val threads: List<ThreadRow>,
++    /** 12.2.0 beta 80: power, storage and the GPU's own timer. */
++    val extra: LiveExtra = LiveExtra.NONE
+ ) {
+     /** One /proc/meminfo value in kilobytes, -1 when the phone did not give it. */
+     fun memKb(i: Int): Long = if (i >= 0 && i < mem.size) mem[i] else -1L
+ }
+ 
++/**
++ * 12.2.0 beta 80: the sources a phone gives without root that the first monitor left out. A number that is not given is [Int.MIN_VALUE] (current),
++ * -1 (the rest) or -1f (the GPU time).
++ * [batteryMa] is what the battery reports as its current right now, in mA; phones differ in the sign (most show a minus while discharging) and some
++ * give microamps, so the report prints it as reported. [gpuAppMs] is the time the GPU spent on the 3D layers of THIS app per frame, from the GPU's
++ * own timer (GpuTimer); it is not a load and says nothing about other apps.
++ */
++internal class LiveExtra(
++    val batteryMa: Int, val batteryMv: Int, val charging: Boolean,
++    val storageFreeB: Long, val storageTotalB: Long,
++    val gpuAppMs: Float, val gpuAppMaxMs: Float, val gpuLayers: Int
++) {
++    companion object {
++        val NONE = LiveExtra(Int.MIN_VALUE, -1, false, -1L, -1L, -1f, -1f, 0)
++    }
++}
++
+ /** A group of cores that share a top clock (on a Redmi 9C: cpu0-3 at 2.3 GHz and cpu4-7 at 1.8 GHz). Clock and load are averages over the cores of the group; -1 when unknown. */
+ internal class ClusterRow(val cores: IntArray, val maxMhz: Int, val nowMhz: Int, val avgMhz: Int, val nowLoad: Int, val avgLoad: Int) {
+     val label: String get() = MonitorMath.coreLabel(cores)
+@@ -109,6 +129,13 @@ internal object LiveMonitor {
+     private var pss = 0; private var javaMb = 0; private var nativeMb = 0
+     private var batteryAt = -1000000L
+     private var batteryC = -1f
++    private var batteryMa = Int.MIN_VALUE
++    private var batteryMv = -1
++    private var charging = false
++    private var storageAt = -1000000L
++    private var storageFreeB = -1L
++    private var storageTotalB = -1L
++    private var timerExt = false
+ 
+     private val GPU_LOAD_FILES = listOf(
+         "/sys/kernel/ged/hal/gpu_utilization",
+@@ -207,7 +234,7 @@ internal object LiveMonitor {
+             displayHz = dm.getDisplay(Display.DEFAULT_DISPLAY).refreshRate
+         } catch (e: Throwable) { }
+         queryRenderer()
+-        probeLines = runProbe()
++        probeLines = runProbe(ctx)
+         gpuLoadPath = GPU_LOAD_FILES.firstOrNull { p -> readText(p, 128)?.let { MonitorMath.parseLoad(it) } != null }
+         staticInfo = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else Build.HARDWARE
+     }
+@@ -230,6 +257,7 @@ internal object LiveMonitor {
+             if (!EGL14.eglMakeCurrent(display, surface, surface, context)) return
+             gpuRenderer = GLES20.glGetString(GLES20.GL_RENDERER) ?: ""
+             gpuVendor = GLES20.glGetString(GLES20.GL_VENDOR) ?: ""
++            timerExt = (GLES20.glGetString(GLES20.GL_EXTENSIONS) ?: "").contains("GL_EXT_disjoint_timer_query")
+         } catch (e: Throwable) {
+             lastError = "renderer " + e.javaClass.simpleName
+         } finally {
+@@ -247,7 +275,7 @@ internal object LiveMonitor {
+     }
+ 
+     /** Which files this phone lets the app open. Written once into the report, so nobody has to guess what is readable. */
+-    private fun runProbe(): List<String> {
++    private fun runProbe(ctx: Context): List<String> {
+         val out = ArrayList<String>()
+         fun test(label: String, path: String) {
+             val t = readText(path, 160)
+@@ -285,6 +313,15 @@ internal object LiveMonitor {
+         out.add("gpu node names in /sys/kernel/gpu: " + names("/sys/kernel/gpu"))
+         out.add("gpu node names in /sys/class/kgsl: " + names("/sys/class/kgsl"))
+         out.add("gpu load used by the screen: " + (gpuLoadPath ?: "none found yet"))
++        out.add("gpu timer for this app's own 3D draws (GL_EXT_disjoint_timer_query listed by the driver): " + (if (timerExt) "yes" else "no"))
++        try {
++            val raw = (ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
++            out.add("battery current (BatteryManager): " + (if (raw == Int.MIN_VALUE || raw == 0) "not given" else "ok, raw value $raw"))
++        } catch (e: Throwable) { out.add("battery current (BatteryManager): no access") }
++        try {
++            val sf = StatFs(ctx.filesDir.path)
++            out.add("free storage (StatFs): ok, " + f1(sf.availableBytes / 1e9) + " of " + f1(sf.totalBytes / 1e9) + " GB")
++        } catch (e: Throwable) { out.add("free storage (StatFs): no access") }
+         return out
+     }
+ 
+@@ -326,7 +363,24 @@ internal object LiveMonitor {
+                 val i = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                 val t = i?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
+                 batteryC = if (t == Int.MIN_VALUE) -1f else t / 10f
++                val mv = i?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1) ?: -1
++                batteryMv = if (mv > 0) mv else -1
++                val st = i?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
++                charging = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
+             } catch (e: Throwable) { }
++            try {
++                // microamps on most phones, milliamps on some: a value of 10000 or more is taken as microamps
++                val raw = (ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
++                batteryMa = MonitorMath.currentMa(raw)
++            } catch (e: Throwable) { batteryMa = Int.MIN_VALUE }
++        }
++        if (now - storageAt >= 10000L) {
++            storageAt = now
++            try {
++                val sf = StatFs(ctx.filesDir.path)
++                storageFreeB = sf.availableBytes
++                storageTotalB = sf.totalBytes
++            } catch (e: Throwable) { storageFreeB = -1L; storageTotalB = -1L }
+         }
+ 
+         // GPU load, only from a file that gave a number in the probe
+@@ -381,7 +435,10 @@ internal object LiveMonitor {
+ 
+         val s = LiveSample(
+             System.currentTimeMillis(), loadPct, loadSource, coreLoad, appPct, clocks, maxFreqMhz.copyOf(), thermal, batteryC, gpuLoad, gpuSource,
+-            pss, javaMb, nativeMb, env[0].toInt(), env[1], free, low, total, mem, rows.take(10)
++            pss, javaMb, nativeMb, env[0].toInt(), env[1], free, low, total, mem, rows.take(10),
++            GpuTimes.snapshot().let { g ->
++                LiveExtra(batteryMa, batteryMv, charging, storageFreeB, storageTotalB, g?.avgMs ?: -1f, g?.maxMs ?: -1f, g?.layers ?: 0)
++            }
+         )
+         synchronized(lock) {
+             ring.add(s)
+@@ -568,6 +625,17 @@ internal object LiveMonitor {
+         if (bat >= 0f) sb.append("Battery temperature: ").append(f1(bat.toDouble())).append(" C\n")
+         val g = h.filter { it.gpuLoad >= 0 }
+         sb.append("GPU load: ").append(if (g.isEmpty()) "not readable on this phone (see the probe lines)" else "average " + g.map { it.gpuLoad }.average().toInt() + "%, peak " + g.maxOf { it.gpuLoad } + "% from " + g.last().gpuSource).append('\n')
++        val gt = h.filter { it.extra.gpuAppMs >= 0f }
++        if (gt.isEmpty()) sb.append("GPU time of this app's own 3D layers: no number (").append(GpuTimes.status).append(")\n")
++        else sb.append("GPU time of this app's own 3D layers (the GPU's own timer, GL_EXT_disjoint_timer_query; only this app's drawing, not the load of the GPU): average ")
++            .append(f1(gt.map { it.extra.gpuAppMs.toDouble() }.average())).append(" ms per frame, peak ").append(f1(gt.maxOf { it.extra.gpuAppMs }.toDouble()))
++            .append(" ms, ").append(gt.last().extra.gpuLayers).append(" layer(s) measured. A 60 fps frame has 16.7 ms.\n")
++        val ex = h.last().extra
++        sb.append("Battery power: ")
++            .append(if (ex.batteryMa == Int.MIN_VALUE) "current not given by this phone" else "current " + ex.batteryMa + " mA as the phone reports it (the sign differs between phones)")
++            .append(if (ex.batteryMv >= 0) ", " + ex.batteryMv + " mV" else "").append(if (ex.charging) ", charging" else ", not charging").append('\n')
++        sb.append("Free storage: ")
++            .append(if (ex.storageFreeB < 0L) "not readable" else f1(ex.storageFreeB / 1e9) + " of " + f1(ex.storageTotalB / 1e9) + " GB (" + (ex.storageFreeB * 100L / maxOf(ex.storageTotalB, 1L)) + "% free)").append('\n')
+         val l = h.last()
+         sb.append("Memory now: PSS ").append(l.pssMb).append(" MB, Java ").append(l.javaMb).append(" MB, native ").append(l.nativeMb)
+             .append(" MB, heap used ").append(l.heapUsedMb).append(" MB; phone free ").append(l.freeMb).append(" of ").append(l.totalMb)
+diff --git a/app/src/main/java/com/expressive/keyboard/MonitorMath.kt b/app/src/main/java/com/expressive/keyboard/MonitorMath.kt
+index 9a16af8..c6d1bc0 100644
+--- a/app/src/main/java/com/expressive/keyboard/MonitorMath.kt
++++ b/app/src/main/java/com/expressive/keyboard/MonitorMath.kt
+@@ -193,6 +193,9 @@ internal object MonitorMath {
+         )
+     }
+ 
++    /** The battery current in mA from what BatteryManager gives: microamps on most phones, milliamps on some (10000 or more is taken as microamps). [Int.MIN_VALUE] when not given. */
++    fun currentMa(raw: Int): Int = if (raw == Int.MIN_VALUE || raw == 0) Int.MIN_VALUE else if (Math.abs(raw) >= 10000) raw / 1000 else raw
++
+     /** A window of the newest [count] values. */
+     fun tail(values: List<Float>, count: Int): List<Float> = if (values.size <= count) values else values.subList(values.size - count, values.size)
+ }
+diff --git a/app/src/test/java/com/expressive/keyboard/MonitorMathTest.kt b/app/src/test/java/com/expressive/keyboard/MonitorMathTest.kt
+index b80fc43..dbb0811 100644
+--- a/app/src/test/java/com/expressive/keyboard/MonitorMathTest.kt
++++ b/app/src/test/java/com/expressive/keyboard/MonitorMathTest.kt
+@@ -138,4 +138,13 @@ class MonitorMathTest {
+         assertTrue(MonitorMath.verdict(10, -1, 80, false).contains("suggests"))
+         assertTrue(MonitorMath.verdict(10, -1, 80, false).contains("cannot be confirmed"))
+     }
++
++    // ---- 12.2.0 beta 80
++
++    @Test fun batteryCurrentUnits() {
++        assertEquals(-450, MonitorMath.currentMa(-450000))
++        assertEquals(620, MonitorMath.currentMa(620))
++        assertEquals(Int.MIN_VALUE, MonitorMath.currentMa(0))
++        assertEquals(Int.MIN_VALUE, MonitorMath.currentMa(Int.MIN_VALUE))
++    }
+ }
+diff --git a/docs/POCKETLIGHT.md b/docs/POCKETLIGHT.md
+index 2db32ab..c1bf20b 100644
+--- a/docs/POCKETLIGHT.md
++++ b/docs/POCKETLIGHT.md
+@@ -843,3 +843,13 @@ A shader file (see Material shaders) may now define two more functions. Each is
+ - **Not built:** a whole-phone load through Shizuku or root, the per-core load from `/proc/stat` on phones that allow it, and the exact Vulkan driver version.
+ - **Tested:** nothing was compiled and nothing was run on a phone. `MonitorMathBeta79Test` has not run. The idle-time estimate is the part with the most risk: it is written for the common cpuidle files and has not been seen working on a Redmi 9C, and the probe lines in the report will say whether this phone lists the counters.
+ 
++### GPU timer, battery and storage (12.2.0 beta 80)
++
++- **Why.** Android gives an app no GPU load for the whole phone, and `FrameMetrics.GPU_DURATION` starts with Android 12. What an app can ask is the GPU's own clock for the draw calls it sent.
++- **`GpuTimer` (one per GL drawing thread).** It uses the OpenGL ES 3 query calls (`glBeginQuery`, `glEndQuery`, `glGetQueryObjectuiv`) with the target `GL_TIME_ELAPSED_EXT` (0x88BF), which a driver that lists `GL_EXT_disjoint_timer_query` accepts. A ring of 4 queries is kept, so a frame never waits for its answer; a result that `GL_GPU_DISJOINT_EXT` marks as disjoint is thrown away. The query starts before the layer draws and stops before `eglSwapBuffers`, so the swap wait is not counted. A GL error from the first query switches the timer off for that layer and the reason goes to `GpuTimes.status`.
++- **`GpuTimes`.** The layers publish their average and peak of the last 60 frames twice a second. The monitor adds the averages of the layers that answered in the last 3 seconds (layers draw one after another). The result is in `LiveExtra.gpuAppMs`.
++- **Limits.** It times only this app's layers, never other apps. A 32-bit result holds 4.29 seconds, far above a frame. A phone whose driver does not list the extension gets no number and says so.
++- **Battery and storage.** `BatteryManager.BATTERY_PROPERTY_CURRENT_NOW` (10000 or more is taken as microamps, else milliamps; `MonitorMath.currentMa`), `EXTRA_VOLTAGE`, `EXTRA_STATUS` and `StatFs` on the files folder (every 10 seconds). All are in `LiveExtra`.
++- **Not built:** the exact Vulkan driver version (it needs native code), a GPU timer for layers on OpenGL ES 2, and the timer in Compose drawing (the system draws that, not this app's GL layers).
++- **Tested:** nothing was compiled and nothing was run on a phone. `MonitorMathTest.batteryCurrentUnits` has not run. The part with the most risk is the timer: whether the Redmi 9C's PowerVR driver accepts the query target through the ES 3 calls is only known by running it.
++
+diff --git a/release-notes/12.2.0beta80.md b/release-notes/12.2.0beta80.md
+new file mode 100644
+index 0000000..87a3e55
+--- /dev/null
++++ b/release-notes/12.2.0beta80.md
+@@ -0,0 +1,5 @@
++**12.2.0 beta 80**
++
++- **GPU time of this app's 3D, from the GPU's own timer:** the GPU tab shows how many milliseconds the GPU spent per frame on the 3D layers of this app (a 60 fps frame has 16.7 ms), read with `GL_EXT_disjoint_timer_query`. It is not a load in percent and it says nothing about other apps. Where the driver does not list the extension, or a layer runs on OpenGL ES 2, the tab says why there is no number
++- **Battery and storage:** the CPU tab has battery temperature, battery current (as the phone reports it: the sign and the unit differ between phones), battery voltage and free storage, and the report prints the same lines. Low free storage slows the phone, so the verdict reader can rule it out
++- **Probe:** three new lines say whether the driver lists the GPU timer, whether the battery current is given, and the free storage

@@ -7,7 +7,9 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.2.0beta77 | 2026-12-19 | _not committed yet_ | |
+| 12.2.0beta79 | 2026-12-19 | `09279cb` | 12.2.0 beta 79: two CPU numbers, clusters, detailed RAM |
+| 12.2.0beta78 | 2026-12-19 | `875db02` | 12.2.0 beta 78: Diagnostics tabs, live monitor, monitor probe, read_perf monitor view |
+| 12.2.0beta77 | 2026-12-19 | `c477677` | 12.2.0 beta 77: kb.bake lightmap baker |
 | 12.2.0beta76 | 2026-12-19 | `59b4a7e` | 12.2.0 beta 76: path tracing test (kb_pt) |
 | 12.2.0beta75 | 2026-12-19 | `93485fa` | 12.2.0 beta 75 |
 | 12.2.0beta74 | 2026-12-19 | `4627a7b` | 12.2.0 beta 74: kb.fnl FastNoiseLite terrain noise |

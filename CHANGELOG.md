@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 80
+
+- **GPU time of this app's 3D, from the GPU's own timer:** the GPU tab shows how many milliseconds the GPU spent per frame on the 3D layers of this app (a 60 fps frame has 16.7 ms), read with `GL_EXT_disjoint_timer_query`. It is not a load in percent and it says nothing about other apps. Where the driver does not list the extension, or a layer runs on OpenGL ES 2, the tab says why there is no number
+- **Battery and storage:** the CPU tab has battery temperature, battery current (as the phone reports it: the sign and the unit differ between phones), battery voltage and free storage, and the report prints the same lines. Low free storage slows the phone, so the verdict reader can rule it out
+- **Probe:** three new lines say whether the driver lists the GPU timer, whether the battery current is given, and the free storage
+
 ## 12.2.0 beta 79
 
 - **CPU tab shows two separate, labeled numbers side by side:** "This app only" (from the app's own threads) and "Whole phone, all apps". The second ring never falls back to the app's number any more. Where Android blocks it, the ring is empty and says "blocked by Android", with a short note why (`/proc/stat` is closed to apps since Android 8)

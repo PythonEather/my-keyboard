@@ -843,3 +843,13 @@ A shader file (see Material shaders) may now define two more functions. Each is 
 - **Not built:** a whole-phone load through Shizuku or root, the per-core load from `/proc/stat` on phones that allow it, and the exact Vulkan driver version.
 - **Tested:** nothing was compiled and nothing was run on a phone. `MonitorMathBeta79Test` has not run. The idle-time estimate is the part with the most risk: it is written for the common cpuidle files and has not been seen working on a Redmi 9C, and the probe lines in the report will say whether this phone lists the counters.
 
+### GPU timer, battery and storage (12.2.0 beta 80)
+
+- **Why.** Android gives an app no GPU load for the whole phone, and `FrameMetrics.GPU_DURATION` starts with Android 12. What an app can ask is the GPU's own clock for the draw calls it sent.
+- **`GpuTimer` (one per GL drawing thread).** It uses the OpenGL ES 3 query calls (`glBeginQuery`, `glEndQuery`, `glGetQueryObjectuiv`) with the target `GL_TIME_ELAPSED_EXT` (0x88BF), which a driver that lists `GL_EXT_disjoint_timer_query` accepts. A ring of 4 queries is kept, so a frame never waits for its answer; a result that `GL_GPU_DISJOINT_EXT` marks as disjoint is thrown away. The query starts before the layer draws and stops before `eglSwapBuffers`, so the swap wait is not counted. A GL error from the first query switches the timer off for that layer and the reason goes to `GpuTimes.status`.
+- **`GpuTimes`.** The layers publish their average and peak of the last 60 frames twice a second. The monitor adds the averages of the layers that answered in the last 3 seconds (layers draw one after another). The result is in `LiveExtra.gpuAppMs`.
+- **Limits.** It times only this app's layers, never other apps. A 32-bit result holds 4.29 seconds, far above a frame. A phone whose driver does not list the extension gets no number and says so.
+- **Battery and storage.** `BatteryManager.BATTERY_PROPERTY_CURRENT_NOW` (10000 or more is taken as microamps, else milliamps; `MonitorMath.currentMa`), `EXTRA_VOLTAGE`, `EXTRA_STATUS` and `StatFs` on the files folder (every 10 seconds). All are in `LiveExtra`.
+- **Not built:** the exact Vulkan driver version (it needs native code), a GPU timer for layers on OpenGL ES 2, and the timer in Compose drawing (the system draws that, not this app's GL layers).
+- **Tested:** nothing was compiled and nothing was run on a phone. `MonitorMathTest.batteryCurrentUnits` has not run. The part with the most risk is the timer: whether the Redmi 9C's PowerVR driver accepts the query target through the ES 3 calls is only known by running it.
+

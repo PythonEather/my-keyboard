@@ -16,6 +16,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Debug
 import android.os.PowerManager
+import android.os.StatFs
 import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
@@ -50,10 +51,29 @@ internal class LiveSample(
     val freeMb: Int, val lowMb: Int, val totalMb: Int,
     /** /proc/meminfo in kilobytes in the order of the MonitorMath.MEM_ constants (-1 for a line the phone lacks). */
     val mem: LongArray,
-    val threads: List<ThreadRow>
+    val threads: List<ThreadRow>,
+    /** 12.2.0 beta 80: power, storage and the GPU's own timer. */
+    val extra: LiveExtra = LiveExtra.NONE
 ) {
     /** One /proc/meminfo value in kilobytes, -1 when the phone did not give it. */
     fun memKb(i: Int): Long = if (i >= 0 && i < mem.size) mem[i] else -1L
+}
+
+/**
+ * 12.2.0 beta 80: the sources a phone gives without root that the first monitor left out. A number that is not given is [Int.MIN_VALUE] (current),
+ * -1 (the rest) or -1f (the GPU time).
+ * [batteryMa] is what the battery reports as its current right now, in mA; phones differ in the sign (most show a minus while discharging) and some
+ * give microamps, so the report prints it as reported. [gpuAppMs] is the time the GPU spent on the 3D layers of THIS app per frame, from the GPU's
+ * own timer (GpuTimer); it is not a load and says nothing about other apps.
+ */
+internal class LiveExtra(
+    val batteryMa: Int, val batteryMv: Int, val charging: Boolean,
+    val storageFreeB: Long, val storageTotalB: Long,
+    val gpuAppMs: Float, val gpuAppMaxMs: Float, val gpuLayers: Int
+) {
+    companion object {
+        val NONE = LiveExtra(Int.MIN_VALUE, -1, false, -1L, -1L, -1f, -1f, 0)
+    }
 }
 
 /** A group of cores that share a top clock (on a Redmi 9C: cpu0-3 at 2.3 GHz and cpu4-7 at 1.8 GHz). Clock and load are averages over the cores of the group; -1 when unknown. */
@@ -109,6 +129,13 @@ internal object LiveMonitor {
     private var pss = 0; private var javaMb = 0; private var nativeMb = 0
     private var batteryAt = -1000000L
     private var batteryC = -1f
+    private var batteryMa = Int.MIN_VALUE
+    private var batteryMv = -1
+    private var charging = false
+    private var storageAt = -1000000L
+    private var storageFreeB = -1L
+    private var storageTotalB = -1L
+    private var timerExt = false
 
     private val GPU_LOAD_FILES = listOf(
         "/sys/kernel/ged/hal/gpu_utilization",
@@ -207,7 +234,7 @@ internal object LiveMonitor {
             displayHz = dm.getDisplay(Display.DEFAULT_DISPLAY).refreshRate
         } catch (e: Throwable) { }
         queryRenderer()
-        probeLines = runProbe()
+        probeLines = runProbe(ctx)
         gpuLoadPath = GPU_LOAD_FILES.firstOrNull { p -> readText(p, 128)?.let { MonitorMath.parseLoad(it) } != null }
         staticInfo = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else Build.HARDWARE
     }
@@ -230,6 +257,7 @@ internal object LiveMonitor {
             if (!EGL14.eglMakeCurrent(display, surface, surface, context)) return
             gpuRenderer = GLES20.glGetString(GLES20.GL_RENDERER) ?: ""
             gpuVendor = GLES20.glGetString(GLES20.GL_VENDOR) ?: ""
+            timerExt = (GLES20.glGetString(GLES20.GL_EXTENSIONS) ?: "").contains("GL_EXT_disjoint_timer_query")
         } catch (e: Throwable) {
             lastError = "renderer " + e.javaClass.simpleName
         } finally {
@@ -247,7 +275,7 @@ internal object LiveMonitor {
     }
 
     /** Which files this phone lets the app open. Written once into the report, so nobody has to guess what is readable. */
-    private fun runProbe(): List<String> {
+    private fun runProbe(ctx: Context): List<String> {
         val out = ArrayList<String>()
         fun test(label: String, path: String) {
             val t = readText(path, 160)
@@ -285,6 +313,15 @@ internal object LiveMonitor {
         out.add("gpu node names in /sys/kernel/gpu: " + names("/sys/kernel/gpu"))
         out.add("gpu node names in /sys/class/kgsl: " + names("/sys/class/kgsl"))
         out.add("gpu load used by the screen: " + (gpuLoadPath ?: "none found yet"))
+        out.add("gpu timer for this app's own 3D draws (GL_EXT_disjoint_timer_query listed by the driver): " + (if (timerExt) "yes" else "no"))
+        try {
+            val raw = (ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+            out.add("battery current (BatteryManager): " + (if (raw == Int.MIN_VALUE || raw == 0) "not given" else "ok, raw value $raw"))
+        } catch (e: Throwable) { out.add("battery current (BatteryManager): no access") }
+        try {
+            val sf = StatFs(ctx.filesDir.path)
+            out.add("free storage (StatFs): ok, " + f1(sf.availableBytes / 1e9) + " of " + f1(sf.totalBytes / 1e9) + " GB")
+        } catch (e: Throwable) { out.add("free storage (StatFs): no access") }
         return out
     }
 
@@ -326,7 +363,24 @@ internal object LiveMonitor {
                 val i = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
                 val t = i?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
                 batteryC = if (t == Int.MIN_VALUE) -1f else t / 10f
+                val mv = i?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1) ?: -1
+                batteryMv = if (mv > 0) mv else -1
+                val st = i?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+                charging = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
             } catch (e: Throwable) { }
+            try {
+                // microamps on most phones, milliamps on some: a value of 10000 or more is taken as microamps
+                val raw = (ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+                batteryMa = MonitorMath.currentMa(raw)
+            } catch (e: Throwable) { batteryMa = Int.MIN_VALUE }
+        }
+        if (now - storageAt >= 10000L) {
+            storageAt = now
+            try {
+                val sf = StatFs(ctx.filesDir.path)
+                storageFreeB = sf.availableBytes
+                storageTotalB = sf.totalBytes
+            } catch (e: Throwable) { storageFreeB = -1L; storageTotalB = -1L }
         }
 
         // GPU load, only from a file that gave a number in the probe
@@ -381,7 +435,10 @@ internal object LiveMonitor {
 
         val s = LiveSample(
             System.currentTimeMillis(), loadPct, loadSource, coreLoad, appPct, clocks, maxFreqMhz.copyOf(), thermal, batteryC, gpuLoad, gpuSource,
-            pss, javaMb, nativeMb, env[0].toInt(), env[1], free, low, total, mem, rows.take(10)
+            pss, javaMb, nativeMb, env[0].toInt(), env[1], free, low, total, mem, rows.take(10),
+            GpuTimes.snapshot().let { g ->
+                LiveExtra(batteryMa, batteryMv, charging, storageFreeB, storageTotalB, g?.avgMs ?: -1f, g?.maxMs ?: -1f, g?.layers ?: 0)
+            }
         )
         synchronized(lock) {
             ring.add(s)
@@ -568,6 +625,17 @@ internal object LiveMonitor {
         if (bat >= 0f) sb.append("Battery temperature: ").append(f1(bat.toDouble())).append(" C\n")
         val g = h.filter { it.gpuLoad >= 0 }
         sb.append("GPU load: ").append(if (g.isEmpty()) "not readable on this phone (see the probe lines)" else "average " + g.map { it.gpuLoad }.average().toInt() + "%, peak " + g.maxOf { it.gpuLoad } + "% from " + g.last().gpuSource).append('\n')
+        val gt = h.filter { it.extra.gpuAppMs >= 0f }
+        if (gt.isEmpty()) sb.append("GPU time of this app's own 3D layers: no number (").append(GpuTimes.status).append(")\n")
+        else sb.append("GPU time of this app's own 3D layers (the GPU's own timer, GL_EXT_disjoint_timer_query; only this app's drawing, not the load of the GPU): average ")
+            .append(f1(gt.map { it.extra.gpuAppMs.toDouble() }.average())).append(" ms per frame, peak ").append(f1(gt.maxOf { it.extra.gpuAppMs }.toDouble()))
+            .append(" ms, ").append(gt.last().extra.gpuLayers).append(" layer(s) measured. A 60 fps frame has 16.7 ms.\n")
+        val ex = h.last().extra
+        sb.append("Battery power: ")
+            .append(if (ex.batteryMa == Int.MIN_VALUE) "current not given by this phone" else "current " + ex.batteryMa + " mA as the phone reports it (the sign differs between phones)")
+            .append(if (ex.batteryMv >= 0) ", " + ex.batteryMv + " mV" else "").append(if (ex.charging) ", charging" else ", not charging").append('\n')
+        sb.append("Free storage: ")
+            .append(if (ex.storageFreeB < 0L) "not readable" else f1(ex.storageFreeB / 1e9) + " of " + f1(ex.storageTotalB / 1e9) + " GB (" + (ex.storageFreeB * 100L / maxOf(ex.storageTotalB, 1L)) + "% free)").append('\n')
         val l = h.last()
         sb.append("Memory now: PSS ").append(l.pssMb).append(" MB, Java ").append(l.javaMb).append(" MB, native ").append(l.nativeMb)
             .append(" MB, heap used ").append(l.heapUsedMb).append(" MB; phone free ").append(l.freeMb).append(" of ").append(l.totalMb)

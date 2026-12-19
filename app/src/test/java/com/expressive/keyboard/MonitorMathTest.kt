@@ -138,4 +138,13 @@ class MonitorMathTest {
         assertTrue(MonitorMath.verdict(10, -1, 80, false).contains("suggests"))
         assertTrue(MonitorMath.verdict(10, -1, 80, false).contains("cannot be confirmed"))
     }
+
+    // ---- 12.2.0 beta 80
+
+    @Test fun batteryCurrentUnits() {
+        assertEquals(-450, MonitorMath.currentMa(-450000))
+        assertEquals(620, MonitorMath.currentMa(620))
+        assertEquals(Int.MIN_VALUE, MonitorMath.currentMa(0))
+        assertEquals(Int.MIN_VALUE, MonitorMath.currentMa(Int.MIN_VALUE))
+    }
 }

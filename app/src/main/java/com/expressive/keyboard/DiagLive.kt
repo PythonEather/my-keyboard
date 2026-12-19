@@ -469,6 +469,39 @@ internal fun LiveCpuTab(win: String) {
         }
         if (tiles.isEmpty()) Text(uiL("Core clocks are not readable on this phone.", "Частоты ядер недоступны на этом телефоне."), color = cs.onSurfaceVariant)
         else MetricGrid(tiles, 12)
+        // 12.2.0 beta 80: power and storage, the sources the phone gives without root
+        val px = now?.extra
+        if (now != null && px != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(uiL("Battery and storage", "Батарея и память"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+            }
+            val none = uiL("not given", "нет данных")
+            val ptiles = ArrayList<Tile>()
+            ptiles.add(
+                if (now.batteryC < 0f) Tile(uiL("Battery temperature", "Температура батареи"), null, 0, null, null, none)
+                else Tile(uiL("Battery temperature", "Температура батареи"), now.batteryC, 1, "°C", now.batteryC / 60f)
+            )
+            ptiles.add(
+                if (px.batteryMa == Int.MIN_VALUE) Tile(uiL("Battery current", "Ток батареи"), null, 0, null, null, none)
+                else Tile(uiL("Battery current", "Ток батареи"), px.batteryMa.toFloat(), 0, "mA", Math.abs(px.batteryMa) / 3000f)
+            )
+            ptiles.add(
+                if (px.batteryMv < 0) Tile(uiL("Battery voltage", "Напряжение батареи"), null, 0, null, null, none)
+                else Tile(uiL("Battery voltage", "Напряжение батареи"), px.batteryMv / 1000f, 2, "V", ((px.batteryMv - 3000) / 1200f).coerceIn(0f, 1f))
+            )
+            ptiles.add(
+                if (px.storageFreeB < 0L || px.storageTotalB <= 0L) Tile(uiL("Free storage", "Свободно в хранилище"), null, 0, null, null, none)
+                else Tile(uiL("Free storage", "Свободно в хранилище"), (px.storageFreeB / 1e9).toFloat(), 1, "GB", px.storageFreeB.toFloat() / px.storageTotalB.toFloat())
+            )
+            MetricGrid(ptiles, 14)
+            Text(
+                uiL(
+                    "The sign and the unit of the battery current differ between phones. Low free storage slows the phone down.",
+                    "Знак и единица тока батареи у разных телефонов разные. Мало свободного места замедляет телефон."
+                ),
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp)
+            )
+        }
     }
 }
 
@@ -534,6 +567,21 @@ internal fun LiveGpuTab(win: String) {
                     "Недоступно на этом телефоне. Вкладка Reports показывает, какие файлы проверены."
                 ), 6
             )
+        }
+        // 12.2.0 beta 80: the GPU's own clock for the draws of this app (GL_EXT_disjoint_timer_query), never a load and never other apps
+        val gms = now?.extra?.gpuAppMs ?: -1f
+        val gTitle = uiL("GPU time, this app's 3D", "Время GPU, 3D этого приложения")
+        if (gms >= 0f) {
+            MetricGrid(listOf(Tile(gTitle, gms, 1, "ms", gms / (1000f / refresh))), 7)
+            Text(
+                uiL(
+                    "The GPU's own timer, per frame. Only this app's 3D drawing: not other apps, and not a load in percent.",
+                    "Собственный таймер GPU на кадр. Только 3D-рисование этого приложения: не другие приложения и не процент нагрузки."
+                ),
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp)
+            )
+        } else {
+            NotReadableBox(gTitle, uiL("No number yet: ", "Числа пока нет: ") + GpuTimes.status, 7)
         }
     }
 }
