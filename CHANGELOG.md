@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 78
+
+- **Diagnostics tabs:** CPU, GPU, Memory, Threads and Reports, with a tab bar that shows the name of the open tab only. Reports holds the earlier page and Share report floats at the bottom right
+- **Live monitor:** CPU load, core clocks, thermal status, GPU name and frame numbers, memory and the CPU of each thread of the app, once a second, with graphs for 1, 2, 5 or 10 minutes
+- **Monitor probe** in the Reports tab and the diagnostic report: the files the phone let the app read
+- **MCP:** `read_perf` has a view `monitor`
+
 ## 12.2.0 beta 77
 
 - **PocketLight lightmap baker** (`kb.bake`, Lua and JavaScript): a mod can bake light and shadows into pictures once, on the processor in the background, and then draw them as ordinary textures. Surfaces, boxes, meshes, sun and point lights, bounced light and a sky colour, with progress, cancel and saved pictures. See `docs/POCKETLIGHT.md`, "Lightmap baker"

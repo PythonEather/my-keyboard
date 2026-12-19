@@ -480,9 +480,11 @@ Every answer starts with a memory line: the memory budget of one plugin on this 
 
 To measure one thing: `mark_perf` with `reset` true, let the game run for 30 seconds with the camera moving, then `read_perf`. Compare two runs only with the same resolution setting. A gap of 100 ms or more after idle passes is a still scene with nothing to draw, so it is counted apart and never as a slow frame.
 
+`monitor` is about the phone and not the game: total CPU load (or only this app's when the phone hides the rest), the clock of every core against its hardware maximum (a clock far under the maximum under load is throttling), the thermal status, the GPU load where the phone has a readable file for it (it says when it has none), the memory of the app and of the phone, and the busiest threads of the app. Reading it starts the monitor, which then samples once a second for 10 minutes, so the first read after a long pause holds only a few seconds: call `mark_perf`, let the game run for 30 seconds, then read `monitor` and `verdict` together to tell a GPU limit from heat or a busy thread.
+
 Examples: `{"name":"read_perf","arguments":{}}`, `{"name":"read_perf","arguments":{"view":"timeline","seconds":60}}` and `{"name":"read_perf","arguments":{"view":"report"}}`.
 
-Errors: `E_ARGS` for an unknown view, `E_UNAVAILABLE` when the report cannot be built.
+Errors: `E_ARGS` for an unknown view, `E_UNAVAILABLE` when the report or the monitor cannot be built.
 
 Arguments (JSON schema):
 
@@ -499,9 +501,10 @@ Arguments (JSON schema):
         "timeline",
         "ticks",
         "all",
-        "report"
+        "report",
+        "monitor"
       ],
-      "description": "What to read: verdict (default), layers, worst, timeline, ticks (how often the script ticks, what a tick costs and the ticker's step), all (verdict, layers, worst and the last 20 seconds) or report (the whole diagnostic report, in parts)."
+      "description": "What to read: verdict (default), layers, worst, timeline, ticks (how often the script ticks, what a tick costs and the ticker's step), all (verdict, layers, worst and the last 20 seconds) report (the whole diagnostic report, in parts) or monitor (CPU load, core clocks, heat, GPU load where the phone gives it, memory and the busiest threads of the app, once a second)."
     },
     "layer": {
       "type": "string",
@@ -509,7 +512,7 @@ Arguments (JSON schema):
     },
     "seconds": {
       "type": "integer",
-      "description": "For timeline and ticks: how many of the newest seconds, 5 to 300. Default 30."
+      "description": "For timeline, ticks and monitor: how many of the newest seconds, 5 to 300. Default 30."
     },
     "offset": {
       "type": "integer",

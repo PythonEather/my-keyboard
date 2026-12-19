@@ -354,6 +354,7 @@ internal object Diag {
             if (BetaPrefs.sceneFullRes) append("Full resolution switch is ON: PocketLight scenes are drawn at 100% (layer scale 1, no resolution step down, tier frozen); other 3D layers are unchanged\n")
             GlPlayStats.line()?.let { append(it).append('\n') }
             PerfRecorder.reportBlock()?.let { append('\n').append(it).append("\n\n") }
+            LiveMonitor.reportBlock()?.let { append(it).append("\n\n") }
             PerfTicks.reportBlock()?.let { append(it).append("\n\n") }
             append(PluginMemory.reportBlock()).append("\n\n")
             append("3D batching (beta 60, always on since beta 63): sorted by material, material buffer ").append(Scene3dRenderer.materialBuffer).append("\n")

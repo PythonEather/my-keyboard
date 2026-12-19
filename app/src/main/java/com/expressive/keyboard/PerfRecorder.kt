@@ -273,6 +273,35 @@ object PerfRecorder {
     @Synchronized
     fun facts(layerId: String? = null): Facts? = pick(layerId)?.let { factsOf(it) }
 
+    /**
+     * 12.2.0 beta 78: what the live monitor shows for the layer that costs the most, over the last seconds that were drawn:
+     * frames a second, the average frame time, draw and swap time, draw calls and objects a frame, and the frame time of every second.
+     */
+    class Live(
+        val layer: String, val fps: Double, val gapMs: Double, val drawMs: Double, val swapMs: Double,
+        val drawCalls: Double, val objects: Double, val gapSeries: List<Float>
+    )
+
+    /** The last seconds of the busiest layer, or null when no frame was drawn in the last 3 seconds (no game is drawing). */
+    @Synchronized
+    fun live(seconds: Int): Live? {
+        val l = pick(null) ?: return null
+        if (l.buckets.isEmpty()) return null
+        val nowSec = clock() / 1000L
+        if (nowSec - l.buckets[l.buckets.size - 1].sec > 3L) return null
+        var recent = l.buckets.filter { it.sec >= nowSec - 3L && it.sec < nowSec && it.n > 0 }
+        if (recent.isEmpty()) recent = l.buckets.filter { it.sec >= nowSec - 3L && it.n > 0 }
+        if (recent.isEmpty()) return null
+        val frames = recent.sumOf { it.n.toDouble() }
+        val gaps = recent.sumOf { it.gaps.toDouble() }
+        val gapMs = if (gaps > 0.0) recent.sumOf { it.gapSum } / gaps else 0.0
+        val series = l.buckets.filter { it.sec >= nowSec - seconds && it.gaps > 0 }.map { (it.gapSum / it.gaps).toFloat() }
+        return Live(
+            l.id, frames / recent.size, gapMs, recent.sumOf { it.drawSum } / frames, recent.sumOf { it.swapSum } / frames,
+            recent.sumOf { it.draws.toDouble() } / frames, recent.sumOf { it.objs.toDouble() } / frames, series
+        )
+    }
+
     private fun pick(id: String?): Layer? {
         if (id == null) return layers.values.maxByOrNull { it.total.drawSum }
         return layers[id] ?: layers.values.firstOrNull { it.id.equals(id, ignoreCase = true) }

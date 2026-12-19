@@ -1,8 +1,14 @@
 package com.expressive.keyboard
 
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -18,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -188,6 +195,14 @@ internal object PageTabs {
             PageTab("Копия", Icons.Rounded.Backup, listOf("Настройки"), others = true),
             PageTab("Данные", Icons.Rounded.Dashboard, listOf("Данные", "Словарь Т9"))
         )
+        // 12.2.0 beta 78: the live tabs; the old page is the last tab, so every section that has no tab of its own lands there
+        SettingsPage.DIAGNOSTICS -> listOf(
+            PageTab("CPU", Icons.Rounded.Memory, emptyList()),
+            PageTab("GPU", Icons.Rounded.ViewInAr, emptyList()),
+            PageTab("Memory", Icons.Rounded.Storage, emptyList()),
+            PageTab("Threads", Icons.Rounded.Layers, emptyList()),
+            PageTab("Reports", Icons.Rounded.Description, emptyList(), others = true)
+        )
         else -> null
     }
 
@@ -204,6 +219,10 @@ internal object PageTabs {
  */
 @Composable
 internal fun PageTabBar(tabs: List<PageTab>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    if (tabs.size >= 5) {
+        CompactTabBar(tabs, selected, onSelect, modifier)
+        return
+    }
     val cs = MaterialTheme.colorScheme
     val pos = remember { Animatable(selected.toFloat()) }
     LaunchedEffect(selected) { pos.animateTo(selected.toFloat(), spring(dampingRatio = 0.72f, stiffness = 520f)) }
@@ -247,6 +266,45 @@ internal fun PageTabBar(tabs: List<PageTab>, selected: Int, onSelect: (Int) -> U
                     Icon(t.icon, null, tint = fg, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(tr(t.label), style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 12.2.0 beta 78: the bar for five or more tabs. Only the open tab shows its name: it grows with a spring, takes the accent colour and
+ * the name slides out of it, while the others shrink to their icon.
+ */
+@Composable
+private fun CompactTabBar(tabs: List<PageTab>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(glassSurface(cs.surfaceBright)).padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        tabs.forEachIndexed { i, t ->
+            val on = i == selected
+            val grow by animateFloatAsState(if (on) 2.6f else 1f, spring(dampingRatio = 0.6f, stiffness = 380f), label = "compactGrow")
+            val bg by animateColorAsState(if (on) cs.primary else Color.Transparent, label = "compactBg")
+            val fg by animateColorAsState(if (on) cs.onPrimary else cs.onSurfaceVariant, label = "compactFg")
+            Row(
+                Modifier
+                    .weight(grow)
+                    .height(48.dp)
+                    .clip(CircleShape)
+                    .background(bg)
+                    .semantics { role = Role.Tab }
+                    .clickable { onSelect(i) },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(t.icon, tr(t.label), tint = fg, modifier = Modifier.size(20.dp))
+                AnimatedVisibility(on, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
+                    Text(
+                        tr(t.label), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge, color = fg,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

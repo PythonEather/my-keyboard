@@ -60,23 +60,55 @@ internal fun DiagRow(label: String, value: String) {
 
 internal fun f1(v: Double) = String.format(Locale.US, "%.1f", v)
 
+/**
+ * 12.2.0 beta 78: the page has tabs. CPU, GPU, Memory and Threads are live (see DiagLive.kt and LiveMonitor); Reports holds everything
+ * the page had before. The Share button floats at the bottom right on every tab.
+ */
 @Composable
 internal fun DiagnosticsPage(settings: KeyboardSettings) {
     val context = LocalContext.current
-    BetaPrefs.init(context)
-    var tick by remember { mutableIntStateOf(0) }
-    val s = remember(tick) { Diag.snapshot() }
+    var win by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("120") }
 
     // 12.0.0 beta 2: the Share button stays at the bottom while the page scrolls
     PinnedBar(SettingsPage.DIAGNOSTICS) {
-        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Button(onClick = { Diag.share(context) }, modifier = Modifier.fillMaxWidth().height(56.dp), shape = CircleShape) {
+        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.CenterEnd) {
+            Button(onClick = { Diag.share(context) }, modifier = Modifier.popIn(0).height(56.dp), shape = CircleShape) {
                 Icon(Icons.Rounded.Share, null)
                 Spacer(Modifier.width(12.dp))
                 Text(tr("Share report"), fontWeight = FontWeight.Bold)
             }
         }
     }
+
+    val tab = LocalPageTabs.current?.selected ?: DIAG_TAB_REPORTS
+    if (tab != DIAG_TAB_REPORTS) {
+        // the time window is shared by the live tabs
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (tab != DIAG_TAB_THREADS) WindowPicker(win) { win = it }
+            when (tab) {
+                DIAG_TAB_CPU -> LiveCpuTab(win)
+                DIAG_TAB_GPU -> LiveGpuTab(win)
+                DIAG_TAB_MEMORY -> LiveMemoryTab(win)
+                else -> LiveThreadsTab(win)
+            }
+        }
+    } else {
+        DiagnosticsReports(settings)
+    }
+}
+
+internal const val DIAG_TAB_REPORTS = 4
+
+/** The old Diagnostics page: numbers, language packs, benchmarks, tests and logs. It is the Reports tab. */
+@Composable
+private fun DiagnosticsReports(settings: KeyboardSettings) {
+    val context = LocalContext.current
+    BetaPrefs.init(context)
+    var tick by remember { mutableIntStateOf(0) }
+    val s = remember(tick) { Diag.snapshot() }
+
+    // 12.2.0 beta 78: which files the live tabs could read on this phone
+    LiveProbeSection()
 
     InfoCard(
         Icons.Rounded.Info,

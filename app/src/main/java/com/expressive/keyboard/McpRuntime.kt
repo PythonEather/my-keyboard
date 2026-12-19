@@ -161,6 +161,18 @@ internal class AndroidStudioPlayer : StudioPlayer {
 internal class AndroidDiagSource(private val app: Context) : McpDiagSource {
     override fun report(): String? = try { Diag.report(app) } catch (e: Throwable) { null }
 
+    /** 12.2.0 beta 78: starts the live monitor (it samples for 10 minutes after each ask) and answers with its numbers. */
+    override fun monitor(seconds: Int): String = try {
+        val wasRunning = LiveMonitor.running()
+        LiveMonitor.keepAlive(app, 10)
+        val have = LiveMonitor.history(seconds).size
+        val intro = if (have >= 5) "" else "# The monitor " + (if (wasRunning) "has only $have samples so far" else "was started by this call") +
+            ". It samples once a second for 10 minutes after each read. Let the game run on the phone for 30 seconds, then read monitor again.\n"
+        intro + LiveMonitor.summaryText(seconds) + (if (have >= 5) "\n\n" + LiveMonitor.timelineText(minOf(seconds, 60)) else "")
+    } catch (e: Throwable) {
+        ""
+    }
+
     override fun state(): String = try {
         BetaPrefs.init(app)
         "Collect timings: " + (if (Diag.timing) "on" else "off (many report lines stay empty)") + ", game screen: " + (if (GameHost.attached) "open" else "closed") + "."
