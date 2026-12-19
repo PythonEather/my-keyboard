@@ -36,6 +36,7 @@ Docs: [PocketLight contract](docs/POCKETLIGHT.md) · [Plugin API](PLUGINS.md) ·
 - **Built-in 3D engine** (`scene: { ... }` in a `gl` layer, `kb.scene` to change it): load `.obj` and `.glb` / `.gltf` models (with **skeletal animation**: clips, blending and per-bone poses) or use built-in shapes, a camera, point and sun lights, materials, fog, and objects that **share the depth buffer** with the layer's own shader; example `gl_scene.js`
 - **Physics** (`kb.physics`, Jolt Physics, 12.0.0): rigid bodies, a character controller (slopes, stairs, jump), raycasts, contacts and sensors for JavaScript and Lua mods; loaded only when a mod uses it. Optional 3D shadows, ambient light, reflections, ambient occlusion and mirror floors
 - **Navigation meshes** (`kb.nav`, Recast and Detour, 12.2.0 beta 73): bots that walk around walls and buildings and do not get stuck. A mod gives the ground and the boxes, the engine bakes a navmesh in the background and finds paths on it; loaded only when a mod uses it
+- **Terrain noise** (`kb.fnl`, FastNoiseLite, 12.2.0 beta 74): OpenSimplex2, Cellular, Perlin and value noise with fractals and domain warp, for terrain, caves and clouds. A mod asks for one value or a whole grid in one call; plain Java, nothing to load
 - **Lua 5.5 as a third script engine** (5.4 before 12.1.0 alpha 4): write a mod as a `.lua` file (manifest in a `--[=[ @plugin { … } ]=]` comment) with the same `kb.*` API, a sandbox and the same time limits; example `hello.lua`
 - Faster GL layer and QuickJS (idle frames skipped, uniform caching, 32-bit mesh indices)
 - Music and other big files in a `.zip` mod: up to 256 MB, kept on disk and played straight from there
@@ -192,7 +193,7 @@ To enable GIF search, put your own Giphy key into `GIPHY_API_KEY` in
 
 ## License
 
-[MIT](LICENSE). The native physics engine [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT) is included in `app/src/main/jni/jolt`. The navigation library [Recast Navigation](https://github.com/recastnavigation/recastnavigation) (zlib) is included in `app/src/main/jni/recast`.
+[MIT](LICENSE). The native physics engine [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT) is included in `app/src/main/jni/jolt`. The navigation library [Recast Navigation](https://github.com/recastnavigation/recastnavigation) (zlib) is included in `app/src/main/jni/recast`. The noise library [FastNoiseLite](https://github.com/Auburn/FastNoiseLite) (MIT) is included in `app/src/main/java/com/expressive/keyboard/fnl`.
 
 ## 💬 Feedback
 

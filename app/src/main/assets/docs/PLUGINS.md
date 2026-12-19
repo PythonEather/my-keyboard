@@ -348,7 +348,7 @@ kb.on("frame", function (dt) {
 ## Effects: particles, shaders, key tilt
 
 The script runs in an interpreter and cannot count thousands of objects per frame, so the keyboard does the heavy work itself:
-the mod only sets parameters. `kb.supports(name)` checks a capability: `gl`, `batch`, `groups`, `panZoom`, `shader`, `postEffect`, `labelBlur`, `particles`, `keyEffects`, `pointer`, `sensors`, `microphone`, `media`, `mediaInfo`, `imageSettings`, `positionalAudio`, `saveData`, `pathfinding` (Lua only), `nav`, `animMachine`, `particles3d`.
+the mod only sets parameters. `kb.supports(name)` checks a capability: `gl`, `batch`, `groups`, `panZoom`, `shader`, `postEffect`, `labelBlur`, `particles`, `keyEffects`, `pointer`, `sensors`, `microphone`, `media`, `mediaInfo`, `imageSettings`, `positionalAudio`, `saveData`, `pathfinding` (Lua only), `nav`, `fnl`, `animMachine`, `particles3d`.
 
 ### Particles
 
@@ -1015,6 +1015,7 @@ Terrain, clouds and textures made from value noise cost most of their time in th
 
 - **Lua, one value a call:** `kb.supports("luaNoise")` is true on a Lua keyboard with the switch on, and then `kb.noise` exists.
 - **Every mod, a whole grid in one call:** `kb.supports("noiseGrid")` is true while the switch is on. A QuickJS mod should use this one: a call from QuickJS into the keyboard costs more than the noise of one point, so one call a value would be slower than doing the math in JavaScript.
+- **Terrain-grade noise (OpenSimplex2, Cellular, Perlin, fractals, domain warp):** `kb.fnl`, 12.2.0 beta 74, `kb.supports("fnl")`; it makes other numbers than `kb.noise`. The manual is the section **Terrain noise** of POCKETLIGHT.md.
 
 | Function | Description |
 |---|---|

@@ -365,6 +365,37 @@ end
 
 Limits: 4 navmeshes per mod, 3 million vertices and 3 million triangles per navmesh, 20000 boxes per call, 512 points per path. A search is small next to a frame, but search when the target moved, not on every frame, and for many bots let a few of them search each frame. A big map wants a bigger `cell`. Check `kb.supports("nav")`.
 
+## Terrain noise (`kb.fnl`, Lua and JavaScript, 12.2.0 beta 74)
+
+Noise for terrain, caves, clouds and textures, by [FastNoiseLite](https://github.com/Auburn/FastNoiseLite) (MIT): OpenSimplex2, OpenSimplex2S, Cellular (Voronoi), Perlin, value and cubic value noise, with fractals (fBm, ridged, ping-pong) and domain warp. It is plain Java inside the app, so nothing is loaded and `kb.supports("fnl")` is `true`. `kb.noise` and `kb.noiseGrid` stay as they are; `kb.fnl` makes other numbers than they do, not the same ones.
+
+```lua
+local n = kb.fnl.create({ type = "opensimplex2", seed = 42, frequency = 0.01, fractal = "fbm", octaves = 5, range = "unit" })
+local h = kb.fnl.get(n, x, z)                         -- one value on the ground plane (2D, y is up)
+local c = kb.fnl.get(n, x, y, z)                      -- 3D: caves, clouds
+local heights = kb.fnl.grid(n, { x = 0, z = 0, dx = 2, dz = 2, nx = 128, nz = 128 })   -- a whole grid in one call
+-- Lua: heights[j * 128 + i + 1] is the value at x = i * 2, z = j * 2 (i and j count from 0); JavaScript: heights[j * 128 + i]
+kb.fnl.destroy(n)                                     -- optional: a mod that stops frees its generators itself
+```
+
+```js
+const n = kb.fnl.create({ type: "cellular", seed: 7, frequency: 0.02, returns: "distance2sub" });
+const cells = kb.fnl.grid(n, { x: 0, z: 0, nx: 64, nz: 64 });   // from QuickJS prefer a grid: every call into the keyboard has a cost of its own
+```
+
+- `kb.fnl.create(opts)` gives the generator number. Words are not case sensitive and `_` and `-` are ignored; a word it does not know is an error that lists the right ones. A number that is missing or not finite takes its default. Settings (default first):
+  - `type`: `"opensimplex2"`, `"opensimplex2s"`, `"cellular"`, `"perlin"`, `"valuecubic"`, `"value"`. `seed` (1337), `frequency` (0.01).
+  - `rotation3d`: `"none"`, `"xy"`, `"xz"`: reduces direction artifacts when a flat plane is sampled in 3D (`"xz"` improves the XZ plane, `"xy"` the XY plane).
+  - `fractal`: `"none"`, `"fbm"`, `"ridged"`, `"pingpong"`, `"warpprogressive"`, `"warpindependent"`; the last two only change `warp` (and `grid` with `warp = true`), `get` then gives the plain noise. `octaves` (3, 1 to 16), `lacunarity` (2), `gain` (0.5), `weighted` (0), `pingpong` (2, the strength for `"pingpong"`).
+  - Cellular only: `distance`: `"euclideansq"`, `"euclidean"`, `"manhattan"`, `"hybrid"`; `returns`: `"distance"`, `"cellvalue"`, `"distance2"`, `"distance2add"`, `"distance2sub"`, `"distance2mul"`, `"distance2div"`; `jitter` (1).
+  - Domain warp: `warpType`: `"opensimplex2"`, `"opensimplex2reduced"`, `"basicgrid"`; `warpAmp` (1, how far a position can move).
+  - `range`: `"signed"` (about -1 to 1) or `"unit"` (0 to 1, like `kb.noise`).
+- `kb.fnl.get(n, x, z)` gives one value in 2D, `kb.fnl.get(n, x, y, z)` in 3D. `kb.fnl.warp(n, x, z)` gives the position pushed around by the warp settings as a list `{ x, z }` (`kb.fnl.warp(n, x, y, z)` gives `{ x, y, z }`).
+- `kb.fnl.grid(n, { x, z, dx, dz, nx, nz, warp })` gives a flat list, row by row (x runs fastest). `x` and `z` are the corner (0), `dx` and `dz` the step (1), `nx` and `nz` the size (whole numbers, at least 1). Add `y`, `dy` (1) or `ny` and the grid is 3D, with the value at `((m * nz + j) * nx + i)` for layer `m`, row `j`, column `i` (add 1 in Lua). `warp = true` pushes every position through the domain warp first. The list is the same kind of list as the one of `kb.noiseGrid`.
+- `kb.fnl.destroy(n)` frees a generator. Another mod's generator number, a number that was freed and a number that never existed give `nil` (`false` for `destroy`).
+
+Limits: 8 generators per mod and 262144 values in one grid. The noise works on 32-bit floats, so keep positions below about 100000. A grid is computed in one call on the script thread (for Lua that is the main thread, see `kb.slice`): a large grid with several octaves takes a moment, so cut a big terrain into several grids over several frames. The plugin log prints `fnl: generator`, the time of the first three grids (`fnl: grid 128 x 128 (16384 values), … ms`) and up to three slow grids (50 ms or more). The time on a phone is not known until a mod measures it there.
+
 ## Save data (`kb.saves`, Lua and JS, beta 76)
 
 ```lua

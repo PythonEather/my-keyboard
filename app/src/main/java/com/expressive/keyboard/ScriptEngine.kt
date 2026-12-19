@@ -692,6 +692,7 @@ object ScriptHost {
         m.runtime.close()
         PluginPhysics.release(m.plugin.id)
         PluginNav.release(m.plugin.id)
+        PluginFnl.release(m.plugin.id)
         GlSupport.tiles.clearPlugin(m.plugin.id)
         PluginMemory.onUnloaded(m.plugin.id)
     }
@@ -2216,6 +2217,8 @@ object ScriptHost {
         kb["physics"] = PluginPhysics.api(id)
         // navigation meshes (Recast + Detour): kb.nav.create / addMesh / addBoxes / bake / find ..., see POCKETLIGHT.md "Navigation meshes". The library is loaded on the first call.
         kb["nav"] = PluginNav.api(id)
+        // terrain noise (FastNoiseLite): kb.fnl.create / get / warp / grid / destroy, see POCKETLIGHT.md "Terrain noise". Plain Java, nothing to load.
+        kb["fnl"] = PluginFnl.api(id)
         // maps, entities and models as separate files of the mod: kb.loadMap("maps/valley.json"), kb.loadEntity("villager")
         def(kb, "loadMap") { a ->
             val path = WorldFiles.cleanPath(str(a, 0)) ?: throw IllegalArgumentException("loadMap: \"${str(a, 0)}\" is not a valid file name")
@@ -2310,6 +2313,7 @@ object ScriptHost {
                 "noiseGrid" -> BetaPrefs.nativeNoise
                 "physics" -> PluginPhysics.available
                 "nav" -> PluginNav.available
+                "fnl" -> PluginFnl.available
                 else -> false
             }
         }

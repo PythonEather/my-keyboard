@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 74
+
+- **Terrain noise for mods (`kb.fnl`, Lua and JavaScript):** FastNoiseLite is in the app now: OpenSimplex2, OpenSimplex2S, Cellular (Voronoi), Perlin, value and cubic value noise, with fractals (fBm, ridged, ping-pong) and domain warp. A mod makes a generator with `kb.fnl.create`, then asks for one value (`get`, 2D or 3D), a warped position (`warp`) or a whole grid in one call (`grid`, up to 262144 values; the one to use from QuickJS). The settings and the grid layout are in the section **Terrain noise** of POCKETLIGHT.md. `kb.noise` and `kb.noiseGrid` are unchanged; `kb.fnl` makes other numbers than they do. Check `kb.supports("fnl")`.
+- **Plain Java, nothing to load:** no native library was added, so the APK grows only by the one Java file (the plugin log prints the time of the first grids, `fnl: grid ... ms`; the time on the Redmi 9C is not measured yet, send the report).
+- **Licenses:** FastNoiseLite (MIT) is in the list on the About screen.
+- **Test on GitHub:** Actions, **Test FastNoiseLite** compiles the Java file and checks its numbers (same seed same values, every noise type and fractal, domain warp). It does not stop the APK build.
+
 ## 12.2.0 beta 73
 
 - **Navigation meshes for bots (`kb.nav`, Lua and JavaScript):** a mod gives the engine its ground and its solid boxes, the engine bakes a navmesh on a background thread (Recast) and finds paths on it (Detour). A bot walks around walls and buildings, keeps its body away from corners and uses ramps and low steps, so it does not get stuck in one place. The calls are `create`, `addMesh`, `addBoxes`, `bake`, `status`, `find`, `nearest`, `randomPoint`, `walk`, `clear` and `destroy`; the manual is the section **Navigation meshes** of POCKETLIGHT.md. `kb.path` stays for the simple grid search. Check `kb.supports("nav")`.

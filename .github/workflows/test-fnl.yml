@@ -1,0 +1,20 @@
+name: Test FastNoiseLite
+# Run by hand (Actions tab -> this workflow -> Run workflow). 12.2.0 beta 74: compiles the vendored FastNoiseLite.java (the noise behind kb.fnl) and runs
+# tools/fnl-test/FnlTest.java: every noise type with every fractal type in 2D and 3D, every domain warp type, repeatable numbers for one seed.
+# No Gradle and no Android here. It does not stop the APK build.
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile the test
+        run: |
+          mkdir -p out
+          javac -d out app/src/main/java/com/expressive/keyboard/fnl/FastNoiseLite.java tools/fnl-test/FnlTest.java
+      - name: Run the test
+        run: java -cp out FnlTest

@@ -366,6 +366,7 @@ internal fun AboutPage() {
             "meshoptimizer © Arseny Kapoulkine — MIT",
             "Manifold © The Manifold Authors — Apache-2.0",
             "Recast Navigation © Mikko Mononen — zlib",
+            "FastNoiseLite © Jordan Peck — MIT",
             "Lua © 1994-2026 Lua.org, PUC-Rio — MIT",
             "QuickJS © Fabrice Bellard, Charlie Gordon — MIT",
             "PocketLight engine © PythonEather — MIT"
