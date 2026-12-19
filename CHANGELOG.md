@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 71
+
+- **New voice panel (Material 3 Expressive):** the microphone is a big shape that morphs into another shape while you speak and breathes with the loudness of your voice. Soft rings spread around it, live bars run under the words, and the last word you said is highlighted. Every button gives a little spring when pressed, and the screens inside the panel slide and fade into each other.
+- **Key width in the layout text:** `[a]` is a normal key and `[a:2]` is the key a, twice as wide (any number from 0.1 to 8, like `[a:1.5]`). A 4D key gets its width the same way: `[4D*1.5:12345]` is a 4D key 1.5 wide. Row height is still `@h=1.2` at the start of a line. **Whole layout as text** writes the widths back in this short form.
+- **Choose the voice typing app:** tap the chip in the corner of the voice panel (it says **Auto** at first). The list shows **System default**, every voice keyboard you have enabled and every app with a speech window, for example Google. Pick one and the microphone uses it. If the chosen app does not open, the built-in recognition runs instead, so the microphone never stops working. Your choice is kept until you change it.
+- **Your own colour and shapes:** tap the palette button in the voice panel. Pick an accent colour (or **From theme**), the shape of the microphone at rest and the shape it turns into while you speak. All shapes of the shape picker are there.
+- **Smooth shape morphing:** any two of these shapes now blend into each other frame by frame. It is in the voice panel for now, and the code can be used for other buttons later.
+
 ## 12.2.0 beta 70
 
 - **Snippets expand on space:** type a shortcut and press space, and your text is typed at once; no need to tap the suggestion any more. **Backspace right after** puts the shortcut back as the word you were typing, and the next space keeps it as it is, so you can still write the shortcut itself. Plugin shortcuts are still asked first, then your snippets. The text is typed exactly as saved. A snippet with `{cursor}` gets no trailing space and the cursor stops at the marker (backspace does not take that one back). Not used in password fields, and nothing is learned as a word. New switch **Expand on space** (Settings → Smart tools → Snippets, on by default); off = only the suggestion expands a snippet, like beta 63 to 69. The suggestion still works while typing the shortcut.

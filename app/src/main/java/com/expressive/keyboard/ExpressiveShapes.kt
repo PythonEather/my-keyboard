@@ -431,3 +431,84 @@ fun Modifier.wavyBackground(spec: WavySpec, color: Color, rotation: () -> Float 
             rotate(rotation(), center) { drawPath(path, color) }
         }
     }
+
+// ============================================================================
+// ПЛАВНОЕ ПРЕВРАЩЕНИЕ ФОРМ (12.2.0 beta 71)
+// Любая форма из набора записывается как радиус контура на 240 равных углах. Две формы смешиваются
+// по этим радиусам, поэтому «печенька» перетекает в «цветок» или в круг без рывков и без особых случаев.
+// Подходит всем формам, у которых из центра виден весь контур (печеньки, цветы, клевер, солнце, круг).
+// ============================================================================
+
+private const val RADIAL_STEPS = 240
+private val radialProfiles = HashMap<WavySpec, FloatArray>()
+
+/** Радиус контура формы (в долях её размера, 0.5 = край квадрата 1×1) на RADIAL_STEPS углах. */
+private fun radialProfile(spec: WavySpec): FloatArray = synchronized(radialProfiles) {
+    radialProfiles.getOrPut(spec) {
+        val measure = android.graphics.PathMeasure(unitPath(spec), true)
+        val length = measure.length
+        val sums = FloatArray(RADIAL_STEPS)
+        val counts = IntArray(RADIAL_STEPS)
+        val pos = FloatArray(2)
+        val samples = RADIAL_STEPS * 6
+        if (length > 0f) {
+            for (i in 0 until samples) {
+                if (!measure.getPosTan(length * i / samples, pos, null)) continue
+                val dx = pos[0] - 0.5f
+                val dy = pos[1] - 0.5f
+                val angle = kotlin.math.atan2(dy, dx) + PI.toFloat()
+                val bin = ((angle / (2f * PI.toFloat())) * RADIAL_STEPS).toInt().coerceIn(0, RADIAL_STEPS - 1)
+                sums[bin] += kotlin.math.sqrt(dx * dx + dy * dy)
+                counts[bin]++
+            }
+        }
+        val out = FloatArray(RADIAL_STEPS) { if (counts[it] > 0) sums[it] / counts[it] else -1f }
+        for (i in 0 until RADIAL_STEPS) {
+            if (out[i] >= 0f) continue
+            var k = 1
+            while (k < RADIAL_STEPS) {
+                val before = out[(i - k + RADIAL_STEPS) % RADIAL_STEPS]
+                val after = out[(i + k) % RADIAL_STEPS]
+                if (before >= 0f) { out[i] = before; break }
+                if (after >= 0f) { out[i] = after; break }
+                k++
+            }
+            if (out[i] < 0f) out[i] = 0.5f
+        }
+        out
+    }
+}
+
+/** Форма «между» двумя формами: progress 0 = [from], 1 = [to]. Путь переиспользуется, чтобы не плодить объекты в каждом кадре. */
+fun buildMorphPath(from: WavySpec, to: WavySpec, progress: Float, cx: Float, cy: Float, radius: Float, path: Path = Path()): Path {
+    path.reset()
+    val a = radialProfile(from)
+    val b = radialProfile(to)
+    val k = progress.coerceIn(0f, 1f)
+    for (i in 0 until RADIAL_STEPS) {
+        val r = (a[i] + (b[i] - a[i]) * k) * 2f * radius
+        val angle = (i + 0.5f) / RADIAL_STEPS * 2f * PI.toFloat() - PI.toFloat()
+        val x = cx + r * cos(angle)
+        val y = cy + r * kotlin.math.sin(angle)
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    return path
+}
+
+/** Как wavyBackground, но форма читается из [progress] при каждой отрисовке: превращение идёт без перекомпоновки. */
+fun Modifier.morphingBackground(
+    from: WavySpec,
+    to: WavySpec,
+    progress: () -> Float,
+    color: Color,
+    rotation: () -> Float = { 0f }
+): Modifier =
+    this.drawWithCache {
+        val path = Path()
+        val radius = min(size.width, size.height) / 2f
+        onDrawBehind {
+            buildMorphPath(from, to, progress(), size.width / 2f, size.height / 2f, radius, path)
+            rotate(rotation(), center) { drawPath(path, color) }
+        }
+    }

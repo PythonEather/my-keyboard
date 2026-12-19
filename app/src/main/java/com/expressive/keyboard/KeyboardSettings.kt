@@ -164,6 +164,13 @@ data class KeyboardSettings(
     val shapePreset: String = ExpressiveShapePreset.COOKIE_12.id,
     /** Own shape for the letter popup bubble; empty = the same as shapePreset. */
     val popupShapePreset: String = "",
+    /** Voice panel (12.2.0 beta 71): who listens when the mic is tapped. "auto", "ime:<input method id>" or "app:<package>". */
+    val voiceMethod: String = "auto",
+    /** Voice panel accent as #RRGGBB; empty = the theme accent. */
+    val voiceAccent: String = "",
+    /** Voice panel mic shape at rest and while listening (preset ids); empty = the keyboard shape / a flower. */
+    val voiceShapeIdle: String = "",
+    val voiceShapeActive: String = "",
     val waveCount: Int = 12,
     val waveAmplitudePercent: Float = 6f,
     val showNumberRow: Boolean = false,
@@ -721,6 +728,10 @@ object KeyboardPrefs {
             shapePreset = p.getString("accent_shape_preset", ExpressiveShapePreset.COOKIE_12.id)
                 ?: ExpressiveShapePreset.COOKIE_12.id,
             popupShapePreset = p.getString("popup_shape_preset", "") ?: "",
+            voiceMethod = p.getString("voice_method", "auto") ?: "auto",
+            voiceAccent = p.getString("voice_accent", "") ?: "",
+            voiceShapeIdle = p.getString("voice_shape_idle", "") ?: "",
+            voiceShapeActive = p.getString("voice_shape_active", "") ?: "",
             waveCount = p.getInt("wave_count", 12).coerceIn(4, 18),
             waveAmplitudePercent = p.getFloat("wave_amplitude_percent", 6f).coerceIn(0f, 14f),
             showNumberRow = p.getBoolean("show_number_row", false),

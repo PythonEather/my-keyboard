@@ -3249,7 +3249,8 @@ class ComposeKeyboardService : InputMethodService(),
         if (next == ActivePanel.KEYBOARD) kb.toolbarOpen = false
         if (next == ActivePanel.VOICE) {
             kb.rambler = false
-            voice.start(kb.language)
+            // a voice app picked in the panel starts only when the mic is tapped, so the panel (and the picker) stays reachable
+            if (settings.voiceMethod == "auto") voice.start(kb.language)
         }
         // подсказки переводчика или обычного поля — по тому, куда теперь печатаем
         if (next == ActivePanel.TRANSLATE || old == ActivePanel.TRANSLATE) schedulePredictions()
@@ -3257,7 +3258,35 @@ class ComposeKeyboardService : InputMethodService(),
 
     override fun toggleVoice() {
         HapticsEngine.keyPress(this, inputView, settings, true)
-        if (voice.listening) voice.stop() else voice.start(kb.language, kb.rambler)
+        if (voice.listening) { voice.stop(); return }
+        if (settings.voiceMethod != "auto" && launchChosenVoice(settings.voiceMethod)) return
+        voice.start(kb.language, kb.rambler)
+    }
+
+    /**
+     * 12.2.0 beta 71: the voice typing app chosen in the voice panel. "ime:<id>" switches to that keyboard's voice mode,
+     * "app:<package>" opens that app's speech window. false = it could not be started: the built-in recognition runs instead.
+     */
+    private fun launchChosenVoice(method: String): Boolean {
+        val ok = when {
+            method.startsWith("app:") -> runCatching {
+                val pkg = method.removePrefix("app:")
+                VoiceBridge.launch(this, kb.language.locale, pkg).also { if (it) kb.panel = ActivePanel.KEYBOARD }
+            }.getOrDefault(false)
+            method.startsWith("ime:") -> runCatching {
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                val id = method.removePrefix("ime:")
+                val ime = imm.enabledInputMethodList.firstOrNull { it.id == id }
+                val sub = ime?.let { m -> imm.getEnabledInputMethodSubtypeList(m, true).firstOrNull { it.mode == "voice" } }
+                if (ime != null && sub != null && Build.VERSION.SDK_INT >= 28) {
+                    switchInputMethod(ime.id, sub)
+                    true
+                } else false
+            }.getOrDefault(false)
+            else -> false
+        }
+        if (!ok) Toast.makeText(this, tr("Выбранное приложение не открылось, работает встроенное распознавание"), Toast.LENGTH_SHORT).show()
+        return ok
     }
 
     override fun rambler() {

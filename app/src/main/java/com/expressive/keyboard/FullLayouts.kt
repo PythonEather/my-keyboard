@@ -110,7 +110,8 @@ object FullLayouts {
     val HELP_NEW: String = "Pages: a blank line starts the next page. First the letters, then symbols 1, then symbols 2.\n\n" +
         "4D key: one key with four swipes. [4D:12345] = tap 1, swipe left 2, up 3, right 4, down 5. " +
         "[4D: [HOME][COPY][END][PASTE]] = four commands (left, up, right, down), no tap. Commands ([DEL] [SPACE] [ENTER] [SHIFT] [SLOT:2] too) and signs can be mixed.\n\n" +
-        "Slot key: [SLOT:2] switches the keyboard to saved layout 2. [SLOT:2:1.5] sets the width."
+        "Slot key: [SLOT:2] switches the keyboard to saved layout 2. [SLOT:2:1.5] sets the width.\n\n" +
+        "Key width: [a] is a normal key, [a:2] is the key a twice as wide, [4D*1.5:12345] is a 4D key 1.5 wide. Row height: @h=1.2 at the start of the line."
 
     /** The four layout slots (beta 69). */
     const val SLOTS = 4
@@ -354,8 +355,23 @@ object FullLayouts {
         val body = raw.trim()
         val name = body.substringBefore(':').trim().uppercase()
         val arg = if (body.contains(':')) body.substringAfter(':').trim() else null
-        if (name == "4D") return fourD(arg ?: "")
+        if (name == "4D" || name.startsWith("4D*")) {
+            // beta 71: [4D*1.5:12345] is a 4D key 1.5 wide
+            val key = fourD(arg ?: "")
+            if (name == "4D") return key
+            val w = name.removePrefix("4D*").trim().toFloatOrNull()?.coerceIn(0.1f, 8f)
+                ?: throw FormatError(tr("[{0}]: after 4D* comes the width as a number", raw))
+            return key.copy(weight = w)
+        }
         if (name == "SLOT") return slotButton(arg, raw)
+        // beta 71: [a] is a plain key, [a:1.5] a plain key 1.5 wide (a sign that needs the backslash is written with it, like [\\[:2])
+        val shortName = body.substringBefore(':').trim()
+        val plainSign = if (shortName.startsWith("\\")) shortName.substring(1) else shortName
+        if (plainSign.isNotEmpty() && plainSign.codePointCount(0, plainSign.length) == 1) {
+            val pw = if (arg == null) 1f else (arg.toFloatOrNull()?.coerceIn(0.1f, 8f)
+                ?: throw FormatError(tr("[{0}]: после «:» нужна ширина числом", raw)))
+            return KeyModel(plainSign, weight = pw)
+        }
         var width: Float? = null
         if (arg != null) {
             width = arg.toFloatOrNull()?.coerceIn(0.1f, 8f) ?: throw FormatError(tr("[{0}]: после «:» нужна ширина числом", raw))
@@ -527,13 +543,13 @@ object FullLayouts {
     }
 
     private fun exportFourD(k: KeyModel, dirs: List<String>): String {
-        val plain = k.weight == 1f && k.shape == null && k.tint == null && k.upperLabel == null && k.customVariants == null
+        val plain = k.shape == null && k.tint == null && k.upperLabel == null && k.customVariants == null
         if (plain) {
             val tapItem = if (k.dirsNoTap) null else (k.action ?: k.output ?: k.label)
             val tap = if (tapItem == null) "" else compactItem(tapItem) ?: ""
             val all = dirs.map { compactItem(it) }
             if ((k.dirsNoTap || tap.isNotEmpty()) && all.all { it != null }) {
-                return "[4D:" + tap + all.joinToString("") + "]"
+                return "[4D" + (if (k.weight != 1f) "*" + num(k.weight) else "") + ":" + tap + all.joinToString("") + "]"
             }
         }
         val o = JSONObject()
@@ -567,6 +583,11 @@ object FullLayouts {
         }
         if (k.action == null && plain && k.weight == 1f && k.label.isNotBlank() && k.label.codePointCount(0, k.label.length) == 1) {
             return escape(k.label)
+        }
+        if (k.action == null && plain && k.weight != 1f && k.label.codePointCount(0, k.label.length) == 1 &&
+            !k.label[0].isWhitespace() && k.label != ":"
+        ) {
+            return "[" + escape(k.label) + ":" + num(k.weight) + "]"
         }
         val o = JSONObject()
         o.put("label", k.label)

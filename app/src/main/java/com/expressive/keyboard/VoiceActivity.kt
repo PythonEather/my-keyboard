@@ -29,7 +29,9 @@ object VoiceBridge {
     @Synchronized
     fun take(): String? = pending.also { pending = null }
 
-    internal fun recognizeIntent(language: String) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+    internal fun recognizeIntent(language: String, targetPackage: String? = null) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        // 12.2.0 beta 71: the voice app picked in the voice panel (empty = whatever the system offers)
+        if (!targetPackage.isNullOrEmpty()) setPackage(targetPackage)
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
@@ -50,11 +52,12 @@ object VoiceBridge {
         context.packageManager.queryIntentActivities(recognizeIntent("en-US"), 0).isNotEmpty()
     }.getOrDefault(false)
 
-    fun launch(context: Context, language: String): Boolean = runCatching {
+    fun launch(context: Context, language: String, targetPackage: String? = null): Boolean = runCatching {
         pending = null
         context.startActivity(
             Intent(context, VoiceActivity::class.java)
                 .putExtra("lang", language)
+                .putExtra("pkg", targetPackage ?: "")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
         )
         true
@@ -67,8 +70,9 @@ class VoiceActivity : Activity() {
         // после пересоздания (поворот) окно распознавания уже открыто — просто ждём результат
         if (savedInstanceState != null) return
         val lang = intent.getStringExtra("lang") ?: "en-US"
+        val pkg = intent.getStringExtra("pkg")
         @Suppress("DEPRECATION")
-        runCatching { startActivityForResult(VoiceBridge.recognizeIntent(lang), REQUEST) }.onFailure { finish() }
+        runCatching { startActivityForResult(VoiceBridge.recognizeIntent(lang, pkg), REQUEST) }.onFailure { finish() }
     }
 
     @Deprecated("Deprecated in Java")

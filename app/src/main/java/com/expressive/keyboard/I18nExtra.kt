@@ -3,6 +3,22 @@ package com.expressive.keyboard
 // Дополнительные английские и испанские строки. tr() смотрит сюда раньше основных таблиц.
 
 internal val EN_EXTRA: Map<String, String> = hashMapOf(
+    // 12.2.0 beta 71: voice panel
+    "Слушаю…" to "Listening…",
+    "Готов слушать" to "Ready to listen",
+    "Из темы" to "From theme",
+    "Цвет акцента" to "Accent colour",
+    "Форма в покое" to "Shape at rest",
+    "Форма при записи" to "Shape while listening",
+    "Цвет и форму микрофона можно менять" to "Change the colour and the shape of the mic",
+    "Приложение для голоса" to "Voice typing app",
+    "Выберите, кто слушает, когда вы нажимаете на микрофон" to "Pick who listens when you tap the mic",
+    "Системный по умолчанию" to "System default",
+    "Выбирает лучший вариант сам" to "Picks the best option by itself",
+    "Голосовая клавиатура" to "Voice keyboard",
+    "Окно распознавания" to "Speech window",
+    "Нажмите на микрофон, чтобы говорить через {0}" to "Tap the mic to speak with {0}",
+    "Выбранное приложение не открылось, работает встроенное распознавание" to "The chosen app did not open, built-in recognition is used",
     "Новые стили анимации (30)" to "New animation styles (30)",
     "Плавные, пружинные и 3D, с показом" to "Smooth, springy and 3D, with a preview",
     "Сейчас: {0}" to "Now: {0}",

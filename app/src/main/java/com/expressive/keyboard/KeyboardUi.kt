@@ -885,7 +885,7 @@ internal fun PanelBody(
         ActivePanel.CLIPBOARD -> ClipboardPanel(state, actions, palette, font)
         ActivePanel.TEXT_EDIT -> TextEditPanel(state, actions, palette, font)
         ActivePanel.TEXT_STYLE -> TextStylePanel(state, actions, palette, font)
-        ActivePanel.VOICE -> VoicePanel(state, actions, voice, palette, font, spec)
+        ActivePanel.VOICE -> VoicePanel(state, actions, voice, palette, font, spec, settings)
         ActivePanel.PLUGINS -> PluginTrustGate(settings, scrollable = true) { PluginsPanel(state, actions, palette, font) }
         else -> KeyArea(state, lang, actions, settings, palette, font, popup, layer, glide)
     }

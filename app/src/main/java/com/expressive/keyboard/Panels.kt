@@ -984,6 +984,424 @@ private fun ClipChip(label: String, selected: Boolean, palette: KeyPalette, font
     }
 }
 
+// ============================================================================
+// ГОЛОСОВАЯ ПАНЕЛЬ (12.2.0 beta 71): Material 3 Expressive
+// Микрофон-«печенька» перетекает в другую форму, когда вы говорите, и дышит в такт голосу; волны, мягкие круги
+// и пружинные нажатия. Цвет и обе формы можно менять; приложение, которое слушает, выбирается отдельно.
+// ============================================================================
+
+private enum class VoiceView { MIC, METHODS, LOOK }
+
+private class VoiceMethod(val id: String, val title: String, val subtitle: String)
+
+private val VOICE_ACCENTS = listOf("#D97757", "#9B4521", "#6750A4", "#00897B", "#1E88E5", "#C2185B", "#2E7D32", "#F9A825", "#E53935")
+
+private fun parseVoiceAccent(s: String): Color? =
+    if (s.length == 7 && s[0] == '#') runCatching { Color(AndroidColor.parseColor(s)) }.getOrNull() else null
+
+private fun readableOn(c: Color): Color = if (c.luminance() > 0.5f) Color(0xFF1B1B1B) else Color.White
+
+private fun saveVoicePref(context: Context, key: String, value: String) =
+    KeyboardPrefs.edit(context) { putString(key, value) }
+
+/** Кто может слушать: встроенное распознавание, голосовые клавиатуры и приложения с окном «Говорите». */
+private fun voiceMethods(context: Context): List<VoiceMethod> {
+    val out = ArrayList<VoiceMethod>()
+    out += VoiceMethod("auto", tr("Системный по умолчанию"), tr("Выбирает лучший вариант сам"))
+    val pm = context.packageManager
+    runCatching {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.enabledInputMethodList.filter { it.packageName != context.packageName }.forEach { ime ->
+            val hasVoice = imm.getEnabledInputMethodSubtypeList(ime, true).any { it.mode == "voice" }
+            if (hasVoice) out += VoiceMethod("ime:${ime.id}", ime.loadLabel(pm).toString(), tr("Голосовая клавиатура"))
+        }
+    }
+    runCatching {
+        val seen = HashSet<String>()
+        pm.queryIntentActivities(VoiceBridge.recognizeIntent("en-US"), 0).forEach { info ->
+            val pkg = info.activityInfo.packageName
+            if (seen.add(pkg)) out += VoiceMethod("app:$pkg", info.loadLabel(pm).toString(), tr("Окно распознавания"))
+        }
+    }
+    return out
+}
+
+/** Пружинное нажатие: элемент сжимается под пальцем и отскакивает. */
+@Composable
+private fun Modifier.voicePress(source: MutableInteractionSource): Modifier {
+    val pressed by source.collectIsPressedAsState()
+    val s by animateFloatAsState(if (pressed) 0.88f else 1f, spring(dampingRatio = 0.45f, stiffness = 700f), label = "voicePress")
+    return this.graphicsLayer {
+        scaleX = s
+        scaleY = s
+    }
+}
+
+@Composable
+private fun VoiceSquircle(icon: ImageVector, label: String, palette: KeyPalette, boxSize: Dp = 56.dp, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    Box(
+        Modifier.size(boxSize).voicePress(source).clip(RoundedCornerShape(boxSize * 0.36f)).background(palette.func)
+            .clickable(interactionSource = source, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, label, tint = palette.onFunc, modifier = Modifier.size(boxSize * 0.46f))
+    }
+}
+
+@Composable
+private fun VoiceDot(color: Color, pulsing: Boolean) {
+    val scale: State<Float> = if (pulsing) {
+        rememberInfiniteTransition(label = "voiceDot").animateFloat(
+            0.6f, 1.25f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "voiceDotScale"
+        )
+    } else remember { mutableFloatStateOf(1f) }
+    Box(Modifier.size(10.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value }.background(color, CircleShape))
+}
+
+@Composable
+private fun VoiceChip(
+    text: String, bg: Color, fg: Color, font: FontFamily,
+    leading: (@Composable () -> Unit)? = null, trailing: ImageVector? = null, onClick: (() -> Unit)? = null
+) {
+    val source = remember { MutableInteractionSource() }
+    val base = Modifier.height(38.dp).voicePress(source).clip(CircleShape).background(bg)
+    Row(
+        (if (onClick != null) base.clickable(interactionSource = source, indication = null, onClick = onClick) else base)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        leading?.invoke()
+        Text(
+            text, color = fg, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp)
+        )
+        if (trailing != null) Icon(trailing, null, tint = fg, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** Кольца вокруг микрофона: расходятся и гаснут, пока идёт запись, и чуть шире при громком голосе. */
+@Composable
+private fun VoiceHalo(color: Color, micSize: Dp, level: () -> Float) {
+    val phase by rememberInfiniteTransition(label = "voiceHalo").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart), label = "voiceHaloPhase"
+    )
+    Canvas(Modifier.size(micSize + 36.dp)) {
+        val base = micSize.toPx() / 2f
+        for (i in 0..1) {
+            val p = (phase + i * 0.5f) % 1f
+            drawCircle(color.copy(alpha = (1f - p) * 0.28f), radius = base * (1f + 0.42f * p + level() * 0.12f), center = center)
+        }
+    }
+}
+
+@Composable
+private fun VoiceMicButton(
+    voice: VoiceInput, idleSpec: WavySpec, activeSpec: WavySpec, accent: Color, onAccent: Color,
+    palette: KeyPalette, micSize: Dp, onClick: () -> Unit
+) {
+    val listening = voice.listening
+    // форма перетекает пружиной, а при речи ещё и «дышит» вместе с громкостью
+    val listenP by animateFloatAsState(if (listening) 1f else 0f, spring(dampingRatio = 0.55f, stiffness = 130f), label = "micMorph")
+    val level by animateFloatAsState(
+        if (listening) voice.rms.coerceIn(0f, 10f) / 10f else 0f, spring(dampingRatio = 0.7f, stiffness = 320f), label = "micLevel"
+    )
+    val bg by animateColorAsState(if (listening) accent else palette.func, tween(320), label = "micBg")
+    val fg by animateColorAsState(if (listening) onAccent else palette.onFunc, tween(320), label = "micFg")
+    // вращение крутится только во время записи — в покое панель не перерисовывается каждый кадр
+    val rotation = remember { Animatable(0f) }
+    LaunchedEffect(listening) {
+        if (listening) {
+            while (true) {
+                rotation.animateTo(rotation.value + 360f, tween(14000, easing = LinearEasing))
+            }
+        } else {
+            rotation.snapTo(rotation.value % 360f)
+            rotation.animateTo(if (rotation.value > 180f) 360f else 0f, spring(dampingRatio = 0.6f, stiffness = 120f))
+        }
+    }
+    val source = remember { MutableInteractionSource() }
+    Box(Modifier.size(micSize + 36.dp), contentAlignment = Alignment.Center) {
+        if (listening) VoiceHalo(accent, micSize) { level }
+        Box(
+            Modifier.size(micSize)
+                .voicePress(source)
+                .graphicsLayer {
+                    val s = 1f + level * 0.1f
+                    scaleX = s
+                    scaleY = s
+                }
+                .then(
+                    LocalSkin.current?.buttons?.let { b -> Modifier.skinButtonSurface(b, palette, listening) }
+                        ?: Modifier.morphingBackground(idleSpec, activeSpec, { listenP * (0.55f + 0.45f * level) }, bg) { rotation.value % 360f }
+                )
+                .clickable(interactionSource = source, indication = null, onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            val skinTint = LocalSkin.current?.buttons?.text
+            Icon(Icons.Outlined.Mic, null, tint = skinTint ?: fg, modifier = Modifier.size(micSize * 0.42f))
+        }
+    }
+}
+
+/** Живые столбики: выше при громком голосе, волной бегут слева направо. */
+@Composable
+private fun VoiceLevelBars(voice: VoiceInput, accent: Color, idleColor: Color, modifier: Modifier = Modifier) {
+    val listening = voice.listening
+    val level by animateFloatAsState(
+        if (listening) voice.rms.coerceIn(0f, 10f) / 10f else 0f, spring(dampingRatio = 0.8f, stiffness = 260f), label = "barsLevel"
+    )
+    val on by animateFloatAsState(if (listening) 1f else 0f, tween(400), label = "barsOn")
+    val phase = remember { Animatable(0f) }
+    LaunchedEffect(listening) {
+        if (listening) {
+            while (true) {
+                phase.animateTo(phase.value + 1f, tween(1500, easing = LinearEasing))
+            }
+        }
+    }
+    Canvas(modifier) {
+        val bars = 19
+        val gap = 5.dp.toPx()
+        val w = ((size.width - gap * (bars - 1)) / bars).coerceIn(2f, 9.dp.toPx())
+        val left = (size.width - (w * bars + gap * (bars - 1))) / 2f
+        val mid = (bars - 1) / 2f
+        val color = androidx.compose.ui.graphics.lerp(idleColor, accent, on)
+        val amp = (level + 0.12f * on).coerceAtMost(1f)
+        for (i in 0 until bars) {
+            val envelope = 1f - 0.6f * (kotlin.math.abs(i - mid) / mid)
+            val wobble = 0.4f + 0.6f * kotlin.math.abs(kotlin.math.sin(2f * Math.PI.toFloat() * phase.value + i * 0.62f))
+            val h = w + (size.height - w) * amp * envelope * wobble
+            drawRoundRect(
+                color = color.copy(alpha = 0.35f + 0.65f * on),
+                topLeft = Offset(left + i * (w + gap), (size.height - h) / 2f),
+                size = Size(w, h),
+                cornerRadius = CornerRadius(w / 2f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun VoiceSubHeader(title: String, subtitle: String, palette: KeyPalette, font: FontFamily, onBack: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        VoiceSquircle(Icons.AutoMirrored.Rounded.ArrowBack, tr("Назад"), palette, boxSize = 44.dp, onClick = onBack)
+        Column(Modifier.weight(1f)) {
+            Text(title, color = palette.onLetter, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = palette.muted, fontFamily = font, fontWeight = FontWeight.Medium, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun VoiceMethodRow(
+    index: Int, method: VoiceMethod, selected: Boolean, accent: Color, onAccent: Color,
+    palette: KeyPalette, font: FontFamily, onClick: () -> Unit
+) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(45L * index)
+        shown = true
+    }
+    val appear by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.75f, stiffness = 300f), label = "voiceRowIn")
+    val bg by animateColorAsState(if (selected) accent.copy(alpha = 0.2f) else palette.func.copy(alpha = 0.55f), tween(260), label = "voiceRowBg")
+    val ring by animateFloatAsState(if (selected) 1f else 0f, tween(260), label = "voiceRowRing")
+    val source = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(24.dp)
+    Row(
+        Modifier.fillMaxWidth()
+            .graphicsLayer {
+                alpha = appear.coerceIn(0f, 1f)
+                translationY = (1f - appear) * 24.dp.toPx()
+            }
+            .voicePress(source)
+            .clip(shape).background(bg).border(2.dp, accent.copy(alpha = ring), shape)
+            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            Modifier.size(44.dp).clip(RoundedCornerShape(16.dp)).background(if (selected) accent else palette.func),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                if (method.id == "auto") Icons.Rounded.AutoAwesome else Icons.Outlined.Mic, null,
+                tint = if (selected) onAccent else palette.onFunc, modifier = Modifier.size(22.dp)
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(method.title, color = palette.onLetter, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(method.subtitle, color = palette.muted, fontFamily = font, fontWeight = FontWeight.Medium, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        AnimatedVisibility(
+            visible = selected,
+            enter = scaleIn(spring(dampingRatio = 0.5f, stiffness = 400f)) + fadeIn(),
+            exit = scaleOut() + fadeOut()
+        ) {
+            Icon(Icons.Rounded.Check, null, tint = accent, modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun VoiceMethodsView(
+    methods: List<VoiceMethod>, selectedId: String, accent: Color, onAccent: Color,
+    palette: KeyPalette, font: FontFamily, onPick: (String) -> Unit, onBack: () -> Unit
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        VoiceSubHeader(tr("Приложение для голоса"), tr("Выберите, кто слушает, когда вы нажимаете на микрофон"), palette, font, onBack)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            methods.forEachIndexed { i, m ->
+                VoiceMethodRow(i, m, m.id == selectedId, accent, onAccent, palette, font) { onPick(m.id) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceSwatch(color: Color, selected: Boolean, label: String, ringColor: Color, onClick: () -> Unit) {
+    val s by animateFloatAsState(if (selected) 1f else 0f, spring(dampingRatio = 0.55f, stiffness = 450f), label = "voiceSwatch")
+    Box(
+        Modifier.size(42.dp).clip(CircleShape).border(2.dp, ringColor.copy(alpha = s.coerceIn(0f, 1f)), CircleShape)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .padding(5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(Modifier.fillMaxSize().clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+            Icon(
+                Icons.Rounded.Check, label, tint = readableOn(color),
+                modifier = Modifier.size(18.dp).graphicsLayer {
+                    alpha = s.coerceIn(0f, 1f)
+                    scaleX = s
+                    scaleY = s
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun VoiceShapeChip(preset: ExpressiveShapePreset, selected: Boolean, accent: Color, palette: KeyPalette, onClick: () -> Unit) {
+    val s by animateFloatAsState(if (selected) 1.12f else 1f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "voiceShapeChip")
+    val bg by animateColorAsState(if (selected) accent else palette.func, tween(220), label = "voiceShapeChipBg")
+    val spec = remember(preset) { WavySpec.of(preset) }
+    Box(
+        Modifier.size(50.dp)
+            .graphicsLayer {
+                scaleX = s
+                scaleY = s
+            }
+            .wavyBackground(spec, bg)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+    )
+}
+
+@Composable
+private fun VoiceSectionLabel(text: String, palette: KeyPalette, font: FontFamily) {
+    Text(text, color = palette.muted, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp)
+}
+
+@Composable
+private fun VoiceLookView(
+    settings: KeyboardSettings, idleSpec: WavySpec, accent: Color, palette: KeyPalette, font: FontFamily,
+    context: Context, onBack: () -> Unit
+) {
+    val shapes = remember { ExpressiveShapePreset.decorative }
+    val activeId = settings.voiceShapeActive.ifEmpty {
+        if (idleSpec.preset == ExpressiveShapePreset.FLOWER_6) ExpressiveShapePreset.SUNNY_8.id else ExpressiveShapePreset.FLOWER_6.id
+    }
+    val idleId = settings.voiceShapeIdle.ifEmpty { idleSpec.preset?.id ?: "" }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        VoiceSubHeader(tr("Внешний вид"), tr("Цвет и форму микрофона можно менять"), palette, font, onBack)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            VoiceSectionLabel(tr("Цвет акцента"), palette, font)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                VoiceSwatch(palette.accent, settings.voiceAccent.isEmpty(), tr("Из темы"), palette.onLetter) { saveVoicePref(context, "voice_accent", "") }
+                VOICE_ACCENTS.forEach { hex ->
+                    VoiceSwatch(Color(AndroidColor.parseColor(hex)), settings.voiceAccent.equals(hex, ignoreCase = true), hex, palette.onLetter) {
+                        saveVoicePref(context, "voice_accent", hex)
+                    }
+                }
+            }
+            VoiceSectionLabel(tr("Форма в покое"), palette, font)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+                items(shapes) { p ->
+                    VoiceShapeChip(p, p.id == idleId, accent, palette) { saveVoicePref(context, "voice_shape_idle", p.id) }
+                }
+            }
+            VoiceSectionLabel(tr("Форма при записи"), palette, font)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+                items(shapes) { p ->
+                    VoiceShapeChip(p, p.id == activeId, accent, palette) { saveVoicePref(context, "voice_shape_active", p.id) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceMicView(
+    state: KeyboardState, actions: KeyboardActions, voice: VoiceInput, palette: KeyPalette, font: FontFamily,
+    idleSpec: WavySpec, activeSpec: WavySpec, accent: Color, onAccent: Color, chosen: VoiceMethod, onView: (VoiceView) -> Unit
+) {
+    val listening = voice.listening
+    val external = chosen.id != "auto"
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            val base = if (state.rambler) "Rambler" else if (listening) tr("Слушаю…") else tr("Готов слушать")
+            VoiceChip(
+                "$base · ${state.language.label}", accent.copy(alpha = 0.2f), palette.onLetter, font,
+                leading = { VoiceDot(accent, listening) }
+            )
+            VoiceChip(
+                if (external) chosen.title else tr("Авто"), palette.func, palette.onFunc, font,
+                trailing = Icons.Rounded.KeyboardArrowDown, onClick = { onView(VoiceView.METHODS) }
+            )
+        }
+        Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+            val partial = voice.partial
+            Crossfade(targetState = partial.isEmpty(), animationSpec = tween(260), label = "voiceText") { empty ->
+                if (!empty) {
+                    val shown = if (partial.length > 90) "…" + partial.takeLast(90) else partial
+                    val cut = shown.trimEnd().lastIndexOf(' ') + 1
+                    val text = buildAnnotatedString {
+                        withStyle(SpanStyle(color = palette.onLetter)) { append(shown.substring(0, cut)) }
+                        withStyle(SpanStyle(color = accent, fontWeight = FontWeight.ExtraBold)) { append(shown.substring(cut)) }
+                    }
+                    Text(
+                        text, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 27.sp,
+                        textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            if (external && !listening) tr("Нажмите на микрофон, чтобы говорить через {0}", chosen.title) else voice.status,
+                            color = palette.muted, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center
+                        )
+                        if (!voice.permissionGranted) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PillButton(tr("Разрешить микрофон"), accent, onAccent, font) { actions.requestMicPermission() }
+                                PillButton(tr("Другой голосовой ввод"), palette.func, palette.onFunc, font) { actions.openVoiceFallback() }
+                            }
+                        } else if (voice.needsFallback) {
+                            PillButton(tr("Другой голосовой ввод"), accent, onAccent, font) { actions.openVoiceFallback() }
+                        }
+                    }
+                }
+            }
+        }
+        VoiceLevelBars(voice, accent, palette.muted.copy(alpha = 0.5f), Modifier.fillMaxWidth(0.82f).height(34.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            VoiceSquircle(Icons.Rounded.Keyboard, tr("Клавиатура"), palette) { actions.togglePanel(ActivePanel.VOICE) }
+            VoiceMicButton(voice, idleSpec, activeSpec, accent, onAccent, palette, 88.dp) { actions.toggleVoice() }
+            VoiceSquircle(Icons.Rounded.Palette, tr("Внешний вид"), palette) { onView(VoiceView.LOOK) }
+        }
+    }
+}
+
 @Composable
 internal fun VoicePanel(
     state: KeyboardState,
@@ -991,58 +1409,54 @@ internal fun VoicePanel(
     voice: VoiceInput,
     palette: KeyPalette,
     font: FontFamily,
-    spec: WavySpec
+    spec: WavySpec,
+    settings: KeyboardSettings
 ) {
-    val listening = voice.listening
-    // вращение крутится только во время записи — в покое панель не перерисовывается каждый кадр
-    val rotation = remember { Animatable(0f) }
-    LaunchedEffect(listening) {
-        if (listening) {
-            while (true) {
-                rotation.animateTo(rotation.value + 360f, tween(9000, easing = LinearEasing))
-            }
-        } else {
-            rotation.snapTo(rotation.value % 360f)
-            rotation.animateTo(if (rotation.value > 180f) 360f else 0f, spring(dampingRatio = 0.6f, stiffness = 200f))
+    val context = LocalContext.current
+    val custom = remember(settings.voiceAccent) { parseVoiceAccent(settings.voiceAccent) }
+    val accent = custom ?: palette.accent
+    val onAccent = if (custom == null) palette.onAccent else readableOn(custom)
+    val idleSpec = remember(settings.voiceShapeIdle, spec) {
+        if (settings.voiceShapeIdle.isEmpty()) spec else WavySpec.of(ExpressiveShapePreset.fromId(settings.voiceShapeIdle))
+    }
+    val activeSpec = remember(settings.voiceShapeActive, idleSpec) {
+        if (settings.voiceShapeActive.isNotEmpty()) WavySpec.of(ExpressiveShapePreset.fromId(settings.voiceShapeActive))
+        else WavySpec.of(if (idleSpec.preset == ExpressiveShapePreset.FLOWER_6) ExpressiveShapePreset.SUNNY_8 else ExpressiveShapePreset.FLOWER_6)
+    }
+    val methods = remember { voiceMethods(context) }
+    val chosen = methods.firstOrNull { it.id == settings.voiceMethod } ?: methods.first()
+    var view by remember { mutableStateOf(VoiceView.MIC) }
+    var picked by remember { mutableStateOf(false) }
+    LaunchedEffect(picked) {
+        if (picked) {
+            delay(320)
+            picked = false
+            view = VoiceView.MIC
         }
     }
-    Column(
-        modifier = Modifier.fillMaxSize().panelSurface(palette).padding(14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceEvenly
-    ) {
-        Text((if (state.rambler) "Rambler" else tr("Голосовой ввод")) + " · ${state.language.label}", color = palette.onLetter, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-        Box(
-            modifier = Modifier
-                .size(112.dp)
-                .graphicsLayer {
-                    val s = if (voice.listening) 1f + (voice.rms.coerceIn(0f, 10f) / 10f) * 0.18f else 1f
-                    scaleX = s
-                    scaleY = s
-                }
-                .then(
-                    LocalSkin.current?.buttons?.let { b -> Modifier.skinButtonSurface(b, palette, listening) }
-                        ?: Modifier.wavyBackground(spec, if (listening) palette.accent else palette.func) { rotation.value % 360f }
+    Box(Modifier.fillMaxSize().panelSurface(palette).padding(14.dp)) {
+        AnimatedContent(
+            targetState = view,
+            transitionSpec = {
+                val toSub = targetState != VoiceView.MIC
+                (fadeIn(tween(260, delayMillis = 60)) +
+                    scaleIn(initialScale = if (toSub) 0.92f else 1.06f, animationSpec = spring(dampingRatio = 0.8f, stiffness = 380f))) togetherWith
+                    fadeOut(tween(140))
+            },
+            label = "voiceView"
+        ) { v ->
+            when (v) {
+                VoiceView.MIC -> VoiceMicView(state, actions, voice, palette, font, idleSpec, activeSpec, accent, onAccent, chosen) { view = it }
+                VoiceView.METHODS -> VoiceMethodsView(
+                    methods, chosen.id, accent, onAccent, palette, font,
+                    onPick = { id ->
+                        saveVoicePref(context, "voice_method", id)
+                        picked = true
+                    },
+                    onBack = { view = VoiceView.MIC }
                 )
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { actions.toggleVoice() },
-            contentAlignment = Alignment.Center
-        ) {
-            val idleTint = LocalSkin.current?.buttons?.text ?: palette.onFunc
-            Icon(Icons.Outlined.Mic, null, tint = if (listening) palette.onAccent else idleTint, modifier = Modifier.size(44.dp))
-        }
-        Text(
-            voice.partial.ifEmpty { voice.status },
-            color = if (voice.partial.isNotEmpty()) palette.accent else palette.muted,
-            fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 2,
-            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center
-        )
-        if (!voice.permissionGranted) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton(tr("Разрешить микрофон"), palette.accent, palette.onAccent, font) { actions.requestMicPermission() }
-                PillButton(tr("Другой голосовой ввод"), palette.func, palette.onFunc, font) { actions.openVoiceFallback() }
+                VoiceView.LOOK -> VoiceLookView(settings, idleSpec, accent, palette, font, context) { view = VoiceView.MIC }
             }
-        } else if (voice.needsFallback) {
-            PillButton(tr("Другой голосовой ввод"), palette.accent, palette.onAccent, font) { actions.openVoiceFallback() }
         }
     }
 }
