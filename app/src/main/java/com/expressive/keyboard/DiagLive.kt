@@ -304,24 +304,90 @@ private fun thermalColor(status: Int): Color = when {
 
 // ------------------------------------------------------------------------------------------------ CPU
 
+/** One of the two rings at the top of the CPU tab: a title, a ring with the percent inside it, and a line that says where the number comes from. */
+@Composable
+private fun CpuRingColumn(title: String, pct: Int, sub: String, ring: Color, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val shown by animateFloatAsState(if (pct >= 0) pct.toFloat() else 0f, spring(dampingRatio = 1f, stiffness = 120f), label = "cpuRingNumber")
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            title, Modifier.fillMaxWidth().height(52.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+            color = cs.onPrimaryContainer, textAlign = TextAlign.Center
+        )
+        RingGauge(if (pct >= 0) pct / 100f else 0f, ring, cs.surface.copy(alpha = 0.55f), 132.dp) {
+            Text(
+                if (pct >= 0) shown.roundToInt().toString() + "%" else "-",
+                style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold, color = cs.onPrimaryContainer
+            )
+        }
+        Text(
+            sub, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall, color = cs.onPrimaryContainer.copy(alpha = 0.75f),
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+/** One cluster of cores (the cores that share a top clock): its clock now and on average, and its load where the phone lets the app know it. */
+@Composable
+private fun ClusterCard(r: ClusterRow, title: String, order: Int) {
+    val cs = MaterialTheme.colorScheme
+    val unreadable = uiL("not readable", "нет данных")
+    val clockNow = uiL("Clock now", "Частота сейчас")
+    val clockAvg = uiL("Clock average", "Частота в среднем")
+    val loadNow = uiL("Load now", "Нагрузка сейчас")
+    val loadAvg = uiL("Load average", "Нагрузка в среднем")
+    WhiteCard(Modifier.popIn(order)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                title + " · " + r.label, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold,
+                color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Text(uiL("top ", "макс. ") + r.maxMhz + " MHz", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+        }
+        val tiles = ArrayList<Tile>()
+        tiles.add(
+            if (r.nowMhz < 0) Tile(clockNow, null, 0, null, 0f, uiL("off", "выкл"))
+            else Tile(clockNow, r.nowMhz.toFloat(), 0, "MHz", if (r.maxMhz > 0) r.nowMhz / r.maxMhz.toFloat() else 0f)
+        )
+        tiles.add(
+            if (r.avgMhz < 0) Tile(clockAvg, null, 0, null, null, unreadable)
+            else Tile(clockAvg, r.avgMhz.toFloat(), 0, "MHz", if (r.maxMhz > 0) r.avgMhz / r.maxMhz.toFloat() else null)
+        )
+        tiles.add(
+            if (r.nowLoad < 0) Tile(loadNow, null, 0, null, null, unreadable)
+            else Tile(loadNow, r.nowLoad.toFloat(), 0, "%", r.nowLoad / 100f)
+        )
+        tiles.add(
+            if (r.avgLoad < 0) Tile(loadAvg, null, 0, null, null, unreadable)
+            else Tile(loadAvg, r.avgLoad.toFloat(), 0, "%", r.avgLoad / 100f)
+        )
+        MetricGrid(tiles, order + 1)
+    }
+}
+
 @Composable
 internal fun LiveCpuTab(win: String) {
     val tick = rememberLiveTick()
     val cs = MaterialTheme.colorScheme
+    val ru = I18n.lang == "ru"
     val h = remember(tick, win) { LiveMonitor.history(win.toInt()) }
     val now = h.lastOrNull()
-    val load = now?.loadPct ?: -1
-    val shown by animateFloatAsState(if (load >= 0) load.toFloat() else 0f, spring(dampingRatio = 1f, stiffness = 120f), label = "cpuNumber")
+    val phone = now?.loadPct ?: -1
+    val app = now?.appPct ?: -1
+    val src = now?.loadSource ?: ""
+    val clusters = remember(tick, win) { LiveMonitor.clusterRows(h) }
+    val verdict = remember(tick, win, ru) { LiveMonitor.verdictText(h, ru) }
+    val phoneSub = when (src) {
+        "stat" -> uiL("from /proc/stat", "из /proc/stat")
+        "idle" -> uiL("estimate from idle time of the cores", "оценка по простою ядер")
+        else -> uiL("blocked by Android", "закрыто Android")
+    }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         LiveCard(cs.primaryContainer, Modifier.popIn(0)) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                RingGauge(if (load >= 0) load / 100f else 0f, cs.primary, cs.surface.copy(alpha = 0.55f), 230.dp) {
-                    Text(
-                        if (load >= 0) shown.roundToInt().toString() + "%" else "-",
-                        style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.ExtraBold, color = cs.onPrimaryContainer
-                    )
-                    Text(tr("CPU load"), style = MaterialTheme.typography.bodyLarge, color = cs.onPrimaryContainer.copy(alpha = 0.7f))
-                }
+            // two separate numbers, side by side, each with its own label, so nobody takes one for the other
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CpuRingColumn(uiL("This app only", "Только это приложение"), app, uiL("share of all cores", "доля всех ядер"), cs.primary, Modifier.weight(1f))
+                CpuRingColumn(uiL("Whole phone, all apps", "Весь телефон, все приложения"), phone, phoneSub, cs.tertiary, Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
                 val chip = LiveMonitor.chipName()
@@ -329,20 +395,63 @@ internal fun LiveCpuTab(win: String) {
                 val th = now?.thermal ?: -1
                 Chip(uiL("Thermal", "Нагрев") + " · " + LiveMonitor.thermalLabel(th), thermalColor(th))
             }
-            val src = now?.loadSource ?: ""
             val note = when {
                 now == null -> uiL("Reading the phone...", "Читаю данные...")
-                src == "this app" -> uiL("This phone does not share the load of other apps, so this is the load of this app only.", "Телефон не отдаёт нагрузку других приложений: это нагрузка только этого приложения.")
-                src == "" -> uiL("CPU load is not readable on this phone.", "Нагрузка процессора недоступна на этом телефоне.")
+                src == "idle" -> uiL(
+                    "Android hides the load of other apps from normal apps (/proc/stat is blocked since Android 8). The right number is an estimate built from the idle time of every core.",
+                    "Android скрывает нагрузку других приложений от обычных приложений (/proc/stat закрыт с Android 8). Правое число — оценка по простою каждого ядра."
+                )
+                src == "" -> uiL(
+                    "Android hides the load of other apps from normal apps (/proc/stat is blocked since Android 8), and this phone gives no idle-time counters. The clocks below show how hard each cluster works, but a clock is not a load.",
+                    "Android скрывает нагрузку других приложений от обычных приложений (/proc/stat закрыт с Android 8), а счётчиков простоя этот телефон не даёт. Частоты ниже показывают, как сильно работает каждый кластер, но частота — это не нагрузка."
+                )
                 else -> null
             }
             if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = cs.onPrimaryContainer.copy(alpha = 0.75f), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            if (now != null) Text(
+                verdict, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = cs.onPrimaryContainer,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
+            )
         }
         WhiteCard(Modifier.popIn(1)) {
-            val loads = h.map { it.loadPct }.filter { it >= 0 }
-            CardHeader("Load history", if (loads.isEmpty()) null else uiL("peak ", "пик ") + loads.max() + "%")
-            Sparkline(loads.map { it.toFloat() }, cs.primary, fill = true, lo = 0f, hi = 100f)
+            val vals = h.map { it.appPct }.filter { it >= 0 }
+            CardHeader(uiL("This app, load history", "Это приложение, история нагрузки"), if (vals.isEmpty()) null else uiL("peak ", "пик ") + vals.max() + "%")
+            Sparkline(vals.map { it.toFloat() }, cs.primary, fill = true, lo = 0f, hi = 100f)
             TimeAxis(win)
+        }
+        val phoneVals = h.map { it.loadPct }.filter { it >= 0 }
+        if (phoneVals.isEmpty()) {
+            NotReadableBox(
+                uiL("Whole phone, load history", "Весь телефон, история нагрузки"),
+                uiL(
+                    "Not readable on this phone: Android blocks the load of other apps, and no idle-time counters are given. The Reports tab lists the files that were tested.",
+                    "Недоступно на этом телефоне: Android скрывает нагрузку других приложений, счётчиков простоя нет. Вкладка Reports показывает, какие файлы проверены."
+                ), 2
+            )
+        } else {
+            WhiteCard(Modifier.popIn(2)) {
+                CardHeader(uiL("Whole phone, load history", "Весь телефон, история нагрузки"), uiL("peak ", "пик ") + phoneVals.max() + "%")
+                Sparkline(phoneVals.map { it.toFloat() }, cs.tertiary, fill = true, lo = 0f, hi = 100f)
+                TimeAxis(win)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(uiL("CPU clusters", "Кластеры процессора"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+            Text("MHz", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+        }
+        if (clusters.isEmpty()) {
+            Text(uiL("Core clocks are not readable on this phone.", "Частоты ядер недоступны на этом телефоне."), color = cs.onSurfaceVariant)
+        } else {
+            val fastest = clusters.maxOf { it.maxMhz }
+            for ((idx, r) in clusters.withIndex()) {
+                val title = when {
+                    clusters.size == 1 -> uiL("All cores", "Все ядра")
+                    clusters.size == 2 && r.maxMhz == fastest -> uiL("Faster cores", "Быстрые ядра")
+                    clusters.size == 2 -> uiL("Slower cores", "Медленные ядра")
+                    else -> uiL("Cluster ", "Кластер ") + (idx + 1)
+                }
+                ClusterCard(r, title, 3 + idx * 2)
+            }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Clock per core"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
@@ -359,7 +468,7 @@ internal fun LiveCpuTab(win: String) {
             )
         }
         if (tiles.isEmpty()) Text(uiL("Core clocks are not readable on this phone.", "Частоты ядер недоступны на этом телефоне."), color = cs.onSurfaceVariant)
-        else MetricGrid(tiles, 2)
+        else MetricGrid(tiles, 12)
     }
 }
 
@@ -431,12 +540,45 @@ internal fun LiveGpuTab(win: String) {
 
 // ------------------------------------------------------------------------------------------------ Memory
 
+/** A thick bar that stretches with a spring: [fraction] of the track is filled. */
+@Composable
+private fun ThickBar(fraction: Float, fill: Color, track: Color) {
+    val bar by animateFloatAsState(fraction.coerceIn(0f, 1f), spring(dampingRatio = 0.7f, stiffness = 160f), label = "thickBar")
+    Box(Modifier.fillMaxWidth().height(14.dp).clip(CircleShape).background(track)) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(bar).clip(CircleShape).background(fill))
+    }
+}
+
 @Composable
 internal fun LiveMemoryTab(win: String) {
     val tick = rememberLiveTick()
     val cs = MaterialTheme.colorScheme
     val h = remember(tick, win) { LiveMonitor.history(win.toInt()) }
     val now = h.lastOrNull()
+
+    // the phone's RAM, in decimal GB like DevCheck (2772 MiB is 2.91 GB)
+    val totalKb = now?.memKb(MonitorMath.MEM_TOTAL) ?: -1L
+    val availKb = now?.memKb(MonitorMath.MEM_AVAIL) ?: -1L
+    val usedKb = if (totalKb > 0L && availKb >= 0L) totalKb - availKb else -1L
+    val cachedKb = MonitorMath.sumKb(now?.memKb(MonitorMath.MEM_CACHED) ?: -1L, now?.memKb(MonitorMath.MEM_BUFFERS) ?: -1L)
+    val swapTotalKb = now?.memKb(MonitorMath.MEM_SWAP_TOTAL) ?: -1L
+    val swapFreeKb = now?.memKb(MonitorMath.MEM_SWAP_FREE) ?: -1L
+    val swapUsedKb = if (swapTotalKb > 0L && swapFreeKb >= 0L) swapTotalKb - swapFreeKb else -1L
+    val usedFrac = if (totalKb > 0L && usedKb >= 0L) usedKb.toFloat() / totalKb else 0f
+    val swapFrac = if (swapTotalKb > 0L && swapUsedKb >= 0L) swapUsedKb.toFloat() / swapTotalKb else 0f
+    val totalGb = if (totalKb > 0L) MonitorMath.gb(totalKb) else 1f
+    val swapGb = if (swapTotalKb > 0L) MonitorMath.gb(swapTotalKb) else 1f
+
+    fun series(pick: (LiveSample) -> Long): List<Float> = h.map(pick).filter { it >= 0L }.map { MonitorMath.gb(it) }
+    fun detail(label: String, index: Int): Tile {
+        val kb = now?.memKb(index) ?: -1L
+        return Tile(
+            label, if (kb < 0L) null else MonitorMath.mb(kb), 0, "MB",
+            if (kb < 0L || totalKb <= 0L) null else (kb.toFloat() / totalKb).coerceIn(0f, 1f)
+        )
+    }
+
+    // the memory of this app
     val total = (now?.totalMb ?: 0).coerceAtLeast(1)
     val game = ((now?.pssMb ?: 0).toFloat() / total).coerceIn(0f, 1f)
     val free = ((now?.freeMb ?: 0).toFloat() / total).coerceIn(0f, 1f)
@@ -447,6 +589,99 @@ internal fun LiveMemoryTab(win: String) {
     val shown by animateFloatAsState((now?.pssMb ?: 0).toFloat(), spring(dampingRatio = 1f, stiffness = 120f), label = "pssNumber")
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         LiveCard(cs.primaryContainer, Modifier.popIn(0)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(uiL("RAM", "ОЗУ"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = cs.onPrimaryContainer)
+                Text(MonitorMath.gbText(totalKb) + " GB", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = cs.primary)
+            }
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(MonitorMath.gbText(availKb), style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.ExtraBold, color = cs.onPrimaryContainer)
+                Text("GB " + uiL("available", "доступно"), Modifier.padding(bottom = 10.dp), style = MaterialTheme.typography.titleMedium, color = cs.onPrimaryContainer.copy(alpha = 0.75f))
+            }
+            ThickBar(usedFrac, cs.primary, cs.surface.copy(alpha = 0.55f))
+            Text(
+                MonitorMath.gbText(usedKb) + " GB " + uiL("used", "занято") + "  ·  " + MonitorMath.gbText(cachedKb) + " GB " + uiL("cached", "в кэше"),
+                style = MaterialTheme.typography.bodyLarge, color = cs.onPrimaryContainer.copy(alpha = 0.8f)
+            )
+        }
+        WhiteCard(Modifier.popIn(1)) {
+            CardHeader("ZRAM", if (swapTotalKb > 0L) MonitorMath.gbText(swapTotalKb) + " GB" else null)
+            if (swapTotalKb > 0L && swapUsedKb >= 0L) {
+                Text(MonitorMath.mbText(swapUsedKb) + " MB " + uiL("in use", "используется"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
+                ThickBar(swapFrac, cs.primary, cs.surfaceContainerHighest)
+            } else {
+                Text(uiL("No ZRAM or swap on this phone, or the phone does not share it.", "На этом телефоне нет ZRAM или подкачки, либо он их не показывает."), color = cs.onSurfaceVariant)
+            }
+        }
+        WhiteCard(Modifier.popIn(2)) {
+            CardHeader(uiL("Memory available", "Доступная память"), MonitorMath.gbText(availKb) + " GB")
+            Sparkline(series { it.memKb(MonitorMath.MEM_AVAIL) }, cs.primary, fill = true, lo = 0f, hi = totalGb)
+            TimeAxis(win)
+        }
+        WhiteCard(Modifier.popIn(3)) {
+            CardHeader(uiL("Memory used", "Занятая память"), MonitorMath.gbText(usedKb) + " GB")
+            Sparkline(
+                series { s ->
+                    val t = s.memKb(MonitorMath.MEM_TOTAL)
+                    val a = s.memKb(MonitorMath.MEM_AVAIL)
+                    if (t > 0L && a >= 0L) t - a else -1L
+                },
+                cs.tertiary, fill = true, lo = 0f, hi = totalGb
+            )
+            TimeAxis(win)
+        }
+        WhiteCard(Modifier.popIn(4)) {
+            CardHeader(uiL("Cached & buffers", "Кэш и буферы"), MonitorMath.gbText(cachedKb) + " GB")
+            Sparkline(
+                series { s -> MonitorMath.sumKb(s.memKb(MonitorMath.MEM_CACHED), s.memKb(MonitorMath.MEM_BUFFERS)) },
+                cs.secondary, fill = true, lo = 0f, hi = totalGb
+            )
+            TimeAxis(win)
+        }
+        if (swapTotalKb > 0L) {
+            WhiteCard(Modifier.popIn(5)) {
+                CardHeader(uiL("ZRAM in use", "ZRAM используется"), MonitorMath.mbText(swapUsedKb) + " MB")
+                Sparkline(
+                    series { s ->
+                        val t = s.memKb(MonitorMath.MEM_SWAP_TOTAL)
+                        val f = s.memKb(MonitorMath.MEM_SWAP_FREE)
+                        if (t > 0L && f >= 0L) t - f else -1L
+                    },
+                    cs.primary, fill = true, lo = 0f, hi = swapGb
+                )
+                TimeAxis(win)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(uiL("RAM details", "Подробности ОЗУ"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+            Text("MB", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+        }
+        val details = listOf(
+            detail(uiL("Free", "Свободно"), MonitorMath.MEM_FREE),
+            detail(uiL("Buffers", "Буферы"), MonitorMath.MEM_BUFFERS),
+            detail(uiL("Cached", "Кэш"), MonitorMath.MEM_CACHED),
+            detail(uiL("Shared", "Общая"), MonitorMath.MEM_SHMEM),
+            detail(uiL("Kernel slab", "Ядро (slab)"), MonitorMath.MEM_SLAB),
+            detail(uiL("App memory", "Память приложений"), MonitorMath.MEM_ANON),
+            detail(uiL("Mapped files", "Файлы в памяти"), MonitorMath.MEM_MAPPED),
+            detail(uiL("Active", "Активная"), MonitorMath.MEM_ACTIVE),
+            detail(uiL("Inactive", "Неактивная"), MonitorMath.MEM_INACTIVE),
+            detail(uiL("Dirty", "Не записано"), MonitorMath.MEM_DIRTY),
+            detail(uiL("Swap cached", "Кэш подкачки"), MonitorMath.MEM_SWAP_CACHED)
+        )
+        MetricGrid(details, 6)
+        if (now != null && now.memKb(MonitorMath.MEM_FREE) < 0L) {
+            Text(
+                uiL(
+                    "This phone does not let the app read /proc/meminfo, so only the total and the available memory from Android are shown.",
+                    "Этот телефон не даёт приложению читать /proc/meminfo, поэтому показаны только общий объём и доступная память от Android."
+                ),
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp)
+            )
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(uiL("This app", "Это приложение"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+        }
+        LiveCard(cs.primaryContainer, Modifier.popIn(12)) {
             Text(uiL("Game memory (PSS)", "Память игры (PSS)"), style = MaterialTheme.typography.titleMedium, color = cs.onPrimaryContainer.copy(alpha = 0.75f))
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(if (now == null) "-" else shown.roundToInt().toString(), style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.ExtraBold, color = cs.onPrimaryContainer)
@@ -464,7 +699,7 @@ internal fun LiveMemoryTab(win: String) {
                 Text(uiL("Free ", "Свободно ") + (free * 100).roundToInt() + "%", style = s, color = cs.onPrimaryContainer)
             }
         }
-        WhiteCard(Modifier.popIn(1)) {
+        WhiteCard(Modifier.popIn(13)) {
             CardHeader("Heap", uiL("GC ticks marked", "Отмечены сборки мусора"))
             val used = h.map { it.heapUsedMb.toFloat() }
             val ticks = ArrayList<Int>()
@@ -479,7 +714,7 @@ internal fun LiveMemoryTab(win: String) {
             Tile("Free now", now?.freeMb?.toFloat(), 0, "MB", free),
             Tile("Low-memory line", now?.lowMb?.toFloat(), 0, "MB", (now?.lowMb ?: 0).toFloat() / total)
         )
-        MetricGrid(tiles, 2)
+        MetricGrid(tiles, 14)
     }
 }
 

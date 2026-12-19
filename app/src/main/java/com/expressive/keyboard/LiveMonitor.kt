@@ -33,8 +33,13 @@ internal class ThreadRow(val tid: Int, val name: String, val percent: Int)
  */
 internal class LiveSample(
     val atMs: Long,
-    /** Total CPU load in percent, and where it came from: "system" (/proc/stat) or "this app" (only this app's threads). */
+    /**
+     * 12.2.0 beta 79: load of the WHOLE PHONE in percent (-1 when the phone does not give it), and where it came from: "stat" (/proc/stat),
+     * "idle" (an estimate from the idle-time counters of every core) or "" (not readable). It is never the load of this app: that is [appPct].
+     */
     val loadPct: Int, val loadSource: String,
+    /** The same for every core, from the idle-time counters; -1 for a core that gives none. */
+    val coreLoad: IntArray,
     /** This app's CPU use as a share of the whole phone (all cores), -1 when not readable. */
     val appPct: Int,
     val clocksMhz: IntArray, val maxMhz: IntArray,
@@ -43,8 +48,18 @@ internal class LiveSample(
     val gpuLoad: Int, val gpuSource: String,
     val pssMb: Int, val javaMb: Int, val nativeMb: Int, val heapUsedMb: Int, val gcCount: Long,
     val freeMb: Int, val lowMb: Int, val totalMb: Int,
+    /** /proc/meminfo in kilobytes in the order of the MonitorMath.MEM_ constants (-1 for a line the phone lacks). */
+    val mem: LongArray,
     val threads: List<ThreadRow>
-)
+) {
+    /** One /proc/meminfo value in kilobytes, -1 when the phone did not give it. */
+    fun memKb(i: Int): Long = if (i >= 0 && i < mem.size) mem[i] else -1L
+}
+
+/** A group of cores that share a top clock (on a Redmi 9C: cpu0-3 at 2.3 GHz and cpu4-7 at 1.8 GHz). Clock and load are averages over the cores of the group; -1 when unknown. */
+internal class ClusterRow(val cores: IntArray, val maxMhz: Int, val nowMhz: Int, val avgMhz: Int, val nowLoad: Int, val avgLoad: Int) {
+    val label: String get() = MonitorMath.coreLabel(cores)
+}
 
 /**
  * 12.2.0 beta 78: the live monitor. Once a second, on a thread of its own, it reads what the phone lets this app read: total CPU load,
@@ -75,6 +90,10 @@ internal object LiveMonitor {
     @Volatile private var cores = 0
     @Volatile private var hz = 100
     private var maxFreqMhz = IntArray(0)
+    @Volatile private var clusterGroups: List<IntArray> = emptyList()
+    private var idlePaths: Array<Array<String>> = emptyArray()
+    private var prevIdleUs = LongArray(0)
+    private var prevIdleAt = 0L
     private var gpuLoadPath: String? = null
     @Volatile private var staticInfo = ""
     @Volatile private var displayHz = 0f
@@ -167,13 +186,20 @@ internal object LiveMonitor {
         maxFreqMhz = IntArray(cores) { i ->
             (readText("/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_max_freq", 32)?.trim()?.toIntOrNull() ?: 0) / 1000
         }
+        clusterGroups = MonitorMath.clusters(maxFreqMhz)
+        // 12.2.0 beta 79: the idle-time counters of every core (microseconds spent in each idle state), when the phone lists them
+        idlePaths = Array(cores) { i ->
+            val base = "/sys/devices/system/cpu/cpu$i/cpuidle"
+            val states = File(base).list()?.filter { it.startsWith("state") }?.sorted() ?: emptyList()
+            states.map { "$base/$it/time" }.filter { p -> readText(p, 32)?.trim()?.toLongOrNull() != null }.toTypedArray()
+        }
         try {
             val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             esVersion = am.deviceConfigurationInfo.glEsVersion ?: ""
         } catch (e: Throwable) { }
         try {
             for (f in ctx.packageManager.systemAvailableFeatures) {
-                if (f.name == PackageManager.FEATURE_VULKAN_HARDWARE_VERSION) vulkanVersion = MonitorMath.vulkanText(f.reqGlEsVersion)
+                if (f.name == PackageManager.FEATURE_VULKAN_HARDWARE_VERSION && f.version > 0) vulkanVersion = MonitorMath.vulkanText(f.version)
             }
         } catch (e: Throwable) { }
         try {
@@ -234,6 +260,12 @@ internal object LiveMonitor {
         test("cpu online list", "/sys/devices/system/cpu/online")
         test("cpu0 time in each clock", "/sys/devices/system/cpu/cpu0/cpufreq/stats/time_in_state")
         test("this app (/proc/self/stat)", "/proc/self/stat")
+        test("ram details (/proc/meminfo)", "/proc/meminfo")
+        test("zram numbers (/sys/block/zram0/mm_stat)", "/sys/block/zram0/mm_stat")
+        test("cpu0 idle time (cpuidle state0)", "/sys/devices/system/cpu/cpu0/cpuidle/state0/time")
+        out.add("cpuidle states of cpu0: " + names("/sys/devices/system/cpu/cpu0/cpuidle"))
+        out.add("cores with idle-time counters (used for the whole-phone load estimate): " + idlePaths.count { it.isNotEmpty() } + " of " + cores)
+        out.add("core clusters (cores with the same top clock): " + clusterGroups.joinToString("; ") { g -> MonitorMath.coreLabel(g) + " top " + (if (g[0] < maxFreqMhz.size) maxFreqMhz[g[0]] else 0) + " MHz" })
         out.add("threads of this app listed: " + (File("/proc/self/task").list()?.size ?: -1))
         var ok = 0
         val zones = ArrayList<String>()
@@ -261,18 +293,21 @@ internal object LiveMonitor {
         val dt = if (prevAt == 0L) 0L else now - prevAt
         prevAt = now
 
-        // CPU load: the whole phone when /proc/stat can be read, else only this app
+        // CPU load, as two separate numbers. The whole phone: /proc/stat when the phone lets the app read it (Android 8 and later usually
+        // does not), else an estimate from the idle-time counters of every core. This app: only its own threads (appPct below).
         val cur = readText("/proc/stat", 8192)?.let { MonitorMath.parseCpuLine(it) }
         val sysPct = MonitorMath.percent(prevCpu, cur)
         prevCpu = cur
+        val coreLoad = readCoreLoad()
         val appTicks = readText("/proc/self/stat", 1024)?.let { MonitorMath.parseThreadStat(it) }?.ticks ?: -1L
         var appPct = -1
         if (appTicks >= 0L && prevAppTicks >= 0L && dt > 0L && cores > 0) {
             appPct = (MonitorMath.busyPercent(appTicks - prevAppTicks, dt, hz) / cores).coerceIn(0, 100)
         }
         prevAppTicks = appTicks
-        val loadPct = if (sysPct != null) sysPct else appPct
-        val loadSource = if (sysPct != null) "system" else if (appPct >= 0) "this app" else ""
+        val estimate = MonitorMath.averageLoad(coreLoad, IntArray(cores) { it })
+        val loadPct = if (sysPct != null) sysPct else estimate
+        val loadSource = if (sysPct != null) "stat" else if (estimate >= 0) "idle" else ""
 
         // clocks
         val clocks = IntArray(cores) { i ->
@@ -322,6 +357,7 @@ internal object LiveMonitor {
             free = (m.availMem shr 20).toInt(); low = (m.threshold shr 20).toInt(); total = (m.totalMem shr 20).toInt()
         } catch (e: Throwable) { }
         val env = PerfEnv.read()
+        val mem = readText("/proc/meminfo", 8192)?.let { MonitorMath.memArray(it) } ?: MonitorMath.memFromTotals(total, free)
 
         // threads of this app
         val rows = ArrayList<ThreadRow>()
@@ -344,8 +380,8 @@ internal object LiveMonitor {
         rows.sortByDescending { it.percent }
 
         val s = LiveSample(
-            System.currentTimeMillis(), loadPct, loadSource, appPct, clocks, maxFreqMhz.copyOf(), thermal, batteryC, gpuLoad, gpuSource,
-            pss, javaMb, nativeMb, env[0].toInt(), env[1], free, low, total, rows.take(10)
+            System.currentTimeMillis(), loadPct, loadSource, coreLoad, appPct, clocks, maxFreqMhz.copyOf(), thermal, batteryC, gpuLoad, gpuSource,
+            pss, javaMb, nativeMb, env[0].toInt(), env[1], free, low, total, mem, rows.take(10)
         )
         synchronized(lock) {
             ring.add(s)
@@ -372,6 +408,110 @@ internal object LiveMonitor {
     fun probe(): List<String> = probeLines
     fun gpuLoadFile(): String? = gpuLoadPath
 
+    /**
+     * 12.2.0 beta 79: the load of every core from the idle-time counters of the kernel (cpuidle). Android stopped letting apps read /proc/stat
+     * in 8.0, but these counters sit in the same place as the core clocks, which this phone does let the app read. A core that gives no
+     * counter is -1. Everything is -1 when no counter moved, because a counter that is stuck is not a phone at 100%. It is an estimate and
+     * the screen and the report say so.
+     */
+    private fun readCoreLoad(): IntArray {
+        val none = IntArray(cores) { -1 }
+        var any = false
+        val idle = LongArray(cores) { i ->
+            val paths = if (i < idlePaths.size) idlePaths[i] else null
+            if (paths == null || paths.isEmpty()) {
+                -1L
+            } else {
+                var sum = 0L
+                var ok = true
+                for (p in paths) {
+                    val v = readText(p, 32)?.trim()?.toLongOrNull()
+                    if (v == null) { ok = false; break }
+                    sum += v
+                }
+                if (ok) { any = true; sum } else -1L
+            }
+        }
+        val at = SystemClock.elapsedRealtime()
+        val before = prevIdleUs
+        val beforeAt = prevIdleAt
+        if (any) { prevIdleUs = idle; prevIdleAt = at }
+        if (!any || before.size != cores || beforeAt <= 0L) return none
+        val wallUs = (at - beforeAt) * 1000L
+        if (wallUs <= 0L) return none
+        val out = IntArray(cores) { -1 }
+        var moved = 0L
+        for (i in 0 until cores) {
+            if (idle[i] < 0L || before[i] < 0L) continue
+            val d = idle[i] - before[i]
+            if (d > 0L) moved += d
+            out[i] = MonitorMath.idleLoad(d, wallUs) ?: -1
+        }
+        return if (moved > 0L) out else none
+    }
+
+    /** One row per cluster (cores that share the same top clock): the clock now and on average, and the load now and on average where known. */
+    fun clusterRows(h: List<LiveSample>): List<ClusterRow> {
+        val out = ArrayList<ClusterRow>()
+        if (h.isEmpty()) return out
+        for (g in clusterGroups) {
+            var clockSum = 0L
+            var clockN = 0
+            var loadSum = 0L
+            var loadN = 0
+            var nowMhz = -1
+            var nowLoad = -1
+            for ((idx, s) in h.withIndex()) {
+                var cs = 0
+                var cn = 0
+                var ls = 0
+                var ln = 0
+                for (c in g) {
+                    val mhz = if (c < s.clocksMhz.size) s.clocksMhz[c] else -1
+                    if (mhz >= 0) { cs += mhz; cn++ }
+                    val l = if (c < s.coreLoad.size) s.coreLoad[c] else -1
+                    if (l >= 0) { ls += l; ln++ }
+                }
+                val meanClock = if (cn > 0) cs / cn else -1
+                val meanLoad = if (ln > 0) ls / ln else -1
+                if (meanClock >= 0) { clockSum += meanClock; clockN++ }
+                if (meanLoad >= 0) { loadSum += meanLoad; loadN++ }
+                if (idx == h.size - 1) { nowMhz = meanClock; nowLoad = meanLoad }
+            }
+            var top = 0
+            for (c in g) if (c < maxFreqMhz.size && maxFreqMhz[c] > top) top = maxFreqMhz[c]
+            out.add(
+                ClusterRow(
+                    g, top, nowMhz, if (clockN > 0) (clockSum / clockN).toInt() else -1,
+                    nowLoad, if (loadN > 0) (loadSum / loadN).toInt() else -1
+                )
+            )
+        }
+        return out
+    }
+
+    /** The average clock of every core in the window as a percent of its top clock, -1 when unknown. */
+    private fun clockPct(rows: List<ClusterRow>): Int {
+        var num = 0L
+        var den = 0L
+        for (r in rows) {
+            if (r.avgMhz >= 0 && r.maxMhz > 0) {
+                num += r.avgMhz.toLong() * r.cores.size
+                den += r.maxMhz.toLong() * r.cores.size
+            }
+        }
+        return if (den > 0L) (num * 100L / den).toInt() else -1
+    }
+
+    /** The sentence under the two CPU numbers: does a slowdown come from this app? [ru] picks the language. */
+    fun verdictText(h: List<LiveSample>, ru: Boolean): String {
+        val apps = h.filter { it.appPct >= 0 }
+        val appAvg = if (apps.isEmpty()) -1 else apps.map { it.appPct }.average().toInt()
+        val loads = h.filter { it.loadPct >= 0 }
+        val sysAvg = if (loads.isEmpty()) -1 else loads.map { it.loadPct }.average().toInt()
+        return MonitorMath.verdict(appAvg, sysAvg, clockPct(clusterRows(h)), ru)
+    }
+
     fun thermalLabel(status: Int): String = when (status) {
         0 -> "Normal"
         1 -> "Light"
@@ -394,12 +534,16 @@ internal object LiveMonitor {
         val sb = StringBuilder()
         sb.append("Live monitor: ").append(h.size).append(" samples over the last ").append((h.last().atMs - h.first().atMs) / 1000L).append(" s")
         sb.append(", chip ").append(staticInfo).append(", ").append(cores).append(" cores\n")
-        val loads = h.filter { it.loadPct >= 0 }
-        if (loads.isEmpty()) sb.append("CPU load: not readable on this phone\n")
-        else sb.append("CPU load (").append(loads.last().loadSource).append("): average ").append(loads.map { it.loadPct }.average().toInt())
-            .append("%, peak ").append(loads.maxOf { it.loadPct }).append("%, now ").append(loads.last().loadPct).append("%\n")
+        // 12.2.0 beta 79: two separate CPU numbers, each with its own label, so a reader never takes this app's load for the phone's
         val apps = h.filter { it.appPct >= 0 }
-        if (apps.isNotEmpty()) sb.append("This app's share of all cores: average ").append(apps.map { it.appPct }.average().toInt()).append("%, peak ").append(apps.maxOf { it.appPct }).append("%\n")
+        if (apps.isEmpty()) sb.append("CPU of THIS APP ONLY: not readable\n")
+        else sb.append("CPU of THIS APP ONLY: average ").append(apps.map { it.appPct }.average().toInt()).append("%, peak ").append(apps.maxOf { it.appPct })
+            .append("% of all cores (from /proc/self/stat)\n")
+        val loads = h.filter { it.loadPct >= 0 }
+        if (loads.isEmpty()) sb.append("CPU of the WHOLE PHONE, all apps: NOT READABLE on this phone. Android blocks /proc/stat for apps since 8.0 and the idle-time counters of the cores gave no numbers. The CPU use of other apps is invisible here, so a low number for this app does not prove that the phone is idle.\n")
+        else sb.append("CPU of the WHOLE PHONE, all apps: average ").append(loads.map { it.loadPct }.average().toInt()).append("%, peak ").append(loads.maxOf { it.loadPct })
+            .append("%, now ").append(loads.last().loadPct).append("% (")
+            .append(if (loads.last().loadSource == "stat") "from /proc/stat" else "an ESTIMATE from the idle-time counters of the cores, not /proc/stat").append(")\n")
         sb.append("Clocks (MHz, lowest / highest seen / hardware max):")
         for (i in 0 until cores) {
             val seen = h.map { if (i < it.clocksMhz.size) it.clocksMhz[i] else -1 }.filter { it >= 0 }
@@ -407,6 +551,17 @@ internal object LiveMonitor {
             sb.append(" cpu").append(i).append(if (seen.isEmpty()) " off" else " " + seen.min() + "/" + seen.max() + "/" + max)
         }
         sb.append('\n')
+        val rows = clusterRows(h)
+        if (rows.isNotEmpty()) {
+            sb.append("CPU clusters (cores that share a top clock; clock in MHz, average over the window):\n")
+            for (r in rows) {
+                sb.append("  ").append(r.label).append(" (top ").append(r.maxMhz).append(" MHz): clock now ").append(if (r.nowMhz < 0) "off" else r.nowMhz.toString())
+                    .append(", average ").append(if (r.avgMhz < 0) "-" else r.avgMhz.toString())
+                    .append(if (r.avgMhz >= 0 && r.maxMhz > 0) " (" + (r.avgMhz * 100 / r.maxMhz) + "% of top)" else "")
+                    .append(if (r.avgLoad < 0) "; load not readable" else "; load average " + r.avgLoad + "%, now " + r.nowLoad + "% (estimate)").append('\n')
+            }
+        }
+        sb.append("Verdict: ").append(verdictText(h, false)).append('\n')
         val th = h.map { it.thermal }.filter { it >= 0 }
         sb.append("Thermal status: ").append(if (th.isEmpty()) "not given by this phone" else thermalLabel(th.last()) + " now, worst " + thermalLabel(th.max())).append('\n')
         val bat = h.last().batteryC
@@ -417,6 +572,27 @@ internal object LiveMonitor {
         sb.append("Memory now: PSS ").append(l.pssMb).append(" MB, Java ").append(l.javaMb).append(" MB, native ").append(l.nativeMb)
             .append(" MB, heap used ").append(l.heapUsedMb).append(" MB; phone free ").append(l.freeMb).append(" of ").append(l.totalMb)
             .append(" MB, low-memory line ").append(l.lowMb).append(" MB; garbage collections in this window ").append(l.gcCount - h.first().gcCount).append('\n')
+        val rt = l.memKb(MonitorMath.MEM_TOTAL)
+        if (rt > 0L) {
+            val ra = l.memKb(MonitorMath.MEM_AVAIL)
+            val cb = MonitorMath.sumKb(l.memKb(MonitorMath.MEM_CACHED), l.memKb(MonitorMath.MEM_BUFFERS))
+            val fromMeminfo = l.memKb(MonitorMath.MEM_FREE) >= 0L
+            sb.append("RAM (decimal GB like DevCheck, ").append(if (fromMeminfo) "from /proc/meminfo" else "only total and available from Android; /proc/meminfo is not readable")
+                .append("): total ").append(MonitorMath.gbText(rt)).append(" GB, available ").append(MonitorMath.gbText(ra))
+                .append(" GB, used ").append(MonitorMath.gbText(if (ra >= 0L) rt - ra else -1L)).append(" GB, cached and buffers ").append(MonitorMath.gbText(cb))
+                .append(" GB, free ").append(MonitorMath.gbText(l.memKb(MonitorMath.MEM_FREE))).append(" GB\n")
+            val st = l.memKb(MonitorMath.MEM_SWAP_TOTAL)
+            val sf = l.memKb(MonitorMath.MEM_SWAP_FREE)
+            if (st > 0L && sf >= 0L) sb.append("ZRAM or swap: total ").append(MonitorMath.gbText(st)).append(" GB, in use ").append(MonitorMath.mbText(st - sf))
+                .append(" MB, swap cached ").append(MonitorMath.mbText(l.memKb(MonitorMath.MEM_SWAP_CACHED))).append(" MB\n")
+            else sb.append("ZRAM or swap: none, or not readable\n")
+            if (fromMeminfo) sb.append("RAM detail (MB): shared ").append(MonitorMath.mbText(l.memKb(MonitorMath.MEM_SHMEM))).append(", kernel slab ").append(MonitorMath.mbText(l.memKb(MonitorMath.MEM_SLAB)))
+                .append(", app memory ").append(MonitorMath.mbText(l.memKb(MonitorMath.MEM_ANON))).append(", mapped files ").append(MonitorMath.mbText(l.memKb(MonitorMath.MEM_MAPPED)))
+                .append(", active ").append(MonitorMath.mbText(l.memKb(MonitorMath.MEM_ACTIVE))).append(", inactive ").append(MonitorMath.mbText(l.memKb(MonitorMath.MEM_INACTIVE)))
+                .append(", dirty ").append(MonitorMath.mbText(l.memKb(MonitorMath.MEM_DIRTY))).append('\n')
+            val avails = h.map { it.memKb(MonitorMath.MEM_AVAIL) }.filter { it >= 0L }
+            if (avails.isNotEmpty()) sb.append("Available RAM in this window: lowest ").append(MonitorMath.gbText(avails.min())).append(" GB, highest ").append(MonitorMath.gbText(avails.max())).append(" GB\n")
+        }
         val sums = HashMap<String, Int>()
         for (s in h) for (t in s.threads) sums[t.name] = (sums[t.name] ?: 0) + t.percent
         val top = sums.entries.sortedByDescending { it.value }.take(8)
@@ -433,15 +609,15 @@ internal object LiveMonitor {
     fun timelineText(seconds: Int): String {
         val h = history(seconds)
         if (h.isEmpty()) return "No samples yet."
-        val sb = StringBuilder("# second | cpu% | cpu0 / cpu4 MHz | thermal | gpu% | pss MB | busiest thread\n")
+        val sb = StringBuilder("# second | phone cpu% | app cpu% | cpu0 / cpu4 MHz | thermal | gpu% | pss MB | RAM available MB | busiest thread\n")
         val t0 = h.last().atMs
         for (s in h) {
             val c0 = if (s.clocksMhz.isNotEmpty()) s.clocksMhz[0] else -1
             val c4 = if (s.clocksMhz.size > 4) s.clocksMhz[4] else -1
             val top = s.threads.firstOrNull()
-            sb.append("t-").append((t0 - s.atMs) / 1000L).append(" | ").append(if (s.loadPct >= 0) s.loadPct.toString() else "-")
+            sb.append("t-").append((t0 - s.atMs) / 1000L).append(" | ").append(if (s.loadPct >= 0) s.loadPct.toString() else "-").append(" | ").append(if (s.appPct >= 0) s.appPct.toString() else "-")
                 .append(" | ").append(c0).append(" / ").append(c4).append(" | ").append(if (s.thermal >= 0) thermalLabel(s.thermal) else "-")
-                .append(" | ").append(if (s.gpuLoad >= 0) s.gpuLoad.toString() else "-").append(" | ").append(s.pssMb)
+                .append(" | ").append(if (s.gpuLoad >= 0) s.gpuLoad.toString() else "-").append(" | ").append(s.pssMb).append(" | ").append(MonitorMath.mbText(s.memKb(MonitorMath.MEM_AVAIL)))
                 .append(" | ").append(if (top == null) "-" else top.name + " " + top.percent + "%").append('\n')
         }
         return sb.toString().trimEnd()
@@ -452,7 +628,7 @@ internal object LiveMonitor {
         val p = probeLines
         if (p.isEmpty()) return null
         return "Live monitor probe (which files this phone lets the app read; GPU chip " + (if (gpuRenderer.isEmpty()) "unknown" else gpuRenderer) +
-            ", OpenGL ES " + esVersion + ", Vulkan " + vulkanVersion + "):\n" + p.joinToString("\n") { "  $it" } +
+            ", OpenGL ES " + esVersion + ", Vulkan " + (if (vulkanVersion.isEmpty()) "not declared by the phone" else vulkanVersion + " (feature flag, major.minor only)") + "):\n" + p.joinToString("\n") { "  $it" } +
             (if (lastError.isEmpty()) "" else "\n  last monitor error: $lastError") + "\n" + summaryText(60)
     }
 }
