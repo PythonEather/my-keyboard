@@ -157,6 +157,74 @@ footer a:hover{text-decoration:underline}
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
   .reveal{opacity:1;transform:none}
 }
+
+/* Liquid Glass / Mistral-inspired visual refresh */
+:root{
+  --bg:#f4f2ed; --surface:rgba(255,255,255,.48); --surface2:rgba(255,255,255,.34);
+  --ink:#171717; --mut:#696761; --p:#f15a24; --onp:#fffaf6; --pc:rgba(241,90,36,.10);
+  --coral:#f15a24; --teal:#6d9b91; --amber:#d8a35d; --pink:#d88e78;
+  --line:rgba(30,28,24,.12); --glass:rgba(250,249,246,.58);
+  --shadow:0 18px 55px -28px rgba(35,29,22,.30);
+  --r-xl:34px; --r-lg:26px; --r-md:20px;
+  color-scheme:light;
+}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#151514; --surface:rgba(39,38,35,.58); --surface2:rgba(44,42,38,.42);
+  --ink:#f4f1eb; --mut:#aaa69d; --p:#ff7847; --onp:#21140e; --pc:rgba(255,120,71,.13);
+  --coral:#ff9168; --teal:#86b7a9; --amber:#e5b46d; --pink:#d99b86;
+  --line:rgba(255,255,255,.12); --glass:rgba(28,28,26,.62);
+  --shadow:0 22px 65px -28px rgba(0,0,0,.65);
+}}
+:root[data-theme="dark"]{
+  --bg:#151514; --surface:rgba(39,38,35,.58); --surface2:rgba(44,42,38,.42);
+  --ink:#f4f1eb; --mut:#aaa69d; --p:#ff7847; --onp:#21140e; --pc:rgba(255,120,71,.13);
+  --coral:#ff9168; --teal:#86b7a9; --amber:#e5b46d; --pink:#d99b86;
+  --line:rgba(255,255,255,.12); --glass:rgba(28,28,26,.62);
+  --shadow:0 22px 65px -28px rgba(0,0,0,.65); color-scheme:dark;
+}
+body{
+  background:
+    radial-gradient(ellipse at 12% 4%,rgba(241,90,36,.12),transparent 34rem),
+    radial-gradient(ellipse at 88% 38%,rgba(122,145,130,.13),transparent 38rem),
+    var(--bg);
+  letter-spacing:-.012em;
+}
+h1,h2,h3,.brand{font-family:'Instrument Sans',system-ui,sans-serif;letter-spacing:-.045em}
+h1{font-weight:700;letter-spacing:-.065em}
+h1 .grad{background:linear-gradient(100deg,#e95324 5%,#f18b52 54%,#b66f4f 100%);background-size:100% 100%;animation:none}
+.blob{opacity:.18;filter:blur(110px)}
+nav{
+  background:var(--glass); border:1px solid rgba(255,255,255,.48);
+  box-shadow:0 12px 42px -22px rgba(28,24,18,.34),inset 0 1px 0 rgba(255,255,255,.68);
+  backdrop-filter:blur(30px) saturate(1.55);-webkit-backdrop-filter:blur(30px) saturate(1.55);
+}
+.brand .mark{background:linear-gradient(145deg,#f15a24,#ff9a68);border-radius:11px;box-shadow:inset 0 1px 1px rgba(255,255,255,.55),0 5px 14px rgba(241,90,36,.22)}
+nav .links a{border-radius:14px}
+.icon-btn,.chip,.btn.g,.card,.faq,.steps li,.shots img,.games img,.tilt img{
+  backdrop-filter:blur(22px) saturate(1.35);-webkit-backdrop-filter:blur(22px) saturate(1.35);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 12px 35px -25px rgba(30,25,18,.35);
+}
+.icon-btn{background:var(--surface);border-color:var(--line)}
+.btn{border-radius:16px;letter-spacing:-.015em}
+.btn.p{background:linear-gradient(135deg,#f15a24,#e84e1b);box-shadow:0 12px 28px -14px rgba(241,90,36,.72),inset 0 1px 0 rgba(255,255,255,.38)}
+.btn.p::after{opacity:.35}
+.btn.g{background:var(--glass);border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.65),0 8px 24px -18px rgba(0,0,0,.28)}
+.tag{background:rgba(241,90,36,.09);color:var(--p);border:1px solid rgba(241,90,36,.15);backdrop-filter:blur(16px)}
+.chip{background:var(--glass);border:1px solid var(--line);border-radius:14px;color:var(--ink)}
+.card,.faq,.steps li{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg)}
+.card:hover{border-color:rgba(241,90,36,.35);box-shadow:0 22px 55px -28px rgba(35,29,22,.38),inset 0 1px 0 rgba(255,255,255,.55)}
+.panel{background:var(--surface2);border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.48),var(--shadow);backdrop-filter:blur(24px)}
+.faq summary .plus{background:rgba(241,90,36,.10);color:var(--p)}
+.shape{filter:saturate(.78)}
+footer{border-color:var(--line)}
+a{ text-underline-offset:3px }
+@media(max-width:760px){
+  nav{top:9px;width:calc(100% - 18px);padding:8px 9px 8px 14px}
+  header.hero{padding-top:132px}
+  section{padding:58px 0}
+}
+@media(prefers-reduced-motion:reduce){.blob{display:none}}
+
 </style>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Expressive Keyboard Pro","softwareVersion":"12.1","operatingSystem":"Android 8.0+","applicationCategory":"UtilitiesApplication","description":"Open-source Android keyboard with PocketLight, a built-in low-poly 3D game engine.","url":"https://pythoneather.github.io/my-keyboard/","downloadUrl":"https://github.com/PythonEather/my-keyboard/releases/latest","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does it cost anything?", "acceptedAnswer": {"@type": "Answer", "text": "No. Expressive Keyboard Pro is free and open source under the MIT license."}}, {"@type": "Question", "name": "Does it work on cheap phones?", "acceptedAnswer": {"@type": "Answer", "text": "It needs Android 8 or newer on an ARM phone, and it is tested on a budget Redmi 9C. 3D game speed depends on your phone and the scene."}}, {"@type": "Question", "name": "Does it work on iPhone or x86 emulators?", "acceptedAnswer": {"@type": "Answer", "text": "No. It is for Android phones with ARM processors only."}}, {"@type": "Question", "name": "Does making a game need a computer?", "acceptedAnswer": {"@type": "Answer", "text": "No. PocketLight has templates and a landscape Studio on the phone."}}, {"@type": "Question", "name": "Does PocketLight need an AI assistant?", "acceptedAnswer": {"@type": "Answer", "text": "No. You can build games yourself. The MCP server for AI assistants is off until you start it."}}, {"@type": "Question", "name": "Does it send what I type anywhere?", "acceptedAnswer": {"@type": "Answer", "text": "Typed text isn’t sent anywhere unless you use the translator or install a mod with both network and text permissions."}}, {"@type": "Question", "name": "Does it use the internet?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, for some things: GIFs, the translator, dictionary downloads, update checks and mods you allow to use the network."}}]}</script>
