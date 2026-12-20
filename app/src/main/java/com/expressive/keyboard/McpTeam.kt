@@ -75,7 +75,7 @@ object McpTeam {
     private val PATH_NAMES = setOf("write_file", "replace_in_file", "lock_file", "move_file", "delete_file")
     private val SCRIPT_NAMES = setOf("set_controls", "write_mod", "edit_mod")
     private val SCENE_NAMES = setOf("edit_object", "add_object", "set_object_texture", "set_object_shader", "set_material_slot", "make_terrain", "import_heightmap", "edit_terrain")
-    private val ASSET_NAMES = setOf("import_model", "mesh_edit", "make_texture", "write_shader_graph", "write_starter_shader", "make_sfx", "edit_sound", "remix_sound", "import_sound", "voice_line", "voice_feedback", "voice_clear", "import_texture")
+    private val ASSET_NAMES = setOf("import_model", "mesh_edit", "make_texture", "generate_texture", "stamp_texture", "write_shader_graph", "write_starter_shader", "make_sfx", "edit_sound", "remix_sound", "import_sound", "voice_line", "voice_feedback", "voice_clear", "import_texture")
     private val PLAY_NAMES = setOf("set_enabled", "undo", "play_project", "stop_project", "run_mod", "restore_mod")
 
     private class Slot(val id: String, var name: String, var token: String) {
@@ -338,6 +338,10 @@ object McpTeam {
         else -> k
     }
 
+    /** 12.2.0 beta 85: generate_texture with a slot also writes a scene file, so it needs the scenes permission as well as assets. */
+    fun extraNeed(tool: McpTool, args: JSONObject): String? =
+        if (tool.name == "generate_texture" && args.optString("slot").isNotBlank()) SCENES else null
+
     private fun denied(message: String, hint: String) = McpError("E_DENIED", message, hint)
 
     /** Throws E_DENIED when the slot may not make this call. */
@@ -351,6 +355,13 @@ object McpTeam {
         }
         val perm = need(tool, args) ?: return
         if (perm == LOCKED) throw denied("The tool ${tool.name} is not open to team slots.", "Ask the user, or use the main link.")
+        val extra = extraNeed(tool, args)
+        if (extra != null && extra !in s.perms) {
+            throw denied(
+                "Slot ${s.id} does not hold the \"$extra\" permission that ${tool.name} also needs when it puts a picture on a material slot.",
+                "Leave slot out of the call, or ask the user to give slot ${s.id} the \"$extra\" permission on the MCP page."
+            )
+        }
         if (perm !in s.perms) {
             val h = holder(perm)
             throw denied(

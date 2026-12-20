@@ -13,7 +13,7 @@ MCP (Model Context Protocol) lets an AI assistant call tools on your phone. Pock
 - A wrong token gets 401. After 10 wrong tokens in a minute every request gets 429 for the rest of the minute.
 - Tools that change a project work only while **Write** is on (MCP page, off by default). The public link goes through the PocketLight relay.
 - Team slots: the user can make up to 4 slots on the MCP page (A to D). Each slot has its own link, `/<slot token>/mcp`, and its own token. The first call on a slot is a request that the user accepts or rejects. A slot holds permissions: **scripts**, **scenes**, **assets** and **play**, and each permission belongs to one slot at a time. A slot sees only the tools its permissions allow, a refused call answers `E_DENIED`, and the slot's name goes on its notes, tasks and file locks. The main link is not a slot and keeps full access. The team tools (`team_board`, `post_note`, `read_notes`, `add_task`, `claim_task`, `set_task`) change only the team board, never a project, and need no Write switch.
-- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity, terrain), `edit_object`, `add_object`, `make_terrain`, `import_heightmap`, `edit_terrain` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `mesh_edit`, `make_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound`, `voice_line`, `voice_feedback`, `voice_clear` and `import_texture`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod` and `restore_mod`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.
+- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity, terrain), `edit_object`, `add_object`, `make_terrain`, `import_heightmap`, `edit_terrain` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `mesh_edit`, `make_texture`, `generate_texture`, `stamp_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound`, `voice_line`, `voice_feedback`, `voice_clear` and `import_texture`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod` and `restore_mod`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.
 
 Test from Termux:
 
@@ -61,6 +61,9 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `mesh_render` | Draw a mesh as a picture and as numbers (read-only) |
 | `texture_info` | Look at the pictures of a project (read-only) |
 | `make_texture` | Make a flat colour or gradient picture (changes a project) |
+| `generate_texture` | Make a set of textures from a preset (changes a project) |
+| `stamp_texture` | Stamp shapes and text onto a picture (changes a project) |
+| `view_texture` | See a picture of the project (read-only) |
 | `terrain_info` | Look at a terrain (read-only) |
 | `make_terrain` | Make a terrain (changes a project) |
 | `import_heightmap` | Make a terrain from a height map picture (changes a project) |
@@ -1411,6 +1414,211 @@ Arguments (JSON schema):
     "project",
     "kind",
     "color"
+  ]
+}
+```
+
+### `generate_texture`
+
+Draws a seamless picture set for one material from a preset (camo, panel_seam, concrete, metal_wear, brick, wood, foliage_alpha or terrain_mask) and a seed, and puts the PNG files into the project (by default in textures/). It can write the colour, a normal map made from the height, roughness or gloss, metallic, ambient occlusion, emissive and packed ORM or RMA pictures, can give the colour and the normal map to a material slot of a scene file in the same call, and answers with the memory cost and a preview that is repeated 2 x 2 so a seam shows. Needs the Write switch on the phone.
+
+Pictures are 16 to 1024 pixels on a side, rounded to a power of two (default 256 x 256). The same preset, seed, palette, scale and size always give the same pictures. Every picture repeats at its edges, so a tiled surface shows no seam; tile_x and tile_y repeat the pattern 1 to 8 times across the picture. scale is how many features fit across: bricks in a row, planks, panels, leaves, or the size of the blotches (default 4, 6 for concrete, 3 for terrain_mask). palette is up to 8 colours as #RRGGBB. camo uses all of them; the other presets use the first two (the surface, then the mortar, the seam, the rust, the dark wood or the second leaf green), and a colour you leave out keeps the preset's own. foliage_alpha has see-through pixels around its leaves, a cutout for leaves, grates and decals. terrain_mask is a splat mask: its red, green and blue are the weights of three ground layers, and it makes only the albedo picture.
+
+maps picks the files (default albedo and normal). The file name is the name plus a suffix: albedo has none (textures/brick.png), normal _n, roughness _r (gloss _g when gloss is true), metallic _m, ao _ao, emissive _e, orm _orm (red ao, green roughness, blue metallic) and rma _rma (red roughness, green metallic, blue ao). The normal map is tangent space, OpenGL style (green up), worked out from the height of the preset; normal_strength is 0.1 to 10 (default 2). emissive (#RRGGBB) writes a glow picture where the preset glows: the seams of panel_seam, the mortar of brick, the cracks of concrete and the rust of metal_wear. Other presets refuse it.
+
+With path the albedo is that file (it must end in .png) and the other maps take its name plus the suffix; without path the files go in textures/ under name (default the preset), with _2, _3 added while any file of the set is taken. A file that exists is replaced only when replace is true. With slot the albedo goes in the texture field and the normal map in the normalMap field of that material slot of a scene file (scene, default the first scene file), and objects hands the slot to those objects. For a team slot this needs the scenes permission as well as assets. A material reads the albedo and, through a shader file with the line // kb: normalmap, the normal map. Roughness, metallic, ao, emissive, orm and rma are made as pictures, but no material field reads them, so they are not put on the slot.
+
+The answer lists every file with its size, the memory of the set as plain RGBA with mipmaps (a rule of thumb for a Redmi 9C, not a measurement), warnings, and a picture of the albedo (or of the first map) repeated 2 x 2. One undo brings back the project as it was before the call. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "preset": {
+      "type": "string",
+      "enum": [
+        "camo",
+        "panel_seam",
+        "concrete",
+        "metal_wear",
+        "brick",
+        "wood",
+        "foliage_alpha",
+        "terrain_mask"
+      ]
+    },
+    "seed": {
+      "type": "integer",
+      "description": "The same preset, seed, palette, scale and size always give the same pictures. Default 1."
+    },
+    "width": {
+      "type": "integer",
+      "description": "16 to 1024, rounded to a power of two. Default 256."
+    },
+    "height": {
+      "type": "integer",
+      "description": "16 to 1024, rounded to a power of two. Default 256."
+    },
+    "palette": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Up to 8 colours as #RRGGBB. Colours you leave out keep the preset's own."
+    },
+    "scale": {
+      "type": "integer",
+      "description": "How many features fit across the picture, 1 to 64: bricks in a row, planks, panels, leaves, or blotches."
+    },
+    "tile_x": {
+      "type": "integer",
+      "description": "Repeat the pattern 1 to 8 times across the picture. Default 1."
+    },
+    "tile_y": {
+      "type": "integer",
+      "description": "Repeat the pattern 1 to 8 times down the picture. Default 1."
+    },
+    "maps": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "albedo",
+          "normal",
+          "roughness",
+          "metallic",
+          "ao",
+          "emissive",
+          "orm",
+          "rma"
+        ]
+      },
+      "description": "Which pictures to write. Default [\"albedo\", \"normal\"] (only [\"albedo\"] for terrain_mask)."
+    },
+    "normal_strength": {
+      "type": "number",
+      "description": "0.1 to 10. Default 2."
+    },
+    "gloss": {
+      "type": "boolean",
+      "description": "true: the roughness picture is written as gloss (inverted) in a file ending _g."
+    },
+    "emissive": {
+      "type": "string",
+      "description": "#RRGGBB. Writes a glow picture in this colour where the preset glows (panel_seam, brick, concrete, metal_wear)."
+    },
+    "name": {
+      "type": "string",
+      "description": "The file name stem when path is left out. Default: the preset."
+    },
+    "path": {
+      "type": "string",
+      "description": "The albedo file, for example textures/brick.png. The other maps add a suffix."
+    },
+    "replace": {
+      "type": "boolean"
+    },
+    "slot": {
+      "type": "string",
+      "description": "A material slot of a scene file that gets the albedo (texture) and the normal map (normalMap)."
+    },
+    "scene": {
+      "type": "string",
+      "description": "The scene file for slot. Default: the first scene file."
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Ids of objects of the scene file that use the slot from now on. Needs slot."
+    }
+  },
+  "required": [
+    "project",
+    "preset"
+  ]
+}
+```
+
+### `stamp_texture`
+
+Draws onto a picture of the project: rect, circle, line, rivets, panel_lines, mud and text, up to 40 stamps in one call, and writes the result over the same picture or to a new file. Needs the Write switch on the phone.
+
+Only 8-bit PNG pictures (RGB or RGBA, not interlaced, up to 2048 pixels on a side) can be stamped; the pictures of generate_texture and make_texture are. Positions and sizes are fractions of the picture (0 to 1, from the top left) unless the name says pixels. Every stamp has kind, color (#RRGGBB, default white, brown for mud) and opacity (0 to 1). rect: x, y, w, h. circle: x, y (the centre), r (a fraction of the width) and ring (the width of the ring in pixels; 0 is a filled disc). line: x1, y1, x2, y2 and width (pixels). rivets: x, y, w, h (the area), cols and rows (1 to 32, one rivet in the middle of every cell) and r (pixels). panel_lines: the area, cols and rows (1 to 32) and width (pixels). mud: the area, amount (0 to 1, how much of it is covered) and seed. text: text (up to 16 characters of 0-9, A-Z, space, - . /), x, y (the top left) and size (pixels for each dot of a 5 x 7 letter). A pixel that was see-through takes the colour of the stamp, and the opacity of the stamp becomes its alpha. Without out the picture is written over (undo brings it back); with out the result is a new file, and an out that exists is replaced only when replace is true. The answer gives the size and a preview. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`, `E_FAILED` (the picture cannot be read here).
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "A .png picture of the project, for example textures/brick.png."
+    },
+    "stamps": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "1 to 40 stamps. Each has kind (rect, circle, line, rivets, panel_lines, mud or text) and the numbers of that kind."
+    },
+    "out": {
+      "type": "string",
+      "description": "A new .png file for the result. Without it the picture is written over."
+    },
+    "replace": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "project",
+    "path",
+    "stamps"
+  ]
+}
+```
+
+### `view_texture`
+
+Sends a picture of the project (a .png) back as an image, repeated 2 x 2 or more if you ask, so an AI with eyes can look at a texture and check its seams. It changes nothing.
+
+Only 8-bit PNG pictures (RGB or RGBA, not interlaced, up to 2048 pixels on a side) can be drawn; a .jpg or .webp can only be measured with texture_info. tiles repeats the picture 1 to 4 times across and down inside a preview of size pixels (64 to 512, default 256), so tiles 2 shows four copies and a seam shows where the copies meet. A see-through picture is drawn over a grey chequer. The answer gives the size, the file size, whether the picture has transparency, and the image. It needs no Write switch. Errors: `E_ARGS`, `E_NOT_FOUND`, `E_FAILED` (the picture cannot be read here).
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string",
+      "description": "A .png picture of the project, for example textures/brick.png."
+    },
+    "tiles": {
+      "type": "integer",
+      "description": "Show the picture this many times across and down, 1 to 4, to check that it repeats well. Default 1."
+    },
+    "size": {
+      "type": "integer",
+      "description": "The side of the preview in pixels, 64 to 512. Default 256."
+    }
+  },
+  "required": [
+    "project",
+    "path"
   ]
 }
 ```
