@@ -117,4 +117,14 @@ class CommunityCatalogTest {
         assertTrue(CommunityCatalog.issueUrl("New plugin: x", body).startsWith(CommunityCatalog.REPO + "/issues/new?title="))
         assertNull(o.optString("sha256", "").ifBlank { null })
     }
+
+    @Test
+    fun theSharedFileIsAZipForPluginsWithFilesOrLua() {
+        assertTrue(CommunityCatalog.sharesAsZip(hasFiles = true, isLua = false))
+        assertTrue(CommunityCatalog.sharesAsZip(hasFiles = false, isLua = true))
+        assertFalse(CommunityCatalog.sharesAsZip(hasFiles = false, isLua = false))
+        assertEquals("pet.crabby.json", CommunityCatalog.shareFileName("pet.crabby", false))
+        assertEquals("my_plugin.zip", CommunityCatalog.shareFileName("my plugin", true))
+        assertEquals("plugin.json", CommunityCatalog.shareFileName("", false))
+    }
 }

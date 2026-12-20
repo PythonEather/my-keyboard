@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 83
+
+- **Share is a + button:** on the Community tab, the + button (bottom right, like on My plugins) opens Share. Picking one of your plugins opens a page of its own with the details to fill in, instead of a form further down the list. Share is no longer one of the chips
+- **Plugins with files can be shared:** a plugin that has its own files (models, textures, scenes) or a Lua script is saved as one .zip with everything inside, and other plugins stay one .json file. The catalog takes a .zip up to 20 MB (a single file up to 2 MB), and the app tells you when a saved file is over the limit
+- **Right file name:** the file name in the GitHub submission text is now the name of the file the app saved
+- **Pull request made for you:** a plugin you send is turned into a pull request on GitHub by itself, so there is nothing to do in git. The maintainer reads the plugin and merges it
+
 ## 12.2.0 beta 82
 
 - **Community tab in Plugins:** a new tab beside My plugins and Security, with Browse, Library and Share. Browse lists the plugins of the community catalog (a public GitHub repository), with search and category chips. A plugin page shows the safety check, the size and the version, and one Install button. After an install the app asks about permissions exactly like for any import

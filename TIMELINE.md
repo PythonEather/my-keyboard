@@ -7,6 +7,7 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
+| 12.2.0beta82 | 2026-12-20 | `7519a6e` | 12.2.0 beta 82: Community tab (browse, library, share) |
 | 12.2.0beta81 | 2026-12-20 | `9b95318` | 12.2.0 beta 81: report diagnosis, freeze work vs wait, Lua callers, ticker fix, backup pause |
 | 12.2.0beta80 | 2026-12-19 | `f1b835b` | 12.2.0 beta 80: GPU timer, battery and storage |
 | 12.2.0beta79 | 2026-12-19 | `09279cb` | 12.2.0 beta 79: two CPU numbers, clusters, detailed RAM |

@@ -41,6 +41,17 @@ object CommunityCatalog {
     const val INDEX_URL = BASE + "index.json"
     const val MAX_INDEX_BYTES = 2L * 1024 * 1024
 
+    /** The biggest plugin file the catalog accepts (the check on GitHub uses the same numbers): one .json, .js or .lua file, or a .zip. */
+    const val MAX_SINGLE_BYTES = 2L * 1024 * 1024
+    const val MAX_ZIP_BYTES = 20L * 1024 * 1024
+
+    /** A plugin with files (models, textures, scenes) or a Lua script is shared as a .zip, any other plugin stays one .json file. */
+    fun sharesAsZip(hasFiles: Boolean, isLua: Boolean): Boolean = hasFiles || isLua
+
+    /** The name of the file a plugin is saved as when it is shared. The same name goes into the submission text. */
+    fun shareFileName(id: String, zip: Boolean): String =
+        id.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "plugin" } + (if (zip) ".zip" else ".json")
+
     val CATEGORIES = listOf("weather", "effects", "games", "themes", "tools", "other")
 
     private val ID = Regex("^[a-z0-9][a-z0-9-]{1,40}$")

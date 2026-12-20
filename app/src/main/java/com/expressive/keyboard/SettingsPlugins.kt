@@ -217,6 +217,31 @@ internal fun PluginsPage(settings: KeyboardSettings) {
             ).show()
         }
     }
+    // 12.2.0 beta 83: a plugin with files (models, textures, scenes) or a Lua script is saved as a .zip for the Community tab: plugin.json, the script and every file inside
+    fun writeExportZip(uri: Uri?) {
+        val p = exporting
+        exporting = null
+        if (uri == null || p == null) return
+        scope.launch {
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    val stored = PluginRepository.exportSource(context, p)?.second ?: error("nothing to export")
+                    val z = PluginPackage.toZip(stored) { mark -> PluginParser.mediaFile(context, p.id, mark)?.readBytes() }
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(z.bytes) } ?: error("cannot open file")
+                    z
+                }
+            }
+            val z = r.getOrNull()
+            val msg = when {
+                z == null -> tr("Export failed")
+                z.missing.isNotEmpty() -> tr("Saved, but {0} file(s) of the plugin could not be read", z.missing.size)
+                z.bytes.size.toLong() > CommunityCatalog.MAX_ZIP_BYTES -> tr("Saved, but the file is over the 20 MB limit of the catalog")
+                else -> tr("Plugin exported: import it from the file to restore it")
+            }
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+        }
+    }
+    val exportZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? -> writeExportZip(uri) }
     val exportJsonLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? -> writeExport(uri, false) }
     val exportScriptLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/javascript")) { uri: Uri? -> writeExport(uri, true) }
     // octet-stream: with a text type the file picker would add its own extension to the .lua name
@@ -227,6 +252,12 @@ internal fun PluginsPage(settings: KeyboardSettings) {
         if (asScript) {
             if (p.scriptEngine == PluginScriptEngine.LUA) exportLuaLauncher.launch(fileStem(p) + ".lua") else exportScriptLauncher.launch(fileStem(p) + ".js")
         } else exportJsonLauncher.launch(fileStem(p) + ".json")
+    }
+
+    val startCommunityExport: (KeyboardPlugin, Boolean) -> Unit = { p, zip ->
+        exporting = p
+        val file = CommunityCatalog.shareFileName(p.id, zip)
+        if (zip) exportZipLauncher.launch(file) else exportJsonLauncher.launch(file)
     }
 
     // 12.1.0 alpha 35: Material 3 Expressive layout (PluginsExpressive.kt); every action and every dialog is the same as before
@@ -279,11 +310,15 @@ internal fun PluginsPage(settings: KeyboardSettings) {
                     }
                 })
             }
-        SideEffect { PageFab.items = if (onPluginsTab) addItems else emptyList() }
+        // 12.2.0 beta 83: the Community tab has its own + button: Share a plugin (hidden while a Share page is open)
+        val onCommunityTab = LocalPageTabs.current?.shows("Community") ?: false
+        val shareItem = PluginMoreItem(Icons.Rounded.Share, "Share a plugin", "Send one of yours to the community") { CommunityStore.shareRequested = true }
+        val shareOpen = CommunityStore.shareOpen
+        SideEffect { PageFab.items = if (onPluginsTab) addItems else if (onCommunityTab && !shareOpen) listOf(shareItem) else emptyList() }
         DisposableEffect(Unit) { onDispose { PageFab.items = emptyList() } }
         PluginSecuritySection(settings)
         // 12.2.0 beta 82: the Community tab (catalog on GitHub); an install goes through the same permission questions as any import
-        CommunitySection({ r -> onImported(r) }, { p -> startExport(p, false) })
+        CommunitySection({ r -> onImported(r) }, startCommunityExport)
         if (errors.isNotEmpty()) {
             SettingsSection("Не загрузились") {
                 errors.forEach { e ->
