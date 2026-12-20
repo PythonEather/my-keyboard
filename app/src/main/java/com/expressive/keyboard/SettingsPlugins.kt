@@ -282,6 +282,8 @@ internal fun PluginsPage(settings: KeyboardSettings) {
         SideEffect { PageFab.items = if (onPluginsTab) addItems else emptyList() }
         DisposableEffect(Unit) { onDispose { PageFab.items = emptyList() } }
         PluginSecuritySection(settings)
+        // 12.2.0 beta 82: the Community tab (catalog on GitHub); an install goes through the same permission questions as any import
+        CommunitySection({ r -> onImported(r) }, { p -> startExport(p, false) })
         if (errors.isNotEmpty()) {
             SettingsSection("Не загрузились") {
                 errors.forEach { e ->

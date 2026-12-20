@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 82
+
+- **Community tab in Plugins:** a new tab beside My plugins and Security, with Browse, Library and Share. Browse lists the plugins of the community catalog (a public GitHub repository), with search and category chips. A plugin page shows the safety check, the size and the version, and one Install button. After an install the app asks about permissions exactly like for any import
+- **Checked downloads:** the catalog lists a SHA-256 for every plugin file. If the downloaded file does not match it, nothing is installed. The check of a submission (broken JSON, files over 2 MB, keys and tokens inside) runs on GitHub, and the app shows what it found: web addresses or network calls, and dynamic code
+- **Library:** shows the plugins you got from Community, which have a newer version, and an Update all button. The list is saved, so the tab is not empty while the phone is offline
+- **Share:** pick one of your plugins, describe it, save the file and open a prefilled GitHub issue to attach it. The app never uploads anything and never approves anything: a plugin is listed only after the maintainer merges it on GitHub, so nobody can approve their own plugin
+
 ## 12.2.0 beta 81
 
 - **A diagnosis at the top of the diagnostic report:** before the details, the report now says what is wrong, the numbers that show it, what to change, what was checked and is not the problem, what the phone does not let the app see, and one test to run next. Every finding is labeled MEASURED (read from the phone), ESTIMATE (worked out from counters) or INFERRED (a reasoned guess, never a number). The details are split into titled sections, and the saved benchmarks list keeps the newest 10 rows (the older ones stay on the phone)

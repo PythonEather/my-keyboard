@@ -1294,6 +1294,29 @@ object PluginRepository {
         }
     }
 
+    /**
+     * 12.2.0 beta 82: installs a plugin of the community catalog. It is installFromUrl with one more rule: the downloaded file must have
+     * exactly the SHA-256 that the catalog lists for it, otherwise nothing is installed (a file changed on the way, or a catalog and a
+     * file out of step for a few minutes). The address is remembered like for any link, so "check linked plugins" and the Library find it.
+     */
+    fun installVerified(context: Context, rawUrl: String, sha256: String): Result<KeyboardPlugin> = runCatching {
+        val app = context.applicationContext
+        val url = PluginLink.normalize(rawUrl)
+        val tmp = File.createTempFile("plugin_community", ".tmp", app.cacheDir)
+        try {
+            PluginLink.download(url, tmp, MAX_ZIP)
+            val got = CommunityCatalog.sha256Hex(tmp)
+            require(got.equals(sha256, ignoreCase = true)) {
+                "The downloaded file does not match the catalog (wrong checksum), so nothing was installed. Try again in a few minutes."
+            }
+            val plugin = installFile(app, tmp)
+            linkPrefs(app).edit().putString(plugin.id, url).apply()
+            plugin
+        } finally {
+            tmp.delete()
+        }
+    }
+
     /** Looks at the link of every plugin that was installed from one and installs the newer versions. */
     fun checkLinkUpdates(context: Context): List<Pair<String, Result<LinkResult>>> =
         linkSources(context).filter { (id, _) -> plugins.any { it.id == id && !it.builtIn } }.map { (id, url) -> id to installFromUrl(context, url) }

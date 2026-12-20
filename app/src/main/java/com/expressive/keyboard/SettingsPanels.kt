@@ -152,6 +152,7 @@ internal object PageTabs {
         )
         SettingsPage.PLUGINS -> listOf(
             PageTab("Плагины", Icons.Rounded.Extension, listOf("Мои плагины", "Не загрузились", "Встроенные"), others = true),
+            PageTab("Community", Icons.Rounded.Public, listOf("Community")),
             PageTab("Защита", Icons.Rounded.Lock, listOf("Plugin security"))
         )
         // 12.0.0 beta 3: the pages that were one long scroll are split into tabs too, so every page opens on one short screen
