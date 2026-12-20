@@ -83,9 +83,10 @@ class McpTool(
 )
 
 class McpToolbox(private val host: StudioCommands, private val console: McpConsole, private val writer: StudioWriter? = null, private val play: McpPlay = McpPlay(NoStudioPlayer), private val mods: PocketKeyMods = NoPocketKeyMods, private val docs: McpDocSource = NoDocSource, private val diag: McpDiagSource = NoDiagSource) {
-    val tools: List<McpTool> = listOf(statusTool(), listProjectsTool(), listFilesTool(), readFileTool(), searchFilesTool(), sceneObjectsTool(), readLogTool(), checkSyntaxTool(), readConsoleTool(), readDocsTool()) +
+    val tools: List<McpTool> = listOf(statusTool(), listProjectsTool(), listFilesTool(), readFileTool(), searchFilesTool(), fileOutlineTool(), sceneObjectsTool(), readLogTool(), checkSyntaxTool(), readConsoleTool(), readDocsTool()) +
         mcpPerfTools(diag) +
         mcpFlickerTools() +
+        mcpScreenTools() +
         (writer?.let { mcpWriteTools(host, it, play, mods) } ?: emptyList()) +
         mcpTeamTools()
 
@@ -146,10 +147,10 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
 
     private fun statusTool() = McpTool(
         "pocketlight_status", "PocketLight status",
-        "Shows the app version, the PocketLight engine number, how many projects there are and what this MCP server can do. A good first call.",
-        """{"type":"object","properties":{},"additionalProperties":false}""",
-        "Takes no arguments. Returns the app version, the engine number (the `engine` of the plugin header contract), the number of projects, the number of tools, and whether write tools are on.\n\nExample: `{\"name\":\"pocketlight_status\",\"arguments\":{}}`"
-    ) {
+        "Shows the app version, the PocketLight engine number, how many projects there are and what this MCP server can do. A good first call. With `project` it also returns that project's progress notes (notes/progress.md.txt) when it has them.",
+        """{"type":"object","properties":{"project":{"type":"string","description":"Optional project id. Returns the project's progress notes so you can continue the work of an earlier chat."}},"additionalProperties":false}""",
+        "Optional argument `project`. Returns the app version, the engine number (the `engine` of the plugin header contract), the number of projects, the number of tools, and whether write tools are on. With `project` it also returns `progress_notes` (the first 8,000 characters of notes/progress.md.txt, notes/progress.md or notes/progress.txt) and what to do with them.\n\nExample: `{\"name\":\"pocketlight_status\",\"arguments\":{}}`"
+    ) { a ->
         json {
             put("app", host.appVersion())
             put("engine", PocketLightContract.ENGINE)
@@ -157,6 +158,17 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
             put("tools", tools.size)
             put("writeTools", writer != null)
             put("note", "Changing tools work only while the user has Write switched on.")
+            val id = a.optString("project")
+            if (id.isNotBlank()) {
+                val notes = progressNotes(id)
+                if (notes != null) {
+                    put("progress_notes_path", notes.first)
+                    put("progress_notes", notes.second)
+                    put("progress_notes_instruction", PROGRESS_RULE)
+                } else {
+                    put("progress_notes_instruction", "This project has no progress notes yet. With Write on, call save_progress after your first milestone (goal, done, in progress, next steps, file names, key numbers) so the next chat can continue. $PROGRESS_RULE")
+                }
+            }
         }
     }
 
@@ -182,16 +194,32 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
         "list_files", "List the files of a project",
         "Lists the files inside one project (a plugin zip): path, kind (manifest, main, text or binary) and size in bytes. Scene files are under scenes/, maps under maps/, entities under entities/.",
         """{"type":"object","properties":{"project":{"type":"string","description":"The project id from list_projects."},"prefix":{"type":"string","description":"Only paths that start with this, for example scenes/."}},"required":["project"],"additionalProperties":false}""",
-        "Arguments: `project` (required), `prefix` (optional, for example `scenes/`).\n\nExample: `{\"name\":\"list_files\",\"arguments\":{\"project\":\"my.game\",\"prefix\":\"scenes/\"}}`\n\nErrors: `E_NOT_FOUND` when the project id is wrong."
+        "Arguments: `project` (required), `prefix` (optional, for example `scenes/`).\n\nExample: `{\"name\":\"list_files\",\"arguments\":{\"project\":\"my.game\",\"prefix\":\"scenes/\"}}`\n\nErrors: `E_NOT_FOUND` when the project id is wrong. When the project has a notes file (notes/progress.md.txt) the answer also holds `progress_notes`: read it first."
     ) { a ->
         val id = project(a)
         val prefix = str(a, "prefix", false).orEmpty()
         val all = host.files(id).orEmpty().filter { it.path.startsWith(prefix) }
+        val notes = progressNotes(id)
         json {
             put("project", id)
             put("count", all.size)
             put("files", JSONArray().also { arr -> for (f in all) arr.put(JSONObject().put("path", f.path).put("kind", f.kind).put("bytes", f.bytes)) })
+            if (notes != null) {
+                put("progress_notes_path", notes.first)
+                put("progress_notes", notes.second)
+                put("progress_notes_instruction", PROGRESS_RULE)
+            } else {
+                put("progress_notes_instruction", "This project has no progress notes yet. With Write on, call save_progress after your first milestone so the next chat can continue without being told.")
+            }
         }
+    }
+
+    /** 12.2.0 beta 84: the notes file a project keeps for the next chat. The first of these that exists is returned with list_files and pocketlight_status, so a new chat sees it without being told. */
+    private fun progressNotes(project: String): Pair<String, String>? {
+        val have = host.files(project).orEmpty().map { it.path }.toSet()
+        val path = PROGRESS_FILES.firstOrNull { it in have } ?: return null
+        val text = host.readText(project, path) ?: return null
+        return path to (if (text.length > PROGRESS_MAX) text.take(PROGRESS_MAX) + "\n[cut at $PROGRESS_MAX characters: read_file $path for the rest]" else text)
     }
 
     private fun readFileTool() = McpTool(
@@ -227,15 +255,16 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
     private fun searchFilesTool() = McpTool(
         "search_files", "Search the text of a project",
         "Finds text in the files of one project and lists every match with its file, line number and the line. Use it to find where to edit instead of reading a whole file. Binary files are skipped.",
-        """{"type":"object","properties":{"project":{"type":"string","description":"The project id from list_projects."},"query":{"type":"string","description":"The text to look for, or a regular expression when regex is true."},"regex":{"type":"boolean","description":"Treat query as a regular expression. Default false."},"ignore_case":{"type":"boolean","description":"Ignore upper and lower case. Default true."},"prefix":{"type":"string","description":"Only paths that start with this, for example maps/."},"context":{"type":"integer","description":"Lines to show before and after each match, 0 to 3. Default 0."},"max_results":{"type":"integer","description":"Most matches to show, 1 to 200. Default 40."}},"required":["project","query"],"additionalProperties":false}""",
-        "Arguments: `project` and `query` (required), `regex` (default false: query is plain text), `ignore_case` (default true), `prefix` (only paths that start with it, for example `maps/`), `context` (lines shown before and after each match, 0 to 3, default 0), `max_results` (1 to 200, default 40). A match is one line `path:line: text`, a context line is `path-line- text`, and a line longer than 200 characters is cut with its length. The first line of the answer says how many matches there are in all, so you know when the list was cut.\n\nExample: `{\"name\":\"search_files\",\"arguments\":{\"project\":\"my.game\",\"query\":\"function restoreMap\"}}`\n\nErrors: `E_NOT_FOUND` (project), `E_ARGS` (a missing query or a bad regular expression)."
+        """{"type":"object","properties":{"project":{"type":"string","description":"The project id from list_projects."},"query":{"type":"string","description":"The text to look for, or a regular expression when regex is true."},"regex":{"type":"boolean","description":"Treat query as a regular expression. Default false."},"ignore_case":{"type":"boolean","description":"Ignore upper and lower case. Default true."},"prefix":{"type":"string","description":"Only paths that start with this, for example maps/."},"context":{"type":"integer","description":"Lines to show before and after each match, 0 to 3. Default 0."},"max_results":{"type":"integer","description":"Most matches to show, 1 to 500. Default 40."},"offset":{"type":"integer","description":"Skip this many matches first, to page through a long list. Default 0."}},"required":["project","query"],"additionalProperties":false}""",
+        "Arguments: `project` and `query` (required), `regex` (default false: query is plain text), `ignore_case` (default true), `prefix` (only paths that start with it, for example `maps/`), `context` (lines shown before and after each match, 0 to 3, default 0), `max_results` (1 to 500, default 40), `offset` (skip that many matches, to page: the header says which offset to send next). Editable meshes (`*.mesh.json`, huge files of numbers) are skipped unless `prefix` starts with `models/`, which is what made searches slow. A match is one line `path:line: text`, a context line is `path-line- text`, and a line longer than 200 characters is cut with its length. The first line of the answer says how many matches there are in all, so you know when the list was cut.\n\nExample: `{\"name\":\"search_files\",\"arguments\":{\"project\":\"my.game\",\"query\":\"function restoreMap\"}}`\n\nErrors: `E_NOT_FOUND` (project), `E_ARGS` (a missing query or a bad regular expression)."
     ) { a ->
         val id = project(a)
         val query = str(a, "query")!!
         val ignore = a.optBoolean("ignore_case", true)
         val prefix = str(a, "prefix", false).orEmpty()
         val around = int(a, "context", 0, 0, 3)
-        val most = int(a, "max_results", 40, 1, 200)
+        val most = int(a, "max_results", 40, 1, 500)
+        val skip = int(a, "offset", 0, 0, Int.MAX_VALUE)
         val rx = if (a.optBoolean("regex", false)) {
             try {
                 Regex(query, if (ignore) setOf(RegexOption.IGNORE_CASE) else emptySet())
@@ -249,15 +278,17 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
         var total = 0
         var shown = 0
         var inFiles = 0
+        var skippedMeshes = 0
         for (f in host.files(id).orEmpty()) {
             if (f.kind == "binary" || !f.path.startsWith(prefix)) continue
+            if (f.path.endsWith(".mesh.json") && !prefix.startsWith("models/")) { skippedMeshes++; continue }
             val lines = (host.readText(id, f.path) ?: continue).split("\n")
             var any = false
             for ((i, line) in lines.withIndex()) {
                 if (!hit(line)) continue
                 any = true
                 total++
-                if (shown >= most || out.length > MAX_TEXT - 4000) continue
+                if (total <= skip || shown >= most || out.length > MAX_TEXT - 4000) continue
                 shown++
                 for (j in maxOf(0, i - around)..minOf(lines.size - 1, i + around)) {
                     val sep = if (j == i) ":" else "-"
@@ -267,7 +298,48 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
             }
             if (any) inFiles++
         }
-        "# search_files in $id: $total matches in $inFiles files" + (if (shown < total) ", showing the first $shown (send a bigger max_results or a prefix)" else "") + "\n" + out
+        val more = total - skip - shown
+        "# search_files in $id: $total matches in $inFiles files" +
+            (if (skip > 0) ", showing $shown from offset $skip" else if (shown < total) ", showing the first $shown" else "") +
+            (if (more > 0) " ($more more: send offset ${skip + shown}, a bigger max_results or a prefix)" else "") +
+            (if (skippedMeshes > 0) "; skipped $skippedMeshes mesh files (use prefix models/ to search them)" else "") + "\n" + out
+    }
+
+    private val OUTLINE_LINE = Regex(
+        """^\s*(?:local\s+)?function\s+[A-Za-z_][\w.:]*|^\s*(?:local\s+)?[A-Za-z_][\w.]*\s*=\s*function\b|^\s*--\s*-{3,}.*|^\s*//\s*-{3,}.*|^[A-Z_][A-Za-z0-9_]*\s*=\s*\{|^\s*(?:async\s+)?function\s*\*?\s*[A-Za-z_$][\w$]*|^\s*(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>)"""
+    )
+
+    private fun fileOutlineTool() = McpTool(
+        "file_outline", "Outline of a script: functions and sections with line numbers",
+        "Lists the functions, the `-- ---------- section ----------` headers and the top-level tables of a Lua or JavaScript file with their line numbers, so you can jump to the right place with read_file (from_line) instead of searching a file of thousands of lines.",
+        """{"type":"object","properties":{"project":{"type":"string","description":"The project id from list_projects."},"path":{"type":"string","description":"The script. Default main.lua (or main.js)."},"offset":{"type":"integer","description":"Skip this many entries, to page. Default 0."},"max_entries":{"type":"integer","description":"Most entries to show, 1 to 600. Default 300."},"filter":{"type":"string","description":"Only entries that contain this text (not case sensitive), for example tank."}},"required":["project"],"additionalProperties":false}""",
+        "Arguments: `project` (required), `path` (default main.lua, else main.js), `filter` (only entries that contain the text), `offset` and `max_entries` (1 to 600, default 300). Each entry is `line: text`. The header gives the number of lines of the file and the number of entries, so you know whether to page. A section header is a comment such as `-- ---------- tanks ----------`. It changes nothing.\n\nExample: `{\"name\":\"file_outline\",\"arguments\":{\"project\":\"my.game\",\"filter\":\"tank\"}}`\n\nErrors: `E_NOT_FOUND` (project or file), `E_BINARY`."
+    ) { a ->
+        val id = project(a)
+        val files = host.files(id).orEmpty()
+        val path = str(a, "path", false) ?: listOf("main.lua", "main.js").firstOrNull { n -> files.any { it.path == n } } ?: "main.lua"
+        val entry = files.firstOrNull { it.path == path }
+            ?: throw McpError("E_NOT_FOUND", "The project \"$id\" has no file \"$path\".", "Call list_files with project \"$id\" for the paths.")
+        if (entry.kind == "binary") throw McpError("E_BINARY", "\"$path\" is a binary file, not a script.", "Send a .lua or .js file.")
+        val text = host.readText(id, path) ?: throw McpError("E_FAILED", "\"$path\" could not be read.", "Try again.")
+        val lines = text.split("\n")
+        val filter = str(a, "filter", false)
+        val skip = int(a, "offset", 0, 0, Int.MAX_VALUE)
+        val most = int(a, "max_entries", 300, 1, 600)
+        val all = ArrayList<Pair<Int, String>>()
+        for ((i, line) in lines.withIndex()) {
+            if (!OUTLINE_LINE.containsMatchIn(line)) continue
+            val t = line.trim().let { if (it.length > 120) it.take(120) + "..." else it }
+            if (filter != null && !t.contains(filter, ignoreCase = true)) continue
+            all += (i + 1) to t
+        }
+        val part = all.drop(skip).take(most)
+        val sb = StringBuilder("# file_outline $id $path: ${lines.size} lines, ${all.size} entries")
+        if (skip > 0 || skip + part.size < all.size) sb.append(", showing ${if (part.isEmpty()) 0 else skip + 1}-${skip + part.size}")
+        if (skip + part.size < all.size) sb.append(" (send offset ${skip + part.size} for more)")
+        sb.append('\n')
+        for ((n, t) in part) sb.append(n).append(": ").append(t).append('\n')
+        sb.toString()
     }
 
     private fun sceneObjectsTool() = McpTool(
@@ -410,5 +482,10 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
 
     companion object {
         const val MAX_TEXT = 60_000
+
+        /** 12.2.0 beta 84: where a project keeps its notes for the next chat, in the order they are looked for. */
+        val PROGRESS_FILES = listOf("notes/progress.md.txt", "notes/progress.md", "notes/progress.txt")
+        const val PROGRESS_MAX = 8_000
+        const val PROGRESS_RULE = "Read these notes first. After every milestone, and before any long task, call save_progress with the goal, what is done, what is in progress, the next steps, file names and key numbers. The user should never have to ask for this."
     }
 }

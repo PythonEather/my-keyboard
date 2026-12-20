@@ -187,7 +187,7 @@ fun mcpPlayTools(w: StudioWriter, play: McpPlay): List<McpTool> {
     val playProject = McpTool(
         "play_project", "Play a project for up to 30 seconds",
         "Presses Play in the Studio for a project and lets it run for up to ${McpPlay.MAX_SECONDS} seconds, then presses Stop by itself. The Studio must be open on that project with its Scene tab on screen, unless the user switched on Play in the background (MCP page). Needs the Write switch on the phone.",
-        """{"type":"object","properties":{"project":{"type":"string","description":"The project id from list_projects. The Studio must have it open, unless Play in the background is on."},"seconds":{"type":"integer","description":"How long to let it run, 1 to 30. Default 30."}},"required":["project"]}""",
+        """{"type":"object","properties":{"project":{"type":"string","description":"The project id from list_projects. The Studio must have it open, unless Play in the background is on."},"seconds":{"type":"integer","description":"How long to let it run, 1 to 30. Default 30."},"capture":{"type":"array","items":{"type":"number"},"description":"Seconds into the run at which to take a screenshot of the game screen, for example [1, 3, 5] (up to 12). Read them with game_screenshot. Needs the Studio's Scene tab on screen: a background run draws nothing."}},"required":["project"]}""",
         "Use it to try a project the way a player would, then read what happened with `read_log` (and `scene_objects` for where things are). " +
             "The answer comes back at once; the game keeps running on the phone until the time is up or you call `stop_project`. " +
             "Before Play the Studio is in edit mode: the game stands still and is silent. Play starts it again from its edit state, with its timers, sound and vibration, exactly as the Play button does.\n\n" +
@@ -197,7 +197,8 @@ fun mcpPlayTools(w: StudioWriter, play: McpPlay): List<McpTool> {
             "A Play that the user pressed in the Studio is never ended by a tool (`E_BUSY`). The limit is 30 seconds for every run, so ask for fewer seconds when a short look is enough.\n\n" +
             "Log lines in the project's own log: `mcp: play requested (N s limit)`, `mcp: play started, it stops by itself after N s` (a background run says `in the background` in both) and `mcp: play stopped (why) after N s`. " +
             "The why is `the N s limit`, `stop_project`, or the MCP switch being turned off; if the user pressed Stop in the Studio first the note says `stopped in the Studio`.\n\n" +
-            "Example: `{\"name\":\"play_project\",\"arguments\":{\"project\":\"my.game\",\"seconds\":20}}`, wait about 20 seconds, then `read_log` with `project` `my.game`.",
+            "Example: `{\"name\":\"play_project\",\"arguments\":{\"project\":\"my.game\",\"seconds\":20}}`, wait about 20 seconds, then `read_log` with `project` `my.game`.\n\n" +
+            "Screenshots: send capture, for example [1, 3, 5], to have the game screen photographed at those seconds of the run (up to 12 shots), then call game_screenshot with wait_seconds to see them in one picture. It needs the Studio's Scene tab on screen, because a game is drawn only there; a background run draws nothing, so capture is ignored there and the answer says so.",
         readOnly = false
     ) { a ->
         if (!w.allowed()) throw McpError("E_WRITE_OFF", "Writing is switched off.", "Ask the user to turn on Write on the AI (MCP) page.")
@@ -213,7 +214,23 @@ fun mcpPlayTools(w: StudioWriter, play: McpPlay): List<McpTool> {
             if (n < 1 || n > McpPlay.MAX_SECONDS) fail("Argument \"seconds\" must be from 1 to ${McpPlay.MAX_SECONDS} (got $n).", "A run is never longer than ${McpPlay.MAX_SECONDS} seconds.")
             n.toInt()
         }
-        play.start(project, seconds)
+        val capture: List<Float> = a.optJSONArray("capture")?.let { arr ->
+            if (arr.length() > ScreenGrab.MAX_SHOTS) fail("Argument \"capture\" holds more than ${ScreenGrab.MAX_SHOTS} times.", "Send up to ${ScreenGrab.MAX_SHOTS} seconds, for example [1, 3, 5].")
+            (0 until arr.length()).map { i ->
+                val v = (arr.opt(i) as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0.0 && it <= seconds }
+                    ?: fail("Argument \"capture\" must hold seconds from 0 to $seconds (the length of the run).", "For example \"capture\": [1, 3, 5].")
+                v.toFloat()
+            }
+        } ?: emptyList()
+        val started = play.start(project, seconds)
+        if (capture.isEmpty()) {
+            started
+        } else if (started.contains("in the background")) {
+            started + " No screenshots: nothing is drawn in a background run."
+        } else {
+            ScreenGrab.arm(project, capture)
+            started + " Screenshots are set for second " + capture.joinToString(", ") { ScreenGrab.f1(it) } + ": call game_screenshot with wait_seconds to see them."
+        }
     }
 
     val stopProject = McpTool(

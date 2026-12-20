@@ -55,8 +55,8 @@ internal object MeshViews {
 
     fun find(name: String): Preset? = ALL.firstOrNull { it.name == name.trim().lowercase() }
 
-    /** The letters of the parts in the "parts" picture (a model has at most 32 parts). */
-    const val LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
+    /** The letters of the parts in the "parts" picture (a model has at most 64 parts). */
+    const val LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789&?"
 
     /** From dark to bright. */
     const val RAMP = ".:-=+*#%@"

@@ -23,7 +23,7 @@ object PluginPackage {
     class Entry(val path: String, val kind: Kind, val bytes: Int, val big: Boolean = false)
 
     private val TEXT_EXT = setOf(
-        "lua", "js", "json", "txt", "md", "glsl", "frag", "vert", "csv", "mtl", "obj", "gltf", "xml", "yaml", "yml", "ini", "cfg"
+        "lua", "js", "json", "txt", "md", "glsl", "frag", "vert", "csv", "mtl", "obj", "gltf", "xml", "yaml", "yml", "ini", "cfg", "py", "sh", "html", "css", "toml"
     )
 
     fun isTextPath(path: String): Boolean = path.substringAfterLast('.', "").lowercase() in TEXT_EXT
@@ -124,7 +124,7 @@ object PluginPackage {
     fun add(stored: String, path: String, text: String): String {
         val clean = cleanPath(path) ?: throw IllegalArgumentException("\"$path\" is not a valid file name (letters, digits, _ . - and / only)")
         require(clean != MANIFEST) { "plugin.json is already there" }
-        require(isTextPath(clean)) { "A new file must be a text file: .json, .lua, .js, .txt …" }
+        require(isTextPath(clean)) { "A new file must be a text file: .json, .lua, .js, .txt, .md, .py, .sh, .html, .css, .toml, .csv …" }
         val o = parse(stored)
         require(clean != mainPath(o)) { "\"$clean\" is the main script" }
         val files = filesOf(o)

@@ -196,4 +196,51 @@ class McpMeshToolsTest {
         assertEquals("E_ARGS", codeOf { edit(w, """{"project":"my.t","path":"models/x.mesh.json","ops":[{"op":"add","shape":"box"}]}""") })
         assertEquals(0, w.saves)
     }
+
+    // ------------------------------------------------------------------------------------------------ beta 84: filmstrip and motion numbers
+
+    private fun render(w: FakeWriter, args: String): String = McpMeshes.tools(w).first { it.name == "mesh_render" }.run(JSONObject(args))
+
+    private fun read(w: FakeWriter, args: String): String = McpMeshes.tools(w).first { it.name == "mesh_read" }.run(JSONObject(args))
+
+    private val turnOps = """[
+        {"op":"add","shape":"box","size":[2,0.5,3.4],"at":[0,0.6,0],"color":"#5E8C45"},
+        {"op":"add","shape":"box","size":[1.2,0.4,1.4],"at":[0,1.05,0]},
+        {"op":"part","name":"turret","pivot":"bottom","parent":"body"},
+        {"op":"clip","name":"turn","duration":2,"loop":true},
+        {"op":"key","clip":"turn","part":"turret","t":0,"pos":[0,0,0]},
+        {"op":"key","clip":"turn","part":"turret","t":1,"pos":[1,0,0]},
+        {"op":"key","clip":"turn","part":"turret","t":2,"pos":[0,0,0]}
+    ]"""
+
+    @Test fun aFilmstripIsOnePictureOfManyFramesOfAClip() {
+        val w = writer()
+        edit(w, """{"project":"my.t","path":"models/tank.mesh.json","ops":$turnOps}""")
+        val text = render(w, """{"project":"my.t","path":"models/tank.mesh.json","clip":"turn","frames":6}""")
+        assertTrue(text, text.contains("6 frames"))
+        assertTrue(text, text.contains("[[image:image/png;base64,"))
+        // a looping clip leaves out its end: 6 frames over 2 s are 0, 0.33, ... 1.67
+        assertTrue(text, text.contains("0.00, 0.33, 0.67, 1.00, 1.33, 1.67"))
+    }
+
+    @Test fun framesNeedAClipAndAGoodNumberAndOneView() {
+        val w = writer()
+        edit(w, """{"project":"my.t","path":"models/tank.mesh.json","ops":$turnOps}""")
+        assertEquals("E_ARGS", codeOf { render(w, """{"project":"my.t","path":"models/tank.mesh.json","frames":4}""") })
+        assertEquals("E_ARGS", codeOf { render(w, """{"project":"my.t","path":"models/tank.mesh.json","clip":"turn","frames":1}""") })
+        assertEquals("E_ARGS", codeOf { render(w, """{"project":"my.t","path":"models/tank.mesh.json","clip":"turn","frames":17}""") })
+        assertEquals("E_ARGS", codeOf { render(w, """{"project":"my.t","path":"models/tank.mesh.json","clip":"turn","frames":4,"view":"sheet"}""") })
+        assertEquals("E_NOT_FOUND", codeOf { render(w, """{"project":"my.t","path":"models/tank.mesh.json","clip":"nope","frames":4}""") })
+    }
+
+    @Test fun timesAnswerWithWhereEveryPartIsAtEachTime() {
+        val w = writer()
+        edit(w, """{"project":"my.t","path":"models/tank.mesh.json","ops":$turnOps}""")
+        val text = read(w, """{"project":"my.t","path":"models/tank.mesh.json","clip":"turn","times":[0,1]}""")
+        assertTrue(text, text.contains("clip \"turn\" (2.00 s, loops)"))
+        assertTrue(text, text.contains("turret:"))
+        assertTrue(text, text.contains("t=0.00") && text.contains("t=1.00"))
+        assertEquals("E_ARGS", codeOf { read(w, """{"project":"my.t","path":"models/tank.mesh.json","times":[0,1]}""") })
+        assertEquals("E_ARGS", codeOf { read(w, """{"project":"my.t","path":"models/tank.mesh.json","clip":"turn","times":[]}""") })
+    }
 }

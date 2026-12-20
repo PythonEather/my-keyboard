@@ -233,4 +233,20 @@ class McpPlayToolsTest {
         assertNotNull(McpErrors.ALL.firstOrNull { it.first == "E_BUSY" })
         assertNotNull(McpErrors.ALL.firstOrNull { it.first == "E_WRITE_OFF" })
     }
+
+    // ---------------------------------------------------------------------------------------------- 12.2.0 beta 84: capture
+
+    @Test fun captureTimesMustFitInsideTheRun() {
+        val bad = args(seconds = 10).put("capture", org.json.JSONArray("[11]"))
+        assertEquals("E_ARGS", code { playTool.run(bad) })
+        assertEquals(0, studio.plays)
+    }
+
+    @Test fun captureSetsTheScreenshotsOfTheRun() {
+        ScreenGrab.reset()
+        val text = playTool.run(args(seconds = 10).put("capture", org.json.JSONArray("[1, 3]")))
+        assertTrue(text, text.contains("Screenshots are set for second 1.0, 3.0"))
+        assertTrue(ScreenGrab.pending())
+        ScreenGrab.reset()
+    }
 }

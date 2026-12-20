@@ -846,7 +846,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             if (rememberOn) rememberLevel(p.item)
             val live = GlSupport.liveVersion
             val changed = wasPaused || p !== lastPrepared || live != lastLive || viewW != lastW || viewH != lastH
-            if (!changed && !animated && !sceneMoving && !tilesPending) {
+            if (!changed && !animated && !sceneMoving && !tilesPending && !ScreenGrab.pending()) {
                 // nothing moved and the shader does not animate: the last frame stays on the screen
                 GlSupport.recordSkip()
                 // 12.2.0 beta 30: lastShownNs stays. The old code reset it here, which dropped the frame after every idle pass from the 3D frame
@@ -1720,6 +1720,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         }
 
         gpuTimer.end()   // the swap is the hand-over to the screen, not drawing, so the GPU timer stops before it
+        if (ScreenGrab.wantNow(pluginOf())) grabScreen(surfW, surfH)   // 12.2.0 beta 84: a screenshot for an AI (MCP game_screenshot), read before the swap
         val tSwap = System.nanoTime()
         val swapped = EGL14.eglSwapBuffers(display, surface)
         recSwapNs = System.nanoTime() - tSwap   // 12.2.0 beta 30: a swap that waits means the GPU is behind (PerfRecorder)
@@ -1731,6 +1732,35 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     }
 
     private fun pluginOf(): String = prepared?.item?.pluginId.orEmpty()
+
+    private var grabBuf: java.nio.ByteBuffer? = null
+
+    /** 12.2.0 beta 84: reads the finished frame from the screen buffer (the bottom row first) and hands it to [ScreenGrab]. Only this game's own surface is read. */
+    private fun grabScreen(w: Int, h: Int) {
+        try {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            val size = w * h * 4
+            var buf = grabBuf
+            if (buf == null || buf.capacity() != size) {
+                buf = java.nio.ByteBuffer.allocateDirect(size)
+                grabBuf = buf
+            }
+            buf!!.clear()
+            GLES20.glPixelStorei(GLES20.GL_PACK_ALIGNMENT, 1)
+            GLES20.glReadPixels(0, 0, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf)
+            val err = GLES20.glGetError()
+            if (err != GLES20.GL_NO_ERROR) {
+                ScreenGrab.fail("The phone's GL could not read the screen (GL error $err).")
+                return
+            }
+            val bytes = ByteArray(size)
+            buf.rewind()
+            buf.get(bytes)
+            ScreenGrab.submit(w, h, bytes)
+        } catch (e: Throwable) {
+            ScreenGrab.fail("The screen could not be read: ${e.message ?: e.javaClass.simpleName}.")
+        }
+    }
 
     /** Errors of the 3D engine (a model that did not load, a missing picture) go to the same place as shader errors: kb.glError and the log of the mod. */
     private fun sceneReport(msg: String) {

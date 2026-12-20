@@ -116,16 +116,16 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
             }
             val out = tool.run(args)
             val ms = (System.nanoTime() - started) / 1_000_000
-            console.add(McpLine(System.currentTimeMillis(), "call", name, true, ms, shownIn, McpConsole.clip(out)))
+            console.add(McpLine(System.currentTimeMillis(), "call", name, true, ms, shownIn, McpConsole.clip(out), change = !tool.readOnly))
             ok(id, result(out, false))
         } catch (e: McpError) {
             val ms = (System.nanoTime() - started) / 1_000_000
-            console.add(McpLine(System.currentTimeMillis(), "call", name, false, ms, shownIn, McpConsole.clip(e.message ?: ""), e.code, McpConsole.clip(e.hint)))
+            console.add(McpLine(System.currentTimeMillis(), "call", name, false, ms, shownIn, McpConsole.clip(e.message ?: ""), e.code, McpConsole.clip(e.hint), change = !tool.readOnly))
             ok(id, result("${e.code}: ${e.message}\nHint: ${e.hint}", true))
         } catch (e: Throwable) {
             val ms = (System.nanoTime() - started) / 1_000_000
             val msg = e.toString()
-            console.add(McpLine(System.currentTimeMillis(), "call", name, false, ms, shownIn, McpConsole.clip(msg), "E_FAILED", "Copy the console and report it."))
+            console.add(McpLine(System.currentTimeMillis(), "call", name, false, ms, shownIn, McpConsole.clip(msg), "E_FAILED", "Copy the console and report it.", change = !tool.readOnly))
             ok(id, result("E_FAILED: the tool failed inside PocketLight ($msg)\nHint: Call read_console for the details.", true))
         }
     }
@@ -160,6 +160,7 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
         const val INSTRUCTIONS =
             "PocketLight is a low-poly 3D game engine inside the Expressive Keyboard Pro Android app. Projects are plugin zips written in Lua or JavaScript with scene, map and entity files. " +
             "It is read-only unless the user turns Write on: start with pocketlight_status, then list_projects, then list_files, read_file, scene_objects, read_log and check_syntax. " +
+            "If a project has notes/progress.md.txt, list_files and pocketlight_status (with project) return it as progress_notes: read it first, and with Write on call save_progress after every milestone (it keeps the old notes in notes/progress_history.md.txt), so the project carries its own memory and the user never has to ask. " +
             "PocketKey mods (the JavaScript mods of the PocketKey editor) have their own tools: list_mods, read_mod and mod_log, then edit_mod, write_mod and run_mod when Write is on. " +
             "For sound effects use make_sfx and edit_sound instead of generating samples in kb code, unless the user asks for that; make_sfx type custom plays a wave you define yourself, and import_sound adds ready-made WAV files that remix_sound can change. " +
             "For voice acting you are the director and the user is the actor: voice_line sends a line with a delivery note, the user records their own voice in the Studio (Voice button), voice_status with wait_seconds tells you when a take is recorded and kept, and sound_info measures it. You cannot hear it, so judge only the numbers. " +
@@ -169,6 +170,7 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
             "If you are not sure how something works, call read_docs before you guess: it reads the plugin API (plugins), the rendering wiki (rendering) and the file formats (pocketlight) one section at a time, and needs no Write switch. " +
             "play_project can run a project with no Studio open when the user switched on Play in the background on the MCP page. " +
             "You cannot see the screen, so when a game may be slow call read_perf: it names the bottleneck (GPU, scene preparation, draw calls or the script) from what the phone recorded, perf_objects names the objects that cost the most, and mark_perf cuts the recording into runs. " +
+            "To see the game call game_screenshot (now true, or play_project with capture); to see an animation call mesh_render with a clip and frames, or mesh_read with times. To find your way in a big script call file_outline, then read_file with from_char, and search_files with offset to page. " +
             "When a call fails the answer has an E_ code and a hint; read_console shows the server's own log."
     }
 }

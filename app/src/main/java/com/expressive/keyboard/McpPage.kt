@@ -185,6 +185,41 @@ internal fun McpPanel() {
 
         McpTeamCard()
 
+        // 12.2.0 beta 84: what the AI does, one readable line per call (the raw console is further down)
+        Column(
+            Modifier.fillMaxWidth().background(MCP_CARD, RoundedCornerShape(12.dp)).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            var changesOnly by remember { mutableStateOf(true) }
+            val ago = McpActivity.secondsSinceLastCall(lines, System.currentTimeMillis())
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(uiL("Live: what the AI does", "Живое: что делает ИИ"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        when {
+                            ago == null -> uiL("No AI has called yet", "ИИ пока не вызывал инструменты")
+                            ago < 10L -> uiL("Working now: last call $ago s ago", "Работает: последний вызов $ago с назад")
+                            else -> uiL("Idle: last call $ago s ago", "Ожидает: последний вызов $ago с назад")
+                        },
+                        color = if (ago != null && ago < 10L) MCP_OK else MCP_MUTED, fontSize = 12.sp
+                    )
+                }
+                Text(uiL("Changes only", "Только изменения"), color = MCP_MUTED, fontSize = 12.sp)
+                Switch(checked = changesOnly, onCheckedChange = { changesOnly = it }, modifier = Modifier.padding(start = 8.dp))
+            }
+            val feed = McpActivity.feed(lines, 25, changesOnly)
+            if (feed.isEmpty()) {
+                Text(uiL("Nothing yet. Every file an AI writes shows up here as it happens, and an open Studio shows the change at once.", "Пока ничего. Каждый файл, который пишет ИИ, появляется здесь сразу, а открытая Studio показывает изменение тут же."), color = MCP_MUTED, fontSize = 12.sp)
+            }
+            for (l in feed) {
+                Text(
+                    McpActivity.time(l.at) + "  " + McpActivity.describe(l),
+                    color = if (!l.ok) MCP_BAD else if (l.change) MCP_BLUE else MCP_MUTED,
+                    fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 15.sp
+                )
+            }
+        }
+
         Column(
             Modifier.fillMaxWidth().background(MCP_CARD, RoundedCornerShape(12.dp)).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)

@@ -32,6 +32,7 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `list_files` | List the files of a project (read-only) |
 | `read_file` | Read a text file (read-only) |
 | `search_files` | Search the text of a project (read-only) |
+| `file_outline` | Outline of a script: functions and sections with line numbers (read-only) |
 | `scene_objects` | List the objects of a scene file (read-only) |
 | `read_log` | Read the script log of a project (read-only) |
 | `check_syntax` | Check a script for syntax mistakes (read-only) |
@@ -41,6 +42,7 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `perf_objects` | Measure the cost of each object (read-only) |
 | `mark_perf` | Mark the recorder or start a clean run (read-only) |
 | `scene_flicker` | Read the flicker warning of the Studio scene (read-only) |
+| `game_screenshot` | See the game screen (read-only) |
 | `ui_kit` | In-game UI kit reference (read-only) |
 | `set_controls` | set controls (changes a project) |
 | `audio_kit` | Positional audio reference (read-only) |
@@ -86,6 +88,7 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `delete_file` | Delete a file (changes a project) |
 | `write_file` | write file (changes a project) |
 | `replace_in_file` | replace in file (changes a project) |
+| `save_progress` | save progress (changes a project) |
 | `lock_file` | lock file (changes a project) |
 | `unlock_file` | unlock file (changes a project) |
 | `file_locks` | file locks (changes a project) |
@@ -113,9 +116,9 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 
 ### `pocketlight_status`
 
-Shows the app version, the PocketLight engine number, how many projects there are and what this MCP server can do. A good first call.
+Shows the app version, the PocketLight engine number, how many projects there are and what this MCP server can do. A good first call. With `project` it also returns that project's progress notes (notes/progress.md.txt) when it has them.
 
-Takes no arguments. Returns the app version, the engine number (the `engine` of the plugin header contract), the number of projects, the number of tools, and whether write tools are on.
+Optional argument `project`. Returns the app version, the engine number (the `engine` of the plugin header contract), the number of projects, the number of tools, and whether write tools are on. With `project` it also returns `progress_notes` (the first 8,000 characters of notes/progress.md.txt, notes/progress.md or notes/progress.txt) and what to do with them.
 
 Example: `{"name":"pocketlight_status","arguments":{}}`
 
@@ -124,7 +127,12 @@ Arguments (JSON schema):
 ```json
 {
   "type": "object",
-  "properties": {},
+  "properties": {
+    "project": {
+      "type": "string",
+      "description": "Optional project id. Returns the project's progress notes so you can continue the work of an earlier chat."
+    }
+  },
   "additionalProperties": false
 }
 ```
@@ -162,7 +170,7 @@ Arguments: `project` (required), `prefix` (optional, for example `scenes/`).
 
 Example: `{"name":"list_files","arguments":{"project":"my.game","prefix":"scenes/"}}`
 
-Errors: `E_NOT_FOUND` when the project id is wrong.
+Errors: `E_NOT_FOUND` when the project id is wrong. When the project has a notes file (notes/progress.md.txt) the answer also holds `progress_notes`: read it first.
 
 Arguments (JSON schema):
 
@@ -239,7 +247,7 @@ Arguments (JSON schema):
 
 Finds text in the files of one project and lists every match with its file, line number and the line. Use it to find where to edit instead of reading a whole file. Binary files are skipped.
 
-Arguments: `project` and `query` (required), `regex` (default false: query is plain text), `ignore_case` (default true), `prefix` (only paths that start with it, for example `maps/`), `context` (lines shown before and after each match, 0 to 3, default 0), `max_results` (1 to 200, default 40). A match is one line `path:line: text`, a context line is `path-line- text`, and a line longer than 200 characters is cut with its length. The first line of the answer says how many matches there are in all, so you know when the list was cut.
+Arguments: `project` and `query` (required), `regex` (default false: query is plain text), `ignore_case` (default true), `prefix` (only paths that start with it, for example `maps/`), `context` (lines shown before and after each match, 0 to 3, default 0), `max_results` (1 to 500, default 40), `offset` (skip that many matches, to page: the header says which offset to send next). Editable meshes (`*.mesh.json`, huge files of numbers) are skipped unless `prefix` starts with `models/`, which is what made searches slow. A match is one line `path:line: text`, a context line is `path-line- text`, and a line longer than 200 characters is cut with its length. The first line of the answer says how many matches there are in all, so you know when the list was cut.
 
 Example: `{"name":"search_files","arguments":{"project":"my.game","query":"function restoreMap"}}`
 
@@ -277,12 +285,60 @@ Arguments (JSON schema):
     },
     "max_results": {
       "type": "integer",
-      "description": "Most matches to show, 1 to 200. Default 40."
+      "description": "Most matches to show, 1 to 500. Default 40."
+    },
+    "offset": {
+      "type": "integer",
+      "description": "Skip this many matches first, to page through a long list. Default 0."
     }
   },
   "required": [
     "project",
     "query"
+  ],
+  "additionalProperties": false
+}
+```
+
+### `file_outline`
+
+Lists the functions, the `-- ---------- section ----------` headers and the top-level tables of a Lua or JavaScript file with their line numbers, so you can jump to the right place with read_file (from_line) instead of searching a file of thousands of lines.
+
+Arguments: `project` (required), `path` (default main.lua, else main.js), `filter` (only entries that contain the text), `offset` and `max_entries` (1 to 600, default 300). Each entry is `line: text`. The header gives the number of lines of the file and the number of entries, so you know whether to page. A section header is a comment such as `-- ---------- tanks ----------`. It changes nothing.
+
+Example: `{"name":"file_outline","arguments":{"project":"my.game","filter":"tank"}}`
+
+Errors: `E_NOT_FOUND` (project or file), `E_BINARY`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string",
+      "description": "The project id from list_projects."
+    },
+    "path": {
+      "type": "string",
+      "description": "The script. Default main.lua (or main.js)."
+    },
+    "offset": {
+      "type": "integer",
+      "description": "Skip this many entries, to page. Default 0."
+    },
+    "max_entries": {
+      "type": "integer",
+      "description": "Most entries to show, 1 to 600. Default 300."
+    },
+    "filter": {
+      "type": "string",
+      "description": "Only entries that contain this text (not case sensitive), for example tank."
+    }
+  },
+  "required": [
+    "project"
   ],
   "additionalProperties": false
 }
@@ -600,6 +656,38 @@ Arguments (JSON schema):
 {
   "type": "object",
   "properties": {}
+}
+```
+
+### `game_screenshot`
+
+Gives you eyes on the running game: a picture of the game screen. It returns the screenshots that play_project took (capture), or takes one now of the game that is on screen (now true), also while the user plays in the Studio. Needs no Write switch.
+
+Two ways to use it. 1) Call play_project with capture, for example [1, 3, 5], then call game_screenshot with wait_seconds 6: it waits until the last shot is taken and answers with all of them in one picture, read left to right and top to bottom, with the second of each shot. 2) Send now true while a game is on the screen (the Studio's Scene tab, or the game screen) and you get a picture of what the user sees. With no arguments it gives the shots of the last round again.
+
+Use it to check what Lua does and the mesh tools cannot show: a suspension, scrolling tracks, a recoil, the camera, the effects. Each shot is shrunk so that its longest side is at most 400 pixels and at most 12 shots are kept. Only the game's own GL surface is read, never the rest of the phone's screen. A run in the background draws nothing, so there is nothing to see. If no frame is drawn in time the answer says so: put the Studio on its Scene tab and try again.
+
+Example: `{"name":"game_screenshot","arguments":{"now":true}}`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string",
+      "description": "Optional project id. Only that project's game is read."
+    },
+    "now": {
+      "type": "boolean",
+      "description": "Take one screenshot as soon as the next frame is drawn."
+    },
+    "wait_seconds": {
+      "type": "integer",
+      "description": "Wait up to this many seconds (0 to 30) for shots that are still due. Default 0, or 4 with now."
+    }
+  }
 }
 ```
 
@@ -1151,6 +1239,14 @@ Arguments (JSON schema):
     "time": {
       "type": "number",
       "description": "Seconds into the clip. Default 0."
+    },
+    "times": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 16,
+      "description": "With clip: answer with where every part is (centre and size) at each of these times, instead of the usual report. For example [0, 0.25, 0.5, 0.75]."
     }
   },
   "required": [
@@ -1217,6 +1313,12 @@ Arguments (JSON schema):
     "time": {
       "type": "number",
       "description": "Seconds into the clip. Default 0."
+    },
+    "frames": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 16,
+      "description": "With clip: one PNG with this many frames spread over the clip (a filmstrip, four to a row), to see the motion. Draws one view (default iso, size default 192)."
     }
   },
   "required": [
@@ -2491,6 +2593,41 @@ Arguments (JSON schema):
 }
 ```
 
+### `save_progress`
+
+Saves the progress notes of a project (notes/progress.md.txt) so the next chat, or another AI, continues where this one stopped. Send text: the goal, what is done, what is in progress, the next steps, file names and key numbers. By default the text replaces the notes and the old notes are kept in notes/progress_history.md.txt; with mode append a dated entry is added to the end instead. pocketlight_status and list_files hand the notes to the next AI by themselves. Needs the Write switch on the phone.
+
+Saves the progress notes of a project (notes/progress.md.txt) so the next chat, or another AI, continues where this one stopped. Send text: the goal, what is done, what is in progress, the next steps, file names and key numbers. By default the text replaces the notes and the old notes are kept in notes/progress_history.md.txt; with mode append a dated entry is added to the end instead. pocketlight_status and list_files hand the notes to the next AI by themselves.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "replace",
+        "append"
+      ]
+    },
+    "agent": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
 ### `lock_file`
 
 Holds a file for one AI so another AI cannot write it. Send your agent name. The hold ends after seconds (default 300, at most 900) or with unlock_file. Everyone can still read the file. It covers write_file, replace_in_file, edit_object, add_object and set_controls. Needs the Write switch on the phone.
@@ -2709,6 +2846,8 @@ Log lines in the project's own log: `mcp: play requested (N s limit)`, `mcp: pla
 
 Example: `{"name":"play_project","arguments":{"project":"my.game","seconds":20}}`, wait about 20 seconds, then `read_log` with `project` `my.game`.
 
+Screenshots: send capture, for example [1, 3, 5], to have the game screen photographed at those seconds of the run (up to 12 shots), then call game_screenshot with wait_seconds to see them in one picture. It needs the Studio's Scene tab on screen, because a game is drawn only there; a background run draws nothing, so capture is ignored there and the answer says so.
+
 Arguments (JSON schema):
 
 ```json
@@ -2722,6 +2861,13 @@ Arguments (JSON schema):
     "seconds": {
       "type": "integer",
       "description": "How long to let it run, 1 to 30. Default 30."
+    },
+    "capture": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "description": "Seconds into the run at which to take a screenshot of the game screen, for example [1, 3, 5] (up to 12). Read them with game_screenshot. Needs the Studio's Scene tab on screen: a background run draws nothing."
     }
   },
   "required": [

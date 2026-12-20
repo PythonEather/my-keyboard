@@ -29,7 +29,9 @@ class McpLine(
     /** Set on a failure: one of [McpError] codes. */
     val code: String? = null,
     /** Set on a failure: what to try next. */
-    val hint: String? = null
+    val hint: String? = null,
+    /** 12.2.0 beta 84: true when the tool changes a project (it is not read-only), for the live view on the MCP page. */
+    val change: Boolean = false
 )
 
 class McpConsole(private val max: Int = MAX) {

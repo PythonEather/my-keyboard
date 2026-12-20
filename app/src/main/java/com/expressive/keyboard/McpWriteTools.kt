@@ -175,6 +175,32 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
             }
             put(p, s, path, now, manifest = true, agent = agentOf(a), ifVersion = a.optString("if_version"))
         },
+        tool("save_progress", "Saves the progress notes of a project (notes/progress.md.txt) so the next chat, or another AI, continues where this one stopped. Send text: the goal, what is done, what is in progress, the next steps, file names and key numbers. By default the text replaces the notes and the old notes are kept in notes/progress_history.md.txt; with mode append a dated entry is added to the end instead. pocketlight_status and list_files hand the notes to the next AI by themselves.", """""text":{"type":"string"},"mode":{"type":"string","enum":["replace","append"]},"agent":{"type":"string"}""") { a, p, s ->
+            val notes = (a.opt("text") as? String)?.trim().orEmpty()
+            if (notes.isEmpty()) fail("Missing text argument \"text\".", "Send the notes: goal, done, in progress, next steps, file names and key numbers.")
+            if (notes.length > 60_000) fail("The notes are ${notes.length} characters; the limit is 60000.", "Keep the notes short: what the next chat needs, not a log.")
+            val mode = a.optString("mode").ifBlank { "replace" }.lowercase()
+            if (mode != "replace" && mode != "append") fail("mode must be replace or append (got \"$mode\").", "Send replace or append.")
+            val agent = agentOf(a)
+            val have = PluginPackage.list(s).map { it.path }
+            val path = McpToolbox.PROGRESS_FILES.firstOrNull { it in have } ?: McpToolbox.PROGRESS_FILES[0]
+            val old = if (path in have) text(s, path) else ""
+            val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date())
+            val historyPath = "notes/progress_history.md.txt"
+            var fresh = s
+            var kept = false
+            if (mode == "replace" && old.isNotBlank() && old.trim() != notes) {
+                val before = if (historyPath in have) text(s, historyPath) else ""
+                var joined = before + (if (before.isEmpty()) "" else "\n\n") + "## Replaced " + stamp + "\n" + old.trim() + "\n"
+                if (joined.length > 60_000) joined = joined.takeLast(60_000)
+                put(p, s, historyPath, joined, agent = agent)
+                fresh = w.stored(p) ?: s
+                kept = true
+            }
+            val body = if (mode == "append") (if (old.isBlank()) "" else old.trimEnd() + "\n\n") + "## " + stamp + "\n" + notes + "\n" else notes + "\n"
+            val saved = put(p, fresh, path, body, agent = agent)
+            saved + " The notes are ${body.length} characters." + (if (kept) " The old notes are kept in $historyPath." else "")
+        },
         tool("lock_file", "Holds a file for one AI so another AI cannot write it. Send your agent name. The hold ends after seconds (default 300, at most 900) or with unlock_file. Everyone can still read the file. It covers write_file, replace_in_file, edit_object, add_object and set_controls.", """$file,"agent":{"type":"string"},"seconds":{"type":"integer"}""") { a, p, _ ->
             val agent = agentOf(a).ifEmpty { fail("Missing \"agent\".", "Send a short name for yourself, for example \"claude\".") }
             val secs = (a.opt("seconds") as? Number)?.toInt() ?: McpFileLocks.DEFAULT_SECONDS

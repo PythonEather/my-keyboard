@@ -28,7 +28,7 @@ internal object MeshRead {
 
     /** The same number as MeshLit uses for the half height of the field of view. */
     private const val TAN_HALF = 0.4663f
-    private const val BACKGROUND = 0xFF2B2F36.toInt()
+    internal const val BACKGROUND = 0xFF2B2F36.toInt()
 
     private fun f(v: Float): String = String.format(Locale.US, "%.2f", v)
 

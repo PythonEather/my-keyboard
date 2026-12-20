@@ -440,7 +440,7 @@ class MeshEditTest {
         for (i in 1 until EditMesh.MAX_PARTS) st = MeshOps.addPart(MeshOps.add(st, MeshPrims.build("box", green)), "p$i")
         assertEquals(EditMesh.MAX_PARTS, st.mesh.parts.size)
         val text = msgOf { MeshOps.addPart(MeshOps.add(st, MeshPrims.build("box", green)), "one_more") }
-        assertTrue(text, text!!.contains("32 parts"))
+        assertTrue(text, text!!.contains("64 parts"))
     }
 
     @Test fun aPartKeepsItsPivotOnItWhenItIsMovedAsAWhole() {

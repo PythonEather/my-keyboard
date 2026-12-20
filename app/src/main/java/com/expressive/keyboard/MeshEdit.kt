@@ -106,7 +106,7 @@ internal class EditMesh(
         val EMPTY = EditMesh(FloatArray(0), emptyList())
         const val MAX_VERTICES = 40_000
         const val MAX_FACES = 20_000
-        const val MAX_PARTS = 32
+        const val MAX_PARTS = 64
     }
 }
 

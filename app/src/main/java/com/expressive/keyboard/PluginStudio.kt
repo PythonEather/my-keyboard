@@ -404,6 +404,9 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     val externalRev = StudioExternal.rev
     LaunchedEffect(id, externalRev) {
         if (externalRev == 0 || StudioExternal.lastProject != id || !loaded) return@LaunchedEffect
+        // 12.2.0 beta 84: say what the AI just changed (a newer change cancels this one, so a long build shows the latest)
+        kotlinx.coroutines.delay(350)
+        McpActivity.latestChange(McpRuntime.console.snapshot(), id, System.currentTimeMillis())?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
         val r = withContext(Dispatchers.IO) {
             if (isPkg) {
                 val stored = PluginRepository.exportSource(context, plugin)?.second.orEmpty()

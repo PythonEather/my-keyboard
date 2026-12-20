@@ -69,7 +69,7 @@ object McpTeam {
     private val IDS = listOf("A", "B", "C", "D")
 
     /** Tools that every slot may call. */
-    private val OPEN_NAMES = setOf("file_locks", "unlock_file", "team_board", "post_note", "read_notes", "add_task", "claim_task", "set_task")
+    private val OPEN_NAMES = setOf("save_progress", "file_locks", "unlock_file", "team_board", "post_note", "read_notes", "add_task", "claim_task", "set_task")
 
     /** Tools that write a file: the permission depends on the path (see [pathPermission]). */
     private val PATH_NAMES = setOf("write_file", "replace_in_file", "lock_file", "move_file", "delete_file")
