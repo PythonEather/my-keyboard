@@ -184,4 +184,40 @@ class PerfTicksTest {
         PerfTicks.on = true
         assertEquals(0L, PerfTicks.tickCount())
     }
+
+    // ---- 12.2.0 beta 81: the ticker's step has a margin going back up, and a higher line on the game screen
+
+    @Test
+    fun stepGoesDownOnTheOldLinesInTheKeyboard() {
+        assertEquals(15L, PerfTicks.nextStep(15L, 5.0f, false))
+        assertEquals(32L, PerfTicks.nextStep(15L, 7.0f, false))
+        assertEquals(66L, PerfTicks.nextStep(15L, 15.0f, false))
+    }
+
+    @Test
+    fun aCostOnTheLineNoLongerFlipsTheStep() {
+        // on the slow step a cost of 12 ms (under the 14 ms line, over the 11 ms exit line) stays slow
+        assertEquals(66L, PerfTicks.nextStep(66L, 12.0f, false))
+        // under the exit line it goes back to 32 ms
+        assertEquals(32L, PerfTicks.nextStep(66L, 10.0f, false))
+        // a middle step stays while the cost is over 4.5 ms
+        assertEquals(32L, PerfTicks.nextStep(32L, 5.0f, false))
+        assertEquals(15L, PerfTicks.nextStep(32L, 4.0f, false))
+    }
+
+    @Test
+    fun theGameScreenKeepsThirtyTicksForACostOfFourteenToTwentyMs() {
+        assertEquals(32L, PerfTicks.nextStep(32L, 17.0f, true))
+        assertEquals(66L, PerfTicks.nextStep(32L, 26.0f, true))
+        assertEquals(66L, PerfTicks.nextStep(66L, 22.0f, true))
+        assertEquals(32L, PerfTicks.nextStep(66L, 15.0f, true))
+    }
+
+    @Test
+    fun costByStepIsRecorded() {
+        ticks(40, 17L, 66L, 12.0, 12.0)
+        val c = PerfTicks.stepCosts()
+        assertTrue(c[0] > 0.0)
+        assertEquals(-1.0, c[1], 0.0001)
+    }
 }

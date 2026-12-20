@@ -53,7 +53,7 @@ internal object FullBackup {
      * [parts] (12.1.0 beta 5, see [BackupParts]): null saves everything the two flags allow, as before; a set saves only those parts and
      * the manifest says which, so a restore knows what the file holds and leaves the rest of the phone alone.
      */
-    fun export(context: Context, out: OutputStream, personal: Boolean, keys: Boolean, parts: Set<String>? = null) {
+    fun export(context: Context, out: OutputStream, personal: Boolean, keys: Boolean, parts: Set<String>? = null, between: (() -> Unit)? = null) {
         WordPredictorEngine.flush()
         TypingHistory.flush(context)
         Thread.sleep(500)
@@ -72,6 +72,7 @@ internal object FullBackup {
                 .toString())
             val prefFiles = File(context.applicationInfo.dataDir, "shared_prefs").listFiles().orEmpty()
             for (file in prefFiles) {
+                between?.invoke()   // 12.2.0 beta 81: the automatic copy waits here while the keyboard or a game screen is on
                 if (file.extension != "xml") continue
                 val name = file.nameWithoutExtension
                 if (!PREF_NAME.matches(name) || name in DEVICE_PREFS || (!personal && name in PERSONAL_PREFS)) continue
@@ -98,6 +99,7 @@ internal object FullBackup {
             }
             val root = context.filesDir
             root.walkTopDown().filter { it.isFile && it.extension != "tmp" }.forEach { file ->
+                between?.invoke()
                 val path = file.relativeTo(root).invariantSeparatorsPath
                 val top = path.substringBefore('/')
                 if ((personal || top !in PERSONAL_FILES) && (parts == null || BackupParts.ofFile(top) in parts)) {

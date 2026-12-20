@@ -37,9 +37,38 @@ object PerfTicks {
     // These mirror ScriptFrameTicker (Overlay.kt). If the ticker's steps change, change them here too.
     private const val STEP_SLOW_MS = 66L
     private const val STEP_MID_MS = 32L
+    private const val STEP_FAST_MS = 15L
     private const val SLOW_COST_MS = 14
     private const val MID_COST_MS = 6
     private const val REST_COST_MS = 8
+
+    /** 12.2.0 beta 81: the same limit on the game screen (its own Activity: nobody types there, so the main thread can give the script more). */
+    const val SLOW_COST_GAME_MS = 24
+
+    /** 12.2.0 beta 81: a step is left only when the cost has fallen this far under the line that chose it (beta 80 had no margin). */
+    private const val SLOW_EXIT_MARGIN_MS = 3f
+    private const val MID_EXIT_MARGIN_MS = 1.5f
+
+    /**
+     * 12.2.0 beta 81: the ticker's choice of step, in one place for the ticker (Overlay.kt) and this recorder.
+     * [prevStep] is the step it used before (15, 32 or 66), [costMs] its smoothed tick cost, [gameScreen] whether the game runs on its own screen.
+     * Going down uses the old lines (above 6 ms: 32 ms, above 14 ms: 66 ms; 24 ms instead of 14 on the game screen). Going up needs the cost to be
+     * under the line by a margin, so a cost that sits on a line no longer flips the step, and on the game screen a script of 12 to 17 ms per tick
+     * (which beta 80 held at 15 ticks a second) keeps 30.
+     */
+    fun nextStep(prevStep: Long, costMs: Float, gameScreen: Boolean): Long {
+        val slowIn = if (gameScreen) SLOW_COST_GAME_MS.toFloat() else SLOW_COST_MS.toFloat()
+        val slowOut = slowIn - SLOW_EXIT_MARGIN_MS
+        val midIn = MID_COST_MS.toFloat()
+        val midOut = midIn - MID_EXIT_MARGIN_MS
+        return if (prevStep >= STEP_SLOW_MS) {
+            if (costMs >= slowOut) STEP_SLOW_MS else if (costMs >= midOut) STEP_MID_MS else STEP_FAST_MS
+        } else if (prevStep >= STEP_MID_MS) {
+            if (costMs > slowIn) STEP_SLOW_MS else if (costMs >= midOut) STEP_MID_MS else STEP_FAST_MS
+        } else {
+            if (costMs > slowIn) STEP_SLOW_MS else if (costMs > midIn) STEP_MID_MS else STEP_FAST_MS
+        }
+    }
 
     private class Bucket(val sec: Long, val allocAt: Long) {
         var ticks = 0
@@ -91,6 +120,16 @@ object PerfTicks {
     private var inTick = false
     private var pendingPushNs = 0L
 
+    // 12.2.0 beta 81: what a tick costs on each step, and how often the step changed
+    private var costSlowSum = 0.0
+    private var costSlowN = 0L
+    private var costMidSum = 0.0
+    private var costMidN = 0L
+    private var costFastSum = 0.0
+    private var costFastN = 0L
+    private var stepLast = 0L
+    private var stepChanges = 0L
+
     // ------------------------------------------------------------------------------------------------ recording
 
     /** The ticker is about to call the scripts' frame event. kb.scene calls until [tick] count as part of this tick. */
@@ -127,6 +166,9 @@ object PerfTicks {
             gapHist[minOf(dtMs.toInt(), gapHist.size - 1)]++
         }
         if (stepMs >= 50L) stepSlow++ else if (stepMs >= 25L) stepMid++ else stepFast++
+        if (stepMs >= 50L) { costSlowSum += cost; costSlowN++ } else if (stepMs >= 25L) { costMidSum += cost; costMidN++ } else { costFastSum += cost; costFastN++ }
+        if (stepLast != 0L && stepLast != stepMs) stepChanges++
+        stepLast = stepMs
         smoothSum += smoothedCostMs
         if (heldMs > 0L) {
             held++
@@ -183,12 +225,26 @@ object PerfTicks {
         smoothSum = 0.0; held = 0L; heldSum = 0L
         firstMs = 0L; lastMs = 0L
         inTick = false; pendingPushNs = 0L
+        costSlowSum = 0.0; costSlowN = 0L; costMidSum = 0.0; costMidN = 0L; costFastSum = 0.0; costFastN = 0L
+        stepLast = 0L; stepChanges = 0L
         total.ticks = 0; total.costMs = 0.0; total.costMax = 0.0; total.pushInTickMs = 0.0; total.stepSum = 0L
         total.pushes = 0; total.pushMs = 0.0; total.pushMax = 0.0; total.objects = 0L; total.created = 0L
     }
 
     @Synchronized
     fun tickCount(): Long = total.ticks.toLong()
+
+    /** 12.2.0 beta 81: the average tick cost in ms on the slow (66 ms), middle (32 ms) and fast (15 ms) step; -1 for a step that was never used. */
+    @Synchronized
+    fun stepCosts(): DoubleArray = doubleArrayOf(
+        if (costSlowN > 0L) costSlowSum / costSlowN else -1.0,
+        if (costMidN > 0L) costMidSum / costMidN else -1.0,
+        if (costFastN > 0L) costFastSum / costFastN else -1.0
+    )
+
+    /** 12.2.0 beta 81: how many times the ticker changed its step. */
+    @Synchronized
+    fun stepFlips(): Long = stepChanges
 
     // ------------------------------------------------------------------------------------------------ the numbers
 
@@ -257,7 +313,7 @@ object PerfTicks {
         out.add(
             "The ticker's step: " + share(f.fastShare) + "% of ticks on 15 ms (60 per second), " + share(f.midShare) + "% on 32 ms (30 per second), " + share(f.slowShare) +
                 "% on 66 ms (15 per second). Its smoothed tick cost averaged " + f1(f.smoothedAvg) + " ms: above " + MID_COST_MS + " ms it steps down to 32 ms, above " +
-                SLOW_COST_MS + " ms to 66 ms."
+                SLOW_COST_MS + " ms to 66 ms (" + SLOW_COST_GAME_MS + " ms on the game screen), and it goes back up only after the cost has fallen 3 ms under that line."
         )
         when {
             f.perSecond >= 27.0 -> out.add("The script ticks " + f0(f.perSecond) + " times a second, so the ticker is not what holds the scene back.")
@@ -349,6 +405,10 @@ object PerfTicks {
     @Synchronized
     fun reportBlock(): String? {
         if (total.ticks == 0) return null
-        return "Script ticks (every call of the frame event, nothing skipped, no switch needed):\n" + verdictText() + "\n\n" + timelineText(15)
+        val sc = stepCosts()
+        fun at(v: Double) = if (v >= 0.0) f1(v) + " ms" else "never used"
+        val steps = "Cost by step: a tick costs " + at(sc[0]) + " on the 66 ms step, " + at(sc[1]) + " on the 32 ms step, " + at(sc[2]) + " on the 15 ms step; " +
+            "the step changed " + stepChanges + " times."
+        return "Script ticks (every call of the frame event, nothing skipped, no switch needed):\n" + verdictText() + "\n  " + steps + "\n\n" + timelineText(15)
     }
 }

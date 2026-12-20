@@ -24,6 +24,17 @@
 #define LUAPROF_SLOTS 512       /* hash slots; a power of two is not needed */
 #define LUAPROF_LIMIT 440       /* functions kept; more are counted together as "other" */
 
+#define LUAPROF_CALLERS 3       /* 12.2.0 beta 81: callers kept per function */
+
+/* 12.2.0 beta 81: one caller of a function and the self time of the function while that caller had called it. */
+typedef struct {
+    char src[40];
+    char name[28];
+    int line;
+    int used;
+    long long ns;
+} LuaProfCaller;
+
 typedef struct {
     char src[40];               /* short_src of the chunk, cut */
     char name[28];              /* the name the first call used, may be empty */
@@ -31,6 +42,7 @@ typedef struct {
     int used;
     long long ns;               /* self time */
     long long samples;
+    LuaProfCaller callers[LUAPROF_CALLERS];   /* 12.2.0 beta 81: who called it (the callers with the most time; a full list drops the smallest) */
 } LuaProfEntry;
 
 typedef struct {
@@ -78,6 +90,52 @@ static void luaprof_mark(LuaProf *p) {
     if (p) p->last = luaprof_now();
 }
 
+/*
+ * 12.2.0 beta 81: notes the function that called the running one (level 1 of the stack), so the report can say not only that a small helper is hot
+ * but which loop calls it. Keeps the LUAPROF_CALLERS callers with the most time; when all slots are taken the smallest one is replaced.
+ */
+static void luaprof_note_caller(LuaProfEntry *e, lua_State *L, long long dt) {
+    lua_Debug up;
+    const char *src = "[top]";
+    const char *name = "";
+    int line = 0;
+    if (lua_getstack(L, 1, &up) && lua_getinfo(L, "Sn", &up)) {
+        if (up.what && up.what[0] == 'C') {
+            src = "[C]";
+        } else {
+            src = up.short_src;
+            line = up.linedefined;
+        }
+        if (up.name) name = up.name;
+    }
+    LuaProfCaller *hit = NULL, *freeSlot = NULL, *weakest = NULL;
+    for (int k = 0; k < LUAPROF_CALLERS; k++) {
+        LuaProfCaller *c = &e->callers[k];
+        if (!c->used) {
+            if (!freeSlot) freeSlot = c;
+            continue;
+        }
+        if (c->line == line && strncmp(c->src, src, sizeof(c->src) - 1) == 0) {
+            hit = c;
+            break;
+        }
+        if (!weakest || c->ns < weakest->ns) weakest = c;
+    }
+    if (hit) {
+        if (hit->name[0] == 0 && name[0]) strncpy(hit->name, name, sizeof(hit->name) - 1);
+        hit->ns += dt;
+        return;
+    }
+    LuaProfCaller *t = freeSlot ? freeSlot : weakest;
+    if (!t) return;
+    memset(t, 0, sizeof(*t));
+    t->used = 1;
+    t->line = line;
+    strncpy(t->src, src, sizeof(t->src) - 1);
+    strncpy(t->name, name, sizeof(t->name) - 1);
+    t->ns = dt;
+}
+
 /* Called by the count hook. ar is the record the hook was given. */
 static void luaprof_sample(LuaProf *p, lua_State *L, lua_Debug *ar) {
     if (!p || !p->tab) return;
@@ -114,12 +172,14 @@ static void luaprof_sample(LuaProf *p, lua_State *L, lua_Debug *ar) {
             e->ns = dt;
             e->samples = 1;
             p->count++;
+            luaprof_note_caller(e, L, dt);
             return;
         }
         if (e->line == line && strncmp(e->src, src, sizeof(e->src) - 1) == 0) {
             if (e->name[0] == 0 && name[0]) strncpy(e->name, name, sizeof(e->name) - 1);
             e->ns += dt;
             e->samples++;
+            luaprof_note_caller(e, L, dt);
             return;
         }
     }
@@ -159,13 +219,27 @@ static void luaprof_clean(char *out, size_t cap, const char *in) {
     out[i] = 0;
 }
 
-/* One line for the report: "ns<TAB>samples<TAB>name<TAB>src:line". */
+/* One line for the report: "ns<TAB>samples<TAB>name<TAB>src:line<TAB>callers"; callers is "name@src:line=ns;name@src:line=ns" (12.2.0 beta 81), empty when none. */
 static void luaprof_format(const LuaProf *p, int i, char *buf, size_t cap) {
     const LuaProfEntry *e = &p->tab[i];
     char name[sizeof(e->name)], src[sizeof(e->src)];
     luaprof_clean(name, sizeof(name), e->name);
     luaprof_clean(src, sizeof(src), e->src);
-    snprintf(buf, cap, "%lld\t%lld\t%s\t%s:%d", e->ns, e->samples, name, src, e->line);
+    int n = snprintf(buf, cap, "%lld\t%lld\t%s\t%s:%d\t", e->ns, e->samples, name, src, e->line);
+    if (n < 0 || (size_t)n >= cap) return;
+    size_t pos = (size_t)n;
+    int first = 1;
+    for (int k = 0; k < LUAPROF_CALLERS; k++) {
+        const LuaProfCaller *c = &e->callers[k];
+        if (!c->used) continue;
+        char cn[sizeof(c->name)], cs[sizeof(c->src)];
+        luaprof_clean(cn, sizeof(cn), c->name);
+        luaprof_clean(cs, sizeof(cs), c->src);
+        int w = snprintf(buf + pos, cap - pos, "%s%s@%s:%d=%lld", first ? "" : ";", cn, cs, c->line, c->ns);
+        if (w < 0 || (size_t)w >= cap - pos) break;
+        pos += (size_t)w;
+        first = 0;
+    }
 }
 
 #endif

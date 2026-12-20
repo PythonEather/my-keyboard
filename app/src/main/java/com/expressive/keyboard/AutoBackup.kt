@@ -44,6 +44,53 @@ internal object AutoBackup {
 
     private val busy = AtomicBoolean(false)
 
+    // 12.2.0 beta 81: what the last copy of this run cost (for the report), and the pause between files
+    @Volatile private var runAtMs = 0L
+    @Volatile private var runTookMs = 0L
+    @Volatile private var runCpuMs = 0L
+    @Volatile private var runPausedMs = 0L
+    @Volatile private var runUrgent = false
+
+    /**
+     * 12.2.0 beta 81: called between the files of a copy. An automatic copy waits here while the keyboard or a game screen is on, so a copy that
+     * started while nothing was open no longer runs on under a game (the report of beta 80 showed this thread using 20% of a core during a game).
+     * A copy the person asked for, or one made just before a part is switched off, never waits.
+     */
+    private fun waitForQuiet() {
+        if (runUrgent) return
+        var waited = 0L
+        while ((GameHost.keyboardWindowShown || ScriptHost.screenInActivity) && waited < 20L * 60_000L) {
+            Thread.sleep(1_000L)
+            waited += 1_000L
+        }
+        runPausedMs += waited
+    }
+
+    /** One report line about the automatic copy: the settings, and what the last copy of this run cost. */
+    fun reportLine(context: Context): String {
+        val app = context.applicationContext
+        val sched = when (schedule(app)) {
+            DAILY -> "every day"
+            WEEKLY -> "every week"
+            else -> "only after updates"
+        }
+        val head = "Automatic backup: " + (if (enabled(app)) "on, $sched" else "off") + ", newest " + keep(app) + " copies kept in " + whereText()
+        if (runAtMs == 0L) return head + "; no copy was made in this run of the app" + (lastNote(app).takeIf { it.isNotEmpty() }?.let { " (last saved: $it)" } ?: "")
+        return head + "; last copy of this run: " + lastNote(app) + ", took " + runTookMs / 1000L + " s, its thread used " + runCpuMs / 1000L + " s of CPU, waited " +
+            runPausedMs / 1000L + " s for the keyboard or a game screen"
+    }
+
+    /** The numbers of the last copy for the diagnosis at the top of the report. */
+    internal fun lastRunInfo(context: Context): DxBackup {
+        val app = context.applicationContext
+        val sched = when (schedule(app)) {
+            DAILY -> "every day"
+            WEEKLY -> "every week"
+            else -> "only after updates"
+        }
+        return DxBackup(runAtMs > 0L, runTookMs, runCpuMs, runPausedMs, lastNote(app), keep(app), sched, enabled(app))
+    }
+
     private fun sp(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun enabled(context: Context): Boolean = sp(context).getBoolean(ENABLED, true)
@@ -111,8 +158,15 @@ internal object AutoBackup {
                         waited += 5_000L
                     }
                 }
+                runUrgent = reason == "manual" || reason == "before-off"
+                runPausedMs = 0L
+                val startedAt = android.os.SystemClock.elapsedRealtime()
+                val cpuStart = android.os.Debug.threadCpuTimeNanos()
                 val note = runCatching { create(app, reason) }
                     .fold({ it }, { "failed: " + (it.message ?: it.javaClass.simpleName) })
+                runTookMs = android.os.SystemClock.elapsedRealtime() - startedAt
+                runCpuMs = (android.os.Debug.threadCpuTimeNanos() - cpuStart) / 1_000_000L
+                runAtMs = System.currentTimeMillis()
                 sp(app).edit().putLong(LAST_AT, System.currentTimeMillis()).putInt(LAST_VERSION, BuildConfig.VERSION_CODE).putString(LAST_NOTE, note).apply()
             } catch (_: InterruptedException) {
                 // the process is going away: nothing to do
@@ -151,7 +205,7 @@ internal object AutoBackup {
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("Could not create the file in Download")
         try {
             val out = resolver.openOutputStream(uri) ?: error("Could not open the file")
-            out.use { FullBackup.export(app, it, personal, keys, parts) }
+            out.use { FullBackup.export(app, it, personal, keys, parts, between = { waitForQuiet() }) }
             val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
             resolver.update(uri, done, null, null)
             return resolver.query(uri, arrayOf(MediaStore.MediaColumns.SIZE), null, null, null)?.use { c ->
@@ -169,7 +223,7 @@ internal object AutoBackup {
         val part = File(dir, "$name.part")
         val target = File(dir, name)
         try {
-            part.outputStream().use { FullBackup.export(app, it, personal, keys, parts) }
+            part.outputStream().use { FullBackup.export(app, it, personal, keys, parts, between = { waitForQuiet() }) }
             check(part.renameTo(target)) { "Could not finish the file" }
             return target.length()
         } catch (t: Throwable) {

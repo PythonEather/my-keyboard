@@ -1545,7 +1545,7 @@ Java_com_expressive_keyboard_LuaPluginRuntime_nativeSetFlat(JNIEnv *env, jobject
 /*
  * 12.1.0 beta 18: the Lua profiler of one runtime (Diagnostics -> Performance -> "Lua profiler"; see lua_profile.h).
  * op 0: stop and free. op 1: start, or start counting again; does nothing when the VM still uses the old count-hook deadline (that hook is taken).
- * op 2: the slowest functions as ["total_ns<TAB>other_ns<TAB>functions", "ns<TAB>samples<TAB>name<TAB>src:line", ...]; null while it is off.
+ * op 2: the slowest functions as ["total_ns<TAB>other_ns<TAB>functions", "ns<TAB>samples<TAB>name<TAB>src:line<TAB>callers", ...]; null while it is off.
  */
 JNIEXPORT jobjectArray JNICALL
 Java_com_expressive_keyboard_LuaPluginRuntime_nativeProfile(JNIEnv *env, jobject owner, jlong handle, jint op, jint top) {
@@ -1575,7 +1575,7 @@ Java_com_expressive_keyboard_LuaPluginRuntime_nativeProfile(JNIEnv *env, jobject
     int n = luaprof_top(plugin->prof, top, idx);
     jobjectArray result = (*env)->NewObjectArray(env, n + 1, J.string, NULL);
     if (!result) return NULL;
-    char buf[200];
+    char buf[640];   /* 12.2.0 beta 81: room for the callers of a function */
     snprintf(buf, sizeof(buf), "%lld\t%lld\t%d", plugin->prof->total_ns, plugin->prof->other_ns, plugin->prof->count);
     for (int i = -1; i < n; i++) {
         if (i >= 0) luaprof_format(plugin->prof, idx[i], buf, sizeof(buf));

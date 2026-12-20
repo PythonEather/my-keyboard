@@ -40,7 +40,7 @@ int main(void) {
     lua_sethook(L, NULL, 0, 0);
     int idx[5];
     int n = luaprof_top(prof, 5, idx);
-    char line[160];
+    char line[640];
     printf("total %.1f ms, other %.1f ms, %d functions\n", prof->total_ns / 1e6, prof->other_ns / 1e6, prof->count);
     for (int i = 0; i < n; i++) { luaprof_format(prof, idx[i], line, sizeof(line)); printf("  %s\n", line); }
     if (n < 2) { printf("FAIL: fewer than two functions\n"); return 1; }

@@ -863,12 +863,14 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             recSceneNs = 0L; recCollectNs = 0L; recGroupNs = 0L; recSwapNs = 0L; recDraws = 0; recObjs = 0; recCalls = 0
             snapNs = 0L
             val startNs = System.nanoTime()
+            val cpuStartNs = android.os.Debug.threadCpuTimeNanos()   // 12.2.0 beta 81: the CPU time this thread itself uses for the frame
             val t = ((SystemClock.elapsedRealtimeNanos() - t0) / 1_000_000_000.0 % 3600.0).toFloat()
             gpuTimer.begin()
             val drawn = draw(p, t, n++)
             gpuTimer.end()   // a draw that left early leaves its query open; end() does nothing when it is already closed
             if (!drawn) break
             val cost = System.nanoTime() - startNs
+            val cpuNs = android.os.Debug.threadCpuTimeNanos() - cpuStartNs
             GlSupport.recordDraw(cost)
             val shown = startNs + cost
             val gapNs = if (lastShownNs != 0L) shown - lastShownNs else 0L
@@ -879,7 +881,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             if (PerfRecorder.on) {
                 PerfRecorder.frame(
                     layerId, gapNs, cost, recSceneNs, recCollectNs, recGroupNs, snapNs, recSwapNs, recDraws, recObjs, recCalls, idlePasses,
-                    (scaleOf(p.item) * quality * 100).roundToInt(), GlThermal.status, GlTier.current.id, GameHost.attached
+                    (scaleOf(p.item) * quality * 100).roundToInt(), GlThermal.status, GlTier.current.id, GameHost.attached, cpuNs
                 )
             }
             lastShownNs = shown

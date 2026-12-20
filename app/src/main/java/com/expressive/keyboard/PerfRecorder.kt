@@ -81,12 +81,17 @@ object PerfRecorder {
         var onGame = false
         /** 12.2.0 beta 31: how many of the frames were drawn on the game screen (onGame is only the state of the last frame). */
         var gameFrames = 0L
+        /** 12.2.0 beta 81: the GL thread's own CPU time and the draw time of the frames that had it measured. */
+        var cpuSum = 0.0
+        var cpuDrawSum = 0.0
     }
 
     /** One slow frame with where its time went. [prepMs] is collect plus sort and groups. */
     class Spike(
         val atMs: Long, val layer: String, val gapMs: Double, val drawMs: Double, val sceneMs: Double, val prepMs: Double,
-        val swapMs: Double, val skips: Int, val objs: Int, val draws: Int
+        val swapMs: Double, val skips: Int, val objs: Int, val draws: Int,
+        /** 12.2.0 beta 81: the CPU time the GL thread itself used for this frame, in ms (-1 when not measured). A frame whose wall time is far above it was waiting, not working. */
+        val cpuMs: Double = -1.0
     )
 
     class Mark(val atMs: Long, val label: String)
@@ -119,7 +124,8 @@ object PerfRecorder {
     @Synchronized
     fun frame(
         layer: String, gapNs: Long, drawNs: Long, sceneNs: Long, collectNs: Long, groupNs: Long, snapNs: Long, swapNs: Long,
-        draws: Int, objs: Int, calls: Int, skips: Int, scalePct: Int, heat: Int, tier: String, onGameScreen: Boolean
+        draws: Int, objs: Int, calls: Int, skips: Int, scalePct: Int, heat: Int, tier: String, onGameScreen: Boolean,
+        cpuNs: Long = -1L
     ) {
         if (!on) return
         val now = clock()
@@ -138,6 +144,10 @@ object PerfRecorder {
         val snap = snapNs / 1e6
         val swap = swapNs / 1e6
         val gap = gapNs / 1e6
+        if (cpuNs >= 0L) {
+            l.cpuSum += cpuNs / 1e6
+            l.cpuDrawSum += draw
+        }
         val idle = gap >= IDLE_GAP_MS && skips > 0
         val counted = gapNs > 0L && gap < 2000.0 && !idle
         if (idle) l.idleGaps++
@@ -148,7 +158,7 @@ object PerfRecorder {
         if (counted) {
             l.gapHist[minOf(gap.toInt(), l.gapHist.size - 1)]++
             if (gap > 50.0) l.over50++
-            if (gap >= SPIKE_MIN_MS) noteSpike(Spike(now, layer, gap, draw, scene, collect + group, swap, skips, objs, draws))
+            if (gap >= SPIKE_MIN_MS) noteSpike(Spike(now, layer, gap, draw, scene, collect + group, swap, skips, objs, draws, if (cpuNs >= 0L) cpuNs / 1e6 else -1.0))
         }
     }
 
@@ -224,6 +234,27 @@ object PerfRecorder {
         marks.clear()
         envSec = -1L
         PerfTicks.reset()
+    }
+
+    /** 12.2.0 beta 81: the slowest frames recorded, slowest first (a copy). */
+    @Synchronized
+    fun spikeList(): List<Spike> = ArrayList(spikes)
+
+    /** 12.2.0 beta 81: the share (0 to 1) of the GL thread's draw time that was its own CPU work, or -1 when it was not measured. The rest was waiting. */
+    @Synchronized
+    fun threadCpuShare(layerId: String): Double {
+        val l = pick(layerId) ?: return -1.0
+        return if (l.cpuDrawSum > 0.0) (l.cpuSum / l.cpuDrawSum).coerceIn(0.0, 1.0) else -1.0
+    }
+
+    /** 12.2.0 beta 81: garbage collections and their milliseconds in the second of a frame, as [runs, ms]; zeros when not known. */
+    @Synchronized
+    fun gcAt(layerId: String, atMs: Long): LongArray {
+        val l = layers[layerId] ?: return longArrayOf(0L, 0L)
+        val sec = atMs / 1000L
+        val i = l.buckets.indexOfFirst { it.sec == sec }
+        if (i < 0 || i + 1 >= l.buckets.size) return longArrayOf(0L, 0L)
+        return longArrayOf(l.buckets[i + 1].gcRuns - l.buckets[i].gcRuns, l.buckets[i + 1].gcMs - l.buckets[i].gcMs)
     }
 
     @Synchronized
@@ -432,6 +463,9 @@ object PerfRecorder {
     /** What a slow frame was, from its own numbers. */
     fun cause(s: Spike): String = when {
         s.gapMs > 0.0 && s.swapMs >= 0.5 * s.gapMs -> "GPU stall (the swap waited)"
+        // 12.2.0 beta 81: the thread's own CPU time says whether a long draw was work or waiting
+        s.cpuMs >= 0.0 && s.drawMs >= 60.0 && s.drawMs >= 0.7 * s.gapMs && s.cpuMs < 0.35 * s.drawMs ->
+            "starved (the GL thread worked " + f0(s.cpuMs) + " ms of its " + f0(s.drawMs) + " ms: it waited for CPU time, a lock or the driver)"
         s.drawMs >= 0.7 * s.gapMs && s.sceneMs > 0.0 && s.prepMs >= 4.0 && s.prepMs >= 0.4 * s.sceneMs -> "scene preparation"
         s.drawMs >= 0.7 * s.gapMs -> "heavy draw"
         s.skips >= 3 -> "scene not updated (script or load)"
@@ -475,6 +509,9 @@ object PerfRecorder {
             sb.append("  GL thread: draw avg ").append(f1(f.drawAvg)).append(" ms, p95 ").append(f.drawP95).append(", worst ").append(f0(f.drawMax))
                 .append(" = scene ").append(f1(f.sceneAvg)).append(" (collect ").append(f1(f.collectAvg)).append(", sort and groups ").append(f1(f.groupAvg))
                 .append(") + snapshot ").append(f1(f.snapAvg)).append(" + swap ").append(f1(f.swapAvg)).append(" + rest ").append(f1(rest)).append('\n')
+            if (l.cpuDrawSum > 0.0) {
+                sb.append("  GL thread CPU: ").append(f0(100.0 * (l.cpuSum / l.cpuDrawSum).coerceIn(0.0, 1.0))).append("% of its draw time was its own CPU work, the rest was waiting (for the GPU, the driver, a lock or the CPU itself)\n")
+            }
             sb.append("  per frame: ").append(f0(f.objsAvg)).append(" objects, ").append(f0(f.drawsAvg)).append(" draw calls, ").append(f0(f.callsAvg))
                 .append(" GL calls, ").append(f1(f.skipsPerFrame)).append(" idle passes waiting for the script\n")
             sb.append("  picture: resolution ").append(f0(f.scaleAvg)).append("% on average, heat level ").append(f.heatMax).append('\n')
@@ -513,7 +550,8 @@ object PerfRecorder {
         for (s in list) {
             sb.append("  -").append((nowMs - s.atMs) / 1000L).append("s ").append(s.layer).append(' ').append(f0(s.gapMs)).append(" ms: draw ").append(f1(s.drawMs))
                 .append(" (scene ").append(f1(s.sceneMs)).append(", prep ").append(f1(s.prepMs)).append(", swap ").append(f1(s.swapMs)).append("), idle passes ").append(s.skips)
-                .append(", ").append(s.objs).append(" objects, ").append(s.draws).append(" draws -> ").append(cause(s)).append(gcNote(layers[s.layer], s.atMs)).append('\n')
+                .append(", ").append(s.objs).append(" objects, ").append(s.draws).append(" draws").append(if (s.cpuMs >= 0.0) ", thread CPU " + f1(s.cpuMs) + " ms" else "")
+                .append(" -> ").append(cause(s)).append(gcNote(layers[s.layer], s.atMs)).append('\n')
         }
         return sb.toString().trimEnd()
     }

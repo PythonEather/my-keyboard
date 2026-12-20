@@ -324,6 +324,9 @@ internal object Diag {
                 .append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
             append("Safe mode: ").append(SafeMode.describe(context)).append('\n')
             append("Hold Enter (last): ").append(HoldEnterLog.last).append('\n')
+            // 12.2.0 beta 81: what is wrong and what to change, read from the recorders below (the details follow it)
+            ReportDiagnosis.block(context)?.let { append('\n').append(it).append("\n\n") }
+            append("===== STARTUP AND TYPING =====\n")
             append('\n').append("Keyboard ready after Android asked for it: ").append(if (readyMs >= 0) "$readyMs ms" else "not measured yet").append('\n')
             append("Cold start (process to first keyboard): ").append(if (s.coldStartMs >= 0) "${s.coldStartMs} ms" else "not measured yet").append('\n')
             append("Service start to first keyboard: ").append(if (s.serviceStartMs >= 0) "${s.serviceStartMs} ms" else "not measured yet").append('\n')
@@ -335,6 +338,7 @@ internal object Diag {
             if (s.suggestionUs.count > 0) append("Suggestions (own thread): avg ${f1(s.suggestionUs.avg / 1000)} ms, p95 ${f1(s.suggestionUs.p95 / 1000.0)} ms, max ${f1(s.suggestionUs.max / 1000.0)} ms\n")
             if (s.keyToFrameMs.count > 0) append("Press to next frame: avg ${f1(s.keyToFrameMs.avg)} ms, p95 ${s.keyToFrameMs.p95} ms, max ${s.keyToFrameMs.max} ms\n")
             if (s.frameMs.count > 0) append("Frames: avg ${f1(s.frameMs.avg)} ms, p95 ${s.frameMs.p95} ms, slow (over 32 ms) ${f1(s.slowFramePercent)}%\n")
+            append("\n===== GAME SCREEN, PLUGINS AND LUA =====\n")
             PlayStats.line()?.let { append(it).append('\n') }
             FrameCost.summary()?.let { append(it).append('\n') }
             BridgeSplit.line()?.let { append(it).append('\n') }
@@ -353,9 +357,10 @@ internal object Diag {
             append(GlTier.line()).append('\n')
             if (BetaPrefs.sceneFullRes) append("Full resolution switch is ON: PocketLight scenes are drawn at 100% (layer scale 1, no resolution step down, tier frozen); other 3D layers are unchanged\n")
             GlPlayStats.line()?.let { append(it).append('\n') }
-            PerfRecorder.reportBlock()?.let { append('\n').append(it).append("\n\n") }
-            LiveMonitor.reportBlock()?.let { append(it).append("\n\n") }
-            PerfTicks.reportBlock()?.let { append(it).append("\n\n") }
+            PerfRecorder.reportBlock()?.let { append("\n===== 3D FRAMES (flight recorder) =====\n").append(it).append("\n\n") }
+            LiveMonitor.reportBlock()?.let { append("===== THE PHONE (live monitor) =====\n").append(it).append("\n\n") }
+            PerfTicks.reportBlock()?.let { append("===== SCRIPT TICKS =====\n").append(it).append("\n\n") }
+            append("===== MEMORY, LOADS AND BACKUP =====\n")
             append(PluginMemory.reportBlock()).append("\n\n")
             append("3D batching (beta 60, always on since beta 63): sorted by material, material buffer ").append(Scene3dRenderer.materialBuffer).append("\n")
             MeshOptimizeStats.line()?.let { append(it).append('\n') }
@@ -369,6 +374,8 @@ internal object Diag {
                 append("Word lists (this run):\n")
                 for (x in l) append("  ").append(x).append('\n')
             }
+            runCatching { AutoBackup.reportLine(context) }.getOrNull()?.let { append(it).append('\n') }
+            append("\n===== EARLIER RUNS AND HISTORY =====\n")
             append(Bench.nowLine(context)).append('\n')
             DeepProfile.report(context)?.let { append('\n').append(it).append('\n') }
             if (s.idleLeaks.isNotEmpty()) append("Idle leaks (still running while hidden): ").append(s.idleLeaks.entries.joinToString { "${it.key} x${it.value}" }).append('\n')

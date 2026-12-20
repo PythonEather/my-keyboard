@@ -1298,10 +1298,33 @@ object ScriptHost {
                 if (p.size < 4) continue
                 val ns = p[0].toLongOrNull() ?: continue
                 out.append(String.format(java.util.Locale.US, "  %.0f ms (%.0f%%)  %s  %s\n", ns / 1.0e6, 100.0 * ns / total, p[2].ifEmpty { "(no name)" }, p[3]))
+                // 12.2.0 beta 81: who called it, so a hot helper points at the loop that calls it too often
+                if (i <= 4) {
+                    val callers = LuaProfRows.callersText(LuaProfRows.parseCallers(p.getOrElse(4) { "" }, ns))
+                    if (callers.isNotEmpty()) out.append("      called from: ").append(callers).append('\n')
+                }
             }
         }
         if (out.isEmpty() && !BetaPrefs.luaFastDeadline) return "Lua profiler: needs \"fast deadline check\" to be on (Diagnostics -> Performance)"
         return out.toString().trimEnd('\n').ifEmpty { if (hasLua) "Lua profiler: on, but nothing was sampled yet (restart the keyboard after turning it on, then play)" else null }
+    }
+
+    /** 12.2.0 beta 81: the rows of the Lua profiler as data, with the callers of each function (for the diagnosis at the top of the report). */
+    internal fun luaProfileRows(top: Int): List<LuaProfRow> {
+        val out = ArrayList<LuaProfRow>()
+        if (!BetaPrefs.luaProfiler) return out
+        for (m in mods.values) {
+            val rows = (m.runtime as? LuaPluginRuntime)?.profile(top) ?: continue
+            val total = rows.firstOrNull()?.split('\t')?.getOrNull(0)?.toLongOrNull() ?: continue
+            if (total <= 0L) continue
+            for (i in 1 until rows.size) {
+                val p = rows[i].split('\t')
+                if (p.size < 4) continue
+                val ns = p[0].toLongOrNull() ?: continue
+                out.add(LuaProfRow(m.plugin.id, ns, 100.0 * ns / total, p[2].ifEmpty { "(no name)" }, p[3], LuaProfRows.parseCallers(p.getOrElse(4) { "" }, ns)))
+            }
+        }
+        return out
     }
 
     /** 12.1.0 beta 18: starts the profiler of every Lua mod again from zero (the report was reset). */

@@ -181,6 +181,9 @@ internal object Bench {
     fun reportBlock(context: Context): String {
         val lines = saved(context)
         if (lines.isEmpty()) return ""
-        return "Benchmarks (saved on this phone, oldest first):\n" + lines.joinToString("\n")
+        // 12.2.0 beta 81: the newest rows only; the older ones stay saved on the phone (they were most of a 50 KB report)
+        val shown = lines.takeLast(10)
+        val head = if (lines.size > shown.size) "Benchmarks (the newest ${shown.size} of ${lines.size} saved on this phone, oldest first; the older ones stay on the phone):" else "Benchmarks (saved on this phone, oldest first):"
+        return head + "\n" + shown.joinToString("\n")
     }
 }

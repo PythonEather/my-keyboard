@@ -501,6 +501,8 @@ internal fun ScriptFrameTicker() {
         var last = withFrameMillis { it }
         var costMs = 0f
         var restUntil = 0L
+        // 12.2.0 beta 81: the step it used last (PerfTicks.nextStep needs it so a step is left only with a margin)
+        var lastStep = 15L
         // 12.2.0 beta 31: the tick recorder (PerfTicks) reads the allocation counter once a second
         if (PerfTicks.alloc == null) PerfTicks.alloc = { PerfEnv.allocBytes() }
         while (true) {
@@ -508,7 +510,9 @@ internal fun ScriptFrameTicker() {
             val dt = now - last
             // кадр скрипта дорогой: 30 кадров/с, а если очень дорогой — 15, чтобы набор и настройки не стояли
             // (12.2.0 beta 31: PerfTicks mirrors these two limits, 14 ms and 6 ms, and the steps 66, 32 and 15; change both together)
-            val step = if (costMs > 14f) 66L else if (costMs > 6f) 32L else 15L
+            // 12.2.0 beta 81: the choice lives in PerfTicks.nextStep (a margin when going back up; a higher line on the game screen, where nobody types)
+            val step = PerfTicks.nextStep(lastStep, costMs, ScriptHost.screenInActivity)
+            lastStep = step
             if (dt >= step && now >= restUntil) {
                 // how long the rest after the tick before held this one back beyond the step (for PerfTicks)
                 val heldMs = (restUntil - (last + step)).coerceAtLeast(0L).coerceAtMost(dt)

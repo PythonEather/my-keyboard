@@ -853,3 +853,10 @@ A shader file (see Material shaders) may now define two more functions. Each is 
 - **Not built:** the exact Vulkan driver version (it needs native code), a GPU timer for layers on OpenGL ES 2, and the timer in Compose drawing (the system draws that, not this app's GL layers).
 - **Tested:** nothing was compiled and nothing was run on a phone. `MonitorMathTest.batteryCurrentUnits` has not run. The part with the most risk is the timer: whether the Redmi 9C's PowerVR driver accepts the query target through the ES 3 calls is only known by running it.
 
+### Diagnosis at the top of the report (12.2.0 beta 81)
+
+- The diagnostic report starts with a diagnosis: the findings in order of weight, each with a label (MEASURED, ESTIMATE or INFERRED), the numbers that show it and what to change, then what was checked and is not the problem, what the phone does not let the app see, and one test to run next.
+- A slow 3D frame records the CPU time the GL thread itself used. A frame whose wall time is far above it was waiting, not working; the worst-frames list says "starved" for those.
+- The Lua profile lists the callers of its top functions with their share of the function's time.
+- The script ticker leaves a step only with a margin, and allows 24 ms per tick (instead of 14 ms) while a game runs on its own screen. `PerfTicks.nextStep` holds the rule.
+- An automatic backup pauses between files while the keyboard or a game screen is on.

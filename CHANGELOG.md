@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 81
+
+- **A diagnosis at the top of the diagnostic report:** before the details, the report now says what is wrong, the numbers that show it, what to change, what was checked and is not the problem, what the phone does not let the app see, and one test to run next. Every finding is labeled MEASURED (read from the phone), ESTIMATE (worked out from counters) or INFERRED (a reasoned guess, never a number). The details are split into titled sections, and the saved benchmarks list keeps the newest 10 rows (the older ones stay on the phone)
+- **Freezes tell work from waiting:** each 3D frame now records the CPU time the GL thread itself used. A long frame where the thread worked only a fraction of it is called "starved" (it waited for CPU time, a lock or the driver), and one where it worked the whole time is called real work. The layer lines also say how much of the draw time was CPU work
+- **Lua profile shows the callers:** each of the top functions lists which functions called it and their share, so a small helper that is called too often points at the loop that calls it
+- **Script ticker:** a step is left only after the cost has fallen 3 ms under the line that chose it (a cost sitting on the line no longer flips it), and on the game screen, where nobody types, the line to the slowest step is 24 ms instead of 14. The report shows the cost of a tick on each step and how often the step changed
+- **Automatic backup waits for the game:** between the files of an automatic copy it pauses while the keyboard or a game screen is on. A copy you ask for, or one made just before a part is switched off, never waits. The report says how long the last copy took, how much CPU it used and how long it waited
+
 ## 12.2.0 beta 80
 
 - **GPU time of this app's 3D, from the GPU's own timer:** the GPU tab shows how many milliseconds the GPU spent per frame on the 3D layers of this app (a 60 fps frame has 16.7 ms), read with `GL_EXT_disjoint_timer_query`. It is not a load in percent and it says nothing about other apps. Where the driver does not list the extension, or a layer runs on OpenGL ES 2, the tab says why there is no number
