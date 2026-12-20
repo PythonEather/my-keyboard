@@ -107,15 +107,27 @@ class CommunityCatalogTest {
 
     @Test
     fun theSubmissionTextHoldsValidMetaJson() {
-        val body = CommunityCatalog.submissionBody("My \"Cool\" Plugin", "Ethan", "", "nonsense", "Does a thing", "my-cool-plugin.json")
+        val body = CommunityCatalog.submissionBody("My \"Cool\" Plugin", " Ethan ", "1.2", "tools", " Does a thing ", "my-cool-plugin.json", "12.2.0")
         val json = body.substringAfter("```json\n").substringBefore("\n```")
         val o = JSONObject(json)
         assertEquals("My \"Cool\" Plugin", o.getString("name"))
-        assertEquals("1.0", o.getString("version"))
-        assertEquals("other", o.getString("category"))
+        assertEquals("Ethan", o.getString("author"))
+        assertEquals("1.2", o.getString("version"))
+        assertEquals("tools", o.getString("category"))
+        assertEquals("Does a thing", o.getString("description"))
         assertEquals("my-cool-plugin.json", o.getString("file"))
+        assertEquals("12.2.0", o.getString("min_app"))
         assertTrue(CommunityCatalog.issueUrl("New plugin: x", body).startsWith(CommunityCatalog.REPO + "/issues/new?title="))
         assertNull(o.optString("sha256", "").ifBlank { null })
+    }
+
+    @Test
+    fun theSubmissionTextRepairsNothingAndHasNoMinAppWithoutOne() {
+        val body = CommunityCatalog.submissionBody("Plug", "Ethan", "2.0", "games", "A game with tanks and more", "plug.json")
+        val o = JSONObject(body.substringAfter("```json\n").substringBefore("\n```"))
+        assertEquals("2.0", o.getString("version"))
+        assertEquals("games", o.getString("category"))
+        assertFalse(o.has("min_app"))
     }
 
     @Test
@@ -126,5 +138,104 @@ class CommunityCatalogTest {
         assertEquals("pet.crabby.json", CommunityCatalog.shareFileName("pet.crabby", false))
         assertEquals("my_plugin.zip", CommunityCatalog.shareFileName("my plugin", true))
         assertEquals("plugin.json", CommunityCatalog.shareFileName("", false))
+    }
+
+    private fun codes(list: List<ShareIssue>) = list.map { it.code }
+
+    private fun blocking(list: List<ShareIssue>) = list.filter { it.blocks }.map { it.code }
+
+    private val goodText = "Rain and snow that follow the weather, with a gravity well."
+
+    @Test
+    fun aGoodFormHasNothingToFix() {
+        assertTrue(CommunityCatalog.checkForm("Rain Maker", "Ethan", "1.0", "weather", goodText, null).isEmpty())
+    }
+
+    @Test
+    fun theFormFindsEachProblem() {
+        assertEquals(listOf("NAME_EMPTY"), blocking(CommunityCatalog.checkForm("  ", "Ethan", "1.0", "tools", goodText, null)))
+        assertEquals(listOf("NAME_LONG"), blocking(CommunityCatalog.checkForm("x".repeat(41), "Ethan", "1.0", "tools", goodText, null)))
+        assertEquals(listOf("NAME_NO_LETTERS"), blocking(CommunityCatalog.checkForm("!", "Ethan", "1.0", "tools", goodText, null)))
+        assertEquals(listOf("NAME_NO_LETTERS"), blocking(CommunityCatalog.checkForm("\u041f\u043e\u0433\u043e\u0434\u0430", "Ethan", "1.0", "tools", goodText, null)))
+        assertEquals(listOf("VERSION_EMPTY"), blocking(CommunityCatalog.checkForm("Rain", "Ethan", " ", "tools", goodText, null)))
+        assertEquals(listOf("VERSION_NO_NUMBER"), blocking(CommunityCatalog.checkForm("Rain", "Ethan", "final", "tools", goodText, null)))
+        assertEquals(listOf("VERSION_LONG"), blocking(CommunityCatalog.checkForm("Rain", "Ethan", "1.0.0.0.0.0.0.0.0.0.0.0", "tools", goodText, null)))
+        assertEquals(listOf("AUTHOR_FAKE"), blocking(CommunityCatalog.checkForm("Rain", "Me", "1.0", "tools", goodText, null)))
+        assertEquals(listOf("AUTHOR_FAKE"), blocking(CommunityCatalog.checkForm("Rain", "", "1.0", "tools", goodText, null)))
+        assertEquals(listOf("DESC_SHORT"), blocking(CommunityCatalog.checkForm("Rain", "Ethan", "1.0", "tools", "Rain", null)))
+        assertEquals(listOf("DESC_LONG"), blocking(CommunityCatalog.checkForm("Rain", "Ethan", "1.0", "tools", "x".repeat(201), null)))
+        assertEquals(listOf("NO_CATEGORY"), blocking(CommunityCatalog.checkForm("Rain", "Ethan", "1.0", null, goodText, null)))
+        assertEquals(listOf("NO_CATEGORY"), blocking(CommunityCatalog.checkForm("Rain", "Ethan", "1.0", "nonsense", goodText, null)))
+    }
+
+    @Test
+    fun placeholderAuthorsAreNotRealNames() {
+        assertFalse(CommunityCatalog.authorIsReal("  me "))
+        assertFalse(CommunityCatalog.authorIsReal("Unknown"))
+        assertFalse(CommunityCatalog.authorIsReal("x"))
+        assertTrue(CommunityCatalog.authorIsReal("Wasif Khan"))
+        assertTrue(CommunityCatalog.authorIsReal("Ethan"))
+    }
+
+    @Test
+    fun aPluginThatIsAlreadyListedNeedsAHigherVersion() {
+        val listed = entry(version = "2.6", name = "Weather")
+        // same slug as the listed line, which is "weather-fx": the folder is made from the name
+        val same = CommunityCatalog.listedFor(listOf(listed), "Weather Fx")
+        assertEquals("weather-fx", same?.id)
+        assertNull(CommunityCatalog.listedFor(listOf(listed), "Something else"))
+        assertEquals(listOf("LISTED_NOT_NEWER"), blocking(CommunityCatalog.checkForm("Weather Fx", "Ethan", "2.6", "weather", goodText, listed)))
+        assertEquals(listOf("LISTED_NOT_NEWER"), blocking(CommunityCatalog.checkForm("Weather Fx", "Ethan", "2.5", "weather", goodText, listed)))
+        // a higher version is allowed, with a note
+        val update = CommunityCatalog.checkForm("Weather Fx", "Ethan", "2.10", "weather", goodText, listed)
+        assertTrue(blocking(update).isEmpty())
+        assertEquals(listOf("LISTED_UPDATE"), codes(update))
+        assertEquals("2.6", update[0].a)
+    }
+
+    @Test
+    fun theFileIsCheckedForKeysSizeAndForTheNameAndVersionItSaysItself() {
+        val ok = """{"id":"fx.rain","name":"Rain Maker","version":"1.0","script":"var a = 1;"}"""
+        assertTrue(CommunityCatalog.checkFile("Rain Maker", "1.0", ok, false).isEmpty())
+        // a file without a version says nothing about it
+        assertTrue(CommunityCatalog.checkFile("Rain Maker", "1.0", """{"id":"fx.rain","name":"Rain Maker"}""", false).isEmpty())
+        assertEquals(listOf("UNREADABLE"), codes(CommunityCatalog.checkFile("Rain Maker", "1.0", null, false)))
+        assertEquals(listOf("FILE_NAME_DIFFERS"), blocking(CommunityCatalog.checkFile("Weather", "1.0", ok, false)))
+        assertEquals(listOf("FILE_VERSION_DIFFERS"), blocking(CommunityCatalog.checkFile("Rain Maker", "3.1", ok, false)))
+        // a name the app cut at 40 characters is the same name the check on GitHub reads
+        val long = "N".repeat(45)
+        assertTrue(CommunityCatalog.checkFile("N".repeat(40), "1.0", """{"name":"$long","version":"1.0"}""", false).isEmpty())
+        // a key or token is a hard stop
+        val key = """{"name":"Rain Maker","version":"1.0","script":"var k = 'ghp_${"a".repeat(30)}';"}"""
+        assertEquals(listOf("SECRET"), blocking(CommunityCatalog.checkFile("Rain Maker", "1.0", key, false)))
+        // one file over 2 MB is too big, a zip has its own limit
+        val big = """{"name":"Rain Maker","version":"1.0","script":"${"a".repeat(2 * 1024 * 1024)}"}"""
+        assertEquals(listOf("TOO_BIG"), blocking(CommunityCatalog.checkFile("Rain Maker", "1.0", big, false)))
+        assertTrue(blocking(CommunityCatalog.checkFile("Rain Maker", "1.0", big, true)).isEmpty())
+    }
+
+    @Test
+    fun networkCallsAndDynamicCodeAreOnlyNotes() {
+        val net = """{"name":"Rain Maker","version":"1.0","script":"fetch('https://example.org/x')"}"""
+        val r = CommunityCatalog.checkFile("Rain Maker", "1.0", net, false)
+        assertEquals(listOf("NETWORK"), codes(r))
+        assertTrue(blocking(r).isEmpty())
+        val code = """{"name":"Rain Maker","version":"1.0","script":"eval(x)"}"""
+        assertEquals(listOf("CODE"), codes(CommunityCatalog.checkFile("Rain Maker", "1.0", code, false)))
+    }
+
+    @Test
+    fun theMinimumAppIsTheFirstNumbersOfTheAppThatShares() {
+        assertEquals("12.2.0", CommunityCatalog.minAppFor("12.2.0beta88"))
+        assertEquals("12.2.0", CommunityCatalog.minAppFor("12.2.0"))
+        assertEquals("12.2", CommunityCatalog.minAppFor("12.2"))
+        assertEquals("12.2.0", CommunityCatalog.minAppFor("12.2.0-debug"))
+        assertNull(CommunityCatalog.minAppFor("beta"))
+        assertNull(CommunityCatalog.minAppFor(""))
+        // a beta and the stable release of that version are both new enough, an older version is not
+        val e = entry(minApp = CommunityCatalog.minAppFor("12.2.0beta88"))
+        assertFalse(CommunityCatalog.needsNewerApp(e, "12.2.0beta83"))
+        assertFalse(CommunityCatalog.needsNewerApp(e, "12.2.0"))
+        assertTrue(CommunityCatalog.needsNewerApp(e, "12.1.9"))
     }
 }

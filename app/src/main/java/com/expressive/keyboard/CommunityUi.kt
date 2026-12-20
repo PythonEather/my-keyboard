@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -55,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -478,7 +480,7 @@ private fun CommunitySharePick(plugins: List<KeyboardPlugin>, onBack: () -> Unit
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(cs.primaryContainer).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(tr("Share a plugin"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = cs.onPrimaryContainer)
         Text(
-            tr("You send the plugin to the catalog on GitHub. A pull request is made for you, and the maintainer reads the plugin and merges it. Nobody can approve their own plugin, and nothing goes online from the app itself."),
+            tr("You send the plugin to the catalog on GitHub, so you need a GitHub account. A pull request is made for you, and the maintainer reads the plugin and merges it. Nobody can approve their own plugin, and nothing goes online from the app itself."),
             style = MaterialTheme.typography.bodyMedium,
             color = cs.onPrimaryContainer
         )
@@ -505,15 +507,74 @@ private fun CommunitySharePick(plugins: List<KeyboardPlugin>, onBack: () -> Unit
     }
 }
 
+/** The words for one thing the Share page found: what is wrong, or what is worth knowing. */
+private fun shareIssueText(i: ShareIssue): String = when (i.code) {
+    "NAME_EMPTY" -> tr("The plugin has no name.")
+    "NAME_LONG" -> tr("The name is {0} characters long, and the catalog takes 40 at most. Shorten the name of the plugin.", i.a)
+    "NAME_NO_LETTERS" -> tr("The name needs at least two letters from A to Z or digits, because the catalog folder is made from it. Rename the plugin.")
+    "VERSION_EMPTY" -> tr("The plugin has no version. Give it one, for example 1.0.")
+    "VERSION_LONG" -> tr("The version is too long. 20 characters at most.")
+    "VERSION_NO_NUMBER" -> tr("The version needs a number, for example 1.0.")
+    "AUTHOR_FAKE" -> tr("Write your real name or nickname as the author, not \"Me\" and not an empty field.")
+    "AUTHOR_LONG" -> tr("The author is too long. 40 characters at most.")
+    "DESC_SHORT" -> tr("Say a bit more about what it does: {0} characters now, at least 20.", i.a)
+    "DESC_LONG" -> tr("The description is {0} characters long. 200 at most.", i.a)
+    "NO_CATEGORY" -> tr("Pick a category.")
+    "LISTED_UPDATE" -> tr("A plugin with this name is already listed (version {0}, by {1}). This sends an update, and only the GitHub account of its owner can update it.", i.a, i.b)
+    "LISTED_NOT_NEWER" -> tr("A plugin with this name is already listed (version {0}, by {1}). Raise the version of this plugin above {0} to send an update, or rename the plugin.", i.a, i.b)
+    "UNREADABLE" -> tr("The plugin file could not be read, so it cannot be checked.")
+    "TOO_BIG" -> tr("The plugin file is {0}. A single file can be 2 MB at most.", i.a)
+    "SECRET" -> tr("Something inside the plugin looks like a private key or a token. Remove it first: the catalog refuses it.")
+    "FILE_NAME_DIFFERS" -> tr("The name inside the plugin file (\"{0}\") is not the name that would be sent (\"{1}\"), and the catalog refuses that.", i.a, i.b)
+    "FILE_VERSION_DIFFERS" -> tr("The version inside the plugin file ({0}) is not the version that would be sent ({1}), and the catalog refuses that.", i.a, i.b)
+    "NETWORK" -> tr("The plugin has web addresses or network calls. It gets a network mark in the catalog, and the maintainer looks at them.")
+    "CODE" -> tr("The plugin runs code that is built from text (eval and the like). The maintainer reads it by hand.")
+    else -> i.code
+}
+
+@Composable
+private fun ShareIssueList(title: String, issues: List<ShareIssue>, container: Color, content: Color, icon: ImageVector) {
+    if (issues.isEmpty()) return
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(container).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, fontWeight = FontWeight.Bold, color = content)
+        issues.forEach { i ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                Icon(icon, null, tint = content, modifier = Modifier.size(18.dp))
+                Text(shareIssueText(i), style = MaterialTheme.typography.bodySmall, color = content, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
 @Composable
 private fun CommunityShareForm(p: KeyboardPlugin, onBack: () -> Unit, onExport: (KeyboardPlugin, Boolean) -> Unit) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val zip = CommunityCatalog.sharesAsZip(p.files.isNotEmpty(), p.scriptEngine == PluginScriptEngine.LUA)
     val fileName = CommunityCatalog.shareFileName(p.id, zip)
-    var name by rememberSaveable(p.id) { mutableStateOf(p.name) }
-    var what by rememberSaveable(p.id) { mutableStateOf(p.description) }
-    var category by rememberSaveable(p.id) { mutableStateOf("other") }
+    val appVersion = remember { appVersionName(context) }
+    // the name and the version are the ones inside the plugin: the catalog refuses a line that does not match its file
+    val name = p.name.trim()
+    val version = p.version.trim()
+    var author by rememberSaveable(p.id) { mutableStateOf(if (CommunityCatalog.authorIsReal(p.author)) p.author.trim().take(CommunityCatalog.MAX_AUTHOR) else "") }
+    var what by rememberSaveable(p.id) { mutableStateOf(p.description.take(CommunityCatalog.MAX_DESCRIPTION)) }
+    var category by rememberSaveable(p.id) { mutableStateOf<String?>(null) }
+    var agreed by rememberSaveable(p.id) { mutableStateOf(false) }
+
+    // the plugin file is read once, off the main thread, and checked as it will be saved
+    var fileIssues by remember(p.id, p.name, p.version) { mutableStateOf<List<ShareIssue>?>(null) }
+    LaunchedEffect(p.id, p.name, p.version) {
+        fileIssues = null
+        fileIssues = withContext(Dispatchers.IO) {
+            val stored = runCatching { PluginRepository.exportSource(context, p)?.second }.getOrNull()
+            CommunityCatalog.checkFile(name, version, stored, zip)
+        }
+    }
+    val listed = CommunityCatalog.listedFor(CommunityStore.entries, name)
+    val found = (fileIssues ?: emptyList()) + CommunityCatalog.checkForm(name, author, version, category, what, listed)
+    val problems = found.filter { it.blocks }
+    val notes = found.filter { !it.blocks }
+    val ready = fileIssues != null && problems.isEmpty() && agreed
 
     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("Back")) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -523,6 +584,26 @@ private fun CommunityShareForm(p: KeyboardPlugin, onBack: () -> Unit, onExport: 
             Text("v" + p.version + " · " + fileName, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
         }
     }
+
+    // the rules, before anything else
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(cs.secondaryContainer).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(tr("Before you share"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = cs.onSecondaryContainer)
+        listOf(
+            "Share only a plugin you made, or one whose author said you may.",
+            "No keys, tokens or passwords inside the plugin. The catalog refuses a plugin that has one.",
+            "A single file can be 2 MB at most, and a .zip 20 MB.",
+            "The maintainer reads every plugin before it is listed. A plugin with web addresses or code built from text gets a mark.",
+            "You need a GitHub account. The plugin is listed under it, and only that account can send an update later. An update needs a higher version.",
+            "Everyone who installs it runs its code on their phone."
+        ).forEach { line ->
+            Text("• " + tr(line), style = MaterialTheme.typography.bodySmall, color = cs.onSecondaryContainer)
+        }
+    }
+    Row(Modifier.fillMaxWidth().clickable { agreed = !agreed }, verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = agreed, onCheckedChange = { agreed = it })
+        Text(tr("I made this plugin, or I have permission to share it."), color = cs.onSurface, modifier = Modifier.weight(1f))
+    }
+
     if (zip) {
         Text(
             tr("This plugin has its own files or a Lua script, so it is saved as one .zip with everything inside. The catalog takes a .zip up to 20 MB."),
@@ -531,30 +612,69 @@ private fun CommunityShareForm(p: KeyboardPlugin, onBack: () -> Unit, onExport: 
         )
     }
     Text(tr("1. Describe it"), fontWeight = FontWeight.Bold, color = cs.onSurface)
-    OutlinedTextField(value = name, onValueChange = { name = it.take(40) }, label = { Text(tr("Name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(value = what, onValueChange = { what = it.take(200) }, label = { Text(tr("What it does")) }, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(
+        value = name, onValueChange = {}, readOnly = true, label = { Text(tr("Name")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        supportingText = { Text(tr("Taken from the plugin. To change it, rename the plugin.")) }
+    )
+    OutlinedTextField(
+        value = version, onValueChange = {}, readOnly = true, label = { Text(tr("Version")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        supportingText = { Text(tr("Taken from the plugin. To change it, edit the version of the plugin.")) }
+    )
+    OutlinedTextField(
+        value = author, onValueChange = { author = it.take(CommunityCatalog.MAX_AUTHOR) }, label = { Text(tr("Author")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        isError = author.isNotEmpty() && !CommunityCatalog.authorIsReal(author),
+        supportingText = { Text(tr("Your name or nickname, as people should see it.")) }
+    )
+    OutlinedTextField(
+        value = what, onValueChange = { what = it.take(CommunityCatalog.MAX_DESCRIPTION) }, label = { Text(tr("What it does")) }, modifier = Modifier.fillMaxWidth(),
+        isError = what.isNotEmpty() && what.trim().length < CommunityCatalog.MIN_DESCRIPTION,
+        supportingText = { Text(what.trim().length.toString() + " / " + CommunityCatalog.MAX_DESCRIPTION + " · " + tr("at least {0}", CommunityCatalog.MIN_DESCRIPTION)) }
+    )
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         CommunityCatalog.CATEGORIES.forEach { c ->
             FilterChip(selected = category == c, onClick = { category = c }, label = { Text(tr(categoryLabel(c))) })
         }
     }
+
+    ShareIssueList(tr("Fix this first"), problems, cs.errorContainer, cs.onErrorContainer, Icons.Rounded.Warning)
+    ShareIssueList(tr("Good to know"), notes, cs.surfaceVariant, cs.onSurfaceVariant, Icons.Rounded.CheckCircle)
+    if (fileIssues == null) Text(tr("Checking the plugin file…"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+
     Text(tr("2. Save the file"), fontWeight = FontWeight.Bold, color = cs.onSurface)
     OutlinedButton(onClick = { onExport(p, zip) }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save {0}", fileName)) }
     Text(tr("3. Open GitHub and attach it"), fontWeight = FontWeight.Bold, color = cs.onSurface)
-    Text(
-        tr("Drag the saved file into the text box on GitHub, then press Submit new issue. A pull request is made from it."),
-        style = MaterialTheme.typography.bodySmall,
-        color = cs.onSurfaceVariant
-    )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        listOf(
+            "Press Open GitHub. If GitHub asks you to sign in, do that first. The title and the details are filled in for you, and they are also copied.",
+            "Under the text box, tap the button that adds files, and pick the file you saved ({0}). Wait until its link shows up in the box.",
+            "If GitHub does not accept a .json file, rename it so it ends in .txt and attach it again.",
+            "Press Submit new issue. Within a minute a bot answers in the issue and makes a pull request from it.",
+            "The maintainer reads the plugin and merges it. A few minutes after that it shows up in Browse.",
+            "If the bot says it could not make a pull request, read the reason it gives, fix it, then close the issue and open it again."
+        ).forEachIndexed { n, line ->
+            Text((n + 1).toString() + ". " + tr(line, fileName), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+    }
     Button(
-        enabled = name.isNotBlank() && what.isNotBlank(),
+        enabled = ready,
         modifier = Modifier.fillMaxWidth(),
         onClick = {
-            val body = CommunityCatalog.submissionBody(name, p.author, p.version, category, what, fileName)
-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("plugin submission", body))
-            Toast.makeText(context, tr("Details copied. They are filled in on GitHub too."), Toast.LENGTH_LONG).show()
-            openLink(context, CommunityCatalog.issueUrl("New plugin: " + name.trim(), body))
+            val picked = category
+            if (picked != null) {
+                val body = CommunityCatalog.submissionBody(name, author, version, picked, what, fileName, CommunityCatalog.minAppFor(appVersion))
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("plugin submission", body))
+                Toast.makeText(context, tr("Details copied. They are filled in on GitHub too."), Toast.LENGTH_LONG).show()
+                // the bot only answers an issue whose title starts with "New plugin:", an update is sent the same way
+                openLink(context, CommunityCatalog.issueUrl("New plugin: " + name, body))
+            }
         }
     ) { Text(tr("Open GitHub")) }
+    if (!ready) {
+        Text(
+            tr(if (!agreed) "Tick the box at the top and fix what is listed above to go on." else "Fix what is listed above to go on."),
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurfaceVariant
+        )
+    }
 }

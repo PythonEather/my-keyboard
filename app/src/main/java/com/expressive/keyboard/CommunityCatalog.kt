@@ -30,6 +30,12 @@ class CommunityEntry(
 )
 
 /**
+ * 12.2.0 beta 88: one thing the Share page found wrong (or worth knowing) before anything is sent.
+ * [code] says what it is, [a] and [b] fill in the words of the message, [blocks] true means it must be fixed before the plugin can be sent.
+ */
+class ShareIssue(val code: String, val a: String = "", val b: String = "", val blocks: Boolean = true)
+
+/**
  * The community catalog: a public GitHub repository with one folder per plugin and an index.json that a GitHub Action rebuilds
  * (see the catalog repository, tools/build_index.py). The app only READS the catalog. A plugin gets into it when the maintainer
  * merges a pull request, so nobody can approve their own plugin from inside the app.
@@ -53,6 +59,106 @@ object CommunityCatalog {
         id.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "plugin" } + (if (zip) ".zip" else ".json")
 
     val CATEGORIES = listOf("weather", "effects", "games", "themes", "tools", "other")
+
+    /** 12.2.0 beta 88: the limits of a submission. The catalog check on GitHub (tools/build_index.py) uses the same numbers. */
+    const val MAX_NAME = 40
+    const val MAX_AUTHOR = 40
+    const val MAX_VERSION = 20
+    const val MIN_DESCRIPTION = 20
+    const val MAX_DESCRIPTION = 200
+
+    /** The same patterns the catalog check refuses: a key or token inside a plugin is a hard stop. */
+    private val SECRET_PATTERNS = listOf(
+        Regex("ghp_[A-Za-z0-9]{20,}"), Regex("github_pat_[A-Za-z0-9_]{20,}"), Regex("sk-[A-Za-z0-9]{20,}"),
+        Regex("AIza[0-9A-Za-z_-]{30,}"), Regex("AKIA[0-9A-Z]{16}"), Regex("-----BEGIN [A-Z ]*PRIVATE KEY-----"), Regex("xox[baprs]-[A-Za-z0-9-]{10,}")
+    )
+
+    /** The same patterns that give a plugin the "network" mark, and the ones that send it to a hand review. */
+    private val NETWORK_PATTERNS = listOf(Regex("https?://"), Regex("XMLHttpRequest"), Regex("\\bfetch\\s*\\("), Regex("WebSocket"))
+    private val CODE_PATTERNS = listOf(Regex("\\beval\\s*\\("), Regex("new\\s+Function\\s*\\("), Regex("loadstring\\s*\\("), Regex("os\\.execute"), Regex("io\\.popen"))
+
+    /** What people leave in the author field when they never filled it in. */
+    private val PLACEHOLDER_AUTHORS = setOf("me", "i", "author", "unknown", "anonymous", "your name", "name", "user", "none", "n/a", "\u044f", "\u0430\u0432\u0442\u043e\u0440")
+
+    /** An author that is a real name or nickname: not blank and not a placeholder like "Me". */
+    fun authorIsReal(author: String): Boolean {
+        val a = author.trim().lowercase(Locale.US)
+        return a.length >= 2 && a !in PLACEHOLDER_AUTHORS
+    }
+
+    /**
+     * The oldest app version a shared plugin asks for: the first numbers of the version of the app that shares it
+     * ("12.2.0beta88" gives "12.2.0"). Betas of that version and its stable release both count as new enough. Null if there is no number.
+     */
+    fun minAppFor(appVersion: String): String? {
+        val m = Regex("^(\\d+)\\.(\\d+)(?:\\.(\\d+))?").find(appVersion.trim()) ?: return null
+        val third = m.groupValues[3]
+        return m.groupValues[1] + "." + m.groupValues[2] + (if (third.isNotEmpty()) ".$third" else "")
+    }
+
+    /** The catalog line a plugin of this name would land on (the folder name is made from the name), or null. */
+    fun listedFor(entries: List<CommunityEntry>, name: String): CommunityEntry? {
+        val id = slug(name.trim())
+        return entries.firstOrNull { it.id == id }
+    }
+
+    /** What is wrong with the details of the form. Cheap: the page runs it on every key. [listed] is the catalog line of the same name, if there is one. */
+    fun checkForm(name: String, author: String, version: String, category: String?, description: String, listed: CommunityEntry?): List<ShareIssue> {
+        val out = ArrayList<ShareIssue>()
+        val n = name.trim()
+        val v = version.trim()
+        val d = description.trim()
+        if (n.isEmpty()) {
+            out.add(ShareIssue("NAME_EMPTY"))
+        } else {
+            if (n.length > MAX_NAME) out.add(ShareIssue("NAME_LONG", n.length.toString()))
+            // the catalog folder is made from the name: with fewer than two letters or digits from a to z it would be "my-plugin", the same folder for every such plugin
+            if (n.lowercase(Locale.US).count { it in 'a'..'z' || it in '0'..'9' } < 2) out.add(ShareIssue("NAME_NO_LETTERS"))
+        }
+        if (v.isEmpty()) {
+            out.add(ShareIssue("VERSION_EMPTY"))
+        } else if (v.length > MAX_VERSION) {
+            out.add(ShareIssue("VERSION_LONG"))
+        } else if (v.none { it.isDigit() }) {
+            out.add(ShareIssue("VERSION_NO_NUMBER"))
+        }
+        if (!authorIsReal(author)) out.add(ShareIssue("AUTHOR_FAKE"))
+        else if (author.trim().length > MAX_AUTHOR) out.add(ShareIssue("AUTHOR_LONG"))
+        if (d.length < MIN_DESCRIPTION) out.add(ShareIssue("DESC_SHORT", d.length.toString()))
+        else if (d.length > MAX_DESCRIPTION) out.add(ShareIssue("DESC_LONG", d.length.toString()))
+        if (category == null || category !in CATEGORIES) out.add(ShareIssue("NO_CATEGORY"))
+        if (listed != null && n.isNotEmpty() && v.isNotEmpty()) {
+            if (PluginLink.isNewer(v, listed.version)) out.add(ShareIssue("LISTED_UPDATE", listed.version, listed.author, blocks = false))
+            else out.add(ShareIssue("LISTED_NOT_NEWER", listed.version, listed.author))
+        }
+        return out
+    }
+
+    /**
+     * What is wrong with the plugin file as it will be saved ([stored] is its text, null if it could not be read). It reads all of that text,
+     * so the page runs it once per file and not on every key. The name and the version inside the file must be the ones that are sent:
+     * the catalog check on GitHub refuses a line that describes another file than the one it points to.
+     * A .zip is only checked for what it says about itself, its size is known after it is saved.
+     */
+    fun checkFile(name: String, version: String, stored: String?, zip: Boolean): List<ShareIssue> {
+        if (stored == null) return listOf(ShareIssue("UNREADABLE"))
+        val out = ArrayList<ShareIssue>()
+        if (!zip) {
+            val bytes = stored.toByteArray(Charsets.UTF_8).size.toLong()
+            if (bytes > MAX_SINGLE_BYTES) out.add(ShareIssue("TOO_BIG", sizeText(bytes)))
+        }
+        if (SECRET_PATTERNS.any { it.containsMatchIn(stored) }) out.add(ShareIssue("SECRET"))
+        val own = runCatching { JSONObject(stored.removePrefix("\uFEFF").trim()) }.getOrNull()
+        if (own != null) {
+            val fileName = own.optString("name", "").trim()
+            val fileVersion = own.optString("version", "").trim()
+            if (fileName.isNotEmpty() && fileName.take(MAX_NAME) != name.trim()) out.add(ShareIssue("FILE_NAME_DIFFERS", fileName.take(MAX_NAME), name.trim()))
+            if (fileVersion.isNotEmpty() && fileVersion != version.trim()) out.add(ShareIssue("FILE_VERSION_DIFFERS", fileVersion, version.trim()))
+        }
+        if (NETWORK_PATTERNS.any { it.containsMatchIn(stored) }) out.add(ShareIssue("NETWORK", blocks = false))
+        if (CODE_PATTERNS.any { it.containsMatchIn(stored) }) out.add(ShareIssue("CODE", blocks = false))
+        return out
+    }
 
     private val ID = Regex("^[a-z0-9][a-z0-9-]{1,40}$")
     private val SHA = Regex("^[0-9a-f]{64}$")
@@ -155,17 +261,22 @@ object CommunityCatalog {
         return if (s.length >= 2) s else "my-plugin"
     }
 
-    /** The meta.json block of a submission, the same fields the catalog's check asks for. */
-    fun submissionBody(name: String, author: String, version: String, category: String, description: String, fileName: String): String {
+    /**
+     * The meta.json block of a submission, the same fields the catalog's check asks for. Nothing is repaired here: the Share page has already
+     * refused a blank version, a missing category or a text that is too long, so what is sent is exactly what the person saw.
+     * [minApp] is the oldest app version the plugin asks for (see [minAppFor]).
+     */
+    fun submissionBody(name: String, author: String, version: String, category: String, description: String, fileName: String, minApp: String? = null): String {
         val meta = JSONObject()
-        meta.put("name", name.trim().take(40))
-        meta.put("author", author.trim().take(40))
-        meta.put("version", version.trim().ifBlank { "1.0" })
-        meta.put("category", if (category in CATEGORIES) category else "other")
-        meta.put("description", description.trim().take(200))
+        meta.put("name", name.trim())
+        meta.put("author", author.trim())
+        meta.put("version", version.trim())
+        meta.put("category", category)
+        meta.put("description", description.trim())
         meta.put("file", fileName)
+        if (!minApp.isNullOrBlank()) meta.put("min_app", minApp.trim().take(40))
         return "Plugin submission\n\n```json\n" + meta.toString(2) + "\n```\n\n" +
-            "Drag the plugin file (" + fileName + ") into this box to attach it, then press Submit new issue. " +
+            "Attach the plugin file (" + fileName + "): tap the attach button under this box, or drag the file into it. Then press Submit new issue. " +
             "The maintainer reads every plugin before it is listed.\n"
     }
 
