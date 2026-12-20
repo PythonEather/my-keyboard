@@ -75,7 +75,7 @@ Docs: [PocketLight contract](docs/POCKETLIGHT.md) · [Plugin API](PLUGINS.md) ·
 - GitHub builds use one fixed signing key, so a newer build installs over an older one made by the same workflow
 
 An Android keyboard built with Kotlin, Jetpack Compose and the Material 3 Expressive components
-(`androidx.compose.material3` 1.5): `MaterialExpressiveTheme` with the expressive motion scheme,
+(`androidx.compose.material3` 1.6): `MaterialExpressiveTheme` with the expressive motion scheme,
 `MaterialShapes`, `LoadingIndicator`, wavy progress indicators and connected toggle button groups.
 Highly customizable and extensible with plugins and JavaScript mods.
 
@@ -173,8 +173,8 @@ Put them in [`plugins/`](plugins) and the same check runs in the GitHub build.
 
 ## Building from source
 
-You need Android Studio (or JDK 17 and Android SDK 35). The Expressive APIs come from
-`material3:1.5.0-alpha13`, the newest version that still builds with compileSdk 35 and AGP 8.7.
+You need Android Studio (or JDK 17 and Android SDK 37.2). The Expressive APIs come from
+`material3:1.6.0-alpha03`, which needs compileSdk 37.2, AGP 9.4 and Gradle 9.6 (Kotlin is built into AGP).
 
 ```bash
 git clone https://github.com/PythonEather/my-keyboard.git

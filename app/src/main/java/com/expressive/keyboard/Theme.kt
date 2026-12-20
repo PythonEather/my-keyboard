@@ -240,7 +240,9 @@ fun resolveColorScheme(context: Context, dark: Boolean, amoled: Boolean, setting
 
 internal fun typographyWith(f: FontFamily): Typography {
     val t = Typography()
+    // material3 1.6: styles that are not passed (the *Emphasized ones) now keep the default font, so the family is given here and fills them in
     return Typography(
+        fontFamily = f,
         displayLarge = t.displayLarge.copy(fontFamily = f),
         displayMedium = t.displayMedium.copy(fontFamily = f),
         displaySmall = t.displaySmall.copy(fontFamily = f),

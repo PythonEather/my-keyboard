@@ -772,12 +772,15 @@ internal fun SettingsSlider(
         return
     }
     val cs = MaterialTheme.colorScheme
+    // material3 1.6: the slider with a custom track takes a SliderState (the value is still ours: it is written into the state each time)
+    val state = remember(steps, valueRange) { SliderState(value, steps, valueRange) }
+    state.value = value
     Slider(
-        value = value, onValueChange = onValueChange, modifier = modifier, valueRange = valueRange,
-        steps = steps, onValueChangeFinished = onValueChangeFinished,
+        state = state, onValueChange = onValueChange, modifier = modifier,
+        onValueChangeFinished = onValueChangeFinished,
         track = { st ->
-            val span = st.valueRange.endInclusive - st.valueRange.start
-            val f = if (span > 0f) (st.value - st.valueRange.start) / span else 0f
+            val span = st.trackRange.endInclusive - st.trackRange.start
+            val f = if (span > 0f) (st.value - st.trackRange.start) / span else 0f
             WavyTrackLine(f, cs.primary, cs.secondaryContainer)
         }
     )

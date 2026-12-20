@@ -5,7 +5,6 @@ import java.security.cert.X509Certificate
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -14,7 +13,12 @@ val testBuild = file("build.gradle.kts").readText().contains(Regex("version" + "
 
 android {
     namespace = "com.expressive.keyboard"
-    compileSdk = 35
+    // 12.2.0 beta 89: Compose 1.14 (material3 1.6.0-alpha03) is built against API 37.2 and refuses anything lower
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
     ndkVersion = "28.2.13676358"
     externalNativeBuild {
         ndkBuild {
@@ -26,8 +30,8 @@ android {
         applicationId = "com.pythoneather.expressivekeyboardpro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 301
-        versionName = "12.2.0beta88"
+        versionCode = 302
+        versionName = "12.2.0beta89"
         // QuickJS is compiled with optimizations in every build type: debug builds used -O0 and ran scripts several times slower
         externalNativeBuild {
             ndkBuild {
@@ -43,9 +47,6 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
-        // в APK остаются только нужные языки ресурсов библиотек
-        resourceConfigurations += listOf("ru", "en")
-
         // ключи GIF-сервисов — из local.properties (он не попадает в git): KLIPY_API_KEY=… и/или GIPHY_API_KEY=…
         val local = Properties().apply {
             val f = rootProject.file("local.properties")
@@ -115,10 +116,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-        // API Material 3 Expressive (MaterialShapes, MotionScheme.expressive, LoadingIndicator) пока помечены экспериментальными
-        freeCompilerArgs += "-opt-in=androidx.compose.material3.ExperimentalMaterial3ExpressiveApi"
+    // в APK остаются только нужные языки ресурсов библиотек
+    androidResources {
+        localeFilters += listOf("ru", "en")
     }
 
     buildFeatures {
@@ -132,7 +132,7 @@ android {
     }
 
     lint {
-        // lint-проверки из material3 1.5 (Expressive) собраны под более новый AGP и роняют lintVital — сборку не прерываем
+        // lint-проверки из material3 (Expressive) собраны под более новый AGP и роняют lintVital — сборку не прерываем
         checkReleaseBuilds = false
     }
 
@@ -260,13 +260,17 @@ run {
     }
 }
 
-composeCompiler {
-    // меньше лишних перекомпозиций: лямбды и нестабильные параметры тоже пропускаются, если не изменились
-    enableStrongSkippingMode = true
+// Kotlin is built into AGP 9 (jvmTarget follows compileOptions, 17).
+// Strong skipping is on by default in the Compose compiler of Kotlin 2.4 (the old enableStrongSkippingMode switch is an error there).
+kotlin {
+    compilerOptions {
+        // API Material 3 Expressive (MaterialShapes, MotionScheme.expressive, LoadingIndicator) пока помечены экспериментальными
+        freeCompilerArgs.add("-opt-in=androidx.compose.material3.ExperimentalMaterial3ExpressiveApi")
+    }
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2025.06.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
 
     implementation("androidx.core:core-ktx:1.13.1")
@@ -281,7 +285,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.material3:material3:1.5.0-alpha13")
+    implementation("androidx.compose.material3:material3:1.6.0-alpha03")
     implementation("androidx.compose.material:material-icons-extended")
 
     // пароли и логины из Google Паролей (и других служб автозаполнения) в строке подсказок, как в Gboard

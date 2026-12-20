@@ -1,5 +1,5 @@
 name: Android setup
-description: JDK 17, Gradle, Android NDK and bundled Nunito font for all builds
+description: JDK 17, Gradle, Android SDK platform, Android NDK and bundled Nunito font for all builds
 
 runs:
   using: composite
@@ -11,7 +11,7 @@ runs:
         distribution: 'temurin'
 
     - name: Setup Gradle
-      uses: gradle/actions/setup-gradle@v4
+      uses: gradle/actions/setup-gradle@v5
 
     - name: Set up Android NDK
       shell: bash
@@ -63,6 +63,10 @@ runs:
           rm -rf "$SDK/ndk/$NDK_VER"
           "$SDKM" --sdk_root="$SDK" "ndk;$NDK_VER" > "$RUNNER_TEMP/sdkmanager.log" 2>&1
           sleep 3
+        done
+        # 12.2.0 beta 89: compileSdk 37.2 and the build tools. Best effort: if sdkmanager does not know them, the Android plugin downloads them itself.
+        for PKG in "platforms;android-37.2" "build-tools;36.0.0"; do
+          "$SDKM" --sdk_root="$SDK" "$PKG" >> "$RUNNER_TEMP/sdkmanager-platform.log" 2>&1 || echo "::warning::sdkmanager could not install $PKG, Gradle will try"
         done
         set -e
 
