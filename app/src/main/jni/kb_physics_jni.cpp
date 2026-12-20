@@ -160,3 +160,129 @@ FN(void, stats)(JNIEnv* e, jclass, jlong h, jintArray out) {
     kbp::stats(W(h), o);
     e->SetIntArrayRegion(out, 0, 3, o);
 }
+
+// ---- 12.2.0 beta 86: the rest of Jolt for mods and for MCP ------------------------------------------------------------
+FN(jboolean, bodyInfo)(JNIEnv* e, jclass, jlong h, jint id, jfloatArray out) {
+    const int n = kbp::Limits::kInfoFloats;
+    if (!out || e->GetArrayLength(out) < n) return JNI_FALSE;
+    float o[kbp::Limits::kInfoFloats];
+    if (!kbp::bodyInfo(W(h), id, o)) return JNI_FALSE;
+    e->SetFloatArrayRegion(out, 0, n, o);
+    return JNI_TRUE;
+}
+FN(jint, snapshot)(JNIEnv* e, jclass, jlong h, jintArray ids, jfloatArray out, jint max) {
+    const int k = kbp::Limits::kInfoFloats;
+    if (max < 1 || max > kbp::Limits::kMaxBodies || !ids || !out || e->GetArrayLength(ids) < max || e->GetArrayLength(out) < max * k) return 0;
+    std::vector<int> i(max);
+    std::vector<float> o((size_t)max * k);
+    int n = kbp::snapshot(W(h), i.data(), o.data(), max);
+    if (n > 0) {
+        e->SetIntArrayRegion(ids, 0, n, i.data());
+        e->SetFloatArrayRegion(out, 0, n * k, o.data());
+    }
+    return n;
+}
+FN(jboolean, setProp)(JNIEnv*, jclass, jlong h, jint id, jint prop, jfloat x, jfloat y, jfloat z) { return kbp::setProp(W(h), id, prop, x, y, z); }
+FN(jboolean, forceAt)(JNIEnv* e, jclass, jlong h, jint id, jfloat fx, jfloat fy, jfloat fz, jfloat px, jfloat py, jfloat pz, jboolean impulse) {
+    (void)e;
+    float f[3] = {fx, fy, fz}, p[3] = {px, py, pz};
+    return kbp::forceAt(W(h), id, f, p, impulse != JNI_FALSE);
+}
+static jint contactsOut(JNIEnv* e, jintArray ids, jfloatArray vals, jint max, bool recent, jlong h) {
+    if (max < 1 || max > 4096 || !ids || !vals || e->GetArrayLength(ids) < max * 2 || e->GetArrayLength(vals) < max * 8) return 0;
+    std::vector<int> i(max * 2);
+    std::vector<float> v(max * 8);
+    int n = recent ? kbp::recentContacts(W(h), i.data(), v.data(), max) : kbp::drainContactsEx(W(h), i.data(), v.data(), max);
+    if (n > 0) {
+        e->SetIntArrayRegion(ids, 0, n * 2, i.data());
+        e->SetFloatArrayRegion(vals, 0, n * 8, v.data());
+    }
+    return n;
+}
+FN(jint, drainContactsEx)(JNIEnv* e, jclass, jlong h, jintArray ids, jfloatArray vals, jint max) { return contactsOut(e, ids, vals, max, false, h); }
+FN(jint, recentContacts)(JNIEnv* e, jclass, jlong h, jintArray ids, jfloatArray vals, jint max) { return contactsOut(e, ids, vals, max, true, h); }
+FN(jint, raycastAll)(JNIEnv* e, jclass, jlong h, jfloat ox, jfloat oy, jfloat oz, jfloat dx, jfloat dy, jfloat dz, jfloat maxDist, jintArray ids, jfloatArray out, jint max) {
+    if (max < 1 || max > 1024 || !ids || !out || e->GetArrayLength(ids) < max || e->GetArrayLength(out) < max * 7) return 0;
+    float o[3] = {ox, oy, oz}, d[3] = {dx, dy, dz};
+    std::vector<int> i(max);
+    std::vector<float> r((size_t)max * 7);
+    int n = kbp::raycastAll(W(h), o, d, maxDist, i.data(), r.data(), max);
+    if (n > 0) {
+        e->SetIntArrayRegion(ids, 0, n, i.data());
+        e->SetFloatArrayRegion(out, 0, n * 7, r.data());
+    }
+    return n;
+}
+FN(jint, overlapSphere)(JNIEnv* e, jclass, jlong h, jfloat x, jfloat y, jfloat z, jfloat r, jintArray ids, jint max) {
+    if (max < 1 || max > 4096 || !ids || e->GetArrayLength(ids) < max) return 0;
+    std::vector<int> i(max);
+    int n = kbp::overlapSphere(W(h), x, y, z, r, i.data(), max);
+    if (n > 0) e->SetIntArrayRegion(ids, 0, n, i.data());
+    return n;
+}
+FN(jint, addHull)(JNIEnv* e, jclass, jlong h, jfloatArray pts, jint n, jint motion, jfloatArray pos, jfloatArray rot, jfloatArray params) {
+    if (n < 4 || n > 4096) return -1;
+    std::vector<float> v, p, r, pr;
+    if (!floats(e, pts, n * 3, v) || !floats(e, pos, 3, p) || !floats(e, rot, 3, r) || !floats(e, params, 7, pr)) return -1;
+    return kbp::addHull(W(h), v.data(), n, motion, p.data(), r.data(), pr.data());
+}
+FN(jint, addCompound)(JNIEnv* e, jclass, jlong h, jfloatArray boxes, jint count, jint motion, jfloatArray pos, jfloatArray rot, jfloatArray params) {
+    if (count < 1 || count > kbp::Limits::kMaxBoxes) return -1;
+    std::vector<float> d, p, r, pr;
+    if (!floats(e, boxes, count * 9, d) || !floats(e, pos, 3, p) || !floats(e, rot, 3, r) || !floats(e, params, 7, pr)) return -1;
+    return kbp::addCompound(W(h), d.data(), count, motion, p.data(), r.data(), pr.data());
+}
+FN(jint, addConstraint)(JNIEnv* e, jclass, jlong h, jint type, jint a, jint b, jfloatArray p) {
+    std::vector<float> v;
+    if (!floats(e, p, 16, v)) return -1;
+    return kbp::addConstraint(W(h), type, a, b, v.data());
+}
+FN(jboolean, removeConstraint)(JNIEnv*, jclass, jlong h, jint id) { return kbp::removeConstraint(W(h), id); }
+FN(jboolean, constraintCmd)(JNIEnv*, jclass, jlong h, jint id, jint cmd, jfloat x) { return kbp::constraintCmd(W(h), id, cmd, x); }
+FN(jboolean, constraintInfo)(JNIEnv* e, jclass, jlong h, jint id, jintArray meta, jfloatArray val) {
+    if (!meta || !val || e->GetArrayLength(meta) < 4 || e->GetArrayLength(val) < 1) return JNI_FALSE;
+    int m[4];
+    float v = 0.f;
+    if (!kbp::constraintInfo(W(h), id, m, &v)) return JNI_FALSE;
+    e->SetIntArrayRegion(meta, 0, 4, m);
+    e->SetFloatArrayRegion(val, 0, 1, &v);
+    return JNI_TRUE;
+}
+FN(jint, listConstraints)(JNIEnv* e, jclass, jlong h, jintArray ids, jintArray meta, jfloatArray vals, jint max) {
+    if (max < 1 || max > kbp::Limits::kMaxConstraints || !ids || !meta || !vals || e->GetArrayLength(ids) < max || e->GetArrayLength(meta) < max * 4 || e->GetArrayLength(vals) < max) return 0;
+    std::vector<int> i(max), m(max * 4);
+    std::vector<float> v(max);
+    int n = kbp::listConstraints(W(h), i.data(), m.data(), v.data(), max);
+    if (n > 0) {
+        e->SetIntArrayRegion(ids, 0, n, i.data());
+        e->SetIntArrayRegion(meta, 0, n * 4, m.data());
+        e->SetFloatArrayRegion(vals, 0, n, v.data());
+    }
+    return n;
+}
+FN(jint, addVehicle)(JNIEnv* e, jclass, jlong h, jint body, jint kind, jfloatArray wheels, jint n, jfloatArray params) {
+    if (n < 2 || n > kbp::Limits::kMaxWheels) return -1;
+    std::vector<float> w, p;
+    if (!floats(e, wheels, n * 16, w) || !floats(e, params, 8, p)) return -1;
+    return kbp::addVehicle(W(h), body, kind, w.data(), n, p.data());
+}
+FN(jboolean, vehicleDrive)(JNIEnv*, jclass, jlong h, jint id, jfloat f, jfloat s, jfloat l, jfloat r, jfloat b, jfloat hand) { return kbp::vehicleDrive(W(h), id, f, s, l, r, b, hand); }
+FN(jint, vehicleState)(JNIEnv* e, jclass, jlong h, jint id, jfloatArray out, jint maxWheels) {
+    const int n = kbp::Limits::kVehicleStateFloats;
+    if (!out || e->GetArrayLength(out) < n) return -1;
+    float o[kbp::Limits::kVehicleStateFloats];
+    int w = kbp::vehicleState(W(h), id, o, maxWheels);
+    if (w >= 0) e->SetFloatArrayRegion(out, 0, n, o);
+    return w;
+}
+FN(jboolean, removeVehicle)(JNIEnv*, jclass, jlong h, jint id) { return kbp::removeVehicle(W(h), id); }
+FN(jint, listVehicles)(JNIEnv* e, jclass, jlong h, jintArray ids, jintArray meta, jint max) {
+    if (max < 1 || max > kbp::Limits::kMaxVehicles || !ids || !meta || e->GetArrayLength(ids) < max || e->GetArrayLength(meta) < max * 2) return 0;
+    std::vector<int> i(max), m(max * 2);
+    int n = kbp::listVehicles(W(h), i.data(), m.data(), max);
+    if (n > 0) {
+        e->SetIntArrayRegion(ids, 0, n, i.data());
+        e->SetIntArrayRegion(meta, 0, n * 2, m.data());
+    }
+    return n;
+}

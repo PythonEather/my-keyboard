@@ -87,6 +87,7 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
         mcpPerfTools(diag) +
         mcpFlickerTools() +
         mcpScreenTools() +
+        mcpPhysicsTools() +
         (writer?.let { mcpWriteTools(host, it, play, mods) } ?: emptyList()) +
         mcpTeamTools()
 

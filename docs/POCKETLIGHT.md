@@ -874,3 +874,40 @@ An AI cannot paint, and until now it could only make a flat colour or a two-colo
 - **`view_texture`** sends a PNG of the project back as an image, repeated 1 to 4 times across and down, so an AI that can see checks the seams. It needs no Write switch. Only 8-bit PNG pictures (RGB or RGBA, not interlaced, up to 2048 pixels) can be drawn.
 - **Safety.** Same rules as `make_texture`: the Write switch, one undo step for the whole call, no replacing a file unless `replace: true`, file names checked.
 - **Tests.** `TextureGenTest` (noise joins at the edges, same seed same picture, normal map directions, packing, previews) and `McpTextureGenTest` (the three tools with a fake writer). `McpDocsTest` holds `docs/MCP.md` to the tool list. **Not done yet:** nothing here has been compiled as an Android app, run on GitHub or tried on a phone. Not in this beta: an image-model bridge, and sampling of roughness, metallic, ao and emissive pictures in the engine (a separate change).
+
+## Full Jolt (12.2.0 beta 86)
+
+`kb.physics` reaches the whole of Jolt that is compiled in. Positions are in metres, angles in degrees, +Y is up. A body id is what `addBody`, `addHull` and `addCompound` return.
+
+**Read a body.** `kb.physics.body(world, id)` gives `{ id, kind, motion, shape, mass, pos, rot, velocity, angularVelocity, active, sensor, friction, restitution, halfExtents, linearDamping, angularDamping, gravityFactor }`. `kb.physics.snapshot(world, { moving = true })` gives that for every body (`moving = true` skips static scenery).
+
+**Change a body.** `setFriction`, `setRestitution`, `setLinearDamping`, `setAngularDamping`, `setGravityFactor`, `setMaxSpeed`, `setMaxSpin`, `setSensor(world, id, true)`, `allowSleeping(world, id, false)`, `setAngularVelocity(world, id, { x, y, z })`, `setRotation(world, id, { rx, ry, rz })`, `setMotion(world, id, "static" | "dynamic" | "kinematic")`, `wake(world, id)`, `sleep(world, id)`.
+
+**Push a body.** `addForce(world, id, { x, y, z })` and `addTorque` last for the next step only, so call them every frame. `forceAt(world, id, force, point)` and `impulseAt(world, id, impulse, point)` act at a point of the world, so they also turn the body. `angularImpulse(world, id, { x, y, z })`.
+
+**Contacts and questions.** `contactsDetailed(world)` is the same queue as `contacts` (a contact is given out once) with `{ a, b, point, normal, depth, speed }`. `raycastAll(world, origin, direction, maxDistance, maxHits)` lists every body on a ray, nearest first. `overlapSphere(world, center, radius, maxBodies)` lists the ids that touch a sphere.
+
+**More shapes.** `addHull(world, { points = { x, y, z, ... }, motion, pos, rot, friction, mass })` makes a convex body (4 to 4096 points). `addCompound(world, { boxes = { { pos, size, rot }, ... }, motion, pos, rot, mass })` makes one body from up to 2048 boxes.
+
+**Joints.** `kb.physics.addConstraint(world, { type, a, b, point, axis, limits, ... })` joins body `a` to body `b` (leave `b` out to fix `a` to the world). `type` is `fixed`, `point`, `hinge` (`axis`, `limits = { min, max }` in degrees, `friction`), `slider` (`axis`, `limits` in metres), `distance` (`point`, `point2`, `limits`), `cone` (`angle`) or `swingtwist` (`swing = { normal, plane }`, `twist = { min, max }`). The anchor and the axis are in world space, with the bodies where they stand now. `motor(world, c, speed)` turns a hinge (radians per second) or moves a slider (metres per second); `motor(world, c)` switches it off. `constraintEnable(world, c, false)`, `constraint(world, c)` and `removeConstraint(world, c)`.
+
+**Vehicles.** Make the body with `addBody` (a box with a real mass, for example 1500 for a car or 60000 for a tank), then:
+
+```lua
+local car = kb.physics.addVehicle(world, {
+  body = chassis, kind = "wheeled",
+  wheels = {
+    { pos = { -0.8, -0.2,  1.3 }, radius = 0.35, steer = 30, driven = true },
+    { pos = {  0.8, -0.2,  1.3 }, radius = 0.35, steer = 30, driven = true },
+    { pos = { -0.8, -0.2, -1.3 }, radius = 0.35 },
+    { pos = {  0.8, -0.2, -1.3 }, radius = 0.35 },
+  },
+  engine = { torque = 500, maxRPM = 6000 },
+})
+kb.physics.driveVehicle(world, car, { forward = 1, steer = 0.3 })
+local s = kb.physics.vehicleState(world, car)   -- s.rpm, s.gear, s.speed, s.wheels[i].pos / rot / spin / steer / suspension / contact
+```
+
+A wheel takes `pos` (in the body's own space), `radius`, `width`, `suspension = { min, max }` (default 0.3 and 0.5 m), `spring = { hertz, damping }` (default 1.5 and 0.5), `steer` (largest angle in degrees), `brake`, `handbrake`, `driven` and, for a tank, `side = "left" | "right"`. For `kind = "tracked"` each side needs wheels, and `driveVehicle` takes `{ forward, left, right, brake }`: `forward` is the throttle (-1 to 1) and `left` and `right` are the track ratios (1 follows the throttle, -1 runs the other way, 0 counts as 1). To turn on the spot, give `forward` a value and `left = 1`, `right = -1`. The wheel list is in the body's own space; the wheel pictures are moved by the script from `vehicleState`, not by Jolt.
+
+**MCP.** `physics_snapshot`, `physics_contacts`, `physics_query` and `physics_vehicles` read a running game's world (`docs/MCP.md`).

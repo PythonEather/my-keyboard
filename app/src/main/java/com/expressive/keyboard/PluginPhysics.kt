@@ -44,6 +44,27 @@ internal object PhysicsNative {
     @JvmStatic external fun raycast(h: Long, ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float, maxDist: Float, out: FloatArray): Int
     @JvmStatic external fun drainContacts(h: Long, ids: IntArray, pts: FloatArray, max: Int): Int
     @JvmStatic external fun stats(h: Long, out: IntArray)
+    // 12.2.0 beta 86: the rest of Jolt (see kb_physics.h for the layout of every array)
+    @JvmStatic external fun bodyInfo(h: Long, id: Int, out: FloatArray): Boolean
+    @JvmStatic external fun snapshot(h: Long, ids: IntArray, out: FloatArray, max: Int): Int
+    @JvmStatic external fun setProp(h: Long, id: Int, prop: Int, x: Float, y: Float, z: Float): Boolean
+    @JvmStatic external fun forceAt(h: Long, id: Int, fx: Float, fy: Float, fz: Float, px: Float, py: Float, pz: Float, impulse: Boolean): Boolean
+    @JvmStatic external fun drainContactsEx(h: Long, ids: IntArray, vals: FloatArray, max: Int): Int
+    @JvmStatic external fun recentContacts(h: Long, ids: IntArray, vals: FloatArray, max: Int): Int
+    @JvmStatic external fun raycastAll(h: Long, ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float, maxDist: Float, ids: IntArray, out: FloatArray, max: Int): Int
+    @JvmStatic external fun overlapSphere(h: Long, x: Float, y: Float, z: Float, r: Float, ids: IntArray, max: Int): Int
+    @JvmStatic external fun addHull(h: Long, pts: FloatArray, n: Int, motion: Int, pos: FloatArray, rot: FloatArray, params: FloatArray): Int
+    @JvmStatic external fun addCompound(h: Long, boxes: FloatArray, count: Int, motion: Int, pos: FloatArray, rot: FloatArray, params: FloatArray): Int
+    @JvmStatic external fun addConstraint(h: Long, type: Int, a: Int, b: Int, p: FloatArray): Int
+    @JvmStatic external fun removeConstraint(h: Long, id: Int): Boolean
+    @JvmStatic external fun constraintCmd(h: Long, id: Int, cmd: Int, x: Float): Boolean
+    @JvmStatic external fun constraintInfo(h: Long, id: Int, meta: IntArray, v: FloatArray): Boolean
+    @JvmStatic external fun listConstraints(h: Long, ids: IntArray, meta: IntArray, vals: FloatArray, max: Int): Int
+    @JvmStatic external fun addVehicle(h: Long, body: Int, kind: Int, wheels: FloatArray, n: Int, params: FloatArray): Int
+    @JvmStatic external fun vehicleDrive(h: Long, id: Int, forward: Float, steer: Float, left: Float, right: Float, brake: Float, hand: Float): Boolean
+    @JvmStatic external fun vehicleState(h: Long, id: Int, out: FloatArray, maxWheels: Int): Int
+    @JvmStatic external fun removeVehicle(h: Long, id: Int): Boolean
+    @JvmStatic external fun listVehicles(h: Long, ids: IntArray, meta: IntArray, max: Int): Int
 }
 
 /** A body (or character) shown by an object of a 3D scene: after every step the keyboard moves the object itself, with no script round trip. */
@@ -412,10 +433,451 @@ internal object PluginPhysics {
             PhysicsNative.stats(w.handle, out)
             mapOf("bodies" to out[0], "characters" to out[1], "active" to out[2])
         }
+
+        // ======== 12.2.0 beta 86: the rest of Jolt ========
+        // what a body is right now: { id, kind, motion, shape, mass, pos, rot, velocity, angularVelocity, active, sensor, friction, restitution, halfExtents, linearDamping, angularDamping, gravityFactor }
+        def("body") { a ->
+            val w = world(pluginId, a) ?: return@def null
+            val id = int(a.getOrNull(1)) ?: return@def null
+            val o = FloatArray(28)
+            if (!PhysicsNative.bodyInfo(w.handle, id, o)) null else bodyMap(id, o)
+        }
+        // every body and character of the world (static scenery included unless { moving = true })
+        def("snapshot") { a ->
+            val w = world(pluginId, a) ?: return@def emptyList<Any?>()
+            val movingOnly = opts(a, 1)["moving"] == true
+            val ids = IntArray(1500)
+            val out = FloatArray(1500 * 28)
+            val n = PhysicsNative.snapshot(w.handle, ids, out, 1500)
+            val list = ArrayList<Any?>()
+            for (i in 0 until n) {
+                val o = FloatArray(28) { out[i * 28 + it] }
+                if (movingOnly && o[1] == 0f) continue
+                list.add(bodyMap(ids[i], o))
+            }
+            list
+        }
+        fun prop(name: String, code: Int, vector: Boolean) {
+            def(name) { a ->
+                val w = world(pluginId, a) ?: return@def false
+                val id = int(a.getOrNull(1)) ?: return@def false
+                if (vector) {
+                    val v = vec(a.getOrNull(2)) ?: return@def false
+                    PhysicsNative.setProp(w.handle, id, code, v[0], v[1], v[2])
+                } else {
+                    val raw = ScriptHost.fromJs(a.getOrNull(2))
+                    val x = if (raw is Boolean) (if (raw) 1f else 0f) else f(raw, 0f)
+                    PhysicsNative.setProp(w.handle, id, code, x, 0f, 0f)
+                }
+            }
+        }
+        prop("setFriction", 0, false)
+        prop("setRestitution", 1, false)
+        prop("setLinearDamping", 2, false)
+        prop("setAngularDamping", 3, false)
+        prop("setGravityFactor", 4, false)
+        prop("setAngularVelocity", 5, true)
+        prop("addForce", 6, true)          // lasts for the next step only: call it every frame
+        prop("addTorque", 7, true)
+        prop("angularImpulse", 8, true)
+        prop("setRotation", 10, true)      // euler degrees
+        prop("allowSleeping", 11, false)
+        prop("setMaxSpeed", 12, false)
+        prop("setMaxSpin", 13, false)
+        prop("setSensor", 14, false)
+        def("wake") { a ->
+            val w = world(pluginId, a) ?: return@def false
+            val id = int(a.getOrNull(1)) ?: return@def false
+            PhysicsNative.setProp(w.handle, id, 9, 1f, 0f, 0f)
+        }
+        def("sleep") { a ->
+            val w = world(pluginId, a) ?: return@def false
+            val id = int(a.getOrNull(1)) ?: return@def false
+            PhysicsNative.setProp(w.handle, id, 9, 0f, 0f, 0f)
+        }
+        // changes a body to "static", "dynamic" or "kinematic"
+        def("setMotion") { a ->
+            val w = world(pluginId, a) ?: return@def false
+            val id = int(a.getOrNull(1)) ?: return@def false
+            val m = when (ScriptHost.fromJs(a.getOrNull(2)) as? String) { "static" -> 0f; "dynamic" -> 1f; "kinematic" -> 2f; else -> throw IllegalArgumentException("setMotion(world, id, \"static\" | \"dynamic\" | \"kinematic\")") }
+            PhysicsNative.setProp(w.handle, id, 15, m, 0f, 0f)
+        }
+        // a force or an impulse at a point of the world (so it also turns the body)
+        def("forceAt") { a ->
+            val w = world(pluginId, a) ?: return@def false
+            val id = int(a.getOrNull(1)) ?: return@def false
+            val fo = vec(a.getOrNull(2)) ?: return@def false
+            val p = vec(a.getOrNull(3)) ?: return@def false
+            PhysicsNative.forceAt(w.handle, id, fo[0], fo[1], fo[2], p[0], p[1], p[2], false)
+        }
+        def("impulseAt") { a ->
+            val w = world(pluginId, a) ?: return@def false
+            val id = int(a.getOrNull(1)) ?: return@def false
+            val fo = vec(a.getOrNull(2)) ?: return@def false
+            val p = vec(a.getOrNull(3)) ?: return@def false
+            PhysicsNative.forceAt(w.handle, id, fo[0], fo[1], fo[2], p[0], p[1], p[2], true)
+        }
+        // contacts that began since the last call (the same queue as contacts), with { a, b, point, normal, depth, speed }
+        def("contactsDetailed") { a ->
+            val w = world(pluginId, a) ?: return@def emptyList<Any?>()
+            val ids = IntArray(512)
+            val v = FloatArray(2048)
+            val n = PhysicsNative.drainContactsEx(w.handle, ids, v, 256)
+            List(n) { i -> contactMap(ids[i * 2], ids[i * 2 + 1], v, i * 8) }
+        }
+        // every body on a ray, nearest first: raycastAll(world, origin, direction, maxDistance, maxHits)
+        def("raycastAll") { a ->
+            val w = world(pluginId, a) ?: return@def emptyList<Any?>()
+            val o = vec(a.getOrNull(1)) ?: return@def emptyList<Any?>()
+            val d = vec(a.getOrNull(2)) ?: return@def emptyList<Any?>()
+            val max = (int(a.getOrNull(4)) ?: 32).coerceIn(1, 256)
+            val ids = IntArray(max)
+            val out = FloatArray(max * 7)
+            val n = PhysicsNative.raycastAll(w.handle, o[0], o[1], o[2], d[0], d[1], d[2], f(a.getOrNull(3), 100f), ids, out, max)
+            List(n) { i ->
+                mapOf("id" to ids[i], "distance" to out[i * 7],
+                    "normal" to listOf(out[i * 7 + 1], out[i * 7 + 2], out[i * 7 + 3]), "point" to listOf(out[i * 7 + 4], out[i * 7 + 5], out[i * 7 + 6]))
+            }
+        }
+        // the ids of the bodies that touch a sphere: overlapSphere(world, center, radius, maxBodies)
+        def("overlapSphere") { a ->
+            val w = world(pluginId, a) ?: return@def emptyList<Any?>()
+            val c = vec(a.getOrNull(1)) ?: return@def emptyList<Any?>()
+            val max = (int(a.getOrNull(3)) ?: 64).coerceIn(1, 1024)
+            val ids = IntArray(max)
+            val n = PhysicsNative.overlapSphere(w.handle, c[0], c[1], c[2], f(a.getOrNull(2), 1f), ids, max)
+            List(n) { ids[it] }
+        }
+        // a convex body from points: { points = [x, y, z, ...], motion, pos, rot, friction, mass, ... }
+        def("addHull") { a ->
+            val w = world(pluginId, a) ?: return@def null
+            val o = opts(a, 1)
+            val pts = numbers(o["points"]) ?: throw IllegalArgumentException("addHull(world, { points = [x, y, z, ...] }): points is a flat list of numbers")
+            if (pts.size < 12 || pts.size % 3 != 0 || pts.size > 12288) throw IllegalArgumentException("addHull: 4 to 4096 points, three numbers each")
+            val id = PhysicsNative.addHull(w.handle, pts, pts.size / 3, motionOf(o, "addHull"), vec(o["pos"]) ?: floatArrayOf(0f, 0f, 0f), vec(o["rot"]) ?: floatArrayOf(0f, 0f, 0f), bodyParams(o))
+            if (id < 0) return@def null
+            bind(w, id, o["bind"], rotate = true)
+            id
+        }
+        // one body made of boxes: { boxes = [{ pos, size, rot }, ...], motion, pos, rot, friction, mass, ... }
+        def("addCompound") { a ->
+            val w = world(pluginId, a) ?: return@def null
+            val o = opts(a, 1)
+            val list = ScriptHost.fromJs(o["boxes"]) as? List<*> ?: throw IllegalArgumentException("addCompound(world, { boxes = [{ pos, size, rot }, ...] })")
+            if (list.isEmpty() || list.size > 2048) throw IllegalArgumentException("addCompound: 1 to 2048 boxes")
+            val data = FloatArray(list.size * 9)
+            for ((i, item) in list.withIndex()) {
+                val m = item as? Map<*, *> ?: throw IllegalArgumentException("addCompound: box $i is not a table")
+                val pos = vec(m["pos"]) ?: throw IllegalArgumentException("addCompound: box $i has no pos [x, y, z]")
+                val size = vec(m["size"]) ?: throw IllegalArgumentException("addCompound: box $i has no size [hx, hy, hz]")
+                val rot = vec(m["rot"]) ?: floatArrayOf(0f, 0f, 0f)
+                for (k in 0..2) { data[i * 9 + k] = pos[k]; data[i * 9 + 3 + k] = size[k]; data[i * 9 + 6 + k] = rot[k] }
+            }
+            val id = PhysicsNative.addCompound(w.handle, data, list.size, motionOf(o, "addCompound"), vec(o["pos"]) ?: floatArrayOf(0f, 0f, 0f), vec(o["rot"]) ?: floatArrayOf(0f, 0f, 0f), bodyParams(o))
+            if (id < 0) return@def null
+            bind(w, id, o["bind"], rotate = true)
+            id
+        }
+        // joins two bodies: { type = "fixed" | "point" | "hinge" | "slider" | "distance" | "cone" | "swingtwist", a, b (nothing = the world), point, axis, limits = [min, max],
+        // point2, friction, angle (cone), swing = [normal, plane], twist = [min, max] }. Angles in degrees, the anchor and the axis in world space as the bodies stand now
+        def("addConstraint") { a ->
+            val w = world(pluginId, a) ?: return@def null
+            val o = opts(a, 1)
+            val type = when (o["type"] as? String) {
+                "fixed" -> 0; "point" -> 1; "hinge" -> 2; "slider" -> 3; "distance" -> 4; "cone" -> 5; "swingtwist" -> 6
+                else -> throw IllegalArgumentException("addConstraint: type is fixed, point, hinge, slider, distance, cone or swingtwist")
+            }
+            val ia = int(o["a"]) ?: throw IllegalArgumentException("addConstraint: a is the id of a body")
+            val ib = int(o["b"]) ?: -1
+            val p = FloatArray(16)
+            val pt = vec(o["point"]) ?: floatArrayOf(0f, 0f, 0f)
+            val ax = vec(o["axis"]) ?: floatArrayOf(0f, 1f, 0f)
+            for (k in 0..2) { p[k] = pt[k]; p[3 + k] = ax[k] }
+            var flags = 0
+            val lim = numbers(o["limits"])
+            if (lim != null && lim.size >= 2) { p[9] = lim[0]; p[10] = lim[1]; flags = flags or 1 }
+            val p2 = vec(o["point2"])
+            if (p2 != null) { for (k in 0..2) p[12 + k] = p2[k]; flags = flags or 2 }
+            p[11] = f(o["friction"], 0f)
+            if (type == 5) p[9] = f(o["angle"], 30f)
+            if (type == 6) {
+                val sw = numbers(o["swing"]); val tw = numbers(o["twist"])
+                p[9] = sw?.getOrNull(0) ?: 45f; p[10] = sw?.getOrNull(1) ?: 45f
+                p[11] = tw?.getOrNull(0) ?: -45f; p[12] = tw?.getOrNull(1) ?: 45f
+            }
+            p[15] = flags.toFloat()
+            val id = PhysicsNative.addConstraint(w.handle, type, ia, ib, p)
+            if (id < 0) null else id
+        }
+        def("removeConstraint") { a ->
+            val w = world(pluginId, a) ?: return@def false
+            val id = int(a.getOrNull(1)) ?: return@def false
+            PhysicsNative.removeConstraint(w.handle, id)
+        }
+        def("constraintEnable") { a ->
+            val w = world(pluginId, a) ?: return@def false
+            val id = int(a.getOrNull(1)) ?: return@def false
+            PhysicsNative.constraintCmd(w.handle, id, 0, if (ScriptHost.fromJs(a.getOrNull(2)) == false) 0f else 1f)
+        }
+        // a motor of a hinge (radians per second) or a slider (metres per second); no speed (nil) switches it off
+        def("motor") { a ->
+            val w = world(pluginId, a) ?: return@def false
+            val id = int(a.getOrNull(1)) ?: return@def false
+            val raw = ScriptHost.fromJs(a.getOrNull(2))
+            if (raw == null) PhysicsNative.constraintCmd(w.handle, id, 1, 0f) else PhysicsNative.constraintCmd(w.handle, id, 2, f(raw, 0f))
+        }
+        def("constraint") { a ->
+            val w = world(pluginId, a) ?: return@def null
+            val id = int(a.getOrNull(1)) ?: return@def null
+            val meta = IntArray(4)
+            val v = FloatArray(1)
+            if (!PhysicsNative.constraintInfo(w.handle, id, meta, v)) null else constraintMap(id, meta, 0, v[0])
+        }
+        // a car or a tank on a dynamic body: { body, kind = "wheeled" | "tracked", wheels = [{ pos, radius, width, suspension = [min, max], spring = [hz, damping],
+        // steer (degrees), brake, handbrake, driven, side = "left" | "right" }], engine = { torque, maxRPM, ratio } }. The body is made with addBody (mass matters)
+        def("addVehicle") { a ->
+            val w = world(pluginId, a) ?: return@def null
+            val o = opts(a, 1)
+            val body = int(o["body"]) ?: throw IllegalArgumentException("addVehicle: body is the id of a dynamic body made with addBody")
+            val kind = when ((o["kind"] as? String) ?: "wheeled") { "wheeled" -> 0; "tracked" -> 1; else -> throw IllegalArgumentException("addVehicle: kind is wheeled or tracked") }
+            val list = ScriptHost.fromJs(o["wheels"]) as? List<*> ?: throw IllegalArgumentException("addVehicle: wheels is a list of { pos, radius, ... } (2 to 16 wheels)")
+            if (list.size < 2 || list.size > 16) throw IllegalArgumentException("addVehicle: 2 to 16 wheels")
+            val data = FloatArray(list.size * 16)
+            for ((i, item) in list.withIndex()) {
+                val m = ScriptHost.fromJs(item) as? Map<*, *> ?: throw IllegalArgumentException("addVehicle: wheel $i is not a table")
+                val pos = vec(m["pos"]) ?: throw IllegalArgumentException("addVehicle: wheel $i has no pos [x, y, z] (in the body's own space)")
+                val sus = numbers(m["suspension"])
+                val spr = numbers(m["spring"])
+                val b = i * 16
+                data[b] = pos[0]; data[b + 1] = pos[1]; data[b + 2] = pos[2]
+                data[b + 3] = f(m["radius"], 0.4f); data[b + 4] = f(m["width"], 0.3f)
+                data[b + 5] = sus?.getOrNull(0) ?: 0.3f; data[b + 6] = sus?.getOrNull(1) ?: 0.5f
+                data[b + 7] = spr?.getOrNull(0) ?: 1.5f; data[b + 8] = spr?.getOrNull(1) ?: 0.5f
+                data[b + 9] = f(m["steer"], 0f); data[b + 10] = f(m["brake"], 1500f); data[b + 11] = f(m["handbrake"], 4000f)
+                data[b + 12] = if (m["driven"] == true) 1f else 0f
+                data[b + 13] = if ((m["side"] as? String) == "right") 1f else 0f
+            }
+            val eng = ScriptHost.fromJs(o["engine"]) as? Map<*, *>
+            val params = floatArrayOf(f(eng?.get("torque"), 0f), f(eng?.get("maxRPM"), 0f), f(eng?.get("ratio"), 0f), 0f, 0f, 0f, 0f, 0f)
+            val id = PhysicsNative.addVehicle(w.handle, body, kind, data, list.size, params)
+            if (id < 0) null else id
+        }
+        // wheeled: { forward = -1..1, steer = -1..1, brake = 0..1, handbrake = 0..1 }. tracked: { forward = -1..1, left = -1..1, right = -1..1, brake = 0..1 }
+        // (a track ratio of 1 follows the throttle, -1 runs the other way; 0 counts as 1)
+        def("driveVehicle") { a ->
+            val w = world(pluginId, a) ?: return@def false
+            val id = int(a.getOrNull(1)) ?: return@def false
+            val o = opts(a, 2)
+            PhysicsNative.vehicleDrive(w.handle, id, f(o["forward"], 0f), f(o["steer"], 0f), f(o["left"], 1f), f(o["right"], 1f), f(o["brake"], 0f), f(o["handbrake"], 0f))
+        }
+        // { rpm, gear, speed, wheels = [{ pos, rot, spin, steer, suspension, contact }] }
+        def("vehicleState") { a ->
+            val w = world(pluginId, a) ?: return@def null
+            val id = int(a.getOrNull(1)) ?: return@def null
+            val out = FloatArray(4 + 12 * 16)
+            val n = PhysicsNative.vehicleState(w.handle, id, out, 16)
+            if (n < 0) null else vehicleMap(out, n)
+        }
+        def("removeVehicle") { a ->
+            val w = world(pluginId, a) ?: return@def false
+            val id = int(a.getOrNull(1)) ?: return@def false
+            PhysicsNative.removeVehicle(w.handle, id)
+        }
         return p
     }
 
     // ------------------------------------------------------------------------------------------------
+
+    // ------------------------------------------------------------------------------------------------
+    // 12.2.0 beta 86
+
+    private val motionNames = arrayOf("static", "dynamic", "kinematic")
+    private val shapeNames = arrayOf("box", "sphere", "capsule", "cylinder", "hull", "compound", "mesh", "other", "wrapped")
+
+    private fun bodyMap(id: Int, o: FloatArray): Map<String, Any?> {
+        val e = euler(o[7], o[8], o[9], o[10])
+        return mapOf(
+            "id" to id,
+            "kind" to (if (o[0] == 2f) "character" else "body"),
+            "motion" to motionNames.getOrElse(o[1].toInt()) { "static" },
+            "shape" to shapeNames.getOrElse(o[2].toInt()) { "other" },
+            "mass" to o[3],
+            "pos" to listOf(o[4], o[5], o[6]),
+            "rot" to listOf(e[0], e[1], e[2]),
+            "velocity" to listOf(o[11], o[12], o[13]),
+            "angularVelocity" to listOf(o[14], o[15], o[16]),
+            "active" to (o[17] > 0.5f),
+            "sensor" to (o[18] > 0.5f),
+            "friction" to o[19],
+            "restitution" to o[20],
+            "halfExtents" to listOf(o[21], o[22], o[23]),
+            "linearDamping" to o[24],
+            "angularDamping" to o[25],
+            "gravityFactor" to o[26],
+        )
+    }
+
+    private fun contactMap(a: Int, b: Int, v: FloatArray, at: Int): Map<String, Any?> = mapOf(
+        "a" to a, "b" to b,
+        "point" to listOf(v[at], v[at + 1], v[at + 2]),
+        "normal" to listOf(v[at + 3], v[at + 4], v[at + 5]),
+        "depth" to v[at + 6], "speed" to v[at + 7],
+    )
+
+    private val constraintNames = arrayOf("fixed", "point", "hinge", "slider", "distance", "cone", "swingtwist")
+
+    private fun constraintMap(id: Int, meta: IntArray, at: Int, value: Float): Map<String, Any?> = mapOf(
+        "id" to id, "type" to constraintNames.getOrElse(meta[at]) { "other" }, "a" to meta[at + 1], "b" to meta[at + 2],
+        "enabled" to (meta[at + 3] == 1), "value" to value,
+    )
+
+    private fun vehicleMap(out: FloatArray, n: Int): Map<String, Any?> {
+        val wheels = List(n) { i ->
+            val b = 4 + i * 12
+            val e = euler(out[b + 3], out[b + 4], out[b + 5], out[b + 6])
+            mapOf("pos" to listOf(out[b], out[b + 1], out[b + 2]), "rot" to listOf(e[0], e[1], e[2]),
+                "spin" to out[b + 7], "steer" to out[b + 8], "suspension" to out[b + 9], "contact" to (out[b + 10] > 0.5f))
+        }
+        return mapOf("rpm" to out[0], "gear" to out[1].toInt(), "speed" to out[2], "wheels" to wheels)
+    }
+
+    private fun motionOf(o: Map<String, Any?>, fn: String): Int = when ((o["motion"] as? String) ?: "dynamic") {
+        "static" -> 0; "dynamic" -> 1; "kinematic" -> 2
+        else -> throw IllegalArgumentException("$fn: unknown motion \"${o["motion"]}\"")
+    }
+
+    private fun bodyParams(o: Map<String, Any?>): FloatArray = floatArrayOf(
+        f(o["friction"], 0.5f), f(o["restitution"], 0f), f(o["mass"], 0f),
+        f(o["linearDamping"], 0.05f), f(o["angularDamping"], 0.05f),
+        if (o["sensor"] == true) 1f else 0f, f(o["gravityFactor"], 1f),
+    )
+
+    // ---- for MCP (read only): what the running games' physics worlds hold. [project] is a part of the plugin id that owns the world
+    private fun pick(project: String, worldId: Int): List<Map.Entry<Int, PhysWorld>> =
+        worlds.entries.filter { it.value.alive && (worldId <= 0 || it.key == worldId) && (project.isEmpty() || it.value.owner.contains(project, ignoreCase = true)) }.sortedBy { it.key }
+
+    private fun mcpNone(project: String, worldId: Int): String? {
+        if (!PhysicsNative.available) return "Physics is not available on this build."
+        if (pick(project, worldId).isEmpty()) {
+            val all = worlds.entries.filter { it.value.alive }
+            return if (all.isEmpty()) "No physics world is running now. A world exists while a game that uses kb.physics runs (play_project, or the user playing in the Studio)."
+            else "No physics world matches. Running now: " + all.sortedBy { it.key }.joinToString("; ") { "world ${it.key} of \"${it.value.owner}\"" } + "."
+        }
+        return null
+    }
+
+    private fun fx(v: Float): String = String.format(java.util.Locale.US, "%.2f", v)
+    private fun fx3(a: Float, b: Float, c: Float): String = "(${fx(a)}, ${fx(b)}, ${fx(c)})"
+
+    private fun bodyLine(id: Int, o: FloatArray): String {
+        val what = if (o[0] == 2f) "character" else motionNames.getOrElse(o[1].toInt()) { "?" } + " " + shapeNames.getOrElse(o[2].toInt()) { "other" }
+        val e = euler(o[7], o[8], o[9], o[10])
+        return "id $id $what, mass ${fx(o[3])}, pos ${fx3(o[4], o[5], o[6])}, rot ${fx3(e[0], e[1], e[2])}, velocity ${fx3(o[11], o[12], o[13])}, " +
+            "spin ${fx3(o[14], o[15], o[16])}, ${if (o[17] > 0.5f) "active" else "asleep"}${if (o[18] > 0.5f) ", sensor" else ""}, friction ${fx(o[19])}, " +
+            "restitution ${fx(o[20])}, damping ${fx(o[24])}/${fx(o[25])}, gravity x${fx(o[26])}, half size ${fx3(o[21], o[22], o[23])}"
+    }
+
+    fun mcpSnapshot(project: String, worldId: Int, limit: Int, includeStatic: Boolean): String = synchronized(this) {
+        mcpNone(project, worldId)?.let { return@synchronized it }
+        val sb = StringBuilder()
+        for (e in pick(project, worldId)) {
+            val st = IntArray(3)
+            PhysicsNative.stats(e.value.handle, st)
+            sb.append("World ${e.key} of \"${e.value.owner}\": ${st[0]} bodies, ${st[1]} characters, ${st[2]} active.\n")
+            val ids = IntArray(1500)
+            val out = FloatArray(1500 * 28)
+            val n = PhysicsNative.snapshot(e.value.handle, ids, out, 1500)
+            var shown = 0
+            var hidden = 0
+            for (i in 0 until n) {
+                val o = FloatArray(28) { out[i * 28 + it] }
+                if ((!includeStatic && o[1] == 0f) || shown >= limit) { hidden++; continue }
+                shown++
+                sb.append(bodyLine(ids[i], o)).append('\n')
+            }
+            if (hidden > 0) sb.append("($hidden more not shown: static bodies are skipped unless include_static is true, and at most $limit lines are listed.)\n")
+        }
+        sb.toString()
+    }
+
+    fun mcpContacts(project: String, worldId: Int, limit: Int): String = synchronized(this) {
+        mcpNone(project, worldId)?.let { return@synchronized it }
+        val sb = StringBuilder()
+        for (e in pick(project, worldId)) {
+            val ids = IntArray(limit * 2)
+            val v = FloatArray(limit * 8)
+            val n = PhysicsNative.recentContacts(e.value.handle, ids, v, limit)
+            sb.append("World ${e.key} of \"${e.value.owner}\": ${if (n == 0) "no contact has begun yet" else "the last $n contacts that began, oldest first"}.\n")
+            for (i in 0 until n) {
+                val o = i * 8
+                sb.append("bodies ${ids[i * 2]} and ${ids[i * 2 + 1]} at ${fx3(v[o], v[o + 1], v[o + 2])}, normal ${fx3(v[o + 3], v[o + 4], v[o + 5])}, depth ${fx(v[o + 6])}, approach speed ${fx(v[o + 7])} m/s\n")
+            }
+        }
+        sb.toString()
+    }
+
+    fun mcpRaycast(project: String, worldId: Int, origin: FloatArray, dir: FloatArray, maxDist: Float, all: Boolean): String = synchronized(this) {
+        mcpNone(project, worldId)?.let { return@synchronized it }
+        val sb = StringBuilder()
+        for (e in pick(project, worldId)) {
+            val ids = IntArray(32)
+            val out = FloatArray(32 * 7)
+            val n = PhysicsNative.raycastAll(e.value.handle, origin[0], origin[1], origin[2], dir[0], dir[1], dir[2], maxDist, ids, out, if (all) 32 else 1)
+            sb.append("World ${e.key}: ${if (n == 0) "the ray hits nothing" else "$n hit(s), nearest first"}.\n")
+            for (i in 0 until n) {
+                val o = i * 7
+                sb.append("body ${ids[i]} at distance ${fx(out[o])}, point ${fx3(out[o + 4], out[o + 5], out[o + 6])}, normal ${fx3(out[o + 1], out[o + 2], out[o + 3])}\n")
+            }
+        }
+        sb.toString()
+    }
+
+    fun mcpOverlap(project: String, worldId: Int, center: FloatArray, radius: Float): String = synchronized(this) {
+        mcpNone(project, worldId)?.let { return@synchronized it }
+        val sb = StringBuilder()
+        for (e in pick(project, worldId)) {
+            val ids = IntArray(64)
+            val n = PhysicsNative.overlapSphere(e.value.handle, center[0], center[1], center[2], radius, ids, 64)
+            sb.append("World ${e.key}: ${if (n == 0) "no body touches the sphere" else "$n body(ies) touch the sphere"}.\n")
+            for (i in 0 until n) {
+                val o = FloatArray(28)
+                if (PhysicsNative.bodyInfo(e.value.handle, ids[i], o)) sb.append(bodyLine(ids[i], o)).append('\n') else sb.append("body ${ids[i]}\n")
+            }
+        }
+        sb.toString()
+    }
+
+    fun mcpVehicles(project: String, worldId: Int): String = synchronized(this) {
+        mcpNone(project, worldId)?.let { return@synchronized it }
+        val sb = StringBuilder()
+        for (e in pick(project, worldId)) {
+            val h = e.value.handle
+            val vids = IntArray(32)
+            val vmeta = IntArray(64)
+            val nv = PhysicsNative.listVehicles(h, vids, vmeta, 32)
+            val cids = IntArray(64)
+            val cmeta = IntArray(256)
+            val cvals = FloatArray(64)
+            val nc = PhysicsNative.listConstraints(h, cids, cmeta, cvals, 64)
+            sb.append("World ${e.key} of \"${e.value.owner}\": $nv vehicle(s), $nc constraint(s).\n")
+            for (i in 0 until nv) {
+                val out = FloatArray(4 + 12 * 16)
+                val n = PhysicsNative.vehicleState(h, vids[i], out, 16)
+                sb.append("vehicle ${vids[i]} (${if (vmeta[i * 2] == 0) "wheeled" else "tracked"}) on body ${vmeta[i * 2 + 1]}: rpm ${fx(out[0])}, gear ${out[1].toInt()}, speed ${fx(out[2])} m/s, $n wheels\n")
+                for (k in 0 until maxOf(n, 0)) {
+                    val b = 4 + k * 12
+                    sb.append("  wheel $k pos ${fx3(out[b], out[b + 1], out[b + 2])}, spin ${fx(out[b + 7])} rad, steer ${fx(out[b + 8])} rad, suspension ${fx(out[b + 9])} m, ${if (out[b + 10] > 0.5f) "on the ground" else "in the air"}\n")
+                }
+            }
+            for (i in 0 until nc) {
+                val m = constraintMap(cids[i], cmeta, i * 4, cvals[i])
+                sb.append("constraint ${m["id"]} ${m["type"]} between ${m["a"]} and ${if ((m["b"] as Int) < 0) "the world" else m["b"].toString()}, ${if (m["enabled"] == true) "on" else "off"}")
+                if (m["type"] == "hinge") sb.append(", angle ${fx(cvals[i])} rad") else if (m["type"] == "slider") sb.append(", position ${fx(cvals[i])} m")
+                sb.append('\n')
+            }
+        }
+        sb.toString()
+    }
 
     private fun create(pluginId: String, o: Map<String, Any?>): Int? {
         if (worlds.values.count { it.owner == pluginId } >= MAX_WORLDS_PER_MOD) throw IllegalStateException("physics: at most $MAX_WORLDS_PER_MOD worlds per mod")

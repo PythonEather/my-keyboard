@@ -43,6 +43,10 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `mark_perf` | Mark the recorder or start a clean run (read-only) |
 | `scene_flicker` | Read the flicker warning of the Studio scene (read-only) |
 | `game_screenshot` | See the game screen (read-only) |
+| `physics_snapshot` | Look inside the physics world (read-only) |
+| `physics_contacts` | See what touched what (read-only) |
+| `physics_query` | Cast a ray or test a sphere (read-only) |
+| `physics_vehicles` | See vehicles and joints (read-only) |
 | `ui_kit` | In-game UI kit reference (read-only) |
 | `set_controls` | set controls (changes a project) |
 | `audio_kit` | Positional audio reference (read-only) |
@@ -689,6 +693,163 @@ Arguments (JSON schema):
     "wait_seconds": {
       "type": "integer",
       "description": "Wait up to this many seconds (0 to 30) for shots that are still due. Default 0, or 4 with now."
+    }
+  }
+}
+```
+
+### `physics_snapshot`
+
+Lists the bodies of the running game's physics world: kind, shape, mass, position, rotation, velocity, spin, asleep or active, friction, restitution, damping and size. Needs no Write switch.
+
+Use it while a game runs (play_project, or the user plays in the Studio) to see what the physics really holds: whether a tank's hull body is where its model is, how heavy it is, whether it fell asleep, how fast it spins. Positions are in metres, rotations in degrees (the order the 3D scene uses), spin in radians per second. Static bodies (the ground, buildings) are one body each and are skipped unless include_static is true.
+
+Example: `{"name":"physics_snapshot","arguments":{"limit":20}}`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string",
+      "description": "Optional. Only the worlds of the plugin whose id contains this text."
+    },
+    "world": {
+      "type": "integer",
+      "description": "Optional world number (from the answer of an earlier call)."
+    },
+    "limit": {
+      "type": "integer",
+      "description": "At most this many bodies (1 to 400, default 60)."
+    },
+    "include_static": {
+      "type": "boolean",
+      "description": "Also list static bodies (scenery). Default false."
+    }
+  }
+}
+```
+
+### `physics_contacts`
+
+The last contacts that began in the running game's physics world, with the two body ids, the point, the normal, the penetration depth and how fast the bodies approached each other. Needs no Write switch.
+
+The world keeps the last 128 contacts that began, apart from the queue the game itself reads with kb.physics.contacts, so reading here never steals a contact from the game. A high approach speed with a small depth is a hard hit; a deep depth is a body stuck in another. Contacts that go on from frame to frame are not listed again, only the moment two bodies meet.
+
+Example: `{"name":"physics_contacts","arguments":{"limit":10}}`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string",
+      "description": "Optional. Only the worlds of the plugin whose id contains this text."
+    },
+    "world": {
+      "type": "integer",
+      "description": "Optional world number (from the answer of an earlier call)."
+    },
+    "limit": {
+      "type": "integer",
+      "description": "At most this many contacts (1 to 128, default 32). The newest are kept."
+    }
+  }
+}
+```
+
+### `physics_query`
+
+Asks the running game's physics world: which bodies a ray hits (nearest first, with distance, point and normal), or which bodies touch a sphere. Needs no Write switch.
+
+raycast: send origin and direction, for example straight down from above a tank to find the ground under it. overlap: send center and radius to list what is inside a blast or a trigger. A body id from the answer can be looked up in physics_snapshot.
+
+Example: `{"name":"physics_query","arguments":{"kind":"raycast","origin":[0,10,0],"direction":[0,-1,0],"all":true}}`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string",
+      "description": "Optional. Only the worlds of the plugin whose id contains this text."
+    },
+    "world": {
+      "type": "integer",
+      "description": "Optional world number (from the answer of an earlier call)."
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "raycast",
+        "overlap"
+      ],
+      "description": "raycast (default) or overlap."
+    },
+    "origin": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "description": "raycast: where the ray starts [x, y, z]."
+    },
+    "direction": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "description": "raycast: where it goes [x, y, z]."
+    },
+    "max_distance": {
+      "type": "number",
+      "description": "raycast: how far, in metres (default 100)."
+    },
+    "all": {
+      "type": "boolean",
+      "description": "raycast: list every body on the ray, not only the nearest (up to 32)."
+    },
+    "center": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "description": "overlap: the sphere's centre [x, y, z]."
+    },
+    "radius": {
+      "type": "number",
+      "description": "overlap: the sphere's radius in metres."
+    }
+  }
+}
+```
+
+### `physics_vehicles`
+
+Lists the vehicles (cars and tanks made with kb.physics.addVehicle) and the constraints (hinges, sliders, joints) of the running game's physics world, with each wheel's position, spin, steering, suspension length and whether it touches the ground. Needs no Write switch.
+
+Use it to check a suspension: a wheel that is "in the air" while the tank stands on the ground has a suspension that is too short or a wheel that is too high. Engine rpm and gear are listed for each vehicle. Constraints show their type, the two bodies (or the world) and, for a hinge or a slider, the current angle or position.
+
+Example: `{"name":"physics_vehicles","arguments":{}}`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string",
+      "description": "Optional. Only the worlds of the plugin whose id contains this text."
+    },
+    "world": {
+      "type": "integer",
+      "description": "Optional world number (from the answer of an earlier call)."
     }
   }
 }
