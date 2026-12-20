@@ -114,6 +114,8 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `edit_mod` | Change one piece of a PocketKey mod (changes a project) |
 | `restore_mod` | Bring back a saved version of a mod (changes a project) |
 | `run_mod` | Restart a PocketKey mod and read its log (changes a project) |
+| `set_material_maps` | Put maps on a material slot (changes a project) |
+| `fetch_texture` | Fetch a picture from the web (changes a project) |
 | `team_board` | Team board (read-only) |
 | `post_note` | Post a note (read-only) |
 | `read_notes` | Read notes (read-only) |
@@ -3495,6 +3497,95 @@ Arguments (JSON schema):
   },
   "required": [
     "mod"
+  ]
+}
+```
+
+### `set_material_maps`
+
+Sets the normal, packed ORM, emissive or environment picture of a material slot in a scene file, from pictures that are already in the project. Needs the Write switch on the phone.
+
+slot is the name of the material slot (made if it is new). Each map is the path of a picture of the project, for example textures/brick_orm.png, or an empty text to take that map off; maps you leave out stay as they were. normalMap is read by a shader file with the line // kb: normalmap. ormMap is a packed picture (red is ambient occlusion, green is roughness, blue is metallic; generate_texture makes one with maps ["orm"]); a shader file reads it with the line // kb: orm and the functions kbAo(), kbRough(x) and kbMetal(x), which scale the number you give by the picture. emissiveMap is the glow: a shader file with the line // kb: emissive calls kbEmissive() and adds it. envMap is the environment picture that kbEnv reads. The pbr_lite starter shader (write_starter_shader) asks for all of them. scene is the scene file (default: the first one). The undo tool brings the previous version back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "slot": {
+      "type": "string",
+      "description": "The material slot to change (made if it is new)."
+    },
+    "scene": {
+      "type": "string",
+      "description": "Optional. The scene file, for example scenes/main.json. Default: the first scene file."
+    },
+    "normalMap": {
+      "type": "string",
+      "description": "A picture of the project, or an empty text to take the map off."
+    },
+    "ormMap": {
+      "type": "string",
+      "description": "The packed picture: red ambient occlusion, green roughness, blue metallic."
+    },
+    "emissiveMap": {
+      "type": "string",
+      "description": "The glow picture."
+    },
+    "envMap": {
+      "type": "string",
+      "description": "The environment picture (2:1, or a cube map as 6:1 or 4:3)."
+    }
+  },
+  "required": [
+    "slot"
+  ]
+}
+```
+
+### `fetch_texture`
+
+Downloads one picture (.png, .jpg or .webp, up to 4 MB) from a public https address into the project's textures folder, so a picture made by an AI picture maker, or taken from a site the user may use, can become a texture. Needs the Write switch on the phone.
+
+url must start with https:// and point at a public address: localhost, the phone's own network and other private ranges are refused, a user name in the address is refused, and redirects are followed up to 3 times with every step checked the same way. The kind of picture is read from the first bytes of the file, not from what the server says, and the file gets the matching ending. name is the file name without folder (default: taken from the address); folder defaults to textures; replace: true overwrites a file of the same name. confirm_rights must be true: it says the picture is the user's own, was made for them, or is free to use for this; the tool does not run without it. The answer gives the final address, the size and the memory the picture needs. A picture made by a picture maker is usually only colour: fetch it, look at it with view_texture, use it as the albedo, and make the normal, roughness and occlusion maps with generate_texture or send your own with import_texture, then put them on a slot with set_material_maps. The undo tool brings the previous version back. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_FETCH`.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "url": {
+      "type": "string",
+      "description": "An https:// address of a picture."
+    },
+    "name": {
+      "type": "string",
+      "description": "The file name without folder. Default: taken from the address."
+    },
+    "folder": {
+      "type": "string",
+      "description": "Default textures."
+    },
+    "replace": {
+      "type": "boolean",
+      "description": "Overwrite a file of the same name."
+    },
+    "confirm_rights": {
+      "type": "boolean",
+      "description": "Must be true: the picture is the user's own, was made for them, or is free to use for this."
+    }
+  },
+  "required": [
+    "url",
+    "confirm_rights"
   ]
 }
 ```

@@ -911,3 +911,17 @@ local s = kb.physics.vehicleState(world, car)   -- s.rpm, s.gear, s.speed, s.whe
 A wheel takes `pos` (in the body's own space), `radius`, `width`, `suspension = { min, max }` (default 0.3 and 0.5 m), `spring = { hertz, damping }` (default 1.5 and 0.5), `steer` (largest angle in degrees), `brake`, `handbrake`, `driven` and, for a tank, `side = "left" | "right"`. For `kind = "tracked"` each side needs wheels, and `driveVehicle` takes `{ forward, left, right, brake }`: `forward` is the throttle (-1 to 1) and `left` and `right` are the track ratios (1 follows the throttle, -1 runs the other way, 0 counts as 1). To turn on the spot, give `forward` a value and `left = 1`, `right = -1`. The wheel list is in the body's own space; the wheel pictures are moved by the script from `vehicleState`, not by Jolt.
 
 **MCP.** `physics_snapshot`, `physics_contacts`, `physics_query` and `physics_vehicles` read a running game's world (`docs/MCP.md`).
+
+## Material maps (12.2.0 beta 87)
+
+A shader file can read three pictures of its material. Name them in the material (`"normalMap"`, `"ormMap"`, `"emissiveMap"`; `set_material_maps` does it for a slot) and ask for them with a line in the shader file. The engine declares the samplers; do not declare your own (the text check says so).
+
+- `// kb: normalmap` bends the normal with `normalMap` (OpenGL style, green up) before any light is added.
+- `// kb: orm` reads `ormMap`: red is ambient occlusion, green is roughness, blue is metallic. `kbAo()` gives the red (1 without a picture). `kbRough(x)` and `kbMetal(x)` give `x` times the green and the blue, so the number in the file stays the base and the picture scales it. The picture is read once per pixel, so calling these in every light costs nothing extra.
+- `// kb: emissive` reads `emissiveMap`. `kbEmissive()` gives its colour (black without a picture); add it to the final colour, for example in `shadeFinish`.
+
+The `pbr_lite` starter shader asks for all three. `generate_texture` makes the pictures (`maps: ["orm", "emissive"]`) and with `slot` binds them. Pictures use texture units 5 (orm) and 6 (emissive).
+
+## Fetching a picture (12.2.0 beta 87)
+
+`fetch_texture` downloads one picture from a public https address into the project, for a picture made by an AI picture maker. It refuses private and local addresses, checks every redirect, reads the kind of picture from its bytes and needs `confirm_rights: true`. A picture of this kind is only colour: use it as the albedo and make the other maps with `generate_texture`.

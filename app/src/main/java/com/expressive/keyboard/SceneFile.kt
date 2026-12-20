@@ -215,6 +215,8 @@ object SceneFile {
         x.shader?.let { m["shader"] = it }
         x.normalMap?.let { m["normalMap"] = it }
         x.envMap?.let { m["envMap"] = it }
+        x.ormMap?.let { m["ormMap"] = it }
+        x.emissiveMap?.let { m["emissiveMap"] = it }
         return if (m.isEmpty()) null else m
     }
 

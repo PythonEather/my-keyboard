@@ -41,11 +41,32 @@ internal object ShaderHook {
     )
     /** 12.2.0 beta 75: the line `// kb: normalmap` in a shader file asks the engine to bend the normal with the material's `normalMap` picture before any light is added. */
     private val NORMAL_DIRECTIVE = Regex("""(?m)^\s*//\s*kb:\s*normalmap\b""")
+    /** 12.2.0 beta 87: the line `// kb: orm` asks for the packed picture (red ambient occlusion, green roughness, blue metallic); the words below do the same. */
+    private val ORM_DIRECTIVE = Regex("""(?m)^\s*//\s*kb:\s*orm\b""")
+    private val ORM_WORDS = Regex("""\b(?:kbRough|kbMetal|kbAo|uOrmMap|uHasOrmMap)\b""")
+    /** 12.2.0 beta 87: the line `// kb: emissive` asks for the glow picture (kbEmissive()). */
+    private val EMISSIVE_DIRECTIVE = Regex("""(?m)^\s*//\s*kb:\s*emissive\b""")
+    private val EMISSIVE_WORDS = Regex("""\b(?:kbEmissive|uEmissiveMap|uHasEmissiveMap)\b""")
     /** The environment picture is declared by the engine when the file uses one of these words. */
     private val ENV_WORDS = Regex("""\b(?:uEnvMap|uHasEnvMap|uEnvCube|uHasEnvCube|kbEnv)\b""")
-    private val OWN_PICTURES = Regex("""\buniform\s+(?:(?:lowp|mediump|highp)\s+)?(?:sampler2D|samplerCube|float)\s+(?:uNormalMap|uHasNormalMap|uEnvMap|uHasEnvMap|uEnvCube|uHasEnvCube)\b""")
+    private val OWN_PICTURES = Regex("""\buniform\s+(?:(?:lowp|mediump|highp)\s+)?(?:sampler2D|samplerCube|float)\s+(?:uNormalMap|uHasNormalMap|uEnvMap|uHasEnvMap|uEnvCube|uHasEnvCube|uOrmMap|uHasOrmMap|uEmissiveMap|uHasEmissiveMap)\b""")
     private const val NORMAL_LINE = "  if (!gl_FrontFacing) N = -N;\n"
     private const val NORMAL_CALL = "  if (uHasNormalMap > 0.5) N = kbNormalMap(N, vWorld, vUv);\n"
+    /** 12.2.0 beta 87: the packed picture is read once per pixel, before any light; without one every number stays as the file wrote it (all three read 1). */
+    private const val ORM_CALL = "  if (uHasOrmMap > 0.5) kbOrmV = texture2D(uOrmMap, vUv).rgb;\n"
+    private const val EMISSIVE_CALL = "  if (uHasEmissiveMap > 0.5) kbEmissiveV = texture2D(uEmissiveMap, vUv).rgb;\n"
+    /**
+     * kbAo(): the red of the packed picture (1 without one). kbRough(x) and kbMetal(x): x times the green and the blue of it, so the number a file
+     * wrote stays the base and the picture scales it, as glTF does. kbEmissive(): the colour of the glow picture (black without one).
+     */
+    private const val ORM_HELPER = """vec3 kbOrmV = vec3(1.0);
+float kbAo() { return kbOrmV.x; }
+float kbRough(float f) { return clamp(f * kbOrmV.y, 0.0, 1.0); }
+float kbMetal(float f) { return clamp(f * kbOrmV.z, 0.0, 1.0); }
+"""
+    private const val EMISSIVE_HELPER = """vec3 kbEmissiveV = vec3(0.0);
+vec3 kbEmissive() { return kbEmissiveV; }
+"""
     /** The cotangent frame from screen derivatives (no tangents in the models), after Christian Schüler's "Followup: Normal Mapping Without Precomputed Tangents". */
     private const val NORMAL_HELPER = """#ifdef GL_OES_standard_derivatives
 vec3 kbNormalMap(vec3 N, vec3 world, vec2 uv) {
@@ -143,7 +164,7 @@ vec3 kbNormalMap(vec3 N, vec3 world, vec2 uv) { return N; }
         if (MAIN.containsMatchIn(plain)) errors += "Remove main(): the engine has its own main. Write the function shade instead."
         if (!SHADE.containsMatchIn(plain) && !SHADE_LIGHT.containsMatchIn(plain) && !SHADE_FINISH.containsMatchIn(plain))
             errors += "The file must define: $SIGNATURE (and/or $SIGNATURE_LIGHT, and/or $SIGNATURE_FINISH)"
-        if (OWN_PICTURES.containsMatchIn(plain)) errors += "Remove your own uNormalMap, uHasNormalMap, uEnvMap, uHasEnvMap, uEnvCube or uHasEnvCube: the engine declares them when the file asks for them (the line // kb: normalmap, or the word kbEnv or uEnvMap)."
+        if (OWN_PICTURES.containsMatchIn(plain)) errors += "Remove your own uNormalMap, uHasNormalMap, uEnvMap, uHasEnvMap, uEnvCube, uHasEnvCube, uOrmMap, uHasOrmMap, uEmissiveMap or uHasEmissiveMap: the engine declares them when the file asks for them (the line // kb: normalmap, // kb: orm or // kb: emissive, or the word kbEnv, kbRough, kbMetal, kbAo or kbEmissive)."
         if (OWN_TIME.containsMatchIn(plain)) errors += "Remove your own uTime: the engine declares it (it is also the last argument of shade)."
         var depth = 0
         for (c in plain) {
@@ -204,17 +225,22 @@ vec3 kbNormalMap(vec3 N, vec3 world, vec2 uv) { return N; }
         val plainCode = COMMENTS.replace(code, " ")
         val wantsNormal = NORMAL_DIRECTIVE.containsMatchIn(code)
         val wantsEnv = ENV_WORDS.containsMatchIn(plainCode)
+        val wantsOrm = ORM_DIRECTIVE.containsMatchIn(code) || ORM_WORDS.containsMatchIn(plainCode)
+        val wantsEmissive = EMISSIVE_DIRECTIVE.containsMatchIn(code) || EMISSIVE_WORDS.containsMatchIn(plainCode)
         var uniforms = "\nuniform float uTime;"
         if (wantsNormal) uniforms += "\nuniform sampler2D uNormalMap;\nuniform float uHasNormalMap;"
+        if (wantsOrm) uniforms += "\nuniform sampler2D uOrmMap;\nuniform float uHasOrmMap;"
+        if (wantsEmissive) uniforms += "\nuniform sampler2D uEmissiveMap;\nuniform float uHasEmissiveMap;"
         if (wantsEnv) uniforms += "\nuniform sampler2D uEnvMap;\nuniform float uHasEnvMap;\nuniform samplerCube uEnvCube;\nuniform float uHasEnvCube;"
         val head = src.substring(0, at).replace("#define MAXL 8", "#define MAXL 8" + uniforms)
         val body = src.substring(at)
         if (!body.contains(HOOK_LINE)) throw IllegalStateException("the built-in fragment shader has no place for the shade call")
         val plain = plainCode
         var hooked = body
-        if (wantsNormal) {
-            if (!hooked.contains(NORMAL_LINE)) throw IllegalStateException("the built-in fragment shader has no place for the normal map")
-            hooked = hooked.replace(NORMAL_LINE, NORMAL_LINE + NORMAL_CALL)
+        val picks = (if (wantsNormal) NORMAL_CALL else "") + (if (wantsOrm) ORM_CALL else "") + (if (wantsEmissive) EMISSIVE_CALL else "")
+        if (picks.isNotEmpty()) {
+            if (!hooked.contains(NORMAL_LINE)) throw IllegalStateException("the built-in fragment shader has no place for the picture reads")
+            hooked = hooked.replace(NORMAL_LINE, NORMAL_LINE + picks)
         }
         // 12.2.0 beta 75: each function is called only when the file defines it, so a file with only shadeLight or shadeFinish compiles
         if (SHADE_LIGHT.containsMatchIn(plain)) {
@@ -228,7 +254,8 @@ vec3 kbNormalMap(vec3 N, vec3 world, vec2 uv) { return N; }
         if (SHADE.containsMatchIn(plain)) hooked = hooked.replace(HOOK_LINE, HOOK_CALL + HOOK_LINE)
         // 12.2.0 beta 75: the derivatives extension has to come before any code; the helpers come after the engine's uniforms and before the file
         val pre = (if (wantsNormal) "#extension GL_OES_standard_derivatives : enable\n" else "") + head +
-            (if (wantsNormal) NORMAL_HELPER else "") + (if (wantsEnv) ENV_HELPER else "")
+            (if (wantsNormal) NORMAL_HELPER else "") + (if (wantsEnv) ENV_HELPER else "") +
+            (if (wantsOrm) ORM_HELPER else "") + (if (wantsEmissive) EMISSIVE_HELPER else "")
         val text = pre + "// ---- shader file ----\n" + code.trimEnd() + "\n// ---- end of shader file ----\n" + hooked
         return Built(text, pre.count { it == '\n' } + 1)
     }

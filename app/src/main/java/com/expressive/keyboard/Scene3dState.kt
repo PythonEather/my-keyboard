@@ -86,13 +86,17 @@ class SceneMaterial(
      */
     var normalMap: String? = null,
     /** 12.2.0 beta 75: an environment picture (2:1, sky at the top) a shader file reads with kbEnv or uEnvMap, or null. "" means none. */
-    var envMap: String? = null
+    var envMap: String? = null,
+    /** 12.2.0 beta 87: a packed picture (red ambient occlusion, green roughness, blue metallic) a shader file reads with kbAo, kbRough and kbMetal, or null. "" means none. */
+    var ormMap: String? = null,
+    /** 12.2.0 beta 87: a glow picture a shader file reads with kbEmissive, or null. "" means none. */
+    var emissiveMap: String? = null
 ) {
     /**
      * 12.1.0 beta 12: the colour arrays are shared, not copied. A patch always puts a new array into [color] and [emissive] (it never
      * writes into the old one), so a copy cannot be changed through the original.
      */
-    fun copy() = SceneMaterial(color, emissive, specular, shininess, texture, unlit, doubleSided, alphaCut, reflect, mirror, slot, shader, normalMap, envMap)
+    fun copy() = SceneMaterial(color, emissive, specular, shininess, texture, unlit, doubleSided, alphaCut, reflect, mirror, slot, shader, normalMap, envMap, ormMap, emissiveMap)
 
     fun apply(m: Map<*, *>) {
         if (m.containsKey("slot")) slot = (m["slot"] as? String)?.takeIf { it.isNotBlank() } else if (m.isNotEmpty()) slot = null
@@ -109,6 +113,8 @@ class SceneMaterial(
         if (m.containsKey("shader")) shader = (m["shader"] as? String)?.let { ShaderHook.cleanPath(it) }
         if (m.containsKey("normalMap")) normalMap = m["normalMap"]?.toString()?.let { if (it.isBlank()) "" else GlTextures.cleanSrc(it) ?: "" }
         if (m.containsKey("envMap")) envMap = m["envMap"]?.toString()?.let { if (it.isBlank()) "" else GlTextures.cleanSrc(it) ?: "" }
+        if (m.containsKey("ormMap")) ormMap = m["ormMap"]?.toString()?.let { if (it.isBlank()) "" else GlTextures.cleanSrc(it) ?: "" }
+        if (m.containsKey("emissiveMap")) emissiveMap = m["emissiveMap"]?.toString()?.let { if (it.isBlank()) "" else GlTextures.cleanSrc(it) ?: "" }
     }
 }
 

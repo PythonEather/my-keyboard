@@ -79,7 +79,7 @@ internal object MaterialList {
         SceneMaterials.setObjectPicture(path, text, objectId, field, if (picture.isNullOrEmpty()) null else pictureOk(picture))
 
     fun pictureOnSlot(path: String, text: String, slot: String, field: String, picture: String?): SceneMaterials.Edit {
-        require(field == "normalMap" || field == "envMap") { "\"$field\" is not a picture field of a material." }
+        require(field == "normalMap" || field == "envMap" || field == "ormMap" || field == "emissiveMap") { "\"$field\" is not a picture field of a material." }
         needSlot(path, text, slot)
         val clean: String? = if (picture.isNullOrEmpty()) null else pictureOk(picture)
         return SceneMaterials.setSlot(path, text, slot, mapOf(field to clean), emptyList())

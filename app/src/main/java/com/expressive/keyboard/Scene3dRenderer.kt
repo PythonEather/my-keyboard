@@ -48,6 +48,11 @@ internal class Locs(p: Int, depthOnly: Boolean) {
     /** 12.2.0 beta 75: the picture slots of a shader file (a program that does not declare them gives -1). */
     val uNormalMap = if (depthOnly) -1 else u("uNormalMap")
     val uHasNormalMap = if (depthOnly) -1 else u("uHasNormalMap")
+    /** 12.2.0 beta 87: the packed ambient occlusion / roughness / metallic picture and the glow picture of a shader file. */
+    val uOrmMap = if (depthOnly) -1 else u("uOrmMap")
+    val uHasOrmMap = if (depthOnly) -1 else u("uHasOrmMap")
+    val uEmissiveMap = if (depthOnly) -1 else u("uEmissiveMap")
+    val uHasEmissiveMap = if (depthOnly) -1 else u("uHasEmissiveMap")
     val uEnvMap = if (depthOnly) -1 else u("uEnvMap")
     val uHasEnvMap = if (depthOnly) -1 else u("uHasEnvMap")
     /** 12.2.0 beta 75: the cube map version of the environment picture (texture unit 4). */
@@ -134,6 +139,9 @@ internal class Scene3dRenderer(
         /** 12.2.0 beta 75: the normal map and environment pictures of the object's material (only a surface with a shader file reads them). */
         @JvmField var normalMap: String? = null
         @JvmField var envMap: String? = null
+        /** 12.2.0 beta 87: the packed ambient occlusion / roughness / metallic picture and the glow picture of the object's material. */
+        @JvmField var ormMap: String? = null
+        @JvmField var emissiveMap: String? = null
     }
 
     private val quality = AutoQuality()
@@ -176,9 +184,11 @@ internal class Scene3dRenderer(
         var shader: String? = null
         var normalMap: String? = null
         var envMap: String? = null
+        var ormMap: String? = null
+        var emissiveMap: String? = null
         fun matches(s: Surface) = s.part === part && s.texture == texture && s.unlit == unlit && s.doubleSided == doubleSided && s.alphaCut == alphaCut && s.reflect == reflect &&
-            s.shader == shader && s.normalMap == normalMap && s.envMap == envMap
-        fun reset(s: Surface) { part = s.part; texture = s.texture; unlit = s.unlit; doubleSided = s.doubleSided; alphaCut = s.alphaCut; reflect = s.reflect; shader = s.shader; normalMap = s.normalMap; envMap = s.envMap; plain = false; items.clear() }
+            s.shader == shader && s.normalMap == normalMap && s.envMap == envMap && s.ormMap == ormMap && s.emissiveMap == emissiveMap
+        fun reset(s: Surface) { part = s.part; texture = s.texture; unlit = s.unlit; doubleSided = s.doubleSided; alphaCut = s.alphaCut; reflect = s.reflect; shader = s.shader; normalMap = s.normalMap; envMap = s.envMap; ormMap = s.ormMap; emissiveMap = s.emissiveMap; plain = false; items.clear() }
     }
     private val groups = ArrayList<InstGroup>()
     private var groupCount = 0
@@ -671,11 +681,20 @@ internal class Scene3dRenderer(
      * 12.2.0 beta 75: points a shader file's picture samplers at its material's pictures: the normal map on unit 2, the 2 : 1 environment picture on
      * unit 3 and the cube map on unit 4 (unit 1 is the colour picture and 7 the shadow map). Used for a surface drawn on its own and for an instanced group.
      */
-    private fun bindCustomPictures(pl: Locs, normalMap: String?, envMap: String?) {
+    private fun bindCustomPictures(pl: Locs, normalMap: String?, envMap: String?, ormMap: String?, emissiveMap: String?) {
         if (pl.uNormalMap >= 0) {
             val nm = normalMap
             GLES20.glUniform1f(pl.uHasNormalMap, if (nm != null) 1f else 0f)
             if (nm != null) bindTexture(texSpec(nm), pl.uNormalMap, 2) else GLES20.glUniform1i(pl.uNormalMap, 2)
+        }
+        // 12.2.0 beta 87: the packed picture on unit 5 and the glow picture on unit 6
+        if (pl.uOrmMap >= 0) {
+            GLES20.glUniform1f(pl.uHasOrmMap, if (ormMap != null) 1f else 0f)
+            if (ormMap != null) bindTexture(texSpec(ormMap), pl.uOrmMap, 5) else GLES20.glUniform1i(pl.uOrmMap, 5)
+        }
+        if (pl.uEmissiveMap >= 0) {
+            GLES20.glUniform1f(pl.uHasEmissiveMap, if (emissiveMap != null) 1f else 0f)
+            if (emissiveMap != null) bindTexture(texSpec(emissiveMap), pl.uEmissiveMap, 6) else GLES20.glUniform1i(pl.uEmissiveMap, 6)
         }
         if (pl.uEnvMap >= 0 || pl.uEnvCube >= 0) {
             val em = envMap
@@ -703,7 +722,7 @@ internal class Scene3dRenderer(
         cur = cp.locs
         setSceneUniforms(cp.locs, st, fr, fx, spLights, spSunMat, spSun, spShadowSize)
         GLES20.glUniform1f(cp.locs.uTime, customTime())
-        bindCustomPictures(cp.locs, s.normalMap, s.envMap)
+        bindCustomPictures(cp.locs, s.normalMap, s.envMap, s.ormMap, s.emissiveMap)
         if (cp.animated) customMoving = true
         val c = drawSurface(s, culling)   // `cur` is not the main program now, so this is the normal way of drawing a surface
         GLES20.glUseProgram(program)
@@ -1229,6 +1248,8 @@ internal class Scene3dRenderer(
                 s.shader = ov.shader
                 s.normalMap = ov.normalMap?.takeIf { it.isNotEmpty() }
                 s.envMap = ov.envMap?.takeIf { it.isNotEmpty() }
+                s.ormMap = ov.ormMap?.takeIf { it.isNotEmpty() }
+                s.emissiveMap = ov.emissiveMap?.takeIf { it.isNotEmpty() }
                 if (s.translucent) translucent.add(s) else opaque.add(s)
             }
         }
@@ -1360,6 +1381,8 @@ internal class Scene3dRenderer(
                 s.shader = ov.shader
                 s.normalMap = ov.normalMap?.takeIf { it.isNotEmpty() }
                 s.envMap = ov.envMap?.takeIf { it.isNotEmpty() }
+                s.ormMap = ov.ormMap?.takeIf { it.isNotEmpty() }
+                s.emissiveMap = ov.emissiveMap?.takeIf { it.isNotEmpty() }
                 if (isTranslucent) translucent.add(s) else opaque.add(s)
             }
         }
@@ -2050,7 +2073,7 @@ internal class Scene3dRenderer(
             }
             if (ci != null) {
                 if (ci.animated) customMoving = true
-                bindCustomPictures(ci.locs, g.normalMap, g.envMap)
+                bindCustomPictures(ci.locs, g.normalMap, g.envMap, g.ormMap, g.emissiveMap)
             }
             c = applyCull(g.doubleSided, c)
             setGroupMaterial(g)

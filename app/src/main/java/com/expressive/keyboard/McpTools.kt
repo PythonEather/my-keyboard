@@ -88,7 +88,7 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
         mcpFlickerTools() +
         mcpScreenTools() +
         mcpPhysicsTools() +
-        (writer?.let { mcpWriteTools(host, it, play, mods) } ?: emptyList()) +
+        (writer?.let { mcpWriteTools(host, it, play, mods) + McpTextureMapTools.tools(it) } ?: emptyList()) +
         mcpTeamTools()
 
     fun find(name: String): McpTool? = tools.firstOrNull { it.name == name }

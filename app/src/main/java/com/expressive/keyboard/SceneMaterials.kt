@@ -128,7 +128,7 @@ internal object SceneMaterials {
      * or takes it off with null or "". Like [setObjectShader], an object that used a material slot takes the slot's values as its own first.
      */
     fun setObjectPicture(path: String, text: String, objectId: String, field: String, picture: String?): Edit {
-        require(field == "normalMap" || field == "envMap") { "\"$field\" is not a picture field of a material" }
+        require(field == "normalMap" || field == "envMap" || field == "ormMap" || field == "emissiveMap") { "\"$field\" is not a picture field of a material" }
         val m = root(path, text)
         val objects = objectsOf(m)
         val i = indexOf(objects, objectId)

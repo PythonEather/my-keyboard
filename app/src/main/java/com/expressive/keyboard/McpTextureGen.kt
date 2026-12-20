@@ -197,6 +197,8 @@ internal object McpTextureGen {
                 val fields = LinkedHashMap<String, Any?>()
                 paths["albedo"]?.let { fields["texture"] = it }
                 paths["normal"]?.let { fields["normalMap"] = it }
+                paths["orm"]?.let { fields["ormMap"] = it }
+                paths["emissive"]?.let { fields["emissiveMap"] = it }
                 val assign = ArrayList<String>()
                 a.optJSONArray("objects")?.let { list -> for (i in 0 until list.length()) assign += list.optString(i) }
                 if (assign.any { it.isBlank() }) bad("\"objects\" must be a list of object ids.", "For example [\"wall1\", \"wall2\"].")
@@ -215,7 +217,8 @@ internal object McpTextureGen {
             w.save(id, stored, cur)
 
             if ("normal" in wanted) sb.append("A normal map is read only by a shader file that has the line // kb: normalmap.\n")
-            val loose = wanted.filter { it in LOOSE_MAPS }
+            val loose = wanted.filter { it in LOOSE_MAPS && !(slot.isNotBlank() && (it == "orm" || it == "emissive")) }
+            if (slot.isNotBlank() && ("orm" in wanted || "emissive" in wanted)) sb.append("The orm picture (red ambient occlusion, green roughness, blue metallic) and the emissive picture are on the slot as ormMap and emissiveMap. A shader file reads them with the line // kb: orm or // kb: emissive (the pbr_lite starter has both).\n")
             if (loose.isNotEmpty()) sb.append("No material field reads ${loose.joinToString(", ")}: ${if (loose.size == 1) "it is a picture" else "they are pictures"} only, so ${if (loose.size == 1) "it is" else "they are"} not put on a slot.\n")
             sb.append("The undo tool brings the previous version back.")
             val shown = pics["albedo"] ?: pics[wanted.first()]!!
