@@ -157,6 +157,61 @@ footer a:hover{text-decoration:underline}
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
   .reveal{opacity:1;transform:none}
 }
+
+/* Material 3 Expressive refresh: solid tonal surfaces, expressive shapes, no glass */
+:root{
+  --bg:#f7f2fa; --surface:#fff8ff; --surface2:#eee6f4; --ink:#211a24; --mut:#655d68;
+  --p:#6750a4; --onp:#ffffff; --pc:#eaddff;
+  --coral:#ba1a1a; --teal:#006b5f; --amber:#765b00; --pink:#984061;
+  --line:#e7dfea; --glass:#fff8ff; --shadow:0 8px 24px rgba(42,30,55,.12);
+  --r-xl:32px; --r-lg:24px; --r-md:18px;
+  color-scheme:light;
+}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#141218; --surface:#211f26; --surface2:#302d36; --ink:#e8e0e9; --mut:#c9c1cc;
+  --p:#d0bcff; --onp:#381e72; --pc:#4a4458;
+  --coral:#ffb4ab; --teal:#4fdbc6; --amber:#e8c56a; --pink:#ffb1ca;
+  --line:#49454f; --glass:#211f26; --shadow:0 10px 28px rgba(0,0,0,.28);
+}}
+:root[data-theme="dark"]{
+  --bg:#141218; --surface:#211f26; --surface2:#302d36; --ink:#e8e0e9; --mut:#c9c1cc;
+  --p:#d0bcff; --onp:#381e72; --pc:#4a4458;
+  --coral:#ffb4ab; --teal:#4fdbc6; --amber:#e8c56a; --pink:#ffb1ca;
+  --line:#49454f; --glass:#211f26; --shadow:0 10px 28px rgba(0,0,0,.28);
+  color-scheme:dark;
+}
+body{background:var(--bg)}
+.blob{display:none}
+nav{
+  border-radius:28px;background:var(--surface);backdrop-filter:none;-webkit-backdrop-filter:none;
+  border:1px solid var(--line);box-shadow:0 6px 22px rgba(32,24,40,.12);
+  padding:10px 12px 10px 18px;
+}
+.brand .mark{border-radius:12px;background:var(--p);color:var(--onp)}
+nav .links a{border-radius:12px}
+nav .links a:hover{background:var(--pc)}
+.icon-btn{border-radius:14px;background:var(--surface2);border:0}
+.btn{border-radius:18px;overflow:hidden}
+.btn.p{background:var(--p);color:var(--onp);box-shadow:none}
+.btn.p::after{display:none}
+.btn.g{background:var(--surface2);border:0;color:var(--ink)}
+.btn.g:hover{background:var(--pc);border-color:transparent}
+.tag{border-radius:12px;background:var(--pc);color:var(--p)}
+.tag .pulse{background:var(--teal)}
+.chip{border-radius:14px;background:var(--surface2);border:0;color:var(--ink)}
+.card{border-radius:28px;background:var(--surface);border:1px solid var(--line);box-shadow:0 2px 8px rgba(32,24,40,.05)}
+.card:hover{transform:translateY(-4px);box-shadow:var(--shadow)}
+.panel{border-radius:32px;background:var(--surface2);border:0}
+.panel .glow{display:none}
+.faq{border-radius:18px;background:var(--surface);border:1px solid var(--line)}
+.faq summary .plus{border-radius:10px;background:var(--pc);color:var(--p)}
+.steps li{border-radius:24px;background:var(--surface);border:1px solid var(--line)}
+.steps li::before{border-radius:14px;background:var(--p);color:var(--onp)}
+.shots img,.games img,.tilt img{border-radius:24px;box-shadow:0 6px 20px rgba(32,24,40,.12)}
+h1 .grad{background:linear-gradient(100deg,var(--p),var(--pink));-webkit-background-clip:text;background-clip:text}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
+@media(prefers-reduced-motion:reduce){.blob{display:none}}
+
 </style>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Expressive Keyboard Pro","softwareVersion":"12.1","operatingSystem":"Android 8.0+","applicationCategory":"UtilitiesApplication","description":"Open-source Android keyboard with PocketLight, a built-in low-poly 3D game engine.","url":"https://pythoneather.github.io/my-keyboard/","downloadUrl":"https://github.com/PythonEather/my-keyboard/releases/latest","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does it cost anything?", "acceptedAnswer": {"@type": "Answer", "text": "No. Expressive Keyboard Pro is free and open source under the MIT license."}}, {"@type": "Question", "name": "Does it work on cheap phones?", "acceptedAnswer": {"@type": "Answer", "text": "It needs Android 8 or newer on an ARM phone, and it is tested on a budget Redmi 9C. 3D game speed depends on your phone and the scene."}}, {"@type": "Question", "name": "Does it work on iPhone or x86 emulators?", "acceptedAnswer": {"@type": "Answer", "text": "No. It is for Android phones with ARM processors only."}}, {"@type": "Question", "name": "Does making a game need a computer?", "acceptedAnswer": {"@type": "Answer", "text": "No. PocketLight has templates and a landscape Studio on the phone."}}, {"@type": "Question", "name": "Does PocketLight need an AI assistant?", "acceptedAnswer": {"@type": "Answer", "text": "No. You can build games yourself. The MCP server for AI assistants is off until you start it."}}, {"@type": "Question", "name": "Does it send what I type anywhere?", "acceptedAnswer": {"@type": "Answer", "text": "Typed text isn’t sent anywhere unless you use the translator or install a mod with both network and text permissions."}}, {"@type": "Question", "name": "Does it use the internet?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, for some things: GIFs, the translator, dictionary downloads, update checks and mods you allow to use the network."}}]}</script>
