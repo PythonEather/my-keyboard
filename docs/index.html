@@ -212,6 +212,39 @@ h1 .grad{background:linear-gradient(100deg,var(--p),var(--pink));-webkit-backgro
 a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
 @media(prefers-reduced-motion:reduce){.blob{display:none}}
 
+
+/* Warm Material 3 Expressive palette: cream, honey, and amber */
+:root{
+  --bg:#fff9ed; --surface:#fffdf7; --surface2:#f5edda; --ink:#302719; --mut:#74664f;
+  --p:#805400; --onp:#ffffff; --pc:#f6e2a8;
+  --coral:#a94725; --teal:#416b50; --amber:#805400; --pink:#a34b36;
+  --line:#e9dec7; --glass:#fffdf7; --shadow:0 8px 24px rgba(74,54,20,.11);
+  color-scheme:light;
+}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#19160f; --surface:#242016; --surface2:#342c1b; --ink:#f2e8d2; --mut:#c9b995;
+  --p:#f2c66d; --onp:#392600; --pc:#51401f;
+  --coral:#ffb59a; --teal:#a5d0a8; --amber:#f2c66d; --pink:#ffb69e;
+  --line:#50452e; --glass:#242016; --shadow:0 10px 28px rgba(0,0,0,.3);
+}}
+:root[data-theme="dark"]{
+  --bg:#19160f; --surface:#242016; --surface2:#342c1b; --ink:#f2e8d2; --mut:#c9b995;
+  --p:#f2c66d; --onp:#392600; --pc:#51401f;
+  --coral:#ffb59a; --teal:#a5d0a8; --amber:#f2c66d; --pink:#ffb69e;
+  --line:#50452e; --glass:#242016; --shadow:0 10px 28px rgba(0,0,0,.3);
+  color-scheme:dark;
+}
+body{background:var(--bg);color:var(--ink)}
+nav{background:var(--surface);border-color:var(--line)}
+.brand .mark,.steps li::before{background:var(--p);color:var(--onp)}
+nav .links a:hover,.btn.g:hover{background:var(--pc);color:var(--ink)}
+.icon-btn,.btn.g,.chip{background:var(--surface2);color:var(--ink)}
+.btn.p{background:var(--p);color:var(--onp)}
+.tag,.faq summary .plus{background:var(--pc);color:var(--p)}
+.card,.faq,.steps li{background:var(--surface);border-color:var(--line)}
+.panel{background:var(--surface2)}
+h1 .grad{background:linear-gradient(100deg,#9a6500,#c17b26,#a94e2e);-webkit-background-clip:text;background-clip:text}
+
 </style>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Expressive Keyboard Pro","softwareVersion":"12.1","operatingSystem":"Android 8.0+","applicationCategory":"UtilitiesApplication","description":"Open-source Android keyboard with PocketLight, a built-in low-poly 3D game engine.","url":"https://pythoneather.github.io/my-keyboard/","downloadUrl":"https://github.com/PythonEather/my-keyboard/releases/latest","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does it cost anything?", "acceptedAnswer": {"@type": "Answer", "text": "No. Expressive Keyboard Pro is free and open source under the MIT license."}}, {"@type": "Question", "name": "Does it work on cheap phones?", "acceptedAnswer": {"@type": "Answer", "text": "It needs Android 8 or newer on an ARM phone, and it is tested on a budget Redmi 9C. 3D game speed depends on your phone and the scene."}}, {"@type": "Question", "name": "Does it work on iPhone or x86 emulators?", "acceptedAnswer": {"@type": "Answer", "text": "No. It is for Android phones with ARM processors only."}}, {"@type": "Question", "name": "Does making a game need a computer?", "acceptedAnswer": {"@type": "Answer", "text": "No. PocketLight has templates and a landscape Studio on the phone."}}, {"@type": "Question", "name": "Does PocketLight need an AI assistant?", "acceptedAnswer": {"@type": "Answer", "text": "No. You can build games yourself. The MCP server for AI assistants is off until you start it."}}, {"@type": "Question", "name": "Does it send what I type anywhere?", "acceptedAnswer": {"@type": "Answer", "text": "Typed text isn’t sent anywhere unless you use the translator or install a mod with both network and text permissions."}}, {"@type": "Question", "name": "Does it use the internet?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, for some things: GIFs, the translator, dictionary downloads, update checks and mods you allow to use the network."}}]}</script>
