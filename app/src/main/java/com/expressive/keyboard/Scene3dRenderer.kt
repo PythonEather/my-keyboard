@@ -103,7 +103,11 @@ internal class Scene3dRenderer(
     private val optimize: Boolean = true
 ) {
     /** [bytes] (12.2.0 beta 60): what the two buffers of the part hold on the GPU, for the plugin's memory count. */
-    private class GpuPart(val vbo: Int, val ibo: Int, val count: Int, val wide: Boolean, val material: ModelMaterial?, val texture: GlTexSpec?, val skinned: Boolean, val bytes: Long = 0L)
+    private class GpuPart(val vbo: Int, val ibo: Int, val count: Int, val wide: Boolean, val material: ModelMaterial?, val texture: GlTexSpec?, val skinned: Boolean, val bytes: Long = 0L) {
+        /** 12.2.0 beta 97: the vertices and indices of a small still part, kept so that it can be merged with others. */
+        var cpuVerts: FloatArray? = null
+        var cpuIdx: IntArray? = null
+    }
 
     /** [skeleton] is set when the GPU moves the model's skinned parts (null: it has none, or it is drawn in its rest pose). */
     private class GpuModel(
@@ -318,6 +322,7 @@ internal class Scene3dRenderer(
     fun sync(spec: SceneSpec) {
         if (spec === syncedSpec) return
         syncedSpec = spec
+        dropClusters()
         pendingModels.clear()
         failed.clear()
         lodLevels.clear()
@@ -347,6 +352,9 @@ internal class Scene3dRenderer(
         depthFailed = false
         // the context is going away with its thread: the buffers go with it
         models.clear()
+        clusters.clear()   // 12.2.0 beta 97: the buffers go with the context
+        mergeRecs.clear()
+        mergeLine = null
         vaos.clear()
         boundVao = 0
         pendingModels.clear()
@@ -402,7 +410,7 @@ internal class Scene3dRenderer(
     }
 
     private fun free(m: GpuModel) {
-        dropVaos(m)
+        dropVaos(m.parts.mapTo(HashSet()) { it.vbo })
         for (p in m.parts) GLES20.glDeleteBuffers(2, intArrayOf(p.vbo, p.ibo), 0)
         if (m.lodIbos.isNotEmpty()) GLES20.glDeleteBuffers(m.lodIbos.size, m.lodIbos, 0)
     }
@@ -1131,6 +1139,10 @@ internal class Scene3dRenderer(
                 }
             }
             val full = GpuPart(ids[0], ids[1], indices.size, wide, m, tex, p.skinned, gpuBytes)
+            if (asyncLoad && !p.skinned && vb.size / 8 <= MERGE_PART_VERTS) {
+                full.cpuVerts = vb
+                full.cpuIdx = indices
+            }
             parts.add(full)
             // a part with no copy for a level is drawn as the level before it (or as it is)
             var last = full
@@ -1294,7 +1306,7 @@ internal class Scene3dRenderer(
                 var acc = 0
                 for (s in opaque) if (s.inSun) acc += 31 * s.model.contentHashCode() + s.part.vbo
                 // 12.2.0 beta 94: a cutout picture that arrives later must draw the baked shadows again
-                key = 31 * (31 * key + acc) + texturesLoaded()
+                key = 31 * (31 * (31 * key + acc) + texturesLoaded()) + mergeGen
             }
             if (fx.shadowBaked && key == bakedKey) {
                 shadow.bind()
@@ -1653,11 +1665,13 @@ internal class Scene3dRenderer(
         var visited = 0
         val reuse = BetaPrefs.sceneReuseOn
         dsOn = reuse   // 12.1.0 beta 13: the same switch also turns off the skipping of repeated GL state in drawSurface
+        updateMerge(state)
         val extra = particleObjects(state, frame, now)
         val source: Collection<SceneObject> = if (extra.isEmpty()) state.objects.values else combined.also { it.clear(); it.addAll(state.objects.values); it.addAll(extra) }
         for (o in source) {
             if (visited++ >= cap) break
             if (!o.visible) continue
+            if (clusters.isNotEmpty() && mergeRecs[o.id]?.cluster != null) continue   // drawn with its cluster below
             val gpu = resolvedMap.getOrPut(o.model) { gpuModel(o.model, spec) } ?: continue
             // 12.1.0 beta 27: draw distance. The distance is taken to the nearest edge of the object's box (half the box's diagonal and the box's
             // offset from the object's position, times the largest scale), so a big object such as a ground plane is not dropped while you stand on it
@@ -1744,8 +1758,298 @@ internal class Scene3dRenderer(
                 if (isTranslucent) translucent.add(s) else opaque.add(s)
             }
         }
+        for (c in clusters) for (b in c.batches) {
+            val box = b.bounds
+            val ex = maxOf(box[0] - cam[0], 0f, cam[0] - box[3])
+            val ey = maxOf(box[1] - cam[1], 0f, cam[1] - box[4])
+            val ez = maxOf(box[2] - cam[2], 0f, cam[2] - box[5])
+            if (dd > 0f && ex * ex + ey * ey + ez * ez > dd * dd) continue
+            val inSun = sunBox == null || sunFrustum.visible(sunBox, oneModel, box, 0.02f)
+            val seen = !cull || frustum.visible(frame.viewProj, oneModel, box, 0.02f)
+            if (!seen && !(sunBox != null && inSun)) continue
+            val dx = (box[0] + box[3]) * 0.5f - cam[0]
+            val dy = (box[1] + box[4]) * 0.5f - cam[1]
+            val dz = (box[2] + box[5]) * 0.5f - cam[2]
+            val k = b.key
+            val s = surfaceFor(
+                used++, b.part, oneModel, oneNormal, b.color, b.emissive, k.specular, k.shininess, k.tex, k.unlit, k.doubleSided, k.alphaCut,
+                false, dx * dx + dy * dy + dz * dz, null, k.reflect, seen, 0f
+            )
+            s.owner = c.ids[0]
+            s.inSun = inSun
+            s.shader = null
+            s.normalMap = null
+            s.envMap = null
+            s.ormMap = null
+            s.emissiveMap = null
+            opaque.add(s)
+        }
         if (particlesActive) moving = true
         return moving
+    }
+
+    // ------------------------------------------------------------------ 12.2.0 beta 97: still objects are merged
+
+    /*
+     * Objects that have not changed for a while are baked into shared buffers in world space, one buffer for each material in a square of the
+     * map (a cluster). A cluster is one unit: when anything in it changes, goes away or is hidden, the whole cluster is dropped in that same
+     * frame and its objects are drawn one by one again. An object that broke a cluster twice is never merged again.
+     */
+
+    private class MergeRec {
+        var sig = 0L
+        var still = 0
+        var breaks = 0
+        var frame = 0
+        var cluster: Cluster? = null
+    }
+
+    private data class MergeKey(
+        val tex: GlTexSpec?, val r: Float, val g: Float, val b: Float, val a: Float, val er: Float, val eg: Float, val eb: Float,
+        val specular: Float, val shininess: Float, val unlit: Boolean, val doubleSided: Boolean, val alphaCut: Float, val reflect: Float
+    )
+
+    private class Batch(val part: GpuPart, val key: MergeKey, val bounds: FloatArray) {
+        val color = floatArrayOf(key.r, key.g, key.b, key.a)
+        val emissive = floatArrayOf(key.er, key.eg, key.eb)
+    }
+
+    private class Cluster(val ids: List<String>, val batches: List<Batch>) {
+        var present = 0
+    }
+
+    private class Piece(val verts: FloatArray, val indices: IntArray, val model: FloatArray, val normal: FloatArray)
+
+    private val mergeRecs = HashMap<String, MergeRec>()
+    private val clusters = ArrayList<Cluster>()
+    private var mergeFrame = 0
+    private var mergeGen = 0
+    private val oneModel = floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
+    private val oneNormal = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
+
+    private fun mix(h: Long, v: Int): Long = h * 1000003L + v
+    private fun mix(h: Long, v: Float): Long = mix(h, java.lang.Float.floatToRawIntBits(v))
+    private fun mix(h: Long, a: FloatArray?): Long {
+        if (a == null) return mix(h, -7)
+        var x = h
+        for (v in a) x = mix(x, v)
+        return x
+    }
+
+    /** Everything about an object that changes how it looks when merged. */
+    private fun mergeSig(o: SceneObject, gpu: GpuModel): Long {
+        val m = o.material
+        var h = mix(17L, o.model.hashCode())
+        h = mix(h, System.identityHashCode(gpu))
+        h = mix(mix(mix(h, o.pos), o.rot), o.scale)
+        h = mix(mix(h, m.color), m.emissive)
+        h = mix(h, m.specular ?: -1f)
+        h = mix(h, m.shininess ?: -1f)
+        h = mix(h, m.texture?.hashCode() ?: -1)
+        h = mix(h, m.shader?.hashCode() ?: -1)
+        h = mix(h, m.unlit?.hashCode() ?: -1)
+        h = mix(h, m.doubleSided?.hashCode() ?: -1)
+        h = mix(h, m.alphaCut ?: -1f)
+        h = mix(h, m.reflect ?: -1f)
+        return mix(h, m.mirror ?: -1f)
+    }
+
+    /** The material of [p] on [o], or null when this surface must stay on its own (see-through). */
+    private fun mergeKey(o: SceneObject, p: GpuPart): MergeKey? {
+        val ov = o.material
+        val m = p.material
+        val c = ov.color ?: m?.color ?: WHITE
+        if (c[3] < 0.999f || m?.translucent == true) return null
+        val e = ov.emissive ?: m?.emissive ?: NO_EMISSIVE
+        val own = ov.texture
+        val tex = when {
+            own == null -> p.texture
+            own.isEmpty() -> null
+            else -> texSpec(own)
+        }
+        return MergeKey(
+            tex, c[0], c[1], c[2], c[3], e[0], e[1], e[2], ov.specular ?: m?.specular ?: 0.2f, ov.shininess ?: m?.shininess ?: 32f,
+            ov.unlit ?: false, ov.doubleSided ?: m?.doubleSided ?: false, ov.alphaCut ?: m?.alphaCut ?: 0f, ov.reflect ?: 0f
+        )
+    }
+
+    private fun mergeable(o: SceneObject, gpu: GpuModel): Boolean {
+        val ov = o.material
+        if (gpu.skeleton != null || ov.shader != null || (ov.mirror ?: 0f) > 0f || gpu.parts.isEmpty()) return false
+        return gpu.parts.all { it.cpuVerts != null && mergeKey(o, it) != null }
+    }
+
+    private fun dropCluster(c: Cluster) {
+        if (!clusters.remove(c)) return
+        for (id in c.ids) mergeRecs[id]?.let { it.cluster = null; it.still = 0 }
+        dropVaos(c.batches.mapTo(HashSet()) { it.part.vbo })
+        for (b in c.batches) GLES20.glDeleteBuffers(2, intArrayOf(b.part.vbo, b.part.ibo), 0)
+        mergeGen++
+        noteMerge()
+    }
+
+    private fun dropClusters() {
+        while (clusters.isNotEmpty()) dropCluster(clusters[clusters.size - 1])
+        mergeRecs.clear()
+    }
+
+    private fun noteMerge() {
+        var objects = 0
+        var batches = 0
+        for (c in clusters) { objects += c.ids.size; batches += c.batches.size }
+        mergeLine = if (clusters.isEmpty()) null else "3D merged still objects: $objects objects in $batches buffers"
+    }
+
+    /** Looks for changes before anything is skipped, then now and then merges what has been still. */
+    private fun updateMerge(state: SceneState) {
+        // a mirror floor draws objects upside down one by one, and the Studio's cost view wants each object: nothing is merged then
+        if (!asyncLoad || ObjectProfile.on || mirrorFloorExists(state)) {
+            if (clusters.isNotEmpty() || mergeRecs.isNotEmpty()) dropClusters()
+            return
+        }
+        mergeFrame++
+        for (c in clusters) c.present = 0
+        var broken: HashSet<Cluster>? = null
+        for (o in state.objects.values) {
+            if (!o.visible) continue
+            val gpu = models[o.model] ?: continue
+            val rec = mergeRecs.getOrPut(o.id) { MergeRec() }
+            val sig = mergeSig(o, gpu)
+            rec.frame = mergeFrame
+            if (sig != rec.sig) {
+                rec.sig = sig
+                rec.still = 0
+                rec.cluster?.let { rec.breaks++; (broken ?: HashSet<Cluster>().also { s -> broken = s }).add(it) }
+            } else rec.still++
+            rec.cluster?.let { it.present++ }
+        }
+        broken?.forEach { dropCluster(it) }
+        var i = clusters.size - 1
+        while (i >= 0) {
+            val c = clusters[i--]
+            if (c.present == c.ids.size) continue
+            // something was removed or hidden
+            for (id in c.ids) mergeRecs[id]?.let { if (it.frame != mergeFrame) it.breaks++ }
+            dropCluster(c)
+        }
+        if (mergeRecs.size > state.objects.size * 2 + 64) mergeRecs.values.removeAll { it.frame != mergeFrame && it.cluster == null }
+        if (mergeFrame % MERGE_EVERY == 0) buildClusters(state)
+    }
+
+    private fun buildClusters(state: SceneState) {
+        val cells = HashMap<Long, ArrayList<SceneObject>>()
+        val uses = HashMap<GpuPart, Int>()
+        for (o in state.objects.values) {
+            if (!o.visible) continue
+            val rec = mergeRecs[o.id] ?: continue
+            if (rec.cluster != null || rec.still < MERGE_STILL || rec.breaks >= 2) continue
+            val gpu = models[o.model] ?: continue
+            if (!mergeable(o, gpu)) continue
+            val cx = kotlin.math.floor(o.pos[0] / MERGE_CELL).toInt()
+            val cz = kotlin.math.floor(o.pos[2] / MERGE_CELL).toInt()
+            cells.getOrPut((cx.toLong() shl 32) or (cz.toLong() and 0xffffffffL)) { ArrayList() }.add(o)
+            for (p in gpu.parts) uses[p] = (uses[p] ?: 0) + 1
+        }
+        var budget = MERGE_VERTS_PER_PASS
+        for (list in cells.values) {
+            if (budget <= 0) break
+            val ids = ArrayList<String>()
+            val pieces = LinkedHashMap<MergeKey, ArrayList<Piece>>()
+            var surfaces = 0
+            for (o in list) {
+                val gpu = models[o.model] ?: continue
+                // a part that many objects share is already drawn in one instanced call, without copies of its triangles
+                if (gpu.parts.any { (uses[it] ?: 0) >= MERGE_INSTANCED_FROM }) continue
+                val model = FloatArray(16)
+                val normal = FloatArray(9)
+                Mat4.trsInto(o.pos, o.rot, o.scale, model)
+                Mat4.normalMatrixInto(model, normal)
+                for (p in gpu.parts) {
+                    val key = mergeKey(o, p) ?: continue
+                    val v = p.cpuVerts ?: continue
+                    val ix = p.cpuIdx ?: continue
+                    pieces.getOrPut(key) { ArrayList() }.add(Piece(v, ix, model, normal))
+                    surfaces++
+                }
+                ids.add(o.id)
+            }
+            // only worth the memory when it saves a few draw calls
+            if (surfaces - pieces.size < MERGE_MIN_SAVED) continue
+            val batches = ArrayList<Batch>()
+            for ((key, group) in pieces) {
+                var from = 0
+                while (from < group.size) {
+                    var to = from
+                    var verts = 0
+                    while (to < group.size && verts + group[to].verts.size / 8 <= 65535) { verts += group[to].verts.size / 8; to++ }
+                    if (to == from) break
+                    batches.add(bake(key, group.subList(from, to), verts))
+                    budget -= verts
+                    from = to
+                }
+            }
+            val c = Cluster(ids, batches)
+            clusters.add(c)
+            for (id in ids) mergeRecs[id]?.cluster = c
+            mergeGen++
+            noteMerge()
+        }
+    }
+
+    private fun bake(key: MergeKey, group: List<Piece>, vertexCount: Int): Batch {
+        val out = FloatArray(vertexCount * 8)
+        val indices = IntArray(group.sumOf { it.indices.size })
+        val box = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
+        var v = 0
+        var n = 0
+        for (piece in group) {
+            val m = piece.model
+            val nm = piece.normal
+            val src = piece.verts
+            val base = v
+            var s = 0
+            while (s < src.size) {
+                val x = src[s]; val y = src[s + 1]; val z = src[s + 2]
+                val o = v * 8
+                for (k in 0 until 3) {
+                    val w = m[k] * x + m[4 + k] * y + m[8 + k] * z + m[12 + k]
+                    out[o + k] = w
+                    if (w < box[k]) box[k] = w
+                    if (w > box[3 + k]) box[3 + k] = w
+                }
+                val a = src[s + 3]; val b = src[s + 4]; val c = src[s + 5]
+                var nx = nm[0] * a + nm[3] * b + nm[6] * c
+                var ny = nm[1] * a + nm[4] * b + nm[7] * c
+                var nz = nm[2] * a + nm[5] * b + nm[8] * c
+                val len = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
+                if (len > 0.000001f) { nx /= len; ny /= len; nz /= len }
+                out[o + 3] = nx; out[o + 4] = ny; out[o + 5] = nz
+                out[o + 6] = src[s + 6]; out[o + 7] = src[s + 7]
+                s += 8
+                v++
+            }
+            // a mirrored object (an odd number of negative scales) has its triangles turned the other way round
+            val det = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5])
+            val idx = piece.indices
+            var t = 0
+            while (t + 2 < idx.size) {
+                indices[n++] = base + idx[t]
+                indices[n++] = base + idx[if (det < 0f) t + 2 else t + 1]
+                indices[n++] = base + idx[if (det < 0f) t + 1 else t + 2]
+                t += 3
+            }
+        }
+        unbindVao()
+        val ids = IntArray(2)
+        GLES20.glGenBuffers(2, ids, 0)
+        val buf = ByteBuffer.allocateDirect(out.size * 4).order(ByteOrder.nativeOrder())
+        buf.asFloatBuffer().put(out)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ids[0])
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, out.size * 4, buf, GLES20.GL_STATIC_DRAW)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        // ES 2.0 reads 16 bit numbers as unsigned, so up to 65535 vertices fit
+        val bytes = uploadIndices(ids[1], indices, false)
+        return Batch(GpuPart(ids[0], ids[1], n, false, null, null, false, out.size * 4L + bytes), key, box)
     }
 
     /** 12.2.0 beta 94: the share of the screen height the object's ball covers (see [MeshOptimize.screenShare]); needs [lodFocal] above 0. */
@@ -1838,6 +2142,16 @@ internal class Scene3dRenderer(
         /** What the last frame drew through instanced calls (surfaces, and calls); the benchmark line reads them. */
         @Volatile var lastInstanced = 0
         @Volatile var lastInstDraws = 0
+        /** 12.2.0 beta 97: how much is merged now, for the diagnostic report (null: nothing). */
+        @Volatile var mergeLine: String? = null
+        /** 12.2.0 beta 97: a part with more vertices than this is not merged (its CPU copy is not kept). */
+        private const val MERGE_PART_VERTS = 600
+        private const val MERGE_STILL = 45
+        private const val MERGE_EVERY = 30
+        private const val MERGE_CELL = 6f
+        private const val MERGE_MIN_SAVED = 4
+        private const val MERGE_INSTANCED_FROM = 8
+        private const val MERGE_VERTS_PER_PASS = 20000
         /** 12.2.0 beta 60: where the settings of the instanced groups come from now, for the diagnostic report. */
         @Volatile var materialBuffer = "not used yet (no instanced scene has drawn)"
         /** The binding point of the material block. */
@@ -2714,10 +3028,9 @@ internal class Scene3dRenderer(
     }
 
     /** The buffers of [m] are about to be deleted, and GL gives their numbers out again: the arrays that point at them go first. */
-    private fun dropVaos(m: GpuModel) {
+    private fun dropVaos(gone: Set<Int>) {
         if (vaos.isEmpty()) return
         unbindVao()
-        val gone = m.parts.mapTo(HashSet()) { it.vbo }
         val it = vaos.entries.iterator()
         while (it.hasNext()) {
             val e = it.next()

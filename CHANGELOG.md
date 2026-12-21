@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 97
+
+- **Still objects are merged:** small objects that do not move are baked into shared buffers, one for each material in each 6 m square, so a scene needs fewer draw calls. A square goes back to separate objects the moment something in it changes. The diagnostics report says how many are merged
+
 ## 12.2.0 beta 96
 
 - **Fixed:** in beta 95, 3D objects could turn invisible or see-through on OpenGL ES 3.0 phones when bloom was off

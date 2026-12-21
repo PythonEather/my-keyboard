@@ -365,6 +365,7 @@ internal object Diag {
             append("3D batching (beta 60, always on since beta 63): sorted by material, material buffer ").append(Scene3dRenderer.materialBuffer).append("\n")
             MeshOptimizeStats.line()?.let { append(it).append('\n') }
             PackStore.line()?.let { append(it).append('\n') }
+            Scene3dRenderer.mergeLine?.let { append(it).append('\n') }
             PackStore.pictureLine()?.let { append(it).append('\n') }
             ShaderTimes.line()?.let { append(it).append('\n') }
             PluginPhysics.line()?.let { append(it).append('\n') }
