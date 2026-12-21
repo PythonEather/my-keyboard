@@ -203,9 +203,6 @@ internal class Scene3dRenderer(
     private val translucent = ArrayList<Surface>()
     private val resolvedMap = HashMap<String, GpuModel?>()
     private val surfacePool = ArrayList<Surface>()
-    // 12.1.0 alpha 4: one model matrix and one normal matrix per drawn object, kept from frame to frame (slot i = the i-th object drawn)
-    private val modelPool = ArrayList<FloatArray>()
-    private val normalPool = ArrayList<FloatArray>()
     private val shadowFocus = FloatArray(3)
     // ---- 12.1.0 alpha 17: instanced drawing (OpenGL ES 3.0). One draw call for every surface that shares a model part and its settings.
     private class InstGroup(var part: GpuPart, var texture: GlTexSpec?, var unlit: Boolean, var doubleSided: Boolean, var alphaCut: Float, var reflect: Float) {
@@ -1671,7 +1668,6 @@ internal class Scene3dRenderer(
         if (cull) frustum.set(frame.viewProj)
         var moving = false
         var used = 0
-        var drawn = 0
         val cam = frame.pos
         var visited = 0
         val reuse = BetaPrefs.sceneReuseOn
@@ -1686,55 +1682,46 @@ internal class Scene3dRenderer(
             if (!o.visible) { stages.hidden++; continue }
             if (clusters.isNotEmpty() && mergeRecs[o.id]?.cluster != null) { stages.merged++; continue }   // drawn with its cluster below
             val gpu = resolvedMap.getOrPut(o.model) { gpuModel(o.model, spec) } ?: continue
-            // 12.1.0 beta 27: draw distance. The distance is taken to the nearest edge of the object's box (half the box's diagonal and the box's
-            // offset from the object's position, times the largest scale), so a big object such as a ground plane is not dropped while you stand on it
+            val sk = gpu.skeleton
+            // animations move limbs outside the resting box, so skinned models get a wider one
+            val pad = if (sk != null) 0.6f else 0.02f
+            // rewrite step 1: matrices and spheres are remembered in the object and worked out again only when it moves or changes model
+            val memo = o.memo ?: ObjMemo().also { o.memo = it }
+            memo.update(o.pos, o.rot, o.scale, gpu.bounds, pad)
+            // 12.1.0 beta 27: draw distance, taken to the nearest edge of the object, so a big ground plane is not dropped while you stand on it
             if (dd > 0f) {
                 val ex = o.pos[0] - cam[0]
                 val ey = o.pos[1] - cam[1]
                 val ez = o.pos[2] - cam[2]
-                val b = gpu.bounds
-                val hx = (b[3] - b[0]) * 0.5f
-                val hy = (b[4] - b[1]) * 0.5f
-                val hz = (b[5] - b[2]) * 0.5f
-                val cx = (b[3] + b[0]) * 0.5f
-                val cy = (b[4] + b[1]) * 0.5f
-                val cz = (b[5] + b[2]) * 0.5f
-                val sc = maxOf(kotlin.math.abs(o.scale[0]), maxOf(kotlin.math.abs(o.scale[1]), kotlin.math.abs(o.scale[2])))
-                val reach = (kotlin.math.sqrt(hx * hx + hy * hy + hz * hz) + kotlin.math.sqrt(cx * cx + cy * cy + cz * cz)) * sc
-                val lim = dd + reach
+                val lim = dd + memo.reach
                 if (ex * ex + ey * ey + ez * ez > lim * lim) { stages.far++; continue }
             }
-            if (drawn == modelPool.size) { modelPool.add(FloatArray(16)); normalPool.add(FloatArray(9)) }
-            val model = modelPool[drawn]
-            // 12.1.0 beta 11: an object that did not move keeps the matrices of the last frame (they are also put in the normal matrix below)
-            if (reuse) matricesOf(o, model, normalPool[drawn]) else Mat4.trsInto(o.pos, o.rot, o.scale, model)
-            val sk = gpu.skeleton
+            val model = memo.model
             var seen = true
             // 12.2.0 beta 94: the share of the screen height the object covers, the number the lower-detail copies use; a prop that covers almost nothing is dropped
             var share = Float.MAX_VALUE
             if (lodFocal > 0f) {
-                share = shareOf(gpu, o, model, cam)
+                val tx = memo.x - cam[0]
+                val ty = memo.y - cam[1]
+                val tz = memo.z - cam[2]
+                share = MeshOptimize.screenShare(gpu.ballR * memo.maxScale, kotlin.math.sqrt(tx * tx + ty * ty + tz * tz), lodFocal)
                 if (share < TINY_SHARE && tinyOk(o, gpu)) {
                     if (sk != null && o.anim.isMoving(now, gpu.clips)) moving = true
                     stages.tiny++
                     continue
                 }
             }
-            // animations move limbs outside the resting box, so skinned models get a wider one
-            val pad = if (sk != null) 0.6f else 0.02f
             // 12.2.0 beta 94: an object outside the box of the sun's shadow map casts no shadow: the shadow pass leaves it out
-            val inSun = sunBox == null || sunFrustum.visible(sunBox, model, gpu.bounds, pad)
+            val inSun = sunBox == null || sunFrustum.visibleAt(sunBox, model, gpu.bounds, pad, memo.x, memo.y, memo.z, memo.radius)
             if (cull) {
-                seen = frustum.visible(frame.viewProj, model, gpu.bounds, pad)
+                seen = frustum.visibleAt(frame.viewProj, model, gpu.bounds, pad, memo.x, memo.y, memo.z, memo.radius)
                 if (!seen && !(sunBox != null && inSun) && !(depthBuffer && mirrorFloorExists(state))) {
                     if (sk != null && o.anim.isMoving(now, gpu.clips)) moving = true
                     stages.outOfView++
                     continue
                 }
             }
-            val normal = normalPool[drawn]
-            if (!reuse) Mat4.normalMatrixInto(model, normal)
-            drawn++
+            val normal = memo.normal
             val dx = o.pos[0] - cam[0]
             val dy = o.pos[1] - cam[1]
             val dz = o.pos[2] - cam[2]
@@ -2161,28 +2148,6 @@ internal class Scene3dRenderer(
         val list = gpu.partsFor(level)
         if (list !== gpu.parts) { if (level == 1) frameLod1++ else frameLod2++ }
         return list
-    }
-
-    /**
-     * 12.1.0 beta 11: the model and normal matrix of [o]. They are worked out only when pos, rot or scale differ from the numbers the
-     * object's cache was made from; otherwise the cached matrices are copied (an object made for drawing never changes, so its cache stays right).
-     */
-    private fun matricesOf(o: SceneObject, model: FloatArray, normal: FloatArray) {
-        var c = o.mCache
-        val p = o.pos; val r = o.rot; val s = o.scale
-        if (c != null &&
-            c[0] == p[0] && c[1] == p[1] && c[2] == p[2] && c[3] == r[0] && c[4] == r[1] && c[5] == r[2] && c[6] == s[0] && c[7] == s[1] && c[8] == s[2]
-        ) {
-            System.arraycopy(c, 9, model, 0, 16)
-            System.arraycopy(c, 25, normal, 0, 9)
-            return
-        }
-        Mat4.trsDirectInto(p, r, s, model)
-        Mat4.normalMatrixInto(model, normal)
-        if (c == null) { c = FloatArray(34); o.mCache = c }
-        c[0] = p[0]; c[1] = p[1]; c[2] = p[2]; c[3] = r[0]; c[4] = r[1]; c[5] = r[2]; c[6] = s[0]; c[7] = s[1]; c[8] = s[2]
-        System.arraycopy(model, 0, c, 9, 16)
-        System.arraycopy(normal, 0, c, 25, 9)
     }
 
     // ------------------------------------------------------------------ 12.1.0 alpha 17: instanced drawing

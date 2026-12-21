@@ -77,6 +77,17 @@ internal class Frustum {
         if (sphereOutside(wx, wy, wz, half * stretch)) return false
         // 12.1.0 beta 16: an object well inside the view (most of them) needs no box test: no corner can be outside any side
         if (sphereInside(wx, wy, wz, half * stretch)) return true
+        return boxVisible(vp, model, b, pad)
+    }
+
+    /** The same answer as [visible], with the sphere already worked out (see [ObjMemo]). */
+    fun visibleAt(vp: FloatArray, model: FloatArray, b: FloatArray, grow: Float, x: Float, y: Float, z: Float, r: Float): Boolean {
+        if (sphereOutside(x, y, z, r)) return false
+        if (sphereInside(x, y, z, r)) return true
+        return boxVisible(vp, model, b, grow * max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])))
+    }
+
+    private fun boxVisible(vp: FloatArray, model: FloatArray, b: FloatArray, pad: Float): Boolean {
         // the box test of SceneEffects.visible, with the product kept in a reused array
         for (c in 0 until 4) for (r in 0 until 4) {
             var s = 0f

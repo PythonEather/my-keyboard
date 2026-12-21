@@ -136,8 +136,8 @@ class SceneObject(
     @JvmField var rev: Int = nextRev()
     @JvmField var srcRev: Int = -1
 
-    /** Only in objects made for drawing: pos, rot, scale (9 numbers), then the model matrix (16) and the normal matrix (9) worked out from them. */
-    @JvmField var mCache: FloatArray? = null
+    /** Only in objects made for drawing: what the renderer remembers about this object (matrices, bounding spheres). */
+    @JvmField internal var memo: ObjMemo? = null
 
     /**
      * The clip a skinned model plays (`anim` of the object).
@@ -176,7 +176,7 @@ class SceneObject(
         anim = AnimPlayState()
         pose = LinkedHashMap()
         srcRev = -1
-        mCache = null
+        memo = null
         rev = nextRev()
     }
 

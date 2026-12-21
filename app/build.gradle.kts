@@ -92,6 +92,9 @@ android {
 
     buildTypes {
         release {
+            // renderer-rewrite branch only: installs next to the normal app, so both can be compared on one phone
+            applicationIdSuffix = ".next"
+            versionNameSuffix = "-next"
             // ревизия git и путь к проекту не попадают в APK
             vcsInfo.include = false
             isMinifyEnabled = true
