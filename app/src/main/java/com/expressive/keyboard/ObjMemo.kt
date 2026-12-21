@@ -14,6 +14,8 @@ internal class ObjMemo {
     private var box: FloatArray? = null
     val model = FloatArray(16)
     val normal = FloatArray(9)
+    /** What the renderer keeps for this object between frames (its surfaces). Only the renderer reads it. */
+    var kept: Any? = null
     /** The centre of the model's box in the world. */
     var x = 0f
         private set

@@ -290,7 +290,7 @@ class SceneState(
         val o = LinkedHashMap<String, SceneObject>(objects.size * 2)
         for ((k, v) in objects) {
             val p = prev.objects[k]
-            o[k] = if (p != null && p.srcRev == v.rev) p else v.copy().also { it.srcRev = v.rev }
+            o[k] = if (p != null && p.srcRev == v.rev) p else v.copy().also { it.srcRev = v.rev; it.memo = p?.memo }
         }
         return SceneState(camera.copy(), ambient.copyOf(), fog, lights, o).also { it.render = render; it.particles = particles; it.fromObjRev = objRev }
     }
@@ -312,7 +312,7 @@ class SceneState(
             for ((k, v) in objects) {
                 val e = it.next()
                 if (e.key != k) { same = false; break }
-                if (e.value.srcRev != v.rev) e.setValue(v.copy().also { c -> c.srcRev = v.rev })
+                if (e.value.srcRev != v.rev) e.setValue(v.copy().also { c -> c.srcRev = v.rev; c.memo = e.value.memo })
             }
             // an entry replaced above before a difference was seen is still right: it is a copy of the live object as it is now
             if (same) return SceneState(camera.copy(), ambient.copyOf(), fog, lights, po).also { it.render = render; it.particles = particles; it.fromObjRev = objRev }
