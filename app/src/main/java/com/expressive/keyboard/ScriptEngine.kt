@@ -2679,7 +2679,7 @@ object ScriptHost {
             val fn = a.getOrNull(1).scriptFunction()
             val pick: ((String, Int) -> Unit)? = fn?.let { f ->
                 { w: String, i: Int ->
-                    if (mods[id] === m) exec(m, CALL_BUDGET_MS) { m.runtime.call(f, arrayOf(w, i.toDouble())) }
+                    if (mods[id] === m) exec(m, CALL_BUDGET_MS) { m.runtime.call(f, arrayOf<Any?>(w, i.toDouble())) }
                 }
             }
             b()?.scriptSuggestions(words, pick)
