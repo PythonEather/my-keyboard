@@ -1473,6 +1473,9 @@ internal class Scene3dRenderer(
         } else {
             GLES20.glDisable(GLES20.GL_BLEND)
         }
+        // 12.2.0 beta 96: this has to come first. The index buffer and the attributes belong to the bound vertex array, so the cleanup below
+        // would switch off the last part drawn, for good
+        unbindVao()
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         for (a in 0..4) GLES20.glDisableVertexAttribArray(a)

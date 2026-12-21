@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 96
+
+- **Fixed:** in beta 95, 3D objects could turn invisible or see-through on OpenGL ES 3.0 phones when bloom was off
+
 ## 12.2.0 beta 95
 
 - **Fewer GL calls in 3D:** on OpenGL ES 3.0 the buffers of each model part are kept in a vertex array object
