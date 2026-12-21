@@ -123,7 +123,7 @@ internal object Diag {
                     if (ms > 32) slowFrames++
                     if (ms >= BetaPrefs.slowFrameMs) {
                         SlowFrameLog.add(ms, describe?.invoke().orEmpty() + spent.describe())
-                        FrameCost.noteSlow(spent)
+                        FrameCost.noteSlow(spent, ms)
                     }
                 }
             }
@@ -533,11 +533,12 @@ internal object FrameCost {
     }
 
     /** Counts the cause of a slow frame; a frame can have more than one. */
-    fun noteSlow(s: Snap) {
+    fun noteSlow(s: Snap, frameMs: Long) {
         if (!on) return
         synchronized(lock) {
             slowCount++
-            val plugin = s.pluginMs >= 10L
+            // beta 91: 12 ms of plugins did not cause a 400 ms frame
+            val plugin = s.pluginMs >= 10L && s.pluginMs * 4L >= frameMs
             val gl = s.glMaxMs >= 20L
             val ui = s.uiMs >= 20L || s.mainMs >= 20L
             if (plugin) slowPlugin++
@@ -553,7 +554,7 @@ internal object FrameCost {
     fun summary(): String? = synchronized(lock) {
         if (slowCount == 0) return null
         fun pct(n: Int) = (100 * n + slowCount / 2) / slowCount
-        "Slow frames by cause ($slowCount, a frame can have more than one): plugin call 10 ms or more ${pct(slowPlugin)}%, GL pass 20 ms or more ${pct(slowGl)}%, UI thread 20 ms or more ${pct(slowUi)}%, none of these ${pct(slowNone)}%"
+        "Slow frames by cause ($slowCount, a frame can have more than one): plugins 10 ms or more and a quarter of the frame ${pct(slowPlugin)}%, GL pass 20 ms or more ${pct(slowGl)}%, UI thread 20 ms or more ${pct(slowUi)}%, none of these ${pct(slowNone)}%"
     }
 
     /** One pass of the GL thread, in nanoseconds. */

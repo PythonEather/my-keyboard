@@ -316,7 +316,7 @@ object PerfTicks {
                 SLOW_COST_MS + " ms to 66 ms (" + SLOW_COST_GAME_MS + " ms on the game screen), and it goes back up only after the cost has fallen 3 ms under that line."
         )
         when {
-            f.perSecond >= 27.0 -> out.add("The script ticks " + f0(f.perSecond) + " times a second, so the ticker is not what holds the scene back.")
+            f.perSecond >= 27.0 -> out.add("The script ticks " + f0(f.perSecond) + " times a second, so " + (if (f.pushes > 0L) "the ticker is not what holds the scene back." else "the ticker is not slow."))
             f.slowShare >= 0.5 -> out.add(
                 "Bottleneck: the ticker's own throttle. It ran on its slowest step (" + STEP_SLOW_MS + " ms) for " + share(f.slowShare) + "% of the ticks because the smoothed tick cost " +
                     "averaged " + f1(f.smoothedAvg) + " ms. The scene can then change at most 15 times a second, however fast the GL thread is. A tick that costs under " +

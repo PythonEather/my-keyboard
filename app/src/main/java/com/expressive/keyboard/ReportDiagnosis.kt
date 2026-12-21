@@ -150,6 +150,8 @@ internal object ReportDiagnosis {
     internal fun build(i: DxInput): String {
         val found = ArrayList<Finding>()
         val clear = ArrayList<String>()
+        val notes = ArrayList<String>()
+        val gameRan = i.layers.isNotEmpty() || i.freezes.isNotEmpty()
         val unknown = ArrayList<String>()
         val m = i.monitor
         val main = i.layers.maxByOrNull { it.drawAvg * it.frames }
@@ -392,7 +394,10 @@ internal object ReportDiagnosis {
                     clear.add("Storage: " + gb(m.storageFreeB) + " of " + gb(m.storageTotalB) + " GB free (" + pct(free) + "%).")
                 }
             }
-            if (m.phoneAvg >= 0 && m.appAvg >= 0 && m.phoneAvg - m.appAvg >= 25) {
+            val busyOutside = m.phoneAvg >= 0 && m.appAvg >= 0 && m.phoneAvg - m.appAvg >= 25
+            if (busyOutside && !gameRan) {
+                notes.add("The whole phone averaged " + m.phoneAvg + "% CPU and this app " + m.appAvg + "% over " + m.seconds + " s. No game ran, so this is not shown to have slowed anything.")
+            } else if (busyOutside) {
                 val ev = ArrayList<String>()
                 ev.add(
                     "Over the last " + m.seconds + " s the whole phone averaged " + m.phoneAvg + "% CPU (peak " + m.phonePeak + "%) and this app " + m.appAvg + "% (peak " + m.appPeak + "%). " +
@@ -443,7 +448,9 @@ internal object ReportDiagnosis {
         val sb = StringBuilder()
         sb.append("===== DIAGNOSIS (read this first) =====\n")
         val ordered = found.sortedByDescending { it.weight }.take(7)
-        if (ordered.isEmpty()) {
+        if (ordered.isEmpty() && !gameRan) {
+            sb.append("Verdict: no game ran, so this block checked little. For typing and opening, see STARTUP AND TYPING and the slow frames below.\n")
+        } else if (ordered.isEmpty()) {
             sb.append("Verdict: nothing in this run is outside normal limits.\n")
         } else {
             sb.append("Verdict: ").append(ordered.take(2).joinToString("; ") { it.title }).append(".\n")
@@ -467,7 +474,14 @@ internal object ReportDiagnosis {
             sb.append("\nThe phone does not let the app see:\n")
             for (u in unknown) sb.append("  - ").append(u).append('\n')
         }
-        if (ordered.isNotEmpty()) sb.append("\nNext test: ").append(ordered[0].next).append('\n')
+        if (notes.isNotEmpty()) {
+            sb.append("\nWorth knowing:\n")
+            for (x in notes) sb.append("  - ").append(x).append('\n')
+        }
+        if (ordered.isNotEmpty()) {
+            val next = ordered[0].next
+            sb.append("\nNext test: ").append(if (!gameRan && next.contains("30 seconds")) "Do what felt slow again, then send the report." else next).append('\n')
+        }
         sb.append("===== END OF DIAGNOSIS: the details follow =====")
         return sb.toString()
     }

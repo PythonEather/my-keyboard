@@ -199,8 +199,11 @@ data class ModOption(
 
 /** Значения настроек модов: свой файл настроек на мод. */
 object ModConfig {
+    // beta 91: compiled once; kb.config is called thousands of times a run
+    private val BAD_NAME = Regex("[^A-Za-z0-9._-]")
+
     private fun prefs(context: Context, id: String) =
-        context.applicationContext.getSharedPreferences("plugin_config_" + id.replace(Regex("[^A-Za-z0-9._-]"), "_"), Context.MODE_PRIVATE)
+        context.applicationContext.getSharedPreferences("plugin_config_" + id.replace(BAD_NAME, "_"), Context.MODE_PRIVATE)
 
     fun get(context: Context, plugin: KeyboardPlugin, o: ModOption): Any? {
         val all = prefs(context, plugin.id).all
@@ -211,8 +214,11 @@ object ModConfig {
     var revision by mutableIntStateOf(0)
         private set
 
-    fun all(context: Context, plugin: KeyboardPlugin): Map<String, Any?> =
-        plugin.config.filter { it.hasValue }.associate { it.id to get(context, plugin, it) }
+    fun all(context: Context, plugin: KeyboardPlugin): Map<String, Any?> {
+        // one read for all options: SharedPreferences.all copies the whole map every time
+        val saved = prefs(context, plugin.id).all
+        return plugin.config.filter { it.hasValue }.associate { it.id to (normalize(it, saved[it.id]) ?: it.default) }
+    }
 
     /** Значение под тип настройки: скрипт мог передать 1 в переключатель или строку в ползунок. */
     internal fun normalize(o: ModOption, v: Any?): Any? = when {

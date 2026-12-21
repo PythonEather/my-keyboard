@@ -4,6 +4,7 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -122,6 +123,7 @@ internal fun FlairPanel(
                     }
                     return@graphicsLayer
                 }
+                compositingStrategy = CompositingStrategy.ModulateAlpha
                 if (leave > 0f) {
                     applyFlair(style, 1f - 0.5f * leave)
                     alpha = (1f - leave).coerceIn(0f, 1f)
@@ -129,6 +131,69 @@ internal fun FlairPanel(
             }
         ) { content() }
     }
+}
+
+/**
+ * beta 91: the classic styles (Scale, Slide, Fade, iOS, HyperOS 3) for the panels, moved on one layer that fades each draw call.
+ * The built-in fade of AnimatedContent drew every fading panel into an offscreen picture first.
+ */
+@Composable
+internal fun ClassicPanel(
+    a: TransitionAnim,
+    transition: Transition<EnterExitState>,
+    speed: Float,
+    isKeys: Boolean,
+    // the panel changed while the keyboard was hidden: no movement
+    instant: Boolean,
+    content: @Composable () -> Unit
+) {
+    // the styles that still move on the way out (Scale only grows on the way in)
+    val moves = a.style == "SLIDE" || a.style == "IOS" || a.style == "HYPEROS3"
+    val move by transition.animateFloat(
+        transitionSpec = {
+            val leaving = targetState == EnterExitState.PostExit
+            when {
+                // the returning key grid does not move, and a style that only fades on the way out must not keep the old panel alive
+                instant || (isKeys && !leaving) || (leaving && !moves) -> snap<Float>()
+                leaving -> spring<Float>(dampingRatio = 1f, stiffness = 900f * speed * speed)
+                else -> spring<Float>(dampingRatio = a.damping, stiffness = a.stiffness * speed * speed)
+            }
+        },
+        label = "classicMove"
+    ) { st -> if (st == EnterExitState.Visible) 1f else 0f }
+    val fade by transition.animateFloat(
+        transitionSpec = {
+            val leaving = targetState == EnterExitState.PostExit
+            if (instant || (isKeys && !leaving)) snap<Float>()
+            else tween<Float>(((if (leaving) a.exitMs else a.enterMs) / speed).toInt())
+        },
+        label = "classicFade"
+    ) { st -> if (st == EnterExitState.Visible) 1f else 0f }
+    Box(
+        Modifier.fillMaxSize().graphicsLayer {
+            val leaving = transition.targetState == EnterExitState.PostExit
+            if (isKeys && !leaving) return@graphicsLayer
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+            alpha = fade.coerceIn(0f, 1f)
+            val away = 1f - move
+            when (a.style) {
+                "SLIDE", "IOS" -> translationY = away * (if (leaving) a.slideOut else a.slideIn) * size.height
+                "HYPEROS3" -> {
+                    val from = if (leaving) 1f - (1f - a.scaleFrom) * 0.5f else a.scaleFrom
+                    val sc = from + (1f - from) * move
+                    scaleX = sc
+                    scaleY = sc
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                    if (!leaving) translationY = away * a.slideIn * size.height
+                }
+                "SCALE" -> if (!leaving) {
+                    val sc = a.scaleFrom + (1f - a.scaleFrom) * move
+                    scaleX = sc
+                    scaleY = sc
+                }
+            }
+        }
+    ) { content() }
 }
 
 /**

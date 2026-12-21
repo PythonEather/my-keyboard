@@ -663,6 +663,10 @@ internal fun KeyboardScreen(
             return@LaunchedEffect
         }
         openProgress.snapTo(0f)
+        // beta 91: the spring is timed by the clock, so a slow first frame (keys composed and measured) used to eat the start of
+        // the animation. Two frames pass with the keyboard still hidden, then the movement starts.
+        withFrameNanos { }
+        withFrameNanos { }
         val k = openSpeed
         if (tr.style == "FADE") openProgress.animateTo(1f, tween((tr.enterMs / k).toInt()))
         else openProgress.animateTo(1f, spring(dampingRatio = tr.damping, stiffness = tr.stiffness * k * k))
@@ -718,6 +722,8 @@ internal fun KeyboardScreen(
                     // пока эффект не начался, но окно уже показалось, держим клавиатуру на нуле: без вспышки целиком
                     val p = if (state.showTick != openPlayed) 0f else openProgress.value
                     // iOS: the keyboard is not faded in slowly, it rises from the bottom almost at full strength
+                    // beta 91: fade each draw call, not an offscreen picture of the whole keyboard (costly on a weak GPU)
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                     alpha = (if (openTr.style == "IOS") p * 3f else p).coerceIn(0f, 1f)
                     when (openTr.style) {
                         "SCALE" -> {
@@ -804,18 +810,14 @@ internal fun KeyboardScreen(
                             // панель сменилась, пока клавиатура была скрыта: при появлении — сразу, без проявления
                             if (state.instantUi) EnterTransition.None togetherWith ExitTransition.None
                             // beta 90: a Flair style moves the pictures itself (FlairPanel); closing a panel keeps the panel above the keys
-                            else if (panelFlair != null) ContentTransform(
+                            // beta 91: every style moves its own layer (FlairPanel or ClassicPanel). A panel closing back to the keys leaves
+                            // over them, and the key grid, the heaviest thing to build, is simply there.
+                            else ContentTransform(
                                 EnterTransition.None, ExitTransition.None,
                                 targetContentZIndex = if (targetState == ActivePanel.KEYBOARD && initialState != ActivePanel.KEYBOARD) -1f else 0f,
                                 // beta 46: a panel growing out of a button draws over the toolbar above it, so nothing may clip it to the panel's size
-                                sizeTransform = if (PanelMorph.wants(panelFlair)) null else SizeTransform()
+                                sizeTransform = if (panelFlair != null && PanelMorph.wants(panelFlair)) null else SizeTransform()
                             )
-                            // beta 89: closing a panel back to the keys. The key grid is the heaviest thing to build, and on a slow phone it
-                            // used up the whole "keys come in" animation before the first frame, so closing the clipboard looked instant.
-                            // Now the keys are simply there and the panel leaves over them, so the animation is the panel's own.
-                            else if (targetState == ActivePanel.KEYBOARD && initialState != ActivePanel.KEYBOARD)
-                                ContentTransform(EnterTransition.None, Transitions.exit(panelTr, k), targetContentZIndex = -1f)
-                            else Transitions.spec(panelTr, k)
                         },
                         label = "body"
                     ) { target ->
@@ -831,7 +833,9 @@ internal fun KeyboardScreen(
                             ) {
                                 PanelBody(target, state, lang, actions, voice, settings, palette, font, spec, popup, layer, glide)
                             }
-                        } else PanelBody(target, state, lang, actions, voice, settings, palette, font, spec, popup, layer, glide)
+                        } else ClassicPanel(panelTr, this.transition, k, target == ActivePanel.KEYBOARD, state.instantUi) {
+                            PanelBody(target, state, lang, actions, voice, settings, palette, font, spec, popup, layer, glide)
+                        }
                     }
                 } else {
                     PanelBody(body, state, lang, actions, voice, settings, palette, font, spec, popup, layer, glide)

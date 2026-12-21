@@ -927,8 +927,10 @@ internal fun ClipboardPanel(state: KeyboardState, actions: KeyboardActions, pale
                                         modifier = Modifier.padding(bottom = 2.dp)
                                     )
                                 }
+                                // beta 91: only the start is laid out; measuring a whole long copy froze the panel. Tapping still pastes all of it.
+                                val shown = remember(t) { t.take(400) }
                                 Text(
-                                    if (cat?.secret == true && !reveal) ClipCategories.mask(t) else t,
+                                    if (cat?.secret == true && !reveal) ClipCategories.mask(shown) else shown,
                                     color = if (isPinned) palette.onAccentSoft else palette.onLetter, fontFamily = font, fontSize = 14.sp,
                                     maxLines = 4, overflow = TextOverflow.Ellipsis
                                 )
