@@ -22,11 +22,28 @@ data class SceneRender(
     val skyTop: List<Float> = SkyPresets.DAY.top,
     val skyHorizon: List<Float> = SkyPresets.DAY.horizon,
     val skyBottom: List<Float> = SkyPresets.DAY.bottom,
-    val skySun: Boolean = true
+    val skySun: Boolean = true,
+    /** 12.2.0 beta 93: "low", "medium", "high" or "" (no preset). */
+    val quality: String = "",
+    /** 12.2.0 beta 93: 0 off, 1 quarter size with one blur, 2 half size with three. */
+    val bloom: Int = 0, val bloomStrength: Float = 0.7f, val bloomThreshold: Float = 0.75f,
+    val lightMax: Int = 4
 ) {
+    /** A negative texel tells the shader to read the shadow picture once; only medium and high ask for the soft edge. */
+    fun shadowTexel(size: Int): Float = (if (quality == "medium" || quality == "high") 1f else -1f) / size
+
     /** Only the keys [m] names are changed. `shadows` and `gi` take true, false or a table of settings. */
     fun apply(m: Map<*, *>): SceneRender {
         var r = this
+        // the preset goes first, so keys named beside it win
+        if (m.containsKey("quality")) {
+            r = when ((m["quality"] as? String)?.lowercase()) {
+                "low" -> r.copy(quality = "low", shadows = true, shadowSize = 512, bloom = 0, lightMax = 4)
+                "medium" -> r.copy(quality = "medium", shadows = true, shadowSize = 1024, bloom = 1, lightMax = 8)
+                "high" -> r.copy(quality = "high", shadows = true, shadowSize = 2048, bloom = 2, lightMax = 8)
+                else -> r.copy(quality = "", lightMax = 4)
+            }
+        }
         if (m.containsKey("shadows")) {
             val v = m["shadows"]
             val t = v as? Map<*, *>
@@ -73,6 +90,20 @@ data class SceneRender(
                     skySun = t["sun"] != false
                 )
             }
+        }
+        if (m.containsKey("bloom")) {
+            val v = m["bloom"]
+            val t = v as? Map<*, *>
+            val level = when {
+                t != null -> SceneValues.num(t["level"], 1f).toInt().coerceIn(0, 2)
+                v == true -> if (r.bloom > 0) r.bloom else 1
+                else -> 0
+            }
+            r = r.copy(bloom = level)
+            if (t != null) r = r.copy(
+                bloomStrength = SceneValues.num(t["strength"], r.bloomStrength).coerceIn(0f, 3f),
+                bloomThreshold = SceneValues.num(t["threshold"], r.bloomThreshold).coerceIn(0f, 0.99f)
+            )
         }
         if (m.containsKey("autoQuality")) r = r.copy(autoQuality = m["autoQuality"] == true)
         if (m.containsKey("culling")) r = r.copy(culling = m["culling"] == true, cullingSet = true)

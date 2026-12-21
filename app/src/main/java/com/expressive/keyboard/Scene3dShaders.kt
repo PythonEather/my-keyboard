@@ -89,6 +89,11 @@ float sunShadow(vec3 N) {
   float d0 = dot(t0, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0));
   return (p.z - 0.0015 > d0) ? 1.0 - uShadow.x : 1.0;
 #else
+  if (uShadow.y < 0.0) {
+    vec4 t1 = texture2D(uShadowMap, p.xy);
+    float d1 = dot(t1, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0));
+    return (p.z - 0.0015 > d1) ? 1.0 - uShadow.x : 1.0;
+  }
   float dark = 0.0;
   for (int x = -1; x <= 1; x++) {
     for (int y = -1; y <= 1; y++) {
@@ -125,7 +130,7 @@ void main() {
       vec3 L;
       float att = 1.0;
       if (uLightPos[i].w < 0.5) {
-        L = normalize(uLightPos[i].xyz);
+        L = uLightPos[i].xyz;
       } else {
         vec3 d = uLightPos[i].xyz - vWorld;
         float dist = length(d);
@@ -150,7 +155,8 @@ void main() {
   }
   if (uReflect > 0.0 && uUnlit < 0.5) {
     vec3 env = mix(uGround, uSky, smoothstep(-0.2, 0.4, reflect(-V, N).y)) * 1.6;
-    float edge = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+    float rim = 1.0 - max(dot(N, V), 0.0);
+    float edge = rim * rim * rim;
     col = mix(col, env, uReflect * (0.35 + 0.65 * edge));
   }
   col += uEmissive;
@@ -200,7 +206,7 @@ void main() {
       vec3 L;
       float att = 1.0;
       if (uLightPos[i].w < 0.5) {
-        L = normalize(uLightPos[i].xyz);
+        L = uLightPos[i].xyz;
       } else {
         vec3 d = uLightPos[i].xyz - vWorld;
         float dist = length(d);
@@ -219,7 +225,7 @@ void main() {
       mediump vec3 lc = uLightCol[i].rgb;
       mediump float nl = max(dot(N, Lm), 0.0);
       lit += lc * (nl * am);
-      if (nl > 0.0) {
+      if (nl > 0.0 && sp.x > 0.0) {
         mediump vec3 H = normalize(Lm + V);
         spec += lc * (pow(max(dot(N, H), 0.0), sp.y) * sp.x * am);
       }
@@ -231,7 +237,8 @@ void main() {
     mediump vec3 skE = uSky;
     mediump float rf = uReflect;
     mediump vec3 env = mix(grE, skE, smoothstep(-0.2, 0.4, reflect(-V, N).y)) * 1.6;
-    mediump float edge = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+    mediump float rim = 1.0 - max(dot(N, V), 0.0);
+    mediump float edge = rim * rim * rim;
     col = mix(col, env, rf * (0.35 + 0.65 * edge));
   }
   mediump vec3 em = uEmissive;

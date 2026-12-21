@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 93
+
+- **3D quality presets:** `kb.scene(layer, { quality = "low" | "medium" | "high" })` sets real-time sun shadows (size 512, 1024 or 2048), bloom and the light count (4 on low, up to 8 above). Soft shadow edges and more than 4 lights need the phone's High quality tier
+- **Bloom:** new scene option `bloom` (`true`, `false` or `{ level = 1|2, strength, threshold }`). Level 1 is quarter size with one blur, level 2 is half size with three Kawase passes
+- Keys named beside `quality` win over it. With `autoQuality` on, bloom is the first thing dropped when frames come late
+- **Less work per frame in 3D:** finished depth buffers are no longer written back to memory, and the sky only shades the parts no object covers
+- **Cheaper lighting:** the sun direction and the reflection edge take less maths for each pixel
+- **Shader files and the sky load from the cache** after the first time, on OpenGL ES 3.0 phones
+
 ## 12.2.0 beta 84
 
 - **Watch the AI build:** the MCP page has a new Live card. Every call an AI makes shows as one readable line (EDIT, READ or FAIL, the tool, the file, the project, how long it took), with a switch for changes only and a line that says if the AI is working now or idle. When the Studio is open on that project, a short message says what the AI just changed

@@ -1678,6 +1678,8 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             GLES20.glDisable(GLES20.GL_BLEND)
         }
         if (smoothTarget) {
+            // the last frame's picture is not read back before the clear
+            GlInvalidate.before(glVersion, useDepth)
             // only the corner that this frame fills is cleared
             GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
             GLES20.glScissor(0, 0, w, h)
@@ -1712,6 +1714,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             drawMesh(p, w, h, t, frame)
         }
         sceneMoving = if (scene != null && sceneState != null && camFrame != null) drawScene(item, scene, sceneState, camFrame, useDepth) else false
+        if (useDepth) GlInvalidate.depth(glVersion)
         if (offscreen) {
             blit(w, h, fboTex[fbCur], item)
             fbCur = 1 - fbCur
@@ -1791,7 +1794,8 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         val bench = GlSupport.benchOn
         val timed = FrameCost.on || perf || bench || PerfRecorder.on
         val t0 = if (timed) System.nanoTime() else 0L
-        val moving = r.draw(spec, state, cam, depth, item.blend, 1000f / effectiveFps(item).coerceAtLeast(1))
+        // the sky may wait until after the objects only when the layer drew no background of its own
+        val moving = r.draw(spec, state, cam, depth, item.blend, 1000f / effectiveFps(item).coerceAtLeast(1), SceneHost.isDefaultBackground(item.frag))
         if (timed) {
             val dt = System.nanoTime() - t0
             // 12.2.0 beta 30: the numbers of this frame for the flight recorder

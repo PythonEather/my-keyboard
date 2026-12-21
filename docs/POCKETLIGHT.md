@@ -925,3 +925,9 @@ The `pbr_lite` starter shader asks for all three. `generate_texture` makes the p
 ## Fetching a picture (12.2.0 beta 87)
 
 `fetch_texture` downloads one picture from a public https address into the project, for a picture made by an AI picture maker. It refuses private and local addresses, checks every redirect, reads the kind of picture from its bytes and needs `confirm_rights: true`. A picture of this kind is only colour: use it as the albedo and make the other maps with `generate_texture`.
+
+## Quality presets and bloom (12.2.0 beta 93)
+
+- **3D quality presets:** `kb.scene(layer, { quality = "low" | "medium" | "high" })` sets real-time sun shadows (size 512, 1024 or 2048), bloom and the light count (4 on low, up to 8 above). Soft shadow edges and more than 4 lights need the phone's High quality tier
+- **Bloom:** new scene option `bloom` (`true`, `false` or `{ level = 1|2, strength, threshold }`). Level 1 is quarter size with one blur, level 2 is half size with three Kawase passes
+- Keys named beside `quality` win over it. With `autoQuality` on, bloom is the first thing dropped when frames come late

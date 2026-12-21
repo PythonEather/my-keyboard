@@ -145,6 +145,7 @@ internal class Scene3dRenderer(
     }
 
     private val quality = AutoQuality()
+    private val bloomPass = Scene3dBloom()
     private var lastFrameNs = 0L
     /** What the baked shadow picture was drawn from. */
     private var bakedKey = 0
@@ -302,6 +303,7 @@ internal class Scene3dRenderer(
 
     fun release() {
         shadow.release()
+        bloomPass.release()
         bakedKey = 0
         if (skyProg != 0) GLES20.glDeleteProgram(skyProg)
         skyProg = 0
@@ -395,8 +397,8 @@ internal class Scene3dRenderer(
     private fun buildProgram(): Boolean {
         if (program != 0) return true
         if (programFailed) return false
-        fastShadow = BetaPrefs.sceneFastShadow || GlTier.current.fastShadow   // beta 69: the tier can ask for the cheap sun shadow
-        lightCap = if (BetaPrefs.sceneLightCap) 4 else Scene3dShaders.MAX_LIGHTS
+        fastShadow = GlTier.current.fastShadow   // beta 69: the tier can ask for the cheap sun shadow
+        lightCap = Scene3dShaders.MAX_LIGHTS   // beta 93: how many a scene uses comes from its quality preset
         SceneShaderApplied.fastShadow = fastShadow
         SceneShaderApplied.lights = lightCap
         val vert = Scene3dShaders.vert(paletteCap())
@@ -586,7 +588,11 @@ internal class Scene3dRenderer(
 
     /** Compiles and links the vertex shader of the scene with the fragment shader [built]. Returns the program, or 0 after saying why not (and adding the problems to [found]). */
     private fun linkCustom(built: ShaderHook.Built, path: String, found: MutableList<ShaderHook.Problem>): Int {
-        val vs = compile(GLES20.GL_VERTEX_SHADER, Scene3dShaders.vert(paletteCap()))
+        val vert = Scene3dShaders.vert(paletteCap())
+        val key = binaryKey(vert, built.text)
+        val kept = fromCache(key, "3D scene shader file")
+        if (kept != 0) return kept
+        val vs = compile(GLES20.GL_VERTEX_SHADER, vert)
         if (vs == 0) { found += ShaderHook.Problem(null, "the vertex shader of the engine did not compile (see the Log tab)"); return 0 }
         val fs = GLES20.glCreateShader(GLES20.GL_FRAGMENT_SHADER)
         GLES20.glShaderSource(fs, built.text)
@@ -609,6 +615,7 @@ internal class Scene3dRenderer(
         GLES20.glBindAttribLocation(p, 2, "aUv")
         GLES20.glBindAttribLocation(p, 3, "aJoints")
         GLES20.glBindAttribLocation(p, 4, "aWeights")
+        if (glVersion() >= 3) GlBinary.keep(p)
         GLES20.glLinkProgram(p)
         GLES20.glDeleteShader(vs)
         GLES20.glDeleteShader(fs)
@@ -620,6 +627,7 @@ internal class Scene3dRenderer(
             GLES20.glDeleteProgram(p)
             return 0
         }
+        this.built(p, key, "3D scene shader file")
         return p
     }
 
@@ -644,22 +652,29 @@ internal class Scene3dRenderer(
         if (customInstFailed[path] == tag) return null
         have?.let { GLES20.glDeleteProgram(it.program); customInsts.remove(path) }
         var made: CustomInst? = null
-        val vs = compile(GLES20.GL_VERTEX_SHADER, Scene3dShaders.instVert())
-        if (vs != 0) {
-            val fs = compile(GLES20.GL_FRAGMENT_SHADER, Scene3dShaders.instFromPlain(cp.text, matUboOn))
-            if (fs != 0) {
-                val p = linkProgram(vs, fs, "3D")
-                GLES20.glDeleteShader(fs)
-                if (p != 0) {
-                    var ok = true
-                    if (matUboOn) {
-                        val bi = GLES30.glGetUniformBlockIndex(p, Scene3dShaders.MATERIAL_BLOCK_NAME)
-                        if (bi == GLES30.GL_INVALID_INDEX) ok = false else GLES30.glUniformBlockBinding(p, bi, MAT_BINDING)
-                    }
-                    if (ok) made = CustomInst(cp.stamp, p, Locs(p, false), matUboOn, cp.animated) else GLES20.glDeleteProgram(p)
+        val vert = Scene3dShaders.instVert()
+        val frag = Scene3dShaders.instFromPlain(cp.text, matUboOn)
+        val key = binaryKey(vert, frag)
+        var p = fromCache(key, "3D scene shader file instanced")
+        if (p == 0) {
+            val vs = compile(GLES20.GL_VERTEX_SHADER, vert)
+            if (vs != 0) {
+                val fs = compile(GLES20.GL_FRAGMENT_SHADER, frag)
+                if (fs != 0) {
+                    p = linkProgram(vs, fs, "3D")
+                    GLES20.glDeleteShader(fs)
+                    if (p != 0) this.built(p, key, "3D scene shader file instanced")
                 }
+                GLES20.glDeleteShader(vs)
             }
-            GLES20.glDeleteShader(vs)
+        }
+        if (p != 0) {
+            var ok = true
+            if (matUboOn) {
+                val bi = GLES30.glGetUniformBlockIndex(p, Scene3dShaders.MATERIAL_BLOCK_NAME)
+                if (bi == GLES30.GL_INVALID_INDEX) ok = false else GLES30.glUniformBlockBinding(p, bi, MAT_BINDING)
+            }
+            if (ok) made = CustomInst(cp.stamp, p, Locs(p, false), matUboOn, cp.animated) else GLES20.glDeleteProgram(p)
         }
         if (made == null) {
             customInstFailed[path] = tag
@@ -929,7 +944,7 @@ internal class Scene3dRenderer(
      * (objects then simply overlap in drawing order). [blendOn] is the layer's own blend state, restored afterwards.
      * Returns true while an object is playing an animation, so the layer must keep drawing frames.
      */
-    fun draw(spec: SceneSpec, state: SceneState, frame: SceneFrame, depthBuffer: Boolean, blendOn: Boolean, targetMs: Float = 33f): Boolean {
+    fun draw(spec: SceneSpec, state: SceneState, frame: SceneFrame, depthBuffer: Boolean, blendOn: Boolean, targetMs: Float = 33f, skyLast: Boolean = false): Boolean {
         frameDraws = 0
         frameInstDraws = 0
         frameCalls = 0
@@ -949,7 +964,7 @@ internal class Scene3dRenderer(
         val fx = state.render
         prepareLod(fx, frame)
         var sun = -1
-        val lightsInUse = minOf(state.lights.size, lightLimit())
+        val lightsInUse = minOf(state.lights.size, lightLimit(), fx.lightMax)
         for (k in 0 until lightsInUse) if (state.lights[k].directional) { sun = k; break }
         // 12.1.0: a switch (Diagnostics → Performance) keeps the old way of collecting the surfaces
         // 12.2.0 beta 60: no object cap any more, with or without instanced drawing; the plugin's memory budget is the limit (PluginMemory)
@@ -1020,6 +1035,8 @@ internal class Scene3dRenderer(
                 resetDrawCache()
                 if (c) GLES20.glDisable(GLES20.GL_CULL_FACE)
                 cur = savedLocs
+                // only the colour picture of the shadow pass is read later
+                GlInvalidate.depth(glVersion())
                 shadow.end()
                 sunMat = mat
             }
@@ -1027,7 +1044,10 @@ internal class Scene3dRenderer(
 
         // 12.2.0 beta 11: what the programs of shader files are given, the same as the main program gets below
         spState = state; spFrame = frame; spFx = fx; spSunMat = sunMat; spSun = sun; spShadowSize = shadowSize; spLights = lightsInUse
-        if (fx.skybox) drawSky(fx, state, frame)
+        // a mirror floor is blended over what is behind it, so with one the sky has to be there first
+        val floor = if (depthBuffer) opaque.firstOrNull { it.mirror > 0f } else null
+        val skyAfter = fx.skybox && skyLast && depthBuffer && floor == null
+        if (fx.skybox && !skyAfter) drawSky(fx, state, frame, false)
         GLES20.glUseProgram(program)
         GLES20.glUniform1i(cur.uTex, 1)
         GLES20.glUniformMatrix4fv(cur.uViewProj, 1, false, frame.viewProj, 0)
@@ -1035,14 +1055,22 @@ internal class Scene3dRenderer(
         GLES20.glUniform3fv(cur.uAmbient, 1, state.ambient, 0)
         val fog = state.fog
         GLES20.glUniform4f(cur.uFog, fog?.color?.get(0) ?: 0f, fog?.color?.get(1) ?: 0f, fog?.color?.get(2) ?: 0f, fog?.density ?: 0f)
-        val n = minOf(state.lights.size, lightLimit())
+        val n = lightsInUse
         val lp = lightPos
         val lc = lightCol
         lp.fill(0f)
         lc.fill(0f)
         for (i in 0 until n) {
             val l = state.lights[i]
-            lp[i * 4] = l.vector[0]; lp[i * 4 + 1] = l.vector[1]; lp[i * 4 + 2] = l.vector[2]; lp[i * 4 + 3] = if (l.directional) 0f else 1f
+            var x = l.vector[0]
+            var y = l.vector[1]
+            var z = l.vector[2]
+            if (l.directional) {
+                // made one unit long here, so the shader does not have to do it for every pixel
+                val len = kotlin.math.sqrt(x * x + y * y + z * z)
+                if (len > 0.000001f) { x /= len; y /= len; z /= len }
+            }
+            lp[i * 4] = x; lp[i * 4 + 1] = y; lp[i * 4 + 2] = z; lp[i * 4 + 3] = if (l.directional) 0f else 1f
             lc[i * 4] = l.color[0]; lc[i * 4 + 1] = l.color[1]; lc[i * 4 + 2] = l.color[2]; lc[i * 4 + 3] = l.range
         }
         GLES20.glUniform4fv(cur.uLightPos, Scene3dShaders.MAX_LIGHTS, lp, 0)
@@ -1056,7 +1084,7 @@ internal class Scene3dRenderer(
         if (sunMat != null) {
             GLES20.glUniformMatrix4fv(cur.uShadowMat, 1, false, sunMat, 0)
             // the last number pushes the point off its surface by about two texels, against striped self-shadows
-            GLES20.glUniform4f(cur.uShadow, fx.shadowStrength, 1f / shadowSize, sun.toFloat(), 4f * fx.shadowArea / shadowSize)
+            GLES20.glUniform4f(cur.uShadow, fx.shadowStrength, fx.shadowTexel(shadowSize), sun.toFloat(), 4f * fx.shadowArea / shadowSize)
         } else {
             GLES20.glUniform4f(cur.uShadow, 0f, 0f, -1f, 0f)
         }
@@ -1070,7 +1098,6 @@ internal class Scene3dRenderer(
         GLES20.glDepthMask(true)
         GLES20.glDisable(GLES20.GL_BLEND)
         var culling = false
-        val floor = if (depthBuffer) opaque.firstOrNull { it.mirror > 0f } else null
         GLES20.glUniform3f(cur.uAo, 0f, 0f, 1f)
         if (floor != null) {
             // the mirror picture: everything above the floor drawn upside down, pushed to the far half of the depth range
@@ -1091,7 +1118,7 @@ internal class Scene3dRenderer(
             }
             GLES20.glFrontFace(GLES20.GL_CCW)
             GLES20.glDepthRangef(0f, 1f)
-            if (sunMat != null) GLES20.glUniform4f(cur.uShadow, fx.shadowStrength, 1f / shadowSize, sun.toFloat(), 4f * fx.shadowArea / shadowSize)
+            if (sunMat != null) GLES20.glUniform4f(cur.uShadow, fx.shadowStrength, fx.shadowTexel(shadowSize), sun.toFloat(), 4f * fx.shadowArea / shadowSize)
         }
         if (fx.ao) GLES20.glUniform3f(cur.uAo, fx.aoStrength, fx.aoGround, fx.aoHeight)
         if (floor != null) {
@@ -1110,6 +1137,10 @@ internal class Scene3dRenderer(
         if (useInst) culling = drawInstancedMain(culling, state, frame, fx, n, sunMat, sun, shadowSize)
         resetDrawCache()
         for (s in opaque) if (s.seen && !s.inGroup && (floor == null || s.mirror <= 0f)) culling = drawTimed(s, culling)
+        if (skyAfter && drawSky(fx, state, frame, true)) {
+            culling = false   // the sky is drawn without back-face culling
+            GLES20.glUseProgram(program)
+        }
         if (translucent.isNotEmpty()) {
             // after the solid objects, far to near, blended over them; they do not write depth, so they cannot hide each other wrongly
             GLES20.glEnable(GLES20.GL_BLEND)
@@ -1122,6 +1153,12 @@ internal class Scene3dRenderer(
         }
         if (culling) GLES20.glDisable(GLES20.GL_CULL_FACE)
         GLES20.glDepthFunc(GLES20.GL_LESS)
+        // auto quality drops the glow first when frames come late
+        if (fx.bloom > 0 && level == 0) {
+            // the glow switches framebuffers: the depth is dropped first
+            if (depthBuffer) GlInvalidate.depth(glVersion())
+            bloomPass.draw(fx.bloom, fx.bloomStrength, fx.bloomThreshold)
+        }
         if (blendOn) {
             GLES20.glEnable(GLES20.GL_BLEND)
             GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
@@ -1475,6 +1512,8 @@ internal class Scene3dRenderer(
 
     private var skyProg = 0
     private var skyFailed = false
+    private var skyLocs = IntArray(0)
+    private val SKY_UNIFORMS = arrayOf("uInvVP", "uCam", "uTop", "uHorizon", "uBottom", "uSun", "uSunCol")
     private val skyTri: java.nio.FloatBuffer = java.nio.ByteBuffer.allocateDirect(6 * 4).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer().also {
         it.put(floatArrayOf(-1f, -1f, 3f, -1f, -1f, 3f)); it.position(0)
     }
@@ -1482,48 +1521,63 @@ internal class Scene3dRenderer(
     private fun buildSky(): Boolean {
         if (skyProg != 0) return true
         if (skyFailed) return false
-        val vs = compile(GLES20.GL_VERTEX_SHADER, SKY_VERT)
-        val fs = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, SKY_FRAG) else 0
-        if (vs == 0 || fs == 0) { skyFailed = true; return false }
-        val p = GLES20.glCreateProgram()
-        GLES20.glAttachShader(p, vs)
-        GLES20.glAttachShader(p, fs)
-        GLES20.glBindAttribLocation(p, 0, "aPos")
-        GLES20.glLinkProgram(p)
-        val ok = IntArray(1)
-        GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
-        GLES20.glDeleteShader(vs)
-        GLES20.glDeleteShader(fs)
-        if (ok[0] == 0) {
-            say("scene: the sky shader did not link: " + GLES20.glGetProgramInfoLog(p).trim())
-            GLES20.glDeleteProgram(p)
-            skyFailed = true
-            return false
+        val key = binaryKey(SKY_VERT, SKY_FRAG)
+        var p = fromCache(key, "3D sky")
+        if (p == 0) {
+            val vs = compile(GLES20.GL_VERTEX_SHADER, SKY_VERT)
+            val fs = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, SKY_FRAG) else 0
+            if (vs == 0 || fs == 0) { skyFailed = true; return false }
+            p = GLES20.glCreateProgram()
+            GLES20.glAttachShader(p, vs)
+            GLES20.glAttachShader(p, fs)
+            GLES20.glBindAttribLocation(p, 0, "aPos")
+            if (glVersion() >= 3) GlBinary.keep(p)
+            GLES20.glLinkProgram(p)
+            val ok = IntArray(1)
+            GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
+            GLES20.glDeleteShader(vs)
+            GLES20.glDeleteShader(fs)
+            if (ok[0] == 0) {
+                say("scene: the sky shader did not link: " + GLES20.glGetProgramInfoLog(p).trim())
+                GLES20.glDeleteProgram(p)
+                skyFailed = true
+                return false
+            }
+            this.built(p, key, "3D sky")
         }
         skyProg = p
+        skyLocs = IntArray(SKY_UNIFORMS.size) { GLES20.glGetUniformLocation(p, SKY_UNIFORMS[it]) }
         return true
     }
 
-    /** One big triangle that covers the screen, drawn first and far behind everything: no depth test, no depth write. */
-    private fun drawSky(fx: SceneRender, state: SceneState, frame: SceneFrame) {
-        if (!buildSky()) return
+    /**
+     * One big triangle that covers the screen, far behind everything; it never writes depth. With [behind] it is drawn after the solid objects and
+     * the depth test skips the pixels they cover. Returns false when nothing was drawn.
+     */
+    private fun drawSky(fx: SceneRender, state: SceneState, frame: SceneFrame, behind: Boolean): Boolean {
+        if (!buildSky()) return false
         GLES20.glUseProgram(skyProg)
-        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(skyProg, "uInvVP"), 1, false, frame.invViewProj, 0)
-        GLES20.glUniform3fv(GLES20.glGetUniformLocation(skyProg, "uCam"), 1, frame.pos, 0)
-        GLES20.glUniform3f(GLES20.glGetUniformLocation(skyProg, "uTop"), fx.skyTop[0], fx.skyTop[1], fx.skyTop[2])
-        GLES20.glUniform3f(GLES20.glGetUniformLocation(skyProg, "uHorizon"), fx.skyHorizon[0], fx.skyHorizon[1], fx.skyHorizon[2])
-        GLES20.glUniform3f(GLES20.glGetUniformLocation(skyProg, "uBottom"), fx.skyBottom[0], fx.skyBottom[1], fx.skyBottom[2])
+        GLES20.glUniformMatrix4fv(skyLocs[0], 1, false, frame.invViewProj, 0)
+        GLES20.glUniform3fv(skyLocs[1], 1, frame.pos, 0)
+        GLES20.glUniform3f(skyLocs[2], fx.skyTop[0], fx.skyTop[1], fx.skyTop[2])
+        GLES20.glUniform3f(skyLocs[3], fx.skyHorizon[0], fx.skyHorizon[1], fx.skyHorizon[2])
+        GLES20.glUniform3f(skyLocs[4], fx.skyBottom[0], fx.skyBottom[1], fx.skyBottom[2])
         // the sun is the first directional light: its direction (toward the light) and its colour
         val sun = if (fx.skySun) state.lights.firstOrNull { it.directional } else null
         if (sun != null) {
             val d = Mat4.normalize(sun.vector.copyOf(3))
-            GLES20.glUniform4f(GLES20.glGetUniformLocation(skyProg, "uSun"), d[0], d[1], d[2], 1f)
-            GLES20.glUniform3f(GLES20.glGetUniformLocation(skyProg, "uSunCol"), minOf(sun.color[0], 1.5f), minOf(sun.color[1], 1.5f), minOf(sun.color[2], 1.5f))
+            GLES20.glUniform4f(skyLocs[5], d[0], d[1], d[2], 1f)
+            GLES20.glUniform3f(skyLocs[6], minOf(sun.color[0], 1.5f), minOf(sun.color[1], 1.5f), minOf(sun.color[2], 1.5f))
         } else {
-            GLES20.glUniform4f(GLES20.glGetUniformLocation(skyProg, "uSun"), 0f, 1f, 0f, 0f)
-            GLES20.glUniform3f(GLES20.glGetUniformLocation(skyProg, "uSunCol"), 0f, 0f, 0f)
+            GLES20.glUniform4f(skyLocs[5], 0f, 1f, 0f, 0f)
+            GLES20.glUniform3f(skyLocs[6], 0f, 0f, 0f)
         }
-        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        if (behind) {
+            GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+            GLES20.glDepthFunc(GLES20.GL_LEQUAL)
+        } else {
+            GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        }
         GLES20.glDepthMask(false)
         GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glDisable(GLES20.GL_CULL_FACE)
@@ -1535,6 +1589,7 @@ internal class Scene3dRenderer(
         for (a in 0..4) GLES20.glDisableVertexAttribArray(a)
         GLES20.glDepthMask(true)
         resetDrawCache()
+        return true
     }
 
     private fun linkProgram(vs: Int, fs: Int, what: String): Int {
@@ -2040,7 +2095,7 @@ internal class Scene3dRenderer(
         GLES20.glUniform1i(l.uShadowMap, ShadowTarget.UNIT)
         if (sunMat != null) {
             GLES20.glUniformMatrix4fv(l.uShadowMat, 1, false, sunMat, 0)
-            GLES20.glUniform4f(l.uShadow, fx.shadowStrength, 1f / shadowSize, sun.toFloat(), 4f * fx.shadowArea / shadowSize)
+            GLES20.glUniform4f(l.uShadow, fx.shadowStrength, fx.shadowTexel(shadowSize), sun.toFloat(), 4f * fx.shadowArea / shadowSize)
         } else {
             GLES20.glUniform4f(l.uShadow, 0f, 0f, -1f, 0f)
         }
