@@ -1143,7 +1143,7 @@ internal class Scene3dRenderer(
                 }
             }
             val full = GpuPart(ids[0], ids[1], indices.size, wide, m, tex, p.skinned, gpuBytes, shortUv)
-            if (asyncLoad && !p.skinned && vb.size / 8 <= MERGE_PART_VERTS) {
+            if (MERGE_ON && asyncLoad && !p.skinned && vb.size / 8 <= MERGE_PART_VERTS) {
                 full.cpuVerts = vb
                 full.cpuIdx = indices
             }
@@ -1193,7 +1193,7 @@ internal class Scene3dRenderer(
         val moving = drawFrame(spec, state, frame, depthBuffer, blendOn, targetMs, skyLast)
         stages.endFrame(System.nanoTime() - t0, frameCollectNs, frameGroupNs, uploadNs, state.objects.size, frameObjects, frameDraws, frameCalls)
             ?.let { stageLine = it }
-        if (stages.wantsCensus()) stages.setCensus(mergeCensus(state))
+        if (MERGE_ON && stages.wantsCensus()) stages.setCensus(mergeCensus(state))
         unbindVao() // the layer's own drawing uses the default array
         return moving || loadPending || texturesWaiting()
     }
@@ -1677,7 +1677,7 @@ internal class Scene3dRenderer(
         val reuse = BetaPrefs.sceneReuseOn
         dsOn = reuse   // 12.1.0 beta 13: the same switch also turns off the skipping of repeated GL state in drawSurface
         val tMerge = System.nanoTime()
-        updateMerge(state)
+        if (MERGE_ON) updateMerge(state)
         stages.mergeNs = System.nanoTime() - tMerge
         val extra = particleObjects(state, frame, now)
         val source: Collection<SceneObject> = if (extra.isEmpty()) state.objects.values else combined.also { it.clear(); it.addAll(state.objects.values); it.addAll(extra) }
@@ -2197,6 +2197,8 @@ internal class Scene3dRenderer(
         /** 12.2.0 beta 99: kept after the game screen is closed, so that a report made afterwards still has it. */
         @Volatile var stageLine: String? = null
         /** 12.2.0 beta 97: a part with more vertices than this is not merged (its CPU copy is not kept). */
+        /** 12.2.0 beta 100: off. On a phone it merged next to nothing, and looking for changes cost about 4 ms of every frame. */
+        private const val MERGE_ON = false
         private const val MERGE_PART_VERTS = 600
         private const val MERGE_STILL = 45
         private const val MERGE_EVERY = 30

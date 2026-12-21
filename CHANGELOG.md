@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 100
+
+- **Still-object merging is off:** it merged almost nothing and cost time in every 3D frame
+- **Game screen scripts run at full rate:** the engine no longer slows a game's script down or pauses it after a slow tick while the game has the whole screen
+
 ## 12.2.0 beta 99
 
 - **Frame stages in the diagnostics report:** how long each step of a 3D frame takes, what happens to the objects in it, and why objects are not merged. It stays in the report after the game is closed

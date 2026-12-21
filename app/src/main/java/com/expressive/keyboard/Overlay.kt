@@ -511,7 +511,11 @@ internal fun ScriptFrameTicker() {
             // кадр скрипта дорогой: 30 кадров/с, а если очень дорогой — 15, чтобы набор и настройки не стояли
             // (12.2.0 beta 31: PerfTicks mirrors these two limits, 14 ms and 6 ms, and the steps 66, 32 and 15; change both together)
             // 12.2.0 beta 81: the choice lives in PerfTicks.nextStep (a margin when going back up; a higher line on the game screen, where nobody types)
-            val step = PerfTicks.nextStep(lastStep, costMs, ScriptHost.screenInActivity)
+            // 12.2.0 beta 100: on the game screen nobody types, so the script is not slowed down there: full rate and no rest
+            // after a slow tick. Each tick still waits for a screen frame, so touches are handled between ticks.
+            val game = ScriptHost.screenInActivity
+            val step = if (game) 15L else PerfTicks.nextStep(lastStep, costMs, false)
+            if (game) restUntil = 0L
             lastStep = step
             if (dt >= step && now >= restUntil) {
                 // how long the rest after the tick before held this one back beyond the step (for PerfTicks)
@@ -525,7 +529,7 @@ internal fun ScriptFrameTicker() {
                 val cost = android.os.SystemClock.uptimeMillis() - t0
                 costMs = costMs * 0.9f + cost * 0.1f
                 // 12.1.0: one frame over the soft budget is followed by a rest as long as twice the frame, so touch and typing get the main thread
-                if (cost > ScriptHost.FRAME_SOFT_MS && BetaPrefs.frameBudget) restUntil = now + cost * 2
+                if (!game && cost > ScriptHost.FRAME_SOFT_MS && BetaPrefs.frameBudget) restUntil = now + cost * 2
             }
         }
     }
