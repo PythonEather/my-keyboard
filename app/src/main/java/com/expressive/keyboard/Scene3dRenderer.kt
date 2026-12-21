@@ -1177,6 +1177,8 @@ internal class Scene3dRenderer(
     @JvmField var frameCollectNs = 0L
     @JvmField var frameGroupNs = 0L
 
+    private val stages = FrameStages()
+
     /**
      * Draws the objects of [state] seen by [frame]. [depthBuffer] is false when the phone gave no depth buffer
      * (objects then simply overlap in drawing order). [blendOn] is the layer's own blend state, restored afterwards.
@@ -1186,7 +1188,12 @@ internal class Scene3dRenderer(
     fun draw(spec: SceneSpec, state: SceneState, frame: SceneFrame, depthBuffer: Boolean, blendOn: Boolean, targetMs: Float = 33f, skyLast: Boolean = false): Boolean {
         uploadNs = 0L
         loadPending = false
+        stages.startFrame()
+        val t0 = System.nanoTime()
         val moving = drawFrame(spec, state, frame, depthBuffer, blendOn, targetMs, skyLast)
+        stages.endFrame(System.nanoTime() - t0, frameCollectNs, frameGroupNs, uploadNs, state.objects.size, frameObjects, frameDraws, frameCalls)
+            ?.let { stageLine = it }
+        if (stages.wantsCensus()) stages.setCensus(mergeCensus(state))
         unbindVao() // the layer's own drawing uses the default array
         return moving || loadPending || texturesWaiting()
     }
@@ -1669,13 +1676,15 @@ internal class Scene3dRenderer(
         var visited = 0
         val reuse = BetaPrefs.sceneReuseOn
         dsOn = reuse   // 12.1.0 beta 13: the same switch also turns off the skipping of repeated GL state in drawSurface
+        val tMerge = System.nanoTime()
         updateMerge(state)
+        stages.mergeNs = System.nanoTime() - tMerge
         val extra = particleObjects(state, frame, now)
         val source: Collection<SceneObject> = if (extra.isEmpty()) state.objects.values else combined.also { it.clear(); it.addAll(state.objects.values); it.addAll(extra) }
         for (o in source) {
             if (visited++ >= cap) break
-            if (!o.visible) continue
-            if (clusters.isNotEmpty() && mergeRecs[o.id]?.cluster != null) continue   // drawn with its cluster below
+            if (!o.visible) { stages.hidden++; continue }
+            if (clusters.isNotEmpty() && mergeRecs[o.id]?.cluster != null) { stages.merged++; continue }   // drawn with its cluster below
             val gpu = resolvedMap.getOrPut(o.model) { gpuModel(o.model, spec) } ?: continue
             // 12.1.0 beta 27: draw distance. The distance is taken to the nearest edge of the object's box (half the box's diagonal and the box's
             // offset from the object's position, times the largest scale), so a big object such as a ground plane is not dropped while you stand on it
@@ -1693,7 +1702,7 @@ internal class Scene3dRenderer(
                 val sc = maxOf(kotlin.math.abs(o.scale[0]), maxOf(kotlin.math.abs(o.scale[1]), kotlin.math.abs(o.scale[2])))
                 val reach = (kotlin.math.sqrt(hx * hx + hy * hy + hz * hz) + kotlin.math.sqrt(cx * cx + cy * cy + cz * cz)) * sc
                 val lim = dd + reach
-                if (ex * ex + ey * ey + ez * ez > lim * lim) continue
+                if (ex * ex + ey * ey + ez * ez > lim * lim) { stages.far++; continue }
             }
             if (drawn == modelPool.size) { modelPool.add(FloatArray(16)); normalPool.add(FloatArray(9)) }
             val model = modelPool[drawn]
@@ -1707,6 +1716,7 @@ internal class Scene3dRenderer(
                 share = shareOf(gpu, o, model, cam)
                 if (share < TINY_SHARE && tinyOk(o, gpu)) {
                     if (sk != null && o.anim.isMoving(now, gpu.clips)) moving = true
+                    stages.tiny++
                     continue
                 }
             }
@@ -1718,6 +1728,7 @@ internal class Scene3dRenderer(
                 seen = frustum.visible(frame.viewProj, model, gpu.bounds, pad)
                 if (!seen && !(sunBox != null && inSun) && !(depthBuffer && mirrorFloorExists(state))) {
                     if (sk != null && o.anim.isMoving(now, gpu.clips)) moving = true
+                    stages.outOfView++
                     continue
                 }
             }
@@ -1885,6 +1896,7 @@ internal class Scene3dRenderer(
 
     private fun dropCluster(c: Cluster) {
         if (!clusters.remove(c)) return
+        stages.dropped++
         for (id in c.ids) mergeRecs[id]?.let { it.cluster = null; it.still = 0 }
         dropVaos(c.batches.mapTo(HashSet()) { it.part.vbo })
         for (b in c.batches) GLES20.glDeleteBuffers(2, intArrayOf(b.part.vbo, b.part.ibo), 0)
@@ -1902,6 +1914,38 @@ internal class Scene3dRenderer(
         var batches = 0
         for (c in clusters) { objects += c.ids.size; batches += c.batches.size }
         mergeLine = if (clusters.isEmpty()) null else "3D merged still objects: $objects objects in $batches buffers"
+    }
+
+    /** 12.2.0 beta 99: one reason for every visible object that is in no merged buffer, for the diagnostics report. */
+    private fun mergeCensus(state: SceneState): String {
+        if (!asyncLoad) return "Merging is off in this view\n"
+        if (ObjectProfile.on) return "Merging is off while the per-object cost measuring is on\n"
+        if (mirrorFloorExists(state)) return "Merging is off because the scene has a mirror floor\n"
+        val count = LinkedHashMap<String, Int>()
+        fun add(why: String) { count[why] = (count[why] ?: 0) + 1 }
+        val ready = ArrayList<GpuModel>()
+        val uses = HashMap<GpuPart, Int>()
+        for (o in state.objects.values) {
+            if (!o.visible) continue
+            val rec = mergeRecs[o.id]
+            val gpu = models[o.model]
+            when {
+                gpu == null || rec == null -> add("model not loaded")
+                rec.cluster != null -> add("merged")
+                gpu.skeleton != null -> add("has a skeleton")
+                o.material.shader != null -> add("has its own shader")
+                gpu.parts.any { it.cpuVerts == null } -> add("model over $MERGE_PART_VERTS vertices or skinned")
+                !mergeable(o, gpu) -> add("see-through or mirror")
+                rec.breaks >= 2 -> add("changed twice after merging, never again")
+                rec.still < MERGE_STILL -> add("changed in the last $MERGE_STILL frames")
+                else -> {
+                    ready.add(gpu)
+                    for (p in gpu.parts) uses[p] = (uses[p] ?: 0) + 1
+                }
+            }
+        }
+        for (gpu in ready) add(if (gpu.parts.any { (uses[it] ?: 0) >= MERGE_INSTANCED_FROM }) "left to instancing" else "too few matching neighbours in its square")
+        return "Visible objects and merging: " + count.entries.sortedByDescending { it.value }.joinToString { "${it.value} ${it.key}" } + "\n"
     }
 
     /** Looks for changes before anything is skipped, then now and then merges what has been still. */
@@ -1994,6 +2038,7 @@ internal class Scene3dRenderer(
             }
             val c = Cluster(ids, batches)
             clusters.add(c)
+            stages.built++
             for (id in ids) mergeRecs[id]?.cluster = c
             mergeGen++
             noteMerge()
@@ -2148,6 +2193,9 @@ internal class Scene3dRenderer(
         @Volatile var lastInstDraws = 0
         /** 12.2.0 beta 97: how much is merged now, for the diagnostic report (null: nothing). */
         @Volatile var mergeLine: String? = null
+
+        /** 12.2.0 beta 99: kept after the game screen is closed, so that a report made afterwards still has it. */
+        @Volatile var stageLine: String? = null
         /** 12.2.0 beta 97: a part with more vertices than this is not merged (its CPU copy is not kept). */
         private const val MERGE_PART_VERTS = 600
         private const val MERGE_STILL = 45

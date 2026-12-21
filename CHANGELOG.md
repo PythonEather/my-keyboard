@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 99
+
+- **Frame stages in the diagnostics report:** how long each step of a 3D frame takes, what happens to the objects in it, and why objects are not merged. It stays in the report after the game is closed
+
 ## 12.2.0 beta 98
 
 - **Smaller model data:** normals and picture coordinates of 3D models take less space on the graphics chip, so a plain vertex is 20 or 24 bytes instead of 32. Models should look the same
