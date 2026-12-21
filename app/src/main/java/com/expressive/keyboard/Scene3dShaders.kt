@@ -12,12 +12,15 @@ internal object Scene3dShaders {
      * The vertex shader. A skinned part is moved by up to 4 joint matrices before the object's own matrix: [palette] is how many joints
      * the phone's vertex shader can hold (3 rows of a vec4 each), 0 for none. [uSkin] is 0 for plain parts, which do not use the joints.
      */
-    fun vert(palette: Int): String {
+    fun vert(palette: Int, shadow: Boolean = false): String {
         val skin = palette > 0
         val sb = StringBuilder()
         sb.append("attribute vec3 aPos;\nattribute vec3 aNormal;\nattribute vec2 aUv;\n")
         if (skin) sb.append("attribute vec4 aJoints;\nattribute vec4 aWeights;\nuniform float uSkin;\nuniform vec4 uPal[").append(palette * 3).append("];\n")
-        sb.append("uniform mat4 uViewProj;\nuniform mat4 uModel;\nuniform mat3 uNormalMat;\nvarying vec3 vWorld;\nvarying vec3 vNormal;\nvarying vec2 vUv;\nvoid main() {\n")
+        sb.append("uniform mat4 uViewProj;\nuniform mat4 uModel;\nuniform mat3 uNormalMat;\nvarying vec3 vWorld;\nvarying vec3 vNormal;\nvarying vec2 vUv;\n")
+        // 12.2.0 beta 94: the sun shadow coordinate is worked out for each vertex and interpolated, not for each pixel
+        if (shadow) sb.append("uniform mat4 uShadowMat;\nuniform float uShadowOff;\nvarying vec3 vShadowP;\nvarying vec3 vShadowD;\n")
+        sb.append("void main() {\n")
         sb.append("  vec4 lp = vec4(aPos, 1.0);\n  vec3 ln = aNormal;\n")
         if (skin) sb.append(
             "  if (uSkin > 0.5) {\n" +
@@ -32,9 +35,55 @@ internal object Scene3dShaders {
                 "      }\n    }\n" +
                 "    lp = vec4(sp, 1.0);\n    ln = sn;\n  }\n"
         )
-        sb.append("  vec4 w = uModel * lp;\n  vWorld = w.xyz;\n  vNormal = uNormalMat * ln;\n  vUv = aUv;\n  gl_Position = uViewProj * w;\n}\n")
+        sb.append("  vec4 w = uModel * lp;\n  vWorld = w.xyz;\n")
+        if (shadow) sb.append("  vec3 nw = uNormalMat * ln;\n  vNormal = nw;\n").append(SHADOW_COORD) else sb.append("  vNormal = uNormalMat * ln;\n")
+        sb.append("  vUv = aUv;\n  gl_Position = uViewProj * w;\n}\n")
         return sb.toString()
     }
+
+    /**
+     * 12.2.0 beta 94: the sun shadow coordinate for one vertex (the text works in GLSL ES 1.00 and 3.00). It needs `w` (the world position) and `nw` (the
+     * normal in the world). vShadowP is the point pushed off the surface along the normal, vShadowD the push itself: a back face of a double-sided object
+     * takes vShadowP - 2 * vShadowD, which is the point pushed the other way. Orthographic matrix, so the coordinate is the same when it is
+     * interpolated. uShadowOff is 0 when there is no sun shadow this frame.
+     */
+    private const val SHADOW_COORD = """  if (uShadowOff > 0.0) {
+    vec3 shN = normalize(nw);
+    vec3 shP = (uShadowMat * vec4(w.xyz, 1.0)).xyz * 0.5 + 0.5;
+    vec3 shD = (uShadowMat * vec4(shN, 0.0)).xyz * (0.5 * uShadowOff);
+    vShadowP = shP + shD;
+    vShadowD = shD;
+  } else {
+    vShadowP = vec3(0.0);
+    vShadowD = vec3(0.0);
+  }
+"""
+
+    /**
+     * 12.2.0 beta 94: the shadow pass of a surface with an alpha cut (leaves, fences): the same packed depth, but a pixel the picture makes
+     * see-through is left out, so the shadow has the shape of the picture and not of the whole quad. The alpha is the colour's alpha times
+     * the picture's, as in [FRAG].
+     */
+    const val DEPTH_FRAG_CUT = """
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec2 vUv;
+uniform vec4 uColor;
+uniform float uHasTex;
+uniform float uAlphaCut;
+uniform sampler2D uTex;
+void main() {
+  float a = uColor.a;
+  if (uHasTex > 0.5) a *= texture2D(uTex, vUv).a;
+  if (a < uAlphaCut) discard;
+  vec4 e = fract(gl_FragCoord.z * vec4(1.0, 255.0, 65025.0, 16581375.0));
+  e -= e.yzww * vec4(1.0 / 255.0, 1.0 / 255.0, 1.0 / 255.0, 0.0);
+  gl_FragColor = e;
+}
+"""
 
     /** The shadow pass: the depth of the surface, packed into the four colour channels. */
     const val DEPTH_FRAG = """
@@ -60,6 +109,8 @@ precision mediump float;
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec2 vUv;
+varying vec3 vShadowP;
+varying vec3 vShadowD;
 uniform vec3 uCamPos;
 uniform vec3 uAmbient;
 uniform vec4 uFog;
@@ -77,12 +128,12 @@ uniform float uGi;
 uniform vec3 uSky;
 uniform vec3 uGround;
 uniform float uReflect;
-uniform mat4 uShadowMat;
 uniform sampler2D uShadowMap;
-uniform vec4 uShadow; // strength, texel, light index (-1: off), offset
+uniform vec4 uShadow; // strength, texel, light index (-1: off); the offset is used by the vertex shader (uShadowOff)
 uniform vec3 uAo; // strength, ground height, fade height
 float sunShadow(vec3 N) {
-  vec3 p = (uShadowMat * vec4(vWorld + N * uShadow.w, 1.0)).xyz * 0.5 + 0.5;
+  // beta 94: the coordinate comes from the vertex shader (N is kept so a shader file that calls sunShadow(N) still compiles)
+  vec3 p = gl_FrontFacing ? vShadowP : vShadowP - 2.0 * vShadowD;
   if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0 || p.z >= 1.0) return 1.0;
 #ifdef FAST_SHADOW
   vec4 t0 = texture2D(uShadowMap, p.xy);
@@ -112,7 +163,9 @@ void main() {
     if (t.a > 0.001) t.rgb = t.rgb / t.a;
     base *= t;
   }
+#ifdef KB_CUTOUT
   if (base.a < uAlphaCut) discard;
+#endif
   vec3 N = normalize(vNormal);
   if (!gl_FrontFacing) N = -N;
   vec3 V = normalize(uCamPos - vWorld);
@@ -181,7 +234,9 @@ void main() {
     if (t.a > 0.001) t.rgb = t.rgb / t.a;
     base *= t;
   }
+#ifdef KB_CUTOUT
   if (base.a < uAlphaCut) discard;
+#endif
   vec3 Nh = normalize(vNormal);
   if (!gl_FrontFacing) Nh = -Nh;
   mediump vec3 N = Nh;
@@ -256,9 +311,11 @@ void main() {
      * 12.1.0 beta 22: [FRAG] with the fast shadow switch applied. Fast shadows read the shadow picture once per pixel instead of nine times
      * (the 3x3 filter): harder edges, a ninth of the reads. The text is the same as [FRAG] unless [fastShadow] is true.
      */
-    fun frag(fastShadow: Boolean = false, mediump: Boolean = false): String {
+    fun frag(fastShadow: Boolean = false, mediump: Boolean = false, cutout: Boolean = false): String {
         val src = if (mediump) FRAG_MP else FRAG
-        return if (fastShadow) src.replace("#define MAXL 8", "#define MAXL 8\n#define FAST_SHADOW") else src
+        // 12.2.0 beta 94: only the cutout variant has the alpha test (`discard`), so a pixel of a solid surface can be hidden before it is shaded
+        val defs = (if (fastShadow) "\n#define FAST_SHADOW" else "") + (if (cutout) "\n#define KB_CUTOUT" else "")
+        return if (defs.isEmpty()) src else src.replace("#define MAXL 8", "#define MAXL 8$defs")
     }
 
     // ------------------------------------------------------------------ 12.1.0 alpha 17: the instanced programs (OpenGL ES 3.0)
@@ -283,17 +340,22 @@ layout(location = ${InstanceLayout.LOC_COLOR}) in vec4 iColor;
 layout(location = ${InstanceLayout.LOC_EM_SPEC}) in vec4 iEmSpec;
 layout(location = ${InstanceLayout.LOC_SHININESS}) in float iShin;
 uniform mat4 uViewProj;
+uniform mat4 uShadowMat;
+uniform float uShadowOff;
 out vec3 vWorld;
 out vec3 vNormal;
 out vec2 vUv;
+out vec3 vShadowP;
+out vec3 vShadowD;
 flat out vec4 vColor;
 flat out vec3 vEmissive;
 flat out vec2 vSpec;
 void main() {
   vec4 w = mat4(iM0, iM1, iM2, iM3) * vec4(aPos, 1.0);
   vWorld = w.xyz;
-  vNormal = mat3(iN0, iN1, iN2) * aNormal;
-  vUv = aUv;
+  vec3 nw = mat3(iN0, iN1, iN2) * aNormal;
+  vNormal = nw;
+$SHADOW_COORD  vUv = aUv;
   vColor = iColor;
   vEmissive = iEmSpec.rgb;
   vSpec = vec2(iEmSpec.a, iShin);
@@ -306,7 +368,8 @@ void main() {
      * (`in`, `texture`, an output variable), with the colour, the emissive colour and the specular numbers read from the vertex shader
      * instead of from uniforms. The names are the same as in the plain shader, except those three, which start with `v`.
      */
-    fun instFrag(fastShadow: Boolean = false, mediump: Boolean = false, ubo: Boolean = false): String = instFromPlain(frag(fastShadow, mediump), ubo)
+    fun instFrag(fastShadow: Boolean = false, mediump: Boolean = false, ubo: Boolean = false, cutout: Boolean = false): String =
+        instFromPlain(frag(fastShadow, mediump, cutout), ubo)
 
     /**
      * 12.2.0 beta 75: [instFrag]'s change of words as a function of any plain fragment shader text, so the fragment shader of a shader file
@@ -319,6 +382,8 @@ void main() {
         .replace("varying vec3 vWorld;", "in vec3 vWorld;")
         .replace("varying vec3 vNormal;", "in vec3 vNormal;")
         .replace("varying vec2 vUv;", "in vec2 vUv;")
+        .replace("varying vec3 vShadowP;", "in vec3 vShadowP;")
+        .replace("varying vec3 vShadowD;", "in vec3 vShadowD;")
         .replace("uniform vec4 uColor;", "flat in vec4 vColor;")
         .replace("uniform vec3 uEmissive;", "flat in vec3 vEmissive;")
         .replace("uniform vec2 uSpec;", "flat in vec2 vSpec;")
@@ -350,6 +415,18 @@ void main() {
 
     /** The shadow pass of the instanced draw: [DEPTH_FRAG] in GLSL ES 3.00 words. */
     fun instDepthFrag(): String = "#version 300 es\n" + DEPTH_FRAG
+        .replace("void main()", "out vec4 fragColor;\nvoid main()")
+        .replace("gl_FragColor", "fragColor")
+
+    /**
+     * 12.2.0 beta 94: the shadow pass of an instanced group with an alpha cut: [DEPTH_FRAG_CUT] in GLSL ES 3.00 words. The colour comes from the
+     * instance (vColor), the picture and the alpha cut are plain uniforms (a group sets them before its call).
+     */
+    fun instDepthFragCut(): String = "#version 300 es\n" + DEPTH_FRAG_CUT
+        .replace("varying vec2 vUv;", "in vec2 vUv;\nflat in vec4 vColor;")
+        .replace("uniform vec4 uColor;\n", "")
+        .replace("uColor", "vColor")
+        .replace("texture2D(", "texture(")
         .replace("void main()", "out vec4 fragColor;\nvoid main()")
         .replace("gl_FragColor", "fragColor")
 }

@@ -25,8 +25,12 @@ internal object ShaderHook {
     const val MAX_CHARS = 16_000
     const val SIGNATURE = "vec4 shade(vec4 base, vec3 world, vec3 normal, vec2 uv, float time)"
 
-    /** The line of the built-in fragment shader the call is put in front of: the colour is known there and the alpha test follows. */
-    private const val HOOK_LINE = "  if (base.a < uAlphaCut) discard;"
+    /**
+     * The lines of the built-in fragment shader the call is put in front of: the colour is known there and the alpha test follows.
+     * 12.2.0 beta 94: the alpha test is inside `#ifdef KB_CUTOUT` (only the cutout variant has it), so the hook is the WHOLE block. In front of the
+     * `if` alone the call would sit inside the #ifdef and shade() would only run on cutouts.
+     */
+    private const val HOOK_LINE = "#ifdef KB_CUTOUT\n  if (base.a < uAlphaCut) discard;\n#endif"
     private const val HOOK_CALL = "  base = shade(base, vWorld, vNormal, vUv, uTime);\n"
 
     // 12.2.0 beta 75: two more optional functions, so a shader file can change how a light is added up (Toon bands, PBR-lite) and how the lit colour is finished
@@ -51,6 +55,8 @@ internal object ShaderHook {
     private val ENV_WORDS = Regex("""\b(?:uEnvMap|uHasEnvMap|uEnvCube|uHasEnvCube|kbEnv)\b""")
     private val OWN_PICTURES = Regex("""\buniform\s+(?:(?:lowp|mediump|highp)\s+)?(?:sampler2D|samplerCube|float)\s+(?:uNormalMap|uHasNormalMap|uEnvMap|uHasEnvMap|uEnvCube|uHasEnvCube|uOrmMap|uHasOrmMap|uEmissiveMap|uHasEmissiveMap)\b""")
     private const val NORMAL_LINE = "  if (!gl_FrontFacing) N = -N;\n"
+    /** 12.2.0 beta 94: in the 16 bit text ([Scene3dShaders.FRAG_MP]) the normal is made in `Nh` and `N` is declared on the next line, so the picture reads go after that line. */
+    private const val NORMAL_LINE_MP = "  mediump vec3 N = Nh;\n"
     private const val NORMAL_CALL = "  if (uHasNormalMap > 0.5) N = kbNormalMap(N, vWorld, vUv);\n"
     /** 12.2.0 beta 87: the packed picture is read once per pixel, before any light; without one every number stays as the file wrote it (all three read 1). */
     private const val ORM_CALL = "  if (uHasOrmMap > 0.5) kbOrmV = texture2D(uOrmMap, vUv).rgb;\n"
@@ -98,6 +104,10 @@ vec3 kbNormalMap(vec3 N, vec3 world, vec2 uv) { return N; }
   return texture2D(uEnvMap, e, rough * 6.0).rgb;
 }
 """
+    /** 12.2.0 beta 94: the built-in sum of one light in the 16 bit text (the names are the ones [Scene3dShaders.FRAG_MP] uses). */
+    private val LIGHT_BLOCK_MP = Regex(
+        """mediump float nl = max\(dot\(N, Lm\), 0\.0\);\s*lit \+= lc \* \(nl \* am\);\s*if \(nl > 0\.0 && sp\.x > 0\.0\) \{\s*mediump vec3 H = normalize\(Lm \+ V\);\s*spec \+= [^\n]*\n\s*\}"""
+    )
     private const val LIGHT_CALL = "spec += shadeLight(base.rgb, N, V, L, uLightCol[i].rgb, att);"
     private val SHADE_LIGHT = Regex(
         """\b${P}vec3\s+shadeLight\s*\(\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}vec3\s+\w+\s*,\s*(?:in\s+)?${P}float\s+\w+\s*\)"""
@@ -217,9 +227,15 @@ vec3 kbNormalMap(vec3 N, vec3 world, vec2 uv) { return N; }
 
     class Built(val text: String, /** Subtract this from a line number of the driver's error text to get the line of the shader file. */ val offset: Int)
 
-    /** The fragment shader of the object: the built-in one with the shader file put before `main` and one call to it after the colour is made. */
-    fun build(code: String, fastShadow: Boolean): Built {
-        val src = Scene3dShaders.frag(fastShadow, false)
+    /**
+     * The fragment shader of the object: the built-in one with the shader file put before `main` and one call to it after the colour is made.
+     * 12.2.0 beta 94: [mediump] builds it on the 16 bit text, like the built-in program (the file's own functions keep the precision they declare);
+     * [cutout] is the variant that has the alpha test, for a surface with an alpha cut.
+     */
+    fun build(code: String, fastShadow: Boolean, mediump: Boolean = false, cutout: Boolean = false): Built {
+        val src = Scene3dShaders.frag(fastShadow, mediump, cutout)
+        val normalLine = if (mediump) NORMAL_LINE_MP else NORMAL_LINE
+        val lightBlock = if (mediump) LIGHT_BLOCK_MP else LIGHT_BLOCK
         val at = src.indexOf("void main() {")
         if (at < 0) throw IllegalStateException("the built-in fragment shader has no main")
         val plainCode = COMMENTS.replace(code, " ")
@@ -239,13 +255,13 @@ vec3 kbNormalMap(vec3 N, vec3 world, vec2 uv) { return N; }
         var hooked = body
         val picks = (if (wantsNormal) NORMAL_CALL else "") + (if (wantsOrm) ORM_CALL else "") + (if (wantsEmissive) EMISSIVE_CALL else "")
         if (picks.isNotEmpty()) {
-            if (!hooked.contains(NORMAL_LINE)) throw IllegalStateException("the built-in fragment shader has no place for the picture reads")
-            hooked = hooked.replace(NORMAL_LINE, NORMAL_LINE + picks)
+            if (!hooked.contains(normalLine)) throw IllegalStateException("the built-in fragment shader has no place for the picture reads")
+            hooked = hooked.replace(normalLine, normalLine + picks)
         }
         // 12.2.0 beta 75: each function is called only when the file defines it, so a file with only shadeLight or shadeFinish compiles
         if (SHADE_LIGHT.containsMatchIn(plain)) {
-            if (!LIGHT_BLOCK.containsMatchIn(hooked)) throw IllegalStateException("the built-in fragment shader has no place for the shadeLight call")
-            hooked = LIGHT_BLOCK.replace(hooked) { LIGHT_CALL }
+            if (!lightBlock.containsMatchIn(hooked)) throw IllegalStateException("the built-in fragment shader has no place for the shadeLight call")
+            hooked = lightBlock.replace(hooked) { LIGHT_CALL }
         }
         if (SHADE_FINISH.containsMatchIn(plain)) {
             if (!hooked.contains(FINISH_LINE)) throw IllegalStateException("the built-in fragment shader has no place for the shadeFinish call")

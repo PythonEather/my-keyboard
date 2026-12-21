@@ -1785,6 +1785,8 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
             cacheDir = app.cacheDir,
             driver = { driver },
             fromPack = { path, bytes -> PackStore.model(app.filesDir, pluginOf(), path, bytes) { GlTextureFiles.get(pluginOf(), it)?.load?.invoke() } },
+            texturesWaiting = { texturePool.waiting },
+            texturesLoaded = { texturePool.loaded },
             bindTexture = { tex, loc, unit -> prepared?.item?.let { texturePool.bindSpec(it, tex, loc, unit) } },
             memPlugin = { pluginOf() },
             memSource = item.id ?: "scene"

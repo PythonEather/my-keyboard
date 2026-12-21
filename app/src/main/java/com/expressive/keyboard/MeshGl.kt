@@ -188,7 +188,8 @@ internal class MeshGlHost(private val cacheDir: java.io.File, private val onProb
                 driver = { driver },
                 fromPack = { _, _ -> null },
                 bindTexture = { _, _, _ -> },
-                optimize = false
+                optimize = false,
+                asyncLoad = false
             )
             Log.i(TAG, "GL view started: OpenGL ES $glVersion, depth buffer $depthOk, $driver")
         } catch (t: Throwable) {

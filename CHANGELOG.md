@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 94
+
+- **Cut-out pictures:** leaves and fences now cast shadows in the shape of their picture, and solid things are drawn first
+- **Less shadow work:** things outside the shadow area are skipped, and very small props are not drawn
+- **Lighter shaders:** the shadow position is worked out per corner, and shader files use 16 bit maths where possible
+- **Smoother loading:** programs are built when the scene opens, and models and pictures load in the background a few per frame. Things may appear a moment after the scene does
+- **Sharper ground:** 2x anisotropic filtering where the phone has it. The Low tier uses a cheaper filter
+
 ## 12.2.0 beta 93
 
 - **3D quality presets:** `kb.scene(layer, { quality = "low" | "medium" | "high" })` sets real-time sun shadows (size 512, 1024 or 2048), bloom and the light count (4 on low, up to 8 above). Soft shadow edges and more than 4 lights need the phone's High quality tier

@@ -40,6 +40,8 @@ internal class Locs(p: Int, depthOnly: Boolean) {
     val uGround = if (depthOnly) -1 else u("uGround")
     val uReflect = if (depthOnly) -1 else u("uReflect")
     val uShadowMat = if (depthOnly) -1 else u("uShadowMat")
+    /** 12.2.0 beta 94: the push off the surface for the shadow coordinate (0: no sun shadow this frame); the vertex shader works the coordinate out. */
+    val uShadowOff = if (depthOnly) -1 else u("uShadowOff")
     val uShadowMap = if (depthOnly) -1 else u("uShadowMap")
     val uShadow = if (depthOnly) -1 else u("uShadow")
     val uAo = if (depthOnly) -1 else u("uAo")
@@ -68,6 +70,8 @@ internal class Locs(p: Int, depthOnly: Boolean) {
 /** Shared by every surface that has no colour or emissive of its own; never changed in place. */
 private val WHITE = floatArrayOf(1f, 1f, 1f, 1f)
 private val NO_EMISSIVE = floatArrayOf(0f, 0f, 0f)
+/** 12.2.0 beta 94: a prop that covers less than this share of the screen height (about 5 pixels on a 1600 pixel screen) is left out when lower-detail copies are on. */
+private const val TINY_SHARE = 0.003f
 
 internal class Scene3dRenderer(
     /** Bytes of a file of the plugin (a model, its .mtl, its pictures), or null. */
@@ -84,6 +88,12 @@ internal class Scene3dRenderer(
     private val cacheDir: java.io.File,
     private val driver: () -> String,
     private val fromPack: (String, ByteArray) -> ModelData?,
+    /** 12.2.0 beta 94: true when this frame drew a stand-in for a picture that is still being decoded. */
+    private val texturesWaiting: () -> Boolean = { false },
+    /** 12.2.0 beta 94: how many background pictures have arrived so far. */
+    private val texturesLoaded: () -> Int = { 0 },
+    /** 12.2.0 beta 94: false for a view that draws one frame on demand (the Mesh Editor): its model is loaded at once. */
+    private val asyncLoad: Boolean = true,
     /** Binds the picture of a texture spec to [unit] and points the sampler at [loc] with it. */
     private val bindTexture: (GlTexSpec, Int, Int) -> Unit,
     /** 12.2.0 beta 60: the id of the plugin this scene belongs to (empty: not counted, like the model editor's picture), and the layer it is drawn in. */
@@ -130,7 +140,9 @@ internal class Scene3dRenderer(
         var seen: Boolean,
         var mirror: Float,
         /** 12.1.0 alpha 17: drawn as one of the instances of a group this frame, so the plain loops skip it. */
-        var inGroup: Boolean = false
+        var inGroup: Boolean = false,
+        /** 12.2.0 beta 94: false when the object lies outside the box of this frame's sun shadow, so the shadow pass skips it (it would be clipped there). */
+        var inSun: Boolean = true
     ) {
         /** 12.1.0 beta 66: the id of the scene object this surface belongs to (for the Studio's per-object cost). */
         @JvmField var owner: String? = null
@@ -158,6 +170,23 @@ internal class Scene3dRenderer(
     private var program = 0
     private var programFailed = false
     private var mainLocs = Locs.NONE
+    // ---- 12.2.0 beta 94: the cutout variants. Only they have the alpha test (`discard`), so a solid surface never pays for it and the GPU can hide pixels before shading them.
+    private var cutProgram = 0
+    private var cutFailed = false
+    private var cutLocs = Locs.NONE
+    /** True while the cutout program is the one in use for the built-in shader (see [useCut]). */
+    private var cutActive = false
+    /** True while the mirror picture is drawn: the sun shadow and the ambient occlusion are off then. */
+    private var phaseMirror = false
+    private var depthCutProgram = 0
+    private var depthCutFailed = false
+    private var depthCutLocs = Locs.NONE
+    private var instCutProgram = 0
+    private var instCutLocs = Locs.NONE
+    private var instCutFailed = false
+    private var instDepthCutProgram = 0
+    private var instDepthCutLocs = Locs.NONE
+    private var instDepthCutFailed = false
     /** The uniform locations of the program in use (the shadow pass swaps them for its own). */
     private var cur = Locs.NONE
 
@@ -225,6 +254,10 @@ internal class Scene3dRenderer(
     private var mCut = 0f
     private var mRef = 0f
     private val frustum = Frustum()
+    /** 12.2.0 beta 94: the box of the sun's shadow map, as a view, to tell which objects can cast into it. */
+    private val sunFrustum = Frustum()
+    /** 12.2.0 beta 94: -1 not looked up yet this frame, 0 there is no mirror floor, 1 there is one. */
+    private var mirrorFloorSeen = -1
     /** 12.1.0 beta 22: read when the 3D program is built (see ensureProgram), so a scene never changes its look in the middle of a run. */
     private var fastShadow = false
     private var lightCap = Scene3dShaders.MAX_LIGHTS
@@ -285,6 +318,7 @@ internal class Scene3dRenderer(
     fun sync(spec: SceneSpec) {
         if (spec === syncedSpec) return
         syncedSpec = spec
+        pendingModels.clear()
         failed.clear()
         lodLevels.clear()
         val keep = spec.models.values.map { it.key }.toHashSet()
@@ -313,6 +347,8 @@ internal class Scene3dRenderer(
         depthFailed = false
         // the context is going away with its thread: the buffers go with it
         models.clear()
+        pendingModels.clear()
+        warmedSpec = null
         val memId = memPlugin()
         if (memId.isNotEmpty()) {
             PluginMemory.set(memId, PluginMemory.MODELS, memSource, 0L, "the scene was closed")
@@ -327,6 +363,8 @@ internal class Scene3dRenderer(
         programFailed = false
         // 12.2.0 beta 11: the programs of shader files go with the context too
         customProgs.clear()
+        customCuts.clear()   // 12.2.0 beta 94
+        customCutTried.clear()
         customInsts.clear()   // 12.2.0 beta 75: with the context
         customInstFailed.clear()
         customTried.clear()
@@ -345,6 +383,11 @@ internal class Scene3dRenderer(
         instLocs = Locs.NONE
         instDepthLocs = Locs.NONE
         instVbo = 0
+        // 12.2.0 beta 94: the cutout programs go with the context too
+        cutProgram = 0; cutFailed = false; cutLocs = Locs.NONE; cutActive = false; phaseMirror = false
+        depthCutProgram = 0; depthCutFailed = false; depthCutLocs = Locs.NONE
+        instCutProgram = 0; instCutLocs = Locs.NONE; instCutFailed = false
+        instDepthCutProgram = 0; instDepthCutLocs = Locs.NONE; instDepthCutFailed = false
         matUbo = 0
         matUboOn = false
         uboRetry = false
@@ -368,7 +411,8 @@ internal class Scene3dRenderer(
         if (palCap >= 0) return palCap
         val v = IntArray(1)
         GLES20.glGetIntegerv(GLES20.GL_MAX_VERTEX_UNIFORM_VECTORS, v, 0)
-        palCap = ((v[0] - 16) / 3).coerceIn(0, Skeleton.MAX_PALETTE)
+        // 12.2.0 beta 94: the vertex shader also holds the sun matrix and its push now (5 more vectors), so the reserve is 24
+        palCap = ((v[0] - 24) / 3).coerceIn(0, Skeleton.MAX_PALETTE)
         return palCap
     }
 
@@ -378,13 +422,13 @@ internal class Scene3dRenderer(
     private fun variantActive(): Boolean = !variantOff && BetaPrefs.sceneMediump
 
     /** 12.1.0 beta 79: the fragment shader text, with 16 bit lighting (plain or instanced). */
-    private fun testFrag(inst: Boolean, ubo: Boolean = false): String {
+    private fun testFrag(inst: Boolean, ubo: Boolean = false, cutout: Boolean = false): String {
         if (!variantActive()) {
             SceneShaderApplied.variant = if (variantOff) "refused by the phone, normal shader used" else ""
-            return if (inst) Scene3dShaders.instFrag(fastShadow, false, ubo) else Scene3dShaders.frag(fastShadow)
+            return if (inst) Scene3dShaders.instFrag(fastShadow, false, ubo, cutout) else Scene3dShaders.frag(fastShadow, false, cutout)
         }
         SceneShaderApplied.variant = "16 bit lighting"
-        return if (inst) Scene3dShaders.instFrag(fastShadow, true, ubo) else Scene3dShaders.frag(fastShadow, true)
+        return if (inst) Scene3dShaders.instFrag(fastShadow, true, ubo, cutout) else Scene3dShaders.frag(fastShadow, true, cutout)
     }
 
     private fun ensureProgram(): Boolean {
@@ -401,7 +445,7 @@ internal class Scene3dRenderer(
         lightCap = Scene3dShaders.MAX_LIGHTS   // beta 93: how many a scene uses comes from its quality preset
         SceneShaderApplied.fastShadow = fastShadow
         SceneShaderApplied.lights = lightCap
-        val vert = Scene3dShaders.vert(paletteCap())
+        val vert = Scene3dShaders.vert(paletteCap(), true)   // 12.2.0 beta 94: with the shadow coordinate
         val frag = testFrag(false)
         val key = binaryKey(vert, frag)
         var p = fromCache(key, "3D scene")
@@ -492,6 +536,116 @@ internal class Scene3dRenderer(
         return true
     }
 
+    /**
+     * 12.2.0 beta 94: a plain program from a vertex and a fragment text (the kept copy when there is one). 0 when it did not build; the reason goes to the log.
+     * Used for the variants that are made on first use (the cutout programs); the attribute locations are the ones of the main program.
+     */
+    private fun plainProgramOf(vert: String, frag: String, what: String): Int {
+        val key = binaryKey(vert, frag)
+        val kept = fromCache(key, what)
+        if (kept != 0) return kept
+        val vs = compile(GLES20.GL_VERTEX_SHADER, vert)
+        val fs = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, frag) else 0
+        if (vs == 0 || fs == 0) {
+            if (vs != 0) GLES20.glDeleteShader(vs)
+            if (fs != 0) GLES20.glDeleteShader(fs)
+            return 0
+        }
+        val p = GLES20.glCreateProgram()
+        GLES20.glAttachShader(p, vs)
+        GLES20.glAttachShader(p, fs)
+        for ((i, n) in listOf("aPos", "aNormal", "aUv", "aJoints", "aWeights").withIndex()) GLES20.glBindAttribLocation(p, i, n)
+        if (glVersion() >= 3) GlBinary.keep(p)
+        GLES20.glLinkProgram(p)
+        GLES20.glDeleteShader(vs)
+        GLES20.glDeleteShader(fs)
+        val ok = IntArray(1)
+        GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
+        if (ok[0] == 0) {
+            say("scene: the $what shader did not link: " + GLES20.glGetProgramInfoLog(p).trim())
+            GLES20.glDeleteProgram(p)
+            return 0
+        }
+        built(p, key, what)
+        return p
+    }
+
+    /** 12.2.0 beta 94: the plain program with the alpha test, made when the first surface with an alpha cut is drawn. False when it did not build. */
+    private fun ensureCutProgram(): Boolean {
+        if (cutProgram != 0) return true
+        if (cutFailed) return false
+        return ShaderTimes.time("3D scene cutout") { buildCutProgram() }
+    }
+
+    private fun buildCutProgram(): Boolean {
+        val vert = Scene3dShaders.vert(paletteCap(), true)
+        var p = plainProgramOf(vert, Scene3dShaders.frag(fastShadow, variantActive(), true), "3D scene cutout")
+        if (p == 0 && variantActive()) p = plainProgramOf(vert, Scene3dShaders.frag(fastShadow, false, true), "3D scene cutout")
+        if (p == 0) {
+            cutFailed = true
+            say("scene: the cutout shader did not build, surfaces with an alpha cut are drawn without it")
+            return false
+        }
+        cutProgram = p
+        cutLocs = Locs(p, false)
+        return true
+    }
+
+    /** 12.2.0 beta 94: the shadow pass program for surfaces with an alpha cut (it reads the picture, so a leaf casts the shadow of its shape). */
+    private fun ensureDepthCutProgram(): Boolean {
+        if (depthCutProgram != 0) return true
+        if (depthCutFailed) return false
+        val p = plainProgramOf(Scene3dShaders.vert(paletteCap()), Scene3dShaders.DEPTH_FRAG_CUT, "3D scene shadows cutout")
+        if (p == 0) {
+            depthCutFailed = true
+            say("scene: the shadow shader for an alpha cut did not build, those shadows keep the shape of the whole quad")
+            return false
+        }
+        depthCutProgram = p
+        depthCutLocs = Locs(p, false)
+        return true
+    }
+
+    /** The built-in program in use: the solid one or the one with the alpha test. */
+    private fun plainProgram(): Int = if (cutActive) cutProgram else program
+    private fun plainLocs(): Locs = if (cutActive) cutLocs else mainLocs
+
+    /** Back to the solid program (before anything that sets the main program's numbers, and after the last surface of a run). */
+    private fun endCut() {
+        if (!cutActive) return
+        cutActive = false
+        GLES20.glUseProgram(program)
+        cur = mainLocs
+        resetDrawCache()
+    }
+
+    /** The main program is in use and no cutout program (after an instanced or a sky draw left it). */
+    private fun toMain() {
+        cutActive = false
+        GLES20.glUseProgram(program)
+        cur = mainLocs
+    }
+
+    /**
+     * Makes the program of the next plain surface the one with the alpha test ([cut]) or the solid one. The cutout program gets the same scene numbers
+     * as the main one, in the state of the pass that is running (no shadow and no occlusion while the mirror picture is drawn).
+     * False when the cutout program is not there: the solid program stays and the surface is drawn without its alpha test.
+     */
+    private fun useCut(cut: Boolean): Boolean {
+        if (cut == cutActive) return true
+        if (!cut) { endCut(); return true }
+        val st = spState ?: return false
+        val fr = spFrame ?: return false
+        val fx = spFx ?: return false
+        if (!ensureCutProgram()) return false
+        GLES20.glUseProgram(cutProgram)
+        cur = cutLocs
+        cutActive = true
+        setSceneUniforms(cutLocs, st, fr, fx, spLights, if (phaseMirror) null else spSunMat, spSun, spShadowSize, !phaseMirror)
+        resetDrawCache()
+        return true
+    }
+
     // 12.1.0 beta 41: the scene programs are kept on disk like the GL layer's, so a new process does not compile them again.
     // The attribute locations are part of the kept program; change "3d1" when they are bound differently.
     private fun binaryKey(vert: String, frag: String): String = GlProgramCache.key(driver(), "3d1\n" + vert, frag)
@@ -520,7 +674,8 @@ internal class Scene3dRenderer(
     // ------------------------------------------------------------------ 12.2.0 beta 11: a material's own shader (see ShaderHook)
 
     /** The program made from one shader file, with the stamp of the file text it was made from. */
-    private class CustomProg(val stamp: Int, val program: Int, val locs: Locs, /** 12.2.0 beta 12: the shader reads the time, so the scene must be drawn every frame. */ val animated: Boolean, /** 12.2.0 beta 75: the plain fragment text, for the instanced version. */ val text: String = "")
+    private class CustomProg(val stamp: Int, val program: Int, val locs: Locs, /** 12.2.0 beta 12: the shader reads the time, so the scene must be drawn every frame. */ val animated: Boolean, /** 12.2.0 beta 75: the plain fragment text, for the instanced version. */ val text: String = "",
+        /** 12.2.0 beta 94: the file's own text and whether it was built on the 16 bit text, to build the cutout variant the same way. */ val code: String = "", val mediump: Boolean = false)
 
     /** The last program of each shader file that compiled. A new version that does not compile leaves it in use. */
     private val customProgs = HashMap<String, CustomProg>()
@@ -568,32 +723,47 @@ internal class Scene3dRenderer(
             return have
         }
         for (w in report.warnings) say("scene: shader $path: $w")
-        val built = try { ShaderHook.build(code, fastShadow) } catch (t: Throwable) {
-            say("scene: shader $path: " + (t.message ?: t.javaClass.simpleName))
-            shaderResult(path, stamp, false, listOf(ShaderHook.Problem(null, t.message ?: t.javaClass.simpleName)))
+        // 12.2.0 beta 94: a shader file is built on the 16 bit text, like the built-in program. If that does not build, the 32 bit text is tried and
+        // only the last attempt is reported, so a file that worked before never shows an error it did not have.
+        var mp = variantActive()
+        var builtText: ShaderHook.Built? = null
+        var buildError: Throwable? = null
+        var p = 0
+        val found = ArrayList<ShaderHook.Problem>()
+        while (true) {
+            found.clear()
+            buildError = null
+            p = 0
+            builtText = try { ShaderHook.build(code, fastShadow, mp, false) } catch (t: Throwable) { buildError = t; null }
+            if (builtText != null) p = linkCustom(builtText, path, found, mp)
+            if (p != 0 || !mp) break
+            mp = false
+        }
+        val err = buildError
+        if (err != null) {
+            say("scene: shader $path: " + (err.message ?: err.javaClass.simpleName))
+            shaderResult(path, stamp, false, listOf(ShaderHook.Problem(null, err.message ?: err.javaClass.simpleName)))
             return have
         }
-        val found = ArrayList<ShaderHook.Problem>()
-        val p = linkCustom(built, path, found)
-        if (p == 0) {
+        if (p == 0 || builtText == null) {
             shaderResult(path, stamp, false, found + report.warnings.map { ShaderHook.Problem(null, it, true) })
             return have
         }
         have?.let { GLES20.glDeleteProgram(it.program) }
-        val made = CustomProg(stamp, p, Locs(p, false), ShaderHook.usesTime(code), built.text)
+        val made = CustomProg(stamp, p, Locs(p, false), ShaderHook.usesTime(code), builtText.text, code, mp)
         customProgs[path] = made
         shaderResult(path, stamp, true, found + report.warnings.map { ShaderHook.Problem(null, it, true) })
         return made
     }
 
     /** Compiles and links the vertex shader of the scene with the fragment shader [built]. Returns the program, or 0 after saying why not (and adding the problems to [found]). */
-    private fun linkCustom(built: ShaderHook.Built, path: String, found: MutableList<ShaderHook.Problem>): Int {
-        val vert = Scene3dShaders.vert(paletteCap())
+    private fun linkCustom(built: ShaderHook.Built, path: String, found: MutableList<ShaderHook.Problem>, quiet: Boolean = false): Int {
+        val vert = Scene3dShaders.vert(paletteCap(), true)
         val key = binaryKey(vert, built.text)
         val kept = fromCache(key, "3D scene shader file")
         if (kept != 0) return kept
         val vs = compile(GLES20.GL_VERTEX_SHADER, vert)
-        if (vs == 0) { found += ShaderHook.Problem(null, "the vertex shader of the engine did not compile (see the Log tab)"); return 0 }
+        if (vs == 0) { if (!quiet) found += ShaderHook.Problem(null, "the vertex shader of the engine did not compile (see the Log tab)"); return 0 }
         val fs = GLES20.glCreateShader(GLES20.GL_FRAGMENT_SHADER)
         GLES20.glShaderSource(fs, built.text)
         GLES20.glCompileShader(fs)
@@ -601,8 +771,10 @@ internal class Scene3dRenderer(
         GLES20.glGetShaderiv(fs, GLES20.GL_COMPILE_STATUS, ok, 0)
         if (ok[0] == 0) {
             val log = GLES20.glGetShaderInfoLog(fs)
-            say("scene: shader $path did not compile: " + ShaderHook.explain(log, built.offset))
-            found += ShaderHook.problems(log, built.offset).ifEmpty { listOf(ShaderHook.Problem(null, "the phone's compiler refused the shader and gave no text")) }
+            if (!quiet) {
+                say("scene: shader $path did not compile: " + ShaderHook.explain(log, built.offset))
+                found += ShaderHook.problems(log, built.offset).ifEmpty { listOf(ShaderHook.Problem(null, "the phone's compiler refused the shader and gave no text")) }
+            }
             GLES20.glDeleteShader(fs)
             GLES20.glDeleteShader(vs)
             return 0
@@ -622,13 +794,39 @@ internal class Scene3dRenderer(
         GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
         if (ok[0] == 0) {
             val log = GLES20.glGetProgramInfoLog(p).trim()
-            say("scene: shader $path did not link: " + log)
-            found += ShaderHook.Problem(null, "did not link: " + log)
+            if (!quiet) {
+                say("scene: shader $path did not link: " + log)
+                found += ShaderHook.Problem(null, "did not link: " + log)
+            }
             GLES20.glDeleteProgram(p)
             return 0
         }
         this.built(p, key, "3D scene shader file")
         return p
+    }
+
+    /** 12.2.0 beta 94: the programs of the shader files with the alpha test (for surfaces with an alpha cut), made from the same file text as the plain ones. */
+    private val customCuts = HashMap<String, CustomProg>()
+    private val customCutTried = HashMap<String, Int>()
+
+    /** The cutout variant of the shader file [path], or null when it did not build (the surface is then drawn with the built-in shader). */
+    private fun customCutFor(path: String): CustomProg? {
+        val cp = customFor(path) ?: return null
+        val have = customCuts[path]
+        if (have != null && have.stamp == cp.stamp) return have
+        if (customCutTried[path] == cp.stamp) return null
+        customCutTried[path] = cp.stamp
+        if (have != null) { GLES20.glDeleteProgram(have.program); customCuts.remove(path) }
+        val b = try { ShaderHook.build(cp.code, fastShadow, cp.mediump, true) } catch (t: Throwable) {
+            say("scene: shader $path: " + (t.message ?: t.javaClass.simpleName))
+            return null
+        }
+        val problems = ArrayList<ShaderHook.Problem>()
+        val p = linkCustom(b, path, problems)
+        if (p == 0) return null
+        val made = CustomProg(cp.stamp, p, Locs(p, false), cp.animated, b.text, cp.code, cp.mediump)
+        customCuts[path] = made
+        return made
     }
 
     // ------------------------------------------------------------------ 12.2.0 beta 75: shader files in instanced groups
@@ -643,14 +841,15 @@ internal class Scene3dRenderer(
      * The instanced program of the shader file [path], or null when the surface has to be drawn on its own (the plain program did not build, the phone
      * refused the instanced version, or instancing is off). The plain program is looked up first, so the file's problems are reported once, as before.
      */
-    private fun customInstFor(path: String): CustomInst? {
+    private fun customInstFor(path: String, cut: Boolean = false): CustomInst? {
         if (instProgram == 0) return null
-        val cp = customFor(path) ?: return null
-        val have = customInsts[path]
+        val cp = (if (cut) customCutFor(path) else customFor(path)) ?: return null
+        val slot = if (cut) path + "\u0001cut" else path   // 12.2.0 beta 94: the cutout variant of a file has its own entry
+        val have = customInsts[slot]
         if (have != null && have.stamp == cp.stamp && have.ubo == matUboOn) return have
         val tag = cp.stamp.toString() + "|" + matUboOn
-        if (customInstFailed[path] == tag) return null
-        have?.let { GLES20.glDeleteProgram(it.program); customInsts.remove(path) }
+        if (customInstFailed[slot] == tag) return null
+        have?.let { GLES20.glDeleteProgram(it.program); customInsts.remove(slot) }
         var made: CustomInst? = null
         val vert = Scene3dShaders.instVert()
         val frag = Scene3dShaders.instFromPlain(cp.text, matUboOn)
@@ -677,11 +876,11 @@ internal class Scene3dRenderer(
             if (ok) made = CustomInst(cp.stamp, p, Locs(p, false), matUboOn, cp.animated) else GLES20.glDeleteProgram(p)
         }
         if (made == null) {
-            customInstFailed[path] = tag
+            customInstFailed[slot] = tag
             say("scene: shader $path has no instanced version on this phone, so its objects are drawn one by one")
             return null
         }
-        customInsts[path] = made
+        customInsts[slot] = made
         return made
     }
 
@@ -740,8 +939,8 @@ internal class Scene3dRenderer(
         bindCustomPictures(cp.locs, s.normalMap, s.envMap, s.ormMap, s.emissiveMap)
         if (cp.animated) customMoving = true
         val c = drawSurface(s, culling)   // `cur` is not the main program now, so this is the normal way of drawing a surface
-        GLES20.glUseProgram(program)
-        cur = mainLocs
+        GLES20.glUseProgram(plainProgram())   // 12.2.0 beta 94: the solid program or the cutout one, whichever was in use
+        cur = plainLocs()
         resetDrawCache()
         return c
     }
@@ -781,6 +980,11 @@ internal class Scene3dRenderer(
         GlTexSpec("scene:$src", src, GlTexSpec.Wrap.REPEAT, false, true).also { specs.putIfAbsent(it.key, it) }
     }
 
+    // 12.2.0 beta 94: model files are read and parsed off the GL thread, and uploaded a few per frame
+    private val pendingModels = HashMap<String, java.util.concurrent.Future<ModelData>>()
+    private var uploadNs = 0L
+    private var loadPending = false
+
     private fun gpuModel(name: String, spec: SceneSpec): GpuModel? {
         val ms = spec.models[name]
         val key: String
@@ -799,9 +1003,24 @@ internal class Scene3dRenderer(
         if (key in failed) return null
         // 12.2.0 beta 60: a plugin that was stopped for memory loads nothing more
         if (memStopped()) return null
+        // a built-in shape costs next to nothing: it is made here
+        val job = if (!asyncLoad || !ModelLoader.isFile(src)) null else pendingModels.getOrPut(key) {
+            SceneLoadThread.submit {
+                if (ms != null) ModelLoader.loadSpec(ms, fromPack, readFile) else ModelLoader.load(src, fromPack, readFile)
+            }
+        }
+        if (job != null && (!job.isDone || uploadNs >= SceneLoadThread.UPLOAD_BUDGET_NS)) {
+            loadPending = true
+            return null
+        }
         return try {
-            val data = if (ms != null) ModelLoader.loadSpec(ms, fromPack, readFile) else ModelLoader.load(src, fromPack, readFile)
+            val data = if (job != null) {
+                pendingModels.remove(key)
+                try { job.get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
+            } else if (ms != null) ModelLoader.loadSpec(ms, fromPack, readFile) else ModelLoader.load(src, fromPack, readFile)
+            val t0 = System.nanoTime()
             val gpu = upload(key, data)
+            uploadNs += System.nanoTime() - t0
             models[name] = gpu
             noteModels("model \"$name\" was loaded (" + MemoryBudgetLogic.mb(gpu.parts.sumOf { it.bytes }) + " on the GPU)")
             gpu
@@ -944,7 +1163,51 @@ internal class Scene3dRenderer(
      * (objects then simply overlap in drawing order). [blendOn] is the layer's own blend state, restored afterwards.
      * Returns true while an object is playing an animation, so the layer must keep drawing frames.
      */
+    /** Returns true while another frame is wanted: something is animating, or a model or picture is still loading. */
     fun draw(spec: SceneSpec, state: SceneState, frame: SceneFrame, depthBuffer: Boolean, blendOn: Boolean, targetMs: Float = 33f, skyLast: Boolean = false): Boolean {
+        uploadNs = 0L
+        loadPending = false
+        val moving = drawFrame(spec, state, frame, depthBuffer, blendOn, targetMs, skyLast)
+        return moving || loadPending || texturesWaiting()
+    }
+
+    private var warmedSpec: SceneSpec? = null
+
+    /**
+     * 12.2.0 beta 94: the first frame of a scene builds the programs it can need, so none is built in the middle of play.
+     * The plain ones also draw one empty triangle, because some drivers finish a program only at its first draw.
+     * The instanced ones are only linked: they need their material block bound to draw.
+     */
+    private fun warmUp(state: SceneState, shadows: Boolean, inst: Boolean) {
+        val plain = ArrayList<Int>()
+        plain.add(program)
+        if (ensureCutProgram()) plain.add(cutProgram)
+        if (shadows) {
+            if (ensureDepthProgram()) plain.add(depthProgram)
+            if (ensureDepthCutProgram()) plain.add(depthCutProgram)
+        }
+        val files = HashSet<String>()
+        for (o in state.objects.values) o.material.shader?.let { files.add(it) }
+        for (path in files) customFor(path)?.let { plain.add(it.program) }
+        if (inst && ensureInstPrograms()) {
+            ensureInstCutProgram()
+            if (shadows) ensureInstDepthCut()
+            for (path in files) customInstFor(path)
+        }
+        for (a in 0..4) GLES20.glDisableVertexAttribArray(a)
+        GLES20.glColorMask(false, false, false, false)
+        GLES20.glDepthMask(false)
+        for (p in plain) {
+            GLES20.glUseProgram(p)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
+        }
+        GLES20.glColorMask(true, true, true, true)
+        GLES20.glDepthMask(true)
+        GLES20.glGetError() // a driver may refuse the empty draw: that must not be blamed on the next upload
+        resetDrawCache()
+    }
+
+    private fun drawFrame(spec: SceneSpec, state: SceneState, frame: SceneFrame, depthBuffer: Boolean, blendOn: Boolean, targetMs: Float, skyLast: Boolean): Boolean {
         frameDraws = 0
         frameInstDraws = 0
         frameCalls = 0
@@ -960,6 +1223,8 @@ internal class Scene3dRenderer(
         sync(spec)
         if (!ensureProgram()) return false
         cur = mainLocs
+        cutActive = false
+        phaseMirror = false
         val now = SceneClock.nowNs()
         val fx = state.render
         prepareLod(fx, frame)
@@ -973,9 +1238,24 @@ internal class Scene3dRenderer(
             dropInstPrograms()
         }
         val inst = depthBuffer && wantInstancing()
+        if (warmedSpec !== spec) {
+            warmedSpec = spec
+            warmUp(state, fx.shadows && depthBuffer, inst)
+        }
         val cap = Int.MAX_VALUE
+        // 12.2.0 beta 94: the quality level, the shadow size and the sun's matrix are worked out before the surfaces are collected: an object outside the
+        // box of the shadow map casts no shadow (it is clipped there), so it needs no work this frame
+        if (fx.autoQuality && lastFrameNs != 0L) quality.frame((now - lastFrameNs) / 1_000_000f, targetMs)
+        lastFrameNs = now
+        val level = if (fx.autoQuality) quality.level else 0
+        val shadowSize = if (level == 1) maxOf(256, fx.shadowSize / 2) else fx.shadowSize
+        val sunBox: FloatArray? = if (fx.shadows && level < 2 && sun >= 0 && depthBuffer && ensureDepthProgram()) {
+            val focus = shadowFocus
+            for (k in 0 until 3) focus[k] = if (fx.shadowBaked) fx.shadowCenter[k] else frame.pos[k] + frame.forward[k] * fx.shadowArea * 0.6f
+            SceneEffects.sunMatrix(state.lights[sun].vector, focus, fx.shadowArea, shadowSize)
+        } else null
         val tCollect = System.nanoTime()
-        val moving = if (BetaPrefs.sceneFast) collectFast(spec, state, frame, depthBuffer, now, sun, cap) else collectLegacy(spec, state, frame, now, cap)
+        val moving = if (BetaPrefs.sceneFast) collectFast(spec, state, frame, depthBuffer, now, sun, cap, sunBox) else collectLegacy(spec, state, frame, now, cap)
         val tGroups = System.nanoTime()
         frameCollectNs = tGroups - tCollect
         lastInstanced = 0
@@ -1000,21 +1280,16 @@ internal class Scene3dRenderer(
         }
         frameGroupNs = System.nanoTime() - tGroups
         var sunMat: FloatArray? = null
-        if (fx.autoQuality && lastFrameNs != 0L) quality.frame((now - lastFrameNs) / 1_000_000f, targetMs)
-        lastFrameNs = now
-        val level = if (fx.autoQuality) quality.level else 0
-        val shadowSize = if (level == 1) maxOf(256, fx.shadowSize / 2) else fx.shadowSize
-        if (fx.shadows && level < 2 && sun >= 0 && depthBuffer && ensureDepthProgram()) {
+        if (sunBox != null) {
             // baked shadows stay around a fixed place and are drawn again only when something is moved
-            val focus = shadowFocus
-            for (k in 0 until 3) focus[k] = if (fx.shadowBaked) fx.shadowCenter[k] else frame.pos[k] + frame.forward[k] * fx.shadowArea * 0.6f
-            val mat = SceneEffects.sunMatrix(state.lights[sun].vector, focus, fx.shadowArea, shadowSize)
+            val mat: FloatArray = sunBox
             var key = 31 * mat.contentHashCode() + shadowSize
             if (fx.shadowBaked) {
-                // the sum does not depend on the order of the surfaces (they are sorted by distance now)
+                // the sum does not depend on the order of the surfaces (they are sorted by distance now); 12.2.0 beta 94: only the ones inside the shadow box count
                 var acc = 0
-                for (s in opaque) acc += 31 * s.model.contentHashCode() + s.part.vbo
-                key = 31 * key + acc
+                for (s in opaque) if (s.inSun) acc += 31 * s.model.contentHashCode() + s.part.vbo
+                // 12.2.0 beta 94: a cutout picture that arrives later must draw the baked shadows again
+                key = 31 * (31 * key + acc) + texturesLoaded()
             }
             if (fx.shadowBaked && key == bakedKey) {
                 shadow.bind()
@@ -1031,7 +1306,22 @@ internal class Scene3dRenderer(
                 var c = false
                 if (useInst) c = drawInstancedDepth(mat, c)
                 resetDrawCache()
-                for (s in opaque) if (!s.inGroup) c = drawSurface(s, c)
+                for (s in opaque) if (!s.inGroup && s.inSun) {
+                    // 12.2.0 beta 94: a surface with an alpha cut casts the shadow of its picture, not of the whole quad
+                    if (s.alphaCut > 0f && ensureDepthCutProgram()) {
+                        if (cur !== depthCutLocs) {
+                            GLES20.glUseProgram(depthCutProgram)
+                            cur = depthCutLocs
+                            GLES20.glUniformMatrix4fv(cur.uViewProj, 1, false, mat, 0)
+                            resetDrawCache()
+                        }
+                    } else if (cur !== depthLocs) {
+                        GLES20.glUseProgram(depthProgram)
+                        cur = depthLocs
+                        resetDrawCache()
+                    }
+                    c = drawSurface(s, c)
+                }
                 resetDrawCache()
                 if (c) GLES20.glDisable(GLES20.GL_CULL_FACE)
                 cur = savedLocs
@@ -1085,8 +1375,10 @@ internal class Scene3dRenderer(
             GLES20.glUniformMatrix4fv(cur.uShadowMat, 1, false, sunMat, 0)
             // the last number pushes the point off its surface by about two texels, against striped self-shadows
             GLES20.glUniform4f(cur.uShadow, fx.shadowStrength, fx.shadowTexel(shadowSize), sun.toFloat(), 4f * fx.shadowArea / shadowSize)
+            GLES20.glUniform1f(cur.uShadowOff, 4f * fx.shadowArea / shadowSize)   // 12.2.0 beta 94: the vertex shader works the coordinate out
         } else {
             GLES20.glUniform4f(cur.uShadow, 0f, 0f, -1f, 0f)
+            GLES20.glUniform1f(cur.uShadowOff, 0f)
         }
 
         if (depthBuffer) {
@@ -1106,6 +1398,7 @@ internal class Scene3dRenderer(
             GLES20.glDepthRangef(0.5f, 1f)
             GLES20.glFrontFace(GLES20.GL_CW)
             resetDrawCache()
+            phaseMirror = true
             for (s in opaque) {
                 if (s.mirror > 0f || s.model[13] < h) continue
                 val model = s.model
@@ -1116,6 +1409,8 @@ internal class Scene3dRenderer(
                 s.model = model
                 s.normal = normal
             }
+            endCut()
+            phaseMirror = false
             GLES20.glFrontFace(GLES20.GL_CCW)
             GLES20.glDepthRangef(0f, 1f)
             if (sunMat != null) GLES20.glUniform4f(cur.uShadow, fx.shadowStrength, fx.shadowTexel(shadowSize), sun.toFloat(), 4f * fx.shadowArea / shadowSize)
@@ -1134,9 +1429,15 @@ internal class Scene3dRenderer(
             }
             GLES20.glDisable(GLES20.GL_BLEND)
         }
-        if (useInst) culling = drawInstancedMain(culling, state, frame, fx, n, sunMat, sun, shadowSize)
+        // 12.2.0 beta 94: all the solid surfaces first, then all the ones with an alpha cut. Only those run the alpha test, so a solid pixel can be hidden before it is shaded.
+        endCut()
+        if (useInst) culling = drawInstancedMain(culling, state, frame, fx, n, sunMat, sun, shadowSize, false)
         resetDrawCache()
-        for (s in opaque) if (s.seen && !s.inGroup && (floor == null || s.mirror <= 0f)) culling = drawTimed(s, culling)
+        for (s in opaque) if (s.alphaCut <= 0f && s.seen && !s.inGroup && (floor == null || s.mirror <= 0f)) culling = drawTimed(s, culling)
+        if (useInst) culling = drawInstancedMain(culling, state, frame, fx, n, sunMat, sun, shadowSize, true)
+        resetDrawCache()
+        for (s in opaque) if (s.alphaCut > 0f && s.seen && !s.inGroup && (floor == null || s.mirror <= 0f)) culling = drawTimed(s, culling)
+        endCut()
         if (skyAfter && drawSky(fx, state, frame, true)) {
             culling = false   // the sky is drawn without back-face culling
             GLES20.glUseProgram(program)
@@ -1151,6 +1452,7 @@ internal class Scene3dRenderer(
             else for (s in translucent) if (s.seen) culling = drawTimed(s, culling)
             GLES20.glDepthMask(true)
         }
+        endCut()
         if (culling) GLES20.glDisable(GLES20.GL_CULL_FACE)
         GLES20.glDepthFunc(GLES20.GL_LESS)
         // auto quality drops the glow first when frames come late
@@ -1303,7 +1605,7 @@ internal class Scene3dRenderer(
             s.part = part; s.model = model; s.normal = normal; s.color = color; s.emissive = emissive
             s.specular = specular; s.shininess = shininess; s.texture = texture; s.unlit = unlit; s.doubleSided = doubleSided
             s.alphaCut = alphaCut; s.translucent = translucent; s.distance = distance; s.rows = rows; s.reflect = reflect
-            s.seen = seen; s.mirror = mirror; s.inGroup = false
+            s.seen = seen; s.mirror = mirror; s.inGroup = false; s.inSun = true
             return s
         }
         val s = Surface(part, model, normal, color, emissive, specular, shininess, texture, unlit, doubleSided, alphaCut, translucent, distance, rows, reflect, seen, mirror)
@@ -1323,21 +1625,18 @@ internal class Scene3dRenderer(
      * An object outside the view is kept (as a surface that is not drawn) only while something can still use it: its shadow can fall
      * into the view, or its reflection can show in a mirror floor. Surfaces and lists are reused from frame to frame.
      */
-    private fun collectFast(spec: SceneSpec, state: SceneState, frame: SceneFrame, depthBuffer: Boolean, now: Long, sun: Int, cap: Int): Boolean {
+    private fun collectFast(spec: SceneSpec, state: SceneState, frame: SceneFrame, depthBuffer: Boolean, now: Long, sun: Int, cap: Int, sunBox: FloatArray?): Boolean {
         opaque.clear()
         translucent.clear()
         resolvedMap.clear()
         val fx = state.render
         val cull = cullOn(fx)
         val dd = GlTier.distanceFor(fx.drawDistance)   // beta 69: a tier can set a draw distance
-        var keepUnseen = false
-        if (cull) {
-            frustum.set(frame.viewProj)
-            if (depthBuffer) {
-                if (fx.shadows && sun >= 0) keepUnseen = true
-                else for (o in state.objects.values) if (o.visible && (o.material.mirror ?: 0f) > 0f) { keepUnseen = true; break }
-            }
-        }
+        // 12.2.0 beta 94: an object outside the view is kept only while something can use it: its shadow lands in the shadow box (the sun's view, below), or a mirror
+        // floor can show its reflection (looked up when the first object needs it)
+        mirrorFloorSeen = -1
+        if (sunBox != null) sunFrustum.set(sunBox)
+        if (cull) frustum.set(frame.viewProj)
         var moving = false
         var used = 0
         var drawn = 0
@@ -1375,10 +1674,22 @@ internal class Scene3dRenderer(
             if (reuse) matricesOf(o, model, normalPool[drawn]) else Mat4.trsInto(o.pos, o.rot, o.scale, model)
             val sk = gpu.skeleton
             var seen = true
+            // 12.2.0 beta 94: the share of the screen height the object covers, the number the lower-detail copies use; a prop that covers almost nothing is dropped
+            var share = Float.MAX_VALUE
+            if (lodFocal > 0f) {
+                share = shareOf(gpu, o, model, cam)
+                if (share < TINY_SHARE && tinyOk(o, gpu)) {
+                    if (sk != null && o.anim.isMoving(now, gpu.clips)) moving = true
+                    continue
+                }
+            }
+            // animations move limbs outside the resting box, so skinned models get a wider one
+            val pad = if (sk != null) 0.6f else 0.02f
+            // 12.2.0 beta 94: an object outside the box of the sun's shadow map casts no shadow: the shadow pass leaves it out
+            val inSun = sunBox == null || sunFrustum.visible(sunBox, model, gpu.bounds, pad)
             if (cull) {
-                // animations move limbs outside the resting box, so skinned models get a wider one
-                seen = frustum.visible(frame.viewProj, model, gpu.bounds, if (sk != null) 0.6f else 0.02f)
-                if (!seen && !keepUnseen) {
+                seen = frustum.visible(frame.viewProj, model, gpu.bounds, pad)
+                if (!seen && !(sunBox != null && inSun) && !(depthBuffer && mirrorFloorExists(state))) {
                     if (sk != null && o.anim.isMoving(now, gpu.clips)) moving = true
                     continue
                 }
@@ -1396,7 +1707,7 @@ internal class Scene3dRenderer(
                 if (o.anim.isMoving(now, gpu.clips)) moving = true
             }
             val ov = o.material
-            for (p in lodPartsOf(gpu, o, model, cam)) {
+            for (p in lodPartsOf(gpu, o, model, cam, share)) {
                 val m = p.material
                 val color = ov.color ?: m?.color ?: WHITE
                 val emissive = ov.emissive ?: m?.emissive ?: NO_EMISSIVE
@@ -1415,6 +1726,7 @@ internal class Scene3dRenderer(
                     isTranslucent, dist, if (p.skinned) rows else null, ov.reflect ?: 0f, seen, ov.mirror ?: 0f
                 )
                 s.owner = o.id
+                s.inSun = inSun
                 s.shader = ov.shader
                 s.normalMap = ov.normalMap?.takeIf { it.isNotEmpty() }
                 s.envMap = ov.envMap?.takeIf { it.isNotEmpty() }
@@ -1425,6 +1737,44 @@ internal class Scene3dRenderer(
         }
         if (particlesActive) moving = true
         return moving
+    }
+
+    /** 12.2.0 beta 94: the share of the screen height the object's ball covers (see [MeshOptimize.screenShare]); needs [lodFocal] above 0. */
+    private fun shareOf(gpu: GpuModel, o: SceneObject, model: FloatArray, cam: FloatArray): Float {
+        val x = model[0] * gpu.ballX + model[4] * gpu.ballY + model[8] * gpu.ballZ + model[12] - cam[0]
+        val y = model[1] * gpu.ballX + model[5] * gpu.ballY + model[9] * gpu.ballZ + model[13] - cam[1]
+        val z = model[2] * gpu.ballX + model[6] * gpu.ballY + model[10] * gpu.ballZ + model[14] - cam[2]
+        val sc = maxOf(kotlin.math.abs(o.scale[0]), maxOf(kotlin.math.abs(o.scale[1]), kotlin.math.abs(o.scale[2])))
+        return MeshOptimize.screenShare(gpu.ballR * sc, kotlin.math.sqrt(x * x + y * y + z * z), lodFocal)
+    }
+
+    /**
+     * 12.2.0 beta 94: whether a prop that covers almost nothing may be left out. Never one that glows, is unlit (particles, lamps, stars), is see-through,
+     * mirrors, reflects, or has a shader file: those can show from far away however small they are.
+     */
+    private fun tinyOk(o: SceneObject, gpu: GpuModel): Boolean {
+        val ov = o.material
+        if (ov.unlit == true || ov.shader != null || (ov.mirror ?: 0f) > 0f || (ov.reflect ?: 0f) > 0f) return false
+        val oc = ov.color
+        if (oc != null && oc[3] < 0.999f) return false
+        val oe = ov.emissive
+        if (oe != null && (oe[0] > 0f || oe[1] > 0f || oe[2] > 0f)) return false
+        if (!ov.emissiveMap.isNullOrEmpty()) return false
+        for (p in gpu.parts) {
+            val m = p.material ?: continue
+            val e = m.emissive
+            if (e[0] > 0f || e[1] > 0f || e[2] > 0f || m.translucent || m.color[3] < 0.999f) return false
+        }
+        return true
+    }
+
+    /** True when a mirror floor is in the scene (its picture can show an object that is outside the view). Looked up once a frame, when the first object needs it. */
+    private fun mirrorFloorExists(state: SceneState): Boolean {
+        if (mirrorFloorSeen < 0) {
+            mirrorFloorSeen = 0
+            for (o in state.objects.values) if (o.visible && (o.material.mirror ?: 0f) > 0f) { mirrorFloorSeen = 1; break }
+        }
+        return mirrorFloorSeen == 1
     }
 
     /** 12.2.0 beta 61: reads whether lower-detail copies may be used this frame, and what the camera's field of view is. */
@@ -1440,13 +1790,9 @@ internal class Scene3dRenderer(
      * little of the screen (a ball round its box, seen from [cam], against the camera's field of view, so zooming in brings the detail back).
      * [model] is the object's model matrix, which holds its scale and turn.
      */
-    private fun lodPartsOf(gpu: GpuModel, o: SceneObject, model: FloatArray, cam: FloatArray): List<GpuPart> {
+    private fun lodPartsOf(gpu: GpuModel, o: SceneObject, model: FloatArray, cam: FloatArray, known: Float = -1f): List<GpuPart> {
         if (lodFocal <= 0f || !gpu.hasLods) return gpu.parts
-        val x = model[0] * gpu.ballX + model[4] * gpu.ballY + model[8] * gpu.ballZ + model[12] - cam[0]
-        val y = model[1] * gpu.ballX + model[5] * gpu.ballY + model[9] * gpu.ballZ + model[13] - cam[1]
-        val z = model[2] * gpu.ballX + model[6] * gpu.ballY + model[10] * gpu.ballZ + model[14] - cam[2]
-        val sc = maxOf(kotlin.math.abs(o.scale[0]), maxOf(kotlin.math.abs(o.scale[1]), kotlin.math.abs(o.scale[2])))
-        val share = MeshOptimize.screenShare(gpu.ballR * sc, kotlin.math.sqrt(x * x + y * y + z * z), lodFocal)
+        val share = if (known >= 0f) known else shareOf(gpu, o, model, cam)   // 12.2.0 beta 94: the caller may have worked it out already
         val before = lodLevels[o.id] ?: 0
         val level = MeshOptimize.levelFor(share, before, MeshOptimize.LEVELS)
         if (level != before) lodLevels[o.id] = level
@@ -1689,6 +2035,73 @@ internal class Scene3dRenderer(
         return true
     }
 
+    /**
+     * 12.2.0 beta 94: the instanced program with the alpha test, for groups of surfaces with an alpha cut. It is made when the first such group is
+     * built. False when the phone refused it: those surfaces are then drawn one by one (see buildGroups).
+     */
+    private fun ensureInstCutProgram(): Boolean {
+        if (instCutProgram != 0) return true
+        if (instCutFailed || instProgram == 0) return false
+        val vert = Scene3dShaders.instVert()
+        val frag = testFrag(true, matUboOn, true)
+        val key = binaryKey(vert, frag)
+        var p = fromCache(key, "3D scene instanced cutout")
+        if (p == 0) {
+            val vs = compile(GLES20.GL_VERTEX_SHADER, vert)
+            if (vs != 0) {
+                val fs = compile(GLES20.GL_FRAGMENT_SHADER, frag)
+                if (fs != 0) {
+                    p = linkProgram(vs, fs, "3D")
+                    GLES20.glDeleteShader(fs)
+                    if (p != 0) built(p, key, "3D scene instanced cutout")
+                }
+                GLES20.glDeleteShader(vs)
+            }
+        }
+        if (p != 0 && matUboOn && !setupMaterialBuffer(p)) {
+            GLES20.glDeleteProgram(p)
+            p = 0
+        }
+        if (p == 0) {
+            instCutFailed = true
+            say("scene: the instanced cutout shader did not build, surfaces with an alpha cut are drawn one by one")
+            return false
+        }
+        instCutProgram = p
+        instCutLocs = Locs(p, false)
+        return true
+    }
+
+    /** 12.2.0 beta 94: the instanced shadow pass program for groups with an alpha cut. False when it did not build (the group casts a solid shadow, as before). */
+    private fun ensureInstDepthCut(): Boolean {
+        if (instDepthCutProgram != 0) return true
+        if (instDepthCutFailed || instProgram == 0) return false
+        val vert = Scene3dShaders.instVert()
+        val frag = Scene3dShaders.instDepthFragCut()
+        val key = binaryKey(vert, frag)
+        var p = fromCache(key, "3D scene instanced shadows cutout")
+        if (p == 0) {
+            val vs = compile(GLES20.GL_VERTEX_SHADER, vert)
+            if (vs != 0) {
+                val fs = compile(GLES20.GL_FRAGMENT_SHADER, frag)
+                if (fs != 0) {
+                    p = linkProgram(vs, fs, "shadow")
+                    GLES20.glDeleteShader(fs)
+                    if (p != 0) built(p, key, "3D scene instanced shadows cutout")
+                }
+                GLES20.glDeleteShader(vs)
+            }
+        }
+        if (p == 0) {
+            instDepthCutFailed = true
+            say("scene: the instanced shadow shader for an alpha cut did not build, those shadows keep the shape of the whole quad")
+            return false
+        }
+        instDepthCutProgram = p
+        instDepthCutLocs = Locs(p, false)
+        return true
+    }
+
     // ------------------------------------------------------------------ 12.2.0 beta 60: material sorting and the material buffer
 
     /**
@@ -1697,7 +2110,9 @@ internal class Scene3dRenderer(
      * pixels itself, sorting by distance buys nothing, so the state changes are what is worth saving.
      */
     private val materialOrder = Comparator<Surface> { a, b ->
-        var c = (a.shader?.hashCode() ?: 0).compareTo(b.shader?.hashCode() ?: 0)
+        // 12.2.0 beta 94: every solid surface before every surface with an alpha cut (those run the alpha test, so they are drawn last)
+        var c = (if (a.alphaCut > 0f) 1 else 0).compareTo(if (b.alphaCut > 0f) 1 else 0)
+        if (c == 0) c = (a.shader?.hashCode() ?: 0).compareTo(b.shader?.hashCode() ?: 0)
         if (c == 0) c = (a.texture?.key?.hashCode() ?: 0).compareTo(b.texture?.key?.hashCode() ?: 0)
         if (c == 0) c = a.part.vbo.compareTo(b.part.vbo)
         if (c == 0) c = (if (a.unlit) 1 else 0).compareTo(if (b.unlit) 1 else 0)
@@ -1791,6 +2206,10 @@ internal class Scene3dRenderer(
         if (instProgram != 0) GLES20.glDeleteProgram(instProgram)
         if (instDepthProgram != 0) GLES20.glDeleteProgram(instDepthProgram)
         if (instVbo != 0) GLES20.glDeleteBuffers(1, intArrayOf(instVbo), 0)
+        if (instCutProgram != 0) GLES20.glDeleteProgram(instCutProgram)
+        if (instDepthCutProgram != 0) GLES20.glDeleteProgram(instDepthCutProgram)
+        instCutProgram = 0; instCutLocs = Locs.NONE; instCutFailed = false   // 12.2.0 beta 94: made again on use
+        instDepthCutProgram = 0; instDepthCutLocs = Locs.NONE; instDepthCutFailed = false
         instProgram = 0
         instDepthProgram = 0
         instLocs = Locs.NONE
@@ -1813,8 +2232,11 @@ internal class Scene3dRenderer(
             s.inGroup = false
             if (s.part.skinned || s.mirror > 0f) continue
             // 12.2.0 beta 75: a surface with a shader file joins a group when the file has an instanced program that built; if not, it is drawn on its own as before
+            // 12.2.0 beta 94: a surface with an alpha cut needs the instanced program that has the alpha test; without it, it is drawn on its own
+            val cutS = s.alphaCut > 0f
+            if (cutS && !ensureInstCutProgram()) continue
             val sh = s.shader
-            if (sh != null && customInstFor(sh) == null) continue
+            if (sh != null && customInstFor(sh, cutS) == null) continue
             var g: InstGroup? = null
             for (i in 0 until groupCount) if (groups[i].matches(s)) { g = groups[i]; break }
             if (g == null) {
@@ -1882,7 +2304,7 @@ internal class Scene3dRenderer(
         var step: InstGroup? = null
         for (s in translucent) {
             if (!s.seen) continue
-            if (s.part.skinned || s.mirror > 0f || s.shader != null) {
+            if (s.part.skinned || s.mirror > 0f || s.shader != null || s.alphaCut > 0f) {
                 if (step != null && step.plain) { step.items.add(s); continue }
                 step = nextTransStep(count++, s).also { it.plain = true }
                 step.items.add(s)
@@ -1954,8 +2376,7 @@ internal class Scene3dRenderer(
             if (g.plain) {
                 if (inInst) {
                     instEnd()
-                    GLES20.glUseProgram(program)
-                    cur = mainLocs
+                    toMain()
                     resetDrawCache()
                     inInst = false
                 }
@@ -1964,6 +2385,7 @@ internal class Scene3dRenderer(
                 continue
             }
             if (!inInst) {
+                endCut()
                 GLES20.glUseProgram(instProgram)
                 cur = instLocs
                 setSceneUniforms(instLocs, state, frame, fx, n, sunMat, sun, shadowSize)
@@ -1978,8 +2400,7 @@ internal class Scene3dRenderer(
         }
         if (inInst) {
             instEnd()
-            GLES20.glUseProgram(program)
-            cur = mainLocs
+            toMain()
             resetDrawCache()
         }
         return c
@@ -2065,11 +2486,26 @@ internal class Scene3dRenderer(
     /** The shadow pass for the grouped surfaces (every one of them, in view or not). Leaves the plain shadow program in use. */
     private fun drawInstancedDepth(viewProj: FloatArray, culling: Boolean): Boolean {
         var c = culling
+        var active = instDepthProgram
         GLES20.glUseProgram(instDepthProgram)
         GLES20.glUniformMatrix4fv(instDepthLocs.uViewProj, 1, false, viewProj, 0)
         instBegin()
         for (i in 0 until groupCount) {
             val g = groups[i]
+            // 12.2.0 beta 94: a group with an alpha cut casts the shadow of its picture (the groups with an alpha cut come last)
+            val cut = g.alphaCut > 0f && ensureInstDepthCut()
+            val want = if (cut) instDepthCutProgram else instDepthProgram
+            if (want != active) {
+                GLES20.glUseProgram(want)
+                active = want
+                GLES20.glUniformMatrix4fv((if (cut) instDepthCutLocs else instDepthLocs).uViewProj, 1, false, viewProj, 0)
+            }
+            if (cut) {
+                val tex = g.texture
+                GLES20.glUniform1f(instDepthCutLocs.uAlphaCut, g.alphaCut)
+                GLES20.glUniform1f(instDepthCutLocs.uHasTex, if (tex != null) 1f else 0f)
+                if (tex != null) bindTexture(tex, instDepthCutLocs.uTex, 1)
+            }
             c = applyCull(g.doubleSided, c)
             drawGroup(g, g.total)
         }
@@ -2079,7 +2515,7 @@ internal class Scene3dRenderer(
     }
 
     /** The scene-wide numbers of a program of the main pass (the same ones the plain program gets, with the shadow and ambient occlusion state as the solid objects are drawn). */
-    private fun setSceneUniforms(l: Locs, state: SceneState, frame: SceneFrame, fx: SceneRender, n: Int, sunMat: FloatArray?, sun: Int, shadowSize: Int) {
+    private fun setSceneUniforms(l: Locs, state: SceneState, frame: SceneFrame, fx: SceneRender, n: Int, sunMat: FloatArray?, sun: Int, shadowSize: Int, aoOn: Boolean = true) {
         GLES20.glUniform1i(l.uTex, 1)
         GLES20.glUniformMatrix4fv(l.uViewProj, 1, false, frame.viewProj, 0)
         GLES20.glUniform3fv(l.uCamPos, 1, frame.pos, 0)
@@ -2096,31 +2532,45 @@ internal class Scene3dRenderer(
         if (sunMat != null) {
             GLES20.glUniformMatrix4fv(l.uShadowMat, 1, false, sunMat, 0)
             GLES20.glUniform4f(l.uShadow, fx.shadowStrength, fx.shadowTexel(shadowSize), sun.toFloat(), 4f * fx.shadowArea / shadowSize)
+            GLES20.glUniform1f(l.uShadowOff, 4f * fx.shadowArea / shadowSize)   // 12.2.0 beta 94: the vertex shader works the coordinate out
         } else {
             GLES20.glUniform4f(l.uShadow, 0f, 0f, -1f, 0f)
+            GLES20.glUniform1f(l.uShadowOff, 0f)
         }
-        if (fx.ao) GLES20.glUniform3f(l.uAo, fx.aoStrength, fx.aoGround, fx.aoHeight) else GLES20.glUniform3f(l.uAo, 0f, 0f, 1f)
+        if (fx.ao && aoOn) GLES20.glUniform3f(l.uAo, fx.aoStrength, fx.aoGround, fx.aoHeight) else GLES20.glUniform3f(l.uAo, 0f, 0f, 1f)
     }
 
-    /** The main pass for the grouped surfaces that are in view. Leaves the plain program in use; returns whether culling is on. */
-    private fun drawInstancedMain(culling: Boolean, state: SceneState, frame: SceneFrame, fx: SceneRender, n: Int, sunMat: FloatArray?, sun: Int, shadowSize: Int): Boolean {
-        var c = culling
-        GLES20.glUseProgram(instProgram)
-        cur = instLocs
-        setSceneUniforms(instLocs, state, frame, fx, n, sunMat, sun, shadowSize)
-        instBegin()
-        var active = instProgram
+    /**
+     * The main pass for the grouped surfaces that are in view. Leaves the plain program in use; returns whether culling is on.
+     * 12.2.0 beta 94: [cutPass] false draws the groups without an alpha cut (the program without the alpha test), true the ones with it.
+     */
+    private fun drawInstancedMain(culling: Boolean, state: SceneState, frame: SceneFrame, fx: SceneRender, n: Int, sunMat: FloatArray?, sun: Int, shadowSize: Int, cutPass: Boolean): Boolean {
+        var any = false
         for (i in 0 until groupCount) {
             val g = groups[i]
-            if (g.seenCount == 0) continue
+            if (g.seenCount > 0 && (g.alphaCut > 0f) == cutPass) { any = true; break }
+        }
+        if (!any) return culling
+        cutActive = false
+        var c = culling
+        val baseProg = if (cutPass) instCutProgram else instProgram
+        val baseLocs = if (cutPass) instCutLocs else instLocs
+        GLES20.glUseProgram(baseProg)
+        cur = baseLocs
+        setSceneUniforms(baseLocs, state, frame, fx, n, sunMat, sun, shadowSize)
+        instBegin()
+        var active = baseProg
+        for (i in 0 until groupCount) {
+            val g = groups[i]
+            if (g.seenCount == 0 || (g.alphaCut > 0f) != cutPass) continue
             // 12.2.0 beta 75: a group with a shader file uses that file's instanced program; the others the built-in one
             val gs = g.shader
-            val ci = if (gs != null) customInstFor(gs) else null
-            val want = ci?.program ?: instProgram
+            val ci = if (gs != null) customInstFor(gs, cutPass) else null
+            val want = ci?.program ?: baseProg
             if (want != active) {
                 GLES20.glUseProgram(want)
                 active = want
-                cur = ci?.locs ?: instLocs
+                cur = ci?.locs ?: baseLocs
                 if (ci != null) {
                     setSceneUniforms(ci.locs, state, frame, fx, n, sunMat, sun, shadowSize)
                     GLES20.glUniform1f(ci.locs.uTime, customTime())
@@ -2204,10 +2654,14 @@ internal class Scene3dRenderer(
     private fun drawSurface(s: Surface, culling: Boolean): Boolean {
         // 12.2.0 beta 11: a surface whose material names a shader file is drawn with that file's program (not in the shadow pass: `cur` is the depth program there)
         val shaderFile = s.shader
-        if (shaderFile != null && cur === mainLocs) {
-            val cp = customFor(shaderFile)
+        val onMain = cur === mainLocs || cur === cutLocs
+        val wantCut = s.alphaCut > 0f
+        if (shaderFile != null && onMain) {
+            val cp = if (wantCut) customCutFor(shaderFile) else customFor(shaderFile)
             if (cp != null) return drawCustom(s, cp, culling)
         }
+        // 12.2.0 beta 94: a surface with an alpha cut is drawn with the program that has the alpha test, every other one with the program that has not
+        if (onMain && wantCut != cutActive) useCut(wantCut)
         val cull = applyCull(s.doubleSided, culling)
         if (dsLocs !== cur || !dsOn) {
             dsLocs = cur
