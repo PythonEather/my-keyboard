@@ -154,11 +154,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         KeyboardPrefs.ensureInit(this)
         WordPredictorEngine.ensureInitialized(this)
-        IconStore.ensureLoaded(this)
-        AppIcons.repair(this)
-        PluginRepository.ensureLoaded(this)
-        McpRuntime.startIfEnabled(this)
-        EmojiCatalog.warmUp(this)
         enableEdgeToEdge()
         setContent {
             val settings by KeyboardPrefs.observe()
@@ -172,11 +167,23 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 // новым пользователям — сначала первая настройка: тема, формы, нужные функции
-                var onboarding by remember { mutableStateOf(Onboarding.needed(this@MainActivity)) }
-                if (onboarding) OnboardingScreen(settings) {
-                    Onboarding.finish(this@MainActivity)
-                    onboarding = false
-                } else SettingsScreen(settings)
+                // 12.2.0 beta 90: the icons, plugins and the rest are read behind a splash, one step at a time, in the same order as before
+                val warmUp = remember {
+                    listOf<() -> Unit>(
+                        { IconStore.ensureLoaded(this@MainActivity) },
+                        { AppIcons.repair(this@MainActivity) },
+                        { PluginRepository.ensureLoaded(this@MainActivity) },
+                        { McpRuntime.startIfEnabled(this@MainActivity) },
+                        { EmojiCatalog.warmUp(this@MainActivity) }
+                    )
+                }
+                AppLaunchGate(settings, warmUp) {
+                    var onboarding by remember { mutableStateOf(Onboarding.needed(this@MainActivity)) }
+                    if (onboarding) OnboardingScreen(settings) {
+                        Onboarding.finish(this@MainActivity)
+                        onboarding = false
+                    } else SettingsScreen(settings)
+                }
             }
         }
     }

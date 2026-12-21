@@ -296,9 +296,7 @@ private fun CommunityBrowse(
         }
     }
     val err = CommunityStore.error
-    if (CommunityStore.loading && entries.isEmpty()) {
-        Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator() }
-    }
+    if (CommunityStore.loading && entries.isEmpty()) CommunityLoading()
     if (err != null) {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cs.errorContainer).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr(err), color = cs.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
@@ -311,10 +309,10 @@ private fun CommunityBrowse(
     } else if (entries.isNotEmpty() && shown.isEmpty()) {
         Text(tr("No plugin matches your search."), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }
-    shown.forEach { e ->
+    shown.forEachIndexed { index, e ->
         val have = CommunityStore.installedFor(e, sources, plugins)
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(cs.surfaceVariant).clickable { onOpen(e) }.padding(14.dp),
+            Modifier.staggerIn(index).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(cs.surfaceVariant).clickable { onOpen(e) }.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
