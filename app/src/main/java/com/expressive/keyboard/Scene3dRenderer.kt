@@ -347,6 +347,8 @@ internal class Scene3dRenderer(
         depthFailed = false
         // the context is going away with its thread: the buffers go with it
         models.clear()
+        vaos.clear()
+        boundVao = 0
         pendingModels.clear()
         warmedSpec = null
         val memId = memPlugin()
@@ -400,6 +402,7 @@ internal class Scene3dRenderer(
     }
 
     private fun free(m: GpuModel) {
+        dropVaos(m)
         for (p in m.parts) GLES20.glDeleteBuffers(2, intArrayOf(p.vbo, p.ibo), 0)
         if (m.lodIbos.isNotEmpty()) GLES20.glDeleteBuffers(m.lodIbos.size, m.lodIbos, 0)
     }
@@ -1168,6 +1171,7 @@ internal class Scene3dRenderer(
         uploadNs = 0L
         loadPending = false
         val moving = drawFrame(spec, state, frame, depthBuffer, blendOn, targetMs, skyLast)
+        unbindVao() // the layer's own drawing uses the default array
         return moving || loadPending || texturesWaiting()
     }
 
@@ -1194,6 +1198,7 @@ internal class Scene3dRenderer(
             if (shadows) ensureInstDepthCut()
             for (path in files) customInstFor(path)
         }
+        unbindVao()
         for (a in 0..4) GLES20.glDisableVertexAttribArray(a)
         GLES20.glColorMask(false, false, false, false)
         GLES20.glDepthMask(false)
@@ -1459,6 +1464,7 @@ internal class Scene3dRenderer(
         if (fx.bloom > 0 && level == 0) {
             // the glow switches framebuffers: the depth is dropped first
             if (depthBuffer) GlInvalidate.depth(glVersion())
+            unbindVao()
             bloomPass.draw(fx.bloom, fx.bloomStrength, fx.bloomThreshold)
         }
         if (blendOn) {
@@ -1927,6 +1933,7 @@ internal class Scene3dRenderer(
         GLES20.glDepthMask(false)
         GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glDisable(GLES20.GL_CULL_FACE)
+        unbindVao()
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         GLES20.glEnableVertexAttribArray(0)
@@ -2427,6 +2434,7 @@ internal class Scene3dRenderer(
 
     private fun instBegin() {
         curMatSlot = -1
+        unbindVao()
         if (instCheck > 0) GLES20.glGetError()
         for (k in InstanceLayout.LOCS.indices) {
             GLES20.glEnableVertexAttribArray(InstanceLayout.LOCS[k])
@@ -2438,6 +2446,7 @@ internal class Scene3dRenderer(
 
     /** The attributes go back to one value per vertex: the layer's own drawing, and the plain path, use the same numbers. */
     private fun instEnd() {
+        unbindVao()
         for (k in InstanceLayout.LOCS.indices) {
             GLES30.glVertexAttribDivisor(InstanceLayout.LOCS[k], 0)
             GLES20.glDisableVertexAttribArray(InstanceLayout.LOCS[k])
@@ -2464,6 +2473,7 @@ internal class Scene3dRenderer(
 
     private fun drawGroup(g: InstGroup, count: Int) {
         val p = g.part
+        unbindVao()
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, p.vbo)
         GLES20.glEnableVertexAttribArray(0)
         GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, 32, 0)
@@ -2649,6 +2659,70 @@ internal class Scene3dRenderer(
     /** Call before a run of drawSurface calls, and after anything else touched the program, buffers or attributes. */
     private fun resetDrawCache() {
         dsLocs = null
+        unbindVao()
+    }
+
+    // 12.2.0 beta 95: on OpenGL ES 3.0 the buffers and attributes of a part are kept in a vertex array object, made the first time it is drawn
+    private val vaos = HashMap<Long, Int>()
+    private var boundVao = 0
+
+    /**
+     * Back to the default vertex array. Every path that sets attributes or an index buffer itself must call this first, or it would write into
+     * the array of the last part drawn.
+     */
+    private fun unbindVao() {
+        if (boundVao == 0) return
+        GLES30.glBindVertexArray(0)
+        boundVao = 0
+        dsVbo = -1
+        dsIbo = -1
+    }
+
+    private fun bindVao(p: GpuPart, skin: Boolean): Int {
+        val key = (p.vbo.toLong() shl 32) or (p.ibo.toLong() shl 1) or (if (skin) 1L else 0L)
+        val have = vaos[key]
+        if (have != null) {
+            if (have == boundVao) return 0
+            GLES30.glBindVertexArray(have)
+            boundVao = have
+            return 1
+        }
+        val id = IntArray(1)
+        GLES30.glGenVertexArrays(1, id, 0)
+        GLES30.glBindVertexArray(id[0])
+        boundVao = id[0]
+        vaos[key] = id[0]
+        val stride = if (p.skinned) 64 else 32
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, p.vbo)
+        GLES20.glEnableVertexAttribArray(0)
+        GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, stride, 0)
+        GLES20.glEnableVertexAttribArray(1)
+        GLES20.glVertexAttribPointer(1, 3, GLES20.GL_FLOAT, false, stride, 12)
+        GLES20.glEnableVertexAttribArray(2)
+        GLES20.glVertexAttribPointer(2, 2, GLES20.GL_FLOAT, false, stride, 24)
+        if (skin) {
+            GLES20.glEnableVertexAttribArray(3)
+            GLES20.glVertexAttribPointer(3, 4, GLES20.GL_FLOAT, false, stride, 32)
+            GLES20.glEnableVertexAttribArray(4)
+            GLES20.glVertexAttribPointer(4, 4, GLES20.GL_FLOAT, false, stride, 48)
+        }
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, p.ibo)
+        return 12
+    }
+
+    /** The buffers of [m] are about to be deleted, and GL gives their numbers out again: the arrays that point at them go first. */
+    private fun dropVaos(m: GpuModel) {
+        if (vaos.isEmpty()) return
+        unbindVao()
+        val gone = m.parts.mapTo(HashSet()) { it.vbo }
+        val it = vaos.entries.iterator()
+        while (it.hasNext()) {
+            val e = it.next()
+            if ((e.key ushr 32).toInt() in gone) {
+                GLES30.glDeleteVertexArrays(1, intArrayOf(e.value), 0)
+                it.remove()
+            }
+        }
     }
 
     private fun drawSurface(s: Surface, culling: Boolean): Boolean {
@@ -2706,6 +2780,9 @@ internal class Scene3dRenderer(
         if (skinF != dsSkin) { GLES20.glUniform1f(cur.uSkin, skinF); dsSkin = skinF; calls++ }
         if (skin) { GLES20.glUniform4fv(cur.uPal, rows!!.size / 4, rows, 0); calls++ }
         val stride = if (p.skinned) 64 else 32
+        if (glVersion() >= 3) {
+            calls += bindVao(p, skin)
+        } else {
         if (p.vbo != dsVbo || stride != dsStride) {
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, p.vbo)
             GLES20.glEnableVertexAttribArray(0)
@@ -2737,6 +2814,7 @@ internal class Scene3dRenderer(
             GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, p.ibo)
             dsIbo = p.ibo
             calls++
+        }
         }
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, p.count, if (p.wide) GLES20.GL_UNSIGNED_INT else GLES20.GL_UNSIGNED_SHORT, 0)
         frameDraws++
@@ -2786,11 +2864,12 @@ void main() {
     vec3 dir = normalize(p.xyz / p.w - uCam);
     float h = dir.y;
     vec3 col;
-    if (h >= 0.0) col = mix(uHorizon, uTop, pow(clamp(h, 0.0, 1.0), 0.5));
+    if (h >= 0.0) col = mix(uHorizon, uTop, sqrt(clamp(h, 0.0, 1.0)));
     else col = mix(uHorizon, uBottom, pow(clamp(-h, 0.0, 1.0), 0.4));
     if (uSun.w > 0.5) {
         float s = max(dot(dir, uSun.xyz), 0.0);
-        col += uSunCol * (pow(s, 900.0) * 2.0 + pow(s, 24.0) * 0.18 + pow(s, 4.0) * 0.05);
+        float s2 = s * s;
+        col += uSunCol * (pow(s, 900.0) * 2.0 + pow(s, 24.0) * 0.18 + s2 * s2 * 0.05);
     }
     gl_FragColor = vec4(col, 1.0);
 }

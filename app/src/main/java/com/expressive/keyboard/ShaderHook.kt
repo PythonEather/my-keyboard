@@ -100,7 +100,19 @@ vec3 kbNormalMap(vec3 N, vec3 world, vec2 uv) { return N; }
   if (uHasEnvCube > 0.5) return textureCube(uEnvCube, normalize(dir), rough * 6.0).rgb;
   if (uHasEnvMap < 0.5) return mix(uGround, uSky, smoothstep(-0.2, 0.4, dir.y));
   vec3 d = normalize(dir);
-  vec2 e = vec2(atan(d.z, d.x) * 0.15915494 + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) * 0.31830989);
+  // short forms of atan and asin (off by less than 0.002 radians)
+  float ax = abs(d.x);
+  float az = abs(d.z);
+  float q = min(ax, az) / max(max(ax, az), 0.0001);
+  float q2 = q * q;
+  float lon = ((-0.0464965 * q2 + 0.1593142) * q2 - 0.3276228) * q2 * q + q;
+  if (az > ax) lon = 1.5707963 - lon;
+  if (d.x < 0.0) lon = 3.1415927 - lon;
+  if (d.z < 0.0) lon = -lon;
+  float ay = min(abs(d.y), 1.0);
+  float lat = 1.5707963 - sqrt(1.0 - ay) * (1.5707288 + ay * (-0.2121144 + ay * (0.074261 - ay * 0.0187293)));
+  if (d.y < 0.0) lat = -lat;
+  vec2 e = vec2(lon * 0.15915494 + 0.5, 0.5 - lat * 0.31830989);
   return texture2D(uEnvMap, e, rough * 6.0).rgb;
 }
 """

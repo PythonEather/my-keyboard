@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 95
+
+- **Fewer GL calls in 3D:** on OpenGL ES 3.0 the buffers of each model part are kept in a vertex array object
+- **Cheaper sky and environment maps:** shorter maths for the sky colour and for the 2 : 1 environment picture
+
 ## 12.2.0 beta 94
 
 - **Cut-out pictures:** leaves and fences now cast shadows in the shape of their picture, and solid things are drawn first
