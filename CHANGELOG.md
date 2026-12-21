@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 98
+
+- **Smaller model data:** normals and picture coordinates of 3D models take less space on the graphics chip, so a plain vertex is 20 or 24 bytes instead of 32. Models should look the same
+
 ## 12.2.0 beta 97
 
 - **Still objects are merged:** small objects that do not move are baked into shared buffers, one for each material in each 6 m square, so a scene needs fewer draw calls. A square goes back to separate objects the moment something in it changes. The diagnostics report says how many are merged
