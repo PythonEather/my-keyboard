@@ -103,7 +103,11 @@ internal class Scene3dRenderer(
     private val optimize: Boolean = true
 ) {
     /** [bytes] (12.2.0 beta 60): what the two buffers of the part hold on the GPU, for the plugin's memory count. */
-    private class GpuPart(val vbo: Int, val ibo: Int, val count: Int, val wide: Boolean, val material: ModelMaterial?, val texture: GlTexSpec?, val skinned: Boolean, val bytes: Long = 0L) {
+    private class GpuPart(val vbo: Int, val ibo: Int, val count: Int, val wide: Boolean, val material: ModelMaterial?, val texture: GlTexSpec?, val skinned: Boolean, val bytes: Long = 0L, val shortUv: Boolean = false) {
+        /** 12.2.0 beta 98: the layout of the packed vertex buffer, see [VertexPack]. */
+        val stride = VertexPack.stride(shortUv, skinned)
+        val uvType = if (shortUv) GLES20.GL_UNSIGNED_SHORT else GLES20.GL_FLOAT
+        val jointsAt = stride - 32
         /** 12.2.0 beta 97: the vertices and indices of a small still part, kept so that it can be merged with others. */
         var cpuVerts: FloatArray? = null
         var cpuIdx: IntArray? = null
@@ -1108,10 +1112,10 @@ internal class Scene3dRenderer(
             }
             val ids = IntArray(2)
             GLES20.glGenBuffers(2, ids, 0)
-            val vbuf = ByteBuffer.allocateDirect(vb.size * 4).order(ByteOrder.nativeOrder())
-            vbuf.asFloatBuffer().put(vb)
+            val shortUv = VertexPack.fitsShortUv(vb, if (p.skinned) 16 else 8)
+            val vbuf = VertexPack.pack(vb, p.skinned, shortUv)
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ids[0])
-            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, vb.size * 4, vbuf, GLES20.GL_STATIC_DRAW)
+            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, vbuf.limit(), vbuf, GLES20.GL_STATIC_DRAW)
             val ibufBytes = uploadIndices(ids[1], indices, wide)
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
             val m = p.material
@@ -1123,7 +1127,7 @@ internal class Scene3dRenderer(
                 else -> null
             }
             tex?.let { specs.putIfAbsent(it.key, it) }
-            var gpuBytes = vb.size * 4L + ibufBytes
+            var gpuBytes = vbuf.limit().toLong() + ibufBytes
             val copies = arrayOfNulls<GpuPart>(MeshOptimize.LEVELS)
             if (lodIndices != null) {
                 for (l in 0 until MeshOptimize.LEVELS) {
@@ -1134,11 +1138,11 @@ internal class Scene3dRenderer(
                     lodIbos.add(id[0])
                     gpuBytes += bytes
                     // the copy shares the vertex buffer of the full part, so the buffer is deleted once, with the full part
-                    copies[l] = GpuPart(ids[0], id[0], li.size, wide, m, tex, p.skinned, 0L)
+                    copies[l] = GpuPart(ids[0], id[0], li.size, wide, m, tex, p.skinned, 0L, shortUv)
                     lodUsed[l] = true
                 }
             }
-            val full = GpuPart(ids[0], ids[1], indices.size, wide, m, tex, p.skinned, gpuBytes)
+            val full = GpuPart(ids[0], ids[1], indices.size, wide, m, tex, p.skinned, gpuBytes, shortUv)
             if (asyncLoad && !p.skinned && vb.size / 8 <= MERGE_PART_VERTS) {
                 full.cpuVerts = vb
                 full.cpuIdx = indices
@@ -2042,14 +2046,14 @@ internal class Scene3dRenderer(
         unbindVao()
         val ids = IntArray(2)
         GLES20.glGenBuffers(2, ids, 0)
-        val buf = ByteBuffer.allocateDirect(out.size * 4).order(ByteOrder.nativeOrder())
-        buf.asFloatBuffer().put(out)
+        val shortUv = VertexPack.fitsShortUv(out, 8)
+        val buf = VertexPack.pack(out, false, shortUv)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ids[0])
-        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, out.size * 4, buf, GLES20.GL_STATIC_DRAW)
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, buf.limit(), buf, GLES20.GL_STATIC_DRAW)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         // ES 2.0 reads 16 bit numbers as unsigned, so up to 65535 vertices fit
         val bytes = uploadIndices(ids[1], indices, false)
-        return Batch(GpuPart(ids[0], ids[1], n, false, null, null, false, out.size * 4L + bytes), key, box)
+        return Batch(GpuPart(ids[0], ids[1], n, false, null, null, false, buf.limit() + bytes.toLong(), shortUv), key, box)
     }
 
     /** 12.2.0 beta 94: the share of the screen height the object's ball covers (see [MeshOptimize.screenShare]); needs [lodFocal] above 0. */
@@ -2793,11 +2797,11 @@ internal class Scene3dRenderer(
         unbindVao()
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, p.vbo)
         GLES20.glEnableVertexAttribArray(0)
-        GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, 32, 0)
+        GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, p.stride, 0)
         GLES20.glEnableVertexAttribArray(1)
-        GLES20.glVertexAttribPointer(1, 3, GLES20.GL_FLOAT, false, 32, 12)
+        GLES20.glVertexAttribPointer(1, 4, GLES20.GL_BYTE, true, p.stride, 12)
         GLES20.glEnableVertexAttribArray(2)
-        GLES20.glVertexAttribPointer(2, 2, GLES20.GL_FLOAT, false, 32, 24)
+        GLES20.glVertexAttribPointer(2, 2, p.uvType, p.shortUv, p.stride, VertexPack.UV_OFFSET)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, instVbo)
         val base = g.first * InstanceLayout.BYTES
         for (k in InstanceLayout.LOCS.indices) {
@@ -3009,19 +3013,19 @@ internal class Scene3dRenderer(
         GLES30.glBindVertexArray(id[0])
         boundVao = id[0]
         vaos[key] = id[0]
-        val stride = if (p.skinned) 64 else 32
+        val stride = p.stride
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, p.vbo)
         GLES20.glEnableVertexAttribArray(0)
         GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, stride, 0)
         GLES20.glEnableVertexAttribArray(1)
-        GLES20.glVertexAttribPointer(1, 3, GLES20.GL_FLOAT, false, stride, 12)
+        GLES20.glVertexAttribPointer(1, 4, GLES20.GL_BYTE, true, stride, 12)
         GLES20.glEnableVertexAttribArray(2)
-        GLES20.glVertexAttribPointer(2, 2, GLES20.GL_FLOAT, false, stride, 24)
+        GLES20.glVertexAttribPointer(2, 2, p.uvType, p.shortUv, stride, VertexPack.UV_OFFSET)
         if (skin) {
             GLES20.glEnableVertexAttribArray(3)
-            GLES20.glVertexAttribPointer(3, 4, GLES20.GL_FLOAT, false, stride, 32)
+            GLES20.glVertexAttribPointer(3, 4, GLES20.GL_FLOAT, false, stride, p.jointsAt)
             GLES20.glEnableVertexAttribArray(4)
-            GLES20.glVertexAttribPointer(4, 4, GLES20.GL_FLOAT, false, stride, 48)
+            GLES20.glVertexAttribPointer(4, 4, GLES20.GL_FLOAT, false, stride, p.jointsAt + 16)
         }
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, p.ibo)
         return 12
@@ -3095,7 +3099,7 @@ internal class Scene3dRenderer(
         val skinF = if (skin) 1f else 0f
         if (skinF != dsSkin) { GLES20.glUniform1f(cur.uSkin, skinF); dsSkin = skinF; calls++ }
         if (skin) { GLES20.glUniform4fv(cur.uPal, rows!!.size / 4, rows, 0); calls++ }
-        val stride = if (p.skinned) 64 else 32
+        val stride = p.stride
         if (glVersion() >= 3) {
             calls += bindVao(p, skin)
         } else {
@@ -3104,9 +3108,9 @@ internal class Scene3dRenderer(
             GLES20.glEnableVertexAttribArray(0)
             GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, stride, 0)
             GLES20.glEnableVertexAttribArray(1)
-            GLES20.glVertexAttribPointer(1, 3, GLES20.GL_FLOAT, false, stride, 12)
+            GLES20.glVertexAttribPointer(1, 4, GLES20.GL_BYTE, true, stride, 12)
             GLES20.glEnableVertexAttribArray(2)
-            GLES20.glVertexAttribPointer(2, 2, GLES20.GL_FLOAT, false, stride, 24)
+            GLES20.glVertexAttribPointer(2, 2, p.uvType, p.shortUv, stride, VertexPack.UV_OFFSET)
             dsVbo = p.vbo; dsStride = stride
             dsAttrSkin = -1   // the pointers of attributes 3 and 4 belong to the buffer that was bound when they were set
             calls += 7
@@ -3115,9 +3119,9 @@ internal class Scene3dRenderer(
         if (attrSkin != dsAttrSkin) {
             if (skin) {
                 GLES20.glEnableVertexAttribArray(3)
-                GLES20.glVertexAttribPointer(3, 4, GLES20.GL_FLOAT, false, stride, 32)
+                GLES20.glVertexAttribPointer(3, 4, GLES20.GL_FLOAT, false, stride, p.jointsAt)
                 GLES20.glEnableVertexAttribArray(4)
-                GLES20.glVertexAttribPointer(4, 4, GLES20.GL_FLOAT, false, stride, 48)
+                GLES20.glVertexAttribPointer(4, 4, GLES20.GL_FLOAT, false, stride, p.jointsAt + 16)
                 calls += 4
             } else {
                 GLES20.glDisableVertexAttribArray(3)
