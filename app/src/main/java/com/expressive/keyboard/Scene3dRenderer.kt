@@ -429,6 +429,7 @@ internal class Scene3dRenderer(
         mergeRecs.clear()
         mergeLine = null
         vaos.clear()
+        instVaos.clear()
         boundVao = 0
         pendingModels.clear()
         warmedSpec = null
@@ -1378,6 +1379,8 @@ internal class Scene3dRenderer(
         }
         frameGroupNs = System.nanoTime() - tGroups
         var sunMat: FloatArray? = null
+        val tShadow = System.nanoTime()
+        val drawsBeforeShadow = frameDraws
         if (sunBox != null) {
             // baked shadows stay around a fixed place and are drawn again only when something is moved
             val mat: FloatArray = sunBox
@@ -1430,12 +1433,19 @@ internal class Scene3dRenderer(
             }
         }
 
+        stages.shadowNs = System.nanoTime() - tShadow
+        stages.shadowDraws = frameDraws - drawsBeforeShadow
+
         // 12.2.0 beta 11: what the programs of shader files are given, the same as the main program gets below
         spState = state; spFrame = frame; spFx = fx; spSunMat = sunMat; spSun = sun; spShadowSize = shadowSize; spLights = lightsInUse
         // a mirror floor is blended over what is behind it, so with one the sky has to be there first
         val floor = if (depthBuffer) opaque.firstOrNull { it.mirror > 0f } else null
         val skyAfter = fx.skybox && skyLast && depthBuffer && floor == null
-        if (fx.skybox && !skyAfter) drawSky(fx, state, frame, false)
+        if (fx.skybox && !skyAfter) {
+            val tSky = System.nanoTime()
+            drawSky(fx, state, frame, false)
+            stages.skyNs += System.nanoTime() - tSky
+        }
         GLES20.glUseProgram(program)
         GLES20.glUniform1i(cur.uTex, 1)
         GLES20.glUniformMatrix4fv(cur.uViewProj, 1, false, frame.viewProj, 0)
@@ -1536,9 +1546,14 @@ internal class Scene3dRenderer(
         resetDrawCache()
         for (s in opaque) if (s.alphaCut > 0f && s.seen && !s.inGroup && (floor == null || s.mirror <= 0f)) culling = drawTimed(s, culling)
         endCut()
-        if (skyAfter && drawSky(fx, state, frame, true)) {
-            culling = false   // the sky is drawn without back-face culling
-            GLES20.glUseProgram(program)
+        if (skyAfter) {
+            val tSky = System.nanoTime()
+            val drawn = drawSky(fx, state, frame, true)
+            stages.skyNs += System.nanoTime() - tSky
+            if (drawn) {
+                culling = false   // the sky is drawn without back-face culling
+                GLES20.glUseProgram(program)
+            }
         }
         if (translucent.isNotEmpty()) {
             // after the solid objects, far to near, blended over them; they do not write depth, so they cannot hide each other wrongly
@@ -2890,21 +2905,11 @@ internal class Scene3dRenderer(
         curMatSlot = -1
         unbindVao()
         if (instCheck > 0) GLES20.glGetError()
-        for (k in InstanceLayout.LOCS.indices) {
-            GLES20.glEnableVertexAttribArray(InstanceLayout.LOCS[k])
-            GLES30.glVertexAttribDivisor(InstanceLayout.LOCS[k], 1)
-        }
-        GLES20.glDisableVertexAttribArray(3)
-        GLES20.glDisableVertexAttribArray(4)
     }
 
-    /** The attributes go back to one value per vertex: the layer's own drawing, and the plain path, use the same numbers. */
+    /** Leaves the default vertex array bound again. The instance attributes live in the arrays of the parts, not in the default one. */
     private fun instEnd() {
         unbindVao()
-        for (k in InstanceLayout.LOCS.indices) {
-            GLES30.glVertexAttribDivisor(InstanceLayout.LOCS[k], 0)
-            GLES20.glDisableVertexAttribArray(InstanceLayout.LOCS[k])
-        }
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         if (instCheck > 0) {
@@ -2927,24 +2932,16 @@ internal class Scene3dRenderer(
 
     private fun drawGroup(g: InstGroup, count: Int) {
         val p = g.part
-        unbindVao()
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, p.vbo)
-        GLES20.glEnableVertexAttribArray(0)
-        GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, p.stride, 0)
-        GLES20.glEnableVertexAttribArray(1)
-        GLES20.glVertexAttribPointer(1, 4, GLES20.GL_BYTE, true, p.stride, 12)
-        GLES20.glEnableVertexAttribArray(2)
-        GLES20.glVertexAttribPointer(2, 2, p.uvType, p.shortUv, p.stride, VertexPack.UV_OFFSET)
+        val setup = bindInstVao(p)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, instVbo)
         val base = g.first * InstanceLayout.BYTES
         for (k in InstanceLayout.LOCS.indices) {
             GLES20.glVertexAttribPointer(InstanceLayout.LOCS[k], InstanceLayout.SIZES[k], GLES20.GL_FLOAT, false, InstanceLayout.BYTES, base + InstanceLayout.OFFSETS[k] * 4)
         }
-        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, p.ibo)
         GLES30.glDrawElementsInstanced(GLES20.GL_TRIANGLES, p.count, if (p.wide) GLES20.GL_UNSIGNED_INT else GLES20.GL_UNSIGNED_SHORT, 0, count)
         frameDraws++
         frameInstDraws++
-        frameCalls += 10 + InstanceLayout.LOCS.size
+        frameCalls += setup + 2 + InstanceLayout.LOCS.size
     }
 
     /** The shadow pass for the grouped surfaces (every one of them, in view or not). Leaves the plain shadow program in use. */
@@ -3119,6 +3116,37 @@ internal class Scene3dRenderer(
     // 12.2.0 beta 95: on OpenGL ES 3.0 the buffers and attributes of a part are kept in a vertex array object, made the first time it is drawn
     private val vaos = HashMap<Long, Int>()
     private var boundVao = 0
+    /** The vertex arrays of parts drawn with instancing: the mesh and the index buffer stay in them, only the instance pointers change. */
+    private val instVaos = HashMap<Long, Int>()
+
+    /** Binds the instancing vertex array of [p], made the first time. Returns how many GL calls it took. */
+    private fun bindInstVao(p: GpuPart): Int {
+        val key = (p.vbo.toLong() shl 32) or p.ibo.toLong()
+        val have = instVaos[key]
+        if (have != null) {
+            GLES30.glBindVertexArray(have)
+            boundVao = have
+            return 1
+        }
+        val id = IntArray(1)
+        GLES30.glGenVertexArrays(1, id, 0)
+        GLES30.glBindVertexArray(id[0])
+        boundVao = id[0]
+        instVaos[key] = id[0]
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, p.vbo)
+        GLES20.glEnableVertexAttribArray(0)
+        GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, p.stride, 0)
+        GLES20.glEnableVertexAttribArray(1)
+        GLES20.glVertexAttribPointer(1, 4, GLES20.GL_BYTE, true, p.stride, 12)
+        GLES20.glEnableVertexAttribArray(2)
+        GLES20.glVertexAttribPointer(2, 2, p.uvType, p.shortUv, p.stride, VertexPack.UV_OFFSET)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, p.ibo)
+        for (k in InstanceLayout.LOCS.indices) {
+            GLES20.glEnableVertexAttribArray(InstanceLayout.LOCS[k])
+            GLES30.glVertexAttribDivisor(InstanceLayout.LOCS[k], 1)
+        }
+        return 10 + 2 * InstanceLayout.LOCS.size
+    }
 
     /**
      * Back to the default vertex array. Every path that sets attributes or an index buffer itself must call this first, or it would write into
@@ -3166,14 +3194,16 @@ internal class Scene3dRenderer(
 
     /** The buffers of [m] are about to be deleted, and GL gives their numbers out again: the arrays that point at them go first. */
     private fun dropVaos(gone: Set<Int>) {
-        if (vaos.isEmpty()) return
+        if (vaos.isEmpty() && instVaos.isEmpty()) return
         unbindVao()
-        val it = vaos.entries.iterator()
-        while (it.hasNext()) {
-            val e = it.next()
-            if ((e.key ushr 32).toInt() in gone) {
-                GLES30.glDeleteVertexArrays(1, intArrayOf(e.value), 0)
-                it.remove()
+        for (map in arrayOf(vaos, instVaos)) {
+            val it = map.entries.iterator()
+            while (it.hasNext()) {
+                val e = it.next()
+                if ((e.key ushr 32).toInt() in gone) {
+                    GLES30.glDeleteVertexArrays(1, intArrayOf(e.value), 0)
+                    it.remove()
+                }
             }
         }
     }

@@ -14,6 +14,9 @@ internal class FrameStages {
     var far = 0
     var tiny = 0
     var outOfView = 0
+    var shadowNs = 0L
+    var shadowDraws = 0
+    var skyNs = 0L
 
     // since the renderer started
     var built = 0
@@ -24,11 +27,15 @@ internal class FrameStages {
     private val ns = LongArray(5)   // whole, merge, objects, sort and groups, draw calls
     private val sums = LongArray(9)
     private var uploadNs = 0L
+    private var shadowSum = 0L
+    private var shadowDrawSum = 0L
+    private var skySum = 0L
     private var census = ""
 
     fun startFrame() {
         mergeNs = 0L
         hidden = 0; merged = 0; far = 0; tiny = 0; outOfView = 0
+        shadowNs = 0L; shadowDraws = 0; skyNs = 0L
     }
 
     fun wantsCensus(): Boolean = frames % 120 == 1
@@ -47,6 +54,9 @@ internal class FrameStages {
         val now = intArrayOf(objects, hidden, merged, far, tiny, outOfView, surfaces, draws, calls)
         for (k in now.indices) sums[k] += now[k].toLong()
         uploadNs += upload
+        shadowSum += shadowNs
+        shadowDrawSum += shadowDraws.toLong()
+        skySum += skyNs
         return if (frames % 30 == 0) text() else null
     }
 
@@ -57,6 +67,7 @@ internal class FrameStages {
         "===== FRAME STAGES (3D layer with objects, average of $frames frames) =====\n" +
             "GL thread, one frame without the swap: ${ms(ns[0])} ms = merge check ${ms(ns[1])} + object loop ${ms(ns[2])} + sort and groups ${ms(ns[3])}" +
             " + shadows, sky and draw calls ${ms(ns[4])} (model uploads inside the object loop: ${ms(uploadNs)})\n" +
+            "Of the last part: shadow pass ${ms(shadowSum)} ms (${shadowDrawSum / frames} draw calls), sky ${ms(skySum)} ms, the rest is the main drawing\n" +
             "Objects per frame: ${avg(0)} in the scene = ${avg(1)} hidden, ${avg(2)} in merged buffers, ${avg(3)} beyond draw distance, ${avg(4)} tiny, ${avg(5)} out of view, the rest drawn\n" +
             "Surfaces ${avg(6)}, draw calls ${avg(7)}, GL calls ${avg(8)}\n" +
             "Merged groups since the start: $built made, $dropped dropped\n" +
