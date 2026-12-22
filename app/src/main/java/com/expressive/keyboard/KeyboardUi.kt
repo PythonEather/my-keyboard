@@ -548,12 +548,9 @@ internal fun ScreenFrame(
     onRects: (android.graphics.Rect?, android.graphics.Rect?) -> Unit,
     content: @Composable () -> Unit
 ) {
-    // the keyboard moves between the two layouts without being composed again (a pill pops up often)
-    val latest by rememberUpdatedState(content)
-    val keyboard = remember { movableContentOf { latest() } }
     if (mode != "floating" || panel == null) {
         LaunchedEffect(mode) { onRects(null, null) }
-        keyboard()
+        content()
         return
     }
     val rects = remember { arrayOfNulls<android.graphics.Rect>(2) }
@@ -581,7 +578,7 @@ internal fun ScreenFrame(
                 rects[0] = android.graphics.Rect(b.left.toInt(), b.top.toInt(), b.right.roundToInt(), b.bottom.roundToInt())
                 onRects(rects[0], rects[1])
             }
-        ) { keyboard() }
+        ) { content() }
         if (pill) {
             PillWindow(panel, dims, palette, font, maxW, maxH, pillPos, kbTop, { pillPos = it }, { pillPos?.let { PillPositions.save(context, "kb:$owner", Offset(it.x / maxW, it.y / maxH)) } }) { r ->
                 rects[1] = r
