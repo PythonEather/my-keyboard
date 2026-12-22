@@ -1751,7 +1751,10 @@ internal class Scene3dRenderer(
         if (MERGE_ON) updateMerge(state)
         stages.mergeNs = System.nanoTime() - tMerge
         val extra = particleObjects(state, frame, now)
-        val source: Collection<SceneObject> = if (extra.isEmpty()) state.objects.values else combined.also { it.clear(); it.addAll(state.objects.values); it.addAll(extra) }
+        val visible = shownOf(state)
+        if (visible != null) stages.hidden += state.objects.size - visible.size
+        val base: Collection<SceneObject> = visible ?: state.objects.values
+        val source: Collection<SceneObject> = if (extra.isEmpty()) base else combined.also { it.clear(); it.addAll(base); it.addAll(extra) }
         for (o in source) {
             if (visited++ >= cap) break
             if (!o.visible) { stages.hidden++; continue }
@@ -2213,11 +2216,30 @@ internal class Scene3dRenderer(
         return true
     }
 
+    private var shownListRev = -1
+
+    /**
+     * The visible objects of [state], or null to walk all of them. The list is made the second time the same set of objects is
+     * seen, so a scene that adds or removes objects all the time does not pay for making it.
+     */
+    private fun shownOf(state: SceneState): ArrayList<SceneObject>? {
+        if (!state.indexed) return null
+        val s = state.shown ?: run {
+            if (state.fromListRev != shownListRev) {
+                shownListRev = state.fromListRev
+                return null
+            }
+            ShownObjects(state.objects).also { state.shown = it }
+        }
+        return s.visible()
+    }
+
     /** True when a mirror floor is in the scene (its picture can show an object that is outside the view). Looked up once a frame, when the first object needs it. */
     private fun mirrorFloorExists(state: SceneState): Boolean {
         if (mirrorFloorSeen < 0) {
             mirrorFloorSeen = 0
-            for (o in state.objects.values) if (o.visible && (o.material.mirror ?: 0f) > 0f) { mirrorFloorSeen = 1; break }
+            val objects: Collection<SceneObject> = state.shown?.visible() ?: state.objects.values
+            for (o in objects) if (o.visible && (o.material.mirror ?: 0f) > 0f) { mirrorFloorSeen = 1; break }
         }
         return mirrorFloorSeen == 1
     }

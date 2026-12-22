@@ -139,6 +139,9 @@ class SceneObject(
     /** Only in objects made for drawing: what the renderer remembers about this object (matrices, bounding spheres). */
     @JvmField internal var memo: ObjMemo? = null
 
+    /** Only in objects made for drawing: the place in [ShownObjects]. */
+    @JvmField internal var slot: Int = -1
+
     /**
      * The clip a skinned model plays (`anim` of the object).
      * 12.1.0 beta 16: shared with the copies made for drawing. A patch puts a new state here and never writes into the old one.
@@ -271,10 +274,38 @@ class SceneState(
     @JvmField var objRev: Int = 0
     @JvmField var fromObjRev: Int = -1
 
+    /** Goes up when an object is added, removed or replaced. A copy for drawing remembers it in [fromListRev]. */
+    @JvmField var listRev: Int = 0
+    @JvmField var fromListRev: Int = -1
+
+    /** Only in the live state: which objects changed. [fromJournal] of a copy is how far it has read. */
+    private var journal: SceneJournal? = null
+    @JvmField var fromJournal: Long = -1L
+
+    /** Only in copies for drawing. [indexed]: the copy is updated in place from one patch to the next, so [shown] pays off. */
+    @JvmField internal var indexed = false
+    @JvmField internal var shown: ShownObjects? = null
+
+    /** A patch changed an object that was already there. */
+    internal fun changed(o: SceneObject) {
+        journal?.add(o)
+    }
+
+    private fun snapshot(map: LinkedHashMap<String, SceneObject>): SceneState {
+        val j = journal ?: SceneJournal().also { journal = it }
+        return SceneState(camera.copy(), ambient.copyOf(), fog, lights, map).also {
+            it.render = render
+            it.particles = particles
+            it.fromObjRev = objRev
+            it.fromListRev = listRev
+            it.fromJournal = j.end
+        }
+    }
+
     fun copy(): SceneState {
         val o = LinkedHashMap<String, SceneObject>()
         for ((k, v) in objects) o[k] = v.copy().also { it.srcRev = v.rev }
-        return SceneState(camera.copy(), ambient.copyOf(), fog, lights, o).also { it.render = render; it.particles = particles; it.fromObjRev = objRev }
+        return snapshot(o)
     }
 
     /**
@@ -285,14 +316,14 @@ class SceneState(
         // 12.1.0 beta 12: no patch touched the objects since [prev] was made (a camera-only patch): the whole map of [prev] is used
         // again. It is never changed after it was made, so two states can hold the same one.
         if (prev.fromObjRev == objRev) {
-            return SceneState(camera.copy(), ambient.copyOf(), fog, lights, prev.objects).also { it.render = render; it.particles = particles; it.fromObjRev = objRev }
+            return snapshot(prev.objects).also { it.shown = prev.shown }
         }
         val o = LinkedHashMap<String, SceneObject>(objects.size * 2)
         for ((k, v) in objects) {
             val p = prev.objects[k]
             o[k] = if (p != null && p.srcRev == v.rev) p else v.copy().also { it.srcRev = v.rev; it.memo = p?.memo }
         }
-        return SceneState(camera.copy(), ambient.copyOf(), fog, lights, o).also { it.render = render; it.particles = particles; it.fromObjRev = objRev }
+        return snapshot(o)
     }
 
     /**
@@ -304,7 +335,28 @@ class SceneState(
      * [prev] must not be used after this call (its map is the one the new state holds, and some of its objects are replaced). The
      * GL thread, the only reader of the snapshots of its layer, drops [prev] as soon as it has the new one.
      */
-    fun copyReusingInPlace(prev: SceneState): SceneState {
+    fun copyReusingInPlace(prev: SceneState): SceneState =
+        (copyChanged(prev) ?: copyWalking(prev)).also { it.indexed = true }
+
+    /** Takes over only the objects the journal names. Null when that is not possible (the list changed, or too much happened). */
+    private fun copyChanged(prev: SceneState): SceneState? {
+        val j = journal ?: return null
+        if (prev.fromObjRev == objRev || prev.fromListRev != listRev || prev.objects.size != objects.size || !j.holds(prev.fromJournal)) return null
+        val po = prev.objects
+        val index = prev.shown
+        var at = prev.fromJournal
+        while (at < j.end) {
+            val v = j.get(at++)
+            val old = po[v.id] ?: return null
+            if (old.srcRev == v.rev) continue
+            val c = v.copy().also { it.srcRev = v.rev; it.memo = old.memo }
+            po[v.id] = c
+            if (index != null && !index.replace(old, c)) return null
+        }
+        return snapshot(po).also { it.shown = index }
+    }
+
+    private fun copyWalking(prev: SceneState): SceneState {
         if (prev.fromObjRev != objRev && prev.objects.size == objects.size) {
             val po = prev.objects
             val it = po.entries.iterator()
@@ -315,7 +367,7 @@ class SceneState(
                 if (e.value.srcRev != v.rev) e.setValue(v.copy().also { c -> c.srcRev = v.rev; c.memo = e.value.memo })
             }
             // an entry replaced above before a difference was seen is still right: it is a copy of the live object as it is now
-            if (same) return SceneState(camera.copy(), ambient.copyOf(), fog, lights, po).also { it.render = render; it.particles = particles; it.fromObjRev = objRev }
+            if (same) return snapshot(po)
         }
         return copyReusing(prev)
     }
@@ -351,6 +403,7 @@ class SceneState(
                 applyObjectEntry(id, v)
             }
             is List<*> -> {
+                listRev++
                 // 12.2.0 beta 31: the old objects wait in [spare] while the list is read, so an id the list names again is read into its old object
                 // (SceneParser.objects takes it from there) and not into a new one. What is left over is dropped, as before.
                 spare.clear()
@@ -366,17 +419,22 @@ class SceneState(
     /** One entry of an `objects` map that is not an existing object with a map of fields (which SceneFlatPatch reads straight into place). */
     internal fun applyObjectEntry(id: String, v: Any?) {
         if (v == null) {
-            if (objects.remove(id) != null) texList = null
+            if (objects.remove(id) != null) {
+                texList = null
+                listRev++
+            }
             return
         }
         val fields = v as? Map<*, *> ?: return
         val existing = objects[id]
         if (existing != null) {
             existing.apply(fields)
+            changed(existing)
             if ((fields["material"] as? Map<*, *>)?.containsKey("texture") == true) texList = null
         } else if (fields["model"] is String) {
             objects[id] = SceneObject(id, fields["model"] as String).also { it.apply(fields) }
             texList = null
+            listRev++
         }
     }
 
