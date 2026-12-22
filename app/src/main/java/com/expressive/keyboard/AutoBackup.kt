@@ -272,7 +272,7 @@ internal object AutoBackup {
 
 private fun ab(en: String, ru: String) = if (I18n.lang == "ru") ru else en
 
-/** Settings → Diagnostics → Smart tools: the automatic backup. */
+/** Settings → Backup: the automatic backup. */
 @Composable
 internal fun AutoBackupSection() {
     val context = LocalContext.current

@@ -97,8 +97,8 @@ internal class PageTabsInfo(val tabs: List<PageTab>, val selected: Int, private 
 internal val LocalPageTabs = compositionLocalOf<PageTabsInfo?> { null }
 
 /**
- * 12.1.0 alpha 35: a page that moved into another page as its last tab (Extra effects into Animations, Themes by app and time into Themes,
- * Layout profiles into Size and position, My words into Languages, Typing stats into Suggestions, Beta program into Smart tools).
+ * 12.1.0 alpha 35: a page that moved into another page as its last tab (Themes by app and time into Themes,
+ * Layout profiles into Size and position, My words into Languages, Typing stats into Suggestions, Effects into Colours and background).
  * It is built only while that tab is open, and without the section filter of the parent, so all its sections show.
  */
 @Composable
@@ -111,7 +111,9 @@ internal object PageTabs {
         SettingsPage.COLORS -> listOf(
             PageTab("Цвета", Icons.Rounded.Palette, listOf("Палитра", "Цвета клавиш"), others = true),
             PageTab("Style", Icons.Rounded.Category, listOf("Формы", "Main menu cards")),
-            PageTab("Фон", Icons.Rounded.Wallpaper, listOf("Размытие", "Живые обои под клавишами", "Фоновая картинка", "Shadows"))
+            PageTab("Фон", Icons.Rounded.Wallpaper, listOf("Размытие", "Живые обои под клавишами", "Фоновая картинка", "Shadows")),
+            // must stay last: MergedTab builds it
+            PageTab("Effects", Icons.Rounded.AutoAwesome, listOf("Press shockwave", "Tilt parallax", "Ambient glow", "Typing glow", "Key glow", "Edge swipe for one hand", "Space bar cursor ticks", "GIF"))
         )
         SettingsPage.SIZE -> listOf(
             PageTab(
@@ -132,6 +134,7 @@ internal object PageTabs {
                 prefixes = listOf("Настройки темы «{0}»")
             ),
             PageTab("Свои", Icons.Rounded.Brush, listOf("Свои темы")),
+            PageTab("App", Icons.Rounded.Apps, listOf("Settings look", "App icon")),
             PageTab("Auto", Icons.Rounded.DarkMode, emptyList())
         )
         SettingsPage.ANIMATIONS -> listOf(
@@ -141,10 +144,6 @@ internal object PageTabs {
             ),
             PageTab("Панели", Icons.Rounded.Dashboard, listOf("Панели", "Открытие клавиатуры")),
             PageTab("Свои", Icons.Rounded.Brush, listOf("Свои анимации", "Поделиться анимациями"))
-        )
-        SettingsPage.EXTRAS -> listOf(
-            PageTab("Touch", Icons.Rounded.TouchApp, listOf("Press shockwave", "Space bar cursor ticks", "Edge swipe for one hand"), others = true),
-            PageTab("Light", Icons.Rounded.LightMode, listOf("Tilt parallax", "Ambient glow", "Typing glow", "Key glow"))
         )
         SettingsPage.LAYOUT_PROFILES -> listOf(
             PageTab("Profiles", Icons.Rounded.Straighten, listOf("Your profiles"), others = true),
@@ -168,7 +167,8 @@ internal object PageTabs {
         )
         SettingsPage.CLIPBOARD -> listOf(
             PageTab("Буфер", Icons.Rounded.ContentPaste, listOf("Буфер обмена", "Long copied text", "Категории буфера"), others = true),
-            PageTab("GIF", Icons.Rounded.Gif, listOf("GIF"))
+            PageTab("Snippets", Icons.Rounded.Bolt, listOf("Snippets")),
+            PageTab("Typing", Icons.Rounded.Keyboard, listOf("Pasting and typing"))
         )
         SettingsPage.FEEDBACK -> listOf(
             PageTab("Вибрация", Icons.Rounded.Vibration, listOf("Вибрация"), others = true),
@@ -182,11 +182,6 @@ internal object PageTabs {
         SettingsPage.TOOLBAR -> listOf(
             PageTab("Панель", Icons.Rounded.DragIndicator, listOf("Размер", "Кнопка панели", "Кнопки"), others = true),
             PageTab("Иконки", Icons.Rounded.Brush, listOf("Стиль эмодзи", "Свои иконки", "Сброс иконок", "Верхняя панель", "Клавиши", "Вкладки эмодзи"))
-        )
-        SettingsPage.SMART_TOOLS -> listOf(
-            PageTab("Typing", Icons.Rounded.Keyboard, listOf("Pasting and typing", "Key accuracy"), others = true),
-            PageTab("Safety and look", Icons.Rounded.Security, listOf("Safe mode and updates", "Settings look", "App icon", "Theme contrast", "Changed settings")),
-            PageTab("Beta", Icons.Rounded.Bolt, emptyList())
         )
         SettingsPage.TYPING_STATS -> listOf(
             PageTab("Сегодня", Icons.Rounded.Today, listOf("Speed", "Streak"), others = true),
@@ -202,7 +197,8 @@ internal object PageTabs {
             PageTab("GPU", Icons.Rounded.ViewInAr, emptyList()),
             PageTab("Memory", Icons.Rounded.Storage, emptyList()),
             PageTab("Threads", Icons.Rounded.Layers, emptyList()),
-            PageTab("Reports", Icons.Rounded.Description, emptyList(), others = true)
+            PageTab("Reports", Icons.Rounded.Description, emptyList(), others = true),
+            PageTab("Health", Icons.Rounded.HealthAndSafety, listOf("Safe mode and updates", "Parts of the keyboard", "Части клавиатуры", "Key accuracy", "Theme contrast", "Changed settings"))
         )
         else -> null
     }

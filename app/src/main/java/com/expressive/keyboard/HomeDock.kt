@@ -93,9 +93,9 @@ internal enum class IconMotion { NONE, WIGGLE, HOP, SPIN, PULSE, SHAKE, SLIDE, F
 internal fun SettingsPage.motion(): IconMotion = when (this) {
     SettingsPage.KEYS, SettingsPage.TOOLBAR, SettingsPage.CLIPBOARD, SettingsPage.HOME, SettingsPage.ABOUT, SettingsPage.WHATS_NEW -> IconMotion.HOP
     SettingsPage.ANIMATIONS, SettingsPage.BETA_PROGRAM -> IconMotion.SPIN
-    SettingsPage.EXTRAS, SettingsPage.SIZE, SettingsPage.LAYOUT_PROFILES, SettingsPage.POWER, SettingsPage.TYPING_STATS -> IconMotion.PULSE
+    SettingsPage.SIZE, SettingsPage.LAYOUT_PROFILES, SettingsPage.POWER, SettingsPage.TYPING_STATS -> IconMotion.PULSE
     SettingsPage.FEEDBACK, SettingsPage.LONG_PRESS -> IconMotion.SHAKE
-    SettingsPage.LAYOUT, SettingsPage.SMART_TOOLS, SettingsPage.GESTURES, SettingsPage.BACKUP, SettingsPage.TYPING -> IconMotion.SLIDE
+    SettingsPage.LAYOUT, SettingsPage.GESTURES, SettingsPage.BACKUP, SettingsPage.TYPING -> IconMotion.SLIDE
     SettingsPage.LANGUAGES, SettingsPage.MY_WORDS -> IconMotion.FLIP
     SettingsPage.DIAGNOSTICS -> IconMotion.SWING
     else -> IconMotion.WIGGLE

@@ -24,21 +24,15 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 // ============================================================================
-// «Smart tools» (12.0.0): the features that began as 12.0.0 beta features, now part of the app: safe mode and the update check,
-// the link cleaner, paste as plain text, the unit converter, one-time codes, language typography, the key accuracy table, the
-// settings look, the app icon, the contrast of the theme and the list of changed settings. All local, nothing is sent anywhere.
+// The sections of the old «Smart tools» page. Each one now lives on the page it belongs to:
+// Clipboard (pasting and typing), Diagnostics -> Health (key accuracy, safe mode, contrast, changed settings),
+// Themes -> App (settings look, app icon). All local, nothing is sent anywhere.
 // ============================================================================
 
 @Composable
-internal fun SmartToolsPage(settings: KeyboardSettings) {
+internal fun PastingTypingSection() {
     val context = LocalContext.current
     BetaPrefs.init(context)
-    var tick by remember { mutableIntStateOf(0) }
-    var cardMode by remember { mutableStateOf(BetaPrefs.prefs(context).getString(BetaPrefs.CARD_TINT, "mix") ?: "mix") }
-    var cardPicker by remember { mutableStateOf(false) }
-
-    InfoCard(Icons.Rounded.Info, "Tools that came in the 12.0 test versions. Everything runs on this phone and nothing is sent anywhere.")
-
     // ---- typing tools
     SettingsSection("Pasting and typing") {
         BetaToggle(Icons.Rounded.Link, "Clean links when pasting", "Removes utm_*, fbclid, gclid and similar. Search words, video ids and page numbers are never touched", BetaPrefs.LINK_CLEANER, true)
@@ -55,8 +49,12 @@ internal fun SmartToolsPage(settings: KeyboardSettings) {
         BetaToggle(Icons.Rounded.Spellcheck, "Russian dash", "A hyphen between two words becomes a dash when you press space (Russian, Ukrainian, Belarusian)", BetaPrefs.RU_DASH, false)
         BetaToggle(Icons.Rounded.Translate, "Switch layout to the script in the field", "When a field already holds text in another writing system, the layout changes to the enabled language that writes it", BetaPrefs.AUTO_SCRIPT, false)
     }
+}
 
-
+@Composable
+internal fun KeyAccuracySection() {
+    val context = LocalContext.current
+    BetaPrefs.init(context)
     // ---- key accuracy
     var heat by remember { mutableIntStateOf(0) }
     SettingsSection("Key accuracy", collapsible = true) {
@@ -66,7 +64,7 @@ internal fun SmartToolsPage(settings: KeyboardSettings) {
             BetaPrefs.KEY_HEATMAP, false
         ) { heat++ }
         LaunchedEffect(heat) { withContext(Dispatchers.IO) { KeyAccuracyStore.ensureLoaded(context) } }
-        val rows = remember(heat, tick) { KeyAccuracyStore.data.rows(20).take(8) }
+        val rows = remember(heat) { KeyAccuracyStore.data.rows(20).take(8) }
         if (rows.isEmpty()) DiagRow("Most missed keys", "not enough presses yet")
         for (r in rows) DiagRow(
             r.key.uppercase() + "  (" + r.presses + ")",
@@ -74,8 +72,13 @@ internal fun SmartToolsPage(settings: KeyboardSettings) {
         )
         ActionItem(Icons.Rounded.DeleteOutline, "Delete the accuracy table", null, onClick = { KeyAccuracyStore.reset(context); heat++ })
     }
+}
 
-
+@Composable
+internal fun SafeModeSection() {
+    val context = LocalContext.current
+    BetaPrefs.init(context)
+    var tick by remember { mutableIntStateOf(0) }
     // ---- safe mode and update health
     SettingsSection("Safe mode and updates") {
         BetaToggle(
@@ -107,9 +110,14 @@ internal fun SmartToolsPage(settings: KeyboardSettings) {
             })
         }
     }
-    SnippetsSection()
-    PartsSection()
-    AutoBackupSection()
+}
+
+@Composable
+internal fun SettingsLookSections() {
+    val context = LocalContext.current
+    BetaPrefs.init(context)
+    var cardMode by remember { mutableStateOf(BetaPrefs.prefs(context).getString(BetaPrefs.CARD_TINT, "mix") ?: "mix") }
+    var cardPicker by remember { mutableStateOf(false) }
     SettingsSection("Settings look") {
         BetaToggle(
             Icons.Rounded.Palette, "New settings look",
@@ -148,8 +156,11 @@ internal fun SmartToolsPage(settings: KeyboardSettings) {
     SettingsSection("App icon") {
         AppIconPicker()
     }
+}
 
-
+@Composable
+internal fun ThemeContrastSection(settings: KeyboardSettings) {
+    val context = LocalContext.current
     // ---- theme contrast
     SettingsSection("Theme contrast", collapsible = true) {
         val palette = rememberKeyPalette(settings)
@@ -190,8 +201,11 @@ internal fun SmartToolsPage(settings: KeyboardSettings) {
             }
         }
     }
+}
 
-
+@Composable
+internal fun ChangedSettingsSection() {
+    val context = LocalContext.current
     // ---- changed settings
     var changedTick by remember { mutableIntStateOf(0) }
     SettingsSection("Changed settings", collapsible = true) {

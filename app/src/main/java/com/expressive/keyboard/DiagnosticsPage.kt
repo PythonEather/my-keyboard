@@ -26,7 +26,7 @@ import kotlin.math.roundToInt
 
 // ============================================================================
 // «Diagnostics» (12.0.0): numbers for every performance change, language packs and the slow-frame log. The tools that began as
-// beta features (safe mode, link cleaner, key accuracy, changed settings ...) are on the «Smart tools» page. Everything here is
+// beta features (safe mode, link cleaner, key accuracy, changed settings ...) are on its Health tab. Everything here is
 // local: nothing is sent anywhere, and nothing in a report is text that was typed.
 // ============================================================================
 
@@ -81,7 +81,14 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
     }
 
     val tab = LocalPageTabs.current?.selected ?: DIAG_TAB_REPORTS
-    if (tab != DIAG_TAB_REPORTS) {
+    if (tab == DIAG_TAB_HEALTH) {
+        BetaHero(uiL("Health", "Здоровье"), uiL("Safe mode, parts, accuracy and your changes", "Безопасный режим, части, точность и ваши изменения"), Icons.Rounded.HealthAndSafety)
+        SafeModeSection()
+        PartsSection()
+        KeyAccuracySection()
+        ThemeContrastSection(settings)
+        ChangedSettingsSection()
+    } else if (tab != DIAG_TAB_REPORTS) {
         // the time window is shared by the live tabs
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (tab != DIAG_TAB_THREADS) WindowPicker(win) { win = it }
@@ -98,6 +105,7 @@ internal fun DiagnosticsPage(settings: KeyboardSettings) {
 }
 
 internal const val DIAG_TAB_REPORTS = 4
+internal const val DIAG_TAB_HEALTH = 5
 
 /** The old Diagnostics page: numbers, language packs, benchmarks, tests and logs. It is the Reports tab. */
 @Composable

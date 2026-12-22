@@ -141,8 +141,6 @@ import kotlin.math.sqrt
 @Composable
 internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
     val context = LocalContext.current
-    var giphyDialog by remember { mutableStateOf(false) }
-    var klipyDialog by remember { mutableStateOf(false) }
     var catDialog by remember { mutableStateOf(false) }
     var catSecret by remember { mutableStateOf(false) }
     var keyDialog by remember { mutableStateOf<String?>(null) }
@@ -611,7 +609,15 @@ internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
             catDialog = false
         }
     }
-    if (part == SettingsPage.CLIPBOARD) SettingsSection("GIF") {
+}
+
+/** GIF search keys. Lives in Colours and background -> Effects. */
+@Composable
+internal fun GifSection(settings: KeyboardSettings) {
+    val context = LocalContext.current
+    var giphyDialog by remember { mutableStateOf(false) }
+    var klipyDialog by remember { mutableStateOf(false) }
+    SettingsSection("GIF") {
         val builtIn = BuildConfig.KLIPY_API_KEY.isNotBlank() || BuildConfig.GIPHY_API_KEY.isNotBlank()
         if (builtIn) InfoCard(Icons.Rounded.GifBox, "Поиск GIF уже работает — свой ключ не нужен. Можно указать свой, если хотите.")
         ActionItem(

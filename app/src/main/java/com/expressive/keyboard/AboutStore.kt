@@ -151,7 +151,7 @@ private fun storeOpen(context: Context, url: String) {
 }
 
 @Composable
-internal fun AboutPage() {
+internal fun AboutPage(onNavigate: (SettingsPage) -> Unit) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -288,6 +288,13 @@ internal fun AboutPage() {
                 fast = !fast
                 Updater.setSegmented(context, fast)
             }
+        }
+
+        AboutGroup(Modifier.introReveal(intro, 5)) {
+            AboutRow(
+                0, 1, uiL("Beta program", "Бета-программа"), uiL("Try test versions early, leave any time", "Ранние тестовые версии, выйти можно всегда"),
+                icon = Icons.Rounded.Bolt, open = false
+            ) { onNavigate(SettingsPage.BETA_PROGRAM) }
         }
 
         // ---- the last crash, only when there is one

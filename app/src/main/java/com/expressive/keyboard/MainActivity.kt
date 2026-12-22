@@ -200,11 +200,9 @@ enum class SettingsPage(val title: String, val subtitle: String, val icon: Image
     LAYOUT("Свои места клавиш", "Поменяйте местами любые клавиши: буквы, цифры, пробел, запятую, эмодзи…", Icons.Rounded.SwapHoriz, ExpressiveShapePreset.SUNNY_8),
     LONG_PRESS("Символы при удержании", "Свои символы на любой клавише: ғ на «г», $ на «d»", Icons.Rounded.TouchApp, ExpressiveShapePreset.FLOWER_6),
     ANIMATIONS("Анимации", "Нажатие клавиш, свои анимации, скорость, подсказки и панели", Icons.Rounded.Animation, ExpressiveShapePreset.CLOVER_4),
-    EXTRAS("Extra effects", "Press shockwave, tilt parallax, typing glow, edge swipe for one hand, cursor ticks", Icons.Rounded.AutoAwesome, ExpressiveShapePreset.SUNNY_8),
     AUTO_THEMES("Themes by app and time", "A theme for each app, and day and night themes by time or sunset", Icons.Rounded.DarkMode, ExpressiveShapePreset.FLOWER_6),
     LAYOUT_PROFILES("Layout profiles", "Save size, position, DPI and gaps under a name, switch, and share a profile as a file", Icons.Rounded.Straighten, ExpressiveShapePreset.CLOVER_4),
     TYPING_STATS("Typing stats", "Speed, streaks and most used words, kept on this phone only", Icons.Rounded.BarChart, ExpressiveShapePreset.COOKIE_12),
-    SMART_TOOLS("Smart tools", "Link cleaner, unit converter, safe mode, key accuracy, settings look, app icon and changed settings", Icons.Rounded.Tune, ExpressiveShapePreset.SUNNY_8),
     DIAGNOSTICS("Diagnostics", "Timings, memory, language packs and the slow-frame log", Icons.Rounded.Speed, ExpressiveShapePreset.CLOVER_4),
     BETA_PROGRAM("Beta program", "Try test versions before everyone else, and leave any time", Icons.Rounded.Bolt, ExpressiveShapePreset.FLOWER_6),
     TOOLBAR("Панель, эмодзи и иконки", "Кнопки панели инструментов, стиль эмодзи, свои иконки", Icons.Rounded.DragIndicator, ExpressiveShapePreset.FLOWER_6),
@@ -212,7 +210,7 @@ enum class SettingsPage(val title: String, val subtitle: String, val icon: Image
     MY_WORDS("Мой словарь", "Добавьте свои слова: с диакритикой, имена, термины", Icons.Rounded.MenuBook, ExpressiveShapePreset.SUNNY_8),
     TYPING("Подсказки и исправления", "Автоисправление, тире, заглавные буквы, ИИ-исправление, инкогнито", Icons.Rounded.Spellcheck, ExpressiveShapePreset.SUNNY_8),
     GESTURES("Жесты и скорость", "Свайп-набор, свайпы по пробелу и ⌫, удержание, парные скобки", Icons.Rounded.Gesture, ExpressiveShapePreset.CLOVER_4),
-    CLIPBOARD("Буфер обмена и GIF", "История, сколько хранить, скриншоты в буфере, GIF", Icons.Rounded.ContentPaste, ExpressiveShapePreset.FLOWER_6),
+    CLIPBOARD("Буфер обмена", "История, шаблоны, вставка и ввод", Icons.Rounded.ContentPaste, ExpressiveShapePreset.FLOWER_6),
     FEEDBACK("Вибрация и звук", "Сила, длительность и характер отклика", Icons.Rounded.Vibration, ExpressiveShapePreset.COOKIE_12),
     POWER("Энергосбережение", "Когда включается и что при этом выключается", Icons.Rounded.BatterySaver, ExpressiveShapePreset.CLOVER_4),
     PLUGINS("Плагины и моды", "Скрипты, свои панели и кнопки, рисование поверх клавиатуры, темы", Icons.Rounded.Extension, ExpressiveShapePreset.FLOWER_6),
@@ -224,6 +222,7 @@ enum class SettingsPage(val title: String, val subtitle: String, val icon: Image
         get() = when (this) {
             THEME_EDITOR -> THEMES
             LONG_PRESS -> KEYS
+            BETA_PROGRAM -> ABOUT
             else -> HOME
         }
 }
@@ -404,8 +403,9 @@ internal fun SettingsPageScaffold(
     }
     val bodyAlpha by animateFloatAsState(if (bodyReady) 1f else 0f, tween(160), label = "bodyReveal")
     val showTest = page in setOf(SettingsPage.SIZE, SettingsPage.KEYS, SettingsPage.LAYOUT, SettingsPage.LANGUAGES,
-        SettingsPage.GESTURES, SettingsPage.TYPING, SettingsPage.FEEDBACK, SettingsPage.EXTRAS)
-    // every page except Home and About gets the new look, unless it is turned off in Smart tools (read when a page opens)
+        SettingsPage.GESTURES, SettingsPage.TYPING, SettingsPage.FEEDBACK) ||
+        (page == SettingsPage.COLORS && tabIndex == COLORS_EFFECTS_TAB)
+    // every page except Home and About gets the new look, unless it is turned off in Themes -> App (read when a page opens)
     val appContext = LocalContext.current
     val newLook = remember(page) {
         page != SettingsPage.HOME && page != SettingsPage.ABOUT &&
@@ -413,9 +413,10 @@ internal fun SettingsPageScaffold(
     }
     val cardTint = remember(page) { readCardTint(appContext) }
     // 12.1.0 alpha 35: wavy sliders (Diagnostics), read when a page opens
-    val wavySliders = BetaPrefs.wavySliders || page in EXPRESSIVE_PAGES
-    val wavePhase = rememberWavePhase(page in EXPRESSIVE_PAGES)
-    // 12.1.0 alpha 31: "Fading top bar" (Smart tools). The header floats over the page; a page with fixed parts above its scrolling part starts
+    val effectsOpen = page == SettingsPage.COLORS && tabIndex == COLORS_EFFECTS_TAB
+    val wavySliders = BetaPrefs.wavySliders || page in EXPRESSIVE_PAGES || effectsOpen
+    val wavePhase = rememberWavePhase(page in EXPRESSIVE_PAGES || effectsOpen)
+    // 12.1.0 alpha 31: "Fading top bar" (Themes -> App). The header floats over the page; a page with fixed parts above its scrolling part starts
     // below the header, a page without them (the main menu) scrolls under it.
     val fadeBar = remember(page) { runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.FADE_TOP_BAR, true) }.getOrDefault(true) }
     val fixedAbove = newLook || showTest || tabInfo != null || page == SettingsPage.ANIMATIONS
@@ -508,17 +509,15 @@ internal fun SettingsPageScaffold(
                         }
                         SettingsPage.THEME_EDITOR -> ThemeEditorPage(settings, onNavigate)
                         SettingsPage.ANIMATIONS -> AnimationsPage(settings)
-                        SettingsPage.EXTRAS -> ExtrasPage(settings)
                         SettingsPage.AUTO_THEMES -> AutoThemesPage(settings)
                         SettingsPage.LAYOUT_PROFILES -> LayoutProfilesPage()
                         SettingsPage.TYPING_STATS -> TypingStatsPage(settings)
-                        SettingsPage.SMART_TOOLS -> {
-                            SmartToolsPage(settings)
-                            MergedTab(tabInfo) { BetaProgramPage() }
-                        }
                         SettingsPage.DIAGNOSTICS -> DiagnosticsPage(settings)
                         SettingsPage.BETA_PROGRAM -> BetaProgramPage()
-                        SettingsPage.COLORS -> ColorsPage(settings)
+                        SettingsPage.COLORS -> {
+                            ColorsPage(settings)
+                            MergedTab(tabInfo) { EffectsTab(settings) }
+                        }
                         SettingsPage.SIZE -> {
                             KeyboardSizePage(settings)
                             MergedTab(tabInfo) { LayoutProfilesPage() }
@@ -540,11 +539,16 @@ internal fun SettingsPageScaffold(
                             MergedTab(tabInfo) { TypingStatsPage(settings) }
                         }
                         SettingsPage.GESTURES -> TypingPage(settings, SettingsPage.GESTURES)
-                        SettingsPage.CLIPBOARD -> TypingPage(settings, SettingsPage.CLIPBOARD)
+                        SettingsPage.CLIPBOARD -> {
+                            ClipboardTabHero(tabInfo?.selected ?: 0)
+                            TypingPage(settings, SettingsPage.CLIPBOARD)
+                            SnippetsSection()
+                            PastingTypingSection()
+                        }
                         SettingsPage.FEEDBACK -> FeedbackPage(settings)
                         SettingsPage.PLUGINS -> PluginTrustGate(settings, scrollable = false) { PluginsPage(settings) }
                         SettingsPage.BACKUP -> BackupPage()
-                        SettingsPage.ABOUT -> AboutPage()
+                        SettingsPage.ABOUT -> AboutPage(onNavigate)
                     }
                 }
                 }
@@ -737,7 +741,7 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
         }
         if (!editingPins) {
             val looks = PluginSettingsLayout.arrange(
-                listOf(SettingsPage.SIZE, SettingsPage.KEYS, SettingsPage.THEMES, SettingsPage.COLORS, SettingsPage.ANIMATIONS, SettingsPage.EXTRAS), layout
+                listOf(SettingsPage.SIZE, SettingsPage.KEYS, SettingsPage.THEMES, SettingsPage.COLORS, SettingsPage.ANIMATIONS), layout
             ).filter { it !in pins }
             if (looks.isNotEmpty()) {
                 if (grid) {
@@ -753,7 +757,7 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
             }
             val groups = listOf(
                 "Ввод" to listOf(SettingsPage.LANGUAGES, SettingsPage.GESTURES, SettingsPage.TYPING, SettingsPage.FEEDBACK),
-                "Инструменты" to listOf(SettingsPage.LAYOUT, SettingsPage.TOOLBAR, SettingsPage.CLIPBOARD, SettingsPage.SMART_TOOLS, SettingsPage.PLUGINS),
+                "Инструменты" to listOf(SettingsPage.LAYOUT, SettingsPage.TOOLBAR, SettingsPage.CLIPBOARD, SettingsPage.PLUGINS),
                 "Приложение" to listOf(SettingsPage.POWER, SettingsPage.BACKUP, SettingsPage.DIAGNOSTICS, SettingsPage.ABOUT)
             )
             for ((title, allPages) in groups) {

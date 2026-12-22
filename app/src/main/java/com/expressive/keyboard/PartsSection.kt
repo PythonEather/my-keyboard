@@ -13,7 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 private fun pt(en: String, ru: String) = if (I18n.lang == "ru") ru else en
 
 /**
- * 12.1.0 beta 5, Settings -> Diagnostics -> Smart tools: the parts of the keyboard that fail on their own (3D layers, physics, plugin
+ * 12.1.0 beta 5, Settings -> Diagnostics -> Health: the parts of the keyboard that fail on their own (3D layers, physics, plugin
  * microphone, word predictor, plugins), how many failures each has lately, and a button to turn a part back on after the part guard
  * switched it off.
  */

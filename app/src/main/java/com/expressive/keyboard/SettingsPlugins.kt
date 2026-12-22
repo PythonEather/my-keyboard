@@ -152,6 +152,7 @@ internal fun PluginsPage(settings: KeyboardSettings) {
     var expanded by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf<KeyboardPlugin?>(null) }
     var studioId by remember { mutableStateOf<String?>(null) }
+    var bulkOpen by remember { mutableStateOf(false) }
     var newPluginDialog by remember { mutableStateOf(false) }
     // 12.1.0 beta 79: the PocketLight button plays the intro and then opens the Studio start screen (no "coming soon" page, no alpha warning)
     var introOpen by remember { mutableStateOf(false) }
@@ -347,6 +348,11 @@ internal fun PluginsPage(settings: KeyboardSettings) {
             val group: @Composable (List<KeyboardPlugin>) -> Unit = { list ->
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) { list.forEachIndexed { i, p -> card(i, list.size, p) } }
             }
+            if (user.isNotEmpty()) FilledTonalButton(onClick = { bulkOpen = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Icon(Icons.Rounded.DeleteSweep, null)
+                Spacer(Modifier.width(10.dp))
+                Text(uiL("Delete several", "Удалить несколько"), fontWeight = FontWeight.Bold)
+            }
             val testName = Regex("\\b(benchmark|test)", RegexOption.IGNORE_CASE)
             val (tests, mine) = user.filter { match(it) }.partition { testName.containsMatchIn(it.name) }
             if (query.isNotBlank() || onlyOn) {
@@ -479,6 +485,7 @@ internal fun PluginsPage(settings: KeyboardSettings) {
             dismissButton = { TextButton(enabled = !linkBusy, onClick = { linkDialog = false }) { Text(tr("Отмена")) } }
         )
     }
+    if (bulkOpen) BulkDeletePage(user, settings) { bulkOpen = false }
     confirmDelete?.let { p ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },

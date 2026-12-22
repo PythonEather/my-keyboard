@@ -712,7 +712,7 @@ internal fun GifPanel(state: KeyboardState, actions: KeyboardActions, settings: 
         }
         if (!online) {
             Text(
-                tr("Сейчас — встроенная подборка. Чтобы искать любые GIF, добавьте бесплатный ключ KLIPY в настройках → «Буфер обмена и GIF»."),
+                tr("Сейчас — встроенная подборка. Чтобы искать любые GIF, добавьте бесплатный ключ KLIPY в настройках → «Цвета и фон» → Effects."),
                 color = palette.muted, fontFamily = font, fontSize = 12.sp, lineHeight = 15.sp,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )

@@ -420,6 +420,7 @@ internal fun ThemesPage(settings: KeyboardSettings, onNavigate: (SettingsPage) -
             onImport = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*")) },
             onDeleteSkin = { confirmDelete = it }
         )
+        2 -> SettingsLookSections()
         else -> Unit
     }
 

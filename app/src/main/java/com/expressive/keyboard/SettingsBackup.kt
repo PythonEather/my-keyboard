@@ -164,6 +164,7 @@ internal fun BackupPage() {
         }
     }
     FullBackupSection()
+    AutoBackupSection()
     T9BackupSection()
     SettingsSection("Настройки") {
         ActionItem(Icons.Rounded.Upload, "Экспорт настроек", "Сохранить все параметры в .json", onClick = {

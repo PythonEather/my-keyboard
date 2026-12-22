@@ -31,13 +31,17 @@ object SettingsSearch {
             "Исправление текста ИИ", "Заглавная в начале предложения", "Точка двойным пробелом", "Два дефиса — длинное тире", "Тире", "Инкогнито", "Исправлять во всех приложениях", "Динамические зоны клавиш")
         add(SettingsPage.GESTURES, "Мгновенный ввод", "Свайп-набор", "След за пальцем", "Свайп вверх по клавише", "Удержание пробела",
             "Чувствительность свайпа по клавише", "Отправка долгим нажатием Enter", "Задержка удержания Enter", "Парные скобки", "Свайп по пробелу", "Скорость курсора по пробелу", "Скорость курсора вверх-вниз", "Свайп влево по ⌫", "Задержка удержания")
-        add(SettingsPage.CLIPBOARD, "История буфера", "Сколько хранить", "Сколько записей", "Скриншоты в буфер", "Категории буфера", "Создать категорию", "Создать скрытую категорию", "Ключ GIPHY API", "Ключ KLIPY",
+        add(SettingsPage.CLIPBOARD, "История буфера", "Сколько хранить", "Сколько записей", "Скриншоты в буфер", "Категории буфера", "Создать категорию", "Создать скрытую категорию",
             "Long copied text", "Save as a file above", "Where to save", "Delete files after", "Keep the newest", "Delete all long texts")
         add(SettingsPage.FEEDBACK, "Вибрация при нажатии", "Характер отклика", "Длительность", "Сила", "Звук нажатия", "Громкость", "Свой звук нажатия")
         add(SettingsPage.PLUGINS, "Импорт из файла", "Импорт из буфера обмена", "Сохранить пример мода (.js)", "Сохранить пример плагина")
-        add(SettingsPage.SMART_TOOLS, "Smart tools", "Safe mode", "Clean links when pasting", "Paste as plain text", "Unit converter",
-            "One-time codes", "Key accuracy", "Changed settings", "Check after an update", "Quotation marks of the language", "Russian dash",
-            "Theme contrast", "New settings look", "Section card colour", "App icon")
+        add(SettingsPage.CLIPBOARD, "Snippets", "Clean links when pasting", "Paste as plain text", "Unit converter", "One-time codes",
+            "Quotation marks of the language", "Russian dash")
+        add(SettingsPage.DIAGNOSTICS, "Safe mode", "Check after an update", "Parts of the keyboard", "Key accuracy", "Theme contrast", "Changed settings")
+        add(SettingsPage.THEMES, "New settings look", "Section card colour", "App icon")
+        add(SettingsPage.BACKUP, "Automatic backup")
+        add(SettingsPage.COLORS, "Effects", "Extra effects", "Press shockwave", "Tilt parallax", "Ambient glow", "Typing glow", "Key glow",
+            "Edge swipe for one hand", "Space bar cursor ticks", "GIF", "Ключ KLIPY", "Ключ GIPHY API")
         add(SettingsPage.DIAGNOSTICS, "Diagnostics", "Collect timings", "Slow-frame log", "Language packs", "All numbers", "Write to disk later")
         add(SettingsPage.BETA_PROGRAM, "Beta program", "Join the beta program", "Leave the beta program", "Beta updates", "Test versions")
         add(SettingsPage.BACKUP, "Экспорт настроек", "Импорт настроек", "Сбросить настройки", "Очистить выученные слова", "Очистить недавние эмодзи")

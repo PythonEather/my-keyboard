@@ -1399,12 +1399,17 @@ object PluginRepository {
         return plugin
     }
 
-    fun delete(context: Context, id: String) {
+    fun delete(context: Context, id: String) = deleteMany(context, listOf(id))
+
+    /** Removes several plugins and reads the list again only once. */
+    fun deleteMany(context: Context, ids: Collection<String>) {
         val app = context.applicationContext
-        File(File(app.filesDir, DIR), "$id.json").delete()
-        PluginParser.mediaDir(app, id).deleteRecursively()
-        UserPictures.dir(app, id).deleteRecursively()   // pictures chosen in the plugin's `image` settings
-        linkPrefs(app).edit().remove(id).apply()
+        for (id in ids) {
+            File(File(app.filesDir, DIR), "$id.json").delete()
+            PluginParser.mediaDir(app, id).deleteRecursively()
+            UserPictures.dir(app, id).deleteRecursively()   // pictures chosen in the plugin's `image` settings
+            linkPrefs(app).edit().remove(id).apply()
+        }
         reload(app)
     }
 

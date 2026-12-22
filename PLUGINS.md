@@ -1687,7 +1687,7 @@ A plugin with `"settings_layout"` in `permissions` may add a `settingsLayout` bl
 - `pinned` — pages shown first in their own section named after the plugin. `order` — the order of the remaining pages inside
   their groups. `hidden` — pages removed from the home screen (the Settings search still finds them).
 - Page names: `whats_new`, `themes`, `theme_editor`, `colors`, `size`, `keys`, `layout`, `long_press`, `animations`,
-  `toolbar`, `languages`, `my_words`, `typing`, `gestures`, `clipboard`, `feedback`, `typing_stats`, `smart_tools`, `diagnostics`, `beta_program`,
+  `toolbar`, `languages`, `my_words`, `typing`, `gestures`, `clipboard`, `feedback`, `typing_stats`, `diagnostics`, `beta_program`,
   `power`, `plugins`, `backup`, `about`.
 - `plugins`, `backup` and `about` can never be hidden. The home screen shows a row to restore the normal order, and the user can
   turn the whole feature off in Settings → Plugins → Plugin security. If several plugins have a block, the first enabled one wins.

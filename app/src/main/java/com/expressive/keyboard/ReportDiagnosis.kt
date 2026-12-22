@@ -367,7 +367,7 @@ internal object ReportDiagnosis {
                         ev,
                         listOf(
                             "Since beta 81 an automatic copy waits between files while the keyboard or a game screen is on. If it still shows here, the copy was inside one large file when the game opened.",
-                            "While testing, set the automatic backup to \"Only after updates\" (Settings -> Diagnostics -> Smart tools -> Automatic backup)."
+                            "While testing, set the automatic backup to \"Only after updates\" (Settings -> Backup -> Automatic backup)."
                         ),
                         "Play 3 minutes after the setting change; the backup thread should be gone from the thread list."
                     )
