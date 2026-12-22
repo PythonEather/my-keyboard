@@ -397,7 +397,7 @@ function checkManifest(file, m) {
   if (!m.id || typeof m.id !== "string") fail(file, 'manifest has no "id"');
   if (!m.name) warn(file, 'manifest has no "name"');
   for (const p of m.permissions || []) {
-    if (!["network", "read_text", "clipboard", "launch", "ai", "sensors", "microphone", "app_info", "screen", "media", "settings_layout", "toolbar_layout"].includes(p)) {
+    if (!["network", "read_text", "clipboard", "launch", "ai", "sensors", "microphone", "app_info", "screen", "media", "notifications", "settings_layout", "toolbar_layout"].includes(p)) {
       fail(file, `unknown permission "${p}"`);
     }
   }

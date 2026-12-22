@@ -1,5 +1,6 @@
 package com.expressive.keyboard
 
+import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
@@ -13,16 +14,30 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
 import android.util.Base64
 import android.view.KeyEvent
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
 
 /**
- * Entry point that makes Android let the keyboard read media sessions ("Notification access"). It never looks at
- * notifications: both notification callbacks are left as they are, only the media-session API uses this component.
+ * Entry point for "Notification access": media sessions, and telling plugins with the "notifications" permission which
+ * app posted a notification. The title and text of a notification are never read.
  */
 class MediaListenerService : NotificationListenerService() {
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        val n = sbn?.notification ?: return
+        val pkg = sbn.packageName
+        val skip = Notification.FLAG_ONGOING_EVENT or Notification.FLAG_GROUP_SUMMARY
+        if (pkg == packageName || n.flags and skip != 0 || n.category == Notification.CATEGORY_TRANSPORT) return
+        Handler(Looper.getMainLooper()).post {
+            val label = runCatching {
+                packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+            }.getOrDefault(pkg)
+            ScriptHost.notificationPosted(pkg, label)
+        }
+    }
+
     override fun onListenerConnected() = MediaBridge.accessChanged(applicationContext)
     override fun onListenerDisconnected() = MediaBridge.stop()
 }

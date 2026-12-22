@@ -71,7 +71,7 @@ internal data class SensitiveUse(val id: String, val name: String, val perms: Se
 
 internal object PluginSafety {
     /** Permissions that give a plugin access to what the user types, hears, does or plays. */
-    val SENSITIVE = setOf("read_text", "clipboard", "microphone", "sensors", "media", "app_info")
+    val SENSITIVE = setOf("read_text", "clipboard", "microphone", "sensors", "media", "notifications", "app_info")
 
     fun label(perm: String): String = when (perm) {
         "read_text" -> tr("typed text")
@@ -79,6 +79,7 @@ internal object PluginSafety {
         "microphone" -> tr("microphone level")
         "sensors" -> tr("motion sensors")
         "media" -> tr("now playing")
+        "notifications" -> tr("notification apps")
         "app_info" -> tr("current app")
         else -> perm
     }
@@ -297,7 +298,7 @@ private fun BoxScope.SecurityDetails(uses: List<SensitiveUse>, trusted: Set<Stri
                                 if ("network" in u.perms) " · " + tr("internet") else "",
                             color = muted, fontSize = 12.sp
                         )
-                        for (perm in listOf("microphone", "read_text", "clipboard", "media", "sensors", "app_info")) {
+                        for (perm in listOf("microphone", "read_text", "clipboard", "media", "notifications", "sensors", "app_info")) {
                             val n = mine[perm] ?: 0
                             if (n > 0) Text(tr(SecurityLogic.countVerb(perm)) + " " + n + " " + tr(if (n == 1) "time" else "times"), color = muted, fontSize = 12.sp)
                         }

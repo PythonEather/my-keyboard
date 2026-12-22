@@ -406,7 +406,7 @@ object ScriptHost {
         "typing" to "read_text",
         "clipboard" to "clipboard",
         "tilt" to "sensors", "gyro" to "sensors", "shake" to "sensors", "audio" to "microphone", "app" to "app_info",
-        "media" to "media"
+        "media" to "media", "notification" to "notifications"
     )
 
     private const val MAX_LOG_LINES = 300
@@ -1391,6 +1391,17 @@ object ScriptHost {
     private val running = HashSet<String>()
 
     fun emit(event: String, vararg args: Any?): List<Any?> = emitWithBudget(event, null, args)
+
+    private val notifiedAt = HashMap<String, Long>()
+
+    /** A new notification: only which app sent it, never its title or text. Only while the keyboard is on screen. */
+    fun notificationPosted(pkg: String, app: String) {
+        if (!shown || privateMode || !has("notification")) return
+        val now = SystemClock.uptimeMillis()
+        if (now - (notifiedAt[pkg] ?: -10_000L) < 2000L) return
+        notifiedAt[pkg] = now
+        emit("notification", mapOf("package" to pkg, "app" to app))
+    }
 
     /** The time limit of one "frame" call of [m]: [FRAME_LIMIT_MS], unless the mod asked for more or the switch is off. */
     private fun frameLimitOf(m: Mod): Long = when {

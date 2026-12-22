@@ -24,7 +24,7 @@ internal object SecurityLogic {
     data class Reason(val kind: Kind, val perms: Set<String>)
 
     /** Order in which one permission is picked to name a chip when several are in use. */
-    private val ORDER = listOf("microphone", "read_text", "clipboard", "media", "sensors", "app_info")
+    private val ORDER = listOf("microphone", "read_text", "clipboard", "media", "notifications", "sensors", "app_info")
 
     fun primary(perms: Set<String>): String = ORDER.firstOrNull { it in perms } ?: perms.firstOrNull() ?: ""
 
@@ -68,7 +68,7 @@ internal object SecurityLogic {
 
     /** The cases that count as danger: the microphone, or text, clipboard or media together with internet access. */
     fun dangerous(perms: Set<String>, live: Set<String>): Boolean =
-        "microphone" in live || ("network" in perms && live.any { it == "read_text" || it == "clipboard" || it == "media" })
+        "microphone" in live || ("network" in perms && live.any { it == "read_text" || it == "clipboard" || it == "media" || it == "notifications" })
 
     /**
      * Whether a danger reminder (red chip and a short shake) starts now.
@@ -88,6 +88,7 @@ internal object SecurityLogic {
         "microphone" -> "mic live"
         "sensors" -> "reading motion"
         "media" -> "reading now playing"
+        "notifications" -> "seeing notifications"
         "app_info" -> "seeing current app"
         else -> perm
     }
@@ -105,6 +106,7 @@ internal object SecurityLogic {
         "microphone" -> "used the microphone"
         "sensors" -> "read motion sensors"
         "media" -> "read now playing"
+        "notifications" -> "saw a notification"
         "app_info" -> "saw the current app"
         else -> perm
     }
