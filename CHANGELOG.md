@@ -6,6 +6,8 @@ Expressive Keyboard Pro, an independent fork. Each version's full notes are in `
 
 - **Pill position:** the plugin pill now appears right above the keyboard and grows upwards. Dragging still moves it
 - **Notification pop-ups:** new `notifications` permission and `notification` event. Plugins learn only which app sent it
+- **Over other apps (optional):** a plugin with the `overlay` permission can keep its pill on screen with the keyboard closed
+- **Pill position is remembered**
 
 ## 12.2.0 beta 104
 

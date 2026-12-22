@@ -142,7 +142,7 @@ internal class ScriptStats {
 }
 
 /** Options of kb.screenOpen({ shape: "pill" }). */
-private class PillOptions(val animIn: String, val animOut: String, val timeoutMs: Long)
+private class PillOptions(val animIn: String, val animOut: String, val timeoutMs: Long, val overApps: Boolean)
 
 private class Mod(val plugin: KeyboardPlugin) {
     /** 12.2.0 beta 60: when the Lua heap of this plugin was last counted (uptime ms). */
@@ -329,6 +329,11 @@ object ScriptHost {
     /** Set while the pill plays its leaving animation: the close reason it will report. */
     var screenLeaving by mutableStateOf<String?>(null)
         private set
+    /** The open pill lives in its own window over other apps (PillOverlay), not in the keyboard window. */
+    var screenOverlay by mutableStateOf(false)
+        private set
+    val screenOwnerId: String? get() = screenOwner?.plugin?.id
+    private var overlayAskedAt = 0L
     private var pillBlockedMod: String? = null
     private var pillBlockedUntil = 0L
 
@@ -339,6 +344,23 @@ object ScriptHost {
             if (screenLeaving == null) screenLeaving = reason
         } else closeScreen(reason)
     }
+
+    /** Opens Android's "Display over other apps" page. Only from the visible keyboard, at most twice a minute. */
+    private fun askOverlay() {
+        val ctx = appContext ?: return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (!shown || android.provider.Settings.canDrawOverlays(ctx) || (overlayAskedAt != 0L && now - overlayAskedAt < 30_000L)) return
+        overlayAskedAt = now
+        runCatching {
+            ctx.startActivity(
+                android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + ctx.packageName))
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
+    /** A plugin that may draw over apps keeps getting media and notification events while the keyboard is closed. */
+    private fun overApps(m: Mod) = m.has("overlay") && appContext?.let { android.provider.Settings.canDrawOverlays(it) } == true
 
     private fun resizeScreen(m: Mod, w: Float, h: Float) {
         if (screenOwner !== m || screenMode != "floating" || !w.isFinite() || !h.isFinite()) return
@@ -624,6 +646,10 @@ object ScriptHost {
         screenTurn = 0
         screenPanel = null
         screenSize = null
+        screenPill = false
+        screenLeaving = null
+        screenOverlay = false
+        PillOverlay.hide()
         if (screenInActivity) {
             screenInActivity = false
             GameHost.finish()
@@ -814,7 +840,7 @@ object ScriptHost {
         ModSensors.sync(ctx, shown && (nativeTilt || DynShadow.enabled || DynShadow.parallaxOn) || usable && listens("tilt"), usable && listens("gyro"), usable && listens("shake"))
         ModAudio.sync(ctx, usable && !voiceBusy && mods.values.any { it.audio && it.has("microphone") })
         ModFx.usesPointer(!privateMode && listens("pointer"))
-        MediaBridge.sync(ctx, usable && listens("media"))
+        MediaBridge.sync(ctx, !privateMode && listens("media") && (shown || mods.values.any { overApps(it) && it.handlers["media"]?.isNotEmpty() == true }))
     }
 
     /** Plugin id -> permission -> how many times it was used or delivered since the plugin loaded. Counts only. */
@@ -1396,7 +1422,7 @@ object ScriptHost {
 
     /** A new notification: only which app sent it, never its title or text. Only while the keyboard is on screen. */
     fun notificationPosted(pkg: String, app: String) {
-        if (!shown || privateMode || !has("notification")) return
+        if (privateMode || !has("notification") || !(shown || mods.values.any { overApps(it) })) return
         val now = SystemClock.uptimeMillis()
         if (now - (notifiedAt[pkg] ?: -10_000L) < 2000L) return
         notifiedAt[pkg] = now
@@ -1419,6 +1445,8 @@ object ScriptHost {
                 val hs = m.handlers[event] ?: continue
                 val perm = EVENT_PERMS[event]
                 if (perm != null && (privateMode || !m.has(perm))) continue
+                // with the keyboard closed only the plugins that draw over apps hear about media and notifications
+                if ((event == "media" || event == "notification") && !shown && !overApps(m)) continue
                 // one cheap increment per delivery: the count shown in the security list (never what was delivered)
                 if (perm != null && perm in PluginSafety.SENSITIVE) m.counts.getOrPut(perm) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
                 for (h in hs.toList()) {
@@ -1611,6 +1639,8 @@ object ScriptHost {
         screenTimeout = pill?.timeoutMs ?: 0L
         screenLeaving = null
         screenSerial++
+        val ov = pill?.overApps == true && m.has("overlay") && appContext?.let { android.provider.Settings.canDrawOverlays(it) } == true
+        screenOverlay = ov
         m.screenGl = glKeysOf(m.overlay)
         screenKeys = keys
         screenPanel = panel
@@ -1639,6 +1669,7 @@ object ScriptHost {
             }, 1500L)
         }
         screenMode = mode
+        if (screenOverlay) appContext?.let { if (!PillOverlay.show(it)) screenOverlay = false } else PillOverlay.hide()
         // 12.1.0 beta 21: note that a plugin screen is open (a note that is still there at the next start means the process ended)
         appContext?.let { RunMarker.opened(it, m.plugin.id, if (screenInActivity) "$mode (own Activity)" else mode) }
         val hs = m.handlers["screen"] ?: return
@@ -1657,6 +1688,8 @@ object ScriptHost {
         screenOwner = null
         screenPill = false
         screenLeaving = null
+        screenOverlay = false
+        PillOverlay.hide()
         screenMode = null
         screenTurn = 0
         screenPanel = null
@@ -2804,7 +2837,8 @@ object ScriptHost {
                 PillOptions(
                     o["animIn"]?.toString()?.takeIf { it in anims } ?: "spring",
                     o["animOut"]?.toString()?.takeIf { it in anims } ?: "fade",
-                    (seconds.coerceAtMost(600.0) * 1000).toLong()
+                    (seconds.coerceAtMost(600.0) * 1000).toLong(),
+                    o["overApps"] == true
                 )
             } else null
             val size = if (pill != null) floatArrayOf((w ?: 320f).coerceIn(160f, 600f), (h ?: 64f).coerceIn(48f, 200f))
@@ -2814,6 +2848,12 @@ object ScriptHost {
                 if (studioPlugin == m.plugin.id) { if (mods[m.plugin.id] === m) studioScreen(m) }
                 else openScreen(m, mode, keys, panel, size, exit, turn, m.plugin.orientation, pill)
             }
+            true
+        }
+        def(kb, "overlayAllowed") { _ -> need(m, "overlay"); appContext?.let { android.provider.Settings.canDrawOverlays(it) } == true }
+        def(kb, "requestOverlay") { _ ->
+            need(m, "overlay")
+            main.post { askOverlay() }
             true
         }
         def(kb, "screenResize") { a ->

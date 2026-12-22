@@ -170,7 +170,7 @@ internal fun PluginsPage(settings: KeyboardSettings) {
         r.onSuccess { p ->
             Toast.makeText(context, message ?: tr("Плагин «{0}» установлен", tr(p.name)), Toast.LENGTH_SHORT).show()
             expanded = p.id
-            if (p.usesNetwork || p.permissions.any { it in setOf("read_text", "clipboard", "launch", "ai", "sensors", "microphone", "app_info", "screen", "media", "notifications", "settings_layout", "toolbar_layout") }) pendingNetwork = p
+            if (p.usesNetwork || p.permissions.any { it in setOf("read_text", "clipboard", "launch", "ai", "sensors", "microphone", "app_info", "screen", "media", "notifications", "overlay", "settings_layout", "toolbar_layout") }) pendingNetwork = p
         }.onFailure { Toast.makeText(context, tr("Ошибка: {0}", it.message), Toast.LENGTH_LONG).show() }
     }
     val modExampleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/javascript")) { uri: Uri? ->
@@ -511,6 +511,7 @@ internal fun PluginsPage(settings: KeyboardSettings) {
                         if ("app_info" in p.permissions) add("• " + tr("знать, в каком приложении вы печатаете"))
                         if ("media" in p.permissions) add("• " + tr("see what music is playing and control the player"))
                         if ("notifications" in p.permissions) add("• " + tr("see which app sent a notification (not what it says)"))
+                        if ("overlay" in p.permissions) add("• " + tr("show its pill over other apps, even when the keyboard is closed"))
                         if ("settings_layout" in p.permissions) add("• " + tr("arrange the Settings home screen: order, pinned and hidden pages"))
                         if ("toolbar_layout" in p.permissions) add("• " + tr("arrange the keyboard toolbar: button order and hidden buttons"))
                         if ("screen" in p.permissions) add("• " + trs("показывать свой экран: на весь экран или плавающей панелью поверх приложения"))
@@ -600,6 +601,7 @@ internal fun PluginCard(p: KeyboardPlugin, expanded: Boolean, onExpand: () -> Un
                                     "screen" -> trs("свой экран")
                                     "media" -> tr("music playing now and player controls")
                                     "notifications" -> tr("notification apps")
+                                    "overlay" -> tr("draws over apps")
                                     "settings_layout" -> tr("arranges the Settings screen")
                                     "toolbar_layout" -> tr("arranges the toolbar")
                                     else -> tr("интернет")

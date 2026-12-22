@@ -600,7 +600,7 @@ class ComposeKeyboardService : InputMethodService(),
         val h = window?.window?.decorView?.height ?: return
         if (h <= 0) return
         // beta 24: a screen in the game Activity leaves the keyboard window as it is
-        val mode = ScriptHost.screenMode?.takeUnless { ScriptHost.screenInActivity }
+        val mode = ScriptHost.screenMode?.takeUnless { ScriptHost.screenInActivity || ScriptHost.screenOverlay }
         // экран мода на весь экран: приложение не сжимается, касания ловит всё окно
         if (mode == "fullscreen") {
             outInsets.contentTopInsets = h
@@ -949,7 +949,7 @@ class ComposeKeyboardService : InputMethodService(),
         moveLifecycle(Lifecycle.State.CREATED)
         if (gameUp) return
         // экран мода не остаётся без клавиатуры: окно скрыто — экран закрыт
-        ScriptHost.closeScreen("hidden")
+        if (!ScriptHost.screenOverlay) ScriptHost.closeScreen("hidden")
         ScriptHost.emit("hide")
         ScriptHost.setVisible(false)
     }
@@ -966,6 +966,8 @@ class ComposeKeyboardService : InputMethodService(),
     }
 
     override fun onDestroy() {
+        ScriptHost.closeScreen("hidden")
+        PillOverlay.hide()
         SafeMode.endedOnPurpose(this)
         RunMarker.closed(this, sync = true)
         BackgroundBatch.flush()
