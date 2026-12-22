@@ -1378,6 +1378,7 @@ internal class Scene3dRenderer(
             }
         }
         frameGroupNs = System.nanoTime() - tGroups
+        if (stages.wantsCensus()) stages.drawSources = drawSources(useInst)
         var sunMat: FloatArray? = null
         val tShadow = System.nanoTime()
         val drawsBeforeShadow = frameDraws
@@ -2694,6 +2695,35 @@ internal class Scene3dRenderer(
         instCheck = 20
     }
 
+    /** For the report: which models the solid draw calls of this frame come from, and why some are drawn on their own. One frame, now and then. */
+    private fun drawSources(useInst: Boolean): String {
+        val names = HashMap<Int, String>()
+        for (m in models.values) for (p in m.parts) names[p.vbo] = m.key
+        val calls = HashMap<String, Int>()
+        val surfaces = HashMap<String, Int>()
+        fun count(part: GpuPart, draws: Int, items: Int) {
+            val name = names[part.vbo] ?: "other"
+            calls[name] = (calls[name] ?: 0) + draws
+            surfaces[name] = (surfaces[name] ?: 0) + items
+        }
+        var batched = 0
+        var alone = 0
+        var skinned = 0
+        var special = 0
+        if (useInst) for (i in 0 until groupCount) {
+            val g = groups[i]
+            if (g.seenCount > 0) { count(g.part, 1, g.seenCount); batched++ }
+        }
+        for (s in opaque) {
+            if (!s.seen || (useInst && s.inGroup)) continue
+            count(s.part, 1, 1)
+            if (s.part.skinned) skinned++ else if (s.mirror > 0f || s.shader != null) special++ else alone++
+        }
+        val top = calls.entries.sortedByDescending { it.value }.take(10)
+        return "Solid draw calls (one sample frame): $batched batched, $alone alone, $skinned skinned, $special mirror or shader file; see-through surfaces ${translucent.size}\n" +
+            top.joinToString("") { "  ${it.value} calls, ${surfaces[it.key]} surfaces: ${it.key.take(60)}\n" }
+    }
+
     /**
      * Sorts the opaque surfaces that can share one call into groups (same model part, picture and flags; colour, matrices and
      * shininess differ per instance), writes their numbers into one buffer and sends it to the GPU. Within a group the surfaces in view come
@@ -2725,7 +2755,7 @@ internal class Scene3dRenderer(
         var w = 0
         for (i in 0 until groupCount) {
             val g = groups[i]
-            if (g.items.size < InstanceLayout.MIN_GROUP) { g.items.clear(); continue }
+            if (g.items.size < InstanceLayout.MIN_SOLID_GROUP) { g.items.clear(); continue }
             if (i != w) { groups[i] = groups[w]; groups[w] = g }
             w++
         }

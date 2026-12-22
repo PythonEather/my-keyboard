@@ -17,6 +17,7 @@ internal class FrameStages {
     var shadowNs = 0L
     var shadowDraws = 0
     var skyNs = 0L
+    var drawSources = ""
 
     // since the renderer started
     var built = 0
@@ -71,6 +72,7 @@ internal class FrameStages {
             "Objects per frame: ${avg(0)} in the scene = ${avg(1)} hidden, ${avg(2)} in merged buffers, ${avg(3)} beyond draw distance, ${avg(4)} tiny, ${avg(5)} out of view, the rest drawn\n" +
             "Surfaces ${avg(6)}, draw calls ${avg(7)}, GL calls ${avg(8)}\n" +
             "Merged groups since the start: $built made, $dropped dropped\n" +
+            drawSources +
             census
 
     private companion object {

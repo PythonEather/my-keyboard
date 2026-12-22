@@ -42,7 +42,7 @@ android {
         }
         // Only phones: 32-bit and 64-bit ARM. Builds (and compiles Jolt for) two ABIs instead of four, one APK holds both
         ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            abiFilters += (project.findProperty("abi") as String?)?.let { listOf(it) } ?: listOf("armeabi-v7a", "arm64-v8a")
         }
         vectorDrawables {
             useSupportLibrary = true

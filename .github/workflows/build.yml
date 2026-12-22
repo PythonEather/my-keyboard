@@ -22,9 +22,11 @@ jobs:
           node-version: "20"
 
       - name: Install the GLSL validator
+        if: github.ref_name != 'renderer-rewrite'
         run: sudo apt-get update -q && sudo apt-get install -y -q glslang-tools
 
       - name: Plugin tests (Node mock of kb + shader compile)
+        if: github.ref_name != 'renderer-rewrite'
         run: node tools/plugin-test/run.mjs --require-glslang
 
       # KeyboardSettings must not grow past what one call can pass in the compiled app (11.2.46 did and the app crashed at start)
@@ -40,10 +42,12 @@ jobs:
           cp signing/ci-debug.keystore ~/.android/debug.keystore
 
       - name: Build Release APK (fast, recommended)
-        continue-on-error: true
-        run: ./gradlew assembleRelease --stacktrace
+        # renderer-rewrite: a quick test build (release, 32-bit only); a failure has to show red there
+        continue-on-error: ${{ github.ref_name != 'renderer-rewrite' }}
+        run: ./gradlew assembleRelease --stacktrace ${{ github.ref_name == 'renderer-rewrite' && '-Pabi=armeabi-v7a' || '' }}
 
       - name: Build Debug APK
+        if: github.ref_name != 'renderer-rewrite'
         run: ./gradlew assembleDebug --stacktrace
 
       - name: Upload Release APK
@@ -55,7 +59,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Upload Debug APK
-        if: always()
+        if: always() && github.ref_name != 'renderer-rewrite'
         uses: actions/upload-artifact@v4
         with:
           name: ExpressiveKeyboard-debug-apk

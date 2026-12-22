@@ -30,6 +30,9 @@ internal object InstanceLayout {
     /** A group of fewer surfaces than this is drawn the old way: setting up the instance attributes costs about as much as it saves. */
     const val MIN_GROUP = 3
 
+    /** Solid surfaces: since the parts keep their instancing vertex arrays, two of a kind are already worth one call. */
+    const val MIN_SOLID_GROUP = 2
+
     /** Writes one instance at [at] (in floats) of [dst]. [model] holds 16 numbers, [normal] 9, [color] 4 and [emissive] 3. */
     fun write(dst: FloatArray, at: Int, model: FloatArray, normal: FloatArray, color: FloatArray, emissive: FloatArray, specular: Float, shininess: Float) {
         System.arraycopy(model, 0, dst, at + OFF_MODEL, 16)

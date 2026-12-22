@@ -1084,6 +1084,9 @@ object PluginRepository {
         private set
 
     @Volatile private var loaded = false
+    /** How long the last read of all the plugin files took, for the report. */
+    @Volatile var loadMs = -1L
+        private set
 
     fun ensureLoaded(context: Context) {
         if (loaded) return
@@ -1092,6 +1095,7 @@ object PluginRepository {
     }
 
     fun reload(context: Context) {
+        val started = android.os.SystemClock.elapsedRealtime()
         val app = context.applicationContext
         val errs = ArrayList<String>()
         val list = ArrayList<KeyboardPlugin>()
@@ -1133,6 +1137,7 @@ object PluginRepository {
         plugins = list
         errors = errs
         recompute(app)
+        loadMs = android.os.SystemClock.elapsedRealtime() - started
     }
 
     /** Simple mode stops the plugin scripts and starts them again when it ends. */

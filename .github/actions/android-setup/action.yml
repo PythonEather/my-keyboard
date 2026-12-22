@@ -12,6 +12,9 @@ runs:
 
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v5
+      with:
+        # other branches save their build cache too, not only main
+        cache-read-only: false
 
     - name: Set up Android NDK
       shell: bash

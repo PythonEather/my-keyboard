@@ -226,7 +226,7 @@ internal object UpdateHealth {
 
         runCatching { PluginRepository.ensureLoaded(app) }
         val errors = PluginRepository.errors
-        if (errors.isEmpty()) lines += "Plugins: ${PluginRepository.plugins.size} loaded, no errors"
+        if (errors.isEmpty()) lines += "Plugins: ${PluginRepository.plugins.size} loaded, no errors (read in ${PluginRepository.loadMs} ms)"
         else {
             problems += errors.size
             lines += "Plugins: ${errors.size} could not be loaded"
