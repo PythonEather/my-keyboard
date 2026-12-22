@@ -141,6 +141,9 @@ internal class ScriptStats {
     val byEvent = HashMap<String, LongArray>()
 }
 
+/** Options of kb.screenOpen({ shape: "pill" }). */
+private class PillOptions(val animIn: String, val animOut: String, val timeoutMs: Long)
+
 private class Mod(val plugin: KeyboardPlugin) {
     /** 12.2.0 beta 60: when the Lua heap of this plugin was last counted (uptime ms). */
     var heapAt = 0L
@@ -310,6 +313,37 @@ object ScriptHost {
         private set
     var screenExit by mutableStateOf("topEnd")
         private set
+    /** The floating screen is a pill: no title row, no ✕, a swipe dismisses it. */
+    var screenPill by mutableStateOf(false)
+        private set
+    var screenAnimIn by mutableStateOf("spring")
+        private set
+    var screenAnimOut by mutableStateOf("fade")
+        private set
+    /** Milliseconds until the pill leaves by itself; 0 = stays. */
+    var screenTimeout by mutableStateOf(0L)
+        private set
+    /** Grows with every screenOpen, so the timeout starts again. */
+    var screenSerial by mutableIntStateOf(0)
+        private set
+    /** Set while the pill plays its leaving animation: the close reason it will report. */
+    var screenLeaving by mutableStateOf<String?>(null)
+        private set
+    private var pillBlockedMod: String? = null
+    private var pillBlockedUntil = 0L
+
+    /** Asks the pill to animate out, then ScreenFrame calls closeScreen. Other screens close at once. */
+    fun leaveScreen(reason: String) {
+        if (screenOwner == null) return
+        if (screenPill && screenMode == "floating") {
+            if (screenLeaving == null) screenLeaving = reason
+        } else closeScreen(reason)
+    }
+
+    private fun resizeScreen(m: Mod, w: Float, h: Float) {
+        if (screenOwner !== m || screenMode != "floating" || !w.isFinite() || !h.isFinite()) return
+        screenSize = floatArrayOf(w.coerceIn(160f, 600f), h.coerceIn(if (screenPill) 48f else 120f, if (screenPill) 200f else 700f))
+    }
     /**
      * Landscape full screen on a portrait display: 90 (phone turned counterclockwise), -90 (clockwise) or 0.
      * The whole keyboard window is drawn on a landscape canvas turned by this angle (see ScreenTurn).
@@ -1553,11 +1587,19 @@ object ScriptHost {
         closeScreen()
     }
 
-    private fun openScreen(m: Mod, mode: String, keys: Boolean, panel: ScriptPanel?, size: FloatArray?, exit: String, turn: Int = 0, orient: String? = null) {
+    private fun openScreen(m: Mod, mode: String, keys: Boolean, panel: ScriptPanel?, size: FloatArray?, exit: String, turn: Int = 0, orient: String? = null, pill: PillOptions? = null) {
         // мод могли выключить, пока вызов ждал очереди
         if (mods[m.plugin.id] !== m) return
-        if (screenOwner != null && screenOwner !== m) closeScreen()
+        // a pill the user just swiped away cannot come straight back
+        if (pill != null && pillBlockedMod == m.plugin.id && android.os.SystemClock.uptimeMillis() < pillBlockedUntil) return
+        if (screenOwner != null && screenOwner !== m) closeScreen("replaced")
         screenOwner = m
+        screenPill = pill != null
+        screenAnimIn = pill?.animIn ?: "spring"
+        screenAnimOut = pill?.animOut ?: "fade"
+        screenTimeout = pill?.timeoutMs ?: 0L
+        screenLeaving = null
+        screenSerial++
         m.screenGl = glKeysOf(m.overlay)
         screenKeys = keys
         screenPanel = panel
@@ -1595,9 +1637,15 @@ object ScriptHost {
     }
 
     /** Закрыть экран мода: кнопка ✕, скрытие клавиатуры или экран другого мода. Владелец получает событие "screen" с open: false. */
-    fun closeScreen() {
+    fun closeScreen(reason: String = "exit") {
         val m = screenOwner ?: return
+        if (reason == "dismissed") {
+            pillBlockedMod = m.plugin.id
+            pillBlockedUntil = android.os.SystemClock.uptimeMillis() + 3000L
+        }
         screenOwner = null
+        screenPill = false
+        screenLeaving = null
         screenMode = null
         screenTurn = 0
         screenPanel = null
@@ -1612,7 +1660,7 @@ object ScriptHost {
         val hs = m.handlers["screen"]
         if (hs != null) CloseTrace.timed("plugin screen handler") {
             for (h in hs.toList()) exec(m, CALL_BUDGET_MS, "screen") {
-                m.runtime.call(h, arrayOf(mapOf("open" to false, "mode" to "")))
+                m.runtime.call(h, arrayOf(mapOf("open" to false, "mode" to "", "reason" to reason)))
             }
         }
         endScreenLayers(m)
@@ -2739,16 +2787,33 @@ object ScriptHost {
             val keys = o["keys"] != false
             val w = (o["width"] as? Number)?.toFloat()
             val h = (o["height"] as? Number)?.toFloat()
-            val size = if (w != null && h != null) floatArrayOf(w.coerceIn(160f, 600f), h.coerceIn(120f, 700f)) else null
+            val pill = if (mode == "floating" && o["shape"]?.toString() == "pill") {
+                val anims = setOf("spring", "slide", "grow", "fade", "none")
+                val seconds = (o["timeout"] as? Number)?.toDouble()?.takeIf { it > 0 } ?: 0.0
+                PillOptions(
+                    o["animIn"]?.toString()?.takeIf { it in anims } ?: "spring",
+                    o["animOut"]?.toString()?.takeIf { it in anims } ?: "fade",
+                    (seconds.coerceAtMost(600.0) * 1000).toLong()
+                )
+            } else null
+            val size = if (pill != null) floatArrayOf((w ?: 320f).coerceIn(160f, 600f), (h ?: 64f).coerceIn(48f, 200f))
+                else if (w != null && h != null) floatArrayOf(w.coerceIn(160f, 600f), h.coerceIn(120f, 700f)) else null
             val exit = (o["exit"]?.toString() ?: "topEnd").takeIf { it in setOf("topEnd", "topStart", "bottomEnd", "bottomStart") } ?: "topEnd"
             main.post {
                 if (studioPlugin == m.plugin.id) { if (mods[m.plugin.id] === m) studioScreen(m) }
-                else openScreen(m, mode, keys, panel, size, exit, turn, m.plugin.orientation)
+                else openScreen(m, mode, keys, panel, size, exit, turn, m.plugin.orientation, pill)
             }
             true
         }
+        def(kb, "screenResize") { a ->
+            need(m, "screen")
+            val w = num(a, 0, 0.0).toFloat()
+            val h = num(a, 1, 0.0).toFloat()
+            main.post { resizeScreen(m, w, h) }
+            true
+        }
         def(kb, "screenClose") { _ ->
-            main.post { if (studioOpened === m) studioClose() else if (screenOwner === m) closeScreen() }
+            main.post { if (studioOpened === m) studioClose() else if (screenOwner === m) leaveScreen("closed") }
             Unit
         }
 

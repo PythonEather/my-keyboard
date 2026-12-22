@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 104
+
+- **Pill mode for plugins:** `kb.screenOpen({ shape: "pill" })` shows a small floating panel without a ✕. Flick it sideways to dismiss. With `animIn`, `animOut`, `timeout` and `kb.screenResize`
+- The `screen` event now says why a screen closed
+
 ## 12.2.0 beta 103
 
 - **New About page:** a large accent card with the icon, grouped rows and springy animations. Tap the icon to spin it

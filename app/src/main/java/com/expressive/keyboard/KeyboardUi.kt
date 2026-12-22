@@ -142,6 +142,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 
 // ============================================================================
 // 8. UI КЛАВИАТУРЫ (MATERIAL 3 EXPRESSIVE ПО МАКЕТУ)
@@ -547,9 +548,12 @@ internal fun ScreenFrame(
     onRects: (android.graphics.Rect?, android.graphics.Rect?) -> Unit,
     content: @Composable () -> Unit
 ) {
+    // the keyboard moves between the two layouts without being composed again (a pill pops up often)
+    val latest by rememberUpdatedState(content)
+    val keyboard = remember { movableContentOf { latest() } }
     if (mode != "floating" || panel == null) {
         LaunchedEffect(mode) { onRects(null, null) }
-        content()
+        keyboard()
         return
     }
     val rects = remember { arrayOfNulls<android.graphics.Rect>(2) }
@@ -561,6 +565,7 @@ internal fun ScreenFrame(
         val cardW = with(density) { (dims?.get(0) ?: 320f).dp.toPx() }.coerceAtMost(maxW * 0.96f)
         val cardH = with(density) { (dims?.get(1) ?: 340f).dp.toPx() }.coerceAtMost(maxH * 0.7f)
         var pos by remember(maxW, maxH) { mutableStateOf(Offset((maxW - cardW) / 2f, maxH * 0.12f)) }
+        val pill = ScriptHost.screenPill
         val shape = RoundedCornerShape(cornerDp.coerceAtLeast(16f).dp)
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().onGloballyPositioned { c ->
@@ -568,8 +573,13 @@ internal fun ScreenFrame(
                 rects[0] = android.graphics.Rect(b.left.toInt(), b.top.toInt(), b.right.roundToInt(), b.bottom.roundToInt())
                 onRects(rects[0], rects[1])
             }
-        ) { content() }
-        Column(
+        ) { keyboard() }
+        if (pill) {
+            PillWindow(panel, dims, palette, font, maxW, maxH, pos, { pos = it }) { r ->
+                rects[1] = r
+                onRects(rects[0], rects[1])
+            }
+        } else Column(
             Modifier
                 .offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }
                 .size(with(density) { cardW.toDp() }, with(density) { cardH.toDp() })
@@ -606,6 +616,111 @@ internal fun ScreenFrame(
             }
             ScriptPanelView(panel, palette, font, Modifier.weight(1f).fillMaxWidth())
         }
+    }
+}
+
+/**
+ * The pill: a small floating panel without a title row or ✕. Dragging moves it, a quick sideways flick dismisses it.
+ * The gesture is read before the panel's own content gets it, so a plugin cannot block it.
+ */
+@Composable
+private fun PillWindow(
+    panel: ScriptPanel,
+    dims: FloatArray?,
+    palette: KeyPalette,
+    font: FontFamily,
+    maxW: Float,
+    maxH: Float,
+    pos: Offset,
+    onMove: (Offset) -> Unit,
+    onRect: (android.graphics.Rect) -> Unit
+) {
+    val density = LocalDensity.current
+    val width by animateDpAsState((dims?.get(0) ?: 320f).dp, spring(dampingRatio = 0.8f, stiffness = 500f), label = "pillW")
+    val height by animateDpAsState((dims?.get(1) ?: 64f).dp, spring(dampingRatio = 0.8f, stiffness = 500f), label = "pillH")
+    val w = with(density) { width.toPx() }.coerceAtMost(maxW * 0.96f)
+    val h = with(density) { height.toPx() }.coerceAtMost(maxH * 0.5f)
+    val x = pos.x.coerceIn(0f, (maxW - w).coerceAtLeast(0f))
+    val y = pos.y.coerceIn(0f, (maxH - h).coerceAtLeast(0f))
+    val at by rememberUpdatedState(Offset(x, y))
+    val size by rememberUpdatedState(Offset(w, h))
+    val move by rememberUpdatedState(onMove)
+    // 0 = gone, 1 = fully there
+    val shown = remember { Animatable(0f) }
+    val leaving = ScriptHost.screenLeaving
+    val style = if (leaving == null) ScriptHost.screenAnimIn else ScriptHost.screenAnimOut
+    LaunchedEffect(leaving) {
+        val target = if (leaving == null) 1f else 0f
+        when (style) {
+            "none" -> shown.snapTo(target)
+            "spring" -> shown.animateTo(target, spring(dampingRatio = if (leaving == null) 0.6f else 1f, stiffness = 400f))
+            else -> shown.animateTo(target, tween(220))
+        }
+        if (leaving != null) ScriptHost.closeScreen(leaving)
+    }
+    LaunchedEffect(ScriptHost.screenSerial) {
+        val wait = ScriptHost.screenTimeout
+        if (wait > 0) {
+            delay(wait)
+            ScriptHost.leaveScreen("timeout")
+        }
+    }
+    val shape = RoundedCornerShape(50)
+    Box(
+        Modifier
+            .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+            .size(with(density) { w.toDp() }, with(density) { h.toDp() })
+            .onGloballyPositioned { c ->
+                val b = c.boundsInWindow()
+                onRect(android.graphics.Rect(b.left.toInt(), b.top.toInt(), b.right.roundToInt(), b.bottom.roundToInt()))
+            }
+            .graphicsLayer {
+                val p = shown.value
+                alpha = p.coerceIn(0f, 1f)
+                if (style == "slide") translationY = -(1f - p) * (at.y + size.y)
+                if (style == "spring" || style == "grow") {
+                    val s = 0.4f + 0.6f * p
+                    scaleX = s
+                    scaleY = s
+                }
+            }
+            .shadow(10.dp, shape)
+            .clip(shape)
+            .background(palette.background.copy(alpha = max(palette.background.alpha, 0.96f)))
+            .pointerInput(maxW, maxH) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val velocity = VelocityTracker()
+                    var total = Offset.Zero
+                    var here = at
+                    var dragging = false
+                    while (true) {
+                        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                        // positions are local to a box that moves, so add up the changes instead
+                        val step = change.positionChange()
+                        total += step
+                        velocity.addPosition(change.uptimeMillis, total)
+                        if (!change.pressed) {
+                            if (dragging) change.consume()
+                            break
+                        }
+                        if (!dragging && total.getDistance() > viewConfiguration.touchSlop) dragging = true
+                        if (dragging) {
+                            here = Offset(
+                                (here.x + step.x).coerceIn(0f, (maxW - size.x).coerceAtLeast(0f)),
+                                (here.y + step.y).coerceIn(0f, (maxH - size.y).coerceAtLeast(0f))
+                            )
+                            move(here)
+                            change.consume()
+                        }
+                    }
+                    val v = velocity.calculateVelocity()
+                    if (dragging && abs(v.x) > 900.dp.toPx() && abs(v.x) > abs(v.y) * 1.5f) ScriptHost.leaveScreen("dismissed")
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        ScriptPanelView(panel, palette, font, Modifier.fillMaxWidth().padding(horizontal = 8.dp))
     }
 }
 

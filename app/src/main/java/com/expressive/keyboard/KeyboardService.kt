@@ -949,7 +949,7 @@ class ComposeKeyboardService : InputMethodService(),
         moveLifecycle(Lifecycle.State.CREATED)
         if (gameUp) return
         // экран мода не остаётся без клавиатуры: окно скрыто — экран закрыт
-        ScriptHost.closeScreen()
+        ScriptHost.closeScreen("hidden")
         ScriptHost.emit("hide")
         ScriptHost.setVisible(false)
     }
