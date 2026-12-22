@@ -2,6 +2,16 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 106
+
+- **Smart tools is gone:** everything on it moved to the page it belongs to
+- **Diagnostics → Health:** safe mode, parts of the keyboard, key accuracy, theme contrast and changed settings
+- **Themes → App:** settings look and app icon
+- **Clipboard:** new Snippets and Typing tabs (snippets, pasting and typing tools)
+- **Colours and background → Effects:** the old Extra effects page and the GIF search keys, in the floating bar
+- **Backup** now holds the automatic backup, and **About** holds the Beta program
+- **Delete several plugins at once:** a new full-screen picker with a confirm step. Built-in plugins are not listed
+
 ## 12.2.0 beta 105
 
 - **Pill position:** the plugin pill now appears right above the keyboard and grows upwards. Dragging still moves it
