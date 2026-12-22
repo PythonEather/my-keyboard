@@ -53,6 +53,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -139,9 +140,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 // ============================================================================
-// 12.1.0 alpha 35: the About page laid out like the page of an app in Google Play: a big icon with the name and the author in the
-// accent colour, a row of three numbers, one wide install button, then sections whose title has a round arrow, rows with an icon,
-// and chips. Everything settles in on one shared clock; every animated value is read in a layer or draw lambda.
+// 12.2.0 beta 103: the About page as one tall accent card with the icon, an update card, then grouped rows.
+// Entrances run on one shared clock and every press is a spring read in a layer, so nothing loops while the page rests.
 // ============================================================================
 
 private const val RELEASE_URL = "https://github.com/PythonEather/my-keyboard/releases/tag/v"
@@ -165,34 +165,40 @@ internal fun AboutPage() {
     val intro = rememberPageIntro(true)
     val languages = Languages.all.size
 
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
-        // ---- the app: icon, name, author
-        Row(
-            Modifier.fillMaxWidth().introReveal(intro, 0),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        AboutHero(version, channel, languages, progress, Modifier.introReveal(intro, 0))
+
+        // ---- the state of updates and the one button
+        Column(
+            Modifier.introReveal(intro, 1).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(glassSurface(cs.surfaceBright))
+                .animateContentSize(spring(dampingRatio = 0.75f, stiffness = 380f)).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            AppIconWithProgress(96.dp, progress) { StoreAppIcon() }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Expressive Keyboard Pro", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
-                Text(
-                    "PythonEather", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = cs.primary,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { storeOpen(context, "https://github.com/PythonEather") }
-                )
-                Text("Material 3 Expressive", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+            val updateError = if (progress == null) Updater.error else null
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AboutIcon(if (update == null && Updater.upToDate) Icons.Rounded.Check else Icons.Rounded.SystemUpdate)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        when {
+                            progress != null -> tr("Скачиваю… {0}%", (progress * 100).toInt())
+                            update != null -> tr("Доступна версия {0}", update.version)
+                            Updater.checking -> tr("Проверяю…")
+                            Updater.upToDate -> tr("У вас последняя версия")
+                            else -> uiL("Updates", "Обновления")
+                        },
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = cs.onSurface
+                    )
+                    Text(
+                        when {
+                            updateError != null -> updateError
+                            Updater.noRelease -> tr("На GitHub пока нет релиза с APK")
+                            else -> version
+                        },
+                        style = MaterialTheme.typography.bodyMedium, color = if (updateError != null) cs.error else cs.onSurfaceVariant
+                    )
+                }
             }
-        }
-
-        // ---- three numbers with thin dividers
-        Row(Modifier.fillMaxWidth().introReveal(intro, 1), verticalAlignment = Alignment.CenterVertically) {
-            StoreStat(version, tr("Версия"), Modifier.weight(1.3f))
-            StoreStatDivider()
-            StoreStat(languages.toString(), tr("Языков"), Modifier.weight(1f))
-            StoreStatDivider()
-            StoreStat(channel, uiL("Channel", "Канал"), Modifier.weight(1f))
-        }
-
-        // ---- the wide button, the status line under it, the download details
-        Column(Modifier.fillMaxWidth().introReveal(intro, 2), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val press = remember { MutableInteractionSource() }
             Button(
                 onClick = {
                     val u = update
@@ -200,32 +206,16 @@ internal fun AboutPage() {
                 },
                 enabled = progress == null && !Updater.checking,
                 shape = CircleShape,
-                modifier = Modifier.fillMaxWidth().height(54.dp)
+                interactionSource = press,
+                modifier = Modifier.fillMaxWidth().height(56.dp).squish(press)
             ) {
                 Text(
                     when {
-                        progress != null -> tr("Скачиваю… {0}%", (progress * 100).toInt())
                         update != null && Updater.stopped -> uiL("Resume ${update.version}", "Продолжить ${update.version}")
                         update != null -> tr("Обновить до {0}", update.version)
-                        Updater.checking -> tr("Проверяю…")
                         else -> tr("Проверить обновления")
                     },
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold
-                )
-            }
-            val updateError = if (progress == null) Updater.error else null
-            val updateStatus: String? = when {
-                progress != null || Updater.checking -> null
-                updateError != null -> updateError
-                update != null -> tr("Доступна версия {0}", update.version)
-                Updater.upToDate -> tr("У вас последняя версия")
-                Updater.noRelease -> tr("На GitHub пока нет релиза с APK")
-                else -> null
-            }
-            if (updateStatus != null) {
-                Text(
-                    updateStatus, style = MaterialTheme.typography.bodyMedium, color = if (updateError != null) cs.error else cs.onSurfaceVariant,
-                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
                 )
             }
             // while a file comes in: how much is stored, the speed, and Stop (what is stored is kept; the button above continues it)
@@ -238,116 +228,90 @@ internal fun AboutPage() {
         }
         UpdateCard()
 
-        // ---- What's new
-        StoreSection(
-            uiL("What’s new", "Что нового"), Modifier.introReveal(intro, 3),
-            onArrow = { storeOpen(context, RELEASE_URL + version) }
-        ) {
-            Text(uiL("Version $version", "Версия $version"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = cs.onSurface)
-            Text(
-                uiL("Tap the arrow to read the notes of this version on GitHub.", "Нажмите на стрелку, чтобы прочитать заметки этой версии на GitHub."),
-                style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant
-            )
-        }
-
-        // ---- About this app: a short text and chips; the arrow opens everything it can do
+        AboutHeading(uiL("This version", "Эта версия"), Modifier.introReveal(intro, 2))
         var more by rememberSaveable { mutableStateOf(false) }
-        val turn = animateFloatAsState(if (more) 90f else 0f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "aboutArrow")
-        StoreSection(
-            uiL("About this app", "О приложении"), Modifier.introReveal(intro, 4).animateContentSize(spring(dampingRatio = 0.85f, stiffness = 380f)),
-            onArrow = { more = !more }, arrowTurn = { turn.value }
-        ) {
-            Text(
+        AboutGroup(Modifier.introReveal(intro, 3)) {
+            AboutRow(
+                0, 2, uiL("What’s new", "Что нового"), uiL("Release notes on GitHub", "Заметки о версии на GitHub"),
+                open = false
+            ) { storeOpen(context, RELEASE_URL + version) }
+            AboutRow(
+                1, 2, uiL("About this app", "О приложении"),
                 uiL(
-                    "A keyboard in Material 3 Expressive: colours from your wallpaper, plugins in Lua and JavaScript, and $languages languages.",
-                    "Клавиатура в Material 3 Expressive: цвета из обоев, плагины на Lua и JavaScript и $languages языков."
+                    "Material 3 Expressive keyboard with wallpaper colours, Lua and JavaScript plugins, and emoji",
+                    "Клавиатура Material 3 Expressive: цвета из обоев, плагины на Lua и JavaScript и эмодзи"
                 ),
-                style = MaterialTheme.typography.bodyLarge, color = cs.onSurface
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                StoreChip("Material You")
-                StoreChip(uiL("Plugins", "Плагины"))
-                StoreChip(uiL("$languages languages", "Языков: $languages"))
-                StoreChip(uiL("Emoji", "Эмодзи"))
-            }
-            if (more) {
-                Spacer(Modifier.height(4.dp))
-                listOf(
-                    Icons.Rounded.Palette to "Material You: цвета из обоев или из любого своего цвета",
-                    Icons.Rounded.Extension to "Моды на JavaScript: свои панели, кнопки, клавиши, события и подсказки",
-                    Icons.Rounded.Language to tr("Языков: {0} — с частотными словарями, пиньинем, каной, хангылем и Telex", languages),
-                    Icons.Rounded.EmojiEmotions to "Все эмодзи Unicode 16 с поиском и встроенными стилями",
-                    Icons.Rounded.Brush to "Свои иконки для любых кнопок и вкладок эмодзи",
-                    Icons.Rounded.Swipe to "Курсор свайпом по пробелу, удаление слов свайпом по ⌫",
-                    Icons.Rounded.SwapHoriz to "Режим одной руки",
-                    Icons.Rounded.Translate to "Переводчик, GIF, буфер обмена, голосовой ввод",
-                    Icons.Rounded.Spellcheck to "Подсказки и автоисправление, которые учатся вашим словам"
-                ).forEachIndexed { n, (icon, text) ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val (bg, fg) = blobColors(n)
-                        Box(Modifier.size(40.dp).wavyBackground(rememberBlobSpec(n, true), bg), contentAlignment = Alignment.Center) {
-                            Icon(icon, null, tint = fg, modifier = Modifier.size(22.dp))
+                open = more,
+                expanded = {
+                    listOf(
+                        Icons.Rounded.Palette to "Material You: цвета из обоев или из любого своего цвета",
+                        Icons.Rounded.Extension to "Моды на JavaScript: свои панели, кнопки, клавиши, события и подсказки",
+                        Icons.Rounded.Language to tr("Языков: {0} — с частотными словарями, пиньинем, каной, хангылем и Telex", languages),
+                        Icons.Rounded.EmojiEmotions to "Все эмодзи Unicode 16 с поиском и встроенными стилями",
+                        Icons.Rounded.Brush to "Свои иконки для любых кнопок и вкладок эмодзи",
+                        Icons.Rounded.Swipe to "Курсор свайпом по пробелу, удаление слов свайпом по ⌫",
+                        Icons.Rounded.SwapHoriz to "Режим одной руки",
+                        Icons.Rounded.Translate to "Переводчик, GIF, буфер обмена, голосовой ввод",
+                        Icons.Rounded.Spellcheck to "Подсказки и автоисправление, которые учатся вашим словам"
+                    ).forEachIndexed { n, (icon, text) ->
+                        Row(
+                            Modifier.popIn(n).fillMaxWidth().padding(vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val (bg, fg) = blobColors(n)
+                            Box(Modifier.size(40.dp).wavyBackground(rememberBlobSpec(n, true), bg), contentAlignment = Alignment.Center) {
+                                Icon(icon, null, tint = fg, modifier = Modifier.size(22.dp))
+                            }
+                            Text(tr(text), style = MaterialTheme.typography.bodyLarge, color = cs.onSurface, modifier = Modifier.weight(1f))
                         }
-                        Text(tr(text), style = MaterialTheme.typography.bodyLarge, color = cs.onSurface, modifier = Modifier.weight(1f))
                     }
                 }
-            }
+            ) { more = !more }
         }
 
-        // ---- Updates
-        StoreSection(uiL("Updates", "Обновления"), Modifier.introReveal(intro, 5)) {
-            StoreCard {
-                var auto by remember { mutableStateOf(Updater.autoEnabled(context)) }
-                StoreSwitchRow(Icons.Rounded.Autorenew, tr("Проверять при запуске"), tr("Раз за запуск настроек, без фоновой работы"), auto) { v ->
-                    auto = v
-                    Updater.setAuto(context, v)
-                }
-                var fast by remember { mutableStateOf(Updater.segmentedEnabled(context)) }
-                StoreSwitchRow(
-                    Icons.Rounded.Bolt, uiL("Fast download", "Быстрая загрузка"),
-                    uiL("Several connections for one file; a stopped or broken download continues where it was", "Несколько соединений для одного файла; прерванная загрузка продолжается с того же места"),
-                    fast
-                ) { v ->
-                    fast = v
-                    Updater.setSegmented(context, v)
-                }
+        AboutHeading(uiL("Updates", "Обновления"), Modifier.introReveal(intro, 4))
+        AboutGroup(Modifier.introReveal(intro, 5)) {
+            var auto by remember { mutableStateOf(Updater.autoEnabled(context)) }
+            AboutRow(
+                0, 2, tr("Проверять при запуске"), tr("Раз за запуск настроек, без фоновой работы"),
+                checked = auto
+            ) {
+                auto = !auto
+                Updater.setAuto(context, auto)
+            }
+            var fast by remember { mutableStateOf(Updater.segmentedEnabled(context)) }
+            AboutRow(
+                1, 2, uiL("Fast download", "Быстрая загрузка"),
+                uiL("Uses several connections and resumes if stopped", "Несколько соединений; прерванная загрузка продолжается"),
+                checked = fast
+            ) {
+                fast = !fast
+                Updater.setSegmented(context, fast)
             }
         }
 
         // ---- the last crash, only when there is one
         var crash by remember { mutableStateOf(CrashLog.read(context)) }
         crash?.let { report ->
-            StoreSection(tr("Последний сбой"), Modifier.introReveal(intro, 6)) {
-                StoreCard {
-                    Text(
-                        report.lineSequence().firstOrNull { it.contains("Exception") || it.contains("Error") }?.take(200) ?: report.take(200),
-                        style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, modifier = Modifier.padding(16.dp)
-                    )
-                    StoreRow(Icons.Rounded.ContentCopy, tr("Скопировать отчёт о сбое"), tr("Отправьте его автору — по нему можно найти причину")) {
-                        val cm = context.getSystemService(android.content.ClipboardManager::class.java)
-                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("crash", report))
-                        Toast.makeText(context, tr("Скопировано"), Toast.LENGTH_SHORT).show()
-                    }
-                    StoreRow(Icons.Rounded.Delete, tr("Убрать отчёт"), null) {
-                        CrashLog.clear(context)
-                        crash = null
-                    }
+            AboutHeading(tr("Последний сбой"), Modifier.introReveal(intro, 6))
+            AboutGroup(Modifier.introReveal(intro, 6)) {
+                AboutRow(
+                    0, 2, tr("Скопировать отчёт о сбое"),
+                    report.lineSequence().firstOrNull { it.contains("Exception") || it.contains("Error") }?.take(200) ?: report.take(200),
+                    icon = Icons.Rounded.ContentCopy
+                ) {
+                    val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("crash", report))
+                    Toast.makeText(context, tr("Скопировано"), Toast.LENGTH_SHORT).show()
+                }
+                AboutRow(1, 2, tr("Убрать отчёт"), null, icon = Icons.Rounded.Delete) {
+                    CrashLog.clear(context)
+                    crash = null
                 }
             }
         }
 
-        // ---- Developer contact, like in Google Play
-        StoreSection(uiL("Developer contact", "Связь с разработчиком"), Modifier.introReveal(intro, 7)) {
-            StoreCard {
-                StoreRow(Icons.Rounded.Code, "GitHub", "@PythonEather") { storeOpen(context, "https://github.com/PythonEather") }
-                StoreRow(Icons.Rounded.Forum, uiL("Telegram channel", "Канал в Telegram"), "@PythonEather") { storeOpen(context, "https://t.me/PythonEather") }
-                StoreRow(
-                    Icons.Rounded.Favorite, uiL("Based on Expressive Keyboard", "Основано на Expressive Keyboard"), uiL("by kotlalipopus (MIT)", "от kotlalipopus (MIT)")
-                ) { storeOpen(context, "https://github.com/kotlalipopus/Expressive-Keyboard") }
-            }
-        }
-
-        // ---- Licenses, folded
+        AboutHeading(uiL("Developer and credits", "Разработчик и авторы"), Modifier.introReveal(intro, 7))
         val licenses = listOf(
             "Twemoji © Twitter / jdecked — CC-BY 4.0",
             "Noto Emoji, Blobmoji © Google — Apache 2.0",
@@ -371,160 +335,161 @@ internal fun AboutPage() {
             "QuickJS © Fabrice Bellard, Charlie Gordon — MIT",
             "PocketLight engine © PythonEather — MIT"
         )
-        StoreFold(
-            Icons.Rounded.MenuBook, tr("Лицензии"), uiL("Open-source licenses, ${licenses.size} projects", "Открытые лицензии: ${licenses.size}"),
-            Modifier.introReveal(intro, 8)
-        ) {
-            Text(licenses.joinToString("\n\n"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        var showLicenses by rememberSaveable { mutableStateOf(false) }
+        AboutGroup(Modifier.introReveal(intro, 8)) {
+            AboutRow(0, 4, "GitHub", "@PythonEather", icon = Icons.Rounded.Code) { storeOpen(context, "https://github.com/PythonEather") }
+            AboutRow(1, 4, uiL("Telegram channel", "Канал в Telegram"), "@PythonEather", icon = Icons.Rounded.Forum) {
+                storeOpen(context, "https://t.me/PythonEather")
+            }
+            AboutRow(
+                2, 4, uiL("Based on Expressive Keyboard", "Основано на Expressive Keyboard"), uiL("by kotlalipopus (MIT)", "от kotlalipopus (MIT)"),
+                icon = Icons.Rounded.Favorite
+            ) { storeOpen(context, "https://github.com/kotlalipopus/Expressive-Keyboard") }
+            AboutRow(
+                3, 4, tr("Лицензии"), uiL("${licenses.size} open-source projects", "Открытые лицензии: ${licenses.size}"),
+                icon = Icons.Rounded.MenuBook, open = showLicenses,
+                expanded = { Text(licenses.joinToString("\n\n"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
+            ) { showLicenses = !showLicenses }
         }
     }
 }
 
 // ----------------------------------------------------------------------- building blocks
 
-/** The app icon: a rounded square with a soft gradient and the keyboard glyph, like an icon in the store. */
+/** A small springy squish while [source] is pressed. Read in the layer, so a press does not recompose the content. */
 @Composable
-private fun StoreAppIcon() {
+private fun Modifier.squish(source: MutableInteractionSource): Modifier {
+    val pressed by source.collectIsPressedAsState()
+    val scale = animateFloatAsState(if (pressed) 0.96f else 1f, spring(dampingRatio = 0.45f, stiffness = 500f), label = "squish")
+    return graphicsLayer {
+        scaleX = scale.value
+        scaleY = scale.value
+    }
+}
+
+/** The accent card: the icon drops in with a turn and spins when tapped, the chips pop in one after another. */
+@Composable
+private fun AboutHero(version: String, channel: String, languages: Int, progress: Float?, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
-    Box(
-        Modifier.fillMaxSize().clip(RoundedCornerShape(27))
-            .background(Brush.linearGradient(listOf(cs.primary, androidx.compose.ui.graphics.lerp(cs.primary, cs.tertiary, 0.6f)))),
-        contentAlignment = Alignment.Center
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val enter = remember { Animatable(0f) }
+    val spin = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { enter.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 180f)) }
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(40.dp)).background(cs.primary).padding(horizontal = 16.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(Icons.Rounded.Keyboard, null, tint = cs.onPrimary, modifier = Modifier.fillMaxSize(0.5f))
-    }
-}
-
-@Composable
-private fun StoreStat(value: String, label: String, modifier: Modifier = Modifier) {
-    val cs = MaterialTheme.colorScheme
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(label, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
-    }
-}
-
-@Composable
-private fun StoreStatDivider() {
-    Box(Modifier.width(1.dp).height(32.dp).background(MaterialTheme.colorScheme.outlineVariant))
-}
-
-/**
- * A section of the page: a bold title with a round arrow on the right (when [onArrow] is given) and the content under it.
- * [arrowTurn] is read in the layer of the arrow, so turning it does not recompose the section.
- */
-@Composable
-private fun StoreSection(
-    title: String,
-    modifier: Modifier = Modifier,
-    onArrow: (() -> Unit)? = null,
-    arrowTurn: () -> Float = { 0f },
-    content: @Composable ColumnScope.() -> Unit
-) {
-    val cs = MaterialTheme.colorScheme
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
-            if (onArrow != null) {
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(cs.secondaryContainer).clickable(onClick = onArrow),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.ArrowForward, null, tint = cs.onSecondaryContainer,
-                        modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = arrowTurn() }
-                    )
+        Box(
+            Modifier.graphicsLayer {
+                val t = enter.value
+                scaleX = 0.5f + 0.5f * t
+                scaleY = 0.5f + 0.5f * t
+                rotationZ = (1f - t) * -90f
+            }.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                scope.launch { spin.animateTo(spin.targetValue + 120f, spring(dampingRatio = 0.4f, stiffness = 160f)) }
+            }
+        ) {
+            AppIconWithProgress(124.dp, progress) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    // only the shape turns on a tap, the keyboard glyph stays upright
+                    Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = spin.value }.wavyBackground(rememberBlobSpec(2, true), cs.primaryContainer))
+                    Icon(Icons.Rounded.Keyboard, null, tint = cs.onPrimaryContainer, modifier = Modifier.fillMaxSize(0.5f))
                 }
             }
         }
-        content()
-    }
-}
-
-@Composable
-private fun StoreChip(text: String) {
-    val cs = MaterialTheme.colorScheme
-    Text(
-        text, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant,
-        modifier = Modifier.clip(CircleShape).border(1.dp, cs.outlineVariant, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp)
-    )
-}
-
-/** A soft rounded card that holds a few rows. */
-@Composable
-private fun StoreCard(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(glassSurface(MaterialTheme.colorScheme.surfaceBright)).padding(vertical = 6.dp),
-        content = content
-    )
-}
-
-@Composable
-private fun StoreRow(icon: ImageVector, title: String, subtitle: String?, onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Box(Modifier.size(44.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(22.dp))
-        }
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-private fun StoreSwitchRow(icon: ImageVector, title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 18.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Box(Modifier.size(44.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(22.dp))
-        }
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-        }
-        Switch(
-            checked = checked, onCheckedChange = onChange,
-            thumbContent = if (checked) {
-                { Icon(Icons.Rounded.Check, null, modifier = Modifier.size(SwitchDefaults.IconSize)) }
-            } else null
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "Expressive\nKeyboard Pro", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Black,
+            color = cs.onPrimary, textAlign = TextAlign.Center
         )
+        Text(
+            "by PythonEather", style = MaterialTheme.typography.titleSmall, color = cs.onPrimary,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { storeOpen(context, "https://github.com/PythonEather") }.padding(6.dp)
+        )
+        Spacer(Modifier.height(12.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(version, channel, uiL("$languages languages", "Языков: $languages")).forEachIndexed { n, text ->
+                Text(
+                    text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer,
+                    modifier = Modifier.popIn(n + 3).clip(RoundedCornerShape(12.dp)).background(cs.primaryContainer)
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
+        }
     }
 }
 
-/** A row that folds a long block away: icon, name and a short line, an arrow that turns when it opens. */
 @Composable
-private fun StoreFold(icon: ImageVector, title: String, subtitle: String?, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+private fun AboutHeading(text: String, modifier: Modifier) {
+    Text(
+        text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface,
+        modifier = modifier.padding(start = 8.dp, top = 16.dp)
+    )
+}
+
+@Composable
+private fun AboutGroup(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp), content = content)
+}
+
+@Composable
+private fun AboutIcon(icon: ImageVector) {
     val cs = MaterialTheme.colorScheme
-    var open by rememberSaveable(title) { mutableStateOf(false) }
-    val turn = animateFloatAsState(if (open) 90f else 0f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "foldTurn")
+    Box(Modifier.size(44.dp).clip(RoundedCornerShape(16.dp)).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(22.dp))
+    }
+}
+
+/**
+ * One row of a group: big corners at the ends of the group, small ones inside it. It ends in a switch when [checked] is given,
+ * else in an arrow (when [open] is given) that turns down while [expanded] is shown under the row.
+ */
+@Composable
+private fun AboutRow(
+    index: Int,
+    count: Int,
+    title: String,
+    subtitle: String?,
+    icon: ImageVector? = null,
+    checked: Boolean? = null,
+    open: Boolean? = null,
+    expanded: (@Composable ColumnScope.() -> Unit)? = null,
+    onClick: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val press = remember { MutableInteractionSource() }
+    val top = if (index == 0) 28.dp else 6.dp
+    val bottom = if (index == count - 1) 28.dp else 6.dp
+    val turn = animateFloatAsState(if (open == true && expanded != null) 90f else 0f, spring(dampingRatio = 0.55f, stiffness = 400f), label = "rowArrow")
     Column(
-        modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.85f, stiffness = 380f))
-            .clip(RoundedCornerShape(32.dp)).background(glassSurface(cs.surfaceBright))
+        Modifier.fillMaxWidth().squish(press)
+            .clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom))
+            .background(glassSurface(cs.surfaceBright))
+            .animateContentSize(spring(dampingRatio = 0.75f, stiffness = 380f))
     ) {
         Row(
-            Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 18.dp, vertical = 14.dp),
+            Modifier.fillMaxWidth().heightIn(min = 72.dp)
+                .clickable(interactionSource = press, indication = LocalIndication.current, onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = cs.onSecondaryContainer, modifier = Modifier.size(22.dp))
+            if (icon != null) AboutIcon(icon)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
             }
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
-                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            if (checked != null) {
+                Switch(checked = checked, onCheckedChange = { onClick() })
+            } else if (open != null) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = cs.onSurfaceVariant,
+                    modifier = Modifier.graphicsLayer { rotationZ = turn.value }
+                )
             }
-            Icon(
-                Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = cs.onSurfaceVariant,
-                modifier = Modifier.graphicsLayer { rotationZ = turn.value }
-            )
         }
-        if (open) Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 18.dp), content = content)
+        if (open == true && expanded != null) {
+            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), content = expanded)
+        }
     }
 }

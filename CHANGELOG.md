@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 103
+
+- **New About page:** a large accent card with the icon, grouped rows and springy animations. Tap the icon to spin it
+- **Keyboard opening:** the animation now waits for slow first frames to finish, and more of the keyboard is listed for Android to compile ahead
+
 ## 12.2.0 beta 102
 
 - **Settings pages:** the beta 101 page loading stuttered during the slide, so it is undone

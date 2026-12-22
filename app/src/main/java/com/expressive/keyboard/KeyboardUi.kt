@@ -665,8 +665,15 @@ internal fun KeyboardScreen(
         openProgress.snapTo(0f)
         // beta 91: the spring is timed by the clock, so a slow first frame (keys composed and measured) used to eat the start of
         // the animation. Two frames pass with the keyboard still hidden, then the movement starts.
+        // 12.2.0 beta 103: and it stays hidden while frames are still slow (at most 6 more), so the movement does not start inside a stall.
         withFrameNanos { }
-        withFrameNanos { }
+        var last = withFrameNanos { it }
+        for (i in 0 until 6) {
+            val now = withFrameNanos { it }
+            val smooth = now - last < 34_000_000L
+            last = now
+            if (smooth) break
+        }
         val k = openSpeed
         if (tr.style == "FADE") openProgress.animateTo(1f, tween((tr.enterMs / k).toInt()))
         else openProgress.animateTo(1f, spring(dampingRatio = tr.damping, stiffness = tr.stiffness * k * k))

@@ -131,3 +131,9 @@ Lcom/expressive/keyboard/CoordsHolder*;
 HSPLcom/expressive/keyboard/CoordsHolder*;->**(**)**
 Lcom/expressive/keyboard/FrameCost*;
 HSPLcom/expressive/keyboard/FrameCost*;->**(**)**
+Lcom/expressive/keyboard/Wavy*;
+HSPLLcom/expressive/keyboard/Wavy*;->**(**)**
+Lcom/expressive/keyboard/PreviewBake*;
+HSPLLcom/expressive/keyboard/PreviewBake*;->**(**)**
+Lcom/expressive/keyboard/Flair*;
+HSPLLcom/expressive/keyboard/Flair*;->**(**)**
