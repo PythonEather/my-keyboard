@@ -566,16 +566,20 @@ internal fun ScreenFrame(
         val cardH = with(density) { (dims?.get(1) ?: 340f).dp.toPx() }.coerceAtMost(maxH * 0.7f)
         var pos by remember(maxW, maxH) { mutableStateOf(Offset((maxW - cardW) / 2f, maxH * 0.12f)) }
         val pill = ScriptHost.screenPill
+        // the pill stands right above the keyboard until the user drags it
+        var kbTop by remember { mutableFloatStateOf(0f) }
+        var pillPos by remember(maxW, maxH, ScriptHost.screenPanel) { mutableStateOf<Offset?>(null) }
         val shape = RoundedCornerShape(cornerDp.coerceAtLeast(16f).dp)
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().onGloballyPositioned { c ->
+                kbTop = c.positionInParent().y
                 val b = c.boundsInWindow()
                 rects[0] = android.graphics.Rect(b.left.toInt(), b.top.toInt(), b.right.roundToInt(), b.bottom.roundToInt())
                 onRects(rects[0], rects[1])
             }
         ) { keyboard() }
         if (pill) {
-            PillWindow(panel, dims, palette, font, maxW, maxH, pos, { pos = it }) { r ->
+            PillWindow(panel, dims, palette, font, maxW, maxH, pillPos, kbTop, { pillPos = it }) { r ->
                 rects[1] = r
                 onRects(rects[0], rects[1])
             }
@@ -631,7 +635,8 @@ private fun PillWindow(
     font: FontFamily,
     maxW: Float,
     maxH: Float,
-    pos: Offset,
+    dragged: Offset?,
+    kbTop: Float,
     onMove: (Offset) -> Unit,
     onRect: (android.graphics.Rect) -> Unit
 ) {
@@ -640,8 +645,10 @@ private fun PillWindow(
     val height by animateDpAsState((dims?.get(1) ?: 64f).dp, spring(dampingRatio = 0.8f, stiffness = 500f), label = "pillH")
     val w = with(density) { width.toPx() }.coerceAtMost(maxW * 0.96f)
     val h = with(density) { height.toPx() }.coerceAtMost(maxH * 0.5f)
-    val x = pos.x.coerceIn(0f, (maxW - w).coerceAtLeast(0f))
-    val y = pos.y.coerceIn(0f, (maxH - h).coerceAtLeast(0f))
+    // anchored to the keyboard's top edge, so a bigger pill grows upwards
+    val gapPx = with(density) { 8.dp.toPx() }
+    val x = (dragged?.x ?: ((maxW - w) / 2f)).coerceIn(0f, (maxW - w).coerceAtLeast(0f))
+    val y = (dragged?.y ?: (kbTop - h - gapPx)).coerceIn(0f, (maxH - h).coerceAtLeast(0f))
     val at by rememberUpdatedState(Offset(x, y))
     val size by rememberUpdatedState(Offset(w, h))
     val move by rememberUpdatedState(onMove)
@@ -677,7 +684,7 @@ private fun PillWindow(
             .graphicsLayer {
                 val p = shown.value
                 alpha = p.coerceIn(0f, 1f)
-                if (style == "slide") translationY = -(1f - p) * (at.y + size.y)
+                if (style == "slide") translationY = (1f - p) * size.y
                 if (style == "spring" || style == "grow") {
                     val s = 0.4f + 0.6f * p
                     scaleX = s
