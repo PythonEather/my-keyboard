@@ -302,6 +302,8 @@ internal fun SettingsSection(title: String?, collapsible: Boolean = false, conte
     // tabbed pages: a section that is not in the open tab is not composed at all
     val tabs = LocalPageTabs.current
     if (tabs != null && !tabs.shows(title)) return
+    // 12.2.0 beta 101: a freshly opened page builds its sections a few at a time (see PageChunks)
+    if (!chunkBuilt()) return
     // sections of a freshly opened tab settle in one after another; a section that appears later (a switch turned on) does not wait
     val reveal = remember { Animatable(if (tabs != null && SystemClock.uptimeMillis() - tabs.createdAt < 700L) 0f else 1f) }
     val order = remember { if (tabs != null) tabs.counter[0]++ else 0 }
@@ -345,6 +347,41 @@ internal fun SettingsSection(title: String?, collapsible: Boolean = false, conte
 }
 
 // ----------------------------------------------------------------------------------------- 12.0.0 beta 3: section cards
+
+/**
+ * 12.2.0 beta 101: how many sections of the open page (or tab) may be built so far. Each section takes a number in the
+ * order it is composed; the page raises [limit] by one a frame until every section is in.
+ */
+internal class PageChunks(all: Boolean) {
+    var limit by mutableIntStateOf(if (all) Int.MAX_VALUE else FIRST)
+    var taken = 0
+        private set
+
+    fun take(): Int = taken++
+
+    private companion object {
+        /** Enough to fill the screen, and enough for the jump bar (three sections) to show at once. */
+        const val FIRST = 3
+    }
+}
+
+internal val LocalPageChunks = compositionLocalOf<PageChunks?> { null }
+
+/** Takes the next place in the page's build order; true once that place may be built. Always true outside a settings page. */
+@Composable
+internal fun chunkBuilt(): Boolean {
+    val chunks = LocalPageChunks.current ?: return true
+    val position = remember(chunks) { chunks.take() }
+    // derived: the caller recomposes only when its own answer changes, not at every step
+    val built by remember(chunks, position) { derivedStateOf { position < chunks.limit } }
+    return built
+}
+
+/** A block of a page that is not a [SettingsSection]. Sections inside it are built with it and do not wait a second time. */
+@Composable
+internal fun PageChunk(content: @Composable () -> Unit) {
+    if (chunkBuilt()) CompositionLocalProvider(LocalPageChunks provides null) { content() }
+}
 
 /** One section of the page the jump bar can scroll to. */
 internal class SectionRef(val title: String) {
