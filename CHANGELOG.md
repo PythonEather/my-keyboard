@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 102
+
+- **Settings pages:** the beta 101 page loading stuttered during the slide, so it is undone
+- **3D renderer:** less repeated CPU work in each frame
+
 ## 12.2.0 beta 101
 
 - **Settings pages open smoother:** a page builds its first sections while it slides in and adds the rest one at a time, so it no longer sits blank and then hitches. This covers every settings page, including the main menu, About, Themes and Plugins. Switching tabs builds the same way

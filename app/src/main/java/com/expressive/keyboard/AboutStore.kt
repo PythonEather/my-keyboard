@@ -236,160 +236,146 @@ internal fun AboutPage() {
                 }
             }
         }
-        PageChunk {
-            UpdateCard()
-        }
+        UpdateCard()
 
         // ---- What's new
-        PageChunk {
-            StoreSection(
-                uiL("What’s new", "Что нового"), Modifier.introReveal(intro, 3),
-                onArrow = { storeOpen(context, RELEASE_URL + version) }
-            ) {
-                Text(uiL("Version $version", "Версия $version"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = cs.onSurface)
-                Text(
-                    uiL("Tap the arrow to read the notes of this version on GitHub.", "Нажмите на стрелку, чтобы прочитать заметки этой версии на GitHub."),
-                    style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant
-                )
-            }
+        StoreSection(
+            uiL("What’s new", "Что нового"), Modifier.introReveal(intro, 3),
+            onArrow = { storeOpen(context, RELEASE_URL + version) }
+        ) {
+            Text(uiL("Version $version", "Версия $version"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = cs.onSurface)
+            Text(
+                uiL("Tap the arrow to read the notes of this version on GitHub.", "Нажмите на стрелку, чтобы прочитать заметки этой версии на GitHub."),
+                style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant
+            )
         }
 
         // ---- About this app: a short text and chips; the arrow opens everything it can do
-        PageChunk {
-            var more by rememberSaveable { mutableStateOf(false) }
-            val turn = animateFloatAsState(if (more) 90f else 0f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "aboutArrow")
-            StoreSection(
-                uiL("About this app", "О приложении"), Modifier.introReveal(intro, 4).animateContentSize(spring(dampingRatio = 0.85f, stiffness = 380f)),
-                onArrow = { more = !more }, arrowTurn = { turn.value }
-            ) {
-                Text(
-                    uiL(
-                        "A keyboard in Material 3 Expressive: colours from your wallpaper, plugins in Lua and JavaScript, and $languages languages.",
-                        "Клавиатура в Material 3 Expressive: цвета из обоев, плагины на Lua и JavaScript и $languages языков."
-                    ),
-                    style = MaterialTheme.typography.bodyLarge, color = cs.onSurface
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StoreChip("Material You")
-                    StoreChip(uiL("Plugins", "Плагины"))
-                    StoreChip(uiL("$languages languages", "Языков: $languages"))
-                    StoreChip(uiL("Emoji", "Эмодзи"))
-                }
-                if (more) {
-                    Spacer(Modifier.height(4.dp))
-                    listOf(
-                        Icons.Rounded.Palette to "Material You: цвета из обоев или из любого своего цвета",
-                        Icons.Rounded.Extension to "Моды на JavaScript: свои панели, кнопки, клавиши, события и подсказки",
-                        Icons.Rounded.Language to tr("Языков: {0} — с частотными словарями, пиньинем, каной, хангылем и Telex", languages),
-                        Icons.Rounded.EmojiEmotions to "Все эмодзи Unicode 16 с поиском и встроенными стилями",
-                        Icons.Rounded.Brush to "Свои иконки для любых кнопок и вкладок эмодзи",
-                        Icons.Rounded.Swipe to "Курсор свайпом по пробелу, удаление слов свайпом по ⌫",
-                        Icons.Rounded.SwapHoriz to "Режим одной руки",
-                        Icons.Rounded.Translate to "Переводчик, GIF, буфер обмена, голосовой ввод",
-                        Icons.Rounded.Spellcheck to "Подсказки и автоисправление, которые учатся вашим словам"
-                    ).forEachIndexed { n, (icon, text) ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val (bg, fg) = blobColors(n)
-                            Box(Modifier.size(40.dp).wavyBackground(rememberBlobSpec(n, true), bg), contentAlignment = Alignment.Center) {
-                                Icon(icon, null, tint = fg, modifier = Modifier.size(22.dp))
-                            }
-                            Text(tr(text), style = MaterialTheme.typography.bodyLarge, color = cs.onSurface, modifier = Modifier.weight(1f))
+        var more by rememberSaveable { mutableStateOf(false) }
+        val turn = animateFloatAsState(if (more) 90f else 0f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "aboutArrow")
+        StoreSection(
+            uiL("About this app", "О приложении"), Modifier.introReveal(intro, 4).animateContentSize(spring(dampingRatio = 0.85f, stiffness = 380f)),
+            onArrow = { more = !more }, arrowTurn = { turn.value }
+        ) {
+            Text(
+                uiL(
+                    "A keyboard in Material 3 Expressive: colours from your wallpaper, plugins in Lua and JavaScript, and $languages languages.",
+                    "Клавиатура в Material 3 Expressive: цвета из обоев, плагины на Lua и JavaScript и $languages языков."
+                ),
+                style = MaterialTheme.typography.bodyLarge, color = cs.onSurface
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                StoreChip("Material You")
+                StoreChip(uiL("Plugins", "Плагины"))
+                StoreChip(uiL("$languages languages", "Языков: $languages"))
+                StoreChip(uiL("Emoji", "Эмодзи"))
+            }
+            if (more) {
+                Spacer(Modifier.height(4.dp))
+                listOf(
+                    Icons.Rounded.Palette to "Material You: цвета из обоев или из любого своего цвета",
+                    Icons.Rounded.Extension to "Моды на JavaScript: свои панели, кнопки, клавиши, события и подсказки",
+                    Icons.Rounded.Language to tr("Языков: {0} — с частотными словарями, пиньинем, каной, хангылем и Telex", languages),
+                    Icons.Rounded.EmojiEmotions to "Все эмодзи Unicode 16 с поиском и встроенными стилями",
+                    Icons.Rounded.Brush to "Свои иконки для любых кнопок и вкладок эмодзи",
+                    Icons.Rounded.Swipe to "Курсор свайпом по пробелу, удаление слов свайпом по ⌫",
+                    Icons.Rounded.SwapHoriz to "Режим одной руки",
+                    Icons.Rounded.Translate to "Переводчик, GIF, буфер обмена, голосовой ввод",
+                    Icons.Rounded.Spellcheck to "Подсказки и автоисправление, которые учатся вашим словам"
+                ).forEachIndexed { n, (icon, text) ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val (bg, fg) = blobColors(n)
+                        Box(Modifier.size(40.dp).wavyBackground(rememberBlobSpec(n, true), bg), contentAlignment = Alignment.Center) {
+                            Icon(icon, null, tint = fg, modifier = Modifier.size(22.dp))
                         }
+                        Text(tr(text), style = MaterialTheme.typography.bodyLarge, color = cs.onSurface, modifier = Modifier.weight(1f))
                     }
                 }
             }
         }
 
         // ---- Updates
-        PageChunk {
-            StoreSection(uiL("Updates", "Обновления"), Modifier.introReveal(intro, 5)) {
-                StoreCard {
-                    var auto by remember { mutableStateOf(Updater.autoEnabled(context)) }
-                    StoreSwitchRow(Icons.Rounded.Autorenew, tr("Проверять при запуске"), tr("Раз за запуск настроек, без фоновой работы"), auto) { v ->
-                        auto = v
-                        Updater.setAuto(context, v)
-                    }
-                    var fast by remember { mutableStateOf(Updater.segmentedEnabled(context)) }
-                    StoreSwitchRow(
-                        Icons.Rounded.Bolt, uiL("Fast download", "Быстрая загрузка"),
-                        uiL("Several connections for one file; a stopped or broken download continues where it was", "Несколько соединений для одного файла; прерванная загрузка продолжается с того же места"),
-                        fast
-                    ) { v ->
-                        fast = v
-                        Updater.setSegmented(context, v)
-                    }
+        StoreSection(uiL("Updates", "Обновления"), Modifier.introReveal(intro, 5)) {
+            StoreCard {
+                var auto by remember { mutableStateOf(Updater.autoEnabled(context)) }
+                StoreSwitchRow(Icons.Rounded.Autorenew, tr("Проверять при запуске"), tr("Раз за запуск настроек, без фоновой работы"), auto) { v ->
+                    auto = v
+                    Updater.setAuto(context, v)
+                }
+                var fast by remember { mutableStateOf(Updater.segmentedEnabled(context)) }
+                StoreSwitchRow(
+                    Icons.Rounded.Bolt, uiL("Fast download", "Быстрая загрузка"),
+                    uiL("Several connections for one file; a stopped or broken download continues where it was", "Несколько соединений для одного файла; прерванная загрузка продолжается с того же места"),
+                    fast
+                ) { v ->
+                    fast = v
+                    Updater.setSegmented(context, v)
                 }
             }
         }
 
         // ---- the last crash, only when there is one
-        PageChunk {
-            var crash by remember { mutableStateOf(CrashLog.read(context)) }
-            crash?.let { report ->
-                StoreSection(tr("Последний сбой"), Modifier.introReveal(intro, 6)) {
-                    StoreCard {
-                        Text(
-                            report.lineSequence().firstOrNull { it.contains("Exception") || it.contains("Error") }?.take(200) ?: report.take(200),
-                            style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, modifier = Modifier.padding(16.dp)
-                        )
-                        StoreRow(Icons.Rounded.ContentCopy, tr("Скопировать отчёт о сбое"), tr("Отправьте его автору — по нему можно найти причину")) {
-                            val cm = context.getSystemService(android.content.ClipboardManager::class.java)
-                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("crash", report))
-                            Toast.makeText(context, tr("Скопировано"), Toast.LENGTH_SHORT).show()
-                        }
-                        StoreRow(Icons.Rounded.Delete, tr("Убрать отчёт"), null) {
-                            CrashLog.clear(context)
-                            crash = null
-                        }
+        var crash by remember { mutableStateOf(CrashLog.read(context)) }
+        crash?.let { report ->
+            StoreSection(tr("Последний сбой"), Modifier.introReveal(intro, 6)) {
+                StoreCard {
+                    Text(
+                        report.lineSequence().firstOrNull { it.contains("Exception") || it.contains("Error") }?.take(200) ?: report.take(200),
+                        style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, modifier = Modifier.padding(16.dp)
+                    )
+                    StoreRow(Icons.Rounded.ContentCopy, tr("Скопировать отчёт о сбое"), tr("Отправьте его автору — по нему можно найти причину")) {
+                        val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("crash", report))
+                        Toast.makeText(context, tr("Скопировано"), Toast.LENGTH_SHORT).show()
+                    }
+                    StoreRow(Icons.Rounded.Delete, tr("Убрать отчёт"), null) {
+                        CrashLog.clear(context)
+                        crash = null
                     }
                 }
             }
         }
 
         // ---- Developer contact, like in Google Play
-        PageChunk {
-            StoreSection(uiL("Developer contact", "Связь с разработчиком"), Modifier.introReveal(intro, 7)) {
-                StoreCard {
-                    StoreRow(Icons.Rounded.Code, "GitHub", "@PythonEather") { storeOpen(context, "https://github.com/PythonEather") }
-                    StoreRow(Icons.Rounded.Forum, uiL("Telegram channel", "Канал в Telegram"), "@PythonEather") { storeOpen(context, "https://t.me/PythonEather") }
-                    StoreRow(
-                        Icons.Rounded.Favorite, uiL("Based on Expressive Keyboard", "Основано на Expressive Keyboard"), uiL("by kotlalipopus (MIT)", "от kotlalipopus (MIT)")
-                    ) { storeOpen(context, "https://github.com/kotlalipopus/Expressive-Keyboard") }
-                }
+        StoreSection(uiL("Developer contact", "Связь с разработчиком"), Modifier.introReveal(intro, 7)) {
+            StoreCard {
+                StoreRow(Icons.Rounded.Code, "GitHub", "@PythonEather") { storeOpen(context, "https://github.com/PythonEather") }
+                StoreRow(Icons.Rounded.Forum, uiL("Telegram channel", "Канал в Telegram"), "@PythonEather") { storeOpen(context, "https://t.me/PythonEather") }
+                StoreRow(
+                    Icons.Rounded.Favorite, uiL("Based on Expressive Keyboard", "Основано на Expressive Keyboard"), uiL("by kotlalipopus (MIT)", "от kotlalipopus (MIT)")
+                ) { storeOpen(context, "https://github.com/kotlalipopus/Expressive-Keyboard") }
             }
         }
 
         // ---- Licenses, folded
-        PageChunk {
-            val licenses = listOf(
-                "Twemoji © Twitter / jdecked — CC-BY 4.0",
-                "Noto Emoji, Blobmoji © Google — Apache 2.0",
-                "OpenMoji © HfG Schwäbisch Gmünd — CC BY-SA 4.0",
-                "Emoji names: Unicode CLDR — Unicode License",
-                "Pinyin: mozillazg/pinyin-data, phrase-pinyin-data — MIT; OpenCC — Apache 2.0",
-                "Word frequencies: hermitdave/FrequencyWords, from OpenSubtitles (P. Lison & J. Tiedemann, opus.nlpl.eu) — word lists CC BY-SA 4.0, code MIT",
-                "Russian word pairs: Google Books Ngram Viewer (v20200217) — CC BY 3.0",
-                "Russian word pairs and triples: OpenSubtitles 2018 (OPUS, opus.nlpl.eu, P. Lison & J. Tiedemann); " +
-                    "Leipzig Corpora Collection (web 2019, news 2023, Wikipedia 2021) — CC BY 4.0",
-                "Amharic word list: Leipzig Corpora Collection (Wikipedia 2021, community 2017) — CC BY 4.0",
-                "English word pairs: Peter Norvig, count_1w / count_2w (from Google Web 1T)",
-                "Nunito font — SIL OFL 1.1",
-                "Jolt Physics © Jorrit Rouwe — MIT",
-                "xatlas © Jonathan Young — MIT",
-                "meshoptimizer © Arseny Kapoulkine — MIT",
-                "Manifold © The Manifold Authors — Apache-2.0",
-                "Recast Navigation © Mikko Mononen — zlib",
-                "FastNoiseLite © Jordan Peck — MIT",
-                "Lua © 1994-2026 Lua.org, PUC-Rio — MIT",
-                "QuickJS © Fabrice Bellard, Charlie Gordon — MIT",
-                "PocketLight engine © PythonEather — MIT"
-            )
-            StoreFold(
-                Icons.Rounded.MenuBook, tr("Лицензии"), uiL("Open-source licenses, ${licenses.size} projects", "Открытые лицензии: ${licenses.size}"),
-                Modifier.introReveal(intro, 8)
-            ) {
-                Text(licenses.joinToString("\n\n"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-            }
+        val licenses = listOf(
+            "Twemoji © Twitter / jdecked — CC-BY 4.0",
+            "Noto Emoji, Blobmoji © Google — Apache 2.0",
+            "OpenMoji © HfG Schwäbisch Gmünd — CC BY-SA 4.0",
+            "Emoji names: Unicode CLDR — Unicode License",
+            "Pinyin: mozillazg/pinyin-data, phrase-pinyin-data — MIT; OpenCC — Apache 2.0",
+            "Word frequencies: hermitdave/FrequencyWords, from OpenSubtitles (P. Lison & J. Tiedemann, opus.nlpl.eu) — word lists CC BY-SA 4.0, code MIT",
+            "Russian word pairs: Google Books Ngram Viewer (v20200217) — CC BY 3.0",
+            "Russian word pairs and triples: OpenSubtitles 2018 (OPUS, opus.nlpl.eu, P. Lison & J. Tiedemann); " +
+                "Leipzig Corpora Collection (web 2019, news 2023, Wikipedia 2021) — CC BY 4.0",
+            "Amharic word list: Leipzig Corpora Collection (Wikipedia 2021, community 2017) — CC BY 4.0",
+            "English word pairs: Peter Norvig, count_1w / count_2w (from Google Web 1T)",
+            "Nunito font — SIL OFL 1.1",
+            "Jolt Physics © Jorrit Rouwe — MIT",
+            "xatlas © Jonathan Young — MIT",
+            "meshoptimizer © Arseny Kapoulkine — MIT",
+            "Manifold © The Manifold Authors — Apache-2.0",
+            "Recast Navigation © Mikko Mononen — zlib",
+            "FastNoiseLite © Jordan Peck — MIT",
+            "Lua © 1994-2026 Lua.org, PUC-Rio — MIT",
+            "QuickJS © Fabrice Bellard, Charlie Gordon — MIT",
+            "PocketLight engine © PythonEather — MIT"
+        )
+        StoreFold(
+            Icons.Rounded.MenuBook, tr("Лицензии"), uiL("Open-source licenses, ${licenses.size} projects", "Открытые лицензии: ${licenses.size}"),
+            Modifier.introReveal(intro, 8)
+        ) {
+            Text(licenses.joinToString("\n\n"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
     }
 }

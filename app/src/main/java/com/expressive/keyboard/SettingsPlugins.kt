@@ -336,12 +336,10 @@ internal fun PluginsPage(settings: KeyboardSettings) {
                 (!onlyOn || (PluginRepository.isEnabled(p.id) && p.id !in PluginRepository.disabled))
             val card: @Composable (Int, Int, KeyboardPlugin) -> Unit = { i, n, p ->
                 key(p.id) {
-                    PageChunk {
-                        CompositionLocalProvider(LocalRowCorners provides ((i == 0) to (i == n - 1))) {
-                            Box(Modifier.popIn(i)) {
-                                PluginCard(p, expanded == p.id, onExpand = { expanded = if (expanded == p.id) null else p.id },
-                                    onDelete = if (p.builtIn) null else ({ confirmDelete = p }), onExport = startExport, onEdit = { studioId = it.id })
-                            }
+                    CompositionLocalProvider(LocalRowCorners provides ((i == 0) to (i == n - 1))) {
+                        Box(Modifier.popIn(i)) {
+                            PluginCard(p, expanded == p.id, onExpand = { expanded = if (expanded == p.id) null else p.id },
+                                onDelete = if (p.builtIn) null else ({ confirmDelete = p }), onExport = startExport, onEdit = { studioId = it.id })
                         }
                     }
                 }
@@ -358,10 +356,10 @@ internal fun PluginsPage(settings: KeyboardSettings) {
                     PluginGroupTitle("Мои плагины", mine.size)
                     group(mine)
                 }
-                if (tests.isNotEmpty()) { if (chunkBuilt()) PluginFoldGroup("Benchmarks & tests", tests.size) { group(tests) } }
-                if (chunkBuilt()) PluginFoldGroup("Встроенные", builtIn.size) { group(builtIn) }
+                if (tests.isNotEmpty()) PluginFoldGroup("Benchmarks & tests", tests.size) { group(tests) }
+                PluginFoldGroup("Встроенные", builtIn.size) { group(builtIn) }
             }
-            PageChunk { PluginHowCard(helpText) }
+            PluginHowCard(helpText)
         }
     }
 

@@ -411,64 +411,58 @@ internal fun ThemesGalleryTab(settings: KeyboardSettings, onNavigate: (SettingsP
             }
         }
 
-        PageChunk {
-            TrLabel(uiL("Brightness", "Яркость"))
-            TrSegments(
-                listOf(
-                    "SYSTEM" to uiL("Auto", "Авто"), "LIGHT" to uiL("Light", "Светлая"),
-                    "DARK" to uiL("Dark", "Тёмная"), "AMOLED" to "AMOLED"
-                ),
-                settings.themeMode
-            ) { m -> KeyboardPrefs.edit(context) { putString("theme_mode", m) } }
-        }
+        TrLabel(uiL("Brightness", "Яркость"))
+        TrSegments(
+            listOf(
+                "SYSTEM" to uiL("Auto", "Авто"), "LIGHT" to uiL("Light", "Светлая"),
+                "DARK" to uiL("Dark", "Тёмная"), "AMOLED" to "AMOLED"
+            ),
+            settings.themeMode
+        ) { m -> KeyboardPrefs.edit(context) { putString("theme_mode", m) } }
 
-        PageChunk {
-            Column(Modifier.fillMaxWidth().trCard().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                TrLabel(uiL("Accent & key colors", "Акцент и цвета клавиш"), Modifier.padding(start = 0.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    TrAccentChoices.forEach { c ->
-                        ColorDot(Color(c), settings.colorAccent == c, 40.dp) { KeyboardPrefs.edit(context) { putInt("color_accent", c) } }
-                    }
-                    Box(
-                        Modifier.size(40.dp).clip(CircleShape).border(2.dp, cs.outline, CircleShape).clickable { onNavigate(SettingsPage.COLORS) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Rounded.ColorLens, uiL("More colors", "Другие цвета"), Modifier.size(20.dp), tint = cs.onSurfaceVariant)
-                    }
+        Column(Modifier.fillMaxWidth().trCard().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            TrLabel(uiL("Accent & key colors", "Акцент и цвета клавиш"), Modifier.padding(start = 0.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                TrAccentChoices.forEach { c ->
+                    ColorDot(Color(c), settings.colorAccent == c, 40.dp) { KeyboardPrefs.edit(context) { putInt("color_accent", c) } }
+                }
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).border(2.dp, cs.outline, CircleShape).clickable { onNavigate(SettingsPage.COLORS) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.ColorLens, uiL("More colors", "Другие цвета"), Modifier.size(20.dp), tint = cs.onSurfaceVariant)
                 }
             }
         }
 
-        PageChunk {
-            Column(Modifier.fillMaxWidth().trCard().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Box(Modifier.size(52.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.BlurOn, null, tint = cs.onSecondaryContainer)
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(uiL("Liquid Glass", "Жидкое стекло"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                        val hint = when {
-                            !settings.canUseLiquidGlass -> uiL("Needs a background picture", "Нужна картинка на фоне")
-                            !settings.staticGlassOnly -> uiL("Glass lenses on any theme", "Стеклянные линзы на любой теме")
-                            else -> uiL("Static glass on any theme", "Статичное стекло на любой теме")
-                        }
-                        Box(Modifier.clip(CircleShape).background(cs.secondaryContainer.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 5.dp)) {
-                            Text(hint, style = MaterialTheme.typography.labelMedium, color = cs.onSecondaryContainer, maxLines = 2)
-                        }
-                    }
-                    Switch(checked = settings.liquidGlass, onCheckedChange = { KeyboardPrefs.edit(context) { putBoolean("liquid_glass", it) } })
+        Column(Modifier.fillMaxWidth().trCard().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Box(Modifier.size(52.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.BlurOn, null, tint = cs.onSecondaryContainer)
                 }
-                if (!settings.staticGlassOnly) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Column(Modifier.weight(1f).padding(start = 66.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(uiL("Merge keys", "Слияние клавиш"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text(
-                                uiL("A pressed glass key melts into its neighbours", "Нажатая стеклянная клавиша сливается с соседними"),
-                                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
-                            )
-                        }
-                        Switch(checked = settings.glassMerge, onCheckedChange = { KeyboardPrefs.edit(context) { putBoolean("glass_merge", it) } })
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(uiL("Liquid Glass", "Жидкое стекло"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                    val hint = when {
+                        !settings.canUseLiquidGlass -> uiL("Needs a background picture", "Нужна картинка на фоне")
+                        !settings.staticGlassOnly -> uiL("Glass lenses on any theme", "Стеклянные линзы на любой теме")
+                        else -> uiL("Static glass on any theme", "Статичное стекло на любой теме")
                     }
+                    Box(Modifier.clip(CircleShape).background(cs.secondaryContainer.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 5.dp)) {
+                        Text(hint, style = MaterialTheme.typography.labelMedium, color = cs.onSecondaryContainer, maxLines = 2)
+                    }
+                }
+                Switch(checked = settings.liquidGlass, onCheckedChange = { KeyboardPrefs.edit(context) { putBoolean("liquid_glass", it) } })
+            }
+            if (!settings.staticGlassOnly) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(Modifier.weight(1f).padding(start = 66.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(uiL("Merge keys", "Слияние клавиш"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            uiL("A pressed glass key melts into its neighbours", "Нажатая стеклянная клавиша сливается с соседними"),
+                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = settings.glassMerge, onCheckedChange = { KeyboardPrefs.edit(context) { putBoolean("glass_merge", it) } })
                 }
             }
         }
@@ -633,96 +627,88 @@ internal fun ThemesCustomTab(
             }
         }
 
-        PageChunk {
-            TrLabel(uiL("Your themes", "Ваши темы"))
+        TrLabel(uiL("Your themes", "Ваши темы"))
+        LazyRow(
+            Modifier.fillMaxWidth().trBleed(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp)
+        ) {
+            items(looks, key = { it }) { name ->
+                val selected = remember(name, settings) {
+                    val v = LookStore.values(context, name)
+                    v != null && runCatching { KeyboardPrefs.settingsWith(context, v) == settings }.getOrDefault(false)
+                }
+                val usage = remember(name, rules, settings.dayLook, settings.nightLook) {
+                    val parts = ArrayList<String>()
+                    for ((pkg, look) in rules) if (look == name) parts.add(appLabel(context, pkg))
+                    if (settings.dayLook == name) parts.add(uiL("Day", "День"))
+                    if (settings.nightLook == name) parts.add(uiL("Night", "Ночь"))
+                    if (parts.isEmpty()) uiL("Tap to wear", "Нажмите, чтобы надеть") else parts.take(2).joinToString(", ")
+                }
+                TrShelfCard(
+                    selected = selected, title = name, subtitle = usage,
+                    menu = listOf(TrMenuItem(uiL("Delete", "Удалить"), Icons.Rounded.DeleteOutline) { confirmDelete = name }),
+                    onClick = {
+                        LookStore.applyNow(context, name)
+                        Toast.makeText(context, tr("Applied: {0}", name), Toast.LENGTH_SHORT).show()
+                    }
+                ) { LookThumb(name, settings, Modifier.fillMaxWidth().height(72.dp)) }
+            }
+            item { TrNewSlot(uiL("Save current", "Сохранить текущую")) { naming = true } }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().trCard().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(Modifier.size(52.dp).clip(CircleShape).background(cs.tertiaryContainer), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Save, null, tint = cs.onTertiaryContainer)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(uiL("Save what you wear now", "Сохранить текущую тему"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                Text(
+                    uiL("Set it up in Themes and Colors first", "Сначала настройте её в «Темах» и «Цветах»"),
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                )
+            }
+            FilledTonalButton(onClick = { naming = true }) { Text(uiL("Save", "Сохранить"), maxLines = 1) }
+        }
+
+        if (userSkins.isNotEmpty()) {
+            TrLabel(uiL("Your skins", "Ваши оформления"))
             LazyRow(
                 Modifier.fillMaxWidth().trBleed(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp)
             ) {
-                items(looks, key = { it }) { name ->
-                    val selected = remember(name, settings) {
-                        val v = LookStore.values(context, name)
-                        v != null && runCatching { KeyboardPrefs.settingsWith(context, v) == settings }.getOrDefault(false)
-                    }
-                    val usage = remember(name, rules, settings.dayLook, settings.nightLook) {
-                        val parts = ArrayList<String>()
-                        for ((pkg, look) in rules) if (look == name) parts.add(appLabel(context, pkg))
-                        if (settings.dayLook == name) parts.add(uiL("Day", "День"))
-                        if (settings.nightLook == name) parts.add(uiL("Night", "Ночь"))
-                        if (parts.isEmpty()) uiL("Tap to wear", "Нажмите, чтобы надеть") else parts.take(2).joinToString(", ")
-                    }
+                items(userSkins, key = { it.id }) { p ->
+                    val worn = settings.skinPlugin == p.id
                     TrShelfCard(
-                        selected = selected, title = name, subtitle = usage,
-                        menu = listOf(TrMenuItem(uiL("Delete", "Удалить"), Icons.Rounded.DeleteOutline) { confirmDelete = name }),
-                        onClick = {
-                            LookStore.applyNow(context, name)
-                            Toast.makeText(context, tr("Applied: {0}", name), Toast.LENGTH_SHORT).show()
-                        }
-                    ) { LookThumb(name, settings, Modifier.fillMaxWidth().height(72.dp)) }
-                }
-                item { TrNewSlot(uiL("Save current", "Сохранить текущую")) { naming = true } }
-            }
-        }
-
-        PageChunk {
-            Row(
-                Modifier.fillMaxWidth().trCard().padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Box(Modifier.size(52.dp).clip(CircleShape).background(cs.tertiaryContainer), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Save, null, tint = cs.onTertiaryContainer)
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(uiL("Save what you wear now", "Сохранить текущую тему"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                    Text(
-                        uiL("Set it up in Themes and Colors first", "Сначала настройте её в «Темах» и «Цветах»"),
-                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
-                    )
-                }
-                FilledTonalButton(onClick = { naming = true }) { Text(uiL("Save", "Сохранить"), maxLines = 1) }
-            }
-        }
-
-        PageChunk {
-            if (userSkins.isNotEmpty()) {
-                TrLabel(uiL("Your skins", "Ваши оформления"))
-                LazyRow(
-                    Modifier.fillMaxWidth().trBleed(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp)
-                ) {
-                    items(userSkins, key = { it.id }) { p ->
-                        val worn = settings.skinPlugin == p.id
-                        TrShelfCard(
-                            selected = worn, title = tr(p.name),
-                            subtitle = if (worn) tr("Применена") else tr("Нажмите, чтобы применить"),
-                            menu = listOf(
-                                TrMenuItem(uiL("Edit", "Изменить"), Icons.Rounded.Edit) {
-                                    val json = ThemeEditor.load(context, p)
-                                    if (json != null) {
-                                        ThemeEditor.start(json)
-                                        onNavigate(SettingsPage.THEME_EDITOR)
-                                    }
-                                },
-                                TrMenuItem(uiL("Share", "Поделиться"), Icons.Rounded.Share) { ThemeEditor.share(context, p) },
-                                TrMenuItem(uiL("Delete", "Удалить"), Icons.Rounded.DeleteOutline) { onDeleteSkin(p) }
-                            ),
-                            onClick = { ThemeEditor.apply(context, p.id) }
-                        ) { BakedSkinPreview(p.id, p, settings, dark, Modifier.fillMaxWidth().height(72.dp)) }
-                    }
+                        selected = worn, title = tr(p.name),
+                        subtitle = if (worn) tr("Применена") else tr("Нажмите, чтобы применить"),
+                        menu = listOf(
+                            TrMenuItem(uiL("Edit", "Изменить"), Icons.Rounded.Edit) {
+                                val json = ThemeEditor.load(context, p)
+                                if (json != null) {
+                                    ThemeEditor.start(json)
+                                    onNavigate(SettingsPage.THEME_EDITOR)
+                                }
+                            },
+                            TrMenuItem(uiL("Share", "Поделиться"), Icons.Rounded.Share) { ThemeEditor.share(context, p) },
+                            TrMenuItem(uiL("Delete", "Удалить"), Icons.Rounded.DeleteOutline) { onDeleteSkin(p) }
+                        ),
+                        onClick = { ThemeEditor.apply(context, p.id) }
+                    ) { BakedSkinPreview(p.id, p, settings, dark, Modifier.fillMaxWidth().height(72.dp)) }
                 }
             }
         }
 
-        PageChunk {
-            TrLabel(uiL("How it works", "Как это работает"))
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TrStep(1, uiL("Make", "Создать"), uiL("Build a theme", "Соберите тему"), cs.tertiaryContainer, cs.onTertiaryContainer, Modifier.weight(1f))
-                TrStep(2, uiL("Save", "Сохранить"), uiL("Give it a name", "Дайте имя"), cs.secondaryContainer, cs.onSecondaryContainer, Modifier.weight(1f))
-                TrStep(3, uiL("Assign", "Назначить"), uiL("Per app, day or night", "Для приложения, дня или ночи"), cs.primaryContainer, cs.onPrimaryContainer, Modifier.weight(1f))
-            }
+        TrLabel(uiL("How it works", "Как это работает"))
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TrStep(1, uiL("Make", "Создать"), uiL("Build a theme", "Соберите тему"), cs.tertiaryContainer, cs.onTertiaryContainer, Modifier.weight(1f))
+            TrStep(2, uiL("Save", "Сохранить"), uiL("Give it a name", "Дайте имя"), cs.secondaryContainer, cs.onSecondaryContainer, Modifier.weight(1f))
+            TrStep(3, uiL("Assign", "Назначить"), uiL("Per app, day or night", "Для приложения, дня или ночи"), cs.primaryContainer, cs.onPrimaryContainer, Modifier.weight(1f))
         }
     }
 
@@ -825,118 +811,110 @@ internal fun AutoThemesPage(settings: KeyboardSettings) {
     fun putB(k: String, v: Boolean) = KeyboardPrefs.edit(context) { putBoolean(k, v) }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        PageChunk {
-            Column(Modifier.fillMaxWidth().trCard(radius = 32.dp).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        uiL("Day and night", "День и ночь"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Switch(checked = settings.dayNight, onCheckedChange = { putB("day_night", it) })
+        Column(Modifier.fillMaxWidth().trCard(radius = 32.dp).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    uiL("Day and night", "День и ночь"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Switch(checked = settings.dayNight, onCheckedChange = { putB("day_night", it) })
+            }
+            if (settings.dayNight) {
+                TrSegments(
+                    listOf(
+                        "TIMES" to uiL("By time", "По времени"), "SUNSET" to uiL("By sunset", "По закату"),
+                        "SYSTEM" to uiL("System", "Система")
+                    ),
+                    settings.dayNightMode, track = cs.surfaceContainerHigh
+                ) { m -> KeyboardPrefs.edit(context) { putString("day_night_mode", m) } }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TrDayNightTile(false, settings.dayLook, settings, Modifier.weight(1f)) { pickDay = true }
+                    TrDayNightTile(true, settings.nightLook, settings, Modifier.weight(1f)) { pickNight = true }
                 }
-                if (settings.dayNight) {
-                    TrSegments(
-                        listOf(
-                            "TIMES" to uiL("By time", "По времени"), "SUNSET" to uiL("By sunset", "По закату"),
-                            "SYSTEM" to uiL("System", "Система")
+                if (looks.isEmpty()) {
+                    Text(
+                        uiL(
+                            "No saved themes yet. Open the Custom tab and press Save first.",
+                            "Сохранённых тем пока нет. Откройте вкладку «Свои» и нажмите «Сохранить»."
                         ),
-                        settings.dayNightMode, track = cs.surfaceContainerHigh
-                    ) { m -> KeyboardPrefs.edit(context) { putString("day_night_mode", m) } }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TrDayNightTile(false, settings.dayLook, settings, Modifier.weight(1f)) { pickDay = true }
-                        TrDayNightTile(true, settings.nightLook, settings, Modifier.weight(1f)) { pickNight = true }
-                    }
-                    if (looks.isEmpty()) {
-                        Text(
-                            uiL(
-                                "No saved themes yet. Open the Custom tab and press Save first.",
-                                "Сохранённых тем пока нет. Откройте вкладку «Свои» и нажмите «Сохранить»."
-                            ),
-                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
-                        )
-                    }
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                    )
                 }
             }
         }
 
-        PageChunk {
-            if (settings.dayNight && settings.dayNightMode != "SYSTEM") {
-                SettingsSection(null) {
-                    SliderItem(
-                        Icons.Rounded.LightMode, if (settings.dayNightMode == "SUNSET") "Day starts (if sunset is unknown)" else "Day starts",
-                        settings.dayStartMin.toFloat(), 0f..1425f, { hhmm(it.roundToInt()) },
-                        { v -> KeyboardPrefs.edit(context) { putInt("day_start_min", (v / 15f).roundToInt() * 15) } }, steps = 94
-                    )
-                    SliderItem(
-                        Icons.Rounded.DarkMode, if (settings.dayNightMode == "SUNSET") "Night starts (if sunset is unknown)" else "Night starts",
-                        settings.nightStartMin.toFloat(), 0f..1425f, { hhmm(it.roundToInt()) },
-                        { v -> KeyboardPrefs.edit(context) { putInt("night_start_min", (v / 15f).roundToInt() * 15) } }, steps = 94
-                    )
-                    if (settings.dayNightMode == "SUNSET") {
-                        var ll by remember { mutableStateOf(settings.sunLatLon) }
-                        val parsed = SunTimes.parseLatLon(ll)
-                        GroupItem {
-                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(tr("Your place: latitude and longitude, for example 7.2, 124.2"), style = MaterialTheme.typography.bodyMedium)
-                                OutlinedTextField(
-                                    value = ll,
-                                    onValueChange = {
-                                        ll = it.take(30)
-                                        KeyboardPrefs.edit(context) { putString("sun_lat_lon", ll) }
-                                    },
-                                    singleLine = true, isError = ll.isNotBlank() && parsed == null,
-                                    placeholder = { Text("7.2, 124.2") }, modifier = Modifier.fillMaxWidth()
-                                )
-                                val day = if (parsed != null) AutoLook.sunToday(settings.copy(sunLatLon = ll)) else null
-                                Text(
-                                    if (day != null) tr("Today: sunrise {0}, sunset {1}", hhmm(day.sunrise), hhmm(day.sunset))
-                                    else tr("The numbers stay on this phone. Without them the times above are used."),
-                                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
-                                )
-                            }
+        if (settings.dayNight && settings.dayNightMode != "SYSTEM") {
+            SettingsSection(null) {
+                SliderItem(
+                    Icons.Rounded.LightMode, if (settings.dayNightMode == "SUNSET") "Day starts (if sunset is unknown)" else "Day starts",
+                    settings.dayStartMin.toFloat(), 0f..1425f, { hhmm(it.roundToInt()) },
+                    { v -> KeyboardPrefs.edit(context) { putInt("day_start_min", (v / 15f).roundToInt() * 15) } }, steps = 94
+                )
+                SliderItem(
+                    Icons.Rounded.DarkMode, if (settings.dayNightMode == "SUNSET") "Night starts (if sunset is unknown)" else "Night starts",
+                    settings.nightStartMin.toFloat(), 0f..1425f, { hhmm(it.roundToInt()) },
+                    { v -> KeyboardPrefs.edit(context) { putInt("night_start_min", (v / 15f).roundToInt() * 15) } }, steps = 94
+                )
+                if (settings.dayNightMode == "SUNSET") {
+                    var ll by remember { mutableStateOf(settings.sunLatLon) }
+                    val parsed = SunTimes.parseLatLon(ll)
+                    GroupItem {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(tr("Your place: latitude and longitude, for example 7.2, 124.2"), style = MaterialTheme.typography.bodyMedium)
+                            OutlinedTextField(
+                                value = ll,
+                                onValueChange = {
+                                    ll = it.take(30)
+                                    KeyboardPrefs.edit(context) { putString("sun_lat_lon", ll) }
+                                },
+                                singleLine = true, isError = ll.isNotBlank() && parsed == null,
+                                placeholder = { Text("7.2, 124.2") }, modifier = Modifier.fillMaxWidth()
+                            )
+                            val day = if (parsed != null) AutoLook.sunToday(settings.copy(sunLatLon = ll)) else null
+                            Text(
+                                if (day != null) tr("Today: sunrise {0}, sunset {1}", hhmm(day.sunrise), hhmm(day.sunset))
+                                else tr("The numbers stay on this phone. Without them the times above are used."),
+                                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                            )
                         }
                     }
                 }
             }
         }
 
-        PageChunk {
-            Column(Modifier.fillMaxWidth().trCard(radius = 32.dp).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        uiL("Theme for each app", "Тема для каждого приложения"), Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold
-                    )
-                    Switch(checked = settings.perAppThemes, onCheckedChange = { putB("per_app_themes", it) })
+        Column(Modifier.fillMaxWidth().trCard(radius = 32.dp).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    uiL("Theme for each app", "Тема для каждого приложения"), Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold
+                )
+                Switch(checked = settings.perAppThemes, onCheckedChange = { putB("per_app_themes", it) })
+            }
+            if (settings.perAppThemes) {
+                for ((pkg, look) in rules) {
+                    TrAppRow(labels[pkg] ?: pkg, lookName(look)) { ruleApp = pkg }
                 }
-                if (settings.perAppThemes) {
-                    for ((pkg, look) in rules) {
-                        TrAppRow(labels[pkg] ?: pkg, lookName(look)) { ruleApp = pkg }
-                    }
-                    Box(
-                        Modifier.fillMaxWidth().height(56.dp).clip(CircleShape).border(2.dp, cs.outlineVariant, CircleShape)
-                            .clickable { addingApp = true },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            "+ " + uiL("Add an app", "Добавить приложение"), style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant
-                        )
-                    }
+                Box(
+                    Modifier.fillMaxWidth().height(56.dp).clip(CircleShape).border(2.dp, cs.outlineVariant, CircleShape)
+                        .clickable { addingApp = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "+ " + uiL("Add an app", "Добавить приложение"), style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant
+                    )
                 }
             }
         }
 
-        PageChunk {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Info, null, Modifier.size(18.dp), tint = cs.onPrimaryContainer)
-                }
-                Text(
-                    uiL("A theme you set for an app wins over day and night.", "Тема, выбранная для приложения, важнее дня и ночи."),
-                    style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant
-                )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(36.dp).clip(CircleShape).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Info, null, Modifier.size(18.dp), tint = cs.onPrimaryContainer)
             }
+            Text(
+                uiL("A theme you set for an app wins over day and night.", "Тема, выбранная для приложения, важнее дня и ночи."),
+                style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant
+            )
         }
     }
 

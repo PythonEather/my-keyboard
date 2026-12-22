@@ -385,42 +385,22 @@ internal fun SettingsPageScaffold(
     // the sections of the open page (and tab) for the jump bar under the header
     val sections = remember(page, tabIndex) { SectionIndex() }
     LaunchedEffect(tabIndex) { pageScroll.animateScrollTo(0) }
-    // The page body can be hundreds of items in one column. 12.2.0 beta 101: it is no longer built in one go. The bar and the
-    // slide start at once, two frames later the first sections are built, and the rest follow one a frame after the slide.
-    // The first screen after launch, and a page restored with its scroll position, are built at once.
+    // The page body (often hundreds of items in one column) used to be built in the very first frame of the slide, so
+    // opening a page waited for all of it. Now the bar and the slide start at once and the body is built two frames later
+    // and fades in. The first screen after launch, and a page restored with its scroll position, are built at once.
     var bodyReady by remember(page) { mutableStateOf(!SettingsNav.warm || pageScroll.value > 0) }
-    val openAtOnce = remember(page) { booleanArrayOf(bodyReady) }
-    // every newly opened tab starts again from its first sections
-    val chunks = remember(page, tabIndex) { PageChunks(openAtOnce[0]).also { openAtOnce[0] = false } }
-    suspend fun slideDone() {
-        val done = settled ?: return
-        kotlinx.coroutines.withTimeoutOrNull(700L) { snapshotFlow { done() }.first { it } }
-    }
     LaunchedEffect(page) {
         if (!bodyReady) {
             withFrameNanos { }
             withFrameNanos { }
+            // alpha 14: build the body when the slide has stopped (at most 700 ms), not in the middle of it
+            val slideDone = settled
+            if (slideDone != null) kotlinx.coroutines.withTimeoutOrNull(700L) {
+                androidx.compose.runtime.snapshotFlow { slideDone() }.first { it }
+            }
             bodyReady = true
         }
         SettingsNav.warm = true
-    }
-    LaunchedEffect(chunks) {
-        if (chunks.limit == Int.MAX_VALUE) return@LaunchedEffect
-        snapshotFlow { bodyReady }.first { it }
-        slideDone()
-        // two frames, so the first sections are composed and have taken their numbers
-        withFrameNanos { }
-        withFrameNanos { }
-        // two quiet frames in a row end it: a block built in one frame may hold blocks that take numbers in the next
-        var quiet = 0
-        while (quiet < 2) {
-            if (chunks.limit < chunks.taken) {
-                chunks.limit++
-                quiet = 0
-            } else quiet++
-            withFrameNanos { }
-        }
-        chunks.limit = Int.MAX_VALUE
     }
     val bodyAlpha by animateFloatAsState(if (bodyReady) 1f else 0f, tween(160), label = "bodyReveal")
     val showTest = page in setOf(SettingsPage.SIZE, SettingsPage.KEYS, SettingsPage.LAYOUT, SettingsPage.LANGUAGES,
@@ -506,7 +486,7 @@ internal fun SettingsPageScaffold(
                 val expressiveLook = DesignStyle.keepsExpressiveSettings(settings.designStyle) && settings.shapeAmount == ShapeAmount.FULL
                 val subLook = remember(page, expressiveLook) { if (page == SettingsPage.HOME) null else SubpageLook(expressiveLook) }
                 // every page except Home gets the new look (see SettingsRedesign.kt)
-                CompositionLocalProvider(LocalWavySliders provides wavySliders, LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalPageChunks provides chunks, LocalCardTint provides cardTint, LocalFlatSections provides (page in FLOATING_PAGES), LocalWavePhase provides wavePhase) {
+                CompositionLocalProvider(LocalWavySliders provides wavySliders, LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint, LocalFlatSections provides (page in FLOATING_PAGES), LocalWavePhase provides wavePhase) {
                     if (page != SettingsPage.HOME && page != SettingsPage.WHATS_NEW && page != SettingsPage.THEMES) PageHeader(page, expressiveLook)
                     if (page == SettingsPage.LANGUAGES && (tabInfo?.selected ?: 0) == 0) {
                         val names = Languages.enabled(settings).size
@@ -697,12 +677,10 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
         val pins = if (arranger == null) HomePins.parse(settings.homePins).filter { !(showWhatsNew && it == whatsNew) } else emptyList()
         if (grid) {
             if (showWhatsNew) {
-                if (chunkBuilt()) {
-                    HomeFeatured(whatsNew, expressive, clock, ord++) { onNavigate(whatsNew) }
-                    i++
-                }
+                HomeFeatured(whatsNew, expressive, clock, ord++) { onNavigate(whatsNew) }
+                i++
             }
-            if (chunkBuilt()) HomeQuickSwitches(settings, clock, ord)
+            HomeQuickSwitches(settings, clock, ord)
             ord += 3
         } else SettingsSection(null) {
             AppLanguageItem(settings)
@@ -735,18 +713,16 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
             } else {
                 if (pins.isNotEmpty()) {
                     if (grid) {
-                        if (chunkBuilt()) {
-                            HomeSectionTitle("Important", clock, ord++)
-                            HomeTileGrid(pins, i, expressive, clock, ord, onNavigate)
-                            ord += pins.size
-                            i += pins.size
-                        }
+                        HomeSectionTitle("Important", clock, ord++)
+                        HomeTileGrid(pins, i, expressive, clock, ord, onNavigate)
+                        ord += pins.size
+                        i += pins.size
                     } else SettingsSection("Important") {
                         for (p in pins) CategoryTile(p, i++, selected = p == selected || p == selected?.parent, expressive = expressive) { onNavigate(p) }
                     }
                 }
                 if (grid) {
-                    if (chunkBuilt()) HomeWideCard(
+                    HomeWideCard(
                         Icons.Rounded.Edit, tr("Arrange important settings"),
                         uiL("Pin pages to the top, drag into your order", "Закрепите страницы сверху и расставьте по порядку"),
                         3, expressive, clock, ord++
@@ -765,12 +741,10 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
             ).filter { it !in pins }
             if (looks.isNotEmpty()) {
                 if (grid) {
-                    if (chunkBuilt()) {
-                        HomeSectionTitle("Внешний вид", clock, ord++)
-                        HomeBentoGrid(looks, i, expressive, clock, ord, onNavigate)
-                        ord += looks.size
-                        i += looks.size
-                    }
+                    HomeSectionTitle("Внешний вид", clock, ord++)
+                    HomeBentoGrid(looks, i, expressive, clock, ord, onNavigate)
+                    ord += looks.size
+                    i += looks.size
                 } else SettingsSection("Внешний вид") {
                     for (p in looks) {
                         CategoryTile(p, i++, selected = p == selected || p == selected?.parent, expressive = expressive) { onNavigate(p) }
@@ -787,16 +761,14 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
                 if (pages.isEmpty()) continue
                 val showMic = SettingsPage.TOOLBAR in allPages && imeSelected && !micGranted
                 if (grid) {
-                    if (chunkBuilt()) {
-                        HomeSectionTitle(title, clock, ord++)
-                        if (title == "Ввод") HomeListGroup(pages, i, expressive, clock, ord, onNavigate)
-                        else HomeChipFlow(pages, i, expressive, clock, ord, onNavigate)
-                        ord += pages.size
-                        i += pages.size
-                        if (showMic) HomeWideCard(
-                            Icons.Rounded.Mic, tr("Микрофон для голосового ввода"), null, 1, expressive, clock, ord++
-                        ) { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
-                    }
+                    HomeSectionTitle(title, clock, ord++)
+                    if (title == "Ввод") HomeListGroup(pages, i, expressive, clock, ord, onNavigate)
+                    else HomeChipFlow(pages, i, expressive, clock, ord, onNavigate)
+                    ord += pages.size
+                    i += pages.size
+                    if (showMic) HomeWideCard(
+                        Icons.Rounded.Mic, tr("Микрофон для голосового ввода"), null, 1, expressive, clock, ord++
+                    ) { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
                 } else SettingsSection(title) {
                     for (p in pages) {
                         val idx = i++
@@ -812,7 +784,7 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
             if (grid) SettingsSection(null) { AppLanguageItem(settings) }
             HomeLookSection(settings)
         }
-        PageChunk { UpdateCard() }
+        UpdateCard()
     }
 }
 

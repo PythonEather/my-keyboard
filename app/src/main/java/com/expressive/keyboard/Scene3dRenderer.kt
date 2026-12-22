@@ -152,6 +152,8 @@ internal class Scene3dRenderer(
         /** 12.2.0 beta 94: false when the object lies outside the box of this frame's sun shadow, so the shadow pass skips it (it would be clipped there). */
         var inSun: Boolean = true
     ) {
+        /** Rewrite step 2: the lane this surface is drawn in (null: not looked up yet). */
+        @JvmField var lane: Lane? = null
         /** 12.1.0 beta 66: the id of the scene object this surface belongs to (for the Studio's per-object cost). */
         @JvmField var owner: String? = null
         /** 12.2.0 beta 11: the shader file of the object's material (null: the built-in shader). 12.2.0 beta 75: a solid surface joins an instanced group when the file has an instanced program; a see-through one is drawn on its own. */
@@ -162,6 +164,75 @@ internal class Scene3dRenderer(
         /** 12.2.0 beta 87: the packed ambient occlusion / roughness / metallic picture and the glow picture of the object's material. */
         @JvmField var ormMap: String? = null
         @JvmField var emissiveMap: String? = null
+    }
+
+    /** Rewrite step 2: everything that decides where a solid surface goes in the draw order. */
+    private data class LaneKey(
+        val part: GpuPart, val texture: GlTexSpec?, val unlit: Boolean, val doubleSided: Boolean, val alphaCut: Float, val reflect: Float,
+        val shader: String?, val normalMap: String?, val envMap: String?, val ormMap: String?, val emissiveMap: String?
+    )
+
+    /** The surfaces of one material and part. The lanes stay in order from frame to frame, so nothing has to be sorted by material again. */
+    private class Lane(val key: LaneKey) {
+        val items = ArrayList<Surface>()
+    }
+
+    /** The surfaces of one object, kept while its model parts and material stay the same. */
+    private class Kept(val parts: List<GpuPart>, val material: SceneMaterial, val gen: Int, val surfaces: ArrayList<Surface>)
+
+    private val lanes = HashMap<LaneKey, Lane>()
+    private val laneOrder = ArrayList<Lane>()
+    private var keptGen = 0
+    /** PowerVR removes hidden solid pixels itself, so a near-to-far order inside a lane buys nothing there. */
+    private val gpuSortsItself by lazy { GLES20.glGetString(GLES20.GL_RENDERER)?.contains("PowerVR") == true }
+    private val nearFirst = Comparator<Surface> { a, b -> a.distance.compareTo(b.distance) }
+
+    private fun laneOf(s: Surface): Lane {
+        val key = LaneKey(s.part, s.texture, s.unlit, s.doubleSided, s.alphaCut, s.reflect, s.shader, s.normalMap, s.envMap, s.ormMap, s.emissiveMap)
+        lanes[key]?.let { return it }
+        val lane = Lane(key)
+        lanes[key] = lane
+        var at = laneOrder.binarySearch(lane, laneSort)
+        if (at < 0) at = -at - 1
+        laneOrder.add(at, lane)
+        return lane
+    }
+
+    /** The order of [materialOrder] without the distance. */
+    private val laneSort = Comparator<Lane> { x, y ->
+        val a = x.key
+        val b = y.key
+        var c = (if (a.alphaCut > 0f) 1 else 0).compareTo(if (b.alphaCut > 0f) 1 else 0)
+        if (c == 0) c = (a.shader?.hashCode() ?: 0).compareTo(b.shader?.hashCode() ?: 0)
+        if (c == 0) c = (a.texture?.key?.hashCode() ?: 0).compareTo(b.texture?.key?.hashCode() ?: 0)
+        if (c == 0) c = a.part.vbo.compareTo(b.part.vbo)
+        if (c == 0) c = (if (a.unlit) 1 else 0).compareTo(if (b.unlit) 1 else 0)
+        if (c == 0) c = (if (a.doubleSided) 1 else 0).compareTo(if (b.doubleSided) 1 else 0)
+        if (c == 0) c = a.alphaCut.compareTo(b.alphaCut)
+        if (c == 0) c = a.reflect.compareTo(b.reflect)
+        c
+    }
+
+    private fun enqueue(s: Surface) {
+        (s.lane ?: laneOf(s).also { s.lane = it }).items.add(s)
+    }
+
+    /** Fills [opaque] lane by lane. */
+    private fun gatherLanes() {
+        for (lane in laneOrder) {
+            val items = lane.items
+            if (items.isEmpty()) continue
+            if (items.size > 1 && (lane.key.alphaCut > 0f || !gpuSortsItself)) items.sortWith(nearFirst)
+            opaque.addAll(items)
+            items.clear()
+        }
+    }
+
+    /** Forgets every kept surface and lane (the models or the GL context they point at are gone). */
+    private fun dropKept() {
+        keptGen++
+        lanes.clear()
+        laneOrder.clear()
     }
 
     private val quality = AutoQuality()
@@ -203,9 +274,6 @@ internal class Scene3dRenderer(
     private val translucent = ArrayList<Surface>()
     private val resolvedMap = HashMap<String, GpuModel?>()
     private val surfacePool = ArrayList<Surface>()
-    // 12.1.0 alpha 4: one model matrix and one normal matrix per drawn object, kept from frame to frame (slot i = the i-th object drawn)
-    private val modelPool = ArrayList<FloatArray>()
-    private val normalPool = ArrayList<FloatArray>()
     private val shadowFocus = FloatArray(3)
     // ---- 12.1.0 alpha 17: instanced drawing (OpenGL ES 3.0). One draw call for every surface that shares a model part and its settings.
     private class InstGroup(var part: GpuPart, var texture: GlTexSpec?, var unlit: Boolean, var doubleSided: Boolean, var alphaCut: Float, var reflect: Float) {
@@ -326,6 +394,7 @@ internal class Scene3dRenderer(
     fun sync(spec: SceneSpec) {
         if (spec === syncedSpec) return
         syncedSpec = spec
+        dropKept()
         dropClusters()
         pendingModels.clear()
         failed.clear()
@@ -360,6 +429,7 @@ internal class Scene3dRenderer(
         mergeRecs.clear()
         mergeLine = null
         vaos.clear()
+        instVaos.clear()
         boundVao = 0
         pendingModels.clear()
         warmedSpec = null
@@ -391,6 +461,7 @@ internal class Scene3dRenderer(
         translucent.clear()
         resolvedMap.clear()
         surfacePool.clear()
+        dropKept()
         // the context goes with its thread: its programs and buffer go too, and a new context may do better than the last one
         instProgram = 0
         instDepthProgram = 0
@@ -1294,7 +1365,7 @@ internal class Scene3dRenderer(
         sortFarToNear(translucent)
         // near things first: the pixels behind them are then skipped (moved up from the main pass in alpha 17: the instances are packed in this order)
         // 12.2.0 beta 60 (always, since beta 63): grouped by material first and near to far inside a material
-        opaque.sortWith(materialOrder)
+        if (!BetaPrefs.sceneFast) opaque.sortWith(materialOrder)
         var useInst = false
         var useTransInst = false
         if (inst) {
@@ -1307,7 +1378,10 @@ internal class Scene3dRenderer(
             }
         }
         frameGroupNs = System.nanoTime() - tGroups
+        if (stages.wantsCensus()) stages.drawSources = drawSources(useInst)
         var sunMat: FloatArray? = null
+        val tShadow = System.nanoTime()
+        val drawsBeforeShadow = frameDraws
         if (sunBox != null) {
             // baked shadows stay around a fixed place and are drawn again only when something is moved
             val mat: FloatArray = sunBox
@@ -1360,12 +1434,19 @@ internal class Scene3dRenderer(
             }
         }
 
+        stages.shadowNs = System.nanoTime() - tShadow
+        stages.shadowDraws = frameDraws - drawsBeforeShadow
+
         // 12.2.0 beta 11: what the programs of shader files are given, the same as the main program gets below
         spState = state; spFrame = frame; spFx = fx; spSunMat = sunMat; spSun = sun; spShadowSize = shadowSize; spLights = lightsInUse
         // a mirror floor is blended over what is behind it, so with one the sky has to be there first
         val floor = if (depthBuffer) opaque.firstOrNull { it.mirror > 0f } else null
         val skyAfter = fx.skybox && skyLast && depthBuffer && floor == null
-        if (fx.skybox && !skyAfter) drawSky(fx, state, frame, false)
+        if (fx.skybox && !skyAfter) {
+            val tSky = System.nanoTime()
+            drawSky(fx, state, frame, false)
+            stages.skyNs += System.nanoTime() - tSky
+        }
         GLES20.glUseProgram(program)
         GLES20.glUniform1i(cur.uTex, 1)
         GLES20.glUniformMatrix4fv(cur.uViewProj, 1, false, frame.viewProj, 0)
@@ -1466,9 +1547,14 @@ internal class Scene3dRenderer(
         resetDrawCache()
         for (s in opaque) if (s.alphaCut > 0f && s.seen && !s.inGroup && (floor == null || s.mirror <= 0f)) culling = drawTimed(s, culling)
         endCut()
-        if (skyAfter && drawSky(fx, state, frame, true)) {
-            culling = false   // the sky is drawn without back-face culling
-            GLES20.glUseProgram(program)
+        if (skyAfter) {
+            val tSky = System.nanoTime()
+            val drawn = drawSky(fx, state, frame, true)
+            stages.skyNs += System.nanoTime() - tSky
+            if (drawn) {
+                culling = false   // the sky is drawn without back-face culling
+                GLES20.glUseProgram(program)
+            }
         }
         if (translucent.isNotEmpty()) {
             // after the solid objects, far to near, blended over them; they do not write depth, so they cannot hide each other wrongly
@@ -1637,7 +1723,7 @@ internal class Scene3dRenderer(
             s.part = part; s.model = model; s.normal = normal; s.color = color; s.emissive = emissive
             s.specular = specular; s.shininess = shininess; s.texture = texture; s.unlit = unlit; s.doubleSided = doubleSided
             s.alphaCut = alphaCut; s.translucent = translucent; s.distance = distance; s.rows = rows; s.reflect = reflect
-            s.seen = seen; s.mirror = mirror; s.inGroup = false; s.inSun = true
+            s.seen = seen; s.mirror = mirror; s.inGroup = false; s.inSun = true; s.lane = null
             return s
         }
         val s = Surface(part, model, normal, color, emissive, specular, shininess, texture, unlit, doubleSided, alphaCut, translucent, distance, rows, reflect, seen, mirror)
@@ -1661,6 +1747,8 @@ internal class Scene3dRenderer(
         opaque.clear()
         translucent.clear()
         resolvedMap.clear()
+        if (laneOrder.size > 4096) dropKept()
+        for (lane in laneOrder) lane.items.clear()
         val fx = state.render
         val cull = cullOn(fx)
         val dd = GlTier.distanceFor(fx.drawDistance)   // beta 69: a tier can set a draw distance
@@ -1671,7 +1759,6 @@ internal class Scene3dRenderer(
         if (cull) frustum.set(frame.viewProj)
         var moving = false
         var used = 0
-        var drawn = 0
         val cam = frame.pos
         var visited = 0
         val reuse = BetaPrefs.sceneReuseOn
@@ -1680,61 +1767,55 @@ internal class Scene3dRenderer(
         if (MERGE_ON) updateMerge(state)
         stages.mergeNs = System.nanoTime() - tMerge
         val extra = particleObjects(state, frame, now)
-        val source: Collection<SceneObject> = if (extra.isEmpty()) state.objects.values else combined.also { it.clear(); it.addAll(state.objects.values); it.addAll(extra) }
+        val visible = shownOf(state)
+        if (visible != null) stages.hidden += state.objects.size - visible.size
+        val base: Collection<SceneObject> = visible ?: state.objects.values
+        val source: Collection<SceneObject> = if (extra.isEmpty()) base else combined.also { it.clear(); it.addAll(base); it.addAll(extra) }
         for (o in source) {
             if (visited++ >= cap) break
             if (!o.visible) { stages.hidden++; continue }
             if (clusters.isNotEmpty() && mergeRecs[o.id]?.cluster != null) { stages.merged++; continue }   // drawn with its cluster below
             val gpu = resolvedMap.getOrPut(o.model) { gpuModel(o.model, spec) } ?: continue
-            // 12.1.0 beta 27: draw distance. The distance is taken to the nearest edge of the object's box (half the box's diagonal and the box's
-            // offset from the object's position, times the largest scale), so a big object such as a ground plane is not dropped while you stand on it
+            val sk = gpu.skeleton
+            // animations move limbs outside the resting box, so skinned models get a wider one
+            val pad = if (sk != null) 0.6f else 0.02f
+            // rewrite step 1: matrices and spheres are remembered in the object and worked out again only when it moves or changes model
+            val memo = o.memo ?: ObjMemo().also { o.memo = it }
+            memo.update(o.pos, o.rot, o.scale, gpu.bounds, pad)
+            // 12.1.0 beta 27: draw distance, taken to the nearest edge of the object, so a big ground plane is not dropped while you stand on it
             if (dd > 0f) {
                 val ex = o.pos[0] - cam[0]
                 val ey = o.pos[1] - cam[1]
                 val ez = o.pos[2] - cam[2]
-                val b = gpu.bounds
-                val hx = (b[3] - b[0]) * 0.5f
-                val hy = (b[4] - b[1]) * 0.5f
-                val hz = (b[5] - b[2]) * 0.5f
-                val cx = (b[3] + b[0]) * 0.5f
-                val cy = (b[4] + b[1]) * 0.5f
-                val cz = (b[5] + b[2]) * 0.5f
-                val sc = maxOf(kotlin.math.abs(o.scale[0]), maxOf(kotlin.math.abs(o.scale[1]), kotlin.math.abs(o.scale[2])))
-                val reach = (kotlin.math.sqrt(hx * hx + hy * hy + hz * hz) + kotlin.math.sqrt(cx * cx + cy * cy + cz * cz)) * sc
-                val lim = dd + reach
+                val lim = dd + memo.reach
                 if (ex * ex + ey * ey + ez * ez > lim * lim) { stages.far++; continue }
             }
-            if (drawn == modelPool.size) { modelPool.add(FloatArray(16)); normalPool.add(FloatArray(9)) }
-            val model = modelPool[drawn]
-            // 12.1.0 beta 11: an object that did not move keeps the matrices of the last frame (they are also put in the normal matrix below)
-            if (reuse) matricesOf(o, model, normalPool[drawn]) else Mat4.trsInto(o.pos, o.rot, o.scale, model)
-            val sk = gpu.skeleton
+            val model = memo.model
             var seen = true
             // 12.2.0 beta 94: the share of the screen height the object covers, the number the lower-detail copies use; a prop that covers almost nothing is dropped
             var share = Float.MAX_VALUE
             if (lodFocal > 0f) {
-                share = shareOf(gpu, o, model, cam)
+                val tx = memo.x - cam[0]
+                val ty = memo.y - cam[1]
+                val tz = memo.z - cam[2]
+                share = MeshOptimize.screenShare(gpu.ballR * memo.maxScale, kotlin.math.sqrt(tx * tx + ty * ty + tz * tz), lodFocal)
                 if (share < TINY_SHARE && tinyOk(o, gpu)) {
                     if (sk != null && o.anim.isMoving(now, gpu.clips)) moving = true
                     stages.tiny++
                     continue
                 }
             }
-            // animations move limbs outside the resting box, so skinned models get a wider one
-            val pad = if (sk != null) 0.6f else 0.02f
             // 12.2.0 beta 94: an object outside the box of the sun's shadow map casts no shadow: the shadow pass leaves it out
-            val inSun = sunBox == null || sunFrustum.visible(sunBox, model, gpu.bounds, pad)
+            val inSun = sunBox == null || sunFrustum.visibleAt(sunBox, model, gpu.bounds, pad, memo.x, memo.y, memo.z, memo.radius)
             if (cull) {
-                seen = frustum.visible(frame.viewProj, model, gpu.bounds, pad)
+                seen = frustum.visibleAt(frame.viewProj, model, gpu.bounds, pad, memo.x, memo.y, memo.z, memo.radius)
                 if (!seen && !(sunBox != null && inSun) && !(depthBuffer && mirrorFloorExists(state))) {
                     if (sk != null && o.anim.isMoving(now, gpu.clips)) moving = true
                     stages.outOfView++
                     continue
                 }
             }
-            val normal = normalPool[drawn]
-            if (!reuse) Mat4.normalMatrixInto(model, normal)
-            drawn++
+            val normal = memo.normal
             val dx = o.pos[0] - cam[0]
             val dy = o.pos[1] - cam[1]
             val dz = o.pos[2] - cam[2]
@@ -1745,32 +1826,52 @@ internal class Scene3dRenderer(
                 if (o.anim.isMoving(now, gpu.clips)) moving = true
             }
             val ov = o.material
-            for (p in lodPartsOf(gpu, o, model, cam, share)) {
-                val m = p.material
-                val color = ov.color ?: m?.color ?: WHITE
-                val emissive = ov.emissive ?: m?.emissive ?: NO_EMISSIVE
-                val tex = when {
-                    ov.texture == null -> p.texture
-                    ov.texture!!.isEmpty() -> null
-                    else -> texSpec(ov.texture!!)
+            val parts = lodPartsOf(gpu, o, model, cam, share)
+            // rewrite step 2: the surfaces of an object are made once and only their per-frame numbers are written again.
+            // Particles change their material in place, so they are made every frame as before.
+            val particle = o.id.startsWith("~p")
+            var kept = if (particle) null else memo.kept as? Kept
+            if (kept == null || kept.parts !== parts || kept.material !== ov || kept.gen != keptGen) {
+                val list = ArrayList<Surface>(parts.size)
+                for (p in parts) {
+                    val m = p.material
+                    val color = ov.color ?: m?.color ?: WHITE
+                    val emissive = ov.emissive ?: m?.emissive ?: NO_EMISSIVE
+                    val tex = when {
+                        ov.texture == null -> p.texture
+                        ov.texture!!.isEmpty() -> null
+                        else -> texSpec(ov.texture!!)
+                    }
+                    val isTranslucent = color[3] < 0.999f || m?.translucent == true
+                    val spec1 = ov.specular ?: m?.specular ?: 0.2f
+                    val shine = ov.shininess ?: m?.shininess ?: 32f
+                    val unlit = ov.unlit ?: false
+                    val twoSided = ov.doubleSided ?: m?.doubleSided ?: false
+                    val cut = ov.alphaCut ?: m?.alphaCut ?: 0f
+                    val s = if (particle) surfaceFor(used++, p, model, normal, color, emissive, spec1, shine, tex, unlit, twoSided, cut, isTranslucent, dist, null, ov.reflect ?: 0f, seen, ov.mirror ?: 0f)
+                    else Surface(p, model, normal, color, emissive, spec1, shine, tex, unlit, twoSided, cut, isTranslucent, dist, null, ov.reflect ?: 0f, seen, ov.mirror ?: 0f)
+                    s.owner = o.id
+                    s.shader = ov.shader
+                    s.normalMap = ov.normalMap?.takeIf { it.isNotEmpty() }
+                    s.envMap = ov.envMap?.takeIf { it.isNotEmpty() }
+                    s.ormMap = ov.ormMap?.takeIf { it.isNotEmpty() }
+                    s.emissiveMap = ov.emissiveMap?.takeIf { it.isNotEmpty() }
+                    list.add(s)
                 }
-                val isTranslucent = color[3] < 0.999f || m?.translucent == true
+                kept = Kept(parts, ov, keptGen, list)
+                if (!particle) memo.kept = kept
+            }
+            val list = kept.surfaces
+            for (i in 0 until list.size) {
+                val s = list[i]
                 // outside the view a see-through surface is neither drawn nor used for a shadow or a mirror
-                if (!seen && isTranslucent) continue
-                val s = surfaceFor(
-                    used++, p, model, normal, color, emissive,
-                    ov.specular ?: m?.specular ?: 0.2f, ov.shininess ?: m?.shininess ?: 32f, tex,
-                    ov.unlit ?: false, ov.doubleSided ?: m?.doubleSided ?: false, ov.alphaCut ?: m?.alphaCut ?: 0f,
-                    isTranslucent, dist, if (p.skinned) rows else null, ov.reflect ?: 0f, seen, ov.mirror ?: 0f
-                )
-                s.owner = o.id
+                if (!seen && s.translucent) continue
+                s.distance = dist
+                s.rows = if (s.part.skinned) rows else null
+                s.seen = seen
                 s.inSun = inSun
-                s.shader = ov.shader
-                s.normalMap = ov.normalMap?.takeIf { it.isNotEmpty() }
-                s.envMap = ov.envMap?.takeIf { it.isNotEmpty() }
-                s.ormMap = ov.ormMap?.takeIf { it.isNotEmpty() }
-                s.emissiveMap = ov.emissiveMap?.takeIf { it.isNotEmpty() }
-                if (isTranslucent) translucent.add(s) else opaque.add(s)
+                s.inGroup = false
+                if (s.translucent) translucent.add(s) else enqueue(s)
             }
         }
         for (c in clusters) for (b in c.batches) {
@@ -1797,8 +1898,9 @@ internal class Scene3dRenderer(
             s.envMap = null
             s.ormMap = null
             s.emissiveMap = null
-            opaque.add(s)
+            enqueue(s)
         }
+        gatherLanes()
         if (particlesActive) moving = true
         return moving
     }
@@ -2130,11 +2232,30 @@ internal class Scene3dRenderer(
         return true
     }
 
+    private var shownListRev = -1
+
+    /**
+     * The visible objects of [state], or null to walk all of them. The list is made the second time the same set of objects is
+     * seen, so a scene that adds or removes objects all the time does not pay for making it.
+     */
+    private fun shownOf(state: SceneState): ArrayList<SceneObject>? {
+        if (!state.indexed) return null
+        val s = state.shown ?: run {
+            if (state.fromListRev != shownListRev) {
+                shownListRev = state.fromListRev
+                return null
+            }
+            ShownObjects(state.objects).also { state.shown = it }
+        }
+        return s.visible()
+    }
+
     /** True when a mirror floor is in the scene (its picture can show an object that is outside the view). Looked up once a frame, when the first object needs it. */
     private fun mirrorFloorExists(state: SceneState): Boolean {
         if (mirrorFloorSeen < 0) {
             mirrorFloorSeen = 0
-            for (o in state.objects.values) if (o.visible && (o.material.mirror ?: 0f) > 0f) { mirrorFloorSeen = 1; break }
+            val objects: Collection<SceneObject> = state.shown?.visible() ?: state.objects.values
+            for (o in objects) if (o.visible && (o.material.mirror ?: 0f) > 0f) { mirrorFloorSeen = 1; break }
         }
         return mirrorFloorSeen == 1
     }
@@ -2161,28 +2282,6 @@ internal class Scene3dRenderer(
         val list = gpu.partsFor(level)
         if (list !== gpu.parts) { if (level == 1) frameLod1++ else frameLod2++ }
         return list
-    }
-
-    /**
-     * 12.1.0 beta 11: the model and normal matrix of [o]. They are worked out only when pos, rot or scale differ from the numbers the
-     * object's cache was made from; otherwise the cached matrices are copied (an object made for drawing never changes, so its cache stays right).
-     */
-    private fun matricesOf(o: SceneObject, model: FloatArray, normal: FloatArray) {
-        var c = o.mCache
-        val p = o.pos; val r = o.rot; val s = o.scale
-        if (c != null &&
-            c[0] == p[0] && c[1] == p[1] && c[2] == p[2] && c[3] == r[0] && c[4] == r[1] && c[5] == r[2] && c[6] == s[0] && c[7] == s[1] && c[8] == s[2]
-        ) {
-            System.arraycopy(c, 9, model, 0, 16)
-            System.arraycopy(c, 25, normal, 0, 9)
-            return
-        }
-        Mat4.trsDirectInto(p, r, s, model)
-        Mat4.normalMatrixInto(model, normal)
-        if (c == null) { c = FloatArray(34); o.mCache = c }
-        c[0] = p[0]; c[1] = p[1]; c[2] = p[2]; c[3] = r[0]; c[4] = r[1]; c[5] = r[2]; c[6] = s[0]; c[7] = s[1]; c[8] = s[2]
-        System.arraycopy(model, 0, c, 9, 16)
-        System.arraycopy(normal, 0, c, 25, 9)
     }
 
     // ------------------------------------------------------------------ 12.1.0 alpha 17: instanced drawing
@@ -2596,6 +2695,35 @@ internal class Scene3dRenderer(
         instCheck = 20
     }
 
+    /** For the report: which models the solid draw calls of this frame come from, and why some are drawn on their own. One frame, now and then. */
+    private fun drawSources(useInst: Boolean): String {
+        val names = HashMap<Int, String>()
+        for (m in models.values) for (p in m.parts) names[p.vbo] = m.key
+        val calls = HashMap<String, Int>()
+        val surfaces = HashMap<String, Int>()
+        fun count(part: GpuPart, draws: Int, items: Int) {
+            val name = names[part.vbo] ?: "other"
+            calls[name] = (calls[name] ?: 0) + draws
+            surfaces[name] = (surfaces[name] ?: 0) + items
+        }
+        var batched = 0
+        var alone = 0
+        var skinned = 0
+        var special = 0
+        if (useInst) for (i in 0 until groupCount) {
+            val g = groups[i]
+            if (g.seenCount > 0) { count(g.part, 1, g.seenCount); batched++ }
+        }
+        for (s in opaque) {
+            if (!s.seen || (useInst && s.inGroup)) continue
+            count(s.part, 1, 1)
+            if (s.part.skinned) skinned++ else if (s.mirror > 0f || s.shader != null) special++ else alone++
+        }
+        val top = calls.entries.sortedByDescending { it.value }.take(10)
+        return "Solid draw calls (one sample frame): $batched batched, $alone alone, $skinned skinned, $special mirror or shader file; see-through surfaces ${translucent.size}\n" +
+            top.joinToString("") { "  ${it.value} calls, ${surfaces[it.key]} surfaces: ${it.key.take(60)}\n" }
+    }
+
     /**
      * Sorts the opaque surfaces that can share one call into groups (same model part, picture and flags; colour, matrices and
      * shininess differ per instance), writes their numbers into one buffer and sends it to the GPU. Within a group the surfaces in view come
@@ -2615,8 +2743,8 @@ internal class Scene3dRenderer(
             if (cutS && !ensureInstCutProgram()) continue
             val sh = s.shader
             if (sh != null && customInstFor(sh, cutS) == null) continue
-            var g: InstGroup? = null
-            for (i in 0 until groupCount) if (groups[i].matches(s)) { g = groups[i]; break }
+            var g: InstGroup? = if (groupCount > 0 && groups[groupCount - 1].matches(s)) groups[groupCount - 1] else null
+            if (g == null) for (i in 0 until groupCount) if (groups[i].matches(s)) { g = groups[i]; break }
             if (g == null) {
                 if (groupCount < groups.size) g = groups[groupCount].also { it.reset(s) }
                 else { g = InstGroup(s.part, s.texture, s.unlit, s.doubleSided, s.alphaCut, s.reflect).also { it.reset(s) }; groups.add(g) }
@@ -2627,7 +2755,7 @@ internal class Scene3dRenderer(
         var w = 0
         for (i in 0 until groupCount) {
             val g = groups[i]
-            if (g.items.size < InstanceLayout.MIN_GROUP) { g.items.clear(); continue }
+            if (g.items.size < InstanceLayout.MIN_SOLID_GROUP) { g.items.clear(); continue }
             if (i != w) { groups[i] = groups[w]; groups[w] = g }
             w++
         }
@@ -2807,21 +2935,11 @@ internal class Scene3dRenderer(
         curMatSlot = -1
         unbindVao()
         if (instCheck > 0) GLES20.glGetError()
-        for (k in InstanceLayout.LOCS.indices) {
-            GLES20.glEnableVertexAttribArray(InstanceLayout.LOCS[k])
-            GLES30.glVertexAttribDivisor(InstanceLayout.LOCS[k], 1)
-        }
-        GLES20.glDisableVertexAttribArray(3)
-        GLES20.glDisableVertexAttribArray(4)
     }
 
-    /** The attributes go back to one value per vertex: the layer's own drawing, and the plain path, use the same numbers. */
+    /** Leaves the default vertex array bound again. The instance attributes live in the arrays of the parts, not in the default one. */
     private fun instEnd() {
         unbindVao()
-        for (k in InstanceLayout.LOCS.indices) {
-            GLES30.glVertexAttribDivisor(InstanceLayout.LOCS[k], 0)
-            GLES20.glDisableVertexAttribArray(InstanceLayout.LOCS[k])
-        }
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
         if (instCheck > 0) {
@@ -2844,24 +2962,16 @@ internal class Scene3dRenderer(
 
     private fun drawGroup(g: InstGroup, count: Int) {
         val p = g.part
-        unbindVao()
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, p.vbo)
-        GLES20.glEnableVertexAttribArray(0)
-        GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, p.stride, 0)
-        GLES20.glEnableVertexAttribArray(1)
-        GLES20.glVertexAttribPointer(1, 4, GLES20.GL_BYTE, true, p.stride, 12)
-        GLES20.glEnableVertexAttribArray(2)
-        GLES20.glVertexAttribPointer(2, 2, p.uvType, p.shortUv, p.stride, VertexPack.UV_OFFSET)
+        val setup = bindInstVao(p)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, instVbo)
         val base = g.first * InstanceLayout.BYTES
         for (k in InstanceLayout.LOCS.indices) {
             GLES20.glVertexAttribPointer(InstanceLayout.LOCS[k], InstanceLayout.SIZES[k], GLES20.GL_FLOAT, false, InstanceLayout.BYTES, base + InstanceLayout.OFFSETS[k] * 4)
         }
-        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, p.ibo)
         GLES30.glDrawElementsInstanced(GLES20.GL_TRIANGLES, p.count, if (p.wide) GLES20.GL_UNSIGNED_INT else GLES20.GL_UNSIGNED_SHORT, 0, count)
         frameDraws++
         frameInstDraws++
-        frameCalls += 10 + InstanceLayout.LOCS.size
+        frameCalls += setup + 2 + InstanceLayout.LOCS.size
     }
 
     /** The shadow pass for the grouped surfaces (every one of them, in view or not). Leaves the plain shadow program in use. */
@@ -3036,6 +3146,37 @@ internal class Scene3dRenderer(
     // 12.2.0 beta 95: on OpenGL ES 3.0 the buffers and attributes of a part are kept in a vertex array object, made the first time it is drawn
     private val vaos = HashMap<Long, Int>()
     private var boundVao = 0
+    /** The vertex arrays of parts drawn with instancing: the mesh and the index buffer stay in them, only the instance pointers change. */
+    private val instVaos = HashMap<Long, Int>()
+
+    /** Binds the instancing vertex array of [p], made the first time. Returns how many GL calls it took. */
+    private fun bindInstVao(p: GpuPart): Int {
+        val key = (p.vbo.toLong() shl 32) or p.ibo.toLong()
+        val have = instVaos[key]
+        if (have != null) {
+            GLES30.glBindVertexArray(have)
+            boundVao = have
+            return 1
+        }
+        val id = IntArray(1)
+        GLES30.glGenVertexArrays(1, id, 0)
+        GLES30.glBindVertexArray(id[0])
+        boundVao = id[0]
+        instVaos[key] = id[0]
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, p.vbo)
+        GLES20.glEnableVertexAttribArray(0)
+        GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, p.stride, 0)
+        GLES20.glEnableVertexAttribArray(1)
+        GLES20.glVertexAttribPointer(1, 4, GLES20.GL_BYTE, true, p.stride, 12)
+        GLES20.glEnableVertexAttribArray(2)
+        GLES20.glVertexAttribPointer(2, 2, p.uvType, p.shortUv, p.stride, VertexPack.UV_OFFSET)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, p.ibo)
+        for (k in InstanceLayout.LOCS.indices) {
+            GLES20.glEnableVertexAttribArray(InstanceLayout.LOCS[k])
+            GLES30.glVertexAttribDivisor(InstanceLayout.LOCS[k], 1)
+        }
+        return 10 + 2 * InstanceLayout.LOCS.size
+    }
 
     /**
      * Back to the default vertex array. Every path that sets attributes or an index buffer itself must call this first, or it would write into
@@ -3083,14 +3224,16 @@ internal class Scene3dRenderer(
 
     /** The buffers of [m] are about to be deleted, and GL gives their numbers out again: the arrays that point at them go first. */
     private fun dropVaos(gone: Set<Int>) {
-        if (vaos.isEmpty()) return
+        if (vaos.isEmpty() && instVaos.isEmpty()) return
         unbindVao()
-        val it = vaos.entries.iterator()
-        while (it.hasNext()) {
-            val e = it.next()
-            if ((e.key ushr 32).toInt() in gone) {
-                GLES30.glDeleteVertexArrays(1, intArrayOf(e.value), 0)
-                it.remove()
+        for (map in arrayOf(vaos, instVaos)) {
+            val it = map.entries.iterator()
+            while (it.hasNext()) {
+                val e = it.next()
+                if ((e.key ushr 32).toInt() in gone) {
+                    GLES30.glDeleteVertexArrays(1, intArrayOf(e.value), 0)
+                    it.remove()
+                }
             }
         }
     }

@@ -86,5 +86,6 @@ internal object SceneFlatPatch {
             }
         }
         o.rev = SceneObject.nextRev()
+        s.changed(o)
     }
 }
