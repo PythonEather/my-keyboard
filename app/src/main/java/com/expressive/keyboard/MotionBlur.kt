@@ -109,11 +109,13 @@ internal fun MotionBlurCard() {
     var right by remember { mutableStateOf(false) }
     val t by animateFloatAsState(if (right) 1f else 0f, tween(700, easing = FastOutSlowInEasing), label = "blurDemo")
     val cs = MaterialTheme.colorScheme
-    RoundCard("Motion blur") {
-        SwitchRow("Settings pages", "Blur while a page slides in", MotionBlur.pages) { MotionBlur.set(context, pages = it) }
-        SwitchRow("Keyboard panels", "Blur when emoji, clipboard and other panels open", MotionBlur.panels) { MotionBlur.set(context, panels = it) }
-        Text(tr("Strength"))
-        Slider(value = MotionBlur.strength, onValueChange = { MotionBlur.set(context, strength = it) }, valueRange = 0.4f..2f)
+    AnimStack {
+        Text(tr("Motion blur"), Modifier.padding(start = 4.dp), style = androidx.compose.material3.MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold)
+        AnimGroup {
+            AnimSwitchRow("Settings pages", "Blur while a page slides in", MotionBlur.pages) { MotionBlur.set(context, pages = it) }
+            AnimSwitchRow("Keyboard panels", "Blur when emoji, clipboard and other panels open", MotionBlur.panels) { MotionBlur.set(context, panels = it) }
+            AnimValueRow("Strength", MotionBlur.strength, 0.4f..2f, { "${(it * 100).toInt()}%" }) { MotionBlur.set(context, strength = it) }
+        }
         Box(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(24.dp)).background(cs.surface)) {
             Box(Modifier.fillMaxSize().motionTrail { abs(sin(t * Math.PI.toFloat())) }) {
                 Box(Modifier.padding(start = 56.dp + 180.dp * t, top = 16.dp).size(40.dp).clip(RoundedCornerShape(14.dp)).background(cs.primary))

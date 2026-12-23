@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 110
+
+- **Animations page redesigned:** one preview card with Key, Panel and Open buttons, thick sliders, grouped rows and tiles that turn round when picked
+- **Panel and keyboard opening styles** now share one grid with a switch between them
+- **Motion blur** shows only in the Panels tab
+- **Bring your own key** is now inside the Typing page: paste a key, then pick it or the built-in engine for autocorrect, predictions and swipe typing
+- **Your key replaces the built-in autocorrect** when you pick it
+
 ## 12.2.0 beta 109
 
 - **Motion blur fixed:** its own card on the Animations page, with switches for settings pages and keyboard panels, a strength slider and a preview

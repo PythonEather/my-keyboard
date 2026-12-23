@@ -460,9 +460,10 @@ internal fun AnimSample(
             a.animateTo(0f, spring(dampingRatio = anim.damping, stiffness = anim.stiffness * speed * speed))
         }
     }
+    val corner by androidx.compose.animation.core.animateDpAsState(if (selected) 44.dp else 16.dp, spring(dampingRatio = 0.6f, stiffness = 500f), label = "sampleCorner")
     Column(
-        Modifier.width(92.dp).clip(RoundedCornerShape(20.dp))
-            .background(if (selected) cs.primaryContainer else cs.surfaceContainerHigh)
+        Modifier.width(92.dp).clip(RoundedCornerShape(corner.coerceAtLeast(0.dp)))
+            .background(if (selected) cs.primary else cs.surfaceContainerHigh)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -472,7 +473,7 @@ internal fun AnimSample(
             Modifier.size(48.dp)
                 .graphicsLayer { Anims.apply(this, anim, a.value, strength) }
                 .clip(RoundedCornerShape(14.dp))
-                .background(if (selected) cs.primary else cs.secondaryContainer)
+                .background(if (selected) cs.primaryContainer else cs.secondaryContainer)
                 .pointerInput(anim, speed) {
                     awaitEachGesture {
                         awaitFirstDown()
@@ -490,10 +491,10 @@ internal fun AnimSample(
                 },
             contentAlignment = Alignment.Center
         ) {
-            Text("A", color = if (selected) cs.onPrimary else cs.onSecondaryContainer, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            Text("A", color = if (selected) cs.onPrimaryContainer else cs.onSecondaryContainer, fontWeight = FontWeight.Bold, fontSize = 20.sp)
         }
         Text(
-            tr(label), style = MaterialTheme.typography.labelMedium, color = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant,
+            tr(label), style = MaterialTheme.typography.labelMedium, color = if (selected) cs.onPrimary else cs.onSurfaceVariant,
             maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp)
         )
     }
@@ -503,7 +504,6 @@ internal fun AnimSample(
 internal fun AnimationsPage(settings: KeyboardSettings) {
     val context = LocalContext.current
     val ioScope = rememberCoroutineScope()
-    MotionBlurCard()
     var editing by remember { mutableStateOf<PressAnim?>(null) }
     // какой переход правят: панели или открытие клавиатуры
     var editingTransition by remember { mutableStateOf<String?>(null) }
@@ -536,177 +536,145 @@ internal fun AnimationsPage(settings: KeyboardSettings) {
             Toast.makeText(context, if (ok) tr("Animations exported") else tr("Export failed"), Toast.LENGTH_SHORT).show()
         }
     }
-    // the live Preview card sits above the scrolling part (see SettingsPageScaffold)
-    if (!LocalNewLook.current) InfoCard(Icons.Rounded.Animation, "Нажмите на любую клавишу-образец, чтобы увидеть анимацию. «Как в теме» — у каждой темы своя анимация нажатия.")
+    var side by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("panel") }
+    fun put(block: android.content.SharedPreferences.Editor.() -> Unit) = KeyboardPrefs.edit(context) { block() }
+    fun percent(v: Float) = if (v < 0.05f) tr("Выкл") else "${(v * 100).roundToInt()}%"
+    fun times(v: Float) = String.format("×%.1f", v)
     SettingsSection("Нажатие клавиши") {
-        GroupItem {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+        AnimStack {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val themeAnim = Anims.fromEffect(PluginRepository.activeSkin(settings)?.styleFor(KeyType.CHARACTER, "a")?.press, null)
                 AnimSample(themeAnim, speed, settings.pressAnimation.coerceAtLeast(0.3f), settings.animPress == "THEME", "Как в теме") {
-                    KeyboardPrefs.edit(context) { putString("anim_press", "THEME") }
+                    put { putString("anim_press", "THEME") }
                 }
                 Anims.all(settings).forEach { anim ->
                     AnimSample(anim, speed, settings.pressAnimation.coerceAtLeast(0.3f), settings.animPress == anim.id, anim.title) {
-                        KeyboardPrefs.edit(context) { putString("anim_press", anim.id) }
+                        put { putString("anim_press", anim.id) }
+                    }
+                }
+            }
+            AnimGroup {
+                AnimValueRow("Сила анимации нажатия", settings.pressAnimation, 0f..2f, ::percent) { v -> put { putFloat("press_animation", if (v < 0.05f) 0f else v) } }
+                AnimValueRow("Подсветка нажатой клавиши", settings.pressHighlight, 0f..1f, ::percent) { v -> put { putFloat("press_highlight", if (v < 0.05f) 0f else v) } }
+                AnimValueRow("Скорость анимаций", settings.animSpeed, 0.5f..2f, ::times) { v -> put { putFloat("anim_speed", v) } }
+            }
+        }
+    }
+    SettingsSection("Цветная волна на кнопках") {
+        AnimStack {
+            AnimGroup {
+                AnimSwitchRow("Цветная волна", "Нажали ?123, эмодзи, язык, Shift, Enter или кнопку на панели — по ней пробегает цветная волна", settings.buttonWash) { put { putBoolean("button_wash", it) } }
+                if (settings.buttonWash) {
+                    AnimValueRow("Скорость волны", settings.buttonWashSpeed, 0.5f..2.5f, ::times) { v -> put { putFloat("button_wash_speed", v) } }
+                    AnimValueRow("Яркость волны", settings.buttonWashStrength, 0.1f..1f, ::percent) { v -> put { putFloat("button_wash_strength", v) } }
+                }
+            }
+            if (settings.buttonWash) WaveStrip(settings.buttonWashStrength)
+        }
+    }
+    SettingsSection("Соседние клавиши") {
+        AnimStack {
+            AnimGroup {
+                AnimSwitchRow("Отодвигать соседей", "Нажатая клавиша отодвигает соседей и они пружинят назад, как желе. Только рисунок: зоны нажатия не двигаются", settings.keyPush) { put { putBoolean("key_push", it) } }
+            }
+            if (settings.keyPush) {
+                NeighbourCard(settings.keyPushMode) { v -> put { putString("key_push_mode", v) } }
+                AnimGroup {
+                    AnimValueRow("Сила отталкивания", settings.keyPushStrength, 1f..14f, { "${it.roundToInt()} dp" }) { v -> put { putFloat("key_push_strength", v) } }
+                    AnimValueRow("Сколько рядов клавиш двигается", settings.keyPushRings, 1f..4f, { String.format("%.1f", it) }) { v -> put { putFloat("key_push_rings", v) } }
+                    AnimValueRow("Сплющивание соседей", settings.keyPushSquash, 0f..0.3f, { if (it < 0.01f) tr("Выкл") else "${(it / 0.3f * 100).roundToInt()}%" }) { v -> put { putFloat("key_push_squash", v) } }
+                    AnimValueRow("Скорость отталкивания", settings.keyPushSpeed, 0.5f..2f, ::times) { v -> put { putFloat("key_push_speed", v) } }
+                    AnimValueRow("Желейность отскока", 1f - settings.keyPushBounce, 0f..0.85f, { "${(it / 0.85f * 100).roundToInt()}%" }) { v -> put { putFloat("key_push_bounce", 1f - v) } }
+                }
+            }
+        }
+    }
+    SettingsSection("Подсказка над клавишей") {
+        AnimStack {
+            MorphTiles(
+                listOf(TileOption("POP", "Пружина", TileGlyph.PLAIN), TileOption("ZOOM", "Из точки", TileGlyph.SMALL), TileOption("SLIDE", "Выезжает", TileGlyph.LOW),
+                    TileOption("FADE", "Проявление", TileGlyph.LIGHT), TileOption("NONE", "Сразу", TileGlyph.DASHED)),
+                settings.animPopup
+            ) { v -> put { putString("anim_popup", v) } }
+        }
+    }
+    SettingsSection("Панели") {
+        val isOpen = side == "open"
+        val style = if (isOpen) settings.animOpen else settings.animPanel
+        AnimStack {
+            AnimGroup {
+                AnimRow("Новые стили анимации (30)", Flair.get(style)?.let { tr("Сейчас: {0}", it.name) } ?: "Плавные, пружинные и 3D, с показом", onClick = { flairFor = side }) { Text("›") }
+            }
+            ButtonGroup(listOf("panel" to "Панели", "open" to "Открытие клавиатуры"), side) { side = it }
+            if (isOpen) MorphTiles(
+                listOf(TileOption("NONE", "Без анимации", TileGlyph.DASHED), TileOption("FADE", "Проявление", TileGlyph.LIGHT), TileOption("SCALE", "Увеличение", TileGlyph.SMALL),
+                    TileOption("SLIDE", "Снизу", TileGlyph.LOW), TileOption("IOS", "iOS", TileGlyph.PLAIN), TileOption("HYPEROS3", "HyperOS 3", TileGlyph.TILT)),
+                settings.animOpen
+            ) { v -> put { putString("anim_open", v); putString("anim_open_cfg", "") } }
+            else MorphTiles(
+                listOf(TileOption("SCALE", "Увеличение", TileGlyph.SMALL), TileOption("SLIDE", "Сдвиг", TileGlyph.LOW), TileOption("FADE", "Проявление", TileGlyph.LIGHT),
+                    TileOption("IOS", "iOS", TileGlyph.PLAIN), TileOption("HYPEROS3", "HyperOS 3", TileGlyph.TILT), TileOption("NONE", "Без анимации", TileGlyph.DASHED)),
+                if (settings.panelAnimations) settings.animPanel else "NONE"
+            ) { v -> put { putString("anim_panel", v); putString("anim_panel_cfg", ""); putBoolean("panel_animations", v != "NONE") } }
+            AnimGroup {
+                AnimRow(
+                    if (isOpen) "Настроить открытие" else "Настроить переход панелей",
+                    if (isOpen) "Анимация играет при каждом появлении клавиатуры. Закрытие система показывает сама" else "Время, размер, сдвиг и упругость — ползунками, с показом",
+                    onClick = { if (Flair.has(style)) flairFor = side else editingTransition = side }
+                ) { Text("›") }
+                AnimValueRow("Плавная смена букв и цифр", settings.pageSwitchAnim, 0f..1f, ::percent) { v -> put { putFloat("page_switch_anim", if (v < 0.05f) 0f else v) } }
+            }
+        }
+    }
+    SettingsSection("Свои анимации") {
+        AnimStack {
+            val cs = MaterialTheme.colorScheme
+            Column(
+                Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(48.dp)).background(cs.primary)
+                    .clickable { editing = PressAnim("custom.${System.currentTimeMillis()}", tr("Моя анимация"), custom = true) }.padding(28.dp),
+                verticalArrangement = Arrangement.Bottom
+            ) {
+                Icon(Icons.Rounded.Add, null, Modifier.size(48.dp), tint = cs.onPrimary)
+                Text(tr("Создать анимацию"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = cs.onPrimary)
+                Text(tr("Сжатие, сдвиг, поворот, прозрачность и упругость — ползунками"), style = MaterialTheme.typography.bodySmall, color = cs.onPrimary)
+            }
+            AnimGroup {
+                Anims.custom(settings).forEach { anim ->
+                    AnimRow(anim.title, animSummary(anim), onClick = { editing = anim }) {
+                        RowPillButton("Del", MaterialTheme.colorScheme.error) { Anims.saveCustom(context, settings, null, anim.id) }
                     }
                 }
             }
         }
-        GridTiles(2, listOf(
-            sliderCell("Сила анимации нажатия", settings.pressAnimation, 0f..2f,
-                { if (it < 0.05f) tr("Выкл") else "${(it * 100).roundToInt()}%" },
-                { v -> KeyboardPrefs.edit(context) { putFloat("press_animation", if (v < 0.05f) 0f else v) } }),
-            sliderCell("Подсветка нажатой клавиши", settings.pressHighlight, 0f..1f,
-                { if (it < 0.05f) tr("Выкл") else "${(it * 100).roundToInt()}%" },
-                { v -> KeyboardPrefs.edit(context) { putFloat("press_highlight", if (v < 0.05f) 0f else v) } }),
-            sliderCell("Скорость анимаций", settings.animSpeed, 0.5f..2f,
-                { String.format("×%.1f", it) },
-                { v -> KeyboardPrefs.edit(context) { putFloat("anim_speed", v) } })
-        ))
-    }
-    SettingsSection("Цветная волна на кнопках") {
-        ToggleCard(
-            Icons.Rounded.Animation, "Цветная волна",
-            "Нажали ?123, эмодзи, язык, Shift, Enter или кнопку на панели — по ней пробегает цветная волна",
-            settings.buttonWash
-        ) { KeyboardPrefs.edit(context) { putBoolean("button_wash", it) } }
-        if (settings.buttonWash) {
-            WaveStrip(settings.buttonWashStrength)
-            GridTiles(2, listOf(
-                sliderCell("Скорость волны", settings.buttonWashSpeed, 0.5f..2.5f,
-                    { String.format("×%.1f", it) },
-                    { v -> KeyboardPrefs.edit(context) { putFloat("button_wash_speed", v) } }),
-                sliderCell("Яркость волны", settings.buttonWashStrength, 0.1f..1f,
-                    { "${(it * 100).roundToInt()}%" },
-                    { v -> KeyboardPrefs.edit(context) { putFloat("button_wash_strength", v) } })
-            ))
-        }
-    }
-    SettingsSection("Соседние клавиши") {
-        ToggleCard(
-            Icons.Rounded.Animation, "Отодвигать соседей",
-            "Нажатая клавиша отодвигает соседей и они пружинят назад, как желе. Только рисунок: зоны нажатия не двигаются",
-            settings.keyPush
-        ) { KeyboardPrefs.edit(context) { putBoolean("key_push", it) } }
-        if (settings.keyPush) {
-            NeighbourCard(settings.keyPushMode) { v -> KeyboardPrefs.edit(context) { putString("key_push_mode", v) } }
-            GridTiles(2, listOf(
-                sliderCell("Сила отталкивания", settings.keyPushStrength, 1f..14f,
-                    { "${it.roundToInt()} dp" },
-                    { v -> KeyboardPrefs.edit(context) { putFloat("key_push_strength", v) } }),
-                sliderCell("Сколько рядов клавиш двигается", settings.keyPushRings, 1f..4f,
-                    { String.format("%.1f", it) },
-                    { v -> KeyboardPrefs.edit(context) { putFloat("key_push_rings", v) } }),
-                sliderCell("Сплющивание соседей", settings.keyPushSquash, 0f..0.3f,
-                    { if (it < 0.01f) tr("Выкл") else "${(it / 0.3f * 100).roundToInt()}%" },
-                    { v -> KeyboardPrefs.edit(context) { putFloat("key_push_squash", v) } }),
-                sliderCell("Скорость отталкивания", settings.keyPushSpeed, 0.5f..2f,
-                    { String.format("×%.1f", it) },
-                    { v -> KeyboardPrefs.edit(context) { putFloat("key_push_speed", v) } }),
-                sliderCell("Желейность отскока", 1f - settings.keyPushBounce, 0f..0.85f,
-                    { "${(it / 0.85f * 100).roundToInt()}%" },
-                    { v -> KeyboardPrefs.edit(context) { putFloat("key_push_bounce", 1f - v) } })
-            ))
-        }
-    }
-    SettingsSection("Свои анимации") {
-        Anims.custom(settings).forEach { anim ->
-            ActionCard(Icons.Rounded.AutoAwesome, anim.title, animSummary(anim), onClick = { editing = anim }, trailing = {
-                RowPillButton("Del", MaterialTheme.colorScheme.error) { Anims.saveCustom(context, settings, null, anim.id) }
-            })
-        }
-        CreateCard(Icons.Rounded.Add, "Создать анимацию", "Сжатие, сдвиг, поворот, прозрачность и упругость — ползунками") {
-            editing = PressAnim("custom.${System.currentTimeMillis()}", tr("Моя анимация"), custom = true)
-        }
     }
     SettingsSection("Поделиться анимациями") {
-        ShareTile(Icons.Rounded.FileOpen, "Импорт набора анимаций", "Из .json-файла: нажатия, подсказка, переходы панелей и открытие клавиатуры. Подойдёт и набор от друга") {
-            importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*"))
-        }
-        ShareTile(Icons.Rounded.ContentPaste, "Импорт из буфера обмена", "Сначала скопируйте JSON набора, потом нажмите") {
-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val text = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-            if (text.isBlank()) Toast.makeText(context, tr("Буфер обмена пуст"), Toast.LENGTH_SHORT).show()
-            else reportImport(Anims.importJson(context, settings, text))
-        }
-        ActionCard(
-            Icons.Rounded.Upload, "Экспорт набора анимаций", "Сохранить свои анимации, переходы и выбранные настройки в .json-файл, чтобы поделиться",
-            onClick = { exportLauncher.launch("expressive-keyboard-animations.json") }, trailing = {}
-        )
-    }
-    SettingsSection("Подсказка над клавишей") {
-        OptionGridCard(
-            "Как появляется",
-            listOf(
-                TileOption("POP", "Пружина", TileGlyph.PLAIN), TileOption("ZOOM", "Из точки", TileGlyph.SMALL), TileOption("SLIDE", "Выезжает", TileGlyph.LOW),
-                TileOption("FADE", "Проявление", TileGlyph.LIGHT), TileOption("NONE", "Сразу", TileGlyph.DASHED)
-            ),
-            settings.animPopup
-        ) { v -> KeyboardPrefs.edit(context) { putString("anim_popup", v) } }
-    }
-    SettingsSection("Панели") {
-        OptionGridCard(
-            "Переход между клавиатурой, эмодзи и панелями",
-            listOf(
-                TileOption("SCALE", "Увеличение", TileGlyph.SMALL), TileOption("SLIDE", "Сдвиг", TileGlyph.LOW), TileOption("FADE", "Проявление", TileGlyph.LIGHT),
-                TileOption("IOS", "iOS", TileGlyph.PLAIN), TileOption("HYPEROS3", "HyperOS 3", TileGlyph.TILT), TileOption("NONE", "Без анимации", TileGlyph.DASHED)
-            ),
-            if (settings.panelAnimations) settings.animPanel else "NONE"
-        ) { v ->
-            KeyboardPrefs.edit(context) {
-                putString("anim_panel", v)
-                // готовый вариант сбрасывает свою настройку
-                putString("anim_panel_cfg", "")
-                putBoolean("panel_animations", v != "NONE")
+        AnimStack {
+            AnimGroup {
+                AnimRow("Импорт набора анимаций", "Из .json-файла: нажатия, подсказка, переходы панелей и открытие клавиатуры. Подойдёт и набор от друга", onClick = {
+                    importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*"))
+                }) { Icon(Icons.Rounded.FileOpen, null) }
+                AnimRow("Импорт из буфера обмена", "Сначала скопируйте JSON набора, потом нажмите", onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    val text = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                    if (text.isBlank()) Toast.makeText(context, tr("Буфер обмена пуст"), Toast.LENGTH_SHORT).show()
+                    else reportImport(Anims.importJson(context, settings, text))
+                }) { Icon(Icons.Rounded.ContentPaste, null) }
+                AnimRow("Экспорт набора анимаций", "Сохранить свои анимации, переходы и выбранные настройки в .json-файл, чтобы поделиться", onClick = {
+                    exportLauncher.launch("expressive-keyboard-animations.json")
+                }) { Icon(Icons.Rounded.Upload, null) }
             }
         }
-        ActionCard(Icons.Rounded.Tune, "Настроить переход панелей", "Время, размер, сдвиг и упругость — ползунками, с показом", onClick = {
-            if (Flair.has(settings.animPanel)) flairFor = "panel" else editingTransition = "panel"
-        })
-        ActionCard(
-            Icons.Rounded.AutoAwesome, "Новые стили анимации (30)",
-            Flair.get(settings.animPanel)?.let { tr("Сейчас: {0}", it.name) } ?: tr("Плавные, пружинные и 3D, с показом"),
-            onClick = { flairFor = "panel" }
-        )
-        SliderCard(
-            Icons.Rounded.Layers, "Плавная смена букв и цифр", settings.pageSwitchAnim, 0f..1f,
-            { if (it < 0.05f) tr("Выкл") else "${(it * 100).roundToInt()}%" },
-            { v -> KeyboardPrefs.edit(context) { putFloat("page_switch_anim", if (v < 0.05f) 0f else v) } }
-        )
-    }
-    SettingsSection("Открытие клавиатуры") {
-        OptionGridCard(
-            "Как появляется клавиатура",
-            listOf(
-                TileOption("NONE", "Без анимации", TileGlyph.DASHED), TileOption("FADE", "Проявление", TileGlyph.LIGHT), TileOption("SCALE", "Увеличение", TileGlyph.SMALL),
-                TileOption("SLIDE", "Снизу", TileGlyph.LOW), TileOption("IOS", "iOS", TileGlyph.PLAIN), TileOption("HYPEROS3", "HyperOS 3", TileGlyph.TILT)
-            ),
-            settings.animOpen
-        ) { v ->
-            KeyboardPrefs.edit(context) {
-                putString("anim_open", v)
-                putString("anim_open_cfg", "")
-            }
-        }
-        ActionCard(Icons.Rounded.Tune, "Настроить открытие", "Анимация играет при каждом появлении клавиатуры. Закрытие система показывает сама", onClick = {
-            if (Flair.has(settings.animOpen)) flairFor = "open" else editingTransition = "open"
-        })
-        ActionCard(
-            Icons.Rounded.AutoAwesome, "Новые стили анимации (30)",
-            Flair.get(settings.animOpen)?.let { tr("Сейчас: {0}", it.name) } ?: tr("Плавные, пружинные и 3D, с показом"),
-            onClick = { flairFor = "open" }
-        )
     }
     SettingsSection("Экраны приложения") {
-        OptionGridCard(
-            "Переход между страницами настроек",
-            listOf(TileOption("DEFAULT", "Обычный", TileGlyph.LOW), TileOption("IOS", "iOS", TileGlyph.PLAIN), TileOption("HYPEROS3", "HyperOS 3", TileGlyph.TILT)),
-            AppTransitions.norm(settings.animApp)
-        ) { v -> KeyboardPrefs.edit(context) { putString("anim_app", v) } }
+        AnimStack {
+            MorphTiles(
+                listOf(TileOption("DEFAULT", "Обычный", TileGlyph.LOW), TileOption("IOS", "iOS", TileGlyph.PLAIN), TileOption("HYPEROS3", "HyperOS 3", TileGlyph.TILT)),
+                AppTransitions.norm(settings.animApp)
+            ) { v -> put { putString("anim_app", v) } }
+        }
     }
+    // motion blur lives in the Panels tab only (it used to repeat on every tab)
+    if ((LocalPageTabs.current?.selected ?: 1) == 1) MotionBlurCard()
     editingTransition?.let { which ->
         val isOpen = which == "open"
         val current = if (isOpen) Transitions.open(settings) else Transitions.panel(settings)

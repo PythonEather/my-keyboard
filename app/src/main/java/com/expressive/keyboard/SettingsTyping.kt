@@ -152,6 +152,9 @@ internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
     LaunchedEffect(part) {
         if (part == SettingsPage.TYPING) nanoStatus = AiFix.nanoStatus(context, "en")
     }
+    if (part == SettingsPage.TYPING) SettingsSection("Your engine") {
+        ByoEngine(settings, pickers = true)
+    }
     if (part == SettingsPage.GESTURES) SettingsSection("Скорость") {
         ToggleItem(Icons.Rounded.Bolt, "Мгновенный ввод", "Буква появляется в момент касания, а не при отпускании пальца", settings.instantInput) {
             KeyboardPrefs.edit(context) { putBoolean("instant_input", it) }
@@ -293,106 +296,7 @@ internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
             providers, settings.aiProvider
         ) { v -> KeyboardPrefs.edit(context) { putString("ai_provider", v) } }
         CustomAiItems(settings)
-        ActionItem(
-            Icons.Rounded.Key, "Ключ Gemini",
-            if (settings.geminiKey.isBlank()) "Бесплатно: aistudio.google.com → Get API key" else "Задан",
-            onClick = { keyDialog = "gemini_key" }
-        )
-        ActionItem(
-            Icons.Rounded.Key, "Ключ Claude API",
-            if (settings.anthropicKey.isBlank()) "console.anthropic.com" else "Задан",
-            onClick = { keyDialog = "anthropic_key" }
-        )
-        ActionItem(
-            Icons.Rounded.Key, "Ключ OpenAI",
-            if (settings.openaiKey.isBlank()) "platform.openai.com" else "Задан",
-            onClick = { keyDialog = "openai_key" }
-        )
-        ActionItem(
-            Icons.Rounded.Key, "Ключ Groq",
-            if (settings.groqKey.isBlank()) "Бесплатно: console.groq.com" else "Задан",
-            onClick = { keyDialog = "groq_key" }
-        )
-        ActionItem(
-            Icons.Rounded.Key, "Ключ OpenRouter",
-            if (settings.openrouterKey.isBlank()) "openrouter.ai/keys — есть бесплатные модели" else "Задан",
-            onClick = { keyDialog = "openrouter_key" }
-        )
-        ActionItem(
-            Icons.Rounded.Tune, "Модель Gemini", settings.geminiModel.ifBlank { tr("По умолчанию: {0}", AiFix.GEMINI_MODEL) },
-            onClick = { modelDialog = "gemini_model" }
-        )
-        ActionItem(
-            Icons.Rounded.Tune, "Модель Claude", settings.claudeModel.ifBlank { tr("По умолчанию: {0}", AiFix.CLAUDE_MODEL) },
-            onClick = { modelDialog = "anthropic_model" }
-        )
-        ActionItem(
-            Icons.Rounded.Tune, "Модель OpenAI", settings.openaiModel.ifBlank { tr("По умолчанию: {0}", AiFix.OPENAI_MODEL) },
-            onClick = { modelDialog = "openai_model" }
-        )
-        ActionItem(
-            Icons.Rounded.Tune, "Модель Groq", settings.groqModel.ifBlank { tr("По умолчанию: {0}", AiFix.GROQ_MODEL) },
-            onClick = { modelDialog = "groq_model" }
-        )
-        ActionItem(
-            Icons.Rounded.Tune, "Модель OpenRouter", settings.openrouterModel.ifBlank { tr("По умолчанию: {0}", AiFix.OPENROUTER_MODEL) },
-            onClick = { modelDialog = "openrouter_model" }
-        )
-        ActionItem(
-            Icons.Rounded.NetworkCheck, "Проверить подключение",
-            if (testing) tr("Проверяю…") else tr("Отправит тестовую фразу выбранному сервису и покажет ответ или причину ошибки"),
-            onClick = {
-                if (testing) return@ActionItem
-                testing = true
-                val keys = AiKeys.of(settings)
-                // выбранный сервис; при «Авто» и «На телефоне» — первый, у которого есть ключ
-                val p = AiFix.llmOrder(keys).firstOrNull()
-                if (p == null) {
-                    testing = false
-                    Toast.makeText(context, tr("Сначала вставьте ключ"), Toast.LENGTH_LONG).show()
-                } else aiScope.launch {
-                    val r = AiFix.test(context, keys, p)
-                    testing = false
-                    Toast.makeText(
-                        context,
-                        r.fold({ "${p.title}: $it" }, { "${tr("Ошибка: {0}", it.message ?: "")} · ${p.title}" }),
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        )
-        ToggleItem(
-            Icons.Rounded.AutoFixHigh, "Чистая диктовка (ИИ)",
-            "Как Rambler в Pixel: из голосового ввода убираются «э-э», повторы и оговорки, расставляются знаки. Нужен ключ ИИ",
-            settings.aiVoiceCleanup
-        ) { KeyboardPrefs.edit(context) { putBoolean("ai_voice_cleanup", it) } }
-    }
-    AiTypingSection(settings)
-    keyDialog?.let { k ->
-        val (title, current, hint) = when (k) {
-            "gemini_key" -> Triple("Ключ Gemini", settings.geminiKey, "Ключ с aistudio.google.com")
-            "openai_key" -> Triple("Ключ OpenAI", settings.openaiKey, "Ключ с platform.openai.com")
-            "groq_key" -> Triple("Ключ Groq", settings.groqKey, "Ключ с console.groq.com")
-            "openrouter_key" -> Triple("Ключ OpenRouter", settings.openrouterKey, "Ключ с openrouter.ai/keys")
-            else -> Triple("Ключ Claude API", settings.anthropicKey, "Ключ с console.anthropic.com")
-        }
-        TextInputDialog(title, current, hint, onDismiss = { keyDialog = null }) { v ->
-            KeyboardPrefs.edit(context) { putString(k, SecretBox.encrypt(v.trim())) }
-            keyDialog = null
-        }
-    }
-    modelDialog?.let { k ->
-        val (title, current) = when (k) {
-            "gemini_model" -> "Модель Gemini" to settings.geminiModel
-            "openai_model" -> "Модель OpenAI" to settings.openaiModel
-            "groq_model" -> "Модель Groq" to settings.groqModel
-            "openrouter_model" -> "Модель OpenRouter" to settings.openrouterModel
-            else -> "Модель Claude" to settings.claudeModel
-        }
-        TextInputDialog(title, current, "Пусто — модель по умолчанию", onDismiss = { modelDialog = null }) { v ->
-            KeyboardPrefs.edit(context) { putString(k, v.trim()) }
-            modelDialog = null
-        }
+        ByoEngine(settings, pickers = false)
     }
     if (part == SettingsPage.TYPING) SettingsSection("Исправления") {
         ToggleItem(

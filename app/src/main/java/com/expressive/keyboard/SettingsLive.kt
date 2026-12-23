@@ -1,5 +1,6 @@
 package com.expressive.keyboard
 
+import androidx.compose.material3.IconButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.Animatable
@@ -332,6 +333,8 @@ internal fun AnimLivePreview(settings: KeyboardSettings, modifier: Modifier = Mo
     var collapsed by remember { mutableStateOf(false) }
     var panelShown by remember { mutableStateOf(false) }
     var keysShown by remember { mutableStateOf(true) }
+    var playing by remember { mutableStateOf("key") }
+    var taps by remember { mutableStateOf(0) }
 
     // the real engine is shared with the keyboard: never leave it pushed when the page goes away
     DisposableEffect(Unit) { onDispose { KeyPush.reset() } }
@@ -365,19 +368,10 @@ internal fun AnimLivePreview(settings: KeyboardSettings, modifier: Modifier = Mo
     val header = if (settings.showHeader) 40.dp + settings.rowSpacingDp.dp else 0.dp
     val height = if (usesSkin) 170.dp else (settings.keyHeightDp * 1.8f).dp + settings.rowSpacingDp.dp + header + 40.dp
 
-    Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp)).clickable { collapsed = !collapsed }.padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(tr("Предпросмотр"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = cs.primary)
-                Icon(if (collapsed) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp, null, tint = cs.primary)
-            }
-            TextButton(onClick = { scope.launch { panelShown = true; delay(1000); panelShown = false } }) { Text(tr("Panel")) }
-            TextButton(onClick = { scope.launch { keysShown = false; delay(450); keysShown = true } }) { Text(tr("Open")) }
-        }
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(40.dp)).background(glassSurface(cs.primaryContainer)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         AnimatedVisibility(visible = !collapsed) {
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(glassSurface(cs.surfaceBright))) {
                 Box(Modifier.fillMaxWidth().height(height)) {
@@ -386,7 +380,7 @@ internal fun AnimLivePreview(settings: KeyboardSettings, modifier: Modifier = Mo
                     ) {
                         if (usesSkin) SkinMiniPreview(
                             skin, settings, Modifier.fillMaxWidth().height(170.dp).padding(12.dp),
-                            interactive = true, autoPlay = changeKey
+                            interactive = true, autoPlay = "$changeKey|$taps"
                         ) else StylePreview(settings, rememberSpec(settings), live)
                     }
                     androidx.compose.animation.AnimatedVisibility(
@@ -401,6 +395,28 @@ internal fun AnimLivePreview(settings: KeyboardSettings, modifier: Modifier = Mo
                         }
                     }
                 }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f)) {
+                ButtonGroup(listOf("key" to "Key", "panel" to "Panel", "open" to "Open"), playing) { what ->
+                    playing = what
+                    scope.launch {
+                        when (what) {
+                            "panel" -> { panelShown = true; delay(1000); panelShown = false }
+                            "open" -> { keysShown = false; delay(450); keysShown = true }
+                            else -> {
+                                taps++
+                                val key = keys[2]
+                                key.pressDown(scope, speed, false)
+                                try { delay(340) } finally { key.pressUp(scope, anim, speed) }
+                            }
+                        }
+                    }
+                }
+            }
+            IconButton(onClick = { collapsed = !collapsed }) {
+                Icon(if (collapsed) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp, tr("Предпросмотр"), tint = cs.onPrimaryContainer)
             }
         }
     }

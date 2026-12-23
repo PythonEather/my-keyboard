@@ -1522,6 +1522,7 @@ class ComposeKeyboardService : InputMethodService(),
         if (!settings.autoCorrect || !flags.autoCorrect) return null
         if (word == "i" && kb.language.baseId == "en") return "I"
         if (noCorrectWord) return null
+        if (ownCorrector()) return null
         val lang = Languages.withUser(kb.language)
         val strength = settings.autoCorrectStrength
         val own = if (precomputedFor == word) precomputedOwn else runCatching {
@@ -1726,7 +1727,7 @@ class ComposeKeyboardService : InputMethodService(),
         val lang = Languages.withUser(kb.language)
         val capNext = kb.shift != ShiftState.OFF && lang.hasCase
         val s = settings
-        val correct = s.autoCorrect && flags.autoCorrect && !(noCorrectWord && word.isNotEmpty())
+        val correct = s.autoCorrect && flags.autoCorrect && !(noCorrectWord && word.isNotEmpty()) && !ownCorrector()
         val touches = touchesOf(word)
         val shortcut = if (word.isNotEmpty()) PluginRepository.shortcuts[word.lowercase()] else null
         // 12.2.0 beta 63: the person's own snippets come after the shortcuts of plugins and before Android's personal dictionary
@@ -4364,6 +4365,9 @@ class ComposeKeyboardService : InputMethodService(),
     private fun aiAllowed() = !flags.isPassword && !privateNow && flags.suggestions && panelInput == null
 
     private fun aiBefore(): String = runCatching { currentInputConnection?.timedBefore(200, "aiTyping")?.toString() }.getOrNull().orEmpty()
+
+    /** 12.2.0 beta 110: the person picked their own key for autocorrect, so the built-in corrector stays out. */
+    private fun ownCorrector() = aiAllowed() && AiTyping.on(this, AiTyping.CORRECT) && AiTyping.keys(this, settings, AiTyping.CORRECT) != null
 
     private fun aiAssist(word: String, prev: String) {
         aiJob?.cancel()

@@ -156,7 +156,7 @@ internal object PageTabs {
         )
         // 12.0.0 beta 3: the pages that were one long scroll are split into tabs too, so every page opens on one short screen
         SettingsPage.TYPING -> listOf(
-            PageTab("Исправления", Icons.Rounded.Spellcheck, listOf("Исправления", "Калькулятор"), others = true),
+            PageTab("Исправления", Icons.Rounded.Spellcheck, listOf("Your engine", "Исправления", "Калькулятор"), others = true),
             PageTab("ИИ", Icons.Rounded.AutoAwesome, listOf("Исправление текста ИИ")),
             PageTab("Приватность", Icons.Rounded.Lock, listOf("Приватность")),
             PageTab("Stats", Icons.Rounded.BarChart, emptyList())

@@ -130,88 +130,113 @@ internal object AiTyping {
         return added
     }
 
+    private val MODEL_PREFS = mapOf(AiProvider.GEMINI to "gemini_model", AiProvider.CLAUDE to "anthropic_model", AiProvider.OPENAI to "openai_model", AiProvider.GROQ to "groq_model", AiProvider.OPENROUTER to "openrouter_model")
+
+    fun model(s: KeyboardSettings, t: AiTarget): String = t.custom?.model ?: when (t.provider) {
+        AiProvider.GEMINI -> s.geminiModel
+        AiProvider.CLAUDE -> s.claudeModel
+        AiProvider.OPENAI -> s.openaiModel
+        AiProvider.GROQ -> s.groqModel
+        AiProvider.OPENROUTER -> s.openrouterModel
+        else -> ""
+    }
+
+    fun setModel(c: Context, s: KeyboardSettings, t: AiTarget, model: String) {
+        if (t.custom != null) saveCustom(c, AiKeys.of(s).custom.map { if (it.id == t.custom.id) it.copy(model = model.trim()) else it })
+        else MODEL_PREFS[t.provider]?.let { pref -> KeyboardPrefs.edit(c) { putString(pref, model.trim()) } }
+    }
+
     fun remove(c: Context, s: KeyboardSettings, t: AiTarget) {
         if (t.custom != null) saveCustom(c, AiKeys.of(s).custom.filter { it.id != t.custom.id })
         else KINDS.firstOrNull { it.provider == t.provider }?.let { k -> KeyboardPrefs.edit(c) { putString(k.pref, "") } }
     }
 }
 
+/** Your keys and, with [pickers], which engine does what. Drawn inside the Typing page itself. */
 @Composable
-internal fun AiTypingSection(settings: KeyboardSettings) {
-    var open by remember { mutableStateOf(false) }
-    BigCard("Bring your own key", tr("AI autocorrect, suggestions and swipe typing · {0} key(s)", AiTyping.targets(settings).size)) { open = true }
-    if (open) AiKeysPage { open = false }
-}
-
-@Composable
-private fun AiKeysPage(onClose: () -> Unit) {
+internal fun ByoEngine(settings: KeyboardSettings, pickers: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val settings by KeyboardPrefs.observe()
     val targets = AiTyping.targets(settings)
     var input by remember { mutableStateOf("") }
+    var expanded by remember { mutableStateOf("") }
     var tick by remember { mutableStateOf(0) }
+    val cs = MaterialTheme.colorScheme
     fun toast(t: String) = Toast.makeText(context, t, Toast.LENGTH_LONG).show()
-    fun name(t: AiTarget) = t.custom?.title ?: t.provider.title
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) runCatching {
             val text = context.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }.take(64 * 1024)
             toast(tr("Added {0} key(s)", AiTyping.import(context, settings, text)))
         }.onFailure { toast(tr("Could not read the file")) }
     }
-    FullPage("Bring your own key", onClose) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            RoundCard("Import keys", MaterialTheme.colorScheme.tertiaryContainer) {
-                Text(tr("Paste one key per line. Gemini, Claude, OpenAI, Groq and OpenRouter keys are recognised. Any other service: name,address,key,model"))
-                OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(), minLines = 3, maxLines = 8, shape = RoundedCornerShape(20.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = input.isNotBlank(), onClick = {
-                        val n = AiTyping.import(context, settings, input)
-                        if (n > 0) input = ""
-                        toast(tr("Added {0} key(s)", n))
-                    }) { Text(tr("Import")) }
-                    FilledTonalButton(onClick = { runCatching { file.launch(arrayOf("*/*")) } }) { Text(tr("From file")) }
-                }
+    AnimStack {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(cs.primaryContainer).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(tr("Bring your own key"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = cs.onPrimaryContainer)
+            Text(tr("Paste one key per line. Gemini, Claude, OpenAI, Groq and OpenRouter keys are recognised. Any other service: name,address,key,model"), style = MaterialTheme.typography.bodySmall, color = cs.onPrimaryContainer)
+            OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(), maxLines = 6, shape = RoundedCornerShape(20.dp), placeholder = { Text(tr("Paste your key")) })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = input.isNotBlank(), onClick = {
+                    val n = AiTyping.import(context, settings, input)
+                    if (n > 0) input = ""
+                    toast(tr("Added {0} key(s)", n))
+                }) { Text(tr("Add")) }
+                FilledTonalButton(onClick = { runCatching { file.launch(arrayOf("*/*")) } }) { Text(tr("From file")) }
             }
-            RoundCard("Your keys") {
-                if (targets.isEmpty()) Text(tr("No keys yet"))
-                targets.forEach { t ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val secret = t.custom?.key ?: AiKeys.of(settings).let { k ->
-                            when (t.provider) { AiProvider.GEMINI -> k.gemini; AiProvider.CLAUDE -> k.claude; AiProvider.OPENAI -> k.openai; AiProvider.GROQ -> k.groq; else -> k.openrouter }
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(name(t), fontWeight = FontWeight.Bold)
-                            Text("••••" + secret.takeLast(4), style = MaterialTheme.typography.bodySmall)
-                        }
-                        TextButton(onClick = {
-                            scope.launch {
-                                val r = AiFix.test(context, AiTyping.only(settings, t), t)
-                                toast(r.fold({ name(t) + ": OK" }, { name(t) + ": " + (it.message ?: "error") }))
-                            }
-                        }) { Text(tr("Test")) }
-                        IconButton(onClick = { AiTyping.remove(context, settings, t) }) { Icon(Icons.Rounded.DeleteForever, null) }
-                    }
+        }
+        if (targets.isNotEmpty()) AnimGroup {
+            targets.forEach { t ->
+                val id = AiTyping.idOf(t)
+                val secret = t.custom?.key ?: AiKeys.of(settings).let { k ->
+                    when (t.provider) { AiProvider.GEMINI -> k.gemini; AiProvider.CLAUDE -> k.claude; AiProvider.OPENAI -> k.openai; AiProvider.GROQ -> k.groq; else -> k.openrouter }
                 }
+                val model = AiTyping.model(settings, t)
+                AnimRow(t.title, "••••" + secret.takeLast(4) + if (model.isBlank()) "" else "  " + model, onClick = { expanded = if (expanded == id) "" else id }) {
+                    TextButton(onClick = {
+                        scope.launch {
+                            val r = AiFix.test(context, AiTyping.only(settings, t), t)
+                            toast(r.fold({ t.title + ": OK" }, { t.title + ": " + (it.message ?: "error") }))
+                        }
+                    }) { Text(tr("Test")) }
+                    IconButton(onClick = { AiTyping.remove(context, settings, t) }) { Icon(Icons.Rounded.DeleteForever, tr("Delete")) }
+                }
+                if (expanded == id) OutlinedTextField(
+                    model, { AiTyping.setModel(context, settings, t, it) }, Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    singleLine = true, label = { Text(tr("Model (empty = default)")) }, shape = RoundedCornerShape(16.dp)
+                )
             }
+        }
+        if (pickers) {
             listOf(
-                Triple(AiTyping.CORRECT, "AI autocorrect", "Fixes the last word after you press space"),
-                Triple(AiTyping.SUGGEST, "AI word suggestions", "Next words and completions when you pause"),
-                Triple(AiTyping.SWIPE, "AI swipe typing", "Picks the best swipe word from the sentence")
+                Triple(AiTyping.CORRECT, "Autocorrect engine", "Fixes the last word after you press space"),
+                Triple(AiTyping.SUGGEST, "Prediction engine", "Next words and completions when you pause"),
+                Triple(AiTyping.SWIPE, "Swipe typing engine", "Picks the best swipe word from the sentence")
             ).forEach { (feature, title, note) ->
                 val on = remember(tick) { AiTyping.on(context, feature) }
                 val choice = remember(tick) { AiTyping.choice(context, feature) }
-                RoundCard(null, if (on) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    SwitchRow(title, note, on) { AiTyping.prefs(context).edit().putBoolean(feature, it).apply(); tick++ }
-                    if (on) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        targets.forEachIndexed { i, t ->
+                val current = if (!on) "" else targets.map { AiTyping.idOf(it) }.let { ids -> if (choice.isEmpty()) ids.firstOrNull().orEmpty() else choice }
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainerHigh).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(tr(title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(tr(note), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !on, onClick = { AiTyping.prefs(context).edit().putBoolean(feature, false).apply(); tick++ }, label = { Text(tr("Built-in")) })
+                        targets.forEach { t ->
                             val id = AiTyping.idOf(t)
-                            FilterChip(selected = choice == id || (choice.isEmpty() && i == 0), onClick = { AiTyping.choose(context, feature, id); tick++ }, label = { Text(name(t)) })
+                            FilterChip(selected = current == id, onClick = {
+                                AiTyping.choose(context, feature, id)
+                                AiTyping.prefs(context).edit().putBoolean(feature, true).apply()
+                                tick++
+                            }, label = { Text(t.title) })
                         }
                     }
                 }
             }
-            Text(tr("When a feature is on, the last 200 characters before the cursor are sent to the service you pick. Never in password or incognito fields. Your provider may charge for requests."), style = MaterialTheme.typography.bodySmall)
+            Text(tr("Pick your key and the built-in engine steps aside for autocorrect. The last 200 characters before the cursor are sent to that service. Never in password or incognito fields. Without internet nothing gets corrected. Your provider may charge for requests."), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

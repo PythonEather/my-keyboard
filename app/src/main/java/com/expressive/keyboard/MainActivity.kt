@@ -416,7 +416,7 @@ internal fun SettingsPageScaffold(
     val cardTint = remember(page) { readCardTint(appContext) }
     // 12.1.0 alpha 35: wavy sliders (Diagnostics), read when a page opens
     val effectsOpen = page == SettingsPage.COLORS && tabIndex == COLORS_EFFECTS_TAB
-    val wavySliders = BetaPrefs.wavySliders || page in EXPRESSIVE_PAGES || effectsOpen
+    val wavySliders = page != SettingsPage.ANIMATIONS && (BetaPrefs.wavySliders || page in EXPRESSIVE_PAGES || effectsOpen)
     val wavePhase = rememberWavePhase(page in EXPRESSIVE_PAGES || effectsOpen)
     // 12.1.0 alpha 31: "Fading top bar" (Themes -> App). The header floats over the page; a page with fixed parts above its scrolling part starts
     // below the header, a page without them (the main menu) scrolls under it.
@@ -477,7 +477,7 @@ internal fun SettingsPageScaffold(
             // 12.1.0 beta 92: the Themes page pins a short "Now wearing" strip instead of the big picture
             if (newLook && bodyReady && page == SettingsPage.THEMES) NowWearingStrip(settings, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             else if (newLook && bodyReady && page in DOCK_PAGES) PreviewDock(settings, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            if (newLook && bodyReady && page !in CONCEPT_PAGES) SectionChips(sections, pageScroll)
+            if (newLook && bodyReady && page !in CONCEPT_PAGES && page != SettingsPage.ANIMATIONS) SectionChips(sections, pageScroll)
             Column(
                 modifier = Modifier.fillMaxSize().onPlaced { sections.viewport = it }
                     .verticalScroll(pageScroll).padding(horizontal = 16.dp).navigationBarsPadding()
