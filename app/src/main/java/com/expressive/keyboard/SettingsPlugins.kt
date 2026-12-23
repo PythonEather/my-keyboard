@@ -206,6 +206,13 @@ internal fun PluginsPage(settings: KeyboardSettings) {
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
+                    // 12.2.0 beta 107: an imported plugin is copied straight from its file, so a big one does not run out of memory
+                    val own = java.io.File(java.io.File(context.filesDir, "plugins"), "${p.id}.json")
+                    if (!asScript && !p.builtIn && own.exists()) {
+                        val out = context.contentResolver.openOutputStream(uri, "wt") ?: error("cannot open file")
+                        out.use { o -> own.inputStream().use { it.copyTo(o) } }
+                        return@runCatching
+                    }
                     val text = (if (asScript) PluginRepository.exportScript(context, p) else PluginRepository.exportSource(context, p)?.second)
                         ?: error("nothing to export")
                     context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) } ?: error("cannot open file")
@@ -326,7 +333,14 @@ internal fun PluginsPage(settings: KeyboardSettings) {
                     GroupItem {
                         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Warning, null, tint = cs.error)
-                            Text(e, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(e, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+                                val name = e.substringBefore(": ")
+                                val file = java.io.File(java.io.File(context.filesDir, "plugins"), name)
+                                if (file.isFile) SaveFileButton(file, name, "Save a copy")
+                                val old = SafeSave.backup(file)
+                                if (old.isFile) SaveFileButton(old, "previous-$name", "Save previous version")
+                            }
                         }
                     }
                 }
@@ -715,6 +729,10 @@ internal fun PluginCard(p: KeyboardPlugin, expanded: Boolean, onExpand: () -> Un
                                 Spacer(Modifier.width(6.dp))
                                 Text(tr("Снять оформление"))
                             }
+                        }
+                        if (!p.builtIn) {
+                            val old = SafeSave.backup(java.io.File(java.io.File(LocalContext.current.filesDir, "plugins"), "${p.id}.json"))
+                            if (old.isFile) SaveFileButton(old, "previous-${p.id}.json", "Save previous version")
                         }
                         if (onExport != null) {
                             OutlinedButton(onClick = { onExport(p, false) }) {

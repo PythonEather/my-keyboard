@@ -1094,6 +1094,24 @@ object PluginRepository {
         reload(context)
     }
 
+    /** 12.2.0 beta 107: plugins already read, by file name, with the size and time they had. An unchanged file is not read again. */
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, KeyboardPlugin>>()
+
+    private fun stampOf(f: File) = "${f.length()}:${f.lastModified()}"
+
+    /** Keeps the plugin without the contents of its files; they are read again when needed. */
+    private fun keepLight(f: File, p: KeyboardPlugin): KeyboardPlugin {
+        val stamp = stampOf(f)
+        val light = if (p.files.isEmpty()) p else p.copy(files = LazyFiles(f, HashSet(p.files.keys), stamp))
+        cache[f.name] = stamp to light
+        return light
+    }
+
+    private fun readStored(f: File): KeyboardPlugin {
+        cache[f.name]?.let { if (it.first == stampOf(f)) return it.second }
+        return keepLight(f, PluginParser.parse(f.readText(), false))
+    }
+
     fun reload(context: Context) {
         val started = android.os.SystemClock.elapsedRealtime()
         val app = context.applicationContext
@@ -1108,8 +1126,9 @@ object PluginRepository {
         }
         val builtInIds = list.map { it.id }.toSet()
         // safe mode (two failed starts in a row): the built-in plugins load, the ones you added stay off for this run
+        SafeSave.recover(File(app.filesDir, DIR))
         (if (SafeMode.pluginsOff) null else File(app.filesDir, DIR).listFiles { f -> f.name.endsWith(".json") })?.sortedBy { it.name }?.forEach { f ->
-            runCatching { PluginParser.parse(f.readText(), false) }
+            runCatching { readStored(f) }
                 .onSuccess { if (it.id !in builtInIds && list.none { p -> p.id == it.id }) list += it }
                 .onFailure { errs += "${f.name}: ${it.message}" }
         }
@@ -1365,7 +1384,9 @@ object PluginRepository {
         val plugin = PluginParser.parse(json, false)
         require(plugins.none { it.builtIn && it.id == plugin.id }) { "id \"${plugin.id}\" is taken by a built-in plugin" }
         val dir = File(app.filesDir, DIR).apply { mkdirs() }
-        File(dir, "${plugin.id}.json").writeText(json)
+        val target = File(dir, "${plugin.id}.json")
+        SafeSave.write(target, json)
+        val light = keepLight(target, plugin)
         // 12.1.0 beta 65: startOn = false keeps the plugin off (a project made in the PocketLight start screen must not draw on the keyboard
         // until Play is pressed). null is the old rule: installing a plugin that was off turns it on.
         if (startOn == false) {
@@ -1375,7 +1396,7 @@ object PluginRepository {
             }
         } else if (plugin.id in disabled) setEnabled(app, plugin.id, true)
         reload(app)
-        plugin
+        light
     }
 
     /**
@@ -1391,7 +1412,7 @@ object PluginRepository {
         val plugin = runCatching { PluginParser.parse(raw, false) }.getOrNull() ?: return null
         val old = plugins.firstOrNull { it.id == plugin.id } ?: return null
         if (old.builtIn || plugin.id in disabled) return null
-        File(File(app.filesDir, DIR).apply { mkdirs() }, "${plugin.id}.json").writeText(raw)
+        SafeSave.write(File(File(app.filesDir, DIR).apply { mkdirs() }, "${plugin.id}.json"), raw)
         plugins = plugins.map { if (it.id == plugin.id) plugin else it }
         active = active.map { if (it.id == plugin.id) plugin else it }
         // the mod is not running (it stopped, or the scripts are still waiting for the first load): the full reload reads the file just written
@@ -1405,7 +1426,8 @@ object PluginRepository {
     fun deleteMany(context: Context, ids: Collection<String>) {
         val app = context.applicationContext
         for (id in ids) {
-            File(File(app.filesDir, DIR), "$id.json").delete()
+            SafeSave.delete(File(File(app.filesDir, DIR), "$id.json"))
+            cache.remove("$id.json")
             PluginParser.mediaDir(app, id).deleteRecursively()
             UserPictures.dir(app, id).deleteRecursively()   // pictures chosen in the plugin's `image` settings
             linkPrefs(app).edit().remove(id).apply()

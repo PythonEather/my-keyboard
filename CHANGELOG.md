@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 107
+
+- **Big projects load better:** the plugin list no longer keeps every file of every plugin in memory
+- **Safer saving:** a crash in the middle of a save no longer breaks the project, and the previous version is kept
+- **Rescue buttons:** a plugin that failed to load can be saved to your phone with **Save a copy**
+- **Previous version:** open a plugin's card to save the version from before the last save
+- **Exporting big plugins** uses much less memory
+
 ## 12.2.0 beta 106
 
 - **Smart tools is gone:** everything on it moved to the page it belongs to
