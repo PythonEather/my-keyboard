@@ -77,6 +77,9 @@ internal object CommunityStore {
     var error by mutableStateOf<String?>(null)
     private var loadedAt = 0L
 
+    /** 12.2.0 beta 111: the list on screen is at least five hours old. */
+    fun stale(): Boolean = SystemClock.elapsedRealtime() - loadedAt >= 5 * 60 * 60_000L
+
     /** The + button of the Community tab asks the tab to open the Share pages; the tab takes the request once. */
     var shareRequested by mutableStateOf(false)
 
@@ -173,6 +176,11 @@ private fun CommunityBody(onInstalled: (Result<KeyboardPlugin>) -> Unit, onExpor
     LaunchedEffect(Unit) {
         CommunityStore.loadCache(context)
         CommunityStore.refresh(context, false)
+        // 12.2.0 beta 111: a tab left open reloads by itself; checked each minute, so time asleep counts too
+        while (true) {
+            kotlinx.coroutines.delay(60_000L)
+            if (CommunityStore.stale()) CommunityStore.refresh(context, true)
+        }
     }
     // the + button of the tab: take the request once and open the first Share page
     LaunchedEffect(CommunityStore.shareRequested) {

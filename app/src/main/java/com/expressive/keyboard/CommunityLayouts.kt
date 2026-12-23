@@ -103,7 +103,9 @@ internal fun LayoutShare() {
             val json = JSONObject().put("id", "layout.$slug").put("name", name.trim()).put("version", "1.0")
                 .put("author", author.trim()).put("description", about.trim()).put("layout_lang", lang.id).put("layout_text", mine)
             context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(json.toString(2).toByteArray()) }
-            toast(tr("Saved. Now tap Open GitHub and attach this file."))
+            toast(tr("Saved. Attach that file on the GitHub page."))
+            val issue = CommunityCatalog.submissionBody(name, author, "1.0", "tools", about, fileName, null)
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(CommunityCatalog.issueUrl("New plugin: " + name.trim(), issue))))
         }.onFailure { toast(tr("Export failed")) }
     }
 
@@ -141,14 +143,8 @@ internal fun LayoutShare() {
                 OutlinedTextField(author, { author = it.take(CommunityCatalog.MAX_AUTHOR) }, Modifier.fillMaxWidth(), label = { Text(tr("Your name or nickname")) }, singleLine = true)
                 OutlinedTextField(about, { about = it.take(CommunityCatalog.MAX_DESCRIPTION) }, Modifier.fillMaxWidth(), label = { Text(tr("Description (at least 20 characters)")) })
                 val ready = name.isNotBlank() && CommunityCatalog.authorIsReal(author) && about.trim().length >= CommunityCatalog.MIN_DESCRIPTION
-                Text(tr("1. Save the file. 2. Open GitHub and attach it. 3. It is listed after the maintainer merges it."))
-                Button(enabled = ready, onClick = { save.launch(fileName) }) { Text(tr("1. Save file")) }
-                Button(enabled = ready, onClick = {
-                    val issue = CommunityCatalog.submissionBody(name, author, "1.0", "tools", about, fileName, null)
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(CommunityCatalog.issueUrl("New plugin: " + name.trim(), issue))))
-                    }.onFailure { toast(tr("No browser found")) }
-                }) { Text(tr("2. Open GitHub")) }
+                Text(tr("Save the file, then attach it on the GitHub page that opens. It is listed after the maintainer merges it."))
+                Button(enabled = ready, onClick = { save.launch(fileName) }) { Text(tr("Share my layout")) }
             }
             else -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

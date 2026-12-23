@@ -1533,6 +1533,13 @@ class ComposeKeyboardService : InputMethodService(),
         val sys = if (!systemSpellAllowed()) null
         else SystemSpell.cached(lang, word) ?: if (own != null) SystemSpell.await(lang, word, 8L) else null
         var c = if (systemSpellAllowed()) WordPredictorEngine.mergeSystem(word, own, sys, lang, strength) else own
+        // 12.2.0 beta 111: an imported engine decides first; a string replaces the word, false keeps it as typed
+        if (ScriptHost.has("engine_correct") && !flags.isPassword) {
+            for (r in ScriptHost.emit("engine_correct", mapOf("word" to word, "previous" to lastCommittedWord, "language" to kb.language.baseId))) {
+                if (r == false) return null
+                if (r is String && r.isNotEmpty()) { c = r; break }
+            }
+        }
         // мод может отменить исправление (false) или предложить своё (строка)
         if (ScriptHost.has("autocorrect") && !flags.isPassword) {
             for (r in ScriptHost.emit("autocorrect", mapOf("word" to word, "correction" to c))) {
@@ -1753,6 +1760,15 @@ class ComposeKeyboardService : InputMethodService(),
             if (extra.isNotEmpty()) {
                 chips[0] = SuggestionChipModel(extra[0], extra[0], isKeepExact = true)
                 extra.getOrNull(1)?.let { chips[2] = SuggestionChipModel(it, it, isKeepExact = true) }
+            }
+            // 12.2.0 beta 111: an imported engine fills the whole suggestion row, best word in the middle
+            if (ScriptHost.has("engine_suggest") && !flags.isPassword) {
+                val own = ScriptHost.engineWords("engine_suggest", mapOf("word" to word, "previous" to prev, "language" to kb.language.baseId))
+                if (own.isNotEmpty()) {
+                    listOf(1, 0, 2).forEachIndexed { rank, slot ->
+                        chips[slot] = own.getOrNull(rank)?.let { SuggestionChipModel(it, it, isPrimary = slot == 1, isKeepExact = true) } ?: SuggestionChipModel.EMPTY
+                    }
+                }
             }
             if (shortcut != null) {
                 // сокращение плагина показываем главной подсказкой
@@ -4273,7 +4289,11 @@ class ComposeKeyboardService : InputMethodService(),
                 HapticsEngine.tick(this@ComposeKeyboardService, inputView, settings)
                 return@launch
             }
-            insertGlideWords(words.map { w ->
+            // 12.2.0 beta 111: an imported engine may reorder or replace the swiped words
+            val picked = if (ScriptHost.has("engine_swipe") && !flags.isPassword)
+                ScriptHost.engineWords("engine_swipe", mapOf("words" to words, "previous" to prev, "language" to kb.language.baseId))
+            else emptyList()
+            insertGlideWords(picked.ifEmpty { words }.map { w ->
                 when (shift) {
                     ShiftState.CAPS_LOCK -> w.uppercase()
                     ShiftState.SINGLE -> w.replaceFirstChar { it.uppercase() }

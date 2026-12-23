@@ -1809,3 +1809,15 @@ The code is only changed where an object is written as a plain literal, for exam
 from a loop or a formula, or the id is built at run time, the change is live only and the Studio says so. A field that is
 missing (no `pos` yet) is added right after the `id`.
 
+
+## Typing engines
+
+With `read_text`, a plugin can replace parts of the built-in typing engine. Each event gets `previous` and `language`.
+
+| Event | Also gets | Return |
+|---|---|---|
+| `engine_suggest` | `word` | up to 3 words, best first |
+| `engine_correct` | `word` | a word, or `false` to keep it as typed |
+| `engine_swipe` | `words` (built-in guesses) | words, best first |
+
+Return nothing to leave the built-in result. Example: `docs/engines/starter-engine.js`.

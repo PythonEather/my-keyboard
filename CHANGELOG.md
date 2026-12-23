@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 111
+
+- **Import your own typing engine:** a plugin can now drive autocorrect, predictions and suggestions, and swipe typing
+- New plugin events: `engine_suggest`, `engine_correct`, `engine_swipe` (need `read_text`, never run in password or incognito fields)
+- Starter engine to copy: `docs/engines/starter-engine.js`
+- Wavy sliders are back on the Animations page
+- Layout sharing is one button: Community → Layouts → Publish mine → Share my layout
+- An open Community tab reloads every 5 hours
+
 ## 12.2.0 beta 110
 
 - **Animations page redesigned:** one preview card with Key, Panel and Open buttons, thick sliders, grouped rows and tiles that turn round when picked
