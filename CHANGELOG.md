@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 112
+
+- **Import a typing engine library** on the Typing page: autocorrect, predictions, suggestions and swipe typing
+- Library format and example: `docs/typing-library-example.js`
+- The engine plugin events from beta 111 are removed
+
 ## 12.2.0 beta 111
 
 - **Import your own typing engine:** a plugin can now drive autocorrect, predictions and suggestions, and swipe typing

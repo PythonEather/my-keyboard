@@ -420,7 +420,7 @@ object ScriptHost {
     private const val MAX_TIMERS = 64
     /** События, которые показывают набираемый текст или буфер, приходят только плагинам с разрешением. */
     private val EVENT_PERMS = mapOf(
-        "key" to "read_text", "word" to "read_text", "suggest" to "read_text", "engine_suggest" to "read_text", "engine_correct" to "read_text", "engine_swipe" to "read_text", "start" to "read_text", "press" to "read_text",
+        "key" to "read_text", "word" to "read_text", "suggest" to "read_text", "start" to "read_text", "press" to "read_text",
         "selection" to "read_text", "pick" to "read_text", "voice" to "read_text", "autocorrect" to "read_text", "glide" to "read_text",
         // координаты пальца на клавиатуре — это и есть набираемый текст
         "pointer" to "read_text",
@@ -1479,12 +1479,6 @@ object ScriptHost {
         emit("suggest", mapOf("word" to word, "previous" to previous))
             .flatMap { r -> (r as? List<*>)?.mapNotNull { it?.toString()?.takeIf(String::isNotBlank) } ?: emptyList() }
             .distinct()
-
-    /** 12.2.0 beta 111: the first non-empty word list an imported typing engine returns for [event]. */
-    fun engineWords(event: String, data: Map<String, Any?>): List<String> =
-        emit(event, data).firstNotNullOfOrNull { r ->
-            (r as? List<*>)?.mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }?.distinct()?.takeIf { it.isNotEmpty() }
-        } ?: emptyList()
 
     fun runButton(pluginId: String, id: String) {
         val m = mods[pluginId] ?: return

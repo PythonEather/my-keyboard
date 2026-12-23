@@ -154,6 +154,7 @@ internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
     }
     if (part == SettingsPage.TYPING) SettingsSection("Your engine") {
         ByoEngine(settings, pickers = true)
+        TypingLibraryRow()
     }
     if (part == SettingsPage.GESTURES) SettingsSection("Скорость") {
         ToggleItem(Icons.Rounded.Bolt, "Мгновенный ввод", "Буква появляется в момент касания, а не при отпускании пальца", settings.instantInput) {
@@ -711,3 +712,19 @@ internal fun FeedbackPage(settings: KeyboardSettings) {
 }
 
 // ----------------------------------------------------------------------- плагины
+
+/** 12.2.0 beta 112: import or remove the typing engine library. */
+@Composable
+private fun TypingLibraryRow() {
+    val context = LocalContext.current
+    var installed by remember { mutableStateOf(TypingLibrary.installed(context)) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) TypingLibrary.import(context, uri)
+            .onSuccess { installed = true; message = tr("Library imported") }
+            .onFailure { message = it.message ?: tr("Import failed") }
+    }
+    androidx.compose.material3.Button(onClick = { pick.launch(arrayOf("*/*")) }) { Text(tr("Import engine library")) }
+    if (installed) androidx.compose.material3.TextButton(onClick = { TypingLibrary.remove(context); installed = false; message = null }) { Text(tr("Remove library")) }
+    message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+}
