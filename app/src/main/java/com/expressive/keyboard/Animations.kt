@@ -503,6 +503,7 @@ internal fun AnimSample(
 internal fun AnimationsPage(settings: KeyboardSettings) {
     val context = LocalContext.current
     val ioScope = rememberCoroutineScope()
+    MotionBlurCard()
     var editing by remember { mutableStateOf<PressAnim?>(null) }
     // какой переход правят: панели или открытие клавиатуры
     var editingTransition by remember { mutableStateOf<String?>(null) }

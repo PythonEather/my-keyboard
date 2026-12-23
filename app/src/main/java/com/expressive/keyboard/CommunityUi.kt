@@ -163,7 +163,8 @@ private fun CommunityBody(onInstalled: (Result<KeyboardPlugin>) -> Unit, onExpor
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     var sharePickId by rememberSaveable { mutableStateOf<String?>(null) }
     var busyId by remember { mutableStateOf<String?>(null) }
-    val entries = CommunityStore.entries
+    // published layouts have their own tab (CommunityLayouts.kt)
+    val entries = CommunityStore.entries.filter { !it.file.endsWith(LAYOUT_SUFFIX) }
     val plugins = PluginRepository.plugins
     // read again on every recompose: the link of a plugin is saved just after the plugin list changes, and the end of the install redraws this
     val sources = PluginRepository.linkSources(context)

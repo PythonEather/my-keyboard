@@ -932,7 +932,7 @@ The `pbr_lite` starter shader asks for all three. `generate_texture` makes the p
 - **Bloom:** new scene option `bloom` (`true`, `false` or `{ level = 1|2, strength, threshold }`). Level 1 is quarter size with one blur, level 2 is half size with three Kawase passes
 - Keys named beside `quality` win over it. With `autoQuality` on, bloom is the first thing dropped when frames come late
 
-## MCP tools (12.2.0 beta 108)
+## MCP tools (12.2.0 beta 109)
 
 Where projects open in the app: a Lua project opens in PocketLight, a QuickJS mod opens in PocketKey. Plugin Studio was removed.
 
@@ -945,7 +945,7 @@ Good order of work: `pocketlight_status`, `list_projects`, `file_outline` or `se
 
 ### Flicker tools
 
-- `scene_flicker`: Reads the flicker check of the scene the PocketLight Studio shows: how many objects share a surface with another object that looks different (z-fighting, the picture flickers as the camera moves, and both are drawn for n
+- `scene_flicker`: Reads the flicker check of the scene the PocketLight Studio shows: how many objects share a surface with another object that looks different (z-fighting, the picture flickers as the camera moves, and both are drawn for nothing), which pairs, where the shared surface is, and which objects are in the most pairs.
 
 ### Material tools
 
@@ -955,13 +955,13 @@ Good order of work: `pocketlight_status`, `list_projects`, `file_outline` or `se
 
 ### MeshRead tools
 
-- `mesh_read`: Reads an editable mesh (models/<name>.mesh.json) as numbers, for an AI that cannot see pictures: the size, every part with the box round it, its pivot and parent, the checks (parts that float, parts buried in another, pa
-- `mesh_render`: Draws an editable mesh (models/<name>.mesh.json) lit by the engine's own lights and answers with the picture (a PNG) and with the same numbers as mesh_read, so an AI with eyes sees the model and an AI without eyes still 
+- `mesh_read`: Reads an editable mesh (models/<name>.mesh.json) as numbers, for an AI that cannot see pictures: the size, every part with the box round it, its pivot and parent, the checks (parts that float, parts buried in another, parts that look inside out, left against right) and what each part covers of the front, right and top views, then the letter picture of each view.
+- `mesh_render`: Draws an editable mesh (models/<name>.mesh.json) lit by the engine's own lights and answers with the picture (a PNG) and with the same numbers as mesh_read, so an AI with eyes sees the model and an AI without eyes still reads it. view is sheet (front, right, top and iso in one picture) or one flat view.
 
 ### Mesh tools
 
-- `mesh_info`: Reads the editable meshes of a project (models/<name>.mesh.json, made by the Mesh button of the Studio or by mesh_edit) and reports faces, triangles, points, colours, parts, the size in units, whether the .glb beside it 
-- `mesh_edit`: Builds or changes an editable mesh (models/<name>.mesh.json) with a list of steps and saves it with the .glb beside it (and the painted picture, when there is one), like Save in the mesh editor: unwrap into a picture and
+- `mesh_info`: Reads the editable meshes of a project (models/<name>.mesh.json, made by the Mesh button of the Studio or by mesh_edit) and reports faces, triangles, points, colours, parts, the size in units, whether the .glb beside it is saved, and warnings.
+- `mesh_edit`: Builds or changes an editable mesh (models/<name>.mesh.json) with a list of steps and saves it with the .glb beside it (and the painted picture, when there is one), like Save in the mesh editor: unwrap into a picture and paint it, bones with weights, add a shape of a size at a place, pick faces, move, scale, rotate, mirror, array, extrude, inset, paint, delete, bevel edges, bake shadows, move single points, cut with a knife, bridge faces, merge points, cut or join two parts, put modifiers (mirror, array, solidify, subdivide, decimate, camo) on parts, make parts with pivots and make animation clips with keyframes on the parts.
 - `mesh_view`: Draws a text picture of an editable mesh (models/<name>.mesh.json) seen from the front, back, left, right, top or at an angle, so you can check the shape of what you built without seeing the screen.
 
 ### Model tools
@@ -971,12 +971,14 @@ Good order of work: `pocketlight_status`, `list_projects`, `file_outline` or `se
 
 ### Motion tools
 
+- `anim_kit`: Explains animation state machines (params, triggers, blend states, layers with bone masks) and shows the machine lines of a project's main.lua.
+- `particle_kit`: Explains 3D particle emitters, the caps of each quality tier and what particles cost, and shows the particle lines of a project's main.lua.
 - `check_anim`: Runs a machine definition through the engine's own parser and plays it for a few seconds against a list of events, without a phone or a game.
 - `check_particles`: Runs emitter definitions through the engine's own parser and simulates them for a few seconds on each quality tier, without a phone or a game.
 
 ### Perf tools
 
-- `read_perf`: Reads what the 3D layers recorded while a game ran on the phone: a verdict that names the bottleneck (GPU, scene preparation, draw calls or the script), where the GL thread's time went, the worst frames with a cause each
+- `read_perf`: Reads what the 3D layers recorded while a game ran on the phone: a verdict that names the bottleneck (GPU, scene preparation, draw calls or the script), where the GL thread's time went, the worst frames with a cause each, a timeline with one row per second, how often the game's script ticks and how long a tick takes, or the whole diagnostic report.
 - `perf_objects`: Switches the per-object cost measuring on or off and reads it: for each 3D object the milliseconds the renderer spends sending it, its share of the scene, its triangles and draw calls.
 - `mark_perf`: Writes a note on the recorder's timeline (for example "started driving") and can empty the recorder first, so the next read_perf holds only the run you are about to make.
 
@@ -985,7 +987,7 @@ Good order of work: `pocketlight_status`, `list_projects`, `file_outline` or `se
 - `physics_snapshot`: Lists the bodies of the running game's physics world: kind, shape, mass, position, rotation, velocity, spin, asleep or active, friction, restitution, damping and size.
 - `physics_contacts`: The last contacts that began in the running game's physics world, with the two body ids, the point, the normal, the penetration depth and how fast the bodies approached each other.
 - `physics_query`: Asks the running game's physics world: which bodies a ray hits (nearest first, with distance, point and normal), or which bodies touch a sphere.
-- `physics_vehicles`: Lists the vehicles (cars and tanks made with kb.physics.addVehicle) and the constraints (hinges, sliders, joints) of the running game's physics world, with each wheel's position, spin, steering, suspension length and whe
+- `physics_vehicles`: Lists the vehicles (cars and tanks made with kb.physics.addVehicle) and the constraints (hinges, sliders, joints) of the running game's physics world, with each wheel's position, spin, steering, suspension length and whether it touches the ground.
 
 ### Play tools
 
@@ -1047,14 +1049,14 @@ Good order of work: `pocketlight_status`, `list_projects`, `file_outline` or `se
 
 ### TextureGen tools
 
-- `generate_texture`: Draws a seamless picture set for one material from a preset (camo, panel_seam, concrete, metal_wear, brick, wood, foliage_alpha or terrain_mask) and a seed, and puts the PNG files into the project (by default in textures
+- `generate_texture`: Draws a seamless picture set for one material from a preset (camo, panel_seam, concrete, metal_wear, brick, wood, foliage_alpha or terrain_mask) and a seed, and puts the PNG files into the project (by default in textures/).
 - `stamp_texture`: Draws onto a picture of the project: rect, circle, line, rivets, panel_lines, mud and text, up to 40 stamps in one call, and writes the result over the same picture or to a new file.
 - `view_texture`: Sends a picture of the project (a .png) back as an image, repeated 2 x 2 or more if you ask, so an AI with eyes can look at a texture and check its seams.
 
 ### TextureMap tools
 
 - `set_material_maps`: Sets the normal, packed ORM, emissive or environment picture of a material slot in a scene file, from pictures that are already in the project.
-- `fetch_texture`: Downloads one picture (.png, .jpg or .webp, up to 4 MB) from a public https address into the project's textures folder, so a picture made by an AI picture maker, or taken from a site the user may use, can become a textur
+- `fetch_texture`: Downloads one picture (.png, .jpg or .webp, up to 4 MB) from a public https address into the project's textures folder, so a picture made by an AI picture maker, or taken from a site the user may use, can become a texture.
 
 ### Texture tools
 
@@ -1068,7 +1070,7 @@ Good order of work: `pocketlight_status`, `list_projects`, `file_outline` or `se
 - `list_files`: Lists the files inside one project (a plugin zip): path, kind (manifest, main, text or binary) and size in bytes.
 - `read_file`: Reads a text file of a project (a script, a scene file, a map, an entity, a manifest).
 - `search_files`: Finds text in the files of one project and lists every match with its file, line number and the line.
-- `file_outline`: Lists the functions, the `-- ---------- section ----------` headers and the top-level tables of a Lua or JavaScript file with their line numbers, so you can jump to the right place with read_file (from_line) instead of s
+- `file_outline`: Lists the functions, the `-- ---------- section ----------` headers and the top-level tables of a Lua or JavaScript file with their line numbers, so you can jump to the right place with read_file (from_line) instead of searching a file of thousands of lines.
 - `scene_objects`: Reads a scene file (scenes/<name>.json) the way the Studio opens it, with the linked map and the entities worked out, and lists its objects: id, model, position, rotation, scale, visible.
 - `read_log`: Reads the newest lines of a project's script log (what kb.log and the engine wrote while it ran), oldest first.
 - `check_syntax`: Compiles a script file of a project without running it, with the same Lua or QuickJS that runs plugins, and reports the first syntax mistake with its line.
@@ -1088,3 +1090,14 @@ Good order of work: `pocketlight_status`, `list_projects`, `file_outline` or `se
 - `audio_kit`: Explains kb.audioListener and the pos, doppler, refDistance and rolloff options of kb.playAudio and kb.setAudio, and shows the audio lines of a project's main.lua.
 - `path_kit`: Explains kb.path (grid A* and waypoint graphs) and shows the kb.path lines of a project's main.lua.
 - `read_saves`: Lists the save slots and high-score boards of a project.
+- `set_controls`: Writes controls.lua, the in-game controls of a Lua project.
+- `write_file`: Creates or replaces a whole text file (script, scene, map, entity).
+- `replace_in_file`: Replaces one exact piece of text that occurs once in a file.
+- `save_progress`: Saves the progress notes of a project (notes/progress.md.txt) so the next chat, or another AI, continues where this one stopped.
+- `lock_file`: Holds a file for one AI so another AI cannot write it.
+- `unlock_file`: Gives a file back after lock_file.
+- `file_locks`: Shows which files of a project are held by which AI, and the last files written over MCP with their versions and who wrote them.
+- `edit_object`: Moves, rotates, scales, hides or shows an object listed in a scene file.
+- `add_object`: Adds an object to a scene file.
+- `set_enabled`: Switches a project on (it runs on the keyboard) or off.
+- `undo`: Restores the version from before the last change (also a change saved in the Studio).

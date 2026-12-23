@@ -973,6 +973,7 @@ internal fun KeyboardScreen(
                         },
                         label = "body"
                     ) { target ->
+                        PanelBlur {
                         if (panelFlair != null) {
                             FlairPanel(
                                 panelFlair, this.transition, panelTr, k, target == ActivePanel.KEYBOARD,
@@ -987,6 +988,7 @@ internal fun KeyboardScreen(
                             }
                         } else ClassicPanel(panelTr, this.transition, k, target == ActivePanel.KEYBOARD, state.instantUi) {
                             PanelBody(target, state, lang, actions, voice, settings, palette, font, spec, popup, layer, glide)
+                        }
                         }
                     }
                 } else {

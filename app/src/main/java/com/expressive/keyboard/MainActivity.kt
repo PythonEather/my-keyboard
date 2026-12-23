@@ -389,7 +389,7 @@ internal fun SettingsPageScaffold(
     // The page body (often hundreds of items in one column) used to be built in the very first frame of the slide, so
     // opening a page waited for all of it. Now the bar and the slide start at once and the body is built two frames later
     // and fades in. The first screen after launch, and a page restored with its scroll position, are built at once.
-    var bodyReady by remember(page) { mutableStateOf(!SettingsNav.warm || pageScroll.value > 0) }
+    var bodyReady by remember(page) { mutableStateOf(!SettingsNav.warm || pageScroll.value > 0 || MotionBlur.pages) }
     LaunchedEffect(page) {
         if (!bodyReady) {
             withFrameNanos { }
@@ -471,11 +471,6 @@ internal fun SettingsPageScaffold(
             }
             if (tabInfo != null && page !in FLOATING_PAGES) PageTabBar(tabInfo.tabs, tabInfo.selected, { tabIndex = it }, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             if (page == SettingsPage.ANIMATIONS && bodyReady) {
-                var blurOn by remember { mutableStateOf(PageBlurPrefs.on(appContext)) }
-                androidx.compose.material3.FilterChip(
-                    selected = blurOn, onClick = { blurOn = !blurOn; PageBlurPrefs.set(appContext, blurOn) },
-                    label = { Text(tr("Motion blur between pages")) }, modifier = Modifier.padding(horizontal = 16.dp)
-                )
                 AnimLivePreview(settings, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
             // 12.0.0 beta 3: the pages that change the look of the keyboard dock its picture here, outside the scrolling part

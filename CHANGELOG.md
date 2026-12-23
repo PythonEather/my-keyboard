@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 109
+
+- **Motion blur fixed:** its own card on the Animations page, with switches for settings pages and keyboard panels, a strength slider and a preview
+- **Bring your own key:** a new screen to paste or import several keys, test them, and give autocorrect, suggestions and swipe typing each their own key
+- **Storage manager:** browse all app storage, find the biggest files, delete folders, save a file first, and one-tap cleaning tools
+- **Publish your layout:** Community → Layouts now lists published layouts and lets you publish yours
+- **MCP manual:** the missing tools and cut-off descriptions are fixed
+
 ## 12.2.0 beta 108
 
 - **Storage:** the Backup page shows what takes space and lets you delete it
