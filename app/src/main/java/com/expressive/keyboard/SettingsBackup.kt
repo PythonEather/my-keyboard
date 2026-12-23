@@ -166,6 +166,7 @@ internal fun BackupPage() {
     FullBackupSection()
     AutoBackupSection()
     T9BackupSection()
+    StorageSection()
     SettingsSection("Настройки") {
         ActionItem(Icons.Rounded.Upload, "Экспорт настроек", "Сохранить все параметры в .json", onClick = {
             exportLauncher.launch("expressive-keyboard-settings.json")

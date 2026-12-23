@@ -67,6 +67,9 @@ internal fun PocketLightIntro(onDone: () -> Unit, onCancel: () -> Unit) {
                 val c = WindowCompat.getInsetsController(w, dialogView)
                 c.isAppearanceLightStatusBars = false
                 c.isAppearanceLightNavigationBars = false
+                // no window fade and no white first frame while the screen turns
+                w.setWindowAnimations(0)
+                w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
             }
         }
         val enter = remember { Animatable(0f) }

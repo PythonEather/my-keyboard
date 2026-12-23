@@ -931,3 +931,160 @@ The `pbr_lite` starter shader asks for all three. `generate_texture` makes the p
 - **3D quality presets:** `kb.scene(layer, { quality = "low" | "medium" | "high" })` sets real-time sun shadows (size 512, 1024 or 2048), bloom and the light count (4 on low, up to 8 above). Soft shadow edges and more than 4 lights need the phone's High quality tier
 - **Bloom:** new scene option `bloom` (`true`, `false` or `{ level = 1|2, strength, threshold }`). Level 1 is quarter size with one blur, level 2 is half size with three Kawase passes
 - Keys named beside `quality` win over it. With `autoQuality` on, bloom is the first thing dropped when frames come late
+
+## MCP tools (12.2.0 beta 108)
+
+Where projects open in the app: a Lua project opens in PocketLight, a QuickJS mod opens in PocketKey. Plugin Studio was removed.
+
+Good order of work: `pocketlight_status`, `list_projects`, `file_outline` or `search_files`, `read_file`, then edit and check with `read_log`. Writing tools need the Write switch.
+
+### File tools
+
+- `move_file`: Renames a file or moves it to another folder of the project: a script, scene, sound, picture, model or any other file.
+- `delete_file`: Deletes one file of the project: a script, scene, sound, picture, model or any other file.
+
+### Flicker tools
+
+- `scene_flicker`: Reads the flicker check of the scene the PocketLight Studio shows: how many objects share a surface with another object that looks different (z-fighting, the picture flickers as the camera moves, and both are drawn for n
+
+### Material tools
+
+- `scene_materials`: Reads a scene file (scenes/<name>.json) and lists its material slots (name, picture, colour, how many objects use each) and the objects that have a picture or a slot.
+- `set_object_texture`: Sets the picture (texture) of one object of a scene file: a picture of the project, "" for no picture, or reset to go back to the model's own picture.
+- `set_material_slot`: Makes the material slot `name` in a scene file (the `materials` field), or changes it, and can hand it to objects.
+
+### MeshRead tools
+
+- `mesh_read`: Reads an editable mesh (models/<name>.mesh.json) as numbers, for an AI that cannot see pictures: the size, every part with the box round it, its pivot and parent, the checks (parts that float, parts buried in another, pa
+- `mesh_render`: Draws an editable mesh (models/<name>.mesh.json) lit by the engine's own lights and answers with the picture (a PNG) and with the same numbers as mesh_read, so an AI with eyes sees the model and an AI without eyes still 
+
+### Mesh tools
+
+- `mesh_info`: Reads the editable meshes of a project (models/<name>.mesh.json, made by the Mesh button of the Studio or by mesh_edit) and reports faces, triangles, points, colours, parts, the size in units, whether the .glb beside it 
+- `mesh_edit`: Builds or changes an editable mesh (models/<name>.mesh.json) with a list of steps and saves it with the .glb beside it (and the painted picture, when there is one), like Save in the mesh editor: unwrap into a picture and
+- `mesh_view`: Draws a text picture of an editable mesh (models/<name>.mesh.json) seen from the front, back, left, right, top or at an angle, so you can check the shape of what you built without seeing the screen.
+
+### Model tools
+
+- `model_info`: Reads the model files of a project (.glb, .gltf, .obj) with the engine's own loader and reports triangles, vertices, parts, materials, bones, clips, pictures, the size in units and warnings for a cheap phone.
+- `import_model`: Adds model files to the models/ folder of a project: a .glb, or a .gltf with its .bin and pictures, or a .obj with its .mtl and pictures.
+
+### Motion tools
+
+- `check_anim`: Runs a machine definition through the engine's own parser and plays it for a few seconds against a list of events, without a phone or a game.
+- `check_particles`: Runs emitter definitions through the engine's own parser and simulates them for a few seconds on each quality tier, without a phone or a game.
+
+### Perf tools
+
+- `read_perf`: Reads what the 3D layers recorded while a game ran on the phone: a verdict that names the bottleneck (GPU, scene preparation, draw calls or the script), where the GL thread's time went, the worst frames with a cause each
+- `perf_objects`: Switches the per-object cost measuring on or off and reads it: for each 3D object the milliseconds the renderer spends sending it, its share of the scene, its triangles and draw calls.
+- `mark_perf`: Writes a note on the recorder's timeline (for example "started driving") and can empty the recorder first, so the next read_perf holds only the run you are about to make.
+
+### Physics tools
+
+- `physics_snapshot`: Lists the bodies of the running game's physics world: kind, shape, mass, position, rotation, velocity, spin, asleep or active, friction, restitution, damping and size.
+- `physics_contacts`: The last contacts that began in the running game's physics world, with the two body ids, the point, the normal, the penetration depth and how fast the bodies approached each other.
+- `physics_query`: Asks the running game's physics world: which bodies a ray hits (nearest first, with distance, point and normal), or which bodies touch a sphere.
+- `physics_vehicles`: Lists the vehicles (cars and tanks made with kb.physics.addVehicle) and the constraints (hinges, sliders, joints) of the running game's physics world, with each wheel's position, spin, steering, suspension length and whe
+
+### Play tools
+
+- `play_project`: Presses Play in the Studio for a project and lets it run for up to
+- `stop_project`: Presses Stop in the Studio for a run that play_project started, and says what is playing.
+
+### PocketKey tools
+
+- `list_mods`: Lists the QuickJS mods of the user that PocketKey edits: id, name, on or off, size, permissions and how many versions are saved.
+- `read_mod`: Reads the installed script of a PocketKey mod.
+- `mod_log`: Reads the log of a mod (console.log, kb.log and the errors of the script): the newest lines, or only the errors.
+- `mod_versions`: Lists the saved versions of a PocketKey mod (newest first).
+- `pocketkey_kit`: A short reference for writing a PocketKey mod: the events, the text and interface calls, and which permission each needs.
+- `write_mod`: Replaces the whole script of a PocketKey mod and restarts that mod.
+- `edit_mod`: Replaces one exact piece of text that occurs once in a PocketKey mod's script, then restarts the mod.
+- `restore_mod`: Puts a saved version of a PocketKey mod back (the current script is kept as a version first) and restarts the mod.
+- `run_mod`: Restarts a PocketKey mod with its installed script, waits a moment and answers with the log lines it printed.
+
+### Screen tools
+
+- `game_screenshot`: Gives you eyes on the running game: a picture of the game screen.
+
+### ShaderGraph tools
+
+- `shader_graph`: Reads the node graph that makes a shader file: its nodes and wires, the graph file, and the shader text the graph makes.
+- `write_shader_graph`: Saves a node graph and the shader text it makes as two files of a project, in one step.
+
+### Shader tools
+
+- `check_shader`: Checks the text of a shader file of a project (a .frag or .glsl file), or of code you send, without drawing anything.
+- `set_object_shader`: Sets the shader of one object of a scene file: a shader file of the project, or an empty string for the built-in shader.
+- `shader_status`: Says what the phone's GL compiler did with a shader file of a project the last time a scene drew an object that names it: compiled and linked, or why not, with the lines of the shader file.
+- `write_starter_shader`: Writes one of the ready-made shaders (`toon` or `pbr_lite`) as a new shader file of a project.
+
+### Sound tools
+
+- `sound_info`: Lists the sound files of a project, or with path measures one WAV: length, peak, loudness over time and a warning when it sounds like plain noise.
+- `make_sfx`: Makes a sound effect with the Sound Lab synth and saves it as a WAV in the project: a preset (jump, laser, hit, explosion, coin, click, powerup, whoosh) or type custom, which plays a wave you define.
+- `edit_sound`: Edits one WAV of a project: trim, fade_in, fade_out, reverse, echo, normalize, volume or speed.
+- `remix_sound`: Makes a new sound from a WAV that is already in the project: it changes the pitch and the volume and can lay a second WAV over it.
+- `import_sound`: Adds ready-made 16-bit WAV sounds to the project's sounds folder, so remix_sound and kb.playAudio can use them.
+
+### Team tools
+
+- `team_board`: Shows the AI team: the slots (letter, name, state, permissions), the tasks and who does them, and how many new notes wait for you.
+- `post_note`: Sends a short note (up to 500 characters) to one slot, to all, to `boss` (the user) or to `main` (an AI on the main link).
+- `read_notes`: Reads the notes sent to you or to all.
+- `add_task`: Adds a job to the team board.
+- `claim_task`: Takes a job before you start it.
+- `set_task`: Changes the state of a task to todo, doing or done.
+
+### Terrain tools
+
+- `terrain_info`: Reads the terrain files of a project (terrain/<name>.json): size, points, lowest and highest ground, the steepest slope and a small picture of the heights in digits.
+- `make_terrain`: Makes a terrain file (terrain/<name>.json): hills, flat, island or valley land with a size, a number of points and a highest point.
+- `import_heightmap`: Makes a terrain file from a grey picture of the project (.png, .jpg or .webp): black is the lowest ground and white the highest.
+- `edit_terrain`: Changes the heights of a terrain file with brush strokes: raise, lower, smooth or flatten.
+- `import_texture`: Adds ready-made pictures (.png, .jpg or .webp) to the project's textures folder, sent as base64.
+
+### TextureGen tools
+
+- `generate_texture`: Draws a seamless picture set for one material from a preset (camo, panel_seam, concrete, metal_wear, brick, wood, foliage_alpha or terrain_mask) and a seed, and puts the PNG files into the project (by default in textures
+- `stamp_texture`: Draws onto a picture of the project: rect, circle, line, rivets, panel_lines, mud and text, up to 40 stamps in one call, and writes the result over the same picture or to a new file.
+- `view_texture`: Sends a picture of the project (a .png) back as an image, repeated 2 x 2 or more if you ask, so an AI with eyes can look at a texture and check its seams.
+
+### TextureMap tools
+
+- `set_material_maps`: Sets the normal, packed ORM, emissive or environment picture of a material slot in a scene file, from pictures that are already in the project.
+- `fetch_texture`: Downloads one picture (.png, .jpg or .webp, up to 4 MB) from a public https address into the project's textures folder, so a picture made by an AI picture maker, or taken from a site the user may use, can become a textur
+
+### Texture tools
+
+- `texture_info`: Reads the pictures of a project (.png, .jpg, .jpeg, .webp) and reports the size in pixels, the memory they take, whether they have transparency and warnings for a cheap phone.
+- `make_texture`: Makes a PNG of one flat colour, or a gradient between two colours, and puts it into the project (by default in textures/).
+
+### Project tools
+
+- `pocketlight_status`: Shows the app version, the PocketLight engine number, how many projects there are and what this MCP server can do.
+- `list_projects`: Lists every plugin and game project on the phone: id, name, version, engine (lua or js), whether it is built in, whether it is switched on, and how many files it has.
+- `list_files`: Lists the files inside one project (a plugin zip): path, kind (manifest, main, text or binary) and size in bytes.
+- `read_file`: Reads a text file of a project (a script, a scene file, a map, an entity, a manifest).
+- `search_files`: Finds text in the files of one project and lists every match with its file, line number and the line.
+- `file_outline`: Lists the functions, the `-- ---------- section ----------` headers and the top-level tables of a Lua or JavaScript file with their line numbers, so you can jump to the right place with read_file (from_line) instead of s
+- `scene_objects`: Reads a scene file (scenes/<name>.json) the way the Studio opens it, with the linked map and the entities worked out, and lists its objects: id, model, position, rotation, scale, visible.
+- `read_log`: Reads the newest lines of a project's script log (what kb.log and the engine wrote while it ran), oldest first.
+- `check_syntax`: Compiles a script file of a project without running it, with the same Lua or QuickJS that runs plugins, and reports the first syntax mistake with its line.
+- `read_docs`: Reads the manuals that come with the app, so you can learn how PocketLight works instead of guessing: the plugin API (`plugins`), how the engine draws a frame (`rendering`) and the project file formats (`pocketlight`).
+- `read_console`: Reads the newest lines of this MCP server's own console: every call made to it with its time, tool, input, result, milliseconds and, for a failure, the error code and hint.
+
+### Voice tools
+
+- `voice_line`: Sends one line, or up to 12, for the user to act out with their own voice: the words to say and a delivery note such as "panicked, barely a whisper".
+- `voice_status`: Lists the voice lines of a project with the state of each one: waiting for the user, a take recorded but not kept yet, kept (with its file) or skipped.
+- `voice_feedback`: Puts a short note from the director under the take that waits for review in the Voice panel, for example that it was too quiet.
+- `voice_clear`: Takes every voice line of a project off the Voice panel, whether waiting, recorded, kept or skipped.
+
+### Write tools
+
+- `ui_kit`: Explains kb.ui (in-game controls) and shows a project's controls.lua.
+- `audio_kit`: Explains kb.audioListener and the pos, doppler, refDistance and rolloff options of kb.playAudio and kb.setAudio, and shows the audio lines of a project's main.lua.
+- `path_kit`: Explains kb.path (grid A* and waypoint graphs) and shows the kb.path lines of a project's main.lua.
+- `read_saves`: Lists the save slots and high-score boards of a project.

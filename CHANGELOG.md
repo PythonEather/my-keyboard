@@ -2,6 +2,16 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 108
+
+- **Storage:** the Backup page shows what takes space and lets you delete it
+- **Plugin Studio is removed:** Lua projects open in PocketLight, QuickJS mods open in PocketKey
+- **Community → Layouts:** copy or share your whole keyboard layout as text, paste someone else's, with Undo
+- **AI typing with your own key:** optional suggestions, swipe typing and autocorrect (Typing settings, off by default)
+- **PocketLight launch:** fix for the flicker when the intro screen opens
+- **Motion blur between pages:** optional, on the Animations page
+- **MCP manual:** now lists the tools and where projects open
+
 ## 12.2.0 beta 107
 
 - **Big projects load better:** the plugin list no longer keeps every file of every plugin in memory

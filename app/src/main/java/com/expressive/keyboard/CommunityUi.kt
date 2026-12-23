@@ -228,11 +228,12 @@ private fun CommunityBody(onInstalled: (Result<KeyboardPlugin>) -> Unit, onExpor
         }
         Text(tr("Plugins and mods shared by other people. A plugin is listed only after the maintainer approved it on GitHub."), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("browse" to "Browse", "library" to "Library").forEach { (id, label) ->
+            listOf("browse" to "Browse", "library" to "Library", "layouts" to "Layouts").forEach { (id, label) ->
                 FilterChip(selected = view == id, onClick = { view = id; detailId = null }, label = { Text(tr(label)) })
             }
         }
         when (view) {
+            "layouts" -> LayoutShare()
             "library" -> CommunityLibrary(
                 entries = entries,
                 plugins = plugins,

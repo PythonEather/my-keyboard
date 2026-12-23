@@ -1778,6 +1778,7 @@ class ComposeKeyboardService : InputMethodService(),
             precomputed = snap.autoCorrection
             precomputedOwn = snap.ownCorrection
             precomputedFor = snap.forWord
+            aiAssist(word, prev)
         }
     }
 
@@ -4353,6 +4354,71 @@ class ComposeKeyboardService : InputMethodService(),
             SuggestionChipModel(best, best, isPrimary = true),
             words.getOrNull(2)?.let { SuggestionChipModel(it, it) } ?: SuggestionChipModel.EMPTY
         )
+        aiSwipe(words, best)
+    }
+
+    // 12.2.0 beta 108: help from the person's own AI key (AiTyping.kt). A late answer is dropped if the text moved on
+    private var aiJob: kotlinx.coroutines.Job? = null
+    private var aiSwipeJob: kotlinx.coroutines.Job? = null
+
+    private fun aiAllowed() = !flags.isPassword && !privateNow && flags.suggestions && panelInput == null
+
+    private fun aiBefore(): String = runCatching { currentInputConnection?.timedBefore(200, "aiTyping")?.toString() }.getOrNull().orEmpty()
+
+    private fun aiAssist(word: String, prev: String) {
+        aiJob?.cancel()
+        if (!aiAllowed()) return
+        val suggest = AiTyping.on(this, AiTyping.SUGGEST)
+        val afterSpace = word.isEmpty() && lastActionWasSpace && prev.isNotEmpty()
+        val correct = afterSpace && flags.autoCorrect && AiTyping.on(this, AiTyping.CORRECT)
+        if (!suggest && !correct) return
+        val keys = AiTyping.keys(this, settings) ?: return
+        val lang = kb.language.id.substringBefore('-')
+        aiJob = serviceScope.launch {
+            kotlinx.coroutines.delay(if (correct) 300L else 700L)
+            val before = aiBefore()
+            if (before.isBlank()) return@launch
+            if (correct && before.endsWith("$prev ")) {
+                val fix = AiTyping.ask(this@ComposeKeyboardService, keys, lang,
+                    "The last word of the text is \"$prev\". If it is misspelled, reply with the corrected word only. Otherwise reply with it unchanged.", before)
+                val ic = currentInputConnection
+                if (ic != null && fix != null && fix != prev && fix.none { it.isWhitespace() } && fix.length <= prev.length + 4 &&
+                    aiAllowed() && composing.isEmpty() && aiBefore() == before) {
+                    ic.beginBatchEdit()
+                    icDeleteBefore(ic, prev.length + 1)
+                    icCommit(ic, "$fix ")
+                    ic.endBatchEdit()
+                    lastCommittedWord = fix
+                }
+            }
+            if (!suggest) return@launch
+            val ask = if (word.isEmpty()) "Suggest the 2 most likely next words." else "Suggest 2 likely completions of the unfinished word \"$word\"."
+            val out = AiTyping.ask(this@ComposeKeyboardService, keys, lang, "$ask Reply with the words only, separated by a comma, in the language of the text.", before) ?: return@launch
+            val words = out.split(',', '\n').map { it.trim().trim('.', '"') }.filter { it.isNotEmpty() && it.length <= 24 && ' ' !in it }.take(2)
+            if (words.isEmpty() || composing != word || !aiAllowed()) return@launch
+            val row = kb.suggestions.toMutableList()
+            if (row.size < 3) return@launch
+            words.forEachIndexed { i, w -> row[i * 2] = SuggestionChipModel(w, w) }
+            kb.suggestions = row
+        }
+    }
+
+    private fun aiSwipe(words: List<String>, best: String) {
+        aiSwipeJob?.cancel()
+        if (words.size < 2 || !aiAllowed() || !AiTyping.on(this, AiTyping.SWIPE)) return
+        val keys = AiTyping.keys(this, settings) ?: return
+        val lang = kb.language.id.substringBefore('-')
+        aiSwipeJob = serviceScope.launch {
+            val before = aiBefore()
+            val out = AiTyping.ask(this@ComposeKeyboardService, keys, lang,
+                "The last word was typed by swiping. Which of these fits the text best: ${words.joinToString(", ")}? Reply with that word only.", before) ?: return@launch
+            val pick = words.firstOrNull { it.equals(out.trim('.', '"'), ignoreCase = true) } ?: return@launch
+            val ic = currentInputConnection ?: return@launch
+            if (pick == best || composing != best || !aiAllowed()) return@launch
+            icSetComposing(ic, pick)
+            precomputedFor = pick
+            kb.suggestions = listOf(SuggestionChipModel(best, best), SuggestionChipModel(pick, pick, isPrimary = true), SuggestionChipModel.EMPTY)
+        }
     }
 
     override fun switchKeyboard() {

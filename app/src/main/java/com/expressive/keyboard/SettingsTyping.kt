@@ -367,6 +367,7 @@ internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
             settings.aiVoiceCleanup
         ) { KeyboardPrefs.edit(context) { putBoolean("ai_voice_cleanup", it) } }
     }
+    AiTypingSection(settings)
     keyDialog?.let { k ->
         val (title, current, hint) = when (k) {
             "gemini_key" -> Triple("Ключ Gemini", settings.geminiKey, "Ключ с aistudio.google.com")

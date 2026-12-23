@@ -162,6 +162,14 @@ internal fun PluginsPage(settings: KeyboardSettings) {
     var studioScene by remember { mutableStateOf<String?>(null) }
     var studioLandscape by remember { mutableStateOf(false) }
     var pendingNetwork by remember { mutableStateOf<KeyboardPlugin?>(null) }
+    // 12.2.0 beta 108: Plugin Studio is gone. Lua projects open in PocketLight, QuickJS mods in PocketKey
+    val openEditor: (KeyboardPlugin) -> Unit = { p ->
+        when {
+            p.script == null -> Toast.makeText(context, tr("This plugin has no script. Export it to edit the file."), Toast.LENGTH_LONG).show()
+            p.scriptEngine == PluginScriptEngine.LUA -> { studioFromStart = false; studioScene = null; studioLandscape = true; studioId = p.id }
+            else -> context.startActivity(android.content.Intent(context, PocketKeyActivity::class.java).putExtra(PocketKeyActivity.EXTRA_MOD, p.id))
+        }
+    }
 
     var linkDialog by remember { mutableStateOf(false) }
     var linkText by remember { mutableStateOf("") }
@@ -354,7 +362,7 @@ internal fun PluginsPage(settings: KeyboardSettings) {
                     CompositionLocalProvider(LocalRowCorners provides ((i == 0) to (i == n - 1))) {
                         Box(Modifier.popIn(i)) {
                             PluginCard(p, expanded == p.id, onExpand = { expanded = if (expanded == p.id) null else p.id },
-                                onDelete = if (p.builtIn) null else ({ confirmDelete = p }), onExport = startExport, onEdit = { studioId = it.id })
+                                onDelete = if (p.builtIn) null else ({ confirmDelete = p }), onExport = startExport, onEdit = openEditor)
                         }
                     }
                 }
@@ -395,28 +403,11 @@ internal fun PluginsPage(settings: KeyboardSettings) {
         }
     }
 
-    // 12.1.0 beta 80: Plugin Studio (the normal one; PocketLight's landscape Studio is not it) goes away on 25 December and PocketKey, a QuickJS editor, replaces it
-    var removalNote by remember(studioId, studioLandscape) { mutableStateOf(studioId != null && !studioLandscape) }
-    if (removalNote) {
-        AlertDialog(
-            onDismissRequest = { removalNote = false },
-            icon = { Icon(Icons.Rounded.Warning, null) },
-            title = { Text(uiL("Plugin Studio will be removed", "Plugin Studio будет удалён")) },
-            text = {
-                Text(
-                    uiL(
-                        "Plugin Studio will be removed on 25 December 2026. PocketKey, a new QuickJS editor, replaces it. Export or back up the plugins you edit here before that day.",
-                        "Plugin Studio будет удалён 25 декабря 2026. Его заменит PocketKey, новый редактор QuickJS. До этого дня сохраните или экспортируйте плагины, которые вы правите здесь."
-                    )
-                )
-            },
-            confirmButton = { TextButton(onClick = { removalNote = false }) { Text(uiL("OK", "Понятно")) } }
-        )
-    }
-    if (introOpen) PocketLightIntro(onDone = { introOpen = false; startOpen = true }, onCancel = { introOpen = false })
+    if (introOpen) PocketLightIntro(onDone = { startOpen = true }, onCancel = { introOpen = false })
+    LaunchedEffect(startOpen) { if (startOpen && introOpen) { kotlinx.coroutines.delay(450); introOpen = false } }
     if (startOpen) {
         PocketLightStartPage(
-            plugins = plugins, onClose = { startOpen = false },
+            plugins = plugins, onClose = { startOpen = false; introOpen = false },
             onOpenProject = { pid, scene ->
                 startOpen = false
                 studioFromStart = true; studioLandscape = true; studioScene = scene; studioId = pid
@@ -444,7 +435,7 @@ internal fun PluginsPage(settings: KeyboardSettings) {
                     val id = PluginPackage.idFromName(newName, plugins.map { it.id }.toSet())
                     val stored = PluginPackage.newPlugin(id, newName.trim(), newLua)
                     PluginRepository.importText(context, stored)
-                        .onSuccess { studioId = it.id }
+                        .onSuccess { openEditor(it) }
                         .onFailure { Toast.makeText(context, it.message ?: "", Toast.LENGTH_LONG).show() }
                     newPluginDialog = false
                 }) { Text(tr("Create")) }

@@ -180,6 +180,25 @@ internal object AutoBackup {
     }
 
     /** Writes one copy and removes the oldest ones beyond [keep]. Returns a line describing it. */
+    /** 12.2.0 beta 108: for the Storage section of the Backup page. */
+    fun storedSize(c: Context): Long {
+        val app = c.applicationContext
+        if (Build.VERSION.SDK_INT < 29) return folder(app).listFiles { f -> f.name.startsWith("backup-") && f.name.endsWith(".zip") }?.sumOf { it.length() } ?: 0L
+        var sum = 0L
+        app.contentResolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns.SIZE),
+            MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ? AND " + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?",
+            arrayOf(Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER + "%", "backup-%.zip"), null
+        )?.use { q -> while (q.moveToNext()) sum += q.getLong(0) }
+        return sum
+    }
+
+    fun deleteAll(c: Context) {
+        val app = c.applicationContext
+        if (Build.VERSION.SDK_INT >= 29) pruneMediaStore(app, 0)
+        else folder(app).listFiles { f -> f.name.startsWith("backup-") && f.name.endsWith(".zip") }?.forEach { it.delete() }
+    }
+
     private fun create(app: Context, reason: String): String {
         val parts = parts(app)
         val stamp = SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US).format(Date())

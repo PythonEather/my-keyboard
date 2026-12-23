@@ -335,10 +335,12 @@ private fun SettingsScreenBody(settings: KeyboardSettings) {
                     transitionSpec = { AppTransitions.detail(AppTransitions.norm(settings.animApp)) },
                     label = "detailPane"
                 ) { p ->
-                    SettingsPageScaffold(
-                        p, settings, onNavigate = { page = it }, showBack = p.parent != SettingsPage.HOME,
-                        settled = { transition.currentState == EnterExitState.Visible }
-                    )
+                    Box(pageBlur()) {
+                        SettingsPageScaffold(
+                            p, settings, onNavigate = { page = it }, showBack = p.parent != SettingsPage.HOME,
+                            settled = { transition.currentState == EnterExitState.Visible }
+                        )
+                    }
                 }
             }
         }
@@ -355,7 +357,7 @@ private fun SettingsScreenBody(settings: KeyboardSettings) {
         },
         label = "settingsPage"
     ) { p ->
-        Box(Modifier.fillMaxSize().background(settingsPageBg()), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize().then(pageBlur()).background(settingsPageBg()), contentAlignment = Alignment.TopCenter) {
             Box(Modifier.widthIn(max = 720.dp)) {
                 SettingsPageScaffold(p, settings, onNavigate = { page = it }, settled = { transition.currentState == EnterExitState.Visible })
             }
@@ -469,6 +471,11 @@ internal fun SettingsPageScaffold(
             }
             if (tabInfo != null && page !in FLOATING_PAGES) PageTabBar(tabInfo.tabs, tabInfo.selected, { tabIndex = it }, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             if (page == SettingsPage.ANIMATIONS && bodyReady) {
+                var blurOn by remember { mutableStateOf(PageBlurPrefs.on(appContext)) }
+                androidx.compose.material3.FilterChip(
+                    selected = blurOn, onClick = { blurOn = !blurOn; PageBlurPrefs.set(appContext, blurOn) },
+                    label = { Text(tr("Motion blur between pages")) }, modifier = Modifier.padding(horizontal = 16.dp)
+                )
                 AnimLivePreview(settings, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
             // 12.0.0 beta 3: the pages that change the look of the keyboard dock its picture here, outside the scrolling part
