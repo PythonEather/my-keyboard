@@ -127,6 +127,8 @@ internal object LiveMonitor {
     private val prevThread = HashMap<Int, Long>()
     private var memAt = -1000000L
     private var pss = 0; private var javaMb = 0; private var nativeMb = 0
+    /** 12.2.0 beta 116: the rest of the PSS split (code, stack, graphics, private other, system, swap), as one report line. */
+    @Volatile private var memSplit = ""
     private var batteryAt = -1000000L
     private var batteryC = -1f
     private var batteryMa = Int.MIN_VALUE
@@ -401,6 +403,12 @@ internal object LiveMonitor {
                 pss = mi.totalPss / 1024
                 javaMb = (mi.getMemoryStat("summary.java-heap")?.toIntOrNull() ?: 0) / 1024
                 nativeMb = (mi.getMemoryStat("summary.native-heap")?.toIntOrNull() ?: 0) / 1024
+                memSplit = "code " + ((mi.getMemoryStat("summary.code")?.toIntOrNull() ?: 0) / 1024) +
+                    " MB, stack " + ((mi.getMemoryStat("summary.stack")?.toIntOrNull() ?: 0) / 1024) +
+                    " MB, graphics " + ((mi.getMemoryStat("summary.graphics")?.toIntOrNull() ?: 0) / 1024) +
+                    " MB, private other " + ((mi.getMemoryStat("summary.private-other")?.toIntOrNull() ?: 0) / 1024) +
+                    " MB, system " + ((mi.getMemoryStat("summary.system")?.toIntOrNull() ?: 0) / 1024) +
+                    " MB, swapped out " + ((mi.getMemoryStat("summary.total-swap")?.toIntOrNull() ?: 0) / 1024) + " MB"
             } catch (e: Throwable) { }
         }
         var free = 0; var low = 0; var total = 0
@@ -640,6 +648,7 @@ internal object LiveMonitor {
         sb.append("Memory now: PSS ").append(l.pssMb).append(" MB, Java ").append(l.javaMb).append(" MB, native ").append(l.nativeMb)
             .append(" MB, heap used ").append(l.heapUsedMb).append(" MB; phone free ").append(l.freeMb).append(" of ").append(l.totalMb)
             .append(" MB, low-memory line ").append(l.lowMb).append(" MB; garbage collections in this window ").append(l.gcCount - h.first().gcCount).append('\n')
+        if (memSplit.isNotEmpty()) sb.append("Memory split of the PSS (the same moment): Java ").append(l.javaMb).append(" MB, native ").append(l.nativeMb).append(" MB, ").append(memSplit).append('\n')
         val rt = l.memKb(MonitorMath.MEM_TOTAL)
         if (rt > 0L) {
             val ra = l.memKb(MonitorMath.MEM_AVAIL)
