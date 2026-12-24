@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 116
+
+- **Diagnostics shows the full memory split:** the "Memory now" block gets a new line with the PSS split into Java, native, code, stack, graphics, private other, system and swapped out, so it is clear where the RAM goes
+
 ## 12.2.0 beta 115
 
 - **Share a layout from the + button:** the + on the Community tab now has Share a plugin and Share my layout. The separate publish tab is gone
