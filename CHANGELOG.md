@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 117
+
+- **Better particles in 3D games and plugins:** smoke puffs now grow and fade, blasts swell into a fireball and a ring, bright particles glow, and a scene can show many more particles at once without slowing down
+
 ## 12.2.0 beta 116
 
 - **Diagnostics shows the full memory split:** the "Memory now" block gets a new line with the PSS split into Java, native, code, stack, graphics, private other, system and swapped out, so it is clear where the RAM goes
