@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 114
+
+- **Typing engine library import removed:** it made typing heavier. Autocorrect, suggestions and swipe typing use the built-in engine again
+- Your own AI key for autocorrect, suggestions and swipe typing stays on the Typing page
+
 ## 12.2.0 beta 113
 
 - **English typing library** (`docs/typing-library-english.js`): 32000 words, typo correction that knows neighbouring keys, word completion, next-word hints, and reordering of swipe guesses
