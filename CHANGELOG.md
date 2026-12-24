@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.0 beta 115
+
+- **Share a layout from the + button:** the + on the Community tab now has Share a plugin and Share my layout. The separate publish tab is gone
+- Layouts no longer ask for a keyboard language
+- The copy and paste tab is removed
+- The share page tells you what is missing before the button works
+
 ## 12.2.0 beta 114
 
 - **Typing engine library import removed:** it made typing heavier. Autocorrect, suggestions and swipe typing use the built-in engine again

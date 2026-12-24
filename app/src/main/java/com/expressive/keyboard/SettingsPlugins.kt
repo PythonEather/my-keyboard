@@ -330,7 +330,8 @@ internal fun PluginsPage(settings: KeyboardSettings) {
         val onCommunityTab = LocalPageTabs.current?.shows("Community") ?: false
         val shareItem = PluginMoreItem(Icons.Rounded.Share, "Share a plugin", "Send one of yours to the community") { CommunityStore.shareRequested = true }
         val shareOpen = CommunityStore.shareOpen
-        SideEffect { PageFab.items = if (onPluginsTab) addItems else if (onCommunityTab && !shareOpen) listOf(shareItem) else emptyList() }
+        val layoutItem = PluginMoreItem(Icons.Rounded.Keyboard, "Share my layout", "Send your keyboard layout to the community") { CommunityStore.layoutShareRequested = true }
+        SideEffect { PageFab.items = if (onPluginsTab) addItems else if (onCommunityTab && !shareOpen) listOf(shareItem, layoutItem) else emptyList() }
         DisposableEffect(Unit) { onDispose { PageFab.items = emptyList() } }
         PluginSecuritySection(settings)
         // 12.2.0 beta 82: the Community tab (catalog on GitHub); an install goes through the same permission questions as any import

@@ -83,6 +83,9 @@ internal object CommunityStore {
     /** The + button of the Community tab asks the tab to open the Share pages; the tab takes the request once. */
     var shareRequested by mutableStateOf(false)
 
+    /** The + button asks the tab to open Share my layout. */
+    var layoutShareRequested by mutableStateOf(false)
+
     /** True while a Share page is open (the + button is hidden then). */
     var shareOpen by mutableStateOf(false)
 
@@ -191,7 +194,15 @@ private fun CommunityBody(onInstalled: (Result<KeyboardPlugin>) -> Unit, onExpor
             sharePickId = null
         }
     }
-    SideEffect { CommunityStore.shareOpen = view == "share" }
+    LaunchedEffect(CommunityStore.layoutShareRequested) {
+        if (CommunityStore.layoutShareRequested) {
+            CommunityStore.layoutShareRequested = false
+            view = "layoutshare"
+            detailId = null
+            sharePickId = null
+        }
+    }
+    SideEffect { CommunityStore.shareOpen = view == "share" || view == "layoutshare" }
     DisposableEffect(Unit) { onDispose { CommunityStore.shareOpen = false } }
 
     fun install(e: CommunityEntry) {
@@ -227,6 +238,10 @@ private fun CommunityBody(onInstalled: (Result<KeyboardPlugin>) -> Unit, onExpor
                 onBack = { detailId = null },
                 onInstall = { install(detail) }
             )
+            return@Column
+        }
+        if (view == "layoutshare") {
+            LayoutShareForm(onBack = { view = "layouts" })
             return@Column
         }
         if (view == "share") {
