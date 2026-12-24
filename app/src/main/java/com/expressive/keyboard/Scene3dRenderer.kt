@@ -416,6 +416,8 @@ internal class Scene3dRenderer(
     fun release() {
         shadow.release()
         bloomPass.release()
+        particleRenderer.release()
+        particleError = null
         bakedKey = 0
         if (skyProg != 0) GLES20.glDeleteProgram(skyProg)
         skyProg = 0
@@ -1354,6 +1356,7 @@ internal class Scene3dRenderer(
             SceneEffects.sunMatrix(state.lights[sun].vector, focus, fx.shadowArea, shadowSize)
         } else null
         val tCollect = System.nanoTime()
+        particleCount = 0
         val moving = if (BetaPrefs.sceneFast) collectFast(spec, state, frame, depthBuffer, now, sun, cap, sunBox) else collectLegacy(spec, state, frame, now, cap)
         val tGroups = System.nanoTime()
         frameCollectNs = tGroups - tCollect
@@ -1361,7 +1364,7 @@ internal class Scene3dRenderer(
         lastInstDraws = 0
         frameObjects = opaque.size + translucent.size
         MeshOptimizeStats.frame(frameLod1, frameLod2)
-        if (opaque.isEmpty() && translucent.isEmpty()) return moving
+        if (opaque.isEmpty() && translucent.isEmpty() && particleCount == 0) return moving
         sortFarToNear(translucent)
         // near things first: the pixels behind them are then skipped (moved up from the main pass in alpha 17: the instances are packed in this order)
         // 12.2.0 beta 60 (always, since beta 63): grouped by material first and near to far inside a material
@@ -1567,6 +1570,22 @@ internal class Scene3dRenderer(
             GLES20.glDepthMask(true)
         }
         endCut()
+        if (particleCount > 0) {
+            // 12.2.0 beta 117: the particles, in one batch, after everything else and before the glow. The renderer uses its own program and
+            // buffers, so the draw cache and the vertex array are let go first, and culling is left off
+            unbindVao()
+            dsVbo = -1
+            dsIbo = -1
+            dsLocs = null
+            val fogOf = state.fog
+            particleRenderer.draw(particleDraw, particleCount, frame, fogOf?.color, fogOf?.density ?: 0f, depthBuffer)
+            culling = false
+            val why = particleRenderer.error
+            if (why != null && why != particleError) {
+                particleError = why
+                say("particles are not drawn: $why")
+            }
+        }
         if (culling) GLES20.glDisable(GLES20.GL_CULL_FACE)
         GLES20.glDepthFunc(GLES20.GL_LESS)
         // auto quality drops the glow first when frames come late
@@ -1610,51 +1629,29 @@ internal class Scene3dRenderer(
         }
     }
 
-    // ------------------------------------------------------------------ 12.1.0 beta 77: particles
+    // ------------------------------------------------------------------ 12.1.0 beta 77: particles (12.2.0 beta 117: one batch, see ParticleRenderer)
 
     private val particleDraw = ParticleDraw(ParticleCaps.HARD_TOTAL)
-    private val particleObjs = ArrayList<SceneObject>()
-    private val particleFace = FloatArray(2)
-    private val combined = ArrayList<SceneObject>()
+    private val particleRenderer = ParticleRenderer()
+    private var particleCount = 0
     private var particlesActive = false
+    private var particleError: String? = null
 
     /**
-     * Moves the particles of [state] to [now] and makes one `quad` object per live particle, facing the camera. The objects are pooled
-     * (made once, written again every frame) and are not part of the scene, so a patch never sees them; they go through the normal
-     * collection, so they are drawn in the same instanced calls as other objects that share a picture. Empty when the scene has none.
+     * Moves the particles of [state] to [now] and writes the live ones into [particleDraw] (position, size, spin, colour, picture). They are not
+     * objects of the scene any more: [ParticleRenderer] draws them as one batch after the see-through objects, so a patch never sees them and
+     * they cost no object work. [particleCount] is 0 when the scene has none.
      */
-    private fun particleObjects(state: SceneState, frame: SceneFrame, now: Long): List<SceneObject> {
+    private fun particleStep(state: SceneState, now: Long) {
         particlesActive = false
-        val ps = state.particles ?: return emptyList()
+        particleCount = 0
+        val ps = state.particles ?: return
         val t0 = System.nanoTime()
         particlesActive = ps.update(now, ParticleCaps.forTier(GlTier.current.id))
         val n = ps.collect(particleDraw)
         if (ps.hasLog) ps.drainLog { line -> say(line) }
-        if (n == 0) { ps.report(System.nanoTime() - t0); return emptyList() }
-        while (particleObjs.size < n) {
-            val i = particleObjs.size
-            particleObjs.add(SceneObject(
-                "~p$i", "quad", floatArrayOf(0f, 0f, 0f), floatArrayOf(0f, 0f, 0f), floatArrayOf(1f, 1f, 1f), true,
-                SceneMaterial(color = floatArrayOf(1f, 1f, 1f, 1f), specular = 0f, unlit = true, doubleSided = true, reflect = 0f)
-            ))
-        }
-        val cam = frame.pos
-        val d = particleDraw
-        for (i in 0 until n) {
-            val o = particleObjs[i]
-            o.pos[0] = d.x[i]; o.pos[1] = d.y[i]; o.pos[2] = d.z[i]
-            ParticleMath.facing(cam[0] - d.x[i], cam[1] - d.y[i], cam[2] - d.z[i], particleFace)
-            o.rot[0] = particleFace[0]; o.rot[1] = particleFace[1]; o.rot[2] = d.rot[i]
-            o.scale[0] = d.size[i]; o.scale[1] = d.size[i]; o.scale[2] = 1f
-            val c = o.material.color!!
-            val j = i * 4
-            c[0] = d.color[j]; c[1] = d.color[j + 1]; c[2] = d.color[j + 2]
-            // below 1 so the surface is always drawn see-through (a picture's own alpha only works when it is blended)
-            c[3] = d.color[j + 3].coerceIn(0f, 0.995f)
-            o.material.texture = ParticleSprite.source(ParticleShape.entries[d.shape[i]])
-        }
+        particleCount = n
         ps.report(System.nanoTime() - t0)
-        return particleObjs.subList(0, n)
     }
 
     private fun collectLegacy(spec: SceneSpec, state: SceneState, frame: SceneFrame, now: Long, cap: Int): Boolean {
@@ -1766,11 +1763,11 @@ internal class Scene3dRenderer(
         val tMerge = System.nanoTime()
         if (MERGE_ON) updateMerge(state)
         stages.mergeNs = System.nanoTime() - tMerge
-        val extra = particleObjects(state, frame, now)
+        particleStep(state, now)
         val visible = shownOf(state)
         if (visible != null) stages.hidden += state.objects.size - visible.size
         val base: Collection<SceneObject> = visible ?: state.objects.values
-        val source: Collection<SceneObject> = if (extra.isEmpty()) base else combined.also { it.clear(); it.addAll(base); it.addAll(extra) }
+        val source: Collection<SceneObject> = base
         for (o in source) {
             if (visited++ >= cap) break
             if (!o.visible) { stages.hidden++; continue }

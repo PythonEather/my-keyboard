@@ -1,9 +1,6 @@
 package com.expressive.keyboard
 
-import java.io.ByteArrayOutputStream
 import java.util.Locale
-import java.util.zip.CRC32
-import java.util.zip.Deflater
 import kotlin.math.PI
 import kotlin.math.asin
 import kotlin.math.atan2
@@ -16,31 +13,44 @@ import kotlin.math.sqrt
 /**
  * 12.1.0 beta 77, PocketLight 3D particles. A scene may hold emitters (`particles = { smoke = { rate = 12, ... } }` in a scene patch).
  * The engine moves the particles itself, from pools that are made once; the script only starts, moves and stops emitters, so there is
- * no script call and no garbage per particle. The renderer draws every particle as a small camera-facing quad through the normal
- * instanced path (Particles are objects of the model `quad`, one group per picture).
+ * no script call and no garbage per particle.
+ *
+ * 12.2.0 beta 117: the renderer ([ParticleRenderer]) draws every particle of the scene as a camera-facing quad in one batch (two draw calls:
+ * normal blending, then additive), from one built-in picture atlas ([ParticleAtlas]). An emitter can blend additively (`blend = "add"`,
+ * with `glow`), play a picture sheet over the life of a particle (`sheet = "smoke" | "fire" | "blast"`), and bounce on a flat floor
+ * (`floor`, `bounce`, `friction`).
  *
  * Plain Kotlin with no Android classes, so it runs in the unit tests.
  *
  * Limits, so one bad scene cannot make a cheap phone crawl (the tier numbers are the caps of [ParticleCaps]):
- *  - 16 emitters, 256 particles each, 800 particles in a scene at most, whatever the script asks for
- *  - the Low tier takes 64 per emitter, 160 in all and half the spawn rate; Medium 128, 400 and 80%
+ *  - 16 emitters, 1024 particles each, 3000 particles in a scene at most, whatever the script asks for
+ *  - the Low tier takes 128 per emitter, 400 in all and half the spawn rate; Medium 384, 1200 and 80%
  *  - a governor: when the particles cost more than about 2 ms of processor time a frame, the spawn rate is thinned (down to 20%)
  *    and it comes back slowly when the cost falls
  */
 internal class ParticleCaps(val perEmitter: Int, val total: Int, val spawnScale: Float) {
     companion object {
         const val HARD_EMITTERS = 16
-        const val HARD_PER_EMITTER = 256
-        const val HARD_TOTAL = 800
-        val LOW = ParticleCaps(64, 160, 0.5f)
-        val MEDIUM = ParticleCaps(128, 400, 0.8f)
+        const val HARD_PER_EMITTER = 1024
+        const val HARD_TOTAL = 3000
+        val LOW = ParticleCaps(128, 400, 0.5f)
+        val MEDIUM = ParticleCaps(384, 1200, 0.8f)
         val HIGH = ParticleCaps(HARD_PER_EMITTER, HARD_TOTAL, 1f)
 
         fun forTier(id: String?): ParticleCaps = when (id) { "low" -> LOW; "medium" -> MEDIUM; else -> HIGH }
     }
 }
 
-internal enum class ParticleShape(val id: String) { SOFT("soft"), DISC("disc"), SQUARE("square") }
+/** The order of the entries is the number the draw buffer and the picture atlas use: new shapes go at the end. */
+internal enum class ParticleShape(val id: String) { SOFT("soft"), DISC("disc"), SQUARE("square"), SPARK("spark") }
+
+/** 12.2.0 beta 117: `alpha` is the normal see-through blend; `add` adds the light to what is behind (fire, sparks, glow; works with bloom). */
+internal enum class ParticleBlend(val id: String) { ALPHA("alpha"), ADD("add") }
+
+/** 12.2.0 beta 117: a built-in sheet of 16 pictures (4 x 4) that an emitter plays over the life of a particle. NONE: the particle's [ParticleShape]. */
+internal enum class ParticleSheet(val id: String) { NONE("none"), SMOKE("smoke"), FIRE("fire"), BLAST("blast");
+    val frames: Int get() = if (this == NONE) 1 else ParticleAtlas.GRID * ParticleAtlas.GRID
+}
 
 /** What an emitter is told. Fields change one by one when a patch names them. */
 internal class ParticleSpec(val name: String) {
@@ -66,6 +76,19 @@ internal class ParticleSpec(val name: String) {
     var shape = ParticleShape.SOFT
     var max = 32
     var seed = 0
+    /** 12.2.0 beta 117 */
+    var blend = ParticleBlend.ALPHA
+    /** How much the colour is multiplied for an additive emitter (1 to 8); above 1 the light can reach the bloom threshold. */
+    var glow = 1f
+    var sheet = ParticleSheet.NONE
+    /** 0: the sheet plays once over the life of the particle; above 0: frames a second, looping. */
+    var fps = 0f
+    /** The height of a flat floor (world y); NaN: no floor. A particle that falls below it is put back on it. */
+    var floor = Float.NaN
+    /** 0 to 1: the share of the fall speed that comes back up. 0 and the particle stays on the floor. */
+    var bounce = 0.4f
+    /** 0 to 1: the share of the sideways speed lost at each touch of the floor. */
+    var friction = 0.5f
 }
 
 /** What the renderer reads: one entry per live particle. */
@@ -78,6 +101,10 @@ internal class ParticleDraw(capacity: Int) {
     val rot = FloatArray(capacity)
     val color = FloatArray(capacity * 4)
     val shape = IntArray(capacity)
+    /** 12.2.0 beta 117: [ParticleBlend] number, [ParticleSheet] number and the picture of the sheet (0 for a particle without a sheet). */
+    val blend = IntArray(capacity)
+    val sheet = IntArray(capacity)
+    val frame = IntArray(capacity)
     val capacity: Int get() = x.size
 }
 
@@ -159,7 +186,8 @@ internal class Particle3dSystem {
                 emitters[name] = e
                 e.rng = spec.seed or 1
                 readFields(e, f, true)
-                say("particles: emitter $name: ${fmt(e.spec.rate)}/s, up to ${e.spec.max}, ${e.spec.shape.id}")
+                say("particles: emitter $name: ${fmt(e.spec.rate)}/s, up to ${e.spec.max}, ${e.spec.shape.id}${if (e.spec.blend == ParticleBlend.ADD) ", additive" else ""}${if (e.spec.sheet != ParticleSheet.NONE) ", sheet ${e.spec.sheet.id}" else ""}")
+                ParticleAtlas.warm()
             } else readFields(e, f, false)
         }
         emitterCount = emitters.size
@@ -186,7 +214,7 @@ internal class Particle3dSystem {
         val s = e.spec
         if (f.containsKey("pos")) s.pos = vec(f["pos"], s.pos)
         if (f.containsKey("jitter")) s.jitter = SceneValues.num(f["jitter"], s.jitter).coerceIn(0f, 50f)
-        if (f.containsKey("rate")) s.rate = SceneValues.num(f["rate"], s.rate).coerceIn(0f, 400f)
+        if (f.containsKey("rate")) s.rate = SceneValues.num(f["rate"], s.rate).coerceIn(0f, 1500f)
         if (f.containsKey("on")) s.on = f["on"] != false
         if (f.containsKey("life")) { val r = range(f["life"], s.life0, s.life1, 0.05f, 20f); s.life0 = min(r.first, r.second); s.life1 = max(r.first, r.second) }
         if (f.containsKey("speed")) { val r = range(f["speed"], s.speed0, s.speed1, 0f, 100f); s.speed0 = min(r.first, r.second); s.speed1 = max(r.first, r.second) }
@@ -205,8 +233,32 @@ internal class Particle3dSystem {
         if (f.containsKey("shape")) {
             val want = f["shape"]?.toString()
             val sh = ParticleShape.entries.firstOrNull { it.id == want }
-            if (sh != null) s.shape = sh else say("particles: ${s.name}: shape \"$want\" is not soft, disc or square")
+            if (sh != null) s.shape = sh else say("particles: ${s.name}: shape \"$want\" is not soft, disc, spark or square")
         }
+        if (f.containsKey("blend")) {
+            val want = f["blend"]?.toString()?.lowercase()
+            when (want) {
+                "add", "additive" -> s.blend = ParticleBlend.ADD
+                "alpha", "normal" -> s.blend = ParticleBlend.ALPHA
+                else -> say("particles: ${s.name}: blend \"$want\" is not alpha or add")
+            }
+        }
+        if (f.containsKey("glow")) s.glow = SceneValues.num(f["glow"], s.glow).coerceIn(0f, 8f)
+        if (f.containsKey("sheet")) {
+            val v = f["sheet"]
+            if (v == null || v == false) s.sheet = ParticleSheet.NONE else {
+                val want = v.toString().lowercase()
+                val sh = ParticleSheet.entries.firstOrNull { it.id == want }
+                if (sh != null) s.sheet = sh else say("particles: ${s.name}: sheet \"$want\" is not none, smoke, fire or blast")
+            }
+        }
+        if (f.containsKey("fps")) s.fps = SceneValues.num(f["fps"], s.fps).coerceIn(0f, 60f)
+        if (f.containsKey("floor")) {
+            val v = f["floor"]
+            s.floor = if (v == null || v == false) Float.NaN else SceneValues.num(v, 0f).coerceIn(-100000f, 100000f)
+        }
+        if (f.containsKey("bounce")) s.bounce = SceneValues.num(f["bounce"], s.bounce).coerceIn(0f, 1f)
+        if (f.containsKey("friction")) s.friction = SceneValues.num(f["friction"], s.friction).coerceIn(0f, 1f)
         if (f.containsKey("seed")) { s.seed = SceneValues.num(f["seed"], 0f).toInt(); e.rng = s.seed or 1 }
         if (f.containsKey("max")) s.max = SceneValues.num(f["max"], s.max.toFloat()).toInt().coerceIn(1, ParticleCaps.HARD_PER_EMITTER)
         if (f.containsKey("burst")) {
@@ -315,6 +367,18 @@ internal class Particle3dSystem {
                     p.vx[i] *= dragK; p.vy[i] *= dragK; p.vz[i] *= dragK
                     p.x[i] += p.vx[i] * dt; p.y[i] += p.vy[i] * dt; p.z[i] += p.vz[i] * dt
                     p.rot[i] += p.spin[i] * dt
+                    // 12.2.0 beta 117: a flat floor. A particle under it goes back on it; what it had of the fall comes back up times `bounce`
+                    // (a small bounce is no bounce at all, so a particle can come to rest) and some sideways speed is lost
+                    val fl = s.floor
+                    if (!fl.isNaN() && p.y[i] < fl) {
+                        p.y[i] = fl
+                        if (p.vy[i] < 0f) {
+                            val up = -p.vy[i] * s.bounce
+                            p.vy[i] = if (up < 0.5f) 0f else up
+                        }
+                        val keep = 1f - s.friction
+                        p.vx[i] *= keep; p.vz[i] *= keep
+                    }
                     i++
                 }
             }
@@ -367,6 +431,11 @@ internal class Particle3dSystem {
                 if (n >= cap) break
                 val t = (p.age[i] / p.life[i]).coerceIn(0f, 1f)
                 out.x[n] = p.x[i]; out.y[n] = p.y[i]; out.z[n] = p.z[i]
+                val add = s.blend == ParticleBlend.ADD
+                out.blend[n] = s.blend.ordinal
+                out.sheet[n] = s.sheet.ordinal
+                val nf = s.sheet.frames
+                out.frame[n] = if (nf <= 1) 0 else if (s.fps > 0f) ((p.age[i] * s.fps).toInt() % nf) else (t * nf).toInt().coerceIn(0, nf - 1)
                 out.size[n] = lerp(p.s0[i], p.s1[i], t)
                 out.rot[n] = p.rot[i]
                 val o = n * 4
@@ -379,6 +448,8 @@ internal class Particle3dSystem {
                 }
                 // a short fade in, so a particle does not pop into view
                 if (t < 0.08f) out.color[o + 3] *= t / 0.08f
+                // an additive particle can be brighter than 1: the picture is drawn times this, and bloom picks up what stays bright
+                if (add && s.glow != 1f) { out.color[o] *= s.glow; out.color[o + 1] *= s.glow; out.color[o + 2] *= s.glow }
                 out.shape[n] = s.shape.ordinal
                 n++
             }
@@ -390,7 +461,7 @@ internal class Particle3dSystem {
     /** The emitters and what they hold now, for the MCP tool and the Studio. */
     @Synchronized fun describe(): List<String> = emitters.values.map { e ->
         val s = e.spec
-        "${s.name}: ${e.pool.n} alive of ${s.max}, ${fmt(s.rate)}/s${if (s.on) "" else " (off)"}, ${s.shape.id}, spawned ${e.spawned}, refused ${e.dropped}"
+        "${s.name}: ${e.pool.n} alive of ${s.max}, ${fmt(s.rate)}/s${if (s.on) "" else " (off)"}, ${if (s.sheet != ParticleSheet.NONE) "sheet " + s.sheet.id else s.shape.id}, ${s.blend.id}${if (s.floor.isNaN()) "" else ", floor " + fmt(s.floor)}, spawned ${e.spawned}, refused ${e.dropped}"
     }
 
     @Synchronized fun isEmpty(): Boolean = emitters.isEmpty()
@@ -421,64 +492,5 @@ internal object ParticleMath {
         val ny = (dy / len).coerceIn(-1f, 1f)
         out[0] = Math.toDegrees(asin(-ny.toDouble())).toFloat()
         out[1] = Math.toDegrees(atan2((dx / len).toDouble(), (dz / len).toDouble())).toFloat()
-    }
-}
-
-/** The pictures of the particle shapes: a small white picture whose see-through part makes the shape, as a `data:` URI made once. */
-internal object ParticleSprite {
-    private val cache = HashMap<ParticleShape, String>()
-
-    /** "" for the square: no picture at all, the cheapest thing to draw. */
-    @Synchronized fun source(shape: ParticleShape): String = when (shape) {
-        ParticleShape.SQUARE -> ""
-        else -> cache.getOrPut(shape) { "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(png(shape)) }
-    }
-
-    const val SIZE = 32
-
-    fun alphaAt(shape: ParticleShape, px: Int, py: Int): Int {
-        val c = (SIZE - 1) / 2f
-        val dx = (px - c) / (SIZE / 2f)
-        val dy = (py - c) / (SIZE / 2f)
-        val r = sqrt(dx * dx + dy * dy)
-        val a = when (shape) {
-            ParticleShape.SOFT -> { val k = (1f - r).coerceIn(0f, 1f); k * k * (3f - 2f * k) }
-            ParticleShape.DISC -> ((0.95f - r) * 8f).coerceIn(0f, 1f)
-            ParticleShape.SQUARE -> 1f
-        }
-        return (a * 255f + 0.5f).toInt().coerceIn(0, 255)
-    }
-
-    fun png(shape: ParticleShape): ByteArray {
-        val raw = ByteArray((SIZE * 4 + 1) * SIZE)
-        var o = 0
-        for (y in 0 until SIZE) {
-            raw[o++] = 0
-            for (x in 0 until SIZE) {
-                raw[o++] = -1; raw[o++] = -1; raw[o++] = -1
-                raw[o++] = alphaAt(shape, x, y).toByte()
-            }
-        }
-        val z = Deflater(9)
-        z.setInput(raw); z.finish()
-        val buf = ByteArray(raw.size + 64)
-        val n = z.deflate(buf)
-        z.end()
-        val out = ByteArrayOutputStream()
-        out.write(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
-        fun chunk(type: String, data: ByteArray) {
-            val len = data.size
-            out.write(byteArrayOf((len ushr 24).toByte(), (len ushr 16).toByte(), (len ushr 8).toByte(), len.toByte()))
-            val td = type.toByteArray(Charsets.US_ASCII) + data
-            out.write(td)
-            val crc = CRC32(); crc.update(td)
-            val v = crc.value
-            out.write(byteArrayOf((v ushr 24).toByte(), (v ushr 16).toByte(), (v ushr 8).toByte(), v.toByte()))
-        }
-        val ihdr = byteArrayOf(0, 0, 0, SIZE.toByte(), 0, 0, 0, SIZE.toByte(), 8, 6, 0, 0, 0)
-        chunk("IHDR", ihdr)
-        chunk("IDAT", buf.copyOf(n))
-        chunk("IEND", ByteArray(0))
-        return out.toByteArray()
     }
 }
