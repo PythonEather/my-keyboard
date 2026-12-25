@@ -60,6 +60,9 @@ internal fun BakedPreview(key: Any, modifier: Modifier, content: @Composable (on
     LaunchedEffect(key, drawn) {
         if (!drawn) return@LaunchedEffect
         // let the real picture reach the screen first, then capture it
+        // beta 16: GPU glass arrives a little later than the first frame (wait at most about 2 seconds)
+        var waits = 0
+        while (GlGlass.busy && waits++ < 120) withFrameNanos { }
         withFrameNanos { }
         withFrameNanos { }
         val shot = runCatching { layer.toImageBitmap() }.getOrNull()

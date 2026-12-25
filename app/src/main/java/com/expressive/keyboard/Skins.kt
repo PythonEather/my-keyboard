@@ -1198,15 +1198,22 @@ private fun DrawScope.drawGpuGlass(
     c: SkinKeyCache, bmp: ImageBitmap, s: Float, pos: Offset, rect: Rect, r: Float, g: GlassSpec, p: Float,
     dark: Boolean, overWindowBlur: Boolean
 ): Boolean {
+    // beta 16: pictures are shaded on another thread; this draws again when they arrive
+    GlGlass.observe()
     if (abs(p) < 0.005f) {
         val at = Offset(pos.x.roundToInt().toFloat(), pos.y.roundToInt().toFloat())
         val key = GlassBakeKey(rect, at, r, 1f + 0.1f * g.refraction, g, dark, overWindowBlur, density)
         val old = c.gpuKey
         if (old == null || c.gpuFor !== bmp || !old.closeTo(key)) {
-            val picture = GlGlass.picture(bmp, s, key) ?: return false
-            c.gpuShader = BitmapShader(picture.asAndroidBitmap(), AndroidShader.TileMode.CLAMP, AndroidShader.TileMode.CLAMP)
-            c.gpuKey = key
-            c.gpuFor = bmp
+            val picture = GlGlass.picture(bmp, s, key)
+            if (picture != null) {
+                c.gpuShader = BitmapShader(picture.asAndroidBitmap(), AndroidShader.TileMode.CLAMP, AndroidShader.TileMode.CLAMP)
+                c.gpuKey = key
+                c.gpuFor = bmp
+            } else if (old?.rect != rect) {
+                // not ready and the old picture has another size: plain glass for now
+                return false
+            }
         }
     }
     val shader = c.gpuShader ?: return false
