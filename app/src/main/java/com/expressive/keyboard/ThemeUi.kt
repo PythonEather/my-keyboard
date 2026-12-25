@@ -772,7 +772,15 @@ internal val GROUPS = listOf(
 
 /** Все свойства стиля группы клавиш (или подсказки, кнопок, панели). */
 @Composable
-internal fun StyleEditor(path: List<String>, full: Boolean) {
+internal fun StyleEditor(path: List<String>, full: Boolean, simple: Boolean = false) {
+    if (simple) {
+        EFill(path, "background", "Заливка")
+        EColor(path, "text", "Цвет текста")
+        EColor(path, "border", "Цвет контура")
+        ESlider(path, "borderWidth", "Толщина контура", 0f..6f, "dp1")
+        ESlider(path, "radius", "Скругление", 0f..40f, "dp")
+        return
+    }
     val material = (ThemeEditor.get(path, "material") ?: ThemeEditor.inherited(path, "material"))?.toString()
     EChoice(
         path, "material", "Материал",
@@ -846,7 +854,7 @@ internal fun EColor(path: List<String>, field: String, title: String) {
                     when {
                         own != null -> colorString(own)
                         inh != null -> tr("Как в светлой")
-                        else -> tr("Не задан")
+                        else -> ts("Обычный", "Normal")
                     },
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
                 )
@@ -941,9 +949,9 @@ internal fun EFill(path: List<String>, field: String, title: String) {
                 }
             }
             if (kind == "gradient") {
-                val angle = obj?.optDouble("angle", 90.0)?.toFloat() ?: 90f
+                var angle by remember(path, field, obj?.optDouble("angle", 90.0)) { mutableFloatStateOf(obj?.optDouble("angle", 90.0)?.toFloat() ?: 90f) }
                 Text(tr("Направление") + " · ${angle.roundToInt()}°", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
-                Slider(value = angle, onValueChange = { a -> write(kind, colors) { it.put("angle", a.roundToInt()) } }, valueRange = 0f..360f)
+                Slider(value = angle, onValueChange = { angle = it }, onValueChangeFinished = { write(kind, colors) { it.put("angle", angle.roundToInt()) } }, valueRange = 0f..360f)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = obj?.optString("type") == "radial", onCheckedChange = { r -> write(kind, colors) { it.put("type", if (r) "radial" else "linear") } })
                     Text(tr("Из центра"))
@@ -952,9 +960,9 @@ internal fun EFill(path: List<String>, field: String, title: String) {
             if (kind == "pattern") {
                 val pk = obj?.optString("pattern") ?: "pixels"
                 ButtonGroup(listOf("pixels" to "Пиксели", "planks" to "Доски", "dots" to "Точки"), pk) { k -> write(kind, colors) { it.put("pattern", k) } }
-                val cell = obj?.optDouble("cell", 3.0)?.toFloat() ?: 3f
+                var cell by remember(path, field, obj?.optDouble("cell", 3.0)) { mutableFloatStateOf(obj?.optDouble("cell", 3.0)?.toFloat() ?: 3f) }
                 Text(tr("Размер клетки") + " · ${cell.roundToInt()} dp", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
-                Slider(value = cell, onValueChange = { c -> write(kind, colors) { it.put("cell", c.roundToInt()) } }, valueRange = 1f..16f)
+                Slider(value = cell, onValueChange = { cell = it }, onValueChangeFinished = { write(kind, colors) { it.put("cell", cell.roundToInt()) } }, valueRange = 1f..16f)
             }
         }
     }
@@ -977,7 +985,7 @@ internal fun ESlider(path: List<String>, field: String, title: String, range: Cl
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(tr(title), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
                 Text(
-                    if (shown == null) tr("Не задано") else when (unit) {
+                    if (shown == null) ts("Обычное", "Normal") else when (unit) {
                         "dp" -> "${shown.roundToInt()} dp"
                         "dp1" -> String.format("%.1f dp", shown)
                         "x" -> String.format("×%.2f", shown)

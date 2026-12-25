@@ -836,6 +836,7 @@ internal fun KeyboardScreen(
         if (settings.popupShapePreset.isEmpty()) spec else WavySpec.of(ExpressiveShapePreset.fromId(settings.popupShapePreset))
     }
     val panel = state.panel
+    LaunchedEffect(panel) { if (panel != ActivePanel.KEYBOARD) ControlCenter.close() }
     val lang = remember(state.language, settings.langLayouts, Languages.extra) {
         Languages.applyUserLayouts(settings.langLayouts)
         Languages.withUser(state.language)
@@ -1003,6 +1004,7 @@ internal fun KeyboardScreen(
                 } else {
                     PanelBody(body, state, lang, actions, voice, settings, palette, font, spec, popup, layer, glide)
                 }
+                if (ControlCenter.open) ControlCenterPanel(state, actions, settings, palette, Modifier.matchParentSize())
             }
         }
         GlideTrailLayer(glide, trailColor, settings.glideTrail)

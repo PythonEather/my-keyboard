@@ -333,7 +333,8 @@ internal fun StudioOrbs() {
                     listOf("x" to 0f..1f, "y" to 0f..1f, "r" to 0.05f..1f).forEach { (k, range) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(if (k == "r") ts("Размер", "Size") else k.uppercase(), Modifier.width(56.dp))
-                            Slider(value = orb.optDouble(k, 0.5).toFloat().coerceIn(range), onValueChange = { change(i, k, (it * 100).roundToInt() / 100.0) }, valueRange = range)
+                            var local by remember(i, k, orb.optDouble(k, 0.5)) { mutableFloatStateOf(orb.optDouble(k, 0.5).toFloat().coerceIn(range)) }
+                            Slider(value = local, onValueChange = { local = it }, onValueChangeFinished = { change(i, k, (local * 100).roundToInt() / 100.0) }, valueRange = range)
                         }
                     }
                 }

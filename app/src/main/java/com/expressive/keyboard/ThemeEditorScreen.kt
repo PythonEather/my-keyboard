@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -179,9 +180,16 @@ internal fun ThemeEditorScreen(settings: KeyboardSettings, onNavigate: (Settings
                 (settings.themeMode == "SYSTEM" && systemDark)
             versionChosen = true
         }
-        delay(350L)
-        showKeyboard()
     }
+    // a colour window or the photo picker closes the keyboard: bring it back when this screen is in front again
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(focused, mode, section, field) {
+        if (focused && section != "name") {
+            delay(350L)
+            if (!ThemeEditor.liveInput) showKeyboard()
+        }
+    }
+    LaunchedEffect(mode) { if (mode != "key") ThemeEditor.picked = null }
     LaunchedEffect(ThemeEditor.pickCount) {
         if (ThemeEditor.pickCount != seenPick) {
             seenPick = ThemeEditor.pickCount
@@ -389,12 +397,15 @@ private fun CornerSlider(group: String) {
     val value = (ThemeEditor.get(path, "radius") ?: ThemeEditor.inherited(path, "radius")
         ?: ThemeEditor.get(listOf("keys", "*"), "radius") ?: ThemeEditor.inherited(listOf("keys", "*"), "radius")) as? Number
     val radius = value?.toFloat() ?: 12f
+    // while dragging only the small sample moves; the keyboard is redrawn once, when the finger lifts
+    var local by remember(group, ThemeEditor.editDark, radius) { mutableFloatStateOf(radius.coerceIn(0f, 30f)) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(ts("Углы", "Corners"), style = MaterialTheme.typography.labelLarge)
         Slider(
-            value = radius.coerceIn(0f, 30f), onValueChange = { setKeyCorners(group, it.roundToInt()) },
+            value = local, onValueChange = { local = it }, onValueChangeFinished = { setKeyCorners(group, local.roundToInt()) },
             valueRange = 0f..30f, modifier = Modifier.weight(1f)
         )
+        Box(Modifier.size(width = 34.dp, height = 42.dp).clip(RoundedCornerShape(local.dp)).background(MaterialTheme.colorScheme.primary))
     }
 }
 
@@ -406,15 +417,19 @@ private fun MoreThemeSettings(settings: KeyboardSettings, section: String, onSec
         ThemeEditor.editDark = it == "dark"
     }
     if (section.isEmpty()) {
+        Text(
+            ts("Здесь всё необязательно. Отменить можно стрелкой сверху.", "Nothing here is needed. The arrow at the top undoes a change."),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         listOf(
-            Triple("name", ts("Название, значок и шрифт", "Name, icon and font"), Icons.Rounded.TextFields),
-            Triple("back", ts("Фон и размытие", "Background and blur"), Icons.Rounded.Wallpaper),
-            Triple("lines", ts("След свайпа и контур", "Swipe trail and top line"), Icons.Rounded.Gesture),
-            Triple("keys", ts("Все стили клавиш и звуки", "Key styles and sounds"), Icons.Rounded.Keyboard),
-            Triple("panels", ts("Подсказки и панели", "Popups and panels"), Icons.Rounded.Dashboard),
-            Triple("studio", ts("Переменные цвета и слои", "Colour variables and layers"), Icons.Rounded.Layers),
-            Triple("file", ts("Поделиться или сохранить файл", "Share or save file"), Icons.Rounded.Share)
-        ).forEach { (id, title, icon) -> ActionItem(icon, title, null, onClick = { onSection(id) }) }
+            Triple("name", ts("Название, значок и шрифт", "Name, icon and font"), ts("Имя темы и вид букв", "Theme name and letter style")) to Icons.Rounded.TextFields,
+            Triple("back", ts("Фон", "Background"), ts("Цвет, фото или размытие за клавишами", "Colour, photo or blur behind the keys")) to Icons.Rounded.Wallpaper,
+            Triple("lines", ts("Линия свайпа", "Swipe line"), ts("Цвет линии при наборе свайпом", "Colour of the line when you swipe-type")) to Icons.Rounded.Gesture,
+            Triple("keys", ts("Клавиши и звуки", "Keys and sounds"), ts("Контур, тень, звук нажатия", "Border, shadow, press sound")) to Icons.Rounded.Keyboard,
+            Triple("panels", ts("Подсказки и панели", "Popups and panels"), ts("Слова сверху, эмодзи, буфер", "Word bar, emoji, clipboard")) to Icons.Rounded.Dashboard,
+            Triple("studio", ts("Для опытных", "Expert"), ts("Можно пропустить", "You can skip this")) to Icons.Rounded.Layers,
+            Triple("file", ts("Поделиться", "Share"), ts("Сохранить тему файлом", "Save the theme as a file")) to Icons.Rounded.Share
+        ).forEach { (row, icon) -> ActionItem(icon, row.second, row.third, onClick = { onSection(row.first) }) }
         return
     }
     TextButton(onClick = { onSection("") }) {
@@ -491,6 +506,7 @@ private fun MoreThemeSettings(settings: KeyboardSettings, section: String, onSec
 private fun KeyStyles(settings: KeyboardSettings) {
     val cs = MaterialTheme.colorScheme
     var keyInput by remember { mutableStateOf(false) }
+    var expert by rememberSaveable { mutableStateOf(false) }
     val root = ThemeEditor.root()
     Text(tr("Что настраиваем: сначала «Все клавиши», потом отличия групп"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -504,8 +520,11 @@ private fun KeyStyles(settings: KeyboardSettings) {
         }
         AssistChip(onClick = { keyInput = true }, label = { Text(tr("Одна клавиша…")) }, leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) })
     }
-    StudioKeyTools(ThemeEditor.group, settings)
-    StyleEditor(listOf("keys", ThemeEditor.group), full = true)
+    if (expert) StudioKeyTools(ThemeEditor.group, settings)
+    StyleEditor(listOf("keys", ThemeEditor.group), full = expert, simple = !expert)
+    OutlinedButton(onClick = { expert = !expert }, modifier = Modifier.fillMaxWidth()) {
+        Text(if (expert) ts("Меньше настроек", "Show fewer options") else ts("Все настройки и звуки", "Show all options and sounds"))
+    }
     if (keyInput) {
         TextInputDialog("Своя клавиша", "", "Буква или символ на клавише, например «я»", onDismiss = { keyInput = false }) { t ->
             keyInput = false
