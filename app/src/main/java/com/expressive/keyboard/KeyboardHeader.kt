@@ -7,6 +7,8 @@
 
 package com.expressive.keyboard
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import android.Manifest
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -173,7 +175,10 @@ internal fun HeaderBar(
     // пустое поле — меню функций вместо подсказок
     // в переводчике — подсказки для набираемого там слова
     val translating = panel == ActivePanel.TRANSLATE && settings.showSuggestions
-    val tools = !showCandidates && offer == null && inline == null &&
+    // 12.2.1 beta 19: while editing without a pinned toolbar the toolbar stays here, it holds the button that ends editing
+    val editing = KeyEdit.on && panel == ActivePanel.KEYBOARD
+    val holdTools = editing && !settings.pinnedTools
+    val tools = holdTools || !showCandidates && offer == null && inline == null &&
         (state.toolbarOpen || (!translating && (panel != ActivePanel.KEYBOARD || !settings.showSuggestions || (state.fieldEmpty && !state.toolsDismissed && !settings.pinnedTools))))
     val headerH = (if (settings.landscape) settings.headerHeightDp - 8f else settings.headerHeightDp).dp
     val button = headerH - 2.dp
@@ -188,103 +193,7 @@ internal fun HeaderBar(
     val wordsShown = panel == ActivePanel.KEYBOARD && !tools && !showCandidates && inline == null && offer == null &&
         state.suggestions.any { !it.isEmpty }
     val sideHidden = settings.suggestionsFullWidth && wordsShown
-    Row(
-        modifier = Modifier.fillMaxWidth().height(headerH),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (sideHidden) 0.dp else 6.dp)
-    ) {
-        // кнопку панели функций можно убрать; «назад» в панелях остаётся всегда
-        if ((panel != ActivePanel.KEYBOARD || settings.toolsButton) && !sideHidden) Box(contentAlignment = Alignment.Center) {
-            headerButton({ actions.headerMenu() }, {
-                // удержание на клавиатуре: по настройке — панель функций строкой над подсказками или панель редактирования
-                if (panel == ActivePanel.KEYBOARD) {
-                    if (settings.toolsLongPress == "EDIT_BAR") KeyboardPrefs.edit(context) { putBoolean("edit_bar", !settings.editBar) }
-                    else KeyboardPrefs.edit(context) { putBoolean("pinned_tools", !settings.pinnedTools) }
-                }
-            }) {
-                if (panel != ActivePanel.KEYBOARD) {
-                    SlotIcon("back", btnFg, 22.dp) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = btnFg, modifier = Modifier.size(22.dp)) }
-                } else {
-                    SlotIcon("menu", btnFg, 22.dp) { GlyphIcon(Glyph.GRID, btnFg, 22.dp) }
-                }
-            }
-            // значок инкогнито: включён в клавиатуре или приложение (вкладка инкогнито) просит ничего не запоминать
-            if (panel == ActivePanel.KEYBOARD && (settings.incognito || state.fieldIncognito)) {
-                Box(
-                    Modifier.align(Alignment.TopEnd).size(18.dp).clip(CircleShape).background(palette.accentSoft),
-                    contentAlignment = Alignment.Center
-                ) {
-                    SlotIcon("incognito", palette.onAccentSoft, 12.dp) {
-                        Icon(Icons.Rounded.VisibilityOff, null, tint = palette.onAccentSoft, modifier = Modifier.size(12.dp))
-                    }
-                }
-            }
-        }
-        val hideOnSwipe = settings.swipeDownHide && panel == ActivePanel.KEYBOARD
-        val cActionsHide by rememberUpdatedState(actions)
-        Box(
-            Modifier.weight(1f).fillMaxHeight().then(
-                if (!hideOnSwipe) Modifier else Modifier.pointerInput(Unit) {
-                    // свайп вниз закрывает клавиатуру; события не забираем — подсказки и их прокрутка работают как раньше
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        val threshold = 28.dp.toPx()
-                        var fired = false
-                        while (!fired) {
-                            val ev = awaitPointerEvent(PointerEventPass.Initial)
-                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!ch.pressed) break
-                            val dy = ch.position.y - down.position.y
-                            val dx = kotlin.math.abs(ch.position.x - down.position.x)
-                            if (dy > threshold && dy > dx * 1.5f) {
-                                fired = true
-                                cActionsHide.hideKeyboard()
-                            } else if (dx > threshold * 1.5f) break
-                        }
-                    }
-                }
-            ),
-            contentAlignment = Alignment.Center
-        ) {
-            val mode = when {
-                panel == ActivePanel.KEYBOARD && !state.toolbarOpen && settings.inlineCalculator && state.calculation != null -> HeaderMode.CALCULATION
-                tools -> HeaderMode.TOOLS
-                showCandidates -> HeaderMode.CANDIDATES
-                inline != null -> HeaderMode.INLINE
-                offer != null -> HeaderMode.OFFER
-                else -> HeaderMode.SUGGESTIONS
-            }
-            // каждое состояние рисует только своё: раньше уходящая строка на время перехода показывала то же,
-            // что и новая, — две копии поверх друг друга мелькали
-            val content: @Composable (HeaderMode) -> Unit = { m ->
-                when (m) {
-                    HeaderMode.TOOLS -> ToolbarPill(state, actions, settings, palette)
-                    HeaderMode.CANDIDATES -> CandidateStrip(candidates, actions, palette, font)
-                    HeaderMode.INLINE -> inline?.let { InlineSuggestionStrip(it) }
-                    HeaderMode.OFFER -> state.clipOffer?.let { ClipOfferStrip(it, actions, palette, font, secret = state.clipOfferSecret) }
-                    HeaderMode.CALCULATION -> state.calculation?.let {
-                        SuggestionStrip(listOf(SuggestionChipModel.EMPTY, it, SuggestionChipModel.EMPTY), actions, palette, font)
-                    }
-                    HeaderMode.SUGGESTIONS -> SuggestionStrip(state.suggestions, actions, palette, font)
-                }
-            }
-            if (settings.panelAnimations && mode != HeaderMode.INLINE) {
-                AnimatedContent(
-                    targetState = mode,
-                    transitionSpec = {
-                        // окно только появилось — без анимации; иначе короткое проявление
-                        if (state.instantUi) EnterTransition.None togetherWith ExitTransition.None
-                        // старая строка гаснет ДО того, как проявляется новая: раньше обе шли одновременно, и иконки панели
-                        // просвечивали сквозь подсказки; без обрезки по размеру углы плашек остаются скруглёнными
-                        else (fadeIn(tween(100, delayMillis = 70)) togetherWith fadeOut(tween(70))) using SizeTransform(clip = false)
-                    },
-                    label = "headerSwap"
-                ) { m -> content(m) }
-            } else content(mode)
-        }
-        if (settings.showMicButton && !sideHidden) {
-            // правая кнопка: микрофон или другое действие из настроек («Кнопка справа»)
-            val act = settings.micAction
+    val sideButton: @Composable (String) -> Unit = { act ->
             // beta 69: where the button is, so the text styles panel grows out of it and closes back into it
             val micCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
             val onMic: () -> Unit = when (act) {
@@ -330,8 +239,137 @@ internal fun HeaderBar(
                     else -> Icon(micIcon, null, tint = btnFg, modifier = Modifier.size(22.dp))
                 }
             }
-            if (skinButtons != null) SkinButton(skinButtons, palette, button, onMic, onRambler, mic)
-            else CookieButton(spec, palette.accent, button, onMic, onRambler, mic)
+            headerButton(onMic, onRambler, mic)
+    }
+    // 12.2.1 beta 19: the order of the top bar, changed by dragging its buttons in edit mode
+    var order by remember(settings.headerCfg.order) { mutableStateOf(HeaderOrder.parse(settings.headerCfg.order)) }
+    val centers = remember { HashMap<String, Float>() }
+    val jiggle = rememberJiggle(editing && settings.panelAnimations)
+    val slot: @Composable (String, @Composable () -> Unit) -> Unit = { id, content ->
+        EditSlot(
+            editing, jiggle, if (id == "extra") -1f else 1f,
+            onCenter = { centers[id] = it },
+            onTick = { actions.keyTick() },
+            onDrop = { x ->
+                val next = HeaderOrder.move(order, id, x, centers.filterKeys { k ->
+                    k == "bar" || k == "menu" && settings.toolsButton || k == "mic" && settings.showMicButton ||
+                        k == "extra" && settings.headerCfg.extraAction != "OFF"
+                })
+                val changed = next != order
+                if (changed) {
+                    order = next
+                    KeyboardPrefs.edit(context) { putString("header_order", next.joinToString(",")) }
+                }
+                changed
+            },
+            content = content
+        )
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().height(headerH),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (sideHidden) 0.dp else 6.dp)
+    ) {
+        for (part in order) key(part) {
+            when (part) {
+                "menu" -> {
+        // кнопку панели функций можно убрать; «назад» в панелях остаётся всегда
+        if ((panel != ActivePanel.KEYBOARD || settings.toolsButton) && !sideHidden) slot("menu") { Box(contentAlignment = Alignment.Center) {
+            headerButton({ actions.headerMenu() }, {
+                // удержание на клавиатуре: по настройке — панель функций строкой над подсказками или панель редактирования
+                if (panel == ActivePanel.KEYBOARD) {
+                    if (settings.toolsLongPress == "EDIT_BAR") KeyboardPrefs.edit(context) { putBoolean("edit_bar", !settings.editBar) }
+                    else KeyboardPrefs.edit(context) { putBoolean("pinned_tools", !settings.pinnedTools) }
+                }
+            }) {
+                if (panel != ActivePanel.KEYBOARD) {
+                    SlotIcon("back", btnFg, 22.dp) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = btnFg, modifier = Modifier.size(22.dp)) }
+                } else {
+                    SlotIcon("menu", btnFg, 22.dp) { GlyphIcon(Glyph.GRID, btnFg, 22.dp) }
+                }
+            }
+            // значок инкогнито: включён в клавиатуре или приложение (вкладка инкогнито) просит ничего не запоминать
+            if (panel == ActivePanel.KEYBOARD && (settings.incognito || state.fieldIncognito)) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).size(18.dp).clip(CircleShape).background(palette.accentSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    SlotIcon("incognito", palette.onAccentSoft, 12.dp) {
+                        Icon(Icons.Rounded.VisibilityOff, null, tint = palette.onAccentSoft, modifier = Modifier.size(12.dp))
+                    }
+                }
+            }
+        } }
+                }
+                "bar" -> {
+        val hideOnSwipe = settings.swipeDownHide && panel == ActivePanel.KEYBOARD
+        val cActionsHide by rememberUpdatedState(actions)
+        Box(
+            Modifier.weight(1f).fillMaxHeight().onGloballyPositioned { centers["bar"] = it.positionInRoot().x + it.size.width / 2f }.then(
+                if (!hideOnSwipe) Modifier else Modifier.pointerInput(Unit) {
+                    // свайп вниз закрывает клавиатуру; события не забираем — подсказки и их прокрутка работают как раньше
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        val threshold = 28.dp.toPx()
+                        var fired = false
+                        while (!fired) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!ch.pressed) break
+                            val dy = ch.position.y - down.position.y
+                            val dx = kotlin.math.abs(ch.position.x - down.position.x)
+                            if (dy > threshold && dy > dx * 1.5f) {
+                                fired = true
+                                cActionsHide.hideKeyboard()
+                            } else if (dx > threshold * 1.5f) break
+                        }
+                    }
+                }
+            ),
+            contentAlignment = Alignment.Center
+        ) {
+            val mode = when {
+                holdTools -> HeaderMode.TOOLS
+                panel == ActivePanel.KEYBOARD && !state.toolbarOpen && settings.inlineCalculator && state.calculation != null -> HeaderMode.CALCULATION
+                tools -> HeaderMode.TOOLS
+                showCandidates -> HeaderMode.CANDIDATES
+                inline != null -> HeaderMode.INLINE
+                offer != null -> HeaderMode.OFFER
+                else -> HeaderMode.SUGGESTIONS
+            }
+            // каждое состояние рисует только своё: раньше уходящая строка на время перехода показывала то же,
+            // что и новая, — две копии поверх друг друга мелькали
+            val content: @Composable (HeaderMode) -> Unit = { m ->
+                when (m) {
+                    HeaderMode.TOOLS -> ToolbarPill(state, actions, settings, palette)
+                    HeaderMode.CANDIDATES -> CandidateStrip(candidates, actions, palette, font)
+                    HeaderMode.INLINE -> inline?.let { InlineSuggestionStrip(it) }
+                    HeaderMode.OFFER -> state.clipOffer?.let { ClipOfferStrip(it, actions, palette, font, secret = state.clipOfferSecret) }
+                    HeaderMode.CALCULATION -> state.calculation?.let {
+                        SuggestionStrip(listOf(SuggestionChipModel.EMPTY, it, SuggestionChipModel.EMPTY), actions, palette, font)
+                    }
+                    HeaderMode.SUGGESTIONS -> SuggestionStrip(state.suggestions, actions, palette, font)
+                }
+            }
+            if (settings.panelAnimations && mode != HeaderMode.INLINE) {
+                AnimatedContent(
+                    targetState = mode,
+                    transitionSpec = {
+                        // окно только появилось — без анимации; иначе короткое проявление
+                        if (state.instantUi) EnterTransition.None togetherWith ExitTransition.None
+                        // старая строка гаснет ДО того, как проявляется новая: раньше обе шли одновременно, и иконки панели
+                        // просвечивали сквозь подсказки; без обрезки по размеру углы плашек остаются скруглёнными
+                        else (fadeIn(tween(100, delayMillis = 70)) togetherWith fadeOut(tween(70))) using SizeTransform(clip = false)
+                    },
+                    label = "headerSwap"
+                ) { m -> content(m) }
+            } else content(mode)
+        }
+                }
+                "mic" -> if (settings.showMicButton && !sideHidden) slot("mic") { sideButton(settings.micAction) }
+                "extra" -> if (settings.headerCfg.extraAction != "OFF" && !sideHidden) slot("extra") { sideButton(settings.headerCfg.extraAction) }
+            }
+            Unit
         }
     }
 }
@@ -863,6 +901,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
     val dragTravel = remember { FloatArray(1) }
     val scroll = rememberScrollState()
     val hidden = settings.toolbarHiddenSet
+    val jiggle = rememberJiggle(KeyEdit.on && settings.panelAnimations)
 
     // beta 46: where each toolbar button is, so a panel can grow out of the button that opened it and close back into it
     val toolCoords = remember { HashMap<String, LayoutCoordinates>() }
@@ -1051,7 +1090,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
                                 translationX = dragDx
                                 scaleX = 1.18f
                                 scaleY = 1.18f
-                            }
+                            } else if (jiggle != null) rotationZ = jiggle.value * if (order.indexOf(id) % 2 == 0) 6f else -6f
                         }
                         .onGloballyPositioned {
                             toolCoords[id] = it

@@ -751,6 +751,15 @@ internal fun KeysPage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
                 ), settings.micAction
             ) { v -> KeyboardPrefs.edit(context) { putString("mic_action", v) } }
         }
+        ChoiceItem(
+            Icons.Rounded.AddCircle, uiL("Second button", "Вторая кнопка"),
+            uiL("Another button next to the mic. To move buttons and keys, tap Edit keys in the toolbar, then hold and drag",
+                "Ещё одна кнопка рядом с микрофоном. Чтобы двигать кнопки и клавиши, нажмите «Изменить клавиши» и перетащите"),
+            listOf(
+                "OFF" to uiL("Off", "Выкл"), "CLIPBOARD" to "Буфер", "VOICE" to "Микрофон", "EMOJI" to "Эмодзи", "TRANSLATE" to "Перевод",
+                "GIF" to "GIF", "UNDO" to "Отменить", "HIDE" to "Скрыть", "LANG" to "Смена языка", "STYLE" to "Text styles"
+            ), settings.headerCfg.extraAction
+        ) { v -> KeyboardPrefs.edit(context) { putString("extra_button", v) } }
         ToggleItem(
             Icons.Rounded.WidthFull, "Подсказкам вся ширина",
             "Пока предлагаются слова, кнопки меню и микрофона прячутся", settings.suggestionsFullWidth

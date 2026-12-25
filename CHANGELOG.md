@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta19
+
+Second top bar button, draggable top bar buttons. Full notes: `release-notes/12.2.1beta19.md`.
+
 ## 12.2.1beta18
 
 Frosted keys over sharp video, video opens off the main thread. Full notes: `release-notes/12.2.1beta18.md`.

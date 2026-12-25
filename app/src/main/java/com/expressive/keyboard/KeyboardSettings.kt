@@ -156,6 +156,9 @@ private const val DEFAULT_BOTTOM_OFFSET_DP = -12f
 /** [videoDp] blurs the video wallpaper (0 = off). [frostKeys] blurs it behind the keys only. [gpuGlass] off = the old static glass on Android 8 to 12. */
 data class BlurSettings(val videoDp: Float = 0f, val gpuGlass: Boolean = true, val frostKeys: Boolean = false)
 
+@Immutable
+data class HeaderSlots(val extraAction: String = "OFF", val order: String = HeaderOrder.DEFAULT)
+
 data class KeyboardSettings(
     val themeMode: String = "SYSTEM",
     val keyHeightDp: Float = 54f,
@@ -315,6 +318,8 @@ data class KeyboardSettings(
     val ecoCfg: EcoSettings = EcoSettings(),
     /** 12.2.1 beta 17: blur choices, grouped because this class is close to the JVM limit of parameters. */
     val blurCfg: BlurSettings = BlurSettings(),
+    /** 12.2.1 beta 19: the second top bar button and the order of the top bar. */
+    val headerCfg: HeaderSlots = HeaderSlots(),
     val shockwaveCfg: ShockwaveSettings = ShockwaveSettings(),
     /** Edge swipe: swipe in from the screen edge to shrink the keyboard to that side (one-hand mode). */
     val edgeSwipeCfg: EdgeSwipeSettings = EdgeSwipeSettings(),
@@ -828,6 +833,7 @@ object KeyboardPrefs {
             inlineCalculator = p.getBoolean("inline_calculator", true),
             showMicButton = p.getBoolean("show_mic_button", true),
             micAction = p.getString("mic_action", "VOICE") ?: "VOICE",
+            headerCfg = HeaderSlots(p.getString("extra_button", "OFF") ?: "OFF", p.getString("header_order", null) ?: HeaderOrder.DEFAULT),
             popupStyle = p.getString("popup_style", "SHAPE") ?: "SHAPE",
             keyVariants = (p.getString(UserVariants.PREF, "") ?: "").also { UserVariants.update(it) },
             suggestionsFullWidth = p.getBoolean("suggestions_full_width", false),
@@ -1075,7 +1081,7 @@ object KeyboardPrefs {
         listOf(
             "theme_mode", "key_glow_keys", "key_glow_style", "accent_shape_preset", "popup_shape_preset", "haptic_mode", "font_style", "color_source", "one_handed", "space_swipe", "photo_fit", "key_push_mode", "emoji_key_pos", "typing_glow_edge", "typing_glow_color", "edge_swipe_opposite", "day_night_mode", "space_tick_strength",
             "eco_when", "globe_long_press", "tools_long_press", "window_blur", "hold_mode", "ai_provider", "space_long_action", "languages", "auto_correct_strength", "translate_target", "gemini_model", "anthropic_model", "openai_model", "groq_model", "openrouter_model", "toolbar_order", "toolbar_hidden", "user_layouts",
-            "space_left_key", "space_right_key", "mic_action", "popup_style", "key_variants", "sound_style", "emoji_style", "clipboard_keep", "app_language", "design_style", "shape_amount", "skin_options", "anim_press", "anim_popup", "anim_panel", "anim_panel_cfg", "anim_open", "anim_open_cfg", "custom_anims", "lang_layouts"
+            "space_left_key", "space_right_key", "mic_action", "extra_button", "header_order", "popup_style", "key_variants", "sound_style", "emoji_style", "clipboard_keep", "app_language", "design_style", "shape_amount", "skin_options", "anim_press", "anim_popup", "anim_panel", "anim_panel_cfg", "anim_open", "anim_open_cfg", "custom_anims", "lang_layouts"
         ).forEach { put(it, 's') }
     }
 
