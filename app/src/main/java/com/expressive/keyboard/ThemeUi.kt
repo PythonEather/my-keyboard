@@ -515,10 +515,26 @@ object ThemeEditor {
     var group by mutableStateOf("*")
     private var draftOptions = emptyMap<String, Any>()
 
+    /** Marks the text field of the editor, so the keyboard knows it shows the draft. */
+    const val IME_TAG = "expressive.themeEditor"
+    var editorOpen by mutableStateOf(false)
+    var liveInput by mutableStateOf(false)
+    /** The real keyboard shows the draft, and a tap on a key selects it. */
+    val live: Boolean get() = editorOpen && liveInput && json.isNotEmpty()
+    var picked by mutableStateOf<KeyModel?>(null)
+    var pickCount by mutableStateOf(0)
+
+    fun pick(key: KeyModel) {
+        picked = key
+        group = broadThemeGroup(key)
+        pickCount++
+    }
+
     fun start(o: JSONObject, options: Map<String, Any> = emptyMap()) {
         json = o.toString()
         editDark = false
         group = "*"
+        picked = null
         draftOptions = options
         past.clear()
         future.clear()
@@ -749,154 +765,14 @@ object ThemeEditor {
     }
 }
 
-private val GROUPS = listOf(
+internal val GROUPS = listOf(
     "*" to "Все клавиши", "letter" to "Буквы", "digit" to "Цифры", "func" to "Служебные", "shift" to "Shift",
     "backspace" to "Стереть", "mode" to "?123", "globe" to "Язык", "emoji" to "Эмодзи", "space" to "Пробел", "enter" to "Enter"
 )
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun ThemeEditorPage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> Unit) {
-    val context = LocalContext.current
-    val cs = MaterialTheme.colorScheme
-    val json = ThemeEditor.json
-    if (json.isEmpty()) {
-        Text(tr("Откройте редактор из раздела «Темы»"), color = cs.onSurfaceVariant)
-        return
-    }
-    val root = remember(json) { ThemeEditor.root() }
-    val skin = remember(json, ThemeEditor.editDark, settings) { ThemeEditor.preview(settings) }
-    val error = remember(json) { ThemeEditor.error() }
-    var keyInput by remember { mutableStateOf(false) }
-    var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("base") }
-
-    GroupItem {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SkinMiniPreview(skin, settings, Modifier.fillMaxWidth().height(190.dp), interactive = true, onKey = { type, label ->
-                section = "keys"
-                ThemeEditor.group = when (type) {
-                    KeyType.SHIFT -> "shift"
-                    KeyType.BACKSPACE -> "backspace"
-                    KeyType.MODE_SYMBOLS -> "mode"
-                    KeyType.STICKERS -> "emoji"
-                    KeyType.SPACE -> "space"
-                    KeyType.ENTER -> "enter"
-                    else -> if (label.length == 1 && label[0].isDigit()) "digit" else "letter"
-                }
-            })
-            StudioUndoBar()
-            StudioLayers { to, group ->
-                section = to
-                if (group != null) ThemeEditor.group = group
-            }
-            if (error != null) Text(error, color = cs.error, style = MaterialTheme.typography.bodySmall)
-            ButtonGroup(listOf("light" to "Светлая", "dark" to "Тёмная"), if (ThemeEditor.editDark) "dark" else "light") {
-                ThemeEditor.editDark = it == "dark"
-            }
-            Text(
-                tr(if (ThemeEditor.editDark) "Правки тёмной версии ложатся поверх светлой: что не задано, берётся из светлой." else "Светлая версия — основа темы."),
-                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
-            )
-        }
-    }
-    Button(
-        onClick = {
-            ThemeEditor.save(context)
-                .onSuccess {
-                    Toast.makeText(context, tr("Тема «{0}» сохранена и применена", it.name), Toast.LENGTH_SHORT).show()
-                    onNavigate(SettingsPage.THEMES)
-                }
-                .onFailure { Toast.makeText(context, tr("Ошибка: {0}", it.message), Toast.LENGTH_LONG).show() }
-        }, enabled = error == null, modifier = Modifier.fillMaxWidth()
-    ) { Text(tr("Сохранить и применить")) }
-    ButtonGroup(listOf("base" to "Основное", "colors" to "Фон", "keys" to "Клавиши", "panels" to "Панели", "studio" to ts("Студия", "Studio")), section) { section = it }
-    if (section == "studio") StudioTab()
-    if (section == "base") SettingsSection("Основное") {
-        GroupItem {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = root.optString("name"), onValueChange = { v -> ThemeEditor.update { it.put("name", v.take(40)) } },
-                    label = { Text(tr("Название")) }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = root.optString("icon"), onValueChange = { v -> ThemeEditor.update { it.put("icon", v.take(4)) } },
-                    label = { Text(tr("Значок (эмодзи)")) }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-        EChoice(listOf("keyboard"), "font", "Шрифт", listOf("" to "Из настроек", "sans" to "Системный", "pixel" to "Пиксели", "mono" to "Моно", "serif" to "Serif", "cursive" to "Курсив"))
-        ESlider(listOf("keyboard"), "corner", "Скругление углов клавиатуры", 0f..48f, "dp")
-        EColor(listOf("keyboard"), "trail", "След свайп-набора")
-        EColor(listOf("keyboard"), "edge", "Контур по верхнему краю")
-    }
-    if (section == "colors") SettingsSection("Фон") {
-        EFill(listOf("keyboard"), "background", "Фон клавиатуры")
-        EToggleNum(listOf("keyboard"), "windowBlur", "Размытие приложения под клавиатурой", 32.0)
-        if (ThemeEditor.effective(listOf("keyboard"), "windowBlur") != null) {
-            ESlider(listOf("keyboard"), "windowBlur", "Сила размытия", 4f..100f, "dp")
-            EColor(listOf("keyboard"), "blurTint", "Дымка поверх размытия")
-        }
-    }
-    if (section == "colors") SettingsSection("Цвета темы") {
-        listOf(
-            "background" to "Фон (для панелей)", "key" to "Клавиши", "keyText" to "Текст клавиш", "func" to "Служебные клавиши",
-            "funcText" to "Текст служебных", "accent" to "Акцент", "accentText" to "Текст на акценте"
-        ).forEach { (k, t) -> EColor(listOf("colors"), k, t) }
-    }
-    if (section == "keys") SettingsSection("Клавиши") {
-        GroupItem {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(tr("Что настраиваем: сначала «Все клавиши», потом отличия групп"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val light = ThemeEditor.target(root, listOf("keys"), false, dark = false)
-                    val dark = ThemeEditor.target(root, listOf("keys"), false, dark = true)
-                    val own = listOfNotNull(light, dark).flatMap {
-                        it.keys().asSequence().filter { key -> key.startsWith("key:") }.toList()
-                    }.distinct()
-                    (GROUPS + own.map { it to it.removePrefix("key:") }).forEach { (id, title) ->
-                        FilterChip(selected = ThemeEditor.group == id, onClick = { ThemeEditor.group = id }, label = { Text(tr(title)) })
-                    }
-                    AssistChip(onClick = { keyInput = true }, label = { Text(tr("Одна клавиша…")) }, leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) })
-                }
-            }
-        }
-        StudioKeyTools(ThemeEditor.group, settings)
-        StyleEditor(listOf("keys", ThemeEditor.group), full = true)
-    }
-    if (section == "panels") {
-        SettingsSection("Подсказка над клавишей") { StyleEditor(listOf("popup"), full = false) }
-        SettingsSection("Подсказки слов") { StyleEditor(listOf("chips"), full = false) }
-        SettingsSection("Круглые кнопки сверху") { StyleEditor(listOf("buttons"), full = false) }
-        SettingsSection("Панели (эмодзи, буфер, переводчик)") { StyleEditor(listOf("panel"), full = false) }
-    }
-    SettingsSection(null) {
-        GroupItem {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { ThemeEditor.shareText(context, root.toString(2), root.optString("name")) }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Rounded.Share, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(tr("Поделиться файлом темы"))
-                }
-                StudioExport()
-                TextButton(onClick = { onNavigate(SettingsPage.THEMES) }, modifier = Modifier.fillMaxWidth()) { Text(tr("Выйти без сохранения")) }
-            }
-        }
-    }
-    if (keyInput) {
-        TextInputDialog("Своя клавиша", "", "Буква или символ на клавише, например «я»", onDismiss = { keyInput = false }) { t ->
-            keyInput = false
-            val k = t.trim().lowercase().take(4)
-            if (k.isNotEmpty()) {
-                ThemeEditor.update { o -> ThemeEditor.target(o, listOf("keys", "key:$k"), true) }
-                ThemeEditor.group = "key:$k"
-            }
-        }
-    }
-}
-
 /** Все свойства стиля группы клавиш (или подсказки, кнопок, панели). */
 @Composable
-private fun StyleEditor(path: List<String>, full: Boolean) {
+internal fun StyleEditor(path: List<String>, full: Boolean) {
     val material = (ThemeEditor.get(path, "material") ?: ThemeEditor.inherited(path, "material"))?.toString()
     EChoice(
         path, "material", "Материал",
@@ -956,7 +832,7 @@ private fun colorString(argb: Int): String = String.format("#%08X", argb)
 private fun parseColorAny(v: Any?): Int? = (v as? String)?.let { PluginParser.parseColor(it) }
 
 @Composable
-private fun EColor(path: List<String>, field: String, title: String) {
+internal fun EColor(path: List<String>, field: String, title: String) {
     var open by remember { mutableStateOf(false) }
     val own = ThemeEditor.color(ThemeEditor.get(path, field))
     val inh = ThemeEditor.color(ThemeEditor.inherited(path, field))
@@ -1002,7 +878,7 @@ private fun ColorSwatch(argb: Int?) {
 /** Заливка: цвет, градиент или узор (пиксели, точки, доски). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EFill(path: List<String>, field: String, title: String) {
+internal fun EFill(path: List<String>, field: String, title: String) {
     val cs = MaterialTheme.colorScheme
     val own = ThemeEditor.get(path, field)
     val v = own ?: ThemeEditor.inherited(path, field)
@@ -1091,7 +967,7 @@ private fun EFill(path: List<String>, field: String, title: String) {
 }
 
 @Composable
-private fun ESlider(path: List<String>, field: String, title: String, range: ClosedFloatingPointRange<Float>, unit: String, steps: Int = 0) {
+internal fun ESlider(path: List<String>, field: String, title: String, range: ClosedFloatingPointRange<Float>, unit: String, steps: Int = 0) {
     val own = (ThemeEditor.get(path, field) as? Number)?.toFloat()
     val inh = (ThemeEditor.inherited(path, field) as? Number)?.toFloat()
     val shown = own ?: inh
@@ -1128,7 +1004,7 @@ private fun ESlider(path: List<String>, field: String, title: String, range: Clo
 }
 
 @Composable
-private fun EChoice(path: List<String>, field: String, title: String, options: List<Pair<String, String>>) {
+internal fun EChoice(path: List<String>, field: String, title: String, options: List<Pair<String, String>>) {
     val v = (ThemeEditor.get(path, field) ?: "").toString().lowercase()
     ChoiceItem(Icons.Rounded.Style, title, null, options, v) { ThemeEditor.set(path, field, it.ifEmpty { null }) }
 }
@@ -1141,7 +1017,7 @@ private fun EToggle(path: List<String>, field: String, title: String) {
 
 /** Переключатель, который включает числовое поле со значением по умолчанию. */
 @Composable
-private fun EToggleNum(path: List<String>, field: String, title: String, default: Double) {
+internal fun EToggleNum(path: List<String>, field: String, title: String, default: Double) {
     val v = ThemeEditor.get(path, field) != null
     ToggleItem(Icons.Rounded.BlurOn, title, "Android 12+", v) { ThemeEditor.set(path, field, if (it) default else null) }
 }

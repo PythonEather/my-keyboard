@@ -277,7 +277,7 @@ internal fun StudioVarChips(path: List<String>, field: String) {
 }
 
 @Composable
-private fun StudioVariables() {
+internal fun StudioVariables() {
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
     val vars = ThemeEditor.vars()
@@ -315,7 +315,7 @@ private fun StudioVariables() {
 // ------------------------------------------------------------------ orbs
 
 @Composable
-private fun StudioOrbs() {
+internal fun StudioOrbs() {
     var picking by remember { mutableStateOf<Int?>(null) }
     val array = ThemeEditor.effective(listOf("keyboard"), "orbs") as? JSONArray
     val orbs = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
@@ -356,8 +356,30 @@ private fun StudioOrbs() {
 
 // ------------------------------------------------------------------ media and export
 
+/** Picks a photo, shrinks it and hands it over as the text a theme stores. */
 @Composable
-private fun StudioMedia() {
+internal fun rememberThemePicturePicker(onData: (String) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val done by rememberUpdatedState(onData)
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            val data = withContext(Dispatchers.Default) {
+                loadScaled(context, uri, 720)?.let { bitmap ->
+                    val out = ByteArrayOutputStream()
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 75, out)
+                    Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                }
+            }
+            if (data == null) Toast.makeText(context, ts("Не удалось открыть картинку", "Could not open the picture"), Toast.LENGTH_SHORT).show()
+            else done(data)
+        }
+    }
+    return { pick.launch("image/*") }
+}
+
+@Composable
+internal fun StudioMedia() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     fun failed() = Toast.makeText(context, ts("Не удалось открыть картинку", "Could not open the picture"), Toast.LENGTH_SHORT).show()
@@ -367,23 +389,12 @@ private fun StudioMedia() {
             if (colors == null) failed() else applyPalette(colors.first, colors.second)
         }
     }
-    val picturePick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) scope.launch {
-            val data = withContext(Dispatchers.Default) {
-                loadScaled(context, uri, 720)?.let { bitmap ->
-                    val out = ByteArrayOutputStream()
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 75, out)
-                    Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-                }
-            }
-            if (data == null) failed() else ThemeEditor.set(listOf("keyboard"), "image", data)
-        }
-    }
+    val pickPicture = rememberThemePicturePicker { ThemeEditor.set(listOf("keyboard"), "image", it) }
     SettingsSection(ts("Медиа", "Media")) {
         GroupItem {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { palettePick.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Text(ts("Палитра из фото", "Palette from a photo")) }
-                OutlinedButton(onClick = { picturePick.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Text(ts("Картинка фона темы", "Theme background picture")) }
+                OutlinedButton(onClick = pickPicture, modifier = Modifier.fillMaxWidth()) { Text(ts("Картинка фона темы", "Theme background picture")) }
                 if (ThemeEditor.get(listOf("keyboard"), "image") != null) {
                     TextButton(onClick = { ThemeEditor.set(listOf("keyboard"), "image", null) }, modifier = Modifier.fillMaxWidth()) { Text(ts("Убрать картинку", "Remove picture")) }
                 }
@@ -419,18 +430,6 @@ internal fun StudioExport() {
 }
 
 // ------------------------------------------------------------------ undo, layers, key tools
-
-@Composable
-internal fun StudioUndoBar() {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { ThemeEditor.undo() }, enabled = ThemeEditor.canUndo, modifier = Modifier.weight(1f)) {
-            Icon(Icons.AutoMirrored.Rounded.Undo, ts("Отменить", "Undo"))
-        }
-        OutlinedButton(onClick = { ThemeEditor.redo() }, enabled = ThemeEditor.canRedo, modifier = Modifier.weight(1f)) {
-            Icon(Icons.AutoMirrored.Rounded.Redo, ts("Повторить", "Redo"))
-        }
-    }
-}
 
 /** The layer tree: tap a layer to edit it. */
 @Composable
@@ -503,11 +502,4 @@ internal fun StudioKeyTools(group: String, settings: KeyboardSettings) {
             }
         }
     }
-}
-
-@Composable
-internal fun StudioTab() {
-    StudioVariables()
-    StudioMedia()
-    StudioOrbs()
 }

@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta2
+
+Simpler theme editor: edit on the real keyboard by tapping a key, ready colour sets and photo background on the first screen, other options under More settings. Full notes: `release-notes/12.2.1beta2.md`.
+
 ## 12.2.1beta1
 
 Theme editor upgrade: undo/redo, colour variables, photo palette, background picture, light orbs, style copy/paste, layers, .json/.zip export, per-key sounds. Full notes: `release-notes/12.2.1beta1.md`.

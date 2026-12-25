@@ -735,6 +735,7 @@ class ComposeKeyboardService : InputMethodService(),
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        ThemeEditor.liveInput = info?.packageName == packageName && info?.privateImeOptions?.contains(ThemeEditor.IME_TAG) == true
         super.onStartInputView(info, restarting)
         // beta 69: a text style is for the field it was turned on in
         if (!restarting) kb.textStyle = null
@@ -831,6 +832,7 @@ class ComposeKeyboardService : InputMethodService(),
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        ThemeEditor.liveInput = false
         super.onFinishInputView(finishingInput)
         WindowTrace.add("input view finish, finishingInput=$finishingInput")
         TypingHistory.flush(this)
@@ -930,6 +932,7 @@ class ComposeKeyboardService : InputMethodService(),
     }
 
     override fun onWindowHidden() {
+        ThemeEditor.liveInput = false
         super.onWindowHidden()
         windowHiddenAt = SystemClock.uptimeMillis()
         windowGone = true

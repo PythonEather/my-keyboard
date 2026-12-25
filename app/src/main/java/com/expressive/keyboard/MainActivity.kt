@@ -372,6 +372,11 @@ internal fun SettingsPageScaffold(
     /** 12.1.0 alpha 14: true once the slide of this page has stopped; the body is built after that, so building it cannot stall the slide. */
     settled: (() -> Boolean)? = null
 ) {
+    // the theme editor fills the screen above the real keyboard, without the usual header and long scroll
+    if (page == SettingsPage.THEME_EDITOR) {
+        ThemeEditorScreen(settings, onNavigate)
+        return
+    }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val cs = MaterialTheme.colorScheme
     var testText by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
@@ -509,7 +514,7 @@ internal fun SettingsPageScaffold(
                             ThemesPage(settings, onNavigate)
                             MergedTab(tabInfo) { AutoThemesPage(settings) }
                         }
-                        SettingsPage.THEME_EDITOR -> ThemeEditorPage(settings, onNavigate)
+                        SettingsPage.THEME_EDITOR -> Unit // has its own screen, see the top of this function
                         SettingsPage.ANIMATIONS -> AnimationsPage(settings)
                         SettingsPage.AUTO_THEMES -> AutoThemesPage(settings)
                         SettingsPage.LAYOUT_PROFILES -> LayoutProfilesPage()

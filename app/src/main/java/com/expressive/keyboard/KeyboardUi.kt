@@ -162,9 +162,15 @@ fun KeyboardRoot(
     onScreenRects: (android.graphics.Rect?, android.graphics.Rect?) -> Unit = { _, _ -> }
 ) {
     val prefs by KeyboardPrefs.observe()
-    val raw = remember(prefs, PowerState.saver, SimpleMode.active, SimpleMode.material) {
+    val base = remember(prefs, PowerState.saver, SimpleMode.active, SimpleMode.material) {
         SimpleMode.apply(prefs.forPower(PowerState.saver))
     }
+    // theme editor open: this keyboard shows the draft, in the light or dark version being edited
+    val editingTheme = ThemeEditor.live
+    val raw = if (!editingTheme) base else base.copy(
+        themeMode = if (!ThemeEditor.editDark) "LIGHT" else if (base.themeMode == "AMOLED") "AMOLED" else "DARK",
+        designStyle = "CUSTOM"
+    )
     val systemDark = isSystemInDarkTheme()
     val dark = when (raw.themeMode) {
         "DARK", "AMOLED" -> true
@@ -176,10 +182,12 @@ fun KeyboardRoot(
     // тема с её настройками и в акцентном цвете пользователя; пересчёт — только когда что-то из этого меняется
     val skin = remember(
         activePlugins, scriptSkin, raw.skinPlugin, raw.skinOptions, raw.userAccent, raw.colorAccentText, raw.keyOpacity, raw.liquidGlass,
-        raw.canUseLiquidGlass, raw.colorBackground, raw.colorKey, raw.colorKeyText, raw.colorFunc, raw.colorFuncText, dark
+        raw.canUseLiquidGlass, raw.colorBackground, raw.colorKey, raw.colorKeyText, raw.colorFunc, raw.colorFuncText, dark,
+        editingTheme, if (editingTheme) ThemeEditor.json else ""
     ) {
         // 12.0.0 beta 6: the user's own colours win over a layout's colours (the layout adapts instead of overriding)
-        PluginRepository.resolvedSkin(raw, dark)?.adaptTo(raw)
+        if (editingTheme) ThemeEditor.preview(raw)?.adaptTo(raw)
+        else PluginRepository.resolvedSkin(raw, dark)?.adaptTo(raw)
     }
     val configuration = LocalConfiguration.current
     val landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -1122,6 +1130,7 @@ internal fun KeyGrid(
     // alpha 10: read here once, not in every key (each key used to subscribe to the same state on its own)
     val activePlugins = PluginRepository.active
     val scriptLayouts = ScriptHost.layoutOverrides
+    val editingTheme = ThemeEditor.live
     val langLabels = remember(settings.languages, Languages.extra) { Languages.enabled(settings).map { it.label } }
     val split = !settings.floating && settings.landscape && settings.landscapeSplit
     val letterRows = remember(
@@ -1173,35 +1182,38 @@ internal fun KeyGrid(
                         continue
                     }
                     val isChar = key.type == KeyType.CHARACTER
-                    KeyView(
-                        key = key,
-                        label = when {
-                            key.type == KeyType.SPACE && (settings.incognito || state.fieldIncognito) -> "🕶 ${key.label}"
-                            key.type == KeyType.GLOBE -> lang.label
-                            isChar -> key.shownLabel(upper)
-                            else -> key.label
-                        },
-                        upper = upper && isChar,
-                        shift = if (key.type == KeyType.SHIFT) shift else ShiftState.OFF,
-                        enterAction = if (key.type == KeyType.ENTER) enter else 0,
-                        settings = settings,
-                        palette = palette,
-                        font = font,
-                        popup = popup,
-                        layer = layer,
-                        glide = glide,
-                        actions = actions,
-                        glideEnabled = glideEnabled,
-                        numberRow = isNumberRow,
-                        modifier = Modifier.weight(if (key.type == KeyType.ENTER) key.weight * settings.enterWidth else key.weight).fillMaxHeight(),
-                        holdSymbol = if (isChar) holdSymbols[key] else null,
-                        translatorSpace = state.panel == ActivePanel.TRANSLATE,
-                        editorEnter = state.panel == ActivePanel.KEYBOARD,
-                        liveUpper = { state.shift != ShiftState.OFF && state.symbolsPage == 0 },
-                        gapX = hSpace,
-                        gapY = settings.rowSpacingDp.dp,
-                        activePlugins = activePlugins
-                    )
+                    val keyModifier = Modifier.weight(if (key.type == KeyType.ENTER) key.weight * settings.enterWidth else key.weight).fillMaxHeight()
+                    ThemePickable(editingTheme, key, keyModifier) { cellModifier ->
+                        KeyView(
+                            key = key,
+                            label = when {
+                                key.type == KeyType.SPACE && (settings.incognito || state.fieldIncognito) -> "🕶 ${key.label}"
+                                key.type == KeyType.GLOBE -> lang.label
+                                isChar -> key.shownLabel(upper)
+                                else -> key.label
+                            },
+                            upper = upper && isChar,
+                            shift = if (key.type == KeyType.SHIFT) shift else ShiftState.OFF,
+                            enterAction = if (key.type == KeyType.ENTER) enter else 0,
+                            settings = settings,
+                            palette = palette,
+                            font = font,
+                            popup = popup,
+                            layer = layer,
+                            glide = glide,
+                            actions = actions,
+                            glideEnabled = glideEnabled,
+                            numberRow = isNumberRow,
+                            modifier = cellModifier,
+                            holdSymbol = if (isChar) holdSymbols[key] else null,
+                            translatorSpace = state.panel == ActivePanel.TRANSLATE,
+                            editorEnter = state.panel == ActivePanel.KEYBOARD,
+                            liveUpper = { state.shift != ShiftState.OFF && state.symbolsPage == 0 },
+                            gapX = hSpace,
+                            gapY = settings.rowSpacingDp.dp,
+                            activePlugins = activePlugins
+                        )
+                    }
                 }
             }
         }
