@@ -454,7 +454,7 @@ internal fun ThemeOptionsSections(plugin: KeyboardPlugin, settings: KeyboardSett
     val context = LocalContext.current
     val values = ThemeOptions.values(settings, plugin.id)
     val declared = remember(plugin) { ThemeOptions.declared(plugin.skinJson) }
-    val common = remember(plugin) { ThemeOptions.common(plugin.skin!!) }
+    val common = remember(plugin) { ThemeOptions.common(plugin.skin!!, ThemeOptions.accentByDefault(plugin.id)) }
     // ползунок двигают — предпросмотр меняется сразу, в настройки значение пишется при отпускании
     var dragging by remember { mutableStateOf<Pair<String, Float>?>(null) }
     val live = dragging?.let { values + (it.first to it.second) } ?: values

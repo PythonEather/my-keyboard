@@ -1338,6 +1338,7 @@ internal fun BoxScope.PopupBubbles(
     val backdrop = LocalBackdrop.current
     val canvasHolder = remember { CoordsHolder() }
     val cut = backdrop.glassReady()
+    val glassPaint = remember { GlassPaint() }
     val style = remember(font) { TextStyle(fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp) }
     val items = if (s.expanded) s.variants else listOf(s.primary)
     val layouts = remember(items, style) { items.map { measurer.measure(AnnotatedString(it), style = style) } }
@@ -1379,7 +1380,7 @@ internal fun BoxScope.PopupBubbles(
         val n = layouts.size
         val origin = if (cut) keyPosIn(canvasHolder, backdrop) else null
         fun body(shape: Path, color: Color, strength: Float = 0.68f) {
-            if (!drawGlassCut(shape, backdrop, origin, color.copy(alpha = color.alpha * strength))) drawPath(shape, color)
+            if (!drawGlassCut(shape, backdrop, origin, color.copy(alpha = color.alpha * strength), glassPaint)) drawPath(shape, color)
         }
         val (rowLeft, slot) = popupRow(n, s.anchorX, size.width, density)
         // много вариантов — ячейки уже, и кружки уменьшаются вместе с ними

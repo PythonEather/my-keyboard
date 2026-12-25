@@ -7,21 +7,20 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 /*
  * 12.2.1 beta 6: static glass on everything. With liquid glass on, the chips, buttons, panels and the held-key popup are cut from the
@@ -31,40 +30,58 @@ internal val GLASS_RIM = Color.White.copy(alpha = 0.42f)
 
 internal fun Backdrop?.glassReady(): Boolean = this != null && glassAll && bitmap != null
 
-private fun DrawScope.drawBlur(bd: Backdrop, origin: Offset) {
-    val bmp = bd.bitmap ?: return
-    val s = bd.scale
-    drawImage(
-        image = bmp,
-        dstOffset = IntOffset((-origin.x).roundToInt(), (-origin.y).roundToInt()),
-        dstSize = IntSize((bmp.width / s).roundToInt(), (bmp.height / s).roundToInt()),
-        filterQuality = FilterQuality.Low
-    )
+/**
+ * The blurred picture as a paint. A shape is filled with it directly, with no clipPath: cutting the picture to a wavy shape
+ * left square patches of a wrong colour on some phones (seen on the side buttons, Android 10).
+ */
+internal class GlassPaint {
+    private var picture: ImageBitmap? = null
+    private var at = Offset.Zero
+    private var scale = 0f
+    private var brush: ShaderBrush? = null
+
+    fun of(bd: Backdrop, origin: Offset): ShaderBrush? {
+        val bmp = bd.bitmap ?: return null
+        if (brush == null || bmp !== picture || origin != at || bd.scale != scale) {
+            val shader = ImageShader(bmp, TileMode.Clamp, TileMode.Clamp)
+            shader.setLocalMatrix(android.graphics.Matrix().apply {
+                setScale(1f / bd.scale, 1f / bd.scale)
+                postTranslate(-origin.x, -origin.y)
+            })
+            picture = bmp
+            at = origin
+            scale = bd.scale
+            brush = ShaderBrush(shader)
+        }
+        return brush
+    }
 }
 
 /** The blur inside [path] with a tint and a light rim. [origin] is where this canvas sits on the blurred picture. */
-internal fun DrawScope.drawGlassCut(path: Path, bd: Backdrop?, origin: Offset?, tint: Color): Boolean {
+internal fun DrawScope.drawGlassCut(path: Path, bd: Backdrop?, origin: Offset?, tint: Color, paint: GlassPaint): Boolean {
     if (bd == null || origin == null || !bd.glassReady()) return false
-    clipPath(path) { drawBlur(bd, origin) }
+    drawPath(path, paint.of(bd, origin) ?: return false)
     drawPath(path, tint)
     drawPath(path, GLASS_RIM, style = Stroke(1.dp.toPx()))
     return true
 }
 
 /** Like background(color, shape), but static glass when it is on. */
-internal fun Modifier.glassFill(color: Color, shape: Shape = RectangleShape): Modifier = composed {
+internal fun Modifier.glassFill(color: Color, shape: Shape = RectangleShape, strength: Float = 0.6f): Modifier = composed {
     val bd = LocalBackdrop.current
     if (color.alpha == 0f || bd == null || !bd.glassReady()) return@composed this.background(color, shape)
     val holder = remember { CoordsHolder() }
+    val paint = remember { GlassPaint() }
     this.onGloballyPositioned { holder.coords = it }
         .drawWithCache {
             val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
-            val tint = color.copy(alpha = color.alpha * 0.6f)
+            val tint = color.copy(alpha = color.alpha * strength)
             onDrawBehind {
                 val origin = keyPosIn(holder, bd)
-                if (origin == null || bd.bitmap == null) drawPath(path, color)
+                val blur = origin?.let { paint.of(bd, it) }
+                if (blur == null) drawPath(path, color)
                 else {
-                    clipPath(path) { drawBlur(bd, origin) }
+                    drawPath(path, blur)
                     drawPath(path, tint)
                     // no rim on a plain rectangle: the parent's clip would cut it into loose lines
                     if (shape != RectangleShape) drawPath(path, GLASS_RIM, style = Stroke(1.dp.toPx()))
@@ -78,10 +95,12 @@ internal fun Modifier.glassWavy(spec: WavySpec, color: Color, rotation: () -> Fl
     val bd = LocalBackdrop.current
     if (bd == null || !bd.glassReady()) return@composed this.wavyBackground(spec, color, rotation)
     val holder = remember { CoordsHolder() }
+    val paint = remember { GlassPaint() }
     this.onGloballyPositioned { holder.coords = it }
         .drawWithCache {
             val path = buildWavyPath(spec, size.width / 2f, size.height / 2f, min(size.width, size.height) / 2f)
-            onDrawBehind { drawGlassTurned(path, bd, keyPosIn(holder, bd), color, rotation()) }
+            val turned = Path()
+            onDrawBehind { drawGlassTurned(path, turned, bd, keyPosIn(holder, bd), paint, color, rotation()) }
         }
 }
 
@@ -90,27 +109,37 @@ internal fun Modifier.glassMorph(from: WavySpec, to: WavySpec, progress: () -> F
     val bd = LocalBackdrop.current
     if (bd == null || !bd.glassReady()) return@composed this.morphingBackground(from, to, progress, color, rotation)
     val holder = remember { CoordsHolder() }
+    val paint = remember { GlassPaint() }
     this.onGloballyPositioned { holder.coords = it }
         .drawWithCache {
             val path = Path()
+            val turned = Path()
             val radius = min(size.width, size.height) / 2f
             onDrawBehind {
                 buildMorphPath(from, to, progress(), size.width / 2f, size.height / 2f, radius, path)
-                drawGlassTurned(path, bd, keyPosIn(holder, bd), color, rotation())
+                drawGlassTurned(path, turned, bd, keyPosIn(holder, bd), paint, color, rotation())
             }
         }
 }
 
-private fun DrawScope.drawGlassTurned(path: Path, bd: Backdrop, origin: Offset?, color: Color, degrees: Float) {
-    if (origin == null || bd.bitmap == null) {
-        rotate(degrees, center) { drawPath(path, color) }
+/** The shape is turned, not the canvas, so the picture under it stays still. */
+private fun DrawScope.drawGlassTurned(
+    path: Path, turned: Path, bd: Backdrop, origin: Offset?, paint: GlassPaint, color: Color, degrees: Float
+) {
+    var shape = path
+    if (degrees != 0f) {
+        val turn = android.graphics.Matrix().apply { setRotate(degrees, center.x, center.y) }
+        path.asAndroidPath().transform(turn, turned.asAndroidPath())
+        shape = turned
+    }
+    val blur = origin?.let { paint.of(bd, it) }
+    if (blur == null) {
+        drawPath(shape, color)
         return
     }
-    rotate(degrees, center) {
-        clipPath(path) { rotate(-degrees, center) { drawBlur(bd, origin) } }
-        drawPath(path, color.copy(alpha = color.alpha * 0.65f))
-        drawPath(path, GLASS_RIM, style = Stroke(1.dp.toPx()))
-    }
+    drawPath(shape, blur)
+    drawPath(shape, color.copy(alpha = color.alpha * 0.65f))
+    drawPath(shape, GLASS_RIM, style = Stroke(1.dp.toPx()))
 }
 
 /** A theme's button style turned into glass while static glass is on; "icon only" buttons stay as they are. */

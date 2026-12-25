@@ -69,7 +69,10 @@ object ThemeOptions {
     }
 
     /** Общие настройки, которые есть у любой темы (что-то — только если тема это использует). */
-    fun common(skin: KeyboardSkin): List<SkinOption> = buildList {
+    /** The colour glass themes are named after their colour, so the user's accent does not repaint them unless asked. */
+    fun accentByDefault(pluginId: String): Boolean = !pluginId.startsWith("builtin.glass-")
+
+    fun common(skin: KeyboardSkin, followDefault: Boolean = true): List<SkinOption> = buildList {
         val all = skin.styles.values + listOfNotNull(skin.dark?.styles?.values).flatten()
         add(SkinOption("radiusScale", "Скругление клавиш в теме", OptionType.SLIDER, 1f, 0f, 2f, "radiusScale"))
         if (all.any { (it.shadow ?: 0f) > 0f || it.material == SkinMaterial.NEUMORPH }) {
@@ -100,7 +103,7 @@ object ThemeOptions {
             )
         )
         add(SkinOption("hideHints", "Убрать подсказки на клавишах", OptionType.TOGGLE, false))
-        add(SkinOption("followAccent", "Красить в мой акцентный цвет", OptionType.TOGGLE, true))
+        add(SkinOption("followAccent", "Красить в мой акцентный цвет", OptionType.TOGGLE, followDefault))
     }
 
     // ------------------------------------------------------------------ хранение
@@ -207,7 +210,7 @@ object ThemeOptions {
             skin = skin.mapStyles { st -> st.glass?.let { st.copy(glass = it.copy(opacity = it.opacity * a)) } ?: st }
         }
         // 4) акцент пользователя
-        val follow = values["followAccent"]?.let { it == true || it.toString() == "true" } ?: true
+        val follow = values["followAccent"]?.let { it == true || it.toString() == "true" } ?: accentByDefault(plugin.id)
         if (follow && settings.userAccent != 0) skin = recolor(skin, Color(settings.userAccent), settings.colorAccentText)
         return skin
     }

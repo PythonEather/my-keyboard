@@ -1,0 +1,256 @@
+{
+  "id": "builtin.glass-rose",
+  "name": "Rose Glass",
+  "version": "1.0",
+  "author": "Expressive Keyboard",
+  "description": "Pink rose glass with a deep rose Enter key.",
+  "icon": "🌹",
+  "skin": {
+    "keyboard": {
+      "background": {
+        "colors": [
+          "#FFF1F4",
+          "#FBDCE5"
+        ],
+        "angle": 90
+      },
+      "windowBlur": 36,
+      "blurTint": "#99FFF1F4",
+      "edge": "#80E0457B",
+      "trail": "#B3E0457B",
+      "corner": 28,
+      "orbs": [
+        {
+          "color": "#66FF9EBB",
+          "x": 0.12,
+          "y": 0.15,
+          "r": 0.55
+        },
+        {
+          "color": "#55E0457B",
+          "x": 0.9,
+          "y": 0.55,
+          "r": 0.5
+        }
+      ]
+    },
+    "colors": {
+      "background": "#FFF1F4",
+      "key": "#FFFFFF",
+      "keyText": "#4A1026",
+      "func": "#FF9EBB",
+      "funcText": "#4A1026",
+      "accent": "#E0457B",
+      "accentText": "#FFFFFF"
+    },
+    "keys": {
+      "*": {
+        "material": "glass",
+        "glass": {
+          "blur": 16,
+          "refraction": 0.5,
+          "dispersion": 0.08,
+          "highlight": 0.75,
+          "rim": 0.8,
+          "tint": "#70FF9EBB",
+          "grain": 0.06,
+          "frost": 0.2
+        },
+        "pressedBackground": "#FFFFFF",
+        "shadow": 5,
+        "shadowY": 2,
+        "shadowColor": "#1A1B2A4A",
+        "press": "jelly",
+        "radius": 14,
+        "pressedRadius": 22,
+        "text": "#4A1026"
+      },
+      "func": {
+        "glass": {
+          "blur": 16,
+          "refraction": 0.5,
+          "dispersion": 0.08,
+          "highlight": 0.6,
+          "rim": 0.7,
+          "frost": 0.2,
+          "tint": "#99FF9EBB",
+          "grain": 0.06
+        },
+        "text": "#4A1026"
+      },
+      "enter": {
+        "background": {
+          "colors": [
+            "#E6E0457B",
+            "#CCE0457B"
+          ],
+          "angle": 90
+        },
+        "pressedBackground": "#E0457B",
+        "text": "#FFFFFF"
+      }
+    },
+    "popup": {
+      "material": "glass",
+      "radius": 14,
+      "background": "#E6FFFFFF",
+      "text": "#4A1026",
+      "pressedBackground": "#E0457B",
+      "pressedText": "#FFFFFF"
+    },
+    "chips": {
+      "material": "none",
+      "text": "#4A1026"
+    },
+    "buttons": {
+      "material": "glass",
+      "glass": {
+        "blur": 16,
+        "refraction": 0.5,
+        "dispersion": 0.08,
+        "highlight": 0.75,
+        "rim": 0.8,
+        "tint": "#8CFF9EBB"
+      },
+      "text": "#4A1026"
+    },
+    "panel": {
+      "material": "glass",
+      "glass": {
+        "blur": 16,
+        "refraction": 0.15,
+        "dispersion": 0.0,
+        "highlight": 0.45,
+        "rim": 0.7,
+        "tint": "#59FF9EBB"
+      },
+      "radius": 22
+    },
+    "dark": {
+      "keyboard": {
+        "background": {
+          "colors": [
+            "#2A1019",
+            "#16080D"
+          ],
+          "angle": 90
+        },
+        "blurTint": "#992A1019",
+        "edge": "#80FF6F9F",
+        "trail": "#B3FF6F9F",
+        "orbs": [
+          {
+            "color": "#66B8325F",
+            "x": 0.12,
+            "y": 0.15,
+            "r": 0.55
+          },
+          {
+            "color": "#55FF6F9F",
+            "x": 0.9,
+            "y": 0.55,
+            "r": 0.5
+          }
+        ]
+      },
+      "colors": {
+        "background": "#2A1019",
+        "key": "#2A2E3A",
+        "keyText": "#F4F6FB",
+        "func": "#B8325F",
+        "funcText": "#F4F6FB",
+        "accent": "#FF6F9F",
+        "accentText": "#FFFFFF"
+      },
+      "keys": {
+        "*": {
+          "glass": {
+            "blur": 16,
+            "refraction": 0.55,
+            "dispersion": 0.1,
+            "highlight": 0.55,
+            "rim": 0.65,
+            "tint": "#45B8325F",
+            "grain": 0.22,
+            "frost": 0.3
+          },
+          "pressedBackground": "#73FFFFFF",
+          "shadowColor": "#59000000",
+          "text": "#F4F6FB"
+        },
+        "func": {
+          "glass": {
+            "blur": 16,
+            "refraction": 0.55,
+            "dispersion": 0.1,
+            "highlight": 0.45,
+            "rim": 0.55,
+            "frost": 0.3,
+            "tint": "#80B8325F",
+            "grain": 0.22
+          },
+          "text": "#F4F6FB"
+        },
+        "enter": {
+          "background": {
+            "colors": [
+              "#E6FF6F9F",
+              "#CCFF6F9F"
+            ],
+            "angle": 90
+          },
+          "pressedBackground": "#FF6F9F",
+          "text": "#FFFFFF"
+        }
+      },
+      "popup": {
+        "background": "#E62A1019",
+        "text": "#F4F6FB",
+        "pressedBackground": "#FF6F9F",
+        "pressedText": "#FFFFFF"
+      },
+      "chips": {
+        "text": "#F4F6FB"
+      },
+      "buttons": {
+        "glass": {
+          "blur": 16,
+          "refraction": 0.55,
+          "dispersion": 0.1,
+          "highlight": 0.55,
+          "rim": 0.65,
+          "tint": "#80B8325F"
+        },
+        "text": "#F4F6FB"
+      },
+      "panel": {
+        "glass": {
+          "blur": 16,
+          "refraction": 0.15,
+          "dispersion": 0.0,
+          "highlight": 0.35,
+          "rim": 0.5,
+          "tint": "#33B8325F"
+        }
+      }
+    },
+    "options": [
+      {
+        "id": "orbs",
+        "title": "Colour glow under the glass",
+        "type": "toggle",
+        "default": true,
+        "off": {
+          "keyboard": {
+            "orbs": []
+          },
+          "dark": {
+            "keyboard": {
+              "orbs": []
+            }
+          }
+        }
+      }
+    ]
+  }
+}

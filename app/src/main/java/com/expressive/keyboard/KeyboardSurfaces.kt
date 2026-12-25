@@ -150,7 +150,7 @@ import kotlin.math.sqrt
 /** Фон чипа подсказок/панели инструментов: обычный цвет или стиль "chips" из оформления. */
 internal fun Modifier.chipBackground(style: KeyStyle?, fallback: Color, shape: androidx.compose.ui.graphics.Shape): Modifier = composed {
     val iconOnly = style != null && style.material == SkinMaterial.NONE && style.fill == null
-    if (!iconOnly && LocalBackdrop.current.glassReady()) this.clip(shape).glassFill(style?.fill?.primary ?: fallback, shape)
+    if (!iconOnly && LocalBackdrop.current.glassReady()) this.clip(shape).glassFill(style?.fill?.primary ?: fallback, shape, strength = 0.38f)
     else this.plainChipBackground(style, fallback, shape)
 }
 

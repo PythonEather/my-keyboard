@@ -860,7 +860,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
     val frostBar = settings.frostToolbar && LocalBackdrop.current?.bitmap != null
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(44.dp).then(
-            if (frostBar) Modifier.frostSurface(CircleShape, palette.func.copy(alpha = 0.5f), palette.func)
+            if (frostBar) Modifier.frostSurface(CircleShape, palette.func.copy(alpha = if (LocalBackdrop.current?.glassAll == true) 0.32f else 0.5f), palette.func)
             else Modifier.chipBackground(chipStyle, palette.func, CircleShape)
         )
     ) {
