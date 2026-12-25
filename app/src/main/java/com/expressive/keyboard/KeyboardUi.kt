@@ -1147,7 +1147,7 @@ internal fun KeyGrid(
 ) {
     DeepProfile.composed(DeepProfile.KEY_GRID)
     val artContext = LocalContext.current
-    LaunchedEffect(Unit) { KeyArt.load(artContext) }
+    LaunchedEffect(Unit) { KeyArt.load(artContext); KeySoundFx.load(artContext) }
     val artFrame = remember { ArtFrame() }
     val page = state.symbolsPage
     val shift = state.shift

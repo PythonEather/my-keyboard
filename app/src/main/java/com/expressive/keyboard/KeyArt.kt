@@ -73,7 +73,7 @@ internal object KeyArt {
     val span: ImageBitmap? get() = pictures[SPAN]
 
     fun id(key: KeyModel): String = if (key.type == KeyType.CHARACTER) key.label.lowercase() else key.type.name
-    fun has(key: KeyModel): Boolean = pictures.containsKey(id(key)) || span != null
+    fun has(key: KeyModel): Boolean = pictures.isNotEmpty() && (span != null || pictures.containsKey(id(key)))
 
     private fun file(context: Context, id: String) =
         File(context.filesDir, PREFIX + id.toByteArray().joinToString("") { "%02x".format(it) } + ".png")
@@ -160,6 +160,7 @@ private fun DrawScope.cover(img: ImageBitmap, area: Size, origin: Offset) {
 /** Draws the key's own picture, or its part of the shared picture, clipped to the key shape. */
 @Composable
 internal fun Modifier.keyArt(key: KeyModel, settings: KeyboardSettings, palette: KeyPalette, frame: ArtFrame): Modifier {
+    if (KeyArt.pictures.isEmpty()) return this
     val own = KeyArt.pictures[KeyArt.id(key)]
     val img = own ?: KeyArt.span ?: return this
     val tint = KeyArt.tint
@@ -194,16 +195,18 @@ internal fun MovingWallpaper(kind: String, color: Color, animate: Boolean, modif
     LaunchedEffect(animate) {
         while (animate) {
             val shown = view.windowVisibility == View.VISIBLE && view.isShown
-            delay(if (shown) 33L else 500L)
-            if (shown) t += 0.033f
+            delay(if (shown) 42L else 500L)
+            if (shown) t += 0.042f
         }
     }
+    val reused = remember { Path() }
     Canvas(modifier.clipToBounds()) {
         val w = size.width
         val h = size.height
         when (kind) {
             "WAVES" -> for (n in 0..2) {
-                val p = Path()
+                val p = reused
+                p.reset()
                 p.moveTo(0f, h)
                 for (i in 0..24) {
                     val x = w * i / 24f
@@ -218,7 +221,8 @@ internal fun MovingWallpaper(kind: String, color: Color, animate: Boolean, modif
                 val cx = w * ((n * 0.19f + 0.05f + t * 0.012f * (1 + n % 2)) % 1.1f)
                 val cy = h * (0.2f + (n * 0.31f) % 0.7f) + sin(t * 0.6f + n) * h * 0.06f
                 val lobes = 4 + n % 4 * 2
-                val p = Path()
+                val p = reused
+                p.reset()
                 for (i in 0..72) {
                     val a = i / 72f * 2f * PI.toFloat()
                     val rr = r * (1f + 0.12f * cos(lobes * a))
@@ -270,31 +274,7 @@ internal fun KeyArtSection(settings: KeyboardSettings) {
         ToggleItem(Icons.Rounded.Opacity, "Подложка поверх картинки", "Полупрозрачный цвет клавиши, буквы читаются лучше", KeyArt.tint) { v ->
             KeyArt.changeTint(context, v)
         }
-        GroupItem(onClick = null) {
-            Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(tr("Нажмите клавишу, чтобы выбрать картинку. Удерживайте, чтобы убрать."), Modifier.padding(8.dp))
-                val rows = listOf(
-                    "qwertyuiop".map { it.toString() to it.toString() },
-                    "asdfghjkl".map { it.toString() to it.toString() },
-                    listOf(KeyType.SHIFT.name to "⇧") + "zxcvbnm".map { it.toString() to it.toString() } + (KeyType.BACKSPACE.name to "⌫"),
-                    listOf(KeyType.SPACE.name to "␣", KeyType.ENTER.name to "↵")
-                )
-                rows.forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        row.forEach { (id, label) ->
-                            val img = KeyArt.pictures[id]
-                            Box(
-                                Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.secondaryContainer)
-                                    .drawBehind { if (img != null) cover(img, size, Offset.Zero) }
-                                    .combinedClickable(onClick = { pick(id) }, onLongClick = { KeyArt.remove(context, id) }),
-                                contentAlignment = Alignment.Center
-                            ) { Text(label, color = MaterialTheme.colorScheme.onSecondaryContainer) }
-                        }
-                    }
-                }
-            }
-        }
+        KeyPickerCard(settings)
     }
     SettingsSection("Стартовый экран") {
         ActionItem(Icons.Rounded.Replay, "Показать стартовый экран снова", null, onClick = { Onboarding.replay = true })

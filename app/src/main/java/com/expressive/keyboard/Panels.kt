@@ -1007,6 +1007,8 @@ private fun saveVoicePref(context: Context, key: String, value: String) =
     KeyboardPrefs.edit(context) { putString(key, value) }
 
 /** Кто может слушать: встроенное распознавание, голосовые клавиатуры и приложения с окном «Говорите». */
+private var voiceMethodsCache: List<VoiceMethod>? = null
+
 private fun voiceMethods(context: Context): List<VoiceMethod> {
     val out = ArrayList<VoiceMethod>()
     out += VoiceMethod("auto", tr("Системный по умолчанию"), tr("Выбирает лучший вариант сам"))
@@ -1434,7 +1436,10 @@ internal fun VoicePanel(
         if (settings.voiceShapeActive.isNotEmpty()) WavySpec.of(ExpressiveShapePreset.fromId(settings.voiceShapeActive))
         else WavySpec.of(if (idleSpec.preset == ExpressiveShapePreset.FLOWER_6) ExpressiveShapePreset.SUNNY_8 else ExpressiveShapePreset.FLOWER_6)
     }
-    val methods = remember { voiceMethods(context) }
+    // reading the names of other voice apps loads their files: done off the main thread, and kept for the next opening
+    val methods by produceState(voiceMethodsCache ?: listOf(VoiceMethod("auto", tr("Системный по умолчанию"), tr("Выбирает лучший вариант сам")))) {
+        value = withContext(Dispatchers.IO) { voiceMethods(context) }.also { voiceMethodsCache = it }
+    }
     val chosen = methods.firstOrNull { it.id == settings.voiceMethod } ?: methods.first()
     var view by remember { mutableStateOf(VoiceView.MIC) }
     var picked by remember { mutableStateOf(false) }

@@ -48,6 +48,16 @@ fun tr(ru: String, vararg args: Any?): String {
 }
 
 internal val EN_STRINGS: Map<String, String> = hashMapOf(
+    "Не удалось открыть файл" to "Could not open the file",
+    "Нажмите клавишу: картинка, звук и вибрация" to "Tap a key: picture, sound and vibration",
+    "Убрать картинку" to "Remove picture",
+    "Выбрать звук" to "Pick a sound",
+    "Убрать звук" to "Remove sound",
+    "Прослушать" to "Play",
+    "Как обычно" to "Default",
+    "Слабая" to "Light",
+    "Средняя" to "Medium",
+    "Сильная" to "Strong",
     "Печатайте в цвете" to "Type in color",
     "Клавиатура уже выглядит красиво. Настройка займёт минуту." to "The keyboard already looks good. Setup takes one minute.",
     "Выберите стиль" to "Pick a look",

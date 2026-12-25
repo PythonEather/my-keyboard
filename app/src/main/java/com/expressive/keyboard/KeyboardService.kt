@@ -2699,8 +2699,17 @@ class ComposeKeyboardService : InputMethodService(),
             key.type == KeyType.BACKSPACE || key.type == KeyType.SHIFT
         // a theme may give a key group its own sound: the usual one is then muted for this press
         val own = if (settings.soundEnabled) ThemeSound.skin?.styleFor(key.type, key.label)?.sound else null
-        HapticsEngine.keyPress(this, inputView, if (own != null) settings.copy(soundEnabled = false) else settings, special, key.label.lowercase())
-        if (own != null) ThemeSound.play(this, own, special, settings.soundVolume)
+        // a sound or vibration the person gave this key wins over the theme and the usual ones
+        val fxId = KeyArt.id(key)
+        val mySound = settings.soundEnabled && KeySoundFx.hasSound(fxId)
+        val myVibe = if (settings.hapticsEnabled) KeySoundFx.vibes[fxId] else null
+        var fx = settings
+        if (own != null || mySound) fx = fx.copy(soundEnabled = false)
+        if (myVibe != null) fx = fx.copy(hapticsEnabled = false)
+        HapticsEngine.keyPress(this, inputView, fx, special, key.label.lowercase())
+        if (mySound) KeySoundFx.play(fxId, settings.soundVolume)
+        else if (own != null) ThemeSound.play(this, own, special, settings.soundVolume)
+        if (myVibe != null) KeySoundFx.buzz(this, myVibe)
         // only real typing lights the glow: ?123, emoji, language, shift and the panel buttons do not
         if (settings.typingGlow && (key.type == KeyType.CHARACTER || key.type == KeyType.SPACE ||
                 key.type == KeyType.BACKSPACE || key.type == KeyType.ENTER)) TypingGlow.press()
