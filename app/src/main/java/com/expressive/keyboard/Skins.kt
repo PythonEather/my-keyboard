@@ -618,6 +618,54 @@ class Backdrop {
     var frostPanels by mutableStateOf(false)
     /** Liquid glass is on: every chip, button, panel and popup is static glass (GlassEverywhere.kt). */
     var glassAll by mutableStateOf(false)
+    /** Flat liquid glass (beta 8): blur and tint only, no shine, lens, grain, rim or shadows. */
+    var flatGlass by mutableStateOf(false)
+}
+
+/** beta 8: a few finished pictures are shared by all keys that look the same (an LRU, so it cannot grow). Used on the main thread only. */
+internal class PictureLru<V>(private val max: Int) {
+    private val map = object : LinkedHashMap<Any, V>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Any, V>?): Boolean = size > max
+    }
+    operator fun get(key: Any): V? = map[key]
+    operator fun set(key: Any, value: V) { map[key] = value }
+    fun clear() = map.clear()
+}
+
+internal object SharedPictures {
+    internal val shadows = PictureLru<android.graphics.Bitmap>(48)
+    internal val overlays = PictureLru<ImageBitmap>(32)
+    fun clear() { shadows.clear(); overlays.clear() }
+}
+
+/** The key of a finished glass overlay picture: everything the picture is made of, and nothing about where the key stands. */
+private data class GlassOverlayKey(
+    val style: KeyStyle, val w: Int, val h: Int, val rect: Rect, val r: Float, val dark: Boolean,
+    val hasBackdrop: Boolean, val flat: Boolean, val density: Float
+)
+
+/**
+ * beta 8: the blurred picture of the keyboard is kept for the next time the keyboard opens. It was made again at every open (a new
+ * picture every time), and that made every glass key draw itself from scratch: 200 to 600 ms in the report.
+ */
+internal object BackdropCache {
+    private class Entry(val key: List<Any?>, val bitmap: ImageBitmap, val scale: Float)
+    private val entries = ArrayList<Entry>()
+
+    fun find(key: List<Any?>): Pair<ImageBitmap, Float>? {
+        val i = entries.indexOfFirst { it.key == key }
+        if (i < 0) return null
+        val e = entries.removeAt(i)
+        entries.add(0, e)
+        return e.bitmap to e.scale
+    }
+
+    fun put(key: List<Any?>, bitmap: ImageBitmap, scale: Float) {
+        entries.add(0, Entry(key, bitmap, scale))
+        while (entries.size > 3) entries.removeAt(entries.size - 1)
+    }
+
+    fun clear() = entries.clear()
 }
 
 internal fun DrawScope.drawSkinBackground(skin: KeyboardSkin, area: Size) {
@@ -737,9 +785,17 @@ internal class SkinKeyCache {
     /** Тени клавиши в покое — отрисованы один раз в картинку (размытие тени дорогое). */
     var shadowBmp: android.graphics.Bitmap? = null
     var shadowKey: Any? = null
-    /** A glass key at rest, drawn once into a picture (see drawRestGlass), and what it was drawn from. */
-    var glassBmp: ImageBitmap? = null
-    var glassKey: Any? = null
+    /** A glass key at rest: the shared overlay picture (see drawGlassOverlayShared) and what it was made for, compared without making a key object. */
+    var overlayBmp: ImageBitmap? = null
+    var overlayStyle: KeyStyle? = null
+    var overlayRect: Rect? = null
+    var overlayR = 0f
+    var overlayW = 0
+    var overlayH = 0
+    var overlayDark = false
+    var overlayHasBackdrop = false
+    var overlayFlat = false
+    var overlayDensity = 0f
     /** Куда нажал палец (в пикселях клавиши): блик жидкого стекла светится под пальцем. */
     var touch: Offset? = null
     /** Градиенты по размеру клавиши: создаются один раз, а не на каждый кадр. */
@@ -824,22 +880,35 @@ private fun shadowOn(nc: android.graphics.Canvas, c: SkinKeyCache, blur: Float, 
     nc.restore()
 }
 
-/** Тени и свечение клавиши в покое: рисуются один раз в картинку, дальше она просто копируется. */
+/**
+ * Тени и свечение клавиши в покое: рисуются один раз в картинку, дальше она просто копируется.
+ * beta 8: одна картинка на все одинаковые клавиши (раньше у каждой клавиши была своя).
+ */
 private fun DrawScope.restShadows(c: SkinKeyCache, key: Any, pad: Float, draw: (android.graphics.Canvas) -> Unit) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
-    var bmp = c.shadowBmp
-    if (c.shadowKey != key || bmp == null) {
-        val w = (size.width + 2 * pad).roundToInt().coerceAtLeast(1)
-        val h = (size.height + 2 * pad).roundToInt().coerceAtLeast(1)
-        bmp = bmp?.takeIf { it.width == w && it.height == h }?.also { it.eraseColor(AndroidColor.TRANSPARENT) }
-            ?: android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
-        val cv = android.graphics.Canvas(bmp)
-        cv.translate(pad, pad)
-        draw(cv)
-        c.shadowBmp = bmp
+    val mine = c.shadowBmp
+    val out: android.graphics.Bitmap
+    if (mine != null && c.shadowKey == key) {
+        out = mine
+    } else {
+        val shared = Triple(key, pad, density)
+        val found = SharedPictures.shadows[shared]
+        if (found != null) {
+            out = found
+        } else {
+            val w = (size.width + 2 * pad).roundToInt().coerceAtLeast(1)
+            val h = (size.height + 2 * pad).roundToInt().coerceAtLeast(1)
+            val made = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+            val cv = android.graphics.Canvas(made)
+            cv.translate(pad, pad)
+            draw(cv)
+            SharedPictures.shadows[shared] = made
+            out = made
+        }
+        c.shadowBmp = out
         c.shadowKey = key
     }
-    drawIntoCanvas { it.nativeCanvas.drawBitmap(bmp, -pad, -pad, null) }
+    drawIntoCanvas { it.nativeCanvas.drawBitmap(out, -pad, -pad, null) }
 }
 
 /**
@@ -880,7 +949,9 @@ internal fun DrawScope.drawSkinKey(
     val dark = base.bg.alpha < 0.05f || base.bg.luminance() < 0.4f
 
     // тень: нажатая клавиша «прижимается» к фону; свечение у контура горит всегда, у остальных — при нажатии
-    val shadow = st.shadow ?: if (material == SkinMaterial.NEUMORPH) 7f else 0f
+    // beta 8: flat glass has no shadow and no glow
+    val flatGlass = material == SkinMaterial.GLASS && backdrop?.flatGlass == true
+    val shadow = if (flatGlass) 0f else st.shadow ?: if (material == SkinMaterial.NEUMORPH) 7f else 0f
     val glowPx = 12.dp.toPx()
     val hl = PressFx.highlight
     val shadowColor = st.shadowColor ?: if (material == SkinMaterial.NEUMORPH) Color.Black.copy(alpha = if (dark) 0.55f else 0.22f)
@@ -903,12 +974,12 @@ internal fun DrawScope.drawSkinKey(
                 shadowOn(cv, c, blur, dsx * k, off + dsy * k, shadowColor)
             }
         }
-        st.glow?.let { g ->
+        (if (flatGlass) null else st.glow)?.let { g ->
             val k = if (material == SkinMaterial.OUTLINE) 0.55f + 0.45f * p * hl else p * hl
             if (k > 0.01f) shadowOn(cv, c, glowPx, 0f, 0f, g.copy(alpha = g.alpha * k))
         }
     }
-    if ((part and SKIN_SHADOW) != 0 && (shadowDp > 0f || st.glow != null)) {
+    if ((part and SKIN_SHADOW) != 0 && (shadowDp > 0f || (!flatGlass && st.glow != null))) {
         val draw: DrawScope.() -> Unit = {
             if (p < 0.01f) {
                 // в покое — готовая картинка теней; живые тени — только у нажатой клавиши
@@ -951,10 +1022,9 @@ internal fun DrawScope.drawSkinKey(
         }
         SkinMaterial.GLASS -> {
             val g = st.glass ?: GlassSpec()
-            // at rest: one picture per key. Pressed keys are drawn live, and so is everything on Android 13+ (its glass shaders
-            // cannot draw into a picture)
-            if (Build.VERSION.SDK_INT < 33 && abs(p) < 0.005f) drawRestGlass(st, g, pressed, hl, rect, r, c, backdrop, keyPos, dark)
-            else drawGlass(st, g, pressed, p, hl, rect, r, c, backdrop, keyPos, dark)
+            // beta 8: at rest the blurred background is cut on the GPU, and the rest of the glass (tint, haze, grain, lens, highlights,
+            // rim) is one picture shared by all the keys that look the same. A pressed key is drawn live.
+            drawGlass(st, g, pressed, p, hl, rect, r, c, backdrop, keyPos, dark, abs(p) < 0.005f)
         }
         SkinMaterial.BEVEL -> if (r < 0.5f) {
             // пиксельная кнопка рисуется по целым пикселям сама, вместе с рамкой
@@ -1033,47 +1103,12 @@ private fun DrawScope.drawBevel(st: KeyStyle, fill: SkinFill, pressed: SkinFill,
 }
 
 /**
- * Keys have no offscreen layer, so everything a glass key is made of (clip, cut of the blurred picture, tint, grain, lens,
- * highlights, rim) went to the GPU again in every frame, for every key. Here the same drawing is done once into a picture,
- * and a frame only copies it. It is made again when the key, its style, its place or the blurred picture changes.
+ * beta 8. Keys have no offscreen layer, so everything a glass key is made of (the cut of the blurred picture, tint, haze, grain, lens,
+ * highlights, rim) went to the GPU again in every frame, for every key. Before this, each key also made its own picture of all that on
+ * the CPU, and every time the keyboard opened all of them were made again (600 ms in one frame in the report). Now the cut of the blurred
+ * picture is a plain GPU fill, and everything above it is ONE picture for all the keys that look the same ([drawGlassOverlayShared]).
+ * [rest]: the key is not pressed, so the shared picture can be used.
  */
-private fun DrawScope.drawRestGlass(
-    st: KeyStyle,
-    g: GlassSpec,
-    pressed: SkinFill,
-    ph: Float,
-    rect: Rect,
-    r: Float,
-    c: SkinKeyCache,
-    backdrop: Backdrop?,
-    keyPos: () -> Offset?,
-    dark: Boolean
-) {
-    val source = backdrop?.bitmap
-    val pos = if (source != null) keyPos() else null
-    // room for the outer half of the outlines
-    val pad = 2.dp.toPx().roundToInt()
-    val area = size
-    val key = listOf(
-        area, rect, r, st, dark, source, backdrop?.scale, backdrop?.overWindowBlur, pos?.x?.roundToInt(), pos?.y?.roundToInt()
-    )
-    var picture = c.glassBmp
-    if (picture == null || c.glassKey != key) {
-        val w = area.width.roundToInt() + 2 * pad
-        val h = area.height.roundToInt() + 2 * pad
-        picture = picture?.takeIf { it.width == w && it.height == h }?.also { it.asAndroidBitmap().eraseColor(AndroidColor.TRANSPARENT) }
-            ?: ImageBitmap(w, h)
-        CanvasDrawScope().draw(this, layoutDirection, Canvas(picture), area) {
-            translate(pad.toFloat(), pad.toFloat()) {
-                drawGlass(st, g, pressed, 0f, ph, rect, r, c, backdrop, { pos }, dark)
-            }
-        }
-        c.glassBmp = picture
-        c.glassKey = key
-    }
-    drawImage(picture, topLeft = Offset(-pad.toFloat(), -pad.toFloat()))
-}
-
 private fun DrawScope.drawGlass(
     st: KeyStyle,
     g: GlassSpec,
@@ -1085,14 +1120,15 @@ private fun DrawScope.drawGlass(
     c: SkinKeyCache,
     backdrop: Backdrop?,
     keyPos: () -> Offset?,
-    dark: Boolean
+    dark: Boolean,
+    rest: Boolean = false
 ) {
-    if (g.opacity >= 0.99f) return drawGlassBody(st, g, pressed, p, ph, rect, r, c, backdrop, keyPos, dark)
+    if (g.opacity >= 0.99f) return drawGlassBody(st, g, pressed, p, ph, rect, r, c, backdrop, keyPos, dark, rest)
     // клавиша целиком полупрозрачная: рисуем в слой и накладываем с нужной непрозрачностью
     val paint = Paint().apply { alpha = g.opacity.coerceIn(0f, 1f) }
     drawIntoCanvas { cv ->
         cv.saveLayer(rect.inflate(4f), paint)
-        drawGlassBody(st, g, pressed, p, ph, rect, r, c, backdrop, keyPos, dark)
+        drawGlassBody(st, g, pressed, p, ph, rect, r, c, backdrop, keyPos, dark, rest)
         cv.restore()
     }
 }
@@ -1108,40 +1144,120 @@ private fun DrawScope.drawGlassBody(
     c: SkinKeyCache,
     backdrop: Backdrop?,
     keyPos: () -> Offset?,
-    dark: Boolean
+    dark: Boolean,
+    rest: Boolean
 ) {
+    val flat = backdrop?.flatGlass == true
     val bmp = backdrop?.bitmap
     val pos = if (bmp != null) keyPos() else null
     if (bmp != null && pos != null) {
         val s = backdrop.scale
         val zoom = 1f + 0.1f * g.refraction + 0.04f * p // линза чуть сильнее под пальцем
-        if (Build.VERSION.SDK_INT >= 33 && g.liquid > 0.01f && LiquidShader.draw(this, c, bmp, s, pos, rect, r, zoom, g, p, dark, backdrop.overWindowBlur)) {
+        if (!flat && Build.VERSION.SDK_INT >= 33 && g.liquid > 0.01f && LiquidShader.draw(this, c, bmp, s, pos, rect, r, zoom, g, p, dark, backdrop.overWindowBlur)) {
             // нарисовано жидким стеклом
-        } else if (Build.VERSION.SDK_INT >= 33 && g.refraction > 0.01f) {
+        } else if (!flat && Build.VERSION.SDK_INT >= 33 && g.refraction > 0.01f) {
             GlassShader.draw(this, c, bmp, s, pos, rect, r, zoom, g)
         } else {
-            val sw = (rect.width * s / zoom).coerceIn(1f, bmp.width.toFloat())
-            val sh = (rect.height * s / zoom).coerceIn(1f, bmp.height.toFloat())
-            val sx = ((pos.x + rect.center.x) * s - sw / 2f).coerceIn(0f, bmp.width - sw)
-            val sy = ((pos.y + rect.center.y) * s - sh / 2f).coerceIn(0f, bmp.height - sh)
-            clipPath(c.path) {
-                drawImage(
-                    bmp, IntOffset(sx.roundToInt(), sy.roundToInt()),
-                    IntSize(sw.roundToInt().coerceIn(1, bmp.width - sx.roundToInt()), sh.roundToInt().coerceIn(1, bmp.height - sy.roundToInt())),
-                    IntOffset(rect.left.roundToInt(), rect.top.roundToInt()),
-                    IntSize(rect.width.roundToInt(), rect.height.roundToInt()),
-                    filterQuality = FilterQuality.Low
-                )
+            // beta 8: the cut of the blurred picture is a shape filled with the picture as a paint (no clipPath, no sub-rectangle copy):
+            // one cheap GPU draw. The picture is placed the same way as before: scaled to the keyboard, moved to the key, zoomed round the key's centre.
+            if (c.bitmapFor !== bmp) {
+                c.bitmapShader = BitmapShader(bmp.asAndroidBitmap(), AndroidShader.TileMode.CLAMP, AndroidShader.TileMode.CLAMP)
+                c.bitmapFor = bmp
+            }
+            val bs = c.bitmapShader
+            if (bs != null) {
+                val z = if (flat) 1f else zoom
+                c.matrix.reset()
+                c.matrix.setScale(1f / s, 1f / s)
+                c.matrix.postTranslate(-pos.x, -pos.y)
+                c.matrix.postScale(z, z, rect.center.x, rect.center.y)
+                bs.setLocalMatrix(c.matrix)
+                drawPath(c.path, ShaderBrush(bs))
             }
         }
     }
+    if (rest) drawGlassOverlayShared(st, g, pressed, ph, rect, r, c, dark, bmp != null, flat)
+    else drawGlassOverlay(st, g, pressed, p, ph, rect, c, dark, bmp != null, flat)
+}
+
+/**
+ * beta 8: what lies over the cut of the blurred picture, for a key at rest, as one picture shared by every key with the same style and
+ * size. Many keys of a keyboard look the same, so the CPU makes a handful of pictures, not one per key, and the keyboard opening
+ * does not make them again. A frame only copies the picture.
+ */
+private fun DrawScope.drawGlassOverlayShared(
+    st: KeyStyle,
+    g: GlassSpec,
+    pressed: SkinFill,
+    ph: Float,
+    rect: Rect,
+    r: Float,
+    c: SkinKeyCache,
+    dark: Boolean,
+    hasBackdrop: Boolean,
+    flat: Boolean
+) {
+    // room for the outer half of the outlines
+    val pad = 2.dp.toPx().roundToInt()
+    val w = size.width.roundToInt() + 2 * pad
+    val h = size.height.roundToInt() + 2 * pad
+    val mine = c.overlayBmp
+    val picture: ImageBitmap
+    if (mine != null && c.overlayStyle === st && c.overlayW == w && c.overlayH == h && c.overlayR == r && c.overlayDark == dark &&
+        c.overlayHasBackdrop == hasBackdrop && c.overlayFlat == flat && c.overlayDensity == density && c.overlayRect == rect
+    ) {
+        picture = mine
+    } else {
+        val key = GlassOverlayKey(st, w, h, rect, r, dark, hasBackdrop, flat, density)
+        val found = SharedPictures.overlays[key]
+        if (found != null) {
+            picture = found
+        } else {
+            val made = ImageBitmap(w, h)
+            val area = size
+            CanvasDrawScope().draw(this, layoutDirection, Canvas(made), area) {
+                translate(pad.toFloat(), pad.toFloat()) {
+                    drawGlassOverlay(st, g, pressed, 0f, ph, rect, c, dark, hasBackdrop, flat)
+                }
+            }
+            SharedPictures.overlays[key] = made
+            picture = made
+        }
+        c.overlayBmp = picture
+        c.overlayStyle = st
+        c.overlayW = w
+        c.overlayH = h
+        c.overlayR = r
+        c.overlayDark = dark
+        c.overlayHasBackdrop = hasBackdrop
+        c.overlayFlat = flat
+        c.overlayDensity = density
+        c.overlayRect = rect
+    }
+    drawImage(picture, topLeft = Offset(-pad.toFloat(), -pad.toFloat()))
+}
+
+/** Everything over the cut of the blurred picture: tint, haze, grain, lens, press colour, finger glow, highlights, rim. Flat glass keeps the tint (and the haze if there is no picture). */
+private fun DrawScope.drawGlassOverlay(
+    st: KeyStyle,
+    g: GlassSpec,
+    pressed: SkinFill,
+    p: Float,
+    ph: Float,
+    rect: Rect,
+    c: SkinKeyCache,
+    dark: Boolean,
+    hasBackdrop: Boolean,
+    flat: Boolean
+) {
     // тонировка
     val fill = st.fill
     if (fill != null) drawPath(c.path, c.fill(fill, rect))
     else drawPath(c.path, g.tint ?: Color.White.copy(alpha = if (dark) 0.08f else 0.22f))
     // без своей подложки (окно размывает приложение под клавиатурой) клавиша — матовое стекло:
     // молочная дымка сверху вниз и зерно делают её «размытее» фона вокруг
-    val frost = if (g.liquid > 0.01f) g.frost * (1f - g.liquid) else if (bmp == null) max(g.frost, 0.35f) else g.frost
+    val frost = if (flat) (if (!hasBackdrop) 0.35f else 0f)
+    else if (g.liquid > 0.01f) g.frost * (1f - g.liquid) else if (!hasBackdrop) max(g.frost, 0.35f) else g.frost
     if (frost > 0f) {
         drawPath(c.path, c.brush(Triple("frost", rect, frost to dark)) {
             val k = if (dark) 0.55f else 1f
@@ -1152,11 +1268,11 @@ private fun DrawScope.drawGlassBody(
             )
         })
     }
-    if (g.grain > 0.01f) drawPath(c.path, PatternTiles.grain, alpha = (g.grain * if (dark) 0.7f else 0.9f).coerceAtMost(1f))
+    if (!flat && g.grain > 0.01f) drawPath(c.path, PatternTiles.grain, alpha = (g.grain * if (dark) 0.7f else 0.9f).coerceAtMost(1f))
     // приложение под клавиатурой ей недоступно, а однотонный фон при сдвиге не меняется, поэтому одного шейдера
     // не видно: преломление показывает ещё и кромка линзы, её ширина и сила зависят от ползунка
     val lens = g.refraction
-    if (lens > 0.01f) clipPath(c.path) {
+    if (!flat && lens > 0.01f) clipPath(c.path) {
         val w = min(rect.width, rect.height) * 0.6f * lens
         val brush = c.brush(Triple("lens", rect, lens to dark)) {
             Brush.linearGradient(
@@ -1169,7 +1285,7 @@ private fun DrawScope.drawGlassBody(
     if (p > 0.001f && ph > 0.001f) drawPath(c.path, c.fill(pressed, rect), alpha = 0.55f * p * ph)
     // жидкое стекло светится там, где палец: блик «перетекает» к точке нажатия
     val t = c.touch
-    if (p > 0.01f && t != null) {
+    if (!flat && p > 0.01f && t != null) {
         val rad = max(rect.width, rect.height) * 0.85f
         drawPath(
             c.path,
@@ -1177,7 +1293,7 @@ private fun DrawScope.drawGlassBody(
         )
     }
 
-    val hl = g.highlight
+    val hl = if (flat) 0f else g.highlight
     if (hl > 0f) {
         drawPath(c.path, c.brush(Triple("hl", rect, hl)) {
             Brush.verticalGradient(
@@ -1193,7 +1309,7 @@ private fun DrawScope.drawGlassBody(
             Brush.radialGradient(listOf(Color.White.copy(alpha = 0.2f * hl), Color.Transparent), spot, min(rect.width, rect.height) * 0.9f)
         })
     }
-    val rim = g.rim
+    val rim = if (flat) 0f else g.rim
     if (!dark) {
         // белый ободок на светлом фоне не виден — тонкая тёмная кромка снаружи держит форму клавиши
         drawPath(c.path, Color(0xFF1B2A4A).copy(alpha = 0.13f), style = Stroke(1.dp.toPx()))

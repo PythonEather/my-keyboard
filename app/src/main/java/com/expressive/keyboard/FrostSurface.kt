@@ -50,6 +50,6 @@ internal fun Modifier.frostSurface(shape: Shape, tint: Color, fallback: Color): 
                 filterQuality = FilterQuality.Low
             )
             drawRect(tint)
-            if (bd.glassAll) drawOutline(shape.createOutline(size, layoutDirection, this), GLASS_RIM, style = Stroke(2.dp.toPx()))
+            if (bd.glassAll && !bd.flatGlass) drawOutline(shape.createOutline(size, layoutDirection, this), GLASS_RIM, style = Stroke(2.dp.toPx()))
         }
 }

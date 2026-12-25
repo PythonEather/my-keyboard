@@ -33,6 +33,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
+import java.util.zip.Deflater
 import java.util.zip.ZipOutputStream
 
 /**
@@ -47,6 +48,8 @@ internal object FullBackup {
     private val DEVICE_PREFS = setOf("expressive_keyboard_local", "v12_safe_mode", "pocketlight_mcp")
     internal val PERSONAL_PREFS = setOf(WordPredictorEngine.DATA_PREFS, "typing_history")
     internal val PERSONAL_FILES = setOf("clip_history.json", "clips", "clip_categories.json")
+    /** Files that are already packed: storing them costs no CPU and loses nothing. */
+    private val PACKED = setOf("png", "jpg", "jpeg", "webp", "gif", "ogg", "mp3", "m4a", "aac", "mp4", "webm", "zip", "apk", "rwmod", "gz", "jar")
     private val PREF_NAME = Regex("[A-Za-z0-9._-]+")
 
     /**
@@ -58,6 +61,8 @@ internal object FullBackup {
         TypingHistory.flush(context)
         Thread.sleep(500)
         ZipOutputStream(out.buffered()).use { zip ->
+            // beta 8: fastest level (the default level used 112 s of CPU for one copy); pictures, sounds and archives are already packed, so they are only stored
+            zip.setLevel(Deflater.BEST_SPEED)
             fun text(name: String, value: String) {
                 zip.putNextEntry(ZipEntry(name))
                 zip.write(value.toByteArray(Charsets.UTF_8))
@@ -103,8 +108,20 @@ internal object FullBackup {
                 val path = file.relativeTo(root).invariantSeparatorsPath
                 val top = path.substringBefore('/')
                 if ((personal || top !in PERSONAL_FILES) && (parts == null || BackupParts.ofFile(top) in parts)) {
+                    zip.setLevel(if (file.extension.lowercase() in PACKED) Deflater.NO_COMPRESSION else Deflater.BEST_SPEED)
                     zip.putNextEntry(ZipEntry("files/$path"))
-                    file.inputStream().use { it.copyTo(zip) }
+                    // beta 8: the pause check runs every 256 KB inside a big file too, not only between files
+                    file.inputStream().use { input ->
+                        val buf = ByteArray(64 * 1024)
+                        var sinceCheck = 0
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            zip.write(buf, 0, n)
+                            sinceCheck += n
+                            if (sinceCheck >= 256 * 1024) { sinceCheck = 0; between?.invoke() }
+                        }
+                    }
                     zip.closeEntry()
                 }
             }

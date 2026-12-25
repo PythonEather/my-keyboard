@@ -2484,7 +2484,8 @@ class ComposeKeyboardService : InputMethodService(),
         if (!flags.suggestions || kb.language.composer != Composer.NONE) return false
         val pos = expSelStart
         if (pos < 2 || expSelEnd != pos) return false
-        val before = ic.timedBefore(48, "resumeWordAfterDelete")?.toString() ?: return false
+        // beta 8: the answer is waited for 40 ms at most (a slow app froze the delete key for up to 965 ms); no answer = a plain delete
+        val before = readBeforeBounded(ic, 48, "resumeWordAfterDelete", 40L) ?: return false
         val last = before.lastOrNull() ?: return false
         if (last.isSurrogate() || isWordLetter(last) || last.isDigit()) return false
         val rest = before.dropLast(1)

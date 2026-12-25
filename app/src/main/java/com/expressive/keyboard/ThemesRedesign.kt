@@ -453,6 +453,19 @@ internal fun ThemesGalleryTab(settings: KeyboardSettings, onNavigate: (SettingsP
                 }
                 Switch(checked = settings.liquidGlass, onCheckedChange = { KeyboardPrefs.edit(context) { putBoolean("liquid_glass", it) } })
             }
+            // beta 8: only shown while Liquid Glass is on
+            if (settings.liquidGlass && settings.canUseLiquidGlass) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(Modifier.weight(1f).padding(start = 66.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(uiL("Flat glass", "Плоское стекло"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            uiL("Keeps the blur and tint, drops the shine, lens, grain, shadows and bright rim", "Остаются размытие и оттенок, без блика, линзы, зерна, теней и яркого ободка"),
+                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = settings.flatGlass, onCheckedChange = { KeyboardPrefs.edit(context) { putBoolean("flat_glass", it) } })
+                }
+            }
             if (!settings.staticGlassOnly) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Column(Modifier.weight(1f).padding(start = 66.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {

@@ -253,6 +253,7 @@ fun KeyboardRoot(
         SideEffect {
             backdrop.frostPanels = settings.frostPanels
             backdrop.glassAll = glassAll
+            backdrop.flatGlass = glassAll && settings.flatGlass
         }
         LaunchedEffect(
             skin, image, palette.background, settings.bgDim, settings.photoFrame, rootSize, blurDp, settings.liquidGlass, settings.canUseLiquidGlass,
@@ -264,16 +265,28 @@ fun KeyboardRoot(
                 backdrop.bitmap = null
                 return@LaunchedEffect
             }
+            // static liquid glass always gets some frost, even if the theme asks for clear glass
+            val liquidMin = if (settings.liquidGlass && settings.staticGlassOnly && settings.canUseLiquidGlass) 10f else 0f
+            // static frosted glass: the glass containers are frozen at the blur the user chose (a frosted toolbar or panel alone gets a medium one)
+            val frostMin = if (settings.bgFrostStatic && settings.bgBlurDp > 0.5f) settings.bgBlurDp else if (partsFrost) 12f else 0f
+            val minBlur = max(liquidMin, frostMin)
+            // beta 8: the picture made last time is used again when nothing it is made from has changed (it was made at every open)
+            val cacheKey = listOf(
+                skin, image != null, settings.bgImageVersion, palette.background, settings.bgDim, settings.photoFrame,
+                rootSize, density.density, minBlur, glassAll
+            )
+            val hit = BackdropCache.find(cacheKey)
+            if (hit != null) {
+                backdrop.scale = hit.second
+                backdrop.bitmap = hit.first
+                return@LaunchedEffect
+            }
             // окно раскладывается за несколько кадров: пауза не даёт перерисовывать подложку на каждый промежуточный размер
             delay(50L)
             val (bmp, s) = withContext(Dispatchers.Default) {
-                // static liquid glass always gets some frost, even if the theme asks for clear glass
-                val liquidMin = if (settings.liquidGlass && settings.staticGlassOnly && settings.canUseLiquidGlass) 10f else 0f
-                // static frosted glass: the glass containers are frozen at the blur the user chose (a frosted toolbar or panel alone gets a medium one)
-                val frostMin = if (settings.bgFrostStatic && settings.bgBlurDp > 0.5f) settings.bgBlurDp else if (partsFrost) 12f else 0f
-                val minBlur = max(liquidMin, frostMin)
                 renderBackdrop(rootSize.width, rootSize.height, density, skin, palette.background, image, settings.photoFrame, settings.bgDim, minBlur, vivid = glassAll)
             }
+            BackdropCache.put(cacheKey, bmp, s)
             backdrop.scale = s
             backdrop.bitmap = bmp
         }
