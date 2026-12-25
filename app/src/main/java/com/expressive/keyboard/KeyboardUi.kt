@@ -259,14 +259,14 @@ fun KeyboardRoot(
             skin, image, palette.background, settings.bgDim, settings.photoFrame, rootSize, blurDp, settings.liquidGlass, settings.canUseLiquidGlass,
             settings.bgFrostStatic, settings.bgBlurDp, partsFrost
         ) {
-            val needsBackdrop = skin != null && (skin.usesGlass || partsFrost) && (blurDp == null || (skin.usesLiquid && Build.VERSION.SDK_INT >= 33))
+            val needsBackdrop = skin != null && (skin.usesGlass || partsFrost) && (blurDp == null || skin.usesLiquid)
             backdrop.overWindowBlur = blurDp != null
             if (skin == null || !needsBackdrop || rootSize.width == 0 || rootSize.height == 0) {
                 backdrop.bitmap = null
                 return@LaunchedEffect
             }
             // static liquid glass always gets some frost, even if the theme asks for clear glass
-            val liquidMin = if (settings.liquidGlass && settings.staticGlassOnly && settings.canUseLiquidGlass) 10f else 0f
+            val liquidMin = if (settings.liquidGlass && settings.staticGlassOnly && settings.canUseLiquidGlass) 4f else 0f
             // static frosted glass: the glass containers are frozen at the blur the user chose (a frosted toolbar or panel alone gets a medium one)
             val frostMin = if (settings.bgFrostStatic && settings.bgBlurDp > 0.5f) settings.bgBlurDp else if (partsFrost) 12f else 0f
             val minBlur = max(liquidMin, frostMin)

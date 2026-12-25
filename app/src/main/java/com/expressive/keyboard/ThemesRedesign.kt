@@ -445,7 +445,7 @@ internal fun ThemesGalleryTab(settings: KeyboardSettings, onNavigate: (SettingsP
                     val hint = when {
                         !settings.canUseLiquidGlass -> uiL("Needs a background picture", "Нужна картинка на фоне")
                         !settings.staticGlassOnly -> uiL("Glass lenses on any theme", "Стеклянные линзы на любой теме")
-                        else -> uiL("Static glass on any theme", "Статичное стекло на любой теме")
+                        else -> uiL("Bevel glass on any theme (GPU)", "Стекло с преломлением на любой теме (GPU)")
                     }
                     Box(Modifier.clip(CircleShape).background(cs.secondaryContainer.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 5.dp)) {
                         Text(hint, style = MaterialTheme.typography.labelMedium, color = cs.onSecondaryContainer, maxLines = 2)

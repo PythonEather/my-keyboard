@@ -1159,6 +1159,10 @@ private fun DrawScope.drawGlassBody(
             // нарисовано жидким стеклом
         } else if (!flat && Build.VERSION.SDK_INT >= 33 && g.refraction > 0.01f) {
             GlassShader.draw(this, c, bmp, s, pos, rect, r, zoom, g)
+        } else if (!flat && Build.VERSION.SDK_INT < 33 && (g.liquid > 0.01f || g.refraction > 0.01f) &&
+            drawGpuGlass(c, bmp, s, pos, rect, r, g, p, dark, backdrop.overWindowBlur)
+        ) {
+            // Android 8-12: the same bevel refraction, shaded by OpenGL ES (GlGlass.kt)
         } else {
             // beta 8: the cut of the blurred picture is a shape filled with the picture as a paint (no clipPath, no sub-rectangle copy):
             // one cheap GPU draw. The picture is placed the same way as before: scaled to the keyboard, moved to the key, zoomed round the key's centre.
@@ -1180,6 +1184,26 @@ private fun DrawScope.drawGlassBody(
     }
     if (rest) drawGlassOverlayShared(st, g, pressed, ph, rect, r, c, dark, bmp != null, flat)
     else drawGlassOverlay(st, g, pressed, p, ph, rect, c, dark, bmp != null, flat)
+}
+
+/** The GPU picture of this key, with the pressed one faded over it. False = not available, draw the plain cut. */
+private fun DrawScope.drawGpuGlass(
+    c: SkinKeyCache, bmp: ImageBitmap, s: Float, pos: Offset, rect: Rect, r: Float, g: GlassSpec, p: Float,
+    dark: Boolean, overWindowBlur: Boolean
+): Boolean {
+    val zoom = 1f + 0.1f * g.refraction
+    val key = GlassBakeKey(rect, pos, r, zoom, g, dark, overWindowBlur, 0f, density)
+    val rest = GlGlass.picture(bmp, s, key) ?: return false
+    fun put(picture: ImageBitmap, alpha: Float) {
+        val shader = BitmapShader(picture.asAndroidBitmap(), AndroidShader.TileMode.CLAMP, AndroidShader.TileMode.CLAMP)
+        c.matrix.reset()
+        c.matrix.setTranslate(rect.left, rect.top)
+        shader.setLocalMatrix(c.matrix)
+        drawPath(c.path, ShaderBrush(shader), alpha = alpha)
+    }
+    put(rest, 1f)
+    if (p > 0.001f) GlGlass.picture(bmp, s, key.copy(zoom = zoom + 0.04f, press = 1f))?.let { put(it, p.coerceAtMost(1f)) }
+    return true
 }
 
 /**
