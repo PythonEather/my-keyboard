@@ -586,6 +586,9 @@ object ThemeEditor {
         return parsed
     }
 
+    /** The theme as it is now, parsed once per change. Read only. */
+    fun view(): JSONObject = peek()
+
     /** Variables of the variant being edited (dark ones lie over the light ones). */
     fun vars(): Map<String, String> {
         val r = peek()
@@ -770,69 +773,6 @@ internal val GROUPS = listOf(
     "backspace" to "Стереть", "mode" to "?123", "globe" to "Язык", "emoji" to "Эмодзи", "space" to "Пробел", "enter" to "Enter"
 )
 
-/** Все свойства стиля группы клавиш (или подсказки, кнопок, панели). */
-@Composable
-internal fun StyleEditor(path: List<String>, full: Boolean, simple: Boolean = false) {
-    if (simple) {
-        EFill(path, "background", "Заливка")
-        EColor(path, "text", "Цвет текста")
-        EColor(path, "border", "Цвет контура")
-        ESlider(path, "borderWidth", "Толщина контура", 0f..6f, "dp1")
-        ESlider(path, "radius", "Скругление", 0f..40f, "dp")
-        return
-    }
-    val material = (ThemeEditor.get(path, "material") ?: ThemeEditor.inherited(path, "material"))?.toString()
-    EChoice(
-        path, "material", "Материал",
-        listOf("" to "Как у всех", "solid" to "Сплошной", "glass" to "Стекло", "outline" to "Контур", "neumorph" to "Неоморфизм", "bevel" to "Пиксельный", "none" to "Без фона")
-    )
-    EFill(path, "background", "Заливка")
-    if (path.first() != "panel") EFill(path, "pressedBackground", "Заливка при нажатии")
-    EColor(path, "text", "Цвет текста")
-    if (full || path.first() == "popup") EColor(path, "pressedText", "Текст при нажатии")
-    EColor(path, "border", "Цвет контура")
-    ESlider(path, "borderWidth", "Толщина контура", 0f..6f, "dp1")
-    EChoice(path, "borderStyle", "Вид контура", listOf("" to "Как у всех", "solid" to "Сплошной", "dots" to "Точки", "dashed" to "Пунктир"))
-    ESlider(path, "radius", "Скругление", 0f..40f, "dp")
-    if (full) {
-        ESlider(path, "pressedRadius", "Скругление при нажатии", 0f..40f, "dp")
-        EChoice(path, "shape", "Форма", listOf("" to "Как у всех", "rounded" to "Скруглённая", "pill" to "Капсула", "cut" to "Срезанные углы", "squircle" to "Сквиркл", "wavy" to "Волна"))
-        ESlider(path, "shadow", "Тень", 0f..16f, "dp")
-        ESlider(path, "shadowY", "Сдвиг тени", -8f..8f, "dp")
-        EColor(path, "shadowColor", "Цвет тени")
-        EColor(path, "glow", "Свечение")
-        EColor(path, "textGlow", "Свечение текста")
-        EColor(path, "textShadow", "Тень букв (без размытия)")
-        ESlider(path, "fontScale", "Размер букв", 0.5f..1.6f, "x")
-        ESlider(path, "fontWeight", "Толщина букв", 100f..900f, "int", steps = 7)
-        EToggle(path, "italic", "Курсив")
-        EChoice(path, "labelEffect", "Буквы", listOf("" to "Как у всех", "none" to "Обычные", "dots" to "Из точек"))
-        EText(path, "label", "Своя подпись (служебные клавиши)")
-        EChoice(path, "press", "Анимация нажатия", listOf("" to "Как у всех", "scale" to "Сжатие", "jelly" to "Желе", "bounce" to "Пружина", "sink" to "Вдавливание", "none" to "Нет"))
-        ESlider(path, "pressScale", "Масштаб при нажатии", 0.8f..1.2f, "x")
-        ESlider(path, "inset", "Отступ внутри ячейки", 0f..8f, "dp1")
-        if (material == "bevel") ESlider(path, "bevel", "Объём кромки", 0f..6f, "dp1")
-        EToggle(path, "hideHint", "Скрыть символ-подсказку в углу")
-    }
-    if (material == "glass") {
-        val g = path + "glass"
-        ESlider(g, "frost", "Размытие (матовость)", 0f..1f, "pct")
-        ESlider(g, "grain", "Зерно", 0f..1f, "pct")
-        ESlider(g, "refraction", "Преломление", 0f..1f, "pct")
-        ESlider(g, "highlight", "Блик", 0f..1f, "pct")
-        ESlider(g, "rim", "Ободок", 0f..1f, "pct")
-        ESlider(g, "dispersion", "Радужная кайма", 0f..1f, "pct")
-        ESlider(g, "blur", "Размытие фона под стеклом", 0f..40f, "dp")
-        EColor(g, "tint", "Оттенок стекла")
-    }
-    ActionItem(Icons.Rounded.RestartAlt, "Сбросить эту группу", null, onClick = {
-        ThemeEditor.update { o ->
-            val parent = ThemeEditor.target(o, path.dropLast(1), false)
-            parent?.remove(path.last())
-        }
-    })
-}
-
 // ----------------------------------------------------------------------- поля редактора
 
 private fun colorString(argb: Int): String = String.format("#%08X", argb)
@@ -852,8 +792,8 @@ internal fun EColor(path: List<String>, field: String, title: String) {
                 Text(tr(title), style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
                 Text(
                     when {
-                        own != null -> colorString(own)
-                        inh != null -> tr("Как в светлой")
+                        own != null -> ts("Свой цвет", "Changed")
+                        inh != null -> ts("Как днём", "Same as day")
                         else -> ts("Обычный", "Normal")
                     },
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
@@ -923,12 +863,12 @@ internal fun EFill(path: List<String>, field: String, title: String) {
     GroupItem {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tr(title), style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
-            ButtonGroup(listOf("" to "Нет", "solid" to "Цвет", "gradient" to "Градиент", "pattern" to "Узор"), kind) { k ->
+            ButtonGroup(listOf("" to ts("Обычный", "Normal"), "solid" to ts("Один цвет", "One colour"), "gradient" to ts("Переход", "Fade"), "pattern" to ts("Узор", "Pattern")), kind) { k ->
                 val base = colors.ifEmpty { listOf(0xFFFFFFFF.toInt()) }
                 write(k, if (k == "solid") base.take(1) else if (base.size < 2) base + base.first() else base)
             }
             if (own != null && ThemeEditor.editDark) {
-                TextButton(onClick = { ThemeEditor.set(path, field, null) }) { Text(tr("Как в светлой версии")) }
+                TextButton(onClick = { ThemeEditor.set(path, field, null) }) { Text(ts("Как в дневном виде", "Use the day look")) }
             }
             if (kind == "solid") StudioVarChips(path, field)
             if (kind.isNotEmpty()) {
@@ -950,18 +890,18 @@ internal fun EFill(path: List<String>, field: String, title: String) {
             }
             if (kind == "gradient") {
                 var angle by remember(path, field, obj?.optDouble("angle", 90.0)) { mutableFloatStateOf(obj?.optDouble("angle", 90.0)?.toFloat() ?: 90f) }
-                Text(tr("Направление") + " · ${angle.roundToInt()}°", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                Text(ts("Куда идёт переход", "Fade direction") + " · ${angle.roundToInt()}°", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
                 Slider(value = angle, onValueChange = { angle = it }, onValueChangeFinished = { write(kind, colors) { it.put("angle", angle.roundToInt()) } }, valueRange = 0f..360f)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = obj?.optString("type") == "radial", onCheckedChange = { r -> write(kind, colors) { it.put("type", if (r) "radial" else "linear") } })
-                    Text(tr("Из центра"))
+                    Text(ts("Круг из середины", "Circle from the middle"))
                 }
             }
             if (kind == "pattern") {
                 val pk = obj?.optString("pattern") ?: "pixels"
-                ButtonGroup(listOf("pixels" to "Пиксели", "planks" to "Доски", "dots" to "Точки"), pk) { k -> write(kind, colors) { it.put("pattern", k) } }
+                ButtonGroup(listOf("pixels" to ts("Пиксели", "Pixels"), "planks" to ts("Доски", "Planks"), "dots" to ts("Точки", "Dots")), pk) { k -> write(kind, colors) { it.put("pattern", k) } }
                 var cell by remember(path, field, obj?.optDouble("cell", 3.0)) { mutableFloatStateOf(obj?.optDouble("cell", 3.0)?.toFloat() ?: 3f) }
-                Text(tr("Размер клетки") + " · ${cell.roundToInt()} dp", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                Text(ts("Размер узора", "Pattern size") + " · ${cell.roundToInt()} dp", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
                 Slider(value = cell, onValueChange = { cell = it }, onValueChangeFinished = { write(kind, colors) { it.put("cell", cell.roundToInt()) } }, valueRange = 1f..16f)
             }
         }
@@ -1018,7 +958,7 @@ internal fun EChoice(path: List<String>, field: String, title: String, options: 
 }
 
 @Composable
-private fun EToggle(path: List<String>, field: String, title: String) {
+internal fun EToggle(path: List<String>, field: String, title: String) {
     val v = ThemeEditor.get(path, field) == true
     ToggleItem(Icons.Rounded.ToggleOn, title, null, v) { ThemeEditor.set(path, field, if (it) true else null) }
 }
@@ -1031,7 +971,7 @@ internal fun EToggleNum(path: List<String>, field: String, title: String, defaul
 }
 
 @Composable
-private fun EText(path: List<String>, field: String, title: String) {
+internal fun EText(path: List<String>, field: String, title: String) {
     val v = ThemeEditor.get(path, field)?.toString().orEmpty()
     GroupItem {
         OutlinedTextField(

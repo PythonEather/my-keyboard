@@ -281,7 +281,7 @@ internal fun StudioVariables() {
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
     val vars = ThemeEditor.vars()
-    SettingsSection(ts("Переменные цвета", "Colour variables")) {
+    SettingsSection(ts("Общие цвета", "Shared colours")) {
         vars.forEach { (name, value) ->
             GroupItem(onClick = { editing = name }) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -294,12 +294,12 @@ internal fun StudioVariables() {
         }
         GroupItem {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { makeVariables() }, modifier = Modifier.fillMaxWidth()) { Text(ts("Цвета темы → в переменные", "Turn theme colours into variables")) }
-                OutlinedButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text(ts("Новая переменная", "New variable")) }
+                Button(onClick = { makeVariables() }, modifier = Modifier.fillMaxWidth()) { Text(ts("Сделать цвета темы общими", "Make shared colours from this theme")) }
+                OutlinedButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text(ts("Новый общий цвет", "New shared colour")) }
             }
         }
     }
-    if (adding) TextInputDialog(ts("Новая переменная", "New variable"), "", ts("Имя латиницей", "Name, Latin letters"), onDismiss = { adding = false }) { t ->
+    if (adding) TextInputDialog(ts("Новый общий цвет", "New shared colour"), "", ts("Имя латиницей", "A short name, letters only"), onDismiss = { adding = false }) { t ->
         adding = false
         val name = t.filter { it.isLetterOrDigit() || it == '_' }.take(20)
         if (name.isNotEmpty()) { ThemeEditor.set(listOf("vars"), name, "#FF4F6BFF"); editing = name }
@@ -321,7 +321,7 @@ internal fun StudioOrbs() {
     val orbs = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
     fun write(list: List<JSONObject>) = ThemeEditor.set(listOf("keyboard"), "orbs", if (list.isEmpty()) null else JSONArray(list))
     fun change(i: Int, key: String, value: Any) = write(orbs.mapIndexed { n, o -> if (n == i) JSONObject(o.toString()).put(key, value) else o })
-    SettingsSection(ts("Световые пятна", "Light orbs")) {
+    SettingsSection(ts("Пятна", "Your spots")) {
         orbs.forEachIndexed { i, orb ->
             GroupItem {
                 Column(Modifier.padding(16.dp)) {
@@ -332,7 +332,7 @@ internal fun StudioOrbs() {
                     }
                     listOf("x" to 0f..1f, "y" to 0f..1f, "r" to 0.05f..1f).forEach { (k, range) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (k == "r") ts("Размер", "Size") else k.uppercase(), Modifier.width(56.dp))
+                            Text(if (k == "r") ts("Размер", "Size") else if (k == "x") ts("⇆", "⇆") else ts("⇅", "⇅"), Modifier.width(56.dp))
                             var local by remember(i, k, orb.optDouble(k, 0.5)) { mutableFloatStateOf(orb.optDouble(k, 0.5).toFloat().coerceIn(range)) }
                             Slider(value = local, onValueChange = { local = it }, onValueChangeFinished = { change(i, k, (local * 100).roundToInt() / 100.0) }, valueRange = range)
                         }
@@ -344,11 +344,11 @@ internal fun StudioOrbs() {
             OutlinedButton(
                 onClick = { write(orbs + JSONObject().put("color", "#804F6BFF").put("x", 0.25 + 0.2 * (orbs.size % 4)).put("y", 0.4).put("r", 0.35)) },
                 modifier = Modifier.fillMaxWidth().padding(16.dp)
-            ) { Text(ts("Добавить пятно", "Add orb")) }
+            ) { Text(ts("Добавить пятно", "Add a glowing spot")) }
         }
     }
     picking?.let { i ->
-        ColorPickerDialog(ts("Цвет пятна", "Orb colour"), ThemeEditor.color(orbs.getOrNull(i)?.optString("color")) ?: 0x804F6BFF.toInt(), allowAuto = false, onDismiss = { picking = null }, withAlpha = true) { c ->
+        ColorPickerDialog(ts("Цвет пятна", "Spot colour"), ThemeEditor.color(orbs.getOrNull(i)?.optString("color")) ?: 0x804F6BFF.toInt(), allowAuto = false, onDismiss = { picking = null }, withAlpha = true) { c ->
             change(i, "color", hex(c))
             picking = null
         }
@@ -391,11 +391,11 @@ internal fun StudioMedia() {
         }
     }
     val pickPicture = rememberThemePicturePicker { ThemeEditor.set(listOf("keyboard"), "image", it) }
-    SettingsSection(ts("Медиа", "Media")) {
+    SettingsSection(ts("Из фото", "From a photo")) {
         GroupItem {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { palettePick.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Text(ts("Палитра из фото", "Palette from a photo")) }
-                OutlinedButton(onClick = pickPicture, modifier = Modifier.fillMaxWidth()) { Text(ts("Картинка фона темы", "Theme background picture")) }
+                Button(onClick = { palettePick.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Text(ts("Подобрать цвета по фото", "Pick colours from a photo")) }
+                OutlinedButton(onClick = pickPicture, modifier = Modifier.fillMaxWidth()) { Text(ts("Фото позади клавиш", "Put a photo behind the keys")) }
                 if (ThemeEditor.get(listOf("keyboard"), "image") != null) {
                     TextButton(onClick = { ThemeEditor.set(listOf("keyboard"), "image", null) }, modifier = Modifier.fillMaxWidth()) { Text(ts("Убрать картинку", "Remove picture")) }
                 }
@@ -423,52 +423,16 @@ internal fun StudioExport() {
             z.finish()
         }
     }
-    val name = ThemeEditor.root().optString("name").replace(Regex("[^\\p{L}\\p{N} _-]"), "").trim().ifEmpty { "theme" }
+    val name = ThemeEditor.view().optString("name").replace(Regex("[^\\p{L}\\p{N} _-]"), "").trim().ifEmpty { "theme" }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { json.launch("$name.json") }, modifier = Modifier.weight(1f)) { Text(ts("Сохранить .json", "Save .json")) }
-        OutlinedButton(onClick = { zip.launch("$name.zip") }, modifier = Modifier.weight(1f)) { Text(ts("Сохранить .zip", "Save .zip")) }
+        OutlinedButton(onClick = { json.launch("$name.json") }, modifier = Modifier.weight(1f)) { Text(ts("Файл темы", "Theme file")) }
+        OutlinedButton(onClick = { zip.launch("$name.zip") }, modifier = Modifier.weight(1f)) { Text(ts("Архив .zip", "Zip file")) }
     }
 }
 
 // ------------------------------------------------------------------ undo, layers, key tools
 
 /** The layer tree: tap a layer to edit it. */
-@Composable
-internal fun StudioLayers(onOpen: (section: String, group: String?) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    val root = ThemeEditor.root()
-    val custom = ThemeEditor.target(root, listOf("keys"), false)?.keys()?.asSequence()?.filter { it.startsWith("key:") }?.toList().orEmpty()
-    fun own(group: String) = (ThemeEditor.target(root, listOf("keys", group), false)?.length() ?: 0) > 0
-    TextButton(onClick = { open = !open }) {
-        Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
-        Text(ts("Слои", "Layers"))
-    }
-    if (!open) return
-    @Composable
-    fun layer(title: String, depth: Int, section: String, group: String? = null) {
-        val selected = group != null && group == ThemeEditor.group
-        Text(
-            (if (group != null && own(group)) "● " else "○ ") + title,
-            Modifier.fillMaxWidth().clickable { onOpen(section, group) }.padding(start = (12 + depth * 18).dp, top = 7.dp, bottom = 7.dp),
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-        )
-    }
-    Column {
-        layer(ts("Фон", "Background"), 0, "colors")
-        layer(ts("Пятна и картинка", "Orbs and picture"), 1, "studio")
-        layer(ts("Все клавиши", "All keys"), 0, "keys", "*")
-        layer(ts("Буквы", "Letters"), 1, "keys", "letter")
-        layer(ts("Цифры", "Digits"), 2, "keys", "digit")
-        layer(ts("Служебные", "Function keys"), 1, "keys", "func")
-        listOf("shift" to "Shift", "backspace" to "Backspace", "mode" to "?123", "globe" to "Globe", "emoji" to "Emoji")
-            .forEach { (id, title) -> layer(title, 2, "keys", id) }
-        layer("Space", 1, "keys", "space")
-        layer("Enter", 1, "keys", "enter")
-        custom.forEach { layer(it.removePrefix("key:"), 1, "keys", it) }
-        layer(ts("Панели и подсказки", "Panels and popups"), 0, "panels")
-    }
-}
-
 /** Copy and paste of a group's style, and the sound of the group. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -482,14 +446,14 @@ internal fun StudioKeyTools(group: String, settings: KeyboardSettings) {
                 OutlinedButton(
                     onClick = { ThemeEditor.copied = ThemeEditor.target(ThemeEditor.root(), path, false)?.toString() ?: "{}" },
                     modifier = Modifier.weight(1f)
-                ) { Text(ts("Копировать стиль", "Copy style")) }
+                ) { Text(ts("Копировать вид", "Copy this look")) }
                 Button(
                     onClick = {
                         val style = ThemeEditor.copied
                         if (style != null) ThemeEditor.update { ThemeEditor.target(it, listOf("keys"), true)!!.put(group, JSONObject(style)) }
                     },
                     enabled = ThemeEditor.copied != null, modifier = Modifier.weight(1f)
-                ) { Text(ts("Вставить", "Paste")) }
+                ) { Text(ts("Вставить", "Paste look")) }
             }
             Text(ts("Звук клавиши", "Key sound"), style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
