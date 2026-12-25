@@ -567,9 +567,9 @@ internal fun LayoutEditorPage(settings: KeyboardSettings) {
             "Любые ряды и клавиши: ширина, высота, форма, цвет, команды (Home, Copy…), свои символы при удержании. Можно вставить готовый макет",
             onClick = { fullEdit = true }
         )
-        if (fullActive || user.containsKey(id) || (hasNumbers && user.containsKey(UserLayouts.NUMBERS))) {
+        if (fullActive || user.containsKey(id) || user.containsKey(KeySizes.PREFIX + id) || (hasNumbers && user.containsKey(UserLayouts.NUMBERS))) {
             ActionItem(Icons.Rounded.RestartAlt, "Вернуть как было", "Только для этой раскладки", onClick = {
-                var next = user - id - fullId
+                var next = user - id - fullId - (KeySizes.PREFIX + id)
                 if (hasNumbers) next = next - UserLayouts.NUMBERS
                 UserLayouts.save(context, next, id, null)
                 selected = null

@@ -833,7 +833,7 @@ class ComposeKeyboardService : InputMethodService(),
 
     override fun onFinishInputView(finishingInput: Boolean) {
         ThemeEditor.liveInput = false
-        ControlCenter.close()
+        KeyEdit.off()
         super.onFinishInputView(finishingInput)
         WindowTrace.add("input view finish, finishingInput=$finishingInput")
         TypingHistory.flush(this)

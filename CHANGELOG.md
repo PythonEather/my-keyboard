@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta4
+
+Edit keys toolbar button: move and resize keys on the keyboard itself; Control centre removed. Full notes: `release-notes/12.2.1beta4.md`.
+
 ## 12.2.1beta3
 
 Control centre toolbar button with resizable tiles; theme editor fixes for the disappearing keyboard, slider lag and confusing options. Full notes: `release-notes/12.2.1beta3.md`.

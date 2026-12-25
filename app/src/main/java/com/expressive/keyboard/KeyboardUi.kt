@@ -836,7 +836,7 @@ internal fun KeyboardScreen(
         if (settings.popupShapePreset.isEmpty()) spec else WavySpec.of(ExpressiveShapePreset.fromId(settings.popupShapePreset))
     }
     val panel = state.panel
-    LaunchedEffect(panel) { if (panel != ActivePanel.KEYBOARD) ControlCenter.close() }
+    LaunchedEffect(panel) { if (panel != ActivePanel.KEYBOARD) KeyEdit.off() }
     val lang = remember(state.language, settings.langLayouts, Languages.extra) {
         Languages.applyUserLayouts(settings.langLayouts)
         Languages.withUser(state.language)
@@ -1004,7 +1004,6 @@ internal fun KeyboardScreen(
                 } else {
                     PanelBody(body, state, lang, actions, voice, settings, palette, font, spec, popup, layer, glide)
                 }
-                if (ControlCenter.open) ControlCenterPanel(state, actions, settings, palette, Modifier.matchParentSize())
             }
         }
         GlideTrailLayer(glide, trailColor, settings.glideTrail)
@@ -1148,14 +1147,28 @@ internal fun KeyGrid(
     }
     val padRows = remember(state.phoneField) { KeyboardLayouts.numberPad(state.phoneField) }
     val baseRows = if (state.numberPad) padRows else letterRows
-    val rows = remember(baseRows, split) { if (split) KeyboardLayouts.split(baseRows) else baseRows }
+    // own key sizes, and editing them on the keyboard itself
+    val layoutId = KeyboardLayouts.userLayoutId(lang, page)
+    val saved = remember(settings.userLayouts, layoutId) { KeySizes.parse(settings.userLayoutMap[KeySizes.PREFIX + layoutId]) }
+    val draft = KeyEdit.draft
+    val sizes = if (draft != null && draft.first == layoutId) draft.second else saved
+    val sized = remember(baseRows, sizes, state.numberPad) { if (state.numberPad) baseRows else KeySizes.apply(baseRows, sizes) }
+    val rows = remember(sized, split) { if (split) KeyboardLayouts.split(sized) else sized }
+    val editingKeys = KeyEdit.on && !state.numberPad && !split && !editingTheme
+    val keyIds = if (editingKeys) remember(baseRows) { KeySizes.ids(baseRows) } else null
+    LaunchedEffect(settings.userLayouts) { KeyEdit.draft = null }
+    val editEnter = animateFloatAsState(if (editingKeys) 1f else 0f, spring(dampingRatio = 0.5f, stiffness = 420f), label = "keyEditIn")
+    val wiggle: State<Float>? = if (editingKeys && settings.panelAnimations) {
+        rememberInfiniteTransition(label = "keyWiggle").animateFloat(0f, 1f, infiniteRepeatable(tween(520, easing = LinearEasing)), label = "keyWigglePhase")
+    } else null
+    val editContext = LocalContext.current
     // удержание как в Gboard: символ с того же места на странице «?123»
-    val holdSymbols = remember(lang, page, settings.holdMode, baseRows, pluginLayouts, settings.userLayouts) {
+    val holdSymbols = remember(lang, page, settings.holdMode, sized, pluginLayouts, settings.userLayouts) {
         if (settings.holdMode != "SYMBOLS" || page != 0) emptyMap()
-        else KeyboardLayouts.holdSymbols(baseRows, KeyboardLayouts.rows(lang, 1, false, user = settings.userLayoutMap))
+        else KeyboardLayouts.holdSymbols(sized, KeyboardLayouts.rows(lang, 1, false, user = settings.userLayoutMap))
     }
     val upper = shift != ShiftState.OFF && page == 0
-    val glideEnabled = settings.glideTyping && state.glideAllowed && page == 0 && lang.composer == Composer.NONE
+    val glideEnabled = !editingKeys && settings.glideTyping && state.glideAllowed && page == 0 && lang.composer == Composer.NONE
     val dense = page == 0 && rows.any { r -> r.keys.count { it.type == KeyType.CHARACTER } >= 11 }
     val hSpace = (if (dense) min(settings.keySpacingDp, 4f) else settings.keySpacingDp).dp
 
@@ -1175,17 +1188,21 @@ internal fun KeyGrid(
         Modifier.fillMaxSize().graphicsLayer { alpha = pageFade.value },
         verticalArrangement = Arrangement.spacedBy(settings.rowSpacingDp.dp)
     ) {
-        rows.forEach { row ->
+        rows.forEachIndexed { rowIndex, row ->
+            val rowName = "row#" + (rows.lastIndex - rowIndex)
+            val rowScale = if (state.numberPad) 1f else sizes[rowName] ?: 1f
+            val rowTotal = row.keys.fold(0f) { sum, k -> sum + k.weight }
+            val dragHere = editingKeys && keyIds?.getOrNull(rowIndex)?.contains(KeyEdit.dragId ?: "") == true
             val isNumberRow = row.heightWeight == KeyboardLayouts.NUMBER_ROW_WEIGHT
-            Row(Modifier.fillMaxWidth().weight(if (isNumberRow) settings.numberRowScale else row.heightWeight), horizontalArrangement = Arrangement.spacedBy(hSpace)) {
-                for (key in row.keys) {
+            Row(Modifier.fillMaxWidth().zIndex(if (dragHere) 1f else 0f).weight((if (isNumberRow) settings.numberRowScale else row.heightWeight) * rowScale), horizontalArrangement = Arrangement.spacedBy(hSpace)) {
+                for ((keyIndex, key) in row.keys.withIndex()) {
                     if (key.type == KeyType.SPACER) {
                         Spacer(Modifier.weight(key.weight))
                         continue
                     }
                     val isChar = key.type == KeyType.CHARACTER
                     val keyModifier = Modifier.weight(if (key.type == KeyType.ENTER) key.weight * settings.enterWidth else key.weight).fillMaxHeight()
-                    ThemePickable(editingTheme, key, keyModifier) { cellModifier ->
+                    val cell: @Composable (Modifier) -> Unit = { cellModifier ->
                         KeyView(
                             key = key,
                             label = when {
@@ -1215,6 +1232,34 @@ internal fun KeyGrid(
                             gapY = settings.rowSpacingDp.dp,
                             activePlugins = activePlugins
                         )
+                    }
+                    val editId = keyIds?.getOrNull(rowIndex)?.getOrNull(keyIndex)
+                    if (editId == null) {
+                        ThemePickable(editingTheme, key, keyModifier, cell)
+                    } else {
+                        androidx.compose.runtime.key(editId) {
+                            EditKey(
+                                id = editId, order = rowIndex * 3 + keyIndex, weight = key.weight, rowWeight = rowTotal, rowScale = rowScale,
+                                wiggle = wiggle, enter = editEnter, palette = palette,
+                                onTick = { actions.keyTick() },
+                                onResize = { w, h -> KeyEdit.draft = layoutId to (sizes + (editId to w) + (rowName to h)) },
+                                onResizeEnd = {
+                                    KeyEdit.draft?.let { (id, map) ->
+                                        UserLayouts.save(editContext, settings.userLayoutMap, KeySizes.PREFIX + id, map.map { "${it.key}=${it.value}" })
+                                    }
+                                },
+                                onDrop = { from ->
+                                    val mine = KeyEdit.bounds[from]
+                                    val moved = KeyEdit.carry[from]
+                                    val to = if (mine == null || moved == null) null else {
+                                        val at = mine.center + moved
+                                        keyIds.orEmpty().flatten().filterNotNull().firstOrNull { it != from && KeyEdit.bounds[it]?.contains(at) == true }
+                                    }
+                                    to != null && KeySizes.swap(editContext, baseRows, settings.userLayoutMap, layoutId, from, to)
+                                },
+                                modifier = keyModifier, content = cell
+                            )
+                        }
                     }
                 }
             }

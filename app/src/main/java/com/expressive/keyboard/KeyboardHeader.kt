@@ -725,7 +725,7 @@ object Toolbar {
     /** Все кнопки в порядке по умолчанию. Читает состояние плагинов — вызывать из композиции или главного потока. */
     fun catalog(): List<ToolDef> = buildList {
         add(ToolDef("plugins", tr("Плагины"), "plugins", Icons.Rounded.Extension, null))
-        add(ToolDef(ControlCenter.ID, ts("Пункт управления", "Control centre"), null, Icons.Rounded.Dashboard, null))
+        add(ToolDef(KeyEdit.ID, ts("Изменить клавиши", "Edit keys"), null, Icons.Rounded.OpenWith, null))
         for (p in PluginRepository.active) {
             p.actions.forEachIndexed { i, a ->
                 if (a.pinned) add(ToolDef("pin:${p.id}#$i", tr(a.title), if (a.icon == "@layout_swap") "layout_swap" else null, null, a.icon))
@@ -766,36 +766,6 @@ object Toolbar {
 
     fun setHidden(context: Context, hidden: Set<String>) =
         KeyboardPrefs.edit(context) { putString("toolbar_hidden", hidden.joinToString(",")) }
-}
-
-/** What a toolbar button does; the control centre uses the same. */
-internal fun runToolbarTool(id: String, context: Context, actions: KeyboardActions, settings: KeyboardSettings) {
-    when {
-        id == "plugins" -> actions.togglePanel(ActivePanel.PLUGINS)
-        id == "translate" -> actions.togglePanel(ActivePanel.TRANSLATE)
-        id == "ai_fix" -> actions.togglePanel(ActivePanel.AI_WRITE)
-        id == "gif" -> actions.togglePanel(ActivePanel.GIF)
-        id == "clipboard" -> actions.togglePanel(ActivePanel.CLIPBOARD)
-        id == "text_edit" -> actions.togglePanel(ActivePanel.TEXT_EDIT)
-        id == "text_style" -> actions.togglePanel(ActivePanel.TEXT_STYLE)
-        id == "emoji" -> actions.togglePanel(ActivePanel.EMOJI)
-        id == "one_handed" -> KeyboardPrefs.edit(context) { putString("one_handed", if (settings.oneHanded == "OFF") "RIGHT" else "OFF") }
-        id == "floating" -> KeyboardPrefs.edit(context) { putBoolean("floating_keyboard", !settings.floating) }
-        id == "incognito" -> {
-            KeyboardPrefs.edit(context) { putBoolean("incognito", !settings.incognito) }
-            Toast.makeText(context, tr(if (settings.incognito) "Инкогнито выключено" else "Инкогнито: слова и буфер не запоминаются"), Toast.LENGTH_SHORT).show()
-        }
-        id == "settings" -> actions.openSettings()
-        id == "hide" -> actions.hideKeyboard()
-        id.startsWith("pin:") -> {
-            val rest = id.removePrefix("pin:")
-            actions.runPluginAction(rest.substringBeforeLast('#'), rest.substringAfterLast('#').toIntOrNull() ?: return)
-        }
-        id.startsWith("btn:") -> {
-            val rest = id.removePrefix("btn:")
-            actions.runScriptButton(rest.substringBefore(':'), rest.substringAfter(':'))
-        }
-    }
 }
 
 /** Долгое нажатие на кнопку и перетаскивание меняет порядок; порядок также настраивается в настройках. */
@@ -850,13 +820,36 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
     fun click(id: String) {
         if (dragging != null || SystemClock.uptimeMillis() - dragEndedAt < 400L) return
         noteMorph(id)
-        if (id == ControlCenter.ID) {
-            ControlCenter.open = !ControlCenter.open
-            ControlCenter.editing = false
-            return
+        when {
+            id == KeyEdit.ID -> {
+                if (state.panel != ActivePanel.KEYBOARD) actions.togglePanel(state.panel)
+                KeyEdit.toggle()
+            }
+            id == "plugins" -> actions.togglePanel(ActivePanel.PLUGINS)
+            id == "translate" -> actions.togglePanel(ActivePanel.TRANSLATE)
+            id == "ai_fix" -> actions.togglePanel(ActivePanel.AI_WRITE)
+            id == "gif" -> actions.togglePanel(ActivePanel.GIF)
+            id == "clipboard" -> actions.togglePanel(ActivePanel.CLIPBOARD)
+            id == "text_edit" -> actions.togglePanel(ActivePanel.TEXT_EDIT)
+            id == "text_style" -> actions.togglePanel(ActivePanel.TEXT_STYLE)
+            id == "emoji" -> actions.togglePanel(ActivePanel.EMOJI)
+            id == "one_handed" -> KeyboardPrefs.edit(context) { putString("one_handed", if (settings.oneHanded == "OFF") "RIGHT" else "OFF") }
+            id == "floating" -> KeyboardPrefs.edit(context) { putBoolean("floating_keyboard", !settings.floating) }
+            id == "incognito" -> {
+                KeyboardPrefs.edit(context) { putBoolean("incognito", !settings.incognito) }
+                Toast.makeText(context, tr(if (settings.incognito) "Инкогнито выключено" else "Инкогнито: слова и буфер не запоминаются"), Toast.LENGTH_SHORT).show()
+            }
+            id == "settings" -> actions.openSettings()
+            id == "hide" -> actions.hideKeyboard()
+            id.startsWith("pin:") -> {
+                val rest = id.removePrefix("pin:")
+                actions.runPluginAction(rest.substringBeforeLast('#'), rest.substringAfterLast('#').toIntOrNull() ?: return)
+            }
+            id.startsWith("btn:") -> {
+                val rest = id.removePrefix("btn:")
+                actions.runScriptButton(rest.substringBefore(':'), rest.substringAfter(':'))
+            }
         }
-        ControlCenter.close()
-        runToolbarTool(id, context, actions, settings)
     }
 
     // жест — на всём ряду: координаты ряда не меняются, когда кнопки меняются местами
@@ -935,7 +928,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
                     "one_handed" -> settings.oneHanded != "OFF"
                     "floating" -> settings.floating
                     "incognito" -> settings.incognito
-                    ControlCenter.ID -> ControlCenter.open
+                    KeyEdit.ID -> KeyEdit.on
                     else -> false
                 }
                 val isDrag = dragging == id
