@@ -79,7 +79,7 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
             }
             "ping" -> { console.info("rpc", "ping"); ok(id, JSONObject()) }
             "tools/list" -> {
-                val shown = if (slotId == null) toolbox.tools else toolbox.tools.filter { McpTeam.listed(slotId, it) }
+                val shown = (if (slotId == null) toolbox.tools else toolbox.tools.filter { McpTeam.listed(slotId, it) }).filter { McpSwitches.on(it.name) }
                 console.info("rpc", "tools/list", "${shown.size} tools")
                 ok(id, JSONObject().put("tools", JSONArray().also { arr ->
                     for (t in shown) arr.put(
@@ -107,6 +107,7 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
             return Reply(200, error(id, -32602, "Unknown tool: $name"))
         }
         return try {
+            if (!McpSwitches.on(name)) throw McpError("E_DENIED", "The user switched $name off.", "Ask the user to switch it on in Settings, MCP.")
             if (slotId != null) {
                 McpTeam.check(slotId, tool, args)
                 args.put("_slot", slotId)
@@ -171,6 +172,7 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
             "play_project can run a project with no Studio open when the user switched on Play in the background on the MCP page. " +
             "You cannot see the screen, so when a game may be slow call read_perf: it names the bottleneck (GPU, scene preparation, draw calls or the script) from what the phone recorded, perf_objects names the objects that cost the most, and mark_perf cuts the recording into runs. " +
             "To see the game call game_screenshot (now true, or play_project with capture); to see an animation call mesh_render with a clip and frames, or mesh_read with times. To find your way in a big script call file_outline, then read_file with from_char, and search_files with offset to page. " +
+            "You can also make keyboard themes: theme_docs, then list_themes, read_theme, write_theme, edit_theme and apply_theme (writing needs Write). " +
             "When a call fails the answer has an E_ code and a hint; read_console shows the server's own log."
     }
 }

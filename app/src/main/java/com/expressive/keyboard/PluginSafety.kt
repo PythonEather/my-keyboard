@@ -181,7 +181,7 @@ internal fun BoxScope.SecurityIndicatorLayer(settings: KeyboardSettings, palette
                     translationX = shake.value
                     translationY = (1f - fade) * -10f
                 }
-                .clip(RoundedCornerShape(50)).background(bg)
+                .clip(RoundedCornerShape(50)).glassFill(bg, RoundedCornerShape(50))
                 .clickable {
                     PluginWatch.detailsOpen.value = true
                     visible = false
@@ -239,7 +239,7 @@ internal fun SecurityShield(palette: KeyPalette, quiet: Color) {
     Box(
         Modifier.size(width = 40.dp, height = 36.dp)
             .graphicsLayer { translationX = shake.value }
-            .clip(CircleShape).background(bg)
+            .clip(CircleShape).glassFill(bg, CircleShape)
             .clickable { PluginWatch.detailsOpen.value = !PluginWatch.detailsOpen.value },
         contentAlignment = Alignment.Center
     ) {
@@ -263,7 +263,7 @@ private fun BoxScope.SecurityDetails(uses: List<SensitiveUse>, trusted: Set<Stri
     val muted = fg.copy(alpha = 0.65f)
     val shape = RoundedCornerShape(20.dp)
     // beta 44: "Frost the plugin panel": the frozen blur of the keyboard picture under the panel; without that picture the panel stays as it was
-    val frostPanel = frost && LocalBackdrop.current?.bitmap != null
+    val frostPanel = (frost || LocalBackdrop.current?.glassAll == true) && LocalBackdrop.current?.bitmap != null
     Column(
         Modifier.align(Alignment.TopCenter).padding(top = 6.dp, start = 8.dp, end = 8.dp).fillMaxWidth()
             .then(

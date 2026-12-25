@@ -4,6 +4,12 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -13,6 +19,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** Where the glowing keys are (in root px), so that their light can fall on the keys around them. */
 internal object GlowSources {
@@ -77,6 +84,35 @@ internal fun DrawScope.drawKeyGlow(o: KeyOutline, s: KeyboardSettings, color: Co
             }
         }
     }
+}
+
+/** One key's glow as a finished picture and what it was drawn from. */
+internal class GlowCache {
+    var look: Any? = null
+    var picture: ImageBitmap? = null
+}
+
+/**
+ * 12.2.1 beta 6, the glow lag: every key near a glow key made new gradient shaders and filled a path with each of them on every
+ * redraw. Now [draw] runs only when [look] changes, into a small picture ([detail] 0.5 = half size, enough for soft light), and
+ * a redraw is one image.
+ */
+internal fun DrawScope.drawCachedGlow(cache: GlowCache, look: Any, detail: Float, draw: DrawScope.() -> Unit) {
+    val full = size
+    if (full.width < 2f || full.height < 2f) return
+    var picture = cache.picture
+    if (picture == null || cache.look != look) {
+        val w = (full.width * detail).roundToInt().coerceAtLeast(1)
+        val h = (full.height * detail).roundToInt().coerceAtLeast(1)
+        val made = ImageBitmap(w, h)
+        CanvasDrawScope().draw(this, layoutDirection, Canvas(made), full) {
+            scale(w / full.width, h / full.height, pivot = Offset.Zero) { draw() }
+        }
+        picture = made
+        cache.picture = made
+        cache.look = look
+    }
+    drawImage(picture, dstSize = IntSize(full.width.roundToInt(), full.height.roundToInt()), filterQuality = FilterQuality.Low)
 }
 
 /** The light of the glowing keys falling on a key that does not glow itself; [at] is that key's position in root px. */

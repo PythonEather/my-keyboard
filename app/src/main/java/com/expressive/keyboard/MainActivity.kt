@@ -214,6 +214,7 @@ enum class SettingsPage(val title: String, val subtitle: String, val icon: Image
     FEEDBACK("Вибрация и звук", "Сила, длительность и характер отклика", Icons.Rounded.Vibration, ExpressiveShapePreset.COOKIE_12),
     POWER("Энергосбережение", "Когда включается и что при этом выключается", Icons.Rounded.BatterySaver, ExpressiveShapePreset.CLOVER_4),
     PLUGINS("Плагины и моды", "Скрипты, свои панели и кнопки, рисование поверх клавиатуры, темы", Icons.Rounded.Extension, ExpressiveShapePreset.FLOWER_6),
+    MCP("MCP", "AI assistants: PocketLight, PocketKey and the theme editor", Icons.Rounded.SmartToy, ExpressiveShapePreset.SUNNY_8),
     BACKUP("Резервная копия", "Экспорт и импорт настроек, сброс, выученные слова", Icons.Rounded.Backup, ExpressiveShapePreset.CLOVER_4),
     ABOUT("О приложении", "Версия, возможности и лицензии", Icons.Rounded.Info, ExpressiveShapePreset.CIRCLE);
 
@@ -555,6 +556,7 @@ internal fun SettingsPageScaffold(
                         SettingsPage.FEEDBACK -> FeedbackPage(settings)
                         SettingsPage.PLUGINS -> PluginTrustGate(settings, scrollable = false) { PluginsPage(settings) }
                         SettingsPage.BACKUP -> BackupPage()
+                        SettingsPage.MCP -> McpHubPage()
                         SettingsPage.ABOUT -> AboutPage(onNavigate)
                     }
                 }
@@ -764,7 +766,7 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
             }
             val groups = listOf(
                 "Ввод" to listOf(SettingsPage.LANGUAGES, SettingsPage.GESTURES, SettingsPage.TYPING, SettingsPage.FEEDBACK),
-                "Инструменты" to listOf(SettingsPage.LAYOUT, SettingsPage.TOOLBAR, SettingsPage.CLIPBOARD, SettingsPage.PLUGINS),
+                "Инструменты" to listOf(SettingsPage.LAYOUT, SettingsPage.TOOLBAR, SettingsPage.CLIPBOARD, SettingsPage.PLUGINS, SettingsPage.MCP),
                 "Приложение" to listOf(SettingsPage.POWER, SettingsPage.BACKUP, SettingsPage.DIAGNOSTICS, SettingsPage.ABOUT)
             )
             for ((title, allPages) in groups) {

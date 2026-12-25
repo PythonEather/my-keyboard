@@ -54,14 +54,14 @@ internal fun TextStylePanel(state: KeyboardState, actions: KeyboardActions, pale
                 val on = tab == i
                 val bg by animateColorAsState(if (on) palette.accent else palette.func, spring(dampingRatio = 0.8f, stiffness = 500f), label = "styleTab")
                 Box(
-                    Modifier.weight(1f).fillMaxHeight().clip(CircleShape).background(bg).clickable { tab = i },
+                    Modifier.weight(1f).fillMaxHeight().clip(CircleShape).glassFill(bg, CircleShape).clickable { tab = i },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(name, color = if (on) palette.onAccent else palette.onFunc, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
                 }
             }
             Box(
-                Modifier.weight(0.9f).fillMaxHeight().clip(CircleShape).background(palette.func)
+                Modifier.weight(0.9f).fillMaxHeight().clip(CircleShape).glassFill(palette.func, CircleShape)
                     .clickable { actions.editKey(if (tab == 0) "style:plain" else "styletype:off") },
                 contentAlignment = Alignment.Center
             ) {
@@ -78,7 +78,7 @@ internal fun TextStylePanel(state: KeyboardState, actions: KeyboardActions, pale
                 val on = tab == 1 && active == st.id
                 val bg by animateColorAsState(if (on) palette.accent else palette.func, spring(dampingRatio = 0.8f, stiffness = 500f), label = "styleTile")
                 Box(
-                    Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(14.dp)).background(bg).clickable {
+                    Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(14.dp)).glassFill(bg, RoundedCornerShape(14.dp)).clickable {
                         when {
                             tab == 0 || !st.typing -> actions.editKey("style:" + st.id)
                             on -> actions.editKey("styletype:off")

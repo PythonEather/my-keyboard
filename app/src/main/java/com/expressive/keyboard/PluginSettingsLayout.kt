@@ -14,7 +14,7 @@ data class SettingsLayoutSpec(val order: List<String>, val pinned: List<String>,
  * plugin cannot hide the place where it is switched off. The user can switch the whole thing off in Plugins.
  */
 internal object PluginSettingsLayout {
-    private val ALWAYS = setOf(SettingsPage.HOME, SettingsPage.PLUGINS, SettingsPage.BACKUP, SettingsPage.ABOUT)
+    private val ALWAYS = setOf(SettingsPage.HOME, SettingsPage.PLUGINS, SettingsPage.BACKUP, SettingsPage.ABOUT, SettingsPage.MCP)
 
     fun parse(o: JSONObject?): SettingsLayoutSpec? {
         if (o == null) return null

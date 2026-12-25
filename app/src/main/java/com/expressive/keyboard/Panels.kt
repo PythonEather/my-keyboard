@@ -151,7 +151,7 @@ internal val PanelShape = RoundedCornerShape(24.dp)
 @Composable
 internal fun PillButton(text: String, bg: Color, fg: Color, font: FontFamily, onClick: () -> Unit) {
     Box(
-        modifier = Modifier.height(44.dp).clip(CircleShape).background(bg).clickable(onClick = onClick).padding(horizontal = 20.dp),
+        modifier = Modifier.height(44.dp).clip(CircleShape).glassFill(bg, CircleShape).clickable(onClick = onClick).padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(text, color = fg, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1)
@@ -165,7 +165,7 @@ internal fun RepeatingBackspace(palette: KeyPalette, onDelete: () -> Unit) {
         modifier = Modifier
             .size(width = 64.dp, height = 44.dp)
             .clip(CircleShape)
-            .background(palette.func)
+            .glassFill(palette.func, CircleShape)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -203,7 +203,7 @@ private fun TranslatePill(l: TranslateLang, target: String, palette: KeyPalette,
     val sel = l.code == target
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(if (sel) palette.accent else palette.func)
+            .glassFill(if (sel) palette.accent else palette.func, RoundedCornerShape(16.dp))
             .clickable { onPick(l.code) }
             .padding(horizontal = 10.dp, vertical = 7.dp)
     ) {
@@ -308,7 +308,7 @@ internal fun TranslatorBar(state: KeyboardState, actions: KeyboardActions, setti
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(
-            Modifier.clip(CircleShape).background(palette.func).clickable { pick = true }
+            Modifier.clip(CircleShape).glassFill(palette.func, CircleShape).clickable { pick = true }
                 .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             Text(tr("Авто") + " → $targetName", color = palette.onFunc, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, maxLines = 1)
@@ -385,7 +385,7 @@ internal fun TranslatorBar(state: KeyboardState, actions: KeyboardActions, setti
                 Icon(Icons.Rounded.Close, null, tint = palette.muted, modifier = Modifier.size(20.dp))
             }
             Box(
-                Modifier.size(44.dp).clip(CircleShape).background(palette.accent).clickable { actions.insertTranslation() },
+                Modifier.size(44.dp).clip(CircleShape).glassFill(palette.accent, CircleShape).clickable { actions.insertTranslation() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.AutoMirrored.Rounded.Send, null, tint = palette.onAccent, modifier = Modifier.size(20.dp))
@@ -453,7 +453,7 @@ internal fun EmojiPanel(recents: List<String>, actions: KeyboardActions, setting
             // выбор тона кожи: основной вариант и все тона
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp).clip(RoundedCornerShape(18.dp))
-                    .background(palette.accentSoft).horizontalScroll(rememberScrollState()).padding(4.dp),
+                    .glassFill(palette.accentSoft, RoundedCornerShape(18.dp)).horizontalScroll(rememberScrollState()).padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 (listOf(v.emoji) + v.variants).forEach { e ->
@@ -548,7 +548,7 @@ internal fun EmojiPanel(recents: List<String>, actions: KeyboardActions, setting
 private fun EmojiTab(sel: Boolean, palette: KeyPalette, slot: String, icon: String, style: String, font: FontFamily?, onClick: () -> Unit) {
     Box(
         Modifier.size(width = 40.dp, height = 36.dp).clip(CircleShape)
-            .background(if (sel) palette.accentSoft else Color.Transparent).clickable(onClick = onClick),
+            .glassFill(if (sel) palette.accentSoft else Color.Transparent, CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         SlotIcon(slot, if (sel) palette.onAccentSoft else palette.onLetter, 22.dp) { EmojiGlyph(icon, 24.dp, style, font) }
@@ -626,7 +626,7 @@ internal fun GifSearchBar(state: KeyboardState, actions: KeyboardActions, palett
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
         Box(
-            Modifier.height(36.dp).clip(CircleShape).background(palette.accent)
+            Modifier.height(36.dp).clip(CircleShape).glassFill(palette.accent, CircleShape)
                 .clickable { actions.togglePanel(ActivePanel.GIF) }.padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center
         ) { Text(tr("Найти"), color = palette.onAccent, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
@@ -683,7 +683,7 @@ internal fun GifPanel(state: KeyboardState, actions: KeyboardActions, settings: 
         ) {
             // поиск: открывает строку над клавиатурой
             Box(
-                Modifier.clip(CircleShape).background(if (search.isNotEmpty()) palette.accent else palette.func)
+                Modifier.clip(CircleShape).glassFill(if (search.isNotEmpty()) palette.accent else palette.func, CircleShape)
                     .clickable { actions.togglePanel(ActivePanel.GIF_SEARCH) }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center
@@ -698,7 +698,7 @@ internal fun GifPanel(state: KeyboardState, actions: KeyboardActions, settings: 
             GifCatalog.categories.forEachIndexed { i, (label, _) ->
                 val sel = i == cat && search.isEmpty()
                 Box(
-                    Modifier.clip(CircleShape).background(if (sel) palette.accent else palette.func)
+                    Modifier.clip(CircleShape).glassFill(if (sel) palette.accent else palette.func, CircleShape)
                         .clickable {
                             cat = i
                             // категория сбрасывает поиск
@@ -727,7 +727,7 @@ internal fun GifPanel(state: KeyboardState, actions: KeyboardActions, settings: 
             ) {
                 gridItems(gifs, key = { it.id }) { gif ->
                     Box(
-                        Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(14.dp)).background(palette.func)
+                        Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(14.dp)).glassFill(palette.func, RoundedCornerShape(14.dp))
                             .clickable { actions.commitGif(gif) }
                     ) {
                         AsyncImage(
@@ -885,7 +885,7 @@ internal fun ClipboardPanel(state: KeyboardState, actions: KeyboardActions, pale
                     val moveTarget = assigning == t
                     Box(
                         Modifier.fillMaxWidth().animateItem().clip(RoundedCornerShape(16.dp))
-                            .background(if (isPinned) palette.accentSoft else palette.onLetter.copy(alpha = 0.07f).compositeOver(palette.letter))
+                            .glassFill(if (isPinned) palette.accentSoft else palette.onLetter.copy(alpha = 0.07f).compositeOver(palette.letter), RoundedCornerShape(16.dp))
                             .then(if (isPinned || moveTarget) Modifier.border(1.5.dp, palette.accent.copy(alpha = if (moveTarget) 1f else 0.6f), RoundedCornerShape(16.dp)) else Modifier)
                             .combinedClickable(onLongClick = { assigning = if (moveTarget) null else t }) { actions.commitClip(t) }
                     ) {
@@ -941,14 +941,14 @@ internal fun ClipboardPanel(state: KeyboardState, actions: KeyboardActions, pale
                         val badgeFg = if (image) Color.White else palette.muted
                         Column(Modifier.align(Alignment.TopEnd).padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Box(
-                                Modifier.size(28.dp).clip(CircleShape).background(badgeBg).clickable {
+                                Modifier.size(28.dp).clip(CircleShape).glassFill(badgeBg, CircleShape).clickable {
                                     ClipCategories.assign(context, t, null)
                                     actions.removeClip(t)
                                 },
                                 contentAlignment = Alignment.Center
                             ) { Icon(Icons.Rounded.Close, tr("Удалить"), tint = badgeFg, modifier = Modifier.size(16.dp)) }
                             Box(
-                                Modifier.size(28.dp).clip(CircleShape).background(badgeBg).clickable { actions.togglePinClip(t) },
+                                Modifier.size(28.dp).clip(CircleShape).glassFill(badgeBg, CircleShape).clickable { actions.togglePinClip(t) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -976,7 +976,7 @@ private fun ClipChip(label: String, selected: Boolean, palette: KeyPalette, font
     val bg by animateColorAsState(if (selected) palette.accent else palette.func, tween(180), label = "clipChipBg")
     val fg by animateColorAsState(if (selected) palette.onAccent else palette.onFunc, tween(180), label = "clipChipFg")
     Row(
-        Modifier.height(34.dp).clip(CircleShape).background(bg).clickable(onClick = onClick)
+        Modifier.height(34.dp).clip(CircleShape).glassFill(bg, CircleShape).clickable(onClick = onClick)
             .padding(horizontal = if (label.isEmpty()) 9.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1043,7 +1043,7 @@ private fun Modifier.voicePress(source: MutableInteractionSource): Modifier {
 private fun VoiceSquircle(icon: ImageVector, label: String, palette: KeyPalette, boxSize: Dp = 56.dp, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Box(
-        Modifier.size(boxSize).voicePress(source).clip(RoundedCornerShape(boxSize * 0.36f)).background(palette.func)
+        Modifier.size(boxSize).voicePress(source).clip(RoundedCornerShape(boxSize * 0.36f)).glassFill(palette.func, RoundedCornerShape(boxSize * 0.36f))
             .clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -1067,7 +1067,7 @@ private fun VoiceChip(
     leading: (@Composable () -> Unit)? = null, trailing: ImageVector? = null, onClick: (() -> Unit)? = null
 ) {
     val source = remember { MutableInteractionSource() }
-    val base = Modifier.height(38.dp).voicePress(source).clip(CircleShape).background(bg)
+    val base = Modifier.height(38.dp).voicePress(source).clip(CircleShape).glassFill(bg, CircleShape)
     Row(
         (if (onClick != null) base.clickable(interactionSource = source, indication = null, onClick = onClick) else base)
             .padding(horizontal = 14.dp),
@@ -1136,7 +1136,7 @@ private fun VoiceMicButton(
                 }
                 .then(
                     LocalSkin.current?.buttons?.let { b -> Modifier.skinButtonSurface(b, palette, listening) }
-                        ?: Modifier.morphingBackground(idleSpec, activeSpec, { listenP * (0.55f + 0.45f * level) }, bg) { rotation.value % 360f }
+                        ?: Modifier.glassMorph(idleSpec, activeSpec, { listenP * (0.55f + 0.45f * level) }, bg) { rotation.value % 360f }
                 )
                 .clickable(interactionSource = source, indication = null, onClick = onClick),
             contentAlignment = Alignment.Center
@@ -1218,14 +1218,14 @@ private fun VoiceMethodRow(
                 translationY = (1f - appear) * 24.dp.toPx()
             }
             .voicePress(source)
-            .clip(shape).background(bg).border(2.dp, accent.copy(alpha = ring), shape)
+            .clip(shape).glassFill(bg, shape).border(2.dp, accent.copy(alpha = ring), shape)
             .clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(16.dp)).background(if (selected) accent else palette.func),
+            Modifier.size(44.dp).clip(RoundedCornerShape(16.dp)).glassFill(if (selected) accent else palette.func, RoundedCornerShape(16.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1271,7 +1271,7 @@ private fun VoiceSwatch(color: Color, selected: Boolean, label: String, ringColo
             .padding(5.dp),
         contentAlignment = Alignment.Center
     ) {
-        Box(Modifier.fillMaxSize().clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().clip(CircleShape).glassFill(color, CircleShape), contentAlignment = Alignment.Center) {
             Icon(
                 Icons.Rounded.Check, label, tint = readableOn(color),
                 modifier = Modifier.size(18.dp).graphicsLayer {
@@ -1295,7 +1295,7 @@ private fun VoiceShapeChip(preset: ExpressiveShapePreset, selected: Boolean, acc
                 scaleX = s
                 scaleY = s
             }
-            .wavyBackground(spec, bg)
+            .glassWavy(spec, bg)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
     )
 }
@@ -1529,7 +1529,7 @@ internal fun PluginsPanel(state: KeyboardState, actions: KeyboardActions, palett
                     val fg by animateColorAsState(if (sel) palette.onAccent else palette.onFunc, tween(180), label = "ptabFg")
                     Row(
                         Modifier.height(36.dp).clip(CircleShape)
-                            .background(bg)
+                            .glassFill(bg, CircleShape)
                             .clickable { state.pluginTab = t.key }
                             .padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1558,7 +1558,7 @@ internal fun PluginsPanel(state: KeyboardState, actions: KeyboardActions, palett
                     gridItems(pack.items) { s ->
                         Box(
                             Modifier.height(46.dp).clip(RoundedCornerShape(14.dp))
-                                .background(if (wide) palette.letter else Color.Transparent)
+                                .glassFill(if (wide) palette.letter else Color.Transparent, RoundedCornerShape(14.dp))
                                 .clickable { actions.commitSymbol(s) }.padding(horizontal = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -1586,7 +1586,7 @@ internal fun PluginsPanel(state: KeyboardState, actions: KeyboardActions, palett
                         val down by interaction.collectIsPressedAsState()
                         val corner by animateDpAsState(if (down) 26.dp else 16.dp, spring(dampingRatio = 0.55f, stiffness = 700f), label = "pact")
                         Row(
-                            Modifier.height(48.dp).clip(RoundedCornerShape(corner)).background(palette.letter)
+                            Modifier.height(48.dp).clip(RoundedCornerShape(corner)).glassFill(palette.letter, RoundedCornerShape(corner))
                                 .clickable(interactionSource = interaction, indication = null) {
                                     if (e.buttonId != null) actions.runScriptButton(plugin.id, e.buttonId) else actions.runPluginAction(plugin.id, e.actionIndex)
                                 }
@@ -1661,7 +1661,7 @@ internal fun ScriptNode(n: UiNode, palette: KeyPalette, font: FontFamily, onClic
             val enabled = !n.disabled && (n.action != null || n.longAction != null)
             Row(
                 Modifier.then(if (n.wide) Modifier.fillMaxWidth() else Modifier).height(44.dp).clip(RoundedCornerShape(18.dp))
-                    .background(if (n.disabled) bg.copy(alpha = bg.alpha * 0.4f) else bg)
+                    .glassFill(if (n.disabled) bg.copy(alpha = bg.alpha * 0.4f) else bg, RoundedCornerShape(18.dp))
                     .combinedClickable(
                         enabled = enabled,
                         onLongClick = n.longAction?.let { la -> { onClick(la, n.value) } }
@@ -1679,7 +1679,7 @@ internal fun ScriptNode(n: UiNode, palette: KeyPalette, font: FontFamily, onClic
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (n.title.isNotEmpty()) Text(tr(n.title), color = palette.muted, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(16.dp)).background(palette.letter)
+                    Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(16.dp)).glassFill(palette.letter, RoundedCornerShape(16.dp))
                         .border(1.5.dp, palette.accent.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
                         .clickable { ScriptHost.openInput(n) }.padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1695,7 +1695,7 @@ internal fun ScriptNode(n: UiNode, palette: KeyPalette, font: FontFamily, onClic
             }
         }
         is UiNode.Toggle -> Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.letter)
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).glassFill(palette.letter, RoundedCornerShape(16.dp))
                 .clickable(enabled = n.action != null) { n.action?.let { onClick(it, !n.checked) } }
                 .padding(horizontal = 14.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1731,7 +1731,7 @@ internal fun ScriptNode(n: UiNode, palette: KeyPalette, font: FontFamily, onClic
         is UiNode.Box -> {
             val shape = RoundedCornerShape(n.radius.dp)
             Column(
-                Modifier.fillMaxWidth().clip(shape).background(n.color?.let { Color(it) } ?: palette.letter)
+                Modifier.fillMaxWidth().clip(shape).glassFill(n.color?.let { Color(it) } ?: palette.letter, shape)
                     .then(if (n.border != null) Modifier.border(1.5.dp, Color(n.border), shape) else Modifier)
                     .clickable(enabled = n.action != null) { n.action?.let { onClick(it, n.value) } }
                     .padding(n.padding.dp),
@@ -1747,7 +1747,7 @@ internal fun ScriptNode(n: UiNode, palette: KeyPalette, font: FontFamily, onClic
             for (item in n.items) {
                 val sel = item.value == n.selected || item.text == n.selected?.toString()
                 Row(
-                    Modifier.clip(CircleShape).background(if (sel) palette.accent else palette.func)
+                    Modifier.clip(CircleShape).glassFill(if (sel) palette.accent else palette.func, CircleShape)
                         .clickable(enabled = n.action != null) { n.action?.let { onClick(it, item.value) } }
                         .padding(horizontal = 14.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1839,7 +1839,7 @@ private fun ScriptGridItem(
 ) {
     Row(
         modifier.height(grid.height.dp).clip(RoundedCornerShape(14.dp))
-            .background(palette.letter.copy(alpha = palette.letter.alpha * 0.7f))
+            .glassFill(palette.letter.copy(alpha = palette.letter.alpha * 0.7f), RoundedCornerShape(14.dp))
             .clickable(enabled = grid.action != null) { grid.action?.let { onClick(it, item.value) } }
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1864,7 +1864,7 @@ internal fun ScriptInputBar(actions: KeyboardActions, palette: KeyPalette, font:
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(
-            Modifier.size(40.dp).clip(CircleShape).background(palette.func).clickable { actions.scriptPromptDone(false) },
+            Modifier.size(40.dp).clip(CircleShape).glassFill(palette.func, CircleShape).clickable { actions.scriptPromptDone(false) },
             contentAlignment = Alignment.Center
         ) { Text("←", color = palette.onFunc, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp) }
         Column(Modifier.weight(1f)) {
@@ -1876,7 +1876,7 @@ internal fun ScriptInputBar(actions: KeyboardActions, palette: KeyPalette, font:
             )
         }
         Box(
-            Modifier.size(40.dp).clip(CircleShape).background(palette.accent).clickable { actions.scriptPromptDone(true) },
+            Modifier.size(40.dp).clip(CircleShape).glassFill(palette.accent, CircleShape).clickable { actions.scriptPromptDone(true) },
             contentAlignment = Alignment.Center
         ) { Text("✓", color = palette.onAccent, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp) }
     }
@@ -1896,7 +1896,7 @@ internal fun AiWriteBar(state: KeyboardState, actions: KeyboardActions, palette:
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
-                Modifier.size(40.dp).clip(CircleShape).background(palette.func).clickable { actions.togglePanel(ActivePanel.AI_WRITE) },
+                Modifier.size(40.dp).clip(CircleShape).glassFill(palette.func, CircleShape).clickable { actions.togglePanel(ActivePanel.AI_WRITE) },
                 contentAlignment = Alignment.Center
             ) { Text("←", color = palette.onFunc, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp) }
             Text(
@@ -1908,7 +1908,7 @@ internal fun AiWriteBar(state: KeyboardState, actions: KeyboardActions, palette:
             val ready = prompt.isNotBlank()
             val bg by animateColorAsState(if (ready) palette.accent else palette.func, label = "aiSend")
             Box(
-                Modifier.size(40.dp).clip(CircleShape).background(bg).clickable(enabled = ready) { actions.aiTool("send") },
+                Modifier.size(40.dp).clip(CircleShape).glassFill(bg, CircleShape).clickable(enabled = ready) { actions.aiTool("send") },
                 contentAlignment = Alignment.Center
             ) { Text("↑", color = if (ready) palette.onAccent else palette.muted, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp) }
         }
@@ -1938,7 +1938,7 @@ private fun AiChip(icon: String, title: String, busy: Boolean, accent: Boolean, 
     val bg = if (accent || busy) palette.accent else palette.func
     val fg = if (accent || busy) palette.onAccent else palette.onFunc
     Row(
-        Modifier.clip(CircleShape).background(bg.copy(alpha = bg.alpha * pulse)).clickable(enabled = !busy, onClick = onClick)
+        Modifier.clip(CircleShape).glassFill(bg.copy(alpha = bg.alpha * pulse), CircleShape).clickable(enabled = !busy, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)

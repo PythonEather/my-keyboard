@@ -399,6 +399,8 @@ internal fun KeyView(
     // 12.1.0 alpha 26: the path is made only for a key that draws a glow
     val glowPath = if (glowOn || spillOn) remember { Path() } else null
     var glowAt by remember { mutableStateOf<Offset?>(null) }
+    // 12.2.1 beta 6: the glow of a resting key is kept as a picture (see GlowCache)
+    val glowCache = if (glowOn || spillOn) remember { GlowCache() } else null
     // 12.1.0 alpha 26: the key's coordinates holder is its id, and the clean-up exists only for a key that is a glow source
     val glowId: Any = holder
     if (glowSource) DisposableEffect(Unit) { onDispose { GlowSources.rects.remove(glowId) } }
@@ -1108,8 +1110,22 @@ internal fun KeyView(
                 if (isChar && key.shape == null) rest = min(rest, capPx)
                 val o = keyOutline(style, drawP, rest, fr.second * m)
                 val path = glowPath ?: return@drawBehind
-                if (glowOn) drawKeyGlow(o, settings, glowColor, drawP, path, layoutLook)
-                else glowAt?.let { drawGlowSpill(o, settings, glowColor, it, path) }
+                val cache = glowCache ?: return@drawBehind
+                if (glowOn) {
+                    // pressed or with its own size and place: drawn live, as before
+                    if (abs(drawP) < 0.005f && settings.keyGlowSync) {
+                        val look = listOf(size, o.rect, o.radius, o.shape, glowColor, layoutLook, settings.keyGlowStyle, settings.keyGlowStrength, settings.keyGlowWidth)
+                        drawCachedGlow(cache, look, 1f) { drawKeyGlow(o, settings, glowColor, 0f, path, layoutLook) }
+                    } else drawKeyGlow(o, settings, glowColor, drawP, path, layoutLook)
+                } else glowAt?.let { at ->
+                    val lights = GlowSources.rects.values.toList()
+                    if (lights.isNotEmpty()) {
+                        // the light does not need the key's press shape, so it is not redrawn while a finger moves the key
+                        val rest0 = keyOutline(style, 0f, rest, fr.second * m)
+                        val look = listOf(size, at, rest0.rect, rest0.radius, rest0.shape, glowColor, settings.keyGlowSpill, settings.keyGlowStrength, settings.keyGlowSpread, lights)
+                        drawCachedGlow(cache, look, 0.5f) { drawGlowSpill(rest0, settings, glowColor, at, path) }
+                    }
+                }
             } else Modifier),
         contentAlignment = Alignment.Center
     ) {
@@ -1318,6 +1334,10 @@ internal fun BoxScope.PopupBubbles(
     // одна панель со всеми символами (как в Gboard) вместо отдельной фигуры на каждый
     val panel = popupStyle == "PANEL" && skinPopup?.radius == null
     val popupBorder = skinPopup?.border?.primary
+    // 12.2.1 beta 6: static glass for the preview and the held-key variants
+    val backdrop = LocalBackdrop.current
+    val canvasHolder = remember { CoordsHolder() }
+    val cut = backdrop.glassReady()
     val style = remember(font) { TextStyle(fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp) }
     val items = if (s.expanded) s.variants else listOf(s.primary)
     val layouts = remember(items, style) { items.map { measurer.measure(AnnotatedString(it), style = style) } }
@@ -1346,7 +1366,7 @@ internal fun BoxScope.PopupBubbles(
     val path = remember { Path() }
     val neck = remember { Path() }
     val keyWidth = ((s.owner as? CoordsHolder)?.coords?.size?.width ?: 0).toFloat()
-    Canvas(Modifier.matchParentSize().graphicsLayer {
+    Canvas(Modifier.matchParentSize().onGloballyPositioned { canvasHolder.coords = it }.graphicsLayer {
         when (animStyle) {
             "SLIDE" -> {
                 translationY = (1f - appear.value) * 14.dp.toPx()
@@ -1357,6 +1377,10 @@ internal fun BoxScope.PopupBubbles(
     }) {
         val selPos = selAnim.value
         val n = layouts.size
+        val origin = if (cut) keyPosIn(canvasHolder, backdrop) else null
+        fun body(shape: Path, color: Color, strength: Float = 0.68f) {
+            if (!drawGlassCut(shape, backdrop, origin, color.copy(alpha = color.alpha * strength))) drawPath(shape, color)
+        }
         val (rowLeft, slot) = popupRow(n, s.anchorX, size.width, density)
         // много вариантов — ячейки уже, и кружки уменьшаются вместе с ними
         val fit = (slot / 50.dp.toPx()).coerceAtMost(1f)
@@ -1391,7 +1415,7 @@ internal fun BoxScope.PopupBubbles(
                 neck.lineTo(s.anchorX + hwBot, bottom)
                 neck.cubicTo(s.anchorX + hwBot * 0.55f, mid, cx + hwTop * 0.45f, mid, cx + hwTop, top)
                 neck.close()
-                drawPath(neck, baseFill)
+                body(neck, baseFill)
                 drawPath(neck, Brush.horizontalGradient(
                     0f to Color.White.copy(alpha = 0.35f), 0.25f to Color.Transparent, 0.75f to Color.Transparent, 1f to Color.White.copy(alpha = 0.25f),
                     startX = cx - hwTop, endX = cx + hwTop
@@ -1404,18 +1428,18 @@ internal fun BoxScope.PopupBubbles(
             val rr = 16.dp.toPx()
             path.reset()
             path.addRoundRect(RoundRect(Rect(left, top, left + width, top + h), CornerRadius(rr, rr)))
-            if (!glass) {
+            if (!glass && !cut) {
                 drawPath(path, palette.background, style = Stroke(ring * 2f))
                 translate(top = 1.5.dp.toPx()) { drawPath(path, Color.Black.copy(alpha = 0.18f)) }
             }
-            drawPath(path, baseFill)
+            body(path, baseFill)
             if (popupBorder != null) drawPath(path, popupBorder, style = Stroke(1.2.dp.toPx()))
             // выбранная ячейка — плашка, плавно переезжающая за пальцем
             val inset = 3.dp.toPx()
             val sx = left + slot * selPos
             path.reset()
             path.addRoundRect(RoundRect(Rect(sx + inset, top + inset, sx + slot - inset, top + h - inset), CornerRadius(rr - inset, rr - inset)))
-            drawPath(path, selFill)
+            drawPath(path, if (cut) selFill.copy(alpha = selFill.alpha * 0.85f) else selFill)
             for (i in 0 until n) {
                 val e = emph(i)
                 val cx = left + slot * (i + 0.5f)
@@ -1443,12 +1467,12 @@ internal fun BoxScope.PopupBubbles(
                 val rr = min(boxRadius.dp.toPx(), hw)
                 path.addRoundRect(RoundRect(Rect(cx - hw, cy - r, cx + hw, cy + r), CornerRadius(rr, rr)))
             } else buildWavyPath(shapeSpec, cx, cy, r, path)
-            if (!glass) drawPath(path, palette.background, style = Stroke(ring * 2f))
-            if (boxRadius != null && !glass) {
+            if (!glass && !cut) drawPath(path, palette.background, style = Stroke(ring * 2f))
+            if (boxRadius != null && !glass && !cut) {
                 // мягкая тень под прямоугольной подсказкой
                 translate(top = 1.5.dp.toPx()) { drawPath(path, Color.Black.copy(alpha = 0.18f)) }
             }
-            drawPath(path, lerp(baseFill, selFill, e))
+            body(path, lerp(baseFill, selFill, e), 0.68f + 0.2f * e)
             if (glass) drawPath(path, Color.White.copy(alpha = 0.55f), style = Stroke(1.2.dp.toPx()))
             else if (popupBorder != null) drawPath(path, popupBorder, style = Stroke(1.2.dp.toPx()))
             val lay = layouts[i]

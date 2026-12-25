@@ -616,6 +616,8 @@ class Backdrop {
     var overWindowBlur = false
     /** Setting "Frost the panels": panels and the paste offer are cut from this picture too. */
     var frostPanels by mutableStateOf(false)
+    /** Liquid glass is on: every chip, button, panel and popup is static glass (GlassEverywhere.kt). */
+    var glassAll by mutableStateOf(false)
 }
 
 internal fun DrawScope.drawSkinBackground(skin: KeyboardSkin, area: Size) {
@@ -639,7 +641,8 @@ internal fun renderBackdrop(
     image: ImageBitmap?,
     photoFrame: PhotoFrame,
     dim: Float,
-    minBlurDp: Float = 0f
+    minBlurDp: Float = 0f,
+    vivid: Boolean = false
 ): Pair<ImageBitmap, Float> {
     val blurDp = max(skin.glassBlur, minBlurDp)
     val blurPx = with(density) { blurDp.dp.toPx() }
@@ -664,6 +667,16 @@ internal fun renderBackdrop(
         val px = IntArray(bw * bh)
         ab.getPixels(px, 0, bw, 0, 0, bw, bh)
         repeat(3) { boxBlur(px, bw, bh, r) }
+        // static glass: a bit more colour, so the blur looks like glass and not like grey fog. Done once, with the blur.
+        if (vivid) for (i in px.indices) {
+            val p = px[i]
+            val red = (p shr 16) and 0xFF
+            val green = (p shr 8) and 0xFF
+            val blue = p and 0xFF
+            val luma = (red * 54 + green * 183 + blue * 19) shr 8
+            fun boost(c: Int) = (luma + (c - luma) * 13 / 10).coerceIn(0, 255)
+            px[i] = (0xFF shl 24) or (boost(red) shl 16) or (boost(green) shl 8) or boost(blue)
+        }
         ab.setPixels(px, 0, bw, 0, 0, bw, bh)
     }
     return bmp to s

@@ -74,7 +74,7 @@ internal fun McpPanel() {
     val lines = remember(tick, McpRuntime.console.revision) { McpRuntime.console.snapshot() }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(uiL("AI assistant access (MCP)", "Доступ для ИИ-ассистента (MCP)"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)

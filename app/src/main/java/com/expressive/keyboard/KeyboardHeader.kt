@@ -412,7 +412,7 @@ internal fun BoxScope.AiGlowOverlay(busy: Boolean, done: Int, palette: KeyPalett
             Modifier
                 .shadow(6.dp, RoundedCornerShape(50), clip = false)
                 .clip(RoundedCornerShape(50))
-                .background(palette.accentSoft)
+                .glassFill(palette.accentSoft, RoundedCornerShape(50))
                 .padding(start = 14.dp, end = 22.dp, top = 12.dp, bottom = 12.dp)
                 .animateContentSize(spring(stiffness = Spring.StiffnessMedium)),
             verticalAlignment = Alignment.CenterVertically
@@ -548,7 +548,7 @@ private fun RowScope.EditButton(
     ) {
         Box(
             Modifier.size(34.dp).clip(CircleShape)
-                .background(if (selected) palette.accent else if (down) tint.copy(alpha = 0.14f) else Color.Transparent),
+                .glassFill(if (selected) palette.accent else if (down) tint.copy(alpha = 0.14f) else Color.Transparent, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(icon, null, tint = if (selected) palette.onAccent else tint, modifier = Modifier.size(21.dp))
@@ -611,7 +611,7 @@ internal fun ClipOfferStrip(
     // 12.1.0 beta 63: a plugin that draws behind the keyboard (a game's HUD text) showed through the chip's see-through colour.
     // With plugin layers on screen the chip gets the keyboard colour under it; with none, it looks as before.
     val drawnBehind = ScriptHost.overlayItems.isNotEmpty() || ScriptHost.backgroundItems.isNotEmpty()
-    val frostChip = LocalBackdrop.current?.let { it.frostPanels && it.bitmap != null } == true
+    val frostChip = LocalBackdrop.current?.let { (it.frostPanels || it.glassAll) && it.bitmap != null } == true
     Row(Modifier.fillMaxWidth().height(barHeight), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.weight(1f, fill = false).height(chipH).clip(RoundedCornerShape(chipH / 2))
@@ -694,7 +694,7 @@ internal fun CandidateStrip(candidates: List<String>, actions: KeyboardActions, 
     LaunchedEffect(candidates) { listState.scrollToItem(0) }
     LazyRow(
         state = listState,
-        modifier = Modifier.fillMaxWidth().height(40.dp).clip(CircleShape).background(if (plain) Color.Transparent else palette.func),
+        modifier = Modifier.fillMaxWidth().height(40.dp).clip(CircleShape).glassFill(if (plain) Color.Transparent else palette.func, CircleShape),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
         contentPadding = PaddingValues(horizontal = 4.dp)
@@ -703,7 +703,7 @@ internal fun CandidateStrip(candidates: List<String>, actions: KeyboardActions, 
             val first = i == 0
             Box(
                 Modifier.height(34.dp).clip(RoundedCornerShape(17.dp))
-                    .background(if (first) palette.accentSoft else Color.Transparent)
+                    .glassFill(if (first) palette.accentSoft else Color.Transparent, RoundedCornerShape(17.dp))
                     .combinedClickable(onLongClick = { actions.forgetSuggestion(c) }) { actions.pickCandidate(i) }
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center

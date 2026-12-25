@@ -8,6 +8,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -47,5 +50,6 @@ internal fun Modifier.frostSurface(shape: Shape, tint: Color, fallback: Color): 
                 filterQuality = FilterQuality.Low
             )
             drawRect(tint)
+            if (bd.glassAll) drawOutline(shape.createOutline(size, layoutDirection, this), GLASS_RIM, style = Stroke(2.dp.toPx()))
         }
 }

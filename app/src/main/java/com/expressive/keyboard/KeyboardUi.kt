@@ -248,8 +248,12 @@ fun KeyboardRoot(
         }
         // подложку для стекла считаем в фоне и только когда оформление стеклянное (при размытии окна она не нужна)
         // beta 44: the frost switch and radius, and the frosted toolbar / plugin panel, rebuild it too (they were not watched before)
-        val partsFrost = settings.frostToolbar || settings.frostPluginPanel || settings.frostPanels
-        SideEffect { backdrop.frostPanels = settings.frostPanels }
+        val glassAll = settings.liquidGlass && settings.canUseLiquidGlass
+        val partsFrost = settings.frostToolbar || settings.frostPluginPanel || settings.frostPanels || glassAll
+        SideEffect {
+            backdrop.frostPanels = settings.frostPanels
+            backdrop.glassAll = glassAll
+        }
         LaunchedEffect(
             skin, image, palette.background, settings.bgDim, settings.photoFrame, rootSize, blurDp, settings.liquidGlass, settings.canUseLiquidGlass,
             settings.bgFrostStatic, settings.bgBlurDp, partsFrost
@@ -268,7 +272,7 @@ fun KeyboardRoot(
                 // static frosted glass: the glass containers are frozen at the blur the user chose (a frosted toolbar or panel alone gets a medium one)
                 val frostMin = if (settings.bgFrostStatic && settings.bgBlurDp > 0.5f) settings.bgBlurDp else if (partsFrost) 12f else 0f
                 val minBlur = max(liquidMin, frostMin)
-                renderBackdrop(rootSize.width, rootSize.height, density, skin, palette.background, image, settings.photoFrame, settings.bgDim, minBlur)
+                renderBackdrop(rootSize.width, rootSize.height, density, skin, palette.background, image, settings.photoFrame, settings.bgDim, minBlur, vivid = glassAll)
             }
             backdrop.scale = s
             backdrop.bitmap = bmp
@@ -1099,12 +1103,12 @@ internal fun OneHandRail(modifier: Modifier, palette: KeyPalette, mode: String, 
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(16.dp)).background(palette.func)
+            Modifier.size(44.dp).clip(RoundedCornerShape(16.dp)).glassFill(palette.func, RoundedCornerShape(16.dp))
                 .clickable { KeyboardPrefs.edit(context) { putString("one_handed", if (mode == "LEFT") "RIGHT" else "LEFT") } },
             contentAlignment = Alignment.Center
         ) { Icon(Icons.Rounded.SwapHoriz, "Перенести", tint = palette.onFunc) }
         Box(
-            Modifier.size(44.dp).clip(CircleShape).background(palette.accentSoft)
+            Modifier.size(44.dp).clip(CircleShape).glassFill(palette.accentSoft, CircleShape)
                 .clickable { KeyboardPrefs.edit(context) { putString("one_handed", "OFF") } },
             contentAlignment = Alignment.Center
         ) { Icon(Icons.Rounded.OpenInFull, "Развернуть", tint = palette.onAccentSoft) }

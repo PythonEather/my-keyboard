@@ -82,14 +82,15 @@ class McpTool(
     val run: (JSONObject) -> String
 )
 
-class McpToolbox(private val host: StudioCommands, private val console: McpConsole, private val writer: StudioWriter? = null, private val play: McpPlay = McpPlay(NoStudioPlayer), private val mods: PocketKeyMods = NoPocketKeyMods, private val docs: McpDocSource = NoDocSource, private val diag: McpDiagSource = NoDiagSource) {
+class McpToolbox(private val host: StudioCommands, private val console: McpConsole, private val writer: StudioWriter? = null, private val play: McpPlay = McpPlay(NoStudioPlayer), private val mods: PocketKeyMods = NoPocketKeyMods, private val docs: McpDocSource = NoDocSource, private val diag: McpDiagSource = NoDiagSource, private val themes: McpThemeStore? = null) {
     val tools: List<McpTool> = listOf(statusTool(), listProjectsTool(), listFilesTool(), readFileTool(), searchFilesTool(), fileOutlineTool(), sceneObjectsTool(), readLogTool(), checkSyntaxTool(), readConsoleTool(), readDocsTool()) +
         mcpPerfTools(diag) +
         mcpFlickerTools() +
         mcpScreenTools() +
         mcpPhysicsTools() +
         (writer?.let { mcpWriteTools(host, it, play, mods) + McpTextureMapTools.tools(it) } ?: emptyList()) +
-        mcpTeamTools()
+        mcpTeamTools() +
+        (themes?.let { mcpThemeTools(it) } ?: emptyList())
 
     fun find(name: String): McpTool? = tools.firstOrNull { it.name == name }
 

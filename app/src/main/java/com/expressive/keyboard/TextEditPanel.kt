@@ -86,7 +86,7 @@ internal fun TextEditPanel(state: KeyboardState, actions: KeyboardActions, palet
             names.forEachIndexed { i, name ->
                 val on = tab == i
                 Box(
-                    Modifier.weight(1f).fillMaxHeight().clip(CircleShape).background(if (on) palette.accent else palette.func).clickable { tab = i },
+                    Modifier.weight(1f).fillMaxHeight().clip(CircleShape).glassFill(if (on) palette.accent else palette.func, CircleShape).clickable { tab = i },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(name, color = if (on) palette.onAccent else palette.onFunc, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
@@ -142,7 +142,7 @@ private fun TeTile(def: TeTileDef, selected: Boolean, palette: KeyPalette, font:
             })
         }
     } else Modifier.clickable { click() }
-    Box(modifier.clip(RoundedCornerShape(14.dp)).background(bg).then(gesture), contentAlignment = Alignment.Center) {
+    Box(modifier.clip(RoundedCornerShape(14.dp)).glassFill(bg, RoundedCornerShape(14.dp)).then(gesture), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 def.label, color = fg, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 15.sp,
@@ -163,7 +163,7 @@ private fun TeTrackpad(actions: KeyboardActions, palette: KeyPalette, font: Font
     val stepY = with(density) { 26.dp.toPx() }
     val acc = remember { FloatArray(2) }
     Box(
-        modifier.clip(RoundedCornerShape(18.dp)).background(palette.func).pointerInput(Unit) {
+        modifier.clip(RoundedCornerShape(18.dp)).glassFill(palette.func, RoundedCornerShape(18.dp)).pointerInput(Unit) {
             detectDragGestures(onDragStart = { acc[0] = 0f; acc[1] = 0f }) { change, drag ->
                 change.consume()
                 acc[0] += drag.x

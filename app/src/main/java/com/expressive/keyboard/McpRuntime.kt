@@ -319,6 +319,22 @@ internal object McpRuntime {
 
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    /** Every tool the server can offer, for the switches on the MCP page (the server does not have to be on). */
+    fun catalog(c: Context): List<McpTool> {
+        val app = c.applicationContext
+        return McpToolbox(
+            AndroidStudioCommands(app), console, AndroidStudioWriter(app), McpPlay(AndroidStudioPlayer()), AndroidPocketKeyMods(app),
+            AndroidDocSource(app), AndroidDiagSource(app), AndroidThemeStore(app)
+        ).tools
+    }
+
+    fun toolsOff(c: Context): Set<String> = prefs(c).getStringSet("tools_off", emptySet())?.toSet() ?: emptySet()
+
+    fun setToolsOff(c: Context, off: Set<String>) {
+        McpSwitches.off = off
+        prefs(c).edit().putStringSet("tools_off", off).apply()
+    }
+
     fun wanted(c: Context): Boolean = prefs(c).getBoolean("on", false)
 
     fun token(c: Context): String {
@@ -360,7 +376,8 @@ internal object McpRuntime {
         loadBackgroundPlay(app)
         val androidPlayer = AndroidStudioPlayer()
         val mcpPlay = McpPlay(androidPlayer)
-        val toolbox = McpToolbox(AndroidStudioCommands(app), console, AndroidStudioWriter(app), mcpPlay, AndroidPocketKeyMods(app), AndroidDocSource(app), AndroidDiagSource(app))
+        val toolbox = McpToolbox(AndroidStudioCommands(app), console, AndroidStudioWriter(app), mcpPlay, AndroidPocketKeyMods(app), AndroidDocSource(app), AndroidDiagSource(app), AndroidThemeStore(app))
+        McpSwitches.off = toolsOff(app)
         val dispatcher = McpDispatcher(toolbox, console) { BuildConfig.VERSION_NAME }
         val s = McpServer(dispatcher, console, { tokenValue }, slotFor = { given -> slotDispatcherFor(given) })
         try {

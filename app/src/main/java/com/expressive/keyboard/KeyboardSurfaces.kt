@@ -148,7 +148,13 @@ import kotlin.math.sqrt
 // ============================================================================
 
 /** Фон чипа подсказок/панели инструментов: обычный цвет или стиль "chips" из оформления. */
-internal fun Modifier.chipBackground(style: KeyStyle?, fallback: Color, shape: androidx.compose.ui.graphics.Shape): Modifier {
+internal fun Modifier.chipBackground(style: KeyStyle?, fallback: Color, shape: androidx.compose.ui.graphics.Shape): Modifier = composed {
+    val iconOnly = style != null && style.material == SkinMaterial.NONE && style.fill == null
+    if (!iconOnly && LocalBackdrop.current.glassReady()) this.clip(shape).glassFill(style?.fill?.primary ?: fallback, shape)
+    else this.plainChipBackground(style, fallback, shape)
+}
+
+private fun Modifier.plainChipBackground(style: KeyStyle?, fallback: Color, shape: androidx.compose.ui.graphics.Shape): Modifier {
     val clipped = this.clip(shape)
     if (style == null) return clipped.background(fallback)
     if (style.material == SkinMaterial.NONE && style.fill == null) return clipped
@@ -189,7 +195,7 @@ internal fun CookieButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .wavyBackground(spec, color) { rot }
+            .glassWavy(spec, color) { rot }
             .drawBehind { drawWash(wash.value, Color.White.copy(alpha = 0.9f), this.size.minDimension / 2f) }
             .combinedClickable(interactionSource = interaction, indication = null, onLongClick = onLongClick, onClick = {
                 ButtonWash.play(wash, washScope)
@@ -253,7 +259,7 @@ internal fun rememberWindowBlurSupported(): Boolean {
 internal fun Modifier.panelSurface(palette: KeyPalette, radius: Dp = 24.dp): Modifier = composed {
     val st = LocalSkin.current?.panel
     val backdrop = LocalBackdrop.current
-    if (backdrop != null && backdrop.frostPanels && backdrop.bitmap != null) {
+    if (backdrop != null && (backdrop.frostPanels || backdrop.glassAll) && backdrop.bitmap != null) {
         return@composed this.frostSurface(RoundedCornerShape(st?.radius?.dp ?: radius), palette.panel.copy(alpha = 0.55f), palette.panel)
     }
     if (st == null) return@composed this.clip(RoundedCornerShape(radius)).background(palette.panel)
@@ -271,7 +277,8 @@ internal fun Modifier.skinButtonSurface(style: KeyStyle, palette: KeyPalette, ac
     val backdrop = LocalBackdrop.current
     val holder = remember { CoordsHolder() }
     val cache = remember { SkinKeyCache() }
-    val st = remember(style, active, palette) {
+    val glass = backdrop.glassReady()
+    val st = remember(style, active, palette, glass) {
         val m = style.material ?: SkinMaterial.SOLID
         style.copy(
             shape = SkinShape.PILL,
@@ -282,7 +289,7 @@ internal fun Modifier.skinButtonSurface(style: KeyStyle, palette: KeyPalette, ac
                 m == SkinMaterial.NONE -> SkinFill.Solid(palette.func)
                 else -> style.fill
             }
-        )
+        ).let { if (glass) it.asGlass() else it }
     }
     val base = remember(palette) { KeyColors(palette.func, palette.onFunc, palette.accent, palette.onAccent) }
     this.onGloballyPositioned { holder.coords = it }
@@ -305,7 +312,8 @@ internal fun SkinButton(
     val holder = remember { CoordsHolder() }
     val cache = remember { SkinKeyCache() }
     val backdrop = LocalBackdrop.current
-    val st = remember(style) { style.copy(shape = style.shape ?: SkinShape.PILL) }
+    val glass = backdrop.glassReady()
+    val st = remember(style, glass) { style.copy(shape = style.shape ?: SkinShape.PILL).let { if (glass) it.asGlass() else it } }
     val base = remember(palette) { KeyColors(palette.func, palette.onFunc, palette.accentSoft, palette.onAccentSoft) }
     Box(
         modifier = Modifier
