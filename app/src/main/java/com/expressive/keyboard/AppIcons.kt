@@ -54,7 +54,8 @@ internal object AppIcons {
         Option("bubble", "Bubble", "IconBubble", R.color.ic_icon_bubble_bg, R.drawable.ic_icon_bubble_fg),
         Option("ebadge", "E badge", "IconEbadge", R.color.ic_icon_ebadge_bg, R.drawable.ic_icon_ebadge_fg),
         Option("clover", "Clover", "IconClover", R.color.ic_icon_clover_bg, R.drawable.ic_icon_clover_fg),
-        Option("smile", "Smile", "IconSmile", R.color.ic_icon_smile_bg, R.drawable.ic_icon_smile_fg)
+        Option("smile", "Smile", "IconSmile", R.color.ic_icon_smile_bg, R.drawable.ic_icon_smile_fg),
+        Option("livingkey", "Living Key", "IconLivingKey", R.color.ic_icon_livingkey_bg, R.drawable.ic_icon_livingkey_fg)
     )
 
     // the alias classes are named after the code namespace, not after the application id
