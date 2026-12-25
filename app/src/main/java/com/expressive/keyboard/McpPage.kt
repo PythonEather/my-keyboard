@@ -58,7 +58,7 @@ private fun copyText(context: Context, label: String, text: String) {
 }
 
 @Composable
-internal fun McpPanel() {
+internal fun McpPanel(logs: Boolean) {
     val context = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
     var askNewToken by remember { mutableStateOf(false) }
@@ -77,6 +77,7 @@ internal fun McpPanel() {
         Modifier.fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (!logs) {
         Text(uiL("AI assistant access (MCP)", "Доступ для ИИ-ассистента (MCP)"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         Text(
             uiL(
@@ -183,6 +184,7 @@ internal fun McpPanel() {
             OutlinedButton(onClick = { askNewToken = true }) { Text(uiL("New token", "Новый токен"), fontSize = 13.sp) }
         }
 
+        } else {
         McpTeamCard()
 
         // 12.2.0 beta 84: what the AI does, one readable line per call (the raw console is further down)
@@ -242,7 +244,7 @@ internal fun McpPanel() {
                 )
             }
         }
-        Spacer(Modifier.height(24.dp))
+        }
     }
 
     if (askNewToken) {

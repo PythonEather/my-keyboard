@@ -151,6 +151,16 @@ import kotlin.math.sqrt
 class CoordsHolder {
     var coords: LayoutCoordinates? = null
 
+    /** beta 9: read while a glass key draws, so the key is drawn again when it gets its place (else it keeps a wrong, dark cut). */
+    val moved = androidx.compose.runtime.mutableIntStateOf(0)
+    private var atRoot = Offset.Unspecified
+
+    fun place(c: LayoutCoordinates) {
+        coords = c
+        val at = c.positionInRoot()
+        if (at != atRoot) { atRoot = at; moved.intValue++ }
+    }
+
     /**
      * 12.1.0 beta 86: the centre and half size of the cell in the root, kept at layout time for the key effects (Key push, Shockwave) that
      * need them in every key's layer block on every frame of an effect. A profile showed positionInRoot() in them (2% of the main thread).
@@ -242,6 +252,9 @@ internal fun hintFor(label: String, variants: List<String>): String? {
 
 /** Положение клавиши относительно фона клавиатуры — нужно стеклу, чтобы «видеть», что под ним. */
 internal fun keyPosIn(holder: CoordsHolder, backdrop: Backdrop?): Offset? {
+    // beta 9: these two reads subscribe the drawing to changes of place
+    holder.moved.intValue
+    backdrop?.placed?.intValue
     val k = holder.coords ?: return null
     val r = backdrop?.coords ?: return null
     return r.safePositionOf(k)
@@ -1058,7 +1071,7 @@ internal fun KeyView(
     Box(
         modifier = Modifier.fillMaxSize()
             .padding(horizontal = gapX / 2, vertical = gapY / 2)
-            .onGloballyPositioned { holder.coords = it }
+            .onGloballyPositioned { holder.place(it) }
             .then(if (glowSource || spillOn) Modifier.onGloballyPositioned {
                 val at = it.positionInRoot()
                 if (glowSource) {
@@ -1333,6 +1346,12 @@ internal fun BoxScope.PopupBubbles(
     val shapeSpec = if (popupStyle == "CIRCLE") WavySpec.Circle else spec
     // одна панель со всеми символами (как в Gboard) вместо отдельной фигуры на каждый
     val panel = popupStyle == "PANEL" && skinPopup?.radius == null
+    // beta 9: a morph style replaces the bubble's shape, also over the theme's own popup corners
+    val morph = PopupMorphs.of(popupStyle)
+    val play = remember(s.expanded) { Animatable(if (animStyle == "NONE") 1f else 0f) }
+    LaunchedEffect(s.expanded, morph) {
+        if (morph != null && animStyle != "NONE") play.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 420f * speed * speed))
+    }
     val popupBorder = skinPopup?.border?.primary
     // 12.2.1 beta 6: static glass for the preview and the held-key variants
     val backdrop = LocalBackdrop.current
@@ -1462,14 +1481,16 @@ internal fun BoxScope.PopupBubbles(
             val cx = if (n == 1) left + width / 2f else cxSel + (left + slot * (i + 0.5f) - cxSel) * p
             // the preview bubble rises out of the key while it grows (sc < 1), and a fanned bubble rises a little as it spreads
             val cy = baseCy - e * 4.dp.toPx() + (1f - sc) * selR * 0.9f + (1f - p.coerceIn(0f, 1f)) * 6.dp.toPx()
-            if (boxRadius != null) {
+            if (morph != null) {
+                morph.build(path, cx, cy, r, play.value, e)
+            } else if (boxRadius != null) {
                 path.reset()
                 val hw = r * 0.82f
                 val rr = min(boxRadius.dp.toPx(), hw)
                 path.addRoundRect(RoundRect(Rect(cx - hw, cy - r, cx + hw, cy + r), CornerRadius(rr, rr)))
             } else buildWavyPath(shapeSpec, cx, cy, r, path)
             if (!glass && !cut) drawPath(path, palette.background, style = Stroke(ring * 2f))
-            if (boxRadius != null && !glass && !cut) {
+            if (morph == null && boxRadius != null && !glass && !cut) {
                 // мягкая тень под прямоугольной подсказкой
                 translate(top = 1.5.dp.toPx()) { drawPath(path, Color.Black.copy(alpha = 0.18f)) }
             }

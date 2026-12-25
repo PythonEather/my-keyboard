@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta9
+
+30 morph popup styles, dark glass keys fix, new MCP page order. Full notes: `release-notes/12.2.1beta9.md`.
+
 ## 12.2.1beta8
 
 Flat glass switch, less glass lag when the keyboard opens, delete key freeze fix, faster backup. Full notes: `release-notes/12.2.1beta8.md`.

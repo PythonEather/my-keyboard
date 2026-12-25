@@ -609,6 +609,8 @@ object SkinParser {
 @Stable
 class Backdrop {
     var coords: LayoutCoordinates? = null
+    /** beta 9: goes up when the keyboard's size changes. */
+    val placed = androidx.compose.runtime.mutableIntStateOf(0)
     var bitmap by mutableStateOf<ImageBitmap?>(null)
     /** Пикселей подложки на пиксель клавиатуры. */
     var scale = 1f

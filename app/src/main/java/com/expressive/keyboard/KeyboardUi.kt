@@ -320,7 +320,9 @@ fun KeyboardRoot(
             ) {
                 Box(
                     fill.onGloballyPositioned {
+                        val first = backdrop.coords == null
                         backdrop.coords = it
+                        if (first || it.size != rootSize) backdrop.placed.intValue++
                         if (it.size != rootSize) rootSize = it.size
                     }
                 ) {

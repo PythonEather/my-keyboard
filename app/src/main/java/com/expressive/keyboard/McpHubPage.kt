@@ -36,9 +36,11 @@ internal fun McpHubPage() {
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-            uiL("Let an AI app on this phone help you. Pick what it may use, then turn the server on below.", "Пусть ИИ-приложение на этом телефоне помогает вам. Выберите, что ему можно, и включите сервер ниже."),
+            uiL("Let an AI app on this phone help you. Turn the server on, then pick what it may use.", "Пусть ИИ-приложение на этом телефоне помогает вам. Включите сервер и выберите, что ему можно."),
             style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant
         )
+        // the server panel is made for a dark page
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color(0xFF0B0B10))) { McpPanel(logs = false) }
         McpToolSet(
             McpSwitches.LIGHT, Icons.Rounded.ViewInAr, "PocketLight MCP",
             uiL("Games and 3D projects", "Игры и 3D-проекты"), tools, off, change
@@ -51,8 +53,7 @@ internal fun McpHubPage() {
             McpSwitches.THEME, Icons.Rounded.Brush, uiL("Theme editor MCP", "MCP редактора тем"),
             uiL("Make and change themes", "Создавать и менять темы"), tools, off, change
         )
-        // the server panel is made for a dark page
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color(0xFF0B0B10))) { McpPanel() }
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color(0xFF0B0B10))) { McpPanel(logs = true) }
     }
 }
 
