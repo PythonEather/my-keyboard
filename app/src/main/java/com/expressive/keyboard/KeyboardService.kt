@@ -2683,7 +2683,10 @@ class ComposeKeyboardService : InputMethodService(),
         if (Diag.timing) Diag.keyPressed()
         val special = key.type == KeyType.SPACE || key.type == KeyType.ENTER ||
             key.type == KeyType.BACKSPACE || key.type == KeyType.SHIFT
-        HapticsEngine.keyPress(this, inputView, settings, special, key.label.lowercase())
+        // a theme may give a key group its own sound: the usual one is then muted for this press
+        val own = if (settings.soundEnabled) ThemeSound.skin?.styleFor(key.type, key.label)?.sound else null
+        HapticsEngine.keyPress(this, inputView, if (own != null) settings.copy(soundEnabled = false) else settings, special, key.label.lowercase())
+        if (own != null) ThemeSound.play(this, own, special, settings.soundVolume)
         // only real typing lights the glow: ?123, emoji, language, shift and the panel buttons do not
         if (settings.typingGlow && (key.type == KeyType.CHARACTER || key.type == KeyType.SPACE ||
                 key.type == KeyType.BACKSPACE || key.type == KeyType.ENTER)) TypingGlow.press()

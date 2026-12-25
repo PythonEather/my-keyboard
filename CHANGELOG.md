@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta1
+
+Theme editor upgrade: undo/redo, colour variables, photo palette, background picture, light orbs, style copy/paste, layers, .json/.zip export, per-key sounds. Full notes: `release-notes/12.2.1beta1.md`.
+
 ## 12.2.0
 
 First stable version of the 12.2 series. It includes everything from 12.2.0beta1 to 12.2.0beta117. Full notes: `release-notes/12.2.0.md`. The notes of every test version stay in `release-notes/`.

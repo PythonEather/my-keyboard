@@ -279,6 +279,7 @@ fun KeyboardRoot(
             else if (floating) settings.bottomOffsetDp.dp
             else systemMinimum + adjustableGap
         }
+        SideEffect { ThemeSound.skin = toned }
         CompositionLocalProvider(LocalSkin provides toned, LocalBackdrop provides backdrop) {
           // landscape full screen: on a portrait display the whole window is drawn on a landscape canvas turned by 90 degrees
           ScreenTurn(if (fullscreen && !landscape) ScriptHost.screenTurn else 0) {

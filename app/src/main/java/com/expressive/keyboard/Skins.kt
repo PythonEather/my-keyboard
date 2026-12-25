@@ -239,7 +239,9 @@ data class KeyStyle(
      * (the user's own colours, the accent or seed colour, otherwise the look's own), so a look adapts to the
      * user's colours instead of painting over them.
      */
-    val tone: String? = null
+    val tone: String? = null,
+    /** Key sound of this group, a KeySoundStyle id; null = the one from the settings. */
+    val sound: String? = null
 ) {
     /** Поля этого стиля важнее полей base. */
     infix fun over(base: KeyStyle): KeyStyle = KeyStyle(
@@ -250,7 +252,7 @@ data class KeyStyle(
         fontScale ?: base.fontScale, fontWeight ?: base.fontWeight, italic ?: base.italic, label ?: base.label,
         press ?: base.press, pressScale ?: base.pressScale, inset ?: base.inset, hideHint ?: base.hideHint,
         borderStyle ?: base.borderStyle, labelEffect ?: base.labelEffect, textShadow ?: base.textShadow, bevel ?: base.bevel,
-        tone ?: base.tone
+        tone ?: base.tone, sound ?: base.sound
     )
 
     /** A style with a tone takes its colours from the palette; without a tone it stays as it is. */
@@ -292,6 +294,7 @@ data class SkinOrb(val color: Color, val x: Float, val y: Float, val r: Float)
 data class KeyboardSkin(
     val background: SkinFill? = null,
     val orbs: List<SkinOrb> = emptyList(),
+    val picture: ImageBitmap? = null,
     val styles: Map<String, KeyStyle> = emptyMap(),
     val popup: KeyStyle? = null,
     val chips: KeyStyle? = null,
@@ -340,6 +343,7 @@ data class KeyboardSkin(
             colors = colors.filterKeys { it !in drop },
             background = if (ownBackground) null else background,
             orbs = if (ownBackground) emptyList() else orbs,
+            picture = if (ownBackground) null else picture,
             blurTint = if (ownBackground) null else blurTint,
             dark = dark?.adaptTo(s)
         )
@@ -358,6 +362,7 @@ data class KeyboardSkin(
         return KeyboardSkin(
             background = d.background ?: background,
             orbs = d.orbs.ifEmpty { orbs },
+            picture = d.picture ?: picture,
             styles = merged,
             popup = pick(d.popup, popup),
             chips = pick(d.chips, chips),
@@ -378,7 +383,7 @@ data class KeyboardSkin(
         popup?.material == SkinMaterial.GLASS || chips?.material == SkinMaterial.GLASS
     val usesLiquid: Boolean = styles.values.any { (it.glass?.liquid ?: 0f) > 0f }
     val glassBlur: Float = styles.values.mapNotNull { it.glass?.blur }.maxOrNull() ?: GlassSpec().blur
-    val hasBackground: Boolean get() = background != null || orbs.isNotEmpty()
+    val hasBackground: Boolean get() = background != null || orbs.isNotEmpty() || picture != null
 
     /** Все цвета оформления через f (и тёмный вариант тоже) — так тема перекрашивается в акцент. */
     fun mapColors(f: (Color) -> Color, mapColorsMap: Boolean = true): KeyboardSkin = copy(
@@ -548,11 +553,13 @@ object SkinParser {
             labelEffect = o.e<LabelEffect>("labelEffect"),
             textShadow = color(o.optString("textShadow"), "$name.textShadow"),
             bevel = o.f("bevel")?.coerceIn(0f, 8f),
-            tone = o.optString("tone").takeIf { it == "key" || it == "func" || it == "accent" }
+            tone = o.optString("tone").takeIf { it == "key" || it == "func" || it == "accent" },
+            sound = o.optString("sound").takeIf { it.isNotEmpty() }
         )
     }
 
-    fun parse(o: JSONObject, nested: Boolean = false): KeyboardSkin {
+    fun parse(source: JSONObject, nested: Boolean = false): KeyboardSkin {
+        val o = if (nested) source else ThemeVars.resolve(source)
         val kb = o.optJSONObject("keyboard") ?: JSONObject()
         val orbs = kb.optJSONArray("orbs")?.let { a ->
             (0 until min(a.length(), 12)).mapNotNull { i ->
@@ -578,6 +585,7 @@ object SkinParser {
         return KeyboardSkin(
             background = fill(kb.opt("background"), "keyboard.background"),
             orbs = orbs,
+            picture = ThemePicture.decode(kb.optString("image")),
             styles = styles,
             popup = o.optJSONObject("popup")?.let { style(it, "popup") },
             chips = o.optJSONObject("chips")?.let { style(it, "chips") },
@@ -613,6 +621,7 @@ class Backdrop {
 internal fun DrawScope.drawSkinBackground(skin: KeyboardSkin, area: Size) {
     val rect = Rect(Offset.Zero, area)
     skin.background?.let { drawRect(it.brush(rect), size = area) }
+    skin.picture?.let { drawThemePicture(it, area) }
     for (o in skin.orbs) {
         val c = Offset(o.x * area.width, o.y * area.height)
         val r = o.r * max(area.width, area.height)

@@ -194,6 +194,8 @@ internal fun SkinMiniPreview(
     skin: KeyboardSkin?, settings: KeyboardSettings, modifier: Modifier, interactive: Boolean = false,
     /** When this value changes, one key presses itself (the live preview of the Animations page). */
     autoPlay: Any? = null,
+    /** A key of the preview was tapped (the theme editor selects its group). */
+    onKey: ((KeyType, String) -> Unit)? = null,
     /** Called once the real keyboard (not the flat placeholder) is on screen: BakedPreview then keeps it as one picture. */
     onDrawn: (() -> Unit)? = null
 ) {
@@ -201,14 +203,16 @@ internal fun SkinMiniPreview(
     val adapted = remember(skin, settings.colorBackground, settings.colorKey, settings.colorKeyText, settings.colorFunc, settings.colorFuncText) {
         skin?.adaptTo(settings)
     }
-    SkinMiniPreviewBody(adapted, settings, modifier, interactive, autoPlay, onDrawn)
+    SkinMiniPreviewBody(adapted, settings, modifier, interactive, autoPlay, onKey, onDrawn)
 }
 
 @Composable
 private fun SkinMiniPreviewBody(
     skinIn: KeyboardSkin?, settings: KeyboardSettings, modifier: Modifier, interactive: Boolean,
-    autoPlay: Any?, onDrawn: (() -> Unit)?
+    autoPlay: Any?, onKey: ((KeyType, String) -> Unit)?, onDrawn: (() -> Unit)?
 ) {
+    val onKeyNow by rememberUpdatedState(onKey)
+    val tapped = remember { ArrayList<MiniKey>() }
     val shown = remember(skinIn, settings) { skinIn?.applyColors(settings) ?: settings }
     val palette = rememberKeyPalette(shown)
     val skin = remember(skinIn, palette) { skinIn?.resolveTones(palette) }
@@ -255,6 +259,7 @@ private fun SkinMiniPreviewBody(
                         val down = awaitFirstDown()
                         val hit = rects.firstOrNull { it.second.contains(down.position) } ?: return@awaitEachGesture
                         pressedIdx = hit.first
+                        tapped.getOrNull(hit.first)?.let { onKeyNow?.invoke(it.type, it.label) }
                         caches[hit.first]?.touch = down.position - hit.second.topLeft
                         scope.launch(start = CoroutineStart.UNDISPATCHED) {
                             press.snapTo(0.6f)
@@ -277,6 +282,7 @@ private fun SkinMiniPreviewBody(
         val rowH = (size.height - pad * 2 - rowGap * (rows.size - 1)) / rows.size
         val corner = settings.cornerRadiusDp.dp.toPx()
         rects.clear()
+        tapped.clear()
         var idx = 0
         rows.forEachIndexed { ri, row ->
             val total = row.sumOf { it.w.toDouble() }.toFloat()
@@ -292,6 +298,7 @@ private fun SkinMiniPreviewBody(
                 val i = idx++
                 val rect = Rect(x, y, x + w, y + rowH)
                 rects += i to rect
+                tapped += k
                 x += w + gap
                 val p = if (i == pressedIdx) press.value.coerceIn(0f, 1f) else 0f
                 val a = if (i == pressedIdx) press.value else 0f
@@ -513,6 +520,71 @@ object ThemeEditor {
         editDark = false
         group = "*"
         draftOptions = options
+        past.clear()
+        future.clear()
+        lastChange = 0L
+        flags()
+    }
+
+    private val past = ArrayDeque<String>()
+    private val future = ArrayDeque<String>()
+    private var lastChange = 0L
+    var canUndo by mutableStateOf(false)
+        private set
+    var canRedo by mutableStateOf(false)
+        private set
+    /** Style taken with "Copy style". */
+    var copied by mutableStateOf<String?>(null)
+
+    private fun flags() {
+        canUndo = past.isNotEmpty()
+        canRedo = future.isNotEmpty()
+    }
+
+    fun undo() {
+        val previous = past.removeLastOrNull() ?: return
+        future.addLast(json)
+        json = previous
+        lastChange = 0L
+        flags()
+    }
+
+    fun redo() {
+        val next = future.removeLastOrNull() ?: return
+        past.addLast(json)
+        json = next
+        lastChange = 0L
+        flags()
+    }
+
+    private var parsedText = ""
+    private var parsed = JSONObject()
+
+    /** Parsed once per change; for reading only (a theme with a picture is large). */
+    private fun peek(): JSONObject {
+        val text = json
+        if (text != parsedText) {
+            parsed = root()
+            parsedText = text
+        }
+        return parsed
+    }
+
+    /** Variables of the variant being edited (dark ones lie over the light ones). */
+    fun vars(): Map<String, String> {
+        val r = peek()
+        val out = LinkedHashMap<String, String>()
+        (if (editDark) listOf(false, true) else listOf(false)).forEach { dark ->
+            target(r, listOf("vars"), false, dark)?.let { o -> o.keys().forEach { out[it] = o.optString(it) } }
+        }
+        return out
+    }
+
+    /** A colour of the theme: "#…", a name, or "$variable". */
+    fun color(v: Any?): Int? {
+        val s = v as? String ?: return null
+        val value = if (s.length > 1 && s[0] == '$') vars()[s.substring(1)] ?: return null else s
+        return PluginParser.parseColor(value)
     }
 
     fun root(): JSONObject = runCatching { JSONObject(json) }.getOrDefault(JSONObject())
@@ -520,7 +592,18 @@ object ThemeEditor {
     fun update(block: (JSONObject) -> Unit) {
         val o = root()
         block(o)
-        json = o.toString()
+        val next = o.toString()
+        if (next == json) return
+        // a slider drag is one step: changes closer than half a second are joined
+        val now = SystemClock.uptimeMillis()
+        if (past.isEmpty() || now - lastChange > 500L) {
+            past.addLast(json)
+            if (past.size > 40) past.removeFirst()
+        }
+        lastChange = now
+        future.clear()
+        json = next
+        flags()
     }
 
     /** Объект для правки: path внутри "skin" (или внутри "skin.dark" в тёмном режиме). */
@@ -531,11 +614,11 @@ object ThemeEditor {
         return cur
     }
 
-    fun get(path: List<String>, field: String): Any? = target(root(), path, false)?.opt(field)?.takeIf { it != JSONObject.NULL }
+    fun get(path: List<String>, field: String): Any? = target(peek(), path, false)?.opt(field)?.takeIf { it != JSONObject.NULL }
 
     /** Значение из светлого варианта, если в тёмном его нет: показываем, откуда оно. */
     fun inherited(path: List<String>, field: String): Any? =
-        if (editDark) target(root(), path, false, dark = false)?.opt(field)?.takeIf { it != JSONObject.NULL } else null
+        if (editDark) target(peek(), path, false, dark = false)?.opt(field)?.takeIf { it != JSONObject.NULL } else null
 
     fun effective(path: List<String>, field: String): Any? = get(path, field) ?: inherited(path, field)
 
@@ -689,7 +772,23 @@ internal fun ThemeEditorPage(settings: KeyboardSettings, onNavigate: (SettingsPa
 
     GroupItem {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SkinMiniPreview(skin, settings, Modifier.fillMaxWidth().height(190.dp), interactive = true)
+            SkinMiniPreview(skin, settings, Modifier.fillMaxWidth().height(190.dp), interactive = true, onKey = { type, label ->
+                section = "keys"
+                ThemeEditor.group = when (type) {
+                    KeyType.SHIFT -> "shift"
+                    KeyType.BACKSPACE -> "backspace"
+                    KeyType.MODE_SYMBOLS -> "mode"
+                    KeyType.STICKERS -> "emoji"
+                    KeyType.SPACE -> "space"
+                    KeyType.ENTER -> "enter"
+                    else -> if (label.length == 1 && label[0].isDigit()) "digit" else "letter"
+                }
+            })
+            StudioUndoBar()
+            StudioLayers { to, group ->
+                section = to
+                if (group != null) ThemeEditor.group = group
+            }
             if (error != null) Text(error, color = cs.error, style = MaterialTheme.typography.bodySmall)
             ButtonGroup(listOf("light" to "Светлая", "dark" to "Тёмная"), if (ThemeEditor.editDark) "dark" else "light") {
                 ThemeEditor.editDark = it == "dark"
@@ -710,7 +809,8 @@ internal fun ThemeEditorPage(settings: KeyboardSettings, onNavigate: (SettingsPa
                 .onFailure { Toast.makeText(context, tr("Ошибка: {0}", it.message), Toast.LENGTH_LONG).show() }
         }, enabled = error == null, modifier = Modifier.fillMaxWidth()
     ) { Text(tr("Сохранить и применить")) }
-    ButtonGroup(listOf("base" to "Основное", "colors" to "Фон", "keys" to "Клавиши", "panels" to "Панели"), section) { section = it }
+    ButtonGroup(listOf("base" to "Основное", "colors" to "Фон", "keys" to "Клавиши", "panels" to "Панели", "studio" to ts("Студия", "Studio")), section) { section = it }
+    if (section == "studio") StudioTab()
     if (section == "base") SettingsSection("Основное") {
         GroupItem {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -760,6 +860,7 @@ internal fun ThemeEditorPage(settings: KeyboardSettings, onNavigate: (SettingsPa
                 }
             }
         }
+        StudioKeyTools(ThemeEditor.group, settings)
         StyleEditor(listOf("keys", ThemeEditor.group), full = true)
     }
     if (section == "panels") {
@@ -776,6 +877,7 @@ internal fun ThemeEditorPage(settings: KeyboardSettings, onNavigate: (SettingsPa
                     Spacer(Modifier.width(8.dp))
                     Text(tr("Поделиться файлом темы"))
                 }
+                StudioExport()
                 TextButton(onClick = { onNavigate(SettingsPage.THEMES) }, modifier = Modifier.fillMaxWidth()) { Text(tr("Выйти без сохранения")) }
             }
         }
@@ -856,8 +958,8 @@ private fun parseColorAny(v: Any?): Int? = (v as? String)?.let { PluginParser.pa
 @Composable
 private fun EColor(path: List<String>, field: String, title: String) {
     var open by remember { mutableStateOf(false) }
-    val own = parseColorAny(ThemeEditor.get(path, field))
-    val inh = parseColorAny(ThemeEditor.inherited(path, field))
+    val own = ThemeEditor.color(ThemeEditor.get(path, field))
+    val inh = ThemeEditor.color(ThemeEditor.inherited(path, field))
     val cs = MaterialTheme.colorScheme
     GroupItem(onClick = { open = true }) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -872,6 +974,7 @@ private fun EColor(path: List<String>, field: String, title: String) {
                     },
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
                 )
+                StudioVarChips(path, field)
             }
             if (own != null) IconButton(onClick = { ThemeEditor.set(path, field, null) }) { Icon(Icons.Rounded.Close, tr("Сбросить")) }
         }
@@ -912,8 +1015,8 @@ private fun EFill(path: List<String>, field: String, title: String) {
         else -> "solid"
     }
     val colors: List<Int> = when {
-        v is String -> listOfNotNull(PluginParser.parseColor(v))
-        obj != null -> obj.optJSONArray("colors")?.let { a -> (0 until a.length()).mapNotNull { PluginParser.parseColor(a.optString(it)) } } ?: emptyList()
+        v is String -> listOfNotNull(ThemeEditor.color(v))
+        obj != null -> obj.optJSONArray("colors")?.let { a -> (0 until a.length()).mapNotNull { ThemeEditor.color(a.optString(it)) } } ?: emptyList()
         else -> emptyList()
     }
     var picking by remember { mutableStateOf<Int?>(null) }
@@ -943,6 +1046,7 @@ private fun EFill(path: List<String>, field: String, title: String) {
             if (own != null && ThemeEditor.editDark) {
                 TextButton(onClick = { ThemeEditor.set(path, field, null) }) { Text(tr("Как в светлой версии")) }
             }
+            if (kind == "solid") StudioVarChips(path, field)
             if (kind.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     colors.forEachIndexed { i, c ->
