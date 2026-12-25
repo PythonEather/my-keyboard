@@ -396,6 +396,9 @@ internal fun KeyView(
         DisposableEffect(holder) { onDispose { GlassMerge.remove(holder) } }
     }
     val isChar = key.type == KeyType.CHARACTER
+    // 12.2.1 beta 18: over a sharp video this key's body is frosted by the video thread
+    val frost = LocalFrostKeys.current && (plate || accentKey)
+    if (frost) DisposableEffect(holder) { onDispose { FrostKeys.remove(holder) } }
     val upHint = if (isChar && key.dirs == null) remember(label, variants, hold, userSet) {
         hold ?: (if (userSet) UserVariants.primary(key.label) else null) ?: hintFor(label, variants)
     } else null
@@ -1073,6 +1076,12 @@ internal fun KeyView(
         modifier = Modifier.fillMaxSize()
             .padding(horizontal = gapX / 2, vertical = gapY / 2)
             .onGloballyPositioned { holder.place(it) }
+            .then(if (frost) Modifier.onGloballyPositioned {
+                val m = min(it.size.width, it.size.height).toFloat()
+                var rest = fr.first * m
+                if (isChar && key.shape == null) rest = min(rest, capPx)
+                FrostKeys.put(holder, it, rest)
+            } else Modifier)
             .then(if (glowSource || spillOn) Modifier.onGloballyPositioned {
                 val at = it.positionInRoot()
                 if (glowSource) {
@@ -1090,6 +1099,7 @@ internal fun KeyView(
             // тени и свечение — снаружи кэшируемого слоя (иначе обрежутся по краю клавиши)
             .drawBehind {
                 val st = style ?: return@drawBehind
+                if (frost && FrostKeys.live) return@drawBehind
                 val m = min(size.width, size.height)
                 var rest = fr.first * m
                 if (isChar && key.shape == null) rest = min(rest, capPx)
@@ -1103,7 +1113,12 @@ internal fun KeyView(
                 var rest = fr.first * m
                 if (isChar && key.shape == null) rest = min(rest, capPx)
                 val st = style
-                if (st != null) {
+                if (frost && FrostKeys.live) {
+                    // only a light tint: the frost behind it comes from the video
+                    val r = lerpF(rest, fr.second * m, p)
+                    val tint = lerp(colors.bg, colors.activeBg, p * PressFx.highlight)
+                    drawRoundRect(color = tint.copy(alpha = tint.alpha * if (accentKey) 0.7f else 0.32f), cornerRadius = CornerRadius(r, r))
+                } else if (st != null) {
                     drawSkinKey(st, colors, p, rest, fr.second * m, skinCache, backdrop, SKIN_BODY) { keyPosIn(holder, backdrop) }
                 } else {
                     val r = lerpF(rest, fr.second * m, p)

@@ -1,5 +1,7 @@
 package com.expressive.keyboard
 
+import android.os.SystemClock
+import android.os.HandlerThread
 import android.content.Context
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
@@ -82,15 +84,16 @@ internal fun LiveWallpaperView(
     modifier: Modifier = Modifier,
     alpha: Float = 1f,
     scrim: Color = Color.Transparent,
-    blurDp: Float = 0f
+    blurDp: Float = 0f,
+    frostKeys: Boolean = false
 ) {
     Box(modifier) {
         // the blurred and the plain view are set up differently, so switching between them makes a new one
         key(blurDp > 0f) {
             AndroidView(
                 modifier = Modifier.matchParentSize().graphicsLayer { this.alpha = alpha },
-                factory = { ctx -> LiveVideoView(ctx).also { it.blurDp = blurDp; it.setClip(file.absolutePath, version) } },
-                update = { it.blurDp = blurDp; it.setClip(file.absolutePath, version) },
+                factory = { ctx -> LiveVideoView(ctx).also { it.blurDp = blurDp; it.frost = frostKeys; it.setClip(file.absolutePath, version) } },
+                update = { it.blurDp = blurDp; it.frost = frostKeys; it.setClip(file.absolutePath, version) },
                 onRelease = { it.shutDown() }
             )
         }
@@ -99,18 +102,29 @@ internal fun LiveWallpaperView(
 }
 
 internal class LiveVideoView(context: Context) : TextureView(context), TextureView.SurfaceTextureListener {
-    private var player: MediaPlayer? = null
+    // 12.2.1 beta 18: the player lives on its own thread, opening a video froze the main thread for 333 ms
+    private var player: MediaPlayer? = null   // video thread only
+    private var prepared = false              // video thread only
+    @Volatile private var generation = 0
     private var surface: Surface? = null
     private var path: String? = null
     private var version = -1L
     private var videoW = 0
     private var videoH = 0
-    private var windowShown = true
+    @Volatile private var windowShown = true
     private var pipe: VideoBlurPipe? = null
     var blurDp = 0f
         set(value) {
             field = value
             if (value > 0f) pipe?.strength = value
+        }
+
+    var frost = false
+        set(value) {
+            if (field == value) return
+            field = value
+            pipe?.frost = value
+            if (!value) FrostKeys.live = false
         }
 
     init {
@@ -132,32 +146,57 @@ internal class LiveVideoView(context: Context) : TextureView(context), TextureVi
         // battery saver: the clip does not play, the normal background shows instead
         val power = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
         if (power?.isPowerSaveMode == true) return
-        runCatching {
-            val mp = MediaPlayer()
-            player = mp
-            mp.setDataSource(p)
-            mp.setSurface(s)
-            mp.isLooping = true
-            mp.setVolume(0f, 0f)
-            mp.setOnVideoSizeChangedListener { _, w, h -> videoW = w; videoH = h; pipe?.video(w, h); applyCover() }
-            mp.setOnPreparedListener { m -> if (windowShown && player === m) m.start() }
-            // a broken clip must never take the keyboard down: drop the player and keep the normal background
-            mp.setOnErrorListener { m, _, _ -> if (player === m) stop(); true }
-            mp.prepareAsync()
-        }.onFailure { stop() }
+        val gen = generation
+        video.post {
+            if (gen != generation) return@post
+            runCatching {
+                val began = SystemClock.uptimeMillis()
+                val mp = MediaPlayer()
+                player = mp
+                mp.setDataSource(p)
+                mp.setSurface(s)
+                mp.isLooping = true
+                mp.setVolume(0f, 0f)
+                mp.setOnVideoSizeChangedListener { _, w, h ->
+                    main.post { if (gen == generation) { videoW = w; videoH = h; pipe?.video(w, h); applyCover() } }
+                }
+                mp.setOnPreparedListener { m ->
+                    if (player !== m) return@setOnPreparedListener
+                    prepared = true
+                    openLine = "Video open: ${SystemClock.uptimeMillis() - began} ms, off the main thread"
+                    if (windowShown) runCatching { m.start() }
+                }
+                // a broken clip must never take the keyboard down: drop the player and keep the normal background
+                mp.setOnErrorListener { m, _, _ -> if (player === m) releasePlayer(); true }
+                mp.prepareAsync()
+            }.onFailure { releasePlayer() }
+        }
     }
 
     private fun stop() {
+        generation++
+        video.post { releasePlayer() }
+    }
+
+    /** Video thread only. */
+    private fun releasePlayer() {
         val mp = player ?: return
         player = null
+        prepared = false
         runCatching { mp.setOnPreparedListener(null); mp.setOnErrorListener(null); mp.reset() }
         runCatching { mp.release() }
     }
 
+    /** Frees the surface after the player on the video thread has let go of it. */
+    private fun dropSurface() {
+        val old = surface ?: return
+        surface = null
+        video.post { old.release() }
+    }
+
     fun shutDown() {
         stop()
-        surface?.release()
-        surface = null
+        dropSurface()
     }
 
     /** TextureView stretches the video over the view; this scales it back so the picture fills the view uncropped-aspect ("cover"). */
@@ -181,8 +220,11 @@ internal class LiveVideoView(context: Context) : TextureView(context), TextureVi
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
         windowShown = visibility == VISIBLE
-        val mp = player ?: return
-        runCatching { if (windowShown) { if (!mp.isPlaying) mp.start() } else if (mp.isPlaying) mp.pause() }
+        video.post {
+            val mp = player ?: return@post
+            if (!prepared) return@post
+            runCatching { if (windowShown) { if (!mp.isPlaying) mp.start() } else if (mp.isPlaying) mp.pause() }
+        }
     }
 
     override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
@@ -204,7 +246,8 @@ internal class LiveVideoView(context: Context) : TextureView(context), TextureVi
             onFail = {
                 if (pipe === made) {
                     stop()
-                    surface?.release()
+                    dropSurface()
+                    if (frost) FrostKeys.live = false
                     made?.quit()
                     pipe = null
                     surfaceTexture?.let { surface = Surface(it) }
@@ -213,6 +256,8 @@ internal class LiveVideoView(context: Context) : TextureView(context), TextureVi
                 }
             }
         )
+        made.frost = frost
+        made.onFrost = { on -> if (pipe === made && frost) FrostKeys.live = on }
         pipe = made
     }
 
@@ -223,9 +268,14 @@ internal class LiveVideoView(context: Context) : TextureView(context), TextureVi
 
     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
         stop()
-        surface?.release()
-        surface = null
-        val blur = pipe ?: return true
+        dropSurface()
+        if (frost) FrostKeys.live = false
+        val blur = pipe
+        if (blur == null) {
+            // released after the player, which may still be drawing into it
+            video.post { st.release() }
+            return false
+        }
         pipe = null
         // the GL thread releases the texture after it has stopped drawing into it
         blur.release()
@@ -233,4 +283,13 @@ internal class LiveVideoView(context: Context) : TextureView(context), TextureVi
     }
 
     override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+
+    companion object {
+        private val main by lazy { Handler(Looper.getMainLooper()) }
+        private val video by lazy { Handler(HandlerThread("live-video").apply { start() }.looper) }
+        @Volatile private var openLine = ""
+
+        /** One line for the Diagnostics report. */
+        fun report() = openLine.ifEmpty { "Video open: no video in this run" }
+    }
 }

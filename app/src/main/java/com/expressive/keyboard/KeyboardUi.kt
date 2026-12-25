@@ -7,6 +7,7 @@
 
 package com.expressive.keyboard
 
+import androidx.compose.ui.layout.positionInWindow
 import android.Manifest
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -336,9 +337,15 @@ fun KeyboardRoot(
                     }
                     // live wallpaper: a muted looping video; it replaces the photo while it is set
                     val liveFile = if (settings.liveBgVersion != 0L) LiveWallpaper.file(LocalContext.current, "keyboard") else null
+                    val frostWanted = liveFile != null && bgAlpha > 0.01f && !fullscreen &&
+                        settings.blurCfg.frostKeys && settings.blurCfg.videoDp > 0f
                     if (liveFile != null && bgAlpha > 0.01f) {
                         LiveWallpaperView(
-                            liveFile, settings.liveBgVersion, Modifier.matchParentSize(), alpha = bgAlpha,
+                            liveFile, settings.liveBgVersion,
+                            Modifier.matchParentSize().then(
+                                if (frostWanted) Modifier.onGloballyPositioned { FrostKeys.origin(it.positionInWindow()) } else Modifier
+                            ),
+                            frostKeys = frostWanted, alpha = bgAlpha,
                             scrim = palette.background.copy(alpha = settings.bgDim * bgAlpha), blurDp = settings.blurCfg.videoDp
                         )
                     }
@@ -369,7 +376,9 @@ fun KeyboardRoot(
                         val screenSettings = remember(settings, keyHeight) {
                             if (settings.keyHeightDp == keyHeight) settings else settings.copy(keyHeightDp = keyHeight)
                         }
-                        KeyboardScreen(state, actions, voice, screenSettings, palette, font)
+                        CompositionLocalProvider(LocalFrostKeys provides frostWanted) {
+                            KeyboardScreen(state, actions, voice, screenSettings, palette, font)
+                        }
                     }
                     // ободок стеклянного листа: светлая линия по верхнему краю, по скруглениям уходит в ничто
                     skin?.edge?.let { edge ->

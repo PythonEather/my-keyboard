@@ -153,8 +153,8 @@ internal val BOTTOM_OFFSET_RANGE = -16f..64f
 private const val DEFAULT_BOTTOM_OFFSET_DP = -12f
 
 @Immutable
-/** [videoDp] blurs the video wallpaper (0 = off). [gpuGlass] off = the old static glass on Android 8 to 12. */
-data class BlurSettings(val videoDp: Float = 0f, val gpuGlass: Boolean = true)
+/** [videoDp] blurs the video wallpaper (0 = off). [frostKeys] blurs it behind the keys only. [gpuGlass] off = the old static glass on Android 8 to 12. */
+data class BlurSettings(val videoDp: Float = 0f, val gpuGlass: Boolean = true, val frostKeys: Boolean = false)
 
 data class KeyboardSettings(
     val themeMode: String = "SYSTEM",
@@ -791,7 +791,7 @@ object KeyboardPrefs {
             frostPluginPanel = p.getBoolean("frost_plugin_panel", false),
             frostPanels = p.getBoolean("frost_panels", false),
             dynamicShadow = p.getBoolean("dynamic_shadow", false),
-            blurCfg = BlurSettings(p.getFloat("video_blur_dp", 0f).coerceIn(0f, 24f), p.getBoolean("gpu_glass", true)),
+            blurCfg = BlurSettings(p.getFloat("video_blur_dp", 0f).coerceIn(0f, 24f), p.getBoolean("gpu_glass", true), p.getBoolean("video_frost_keys", false)),
             securityCfg = SecuritySettings(
                 chip = p.getBoolean("security_reminder", true),
                 shield = p.getBoolean("security_shield", true),

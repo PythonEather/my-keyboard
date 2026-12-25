@@ -31,6 +31,10 @@ internal class VideoBlurPipe(
     private val onFail: () -> Unit
 ) {
     @Volatile var strength = blurDp
+    /** Sharp video, blurred only behind the keys in [FrostKeys]. */
+    @Volatile var frost = false
+    /** Main thread: called when the first frame with (or without) frosted keys is on screen. */
+    var onFrost: ((Boolean) -> Unit)? = null
     private var viewW = max(1, width)
     private var viewH = max(1, height)
     private var videoW = 0
@@ -52,6 +56,11 @@ internal class VideoBlurPipe(
     private val buffers = IntArray(2)
     private var workW = 0
     private var workH = 0
+    private var outW = 0
+    private var outH = 0
+    private var shownFrost = false
+    private var sharpProgram = 0
+    private var keyProgram = 0
     private var frames = 0
     private var nanos = 0L
     private var dead = false
@@ -85,6 +94,7 @@ internal class VideoBlurPipe(
             viewH = max(1, h)
             // TextureView has just set the full size on the output, so set the small one again
             workW = 0
+            outW = 0
         }
     }
 
@@ -134,6 +144,8 @@ internal class VideoBlurPipe(
 
         videoProgram = program("#extension GL_OES_EGL_image_external : require\n", "samplerExternalOES")
         blurProgram = program("", "sampler2D")
+        sharpProgram = link(SHARP_VERTEX, "#extension GL_OES_EGL_image_external : require\n" + SHARP_FRAGMENT)
+        keyProgram = link(KEY_VERTEX, KEY_FRAGMENT)
         val ids = IntArray(1)
         GLES20.glGenTextures(1, ids, 0)
         videoTex = ids[0]
@@ -164,22 +176,24 @@ internal class VideoBlurPipe(
         return shader
     }
 
-    private fun program(header: String, sampler: String): Program {
+    private fun program(header: String, sampler: String) =
+        Program(link(VERTEX, header + FRAGMENT.replace("SAMPLER", sampler)))
+
+    private fun link(vertex: String, fragment: String): Int {
         val p = GLES20.glCreateProgram()
-        GLES20.glAttachShader(p, compile(GLES20.GL_VERTEX_SHADER, VERTEX))
-        GLES20.glAttachShader(p, compile(GLES20.GL_FRAGMENT_SHADER, header + FRAGMENT.replace("SAMPLER", sampler)))
+        GLES20.glAttachShader(p, compile(GLES20.GL_VERTEX_SHADER, vertex))
+        GLES20.glAttachShader(p, compile(GLES20.GL_FRAGMENT_SHADER, fragment))
         GLES20.glBindAttribLocation(p, 0, "pos")
         GLES20.glLinkProgram(p)
         val ok = IntArray(1)
         GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
         check(ok[0] != 0) { GLES20.glGetProgramInfoLog(p) }
-        return Program(p)
+        return p
     }
 
     private fun resizeBuffers(w: Int, h: Int) {
         workW = w
         workH = h
-        output.setDefaultBufferSize(w, h)
         for (i in 0..1) {
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[i])
             GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
@@ -214,6 +228,16 @@ internal class VideoBlurPipe(
             val w = max(16, viewW / down)
             val h = max(16, viewH / down)
             if (w != workW || h != workH) resizeBuffers(w, h)
+            val frosted = frost
+            // frosted keys need the video at full size; plain blur stays in the small buffer
+            val wantW = if (frosted) viewW else w
+            val wantH = if (frosted) viewH else h
+            if (wantW != outW || wantH != outH) {
+                output.setDefaultBufferSize(wantW, wantH)
+                outW = wantW
+                outH = wantH
+            }
+            if (frosted != shownFrost) { frames = 0; nanos = 0L }
             // "cover": the video fills the view and is cropped, not stretched
             var sx = 1f
             var sy = 1f
@@ -232,18 +256,62 @@ internal class VideoBlurPipe(
             for (i in 0 until passes) {
                 val last = i == passes - 1
                 val o = (i + 0.5f) * radius
-                pass(blurProgram!!, if (last) 0 else buffers[1 - src], textures[src], GLES20.GL_TEXTURE_2D, identity, 1f, 1f, o / w, o / h)
+                pass(blurProgram!!, if (last && !frosted) 0 else buffers[1 - src], textures[src], GLES20.GL_TEXTURE_2D, identity, 1f, 1f, o / w, o / h)
                 src = 1 - src
             }
+            val keys = if (frosted) drawFrost(textures[src], sx, sy) else 0
             EGL14.eglSwapBuffers(display, window)
+            if (frosted != shownFrost) {
+                shownFrost = frosted
+                main.post { onFrost?.invoke(frosted) }
+            }
             frames++
             nanos += System.nanoTime() - start
             if (frames % 30 == 0 || frames == 1) {
-                line = "Video blur: ${w}x$h, $passes passes, $frames frames, ${String.format(java.util.Locale.US, "%.1f", nanos / 1e6 / frames)} ms GL thread time a frame"
+                line = "Video blur: ${w}x$h, $passes passes, $frames frames, ${String.format(java.util.Locale.US, "%.1f", nanos / 1e6 / frames)} ms GL thread time a frame" + if (frosted) ", frosted keys $keys at ${viewW}x$viewH" else ""
             }
         } catch (error: Throwable) {
             giveUp(error)
         }
+    }
+
+    /** The sharp video on the whole view, then the blurred picture inside a rounded box for every key. Returns the key count. */
+    private fun drawFrost(blurred: Int, sx: Float, sy: Float): Int {
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        GLES20.glViewport(0, 0, viewW, viewH)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glUseProgram(sharpProgram)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, videoTex)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(sharpProgram, "img"), 0)
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(sharpProgram, "m"), 1, false, matrix, 0)
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(sharpProgram, "scale"), sx, sy)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+
+        val rects = FrostKeys.rects
+        GLES20.glUseProgram(keyProgram)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, blurred)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(keyProgram, "img"), 0)
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(keyProgram, "view"), viewW.toFloat(), viewH.toFloat())
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(keyProgram, "rim"), 1.5f * density)
+        val box = GLES20.glGetUniformLocation(keyProgram, "box")
+        val size = GLES20.glGetUniformLocation(keyProgram, "size")
+        val radius = GLES20.glGetUniformLocation(keyProgram, "radius")
+        GLES20.glEnable(GLES20.GL_BLEND)
+        // the edge is blended into the video, the view's own alpha stays solid
+        GLES20.glBlendFuncSeparate(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA, GLES20.GL_ZERO, GLES20.GL_ONE)
+        var i = 0
+        while (i + 4 < rects.size) {
+            val hw = (rects[i + 2] - rects[i]) / 2f
+            val hh = (rects[i + 3] - rects[i + 1]) / 2f
+            // GL counts from the bottom
+            GLES20.glUniform4f(box, rects[i] + hw, viewH - (rects[i + 1] + hh), hw, hh)
+            GLES20.glUniform2f(size, hw, hh)
+            GLES20.glUniform1f(radius, rects[i + 4].coerceIn(0f, minOf(hw, hh)))
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            i += 5
+        }
+        GLES20.glDisable(GLES20.GL_BLEND)
+        return rects.size / 5
     }
 
     private fun teardown() {
@@ -271,6 +339,64 @@ internal class VideoBlurPipe(
             line.isEmpty() -> "Video blur: not used in this run"
             else -> line
         }
+
+        private const val SHARP_VERTEX = """
+attribute vec2 pos;
+uniform mat4 m;
+uniform vec2 scale;
+varying vec2 a;
+void main() {
+    a = (m * vec4(pos * 0.5 * scale + 0.5, 0.0, 1.0)).xy;
+    gl_Position = vec4(pos, 0.0, 1.0);
+}
+"""
+
+        private const val SHARP_FRAGMENT = """
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform samplerExternalOES img;
+varying vec2 a;
+void main() {
+    gl_FragColor = vec4(texture2D(img, a).rgb, 1.0);
+}
+"""
+
+        private const val KEY_VERTEX = """
+attribute vec2 pos;
+uniform vec4 box;
+uniform vec2 view;
+varying vec2 p;
+varying vec2 uv;
+void main() {
+    p = pos * box.zw;
+    uv = (box.xy + p) / view;
+    gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+}
+"""
+
+        private const val KEY_FRAGMENT = """
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D img;
+uniform vec2 size;
+uniform float radius;
+uniform float rim;
+varying vec2 p;
+varying vec2 uv;
+void main() {
+    vec2 q = abs(p) - size + radius;
+    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+    float edge = clamp(1.0 + d / rim, 0.0, 1.0);
+    vec3 c = mix(texture2D(img, uv).rgb, vec3(1.0), 0.06 + 0.16 * edge);
+    gl_FragColor = vec4(c, clamp(0.5 - d, 0.0, 1.0));
+}
+"""
 
         private const val VERTEX = """
 attribute vec2 pos;

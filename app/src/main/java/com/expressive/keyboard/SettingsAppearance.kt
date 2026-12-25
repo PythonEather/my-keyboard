@@ -413,6 +413,11 @@ internal fun ColorsPage(settings: KeyboardSettings) {
                 { if (it < 1f) uiL("Off", "Выкл") else "${it.roundToInt()} dp" },
                 onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("video_blur_dp", if (v < 1f) 0f else v) } }
             )
+            if (settings.blurCfg.videoDp > 0f) SwitchRow(
+                uiL("Frosted keys", "Матовые клавиши"),
+                uiL("Sharp video, blur only behind the keys", "Видео чёткое, размыто только под клавишами"),
+                settings.blurCfg.frostKeys
+            ) { v -> KeyboardPrefs.edit(context) { putBoolean("video_frost_keys", v) } }
         }
     }
     SettingsSection("Фоновая картинка") {
