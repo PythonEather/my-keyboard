@@ -321,6 +321,10 @@ fun SettingsScreen(settings: KeyboardSettings) {
 @Composable
 private fun SettingsScreenBody(settings: KeyboardSettings) {
     var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(SettingsPage.HOME) }
+    // the keyboard's Resize button asks for a page
+    androidx.compose.runtime.LaunchedEffect(SettingsNav.jump) {
+        SettingsNav.jump?.let { page = it; SettingsNav.jump = null }
+    }
     // M3, классы размера окна: от 840 dp (expanded) — две панели «список — подробности»,
     // слева разделы, справа выбранный; на 600–839 dp — одна панель, но не шире 720 dp (строки не растягиваются)
     val widthDp = LocalConfiguration.current.screenWidthDp
@@ -579,6 +583,9 @@ internal fun SettingsPageScaffold(
 /** Set once the first settings screen has been shown; later page changes build their body after the slide starts. */
 internal object SettingsNav {
     @Volatile var warm = false
+
+    /** A page the keyboard wants opened. */
+    var jump by mutableStateOf<SettingsPage?>(null)
 
     /** The bar a page pinned under its content (the page it belongs to, and the bar). Set by PinnedBar. */
     var pinned by mutableStateOf<Pair<SettingsPage, @Composable () -> Unit>?>(null)

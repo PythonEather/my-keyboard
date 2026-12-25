@@ -232,9 +232,6 @@ class ComposeKeyboardService : InputMethodService(),
     /** Время копирования последней записи буфера, которую уже видели. */
     private var lastClipStamp = -1L
     private var clipOfferAt = 0L
-    /** The paste offer that typing hid: it comes back in an empty field or in a new field while it is still fresh. */
-    private var parkedOffer: String? = null
-    private var parkedOfferAt = 0L
     /** Слово, на которое нажали: его варианты в строке подсказок, выбор заменяет слово целиком. */
     private data class TapWord(val start: Int, val end: Int, val word: String)
     private var tapWord: TapWord? = null
@@ -751,7 +748,7 @@ class ComposeKeyboardService : InputMethodService(),
             kb.clipboard.clear()
             kb.pinnedClips.clear()
             kb.clipOffer = null
-            parkedOffer = null
+            ClipOffers.clear()
             ClipStore.clear(this)
         }
         // simple mode first: it stops or restarts the plugin scripts before they are told about this field
@@ -887,7 +884,11 @@ class ComposeKeyboardService : InputMethodService(),
         moveLifecycle(Lifecycle.State.RESUMED)
         voice.refreshPermission()
         syncClipboard()
-        if (kb.clipOffer != null && System.currentTimeMillis() - clipOfferAt > CLIP_OFFER_MS) kb.clipOffer = null
+        ClipOffers.prune(System.currentTimeMillis(), kb.clipboard)
+        kb.clipOffer?.let {
+            val stale = if (kb.clipOfferSecret) System.currentTimeMillis() - clipOfferAt > CLIP_OFFER_MS else it !in ClipOffers.list
+            if (stale) showNextOffer()
+        }
         expireClips()
         applyWindowColors()
         // система иногда молча сбрасывает размытие окна (после чужого окна поверх, мастера настройки, смены темы):
@@ -924,6 +925,7 @@ class ComposeKeyboardService : InputMethodService(),
         kb.clipboard.removeAll(old.toSet())
         old.forEach {
             ClipStore.forget(it)
+            dropOffer(it)
             if (it != kb.clipOffer) {
                 ClipImages.delete(it)
                 LongTexts.deleteLater(this, it)
@@ -2774,11 +2776,7 @@ class ComposeKeyboardService : InputMethodService(),
         tapWord = null
         if (kb.fieldEmpty && panelInput == null && (key.type == KeyType.CHARACTER || key.type == KeyType.SPACE)) kb.fieldEmpty = false
         if (kb.clipOffer != null && key.type in OFFER_BREAKERS && panelInput == null) {
-            // typing hides the offer but does not lose it: an empty field or a new field brings it back (reofferParked)
-            if (!kb.clipOfferSecret) {
-                parkedOffer = kb.clipOffer
-                parkedOfferAt = clipOfferAt
-            }
+            // typing hides the offers but does not lose them: an empty field or a new field brings them back (reofferParked)
             kb.clipOffer = null
         }
         when (key.type) {
@@ -3447,8 +3445,8 @@ class ComposeKeyboardService : InputMethodService(),
             ClipStore.forget(it)
         }
         kb.clipboard.retainAll(keep)
+        ClipOffers.list.filter { it !in keep }.forEach { dropOffer(it) }
         if (kb.clipOffer?.let { it !in keep } == true) kb.clipOffer = null
-        parkedOffer = null
         ClipStore.save(this, kb.clipboard)
     }
 
@@ -3456,8 +3454,7 @@ class ComposeKeyboardService : InputMethodService(),
         HapticsEngine.tick(this, inputView, settings)
         kb.clipboard.remove(text)
         if (kb.pinnedClips.remove(text)) savePinned()
-        if (kb.clipOffer == text) kb.clipOffer = null
-        if (parkedOffer == text) parkedOffer = null
+        dropOffer(text)
         ClipImages.delete(text)
         LongTexts.deleteLater(this, text)
         ClipStore.forget(text)
@@ -3474,8 +3471,7 @@ class ComposeKeyboardService : InputMethodService(),
             if (kb.pinnedClips.remove(e)) pinChanged = true
             ClipStore.forget(e)
             LongTexts.deleteLater(this, e)
-            if (kb.clipOffer == e) kb.clipOffer = null
-            if (parkedOffer == e) parkedOffer = null
+            dropOffer(e)
         }
         if (pinChanged) savePinned()
         ClipStore.save(this, kb.clipboard)
@@ -3483,7 +3479,7 @@ class ComposeKeyboardService : InputMethodService(),
 
     /** Long texts the keyboard made: older than the limit, beyond the newest N, or deleted from outside. */
     private fun cleanLongTexts() {
-        val extra = LongTexts.overflow(kb.clipboard.toList(), kb.pinnedClips.toList(), settings).filter { it != kb.clipOffer }
+        val extra = LongTexts.overflow(kb.clipboard.toList(), kb.pinnedClips.toList(), settings).filter { it != kb.clipOffer && it !in ClipOffers.list }
         if (extra.isNotEmpty()) dropClipEntries(extra)
         val known = (kb.clipboard + kb.pinnedClips).filter { LongTexts.isLong(it) }.distinct()
         if (known.isEmpty()) return
@@ -3512,7 +3508,7 @@ class ComposeKeyboardService : InputMethodService(),
 
     override fun commitClip(entry: String) {
         bumpClip(entry)
-        if (parkedOffer == entry) parkedOffer = null
+        if (!ClipImages.isImage(entry)) dropOffer(entry)
         if (LongTexts.isLong(entry)) {
             pasteLongText(entry)
             return
@@ -3535,7 +3531,8 @@ class ComposeKeyboardService : InputMethodService(),
             val content = InputContentInfoCompat(uri, ClipDescription("image", arrayOf(mime)), null)
             InputConnectionCompat.commitContent(ic, info, content, InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)
         }.getOrDefault(false)
-        if (!ok) Toast.makeText(this, tr("Не удалось вставить картинку"), Toast.LENGTH_SHORT).show()
+        if (ok) dropOffer(entry)
+        else Toast.makeText(this, tr("Не удалось вставить картинку"), Toast.LENGTH_SHORT).show()
     }
 
     /** Tap on a long-text card: pastes the first part of the text (the share button sends the whole file). */
@@ -3568,13 +3565,30 @@ class ComposeKeyboardService : InputMethodService(),
     }
 
     override fun pasteClipOffer() {
-        val entry = kb.clipOffer ?: return
-        val secret = kb.clipOfferSecret
-        kb.clipOffer = null
-        parkedOffer = null
-        kb.clipOfferSecret = false
+        pasteOfferEntry(kb.clipOffer ?: return)
+    }
+
+    override fun pasteOfferEntry(entry: String) {
         // пароль вставляется как есть: ни в историю, ни в «недавние»
-        if (secret) commitText(entry) else commitClip(entry)
+        if (kb.clipOfferSecret && kb.clipOffer == entry) {
+            showNextOffer()
+            commitText(entry)
+        } else commitClip(entry)
+    }
+
+    /** Puts the newest waiting offer in the bar, or closes the bar when none is left. */
+    private fun showNextOffer() {
+        ClipOffers.prune(System.currentTimeMillis(), kb.clipboard)
+        val next = ClipOffers.list.firstOrNull()
+        kb.clipOfferSecret = false
+        kb.clipOffer = next
+        if (next != null) clipOfferAt = ClipOffers.timeOf(next)
+    }
+
+    /** Takes one offer away (pasted, closed or deleted); the others stay. */
+    private fun dropOffer(entry: String) {
+        ClipOffers.remove(entry)
+        if (kb.clipOffer == entry && !kb.clipOfferSecret) showNextOffer()
     }
 
     private fun commitPastedText(raw: String) {
@@ -4072,21 +4086,19 @@ class ComposeKeyboardService : InputMethodService(),
 
     override fun dismissClipOffer() {
         HapticsEngine.tick(this, inputView, settings)
-        kb.clipOffer = null
-        parkedOffer = null
+        val entry = kb.clipOffer ?: return
+        if (kb.clipOfferSecret) showNextOffer() else dropOffer(entry)
     }
 
-    /** Shows the paste offer again that typing hid, if it is still fresh and was not pasted, dismissed or replaced. */
+    override fun dismissOfferEntry(entry: String) {
+        HapticsEngine.tick(this, inputView, settings)
+        dropOffer(entry)
+    }
+
+    /** Shows the offers again that typing hid, if they are still fresh and were not pasted or closed. */
     private fun reofferParked() {
-        val p = parkedOffer ?: return
-        if (kb.clipOffer != null) return
-        if (System.currentTimeMillis() - parkedOfferAt > CLIP_OFFER_MS || flags.isPassword || p !in kb.clipboard) {
-            parkedOffer = null
-            return
-        }
-        kb.clipOffer = p
-        kb.clipOfferSecret = false
-        clipOfferAt = parkedOfferAt
+        if (kb.clipOffer != null || flags.isPassword) return
+        showNextOffer()
     }
 
     /** Первая текстовая запись буфера — для шаблонов {clipboard}. */
@@ -4101,6 +4113,7 @@ class ComposeKeyboardService : InputMethodService(),
             while (kb.clipboard.size > s.clipboardSize) {
                 val gone = kb.clipboard.removeAt(kb.clipboard.lastIndex)
                 ClipStore.forget(gone)
+                dropOffer(gone)
                 if (gone !in kb.pinnedClips && gone != kb.clipOffer) {
                     ClipImages.delete(gone)
                     LongTexts.deleteLater(this, gone)
@@ -4115,10 +4128,11 @@ class ComposeKeyboardService : InputMethodService(),
         // скопировали только что — предложить вставить (как в Gboard)
         val now = System.currentTimeMillis()
         if (stamp > 0 && now - stamp in 0..CLIP_OFFER_MS && !flags.isPassword) {
+            ClipOffers.push(entry, stamp)
+            ClipOffers.prune(now, kb.clipboard)
             kb.clipOffer = entry
             kb.clipOfferSecret = false
             clipOfferAt = stamp
-            parkedOffer = null
         }
     }
 
@@ -4178,6 +4192,8 @@ class ComposeKeyboardService : InputMethodService(),
             if (kb.clipboard.isNotEmpty()) {
                 kb.clipboard.filter { it !in kb.pinnedClips }.forEach { LongTexts.deleteLater(this, it) }
                 kb.clipboard.clear()
+                ClipOffers.clear()
+                kb.clipOffer = null
                 ClipStore.clear(this)
             }
             return
@@ -4241,7 +4257,6 @@ class ComposeKeyboardService : InputMethodService(),
             kb.clipOffer = text
             kb.clipOfferSecret = true
             clipOfferAt = stamp
-            parkedOffer = null
         }
         true
     }.getOrDefault(false)

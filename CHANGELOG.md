@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta13
+
+More toolbar buttons, auto fit toolbar, paste tabs. Full notes: `release-notes/12.2.1beta13.md`.
+
 ## 12.2.1beta12
 
 Pictures on every key, own sound and vibration per key, speed fixes. Full notes: `release-notes/12.2.1beta12.md`.

@@ -1706,7 +1706,7 @@ A plugin with `"toolbar_layout"` in `permissions` may add a `toolbarLayout` bloc
 
 - `order` - buttons shown first, in this order. Buttons not named keep the user's own order after them.
 - `hidden` - buttons removed from the toolbar.
-- Button ids: `emoji`, `gif`, `clipboard`, `translate`, `ai_fix`, `one_handed`, `floating`, `incognito`, `hide`, `plugins`, `settings`.
+- Button ids: `voice`, `undo`, `redo`, `resize`, `emoji`, `gif`, `clipboard`, `translate`, `ai_fix`, `one_handed`, `floating`, `incognito`, `hide`, `plugins`, `settings`.
   Use `button:<id>` for a toolbar button your own script added (the same as `btn:<plugin id>:<id>` in the full form).
 - `plugins` and `settings` can never be hidden. While a plugin arranges the toolbar, dragging buttons on the keyboard is off.
   The Toolbar settings page has a row to go back to the user's own order, and the user can turn the whole feature off in

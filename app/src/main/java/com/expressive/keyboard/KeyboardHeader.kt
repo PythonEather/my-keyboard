@@ -60,6 +60,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -605,6 +606,11 @@ internal fun ClipOfferStrip(
     entry: String, actions: KeyboardActions, palette: KeyPalette, font: FontFamily, secret: Boolean = false,
     barHeight: androidx.compose.ui.unit.Dp = 40.dp, chipAlpha: Float = 1f
 ) {
+    val queue = ClipOffers.list.toList()
+    if (!secret && queue.size > 1 && entry in queue) {
+        ClipOfferTabs(queue, actions, palette, font, barHeight, chipAlpha)
+        return
+    }
     val image = !secret && ClipImages.isImage(entry)
     val chipH = barHeight - 2.dp
     val icon = (chipH - 10.dp).coerceAtMost(28.dp)
@@ -643,6 +649,60 @@ internal fun ClipOfferStrip(
             Modifier.size((barHeight - 6.dp).coerceIn(24.dp, 34.dp)).clip(CircleShape).clickable { actions.dismissClipOffer() },
             contentAlignment = Alignment.Center
         ) { Icon(Icons.Rounded.Close, tr("Скрыть"), tint = palette.onFunc.copy(alpha = 0.7f), modifier = Modifier.size(18.dp)) }
+    }
+}
+
+/** Several copied things waiting: each one is a tab. A tap pastes that one and only that one leaves the row. */
+@Composable
+private fun ClipOfferTabs(
+    entries: List<String>, actions: KeyboardActions, palette: KeyPalette, font: FontFamily,
+    barHeight: androidx.compose.ui.unit.Dp, chipAlpha: Float
+) {
+    val chipH = barHeight - 2.dp
+    val icon = (chipH - 12.dp).coerceAtMost(26.dp)
+    val shape = RoundedCornerShape(chipH / 2)
+    val drawnBehind = ScriptHost.overlayItems.isNotEmpty() || ScriptHost.backgroundItems.isNotEmpty()
+    val frostChip = LocalBackdrop.current?.let { (it.frostPanels || it.glassAll) && it.bitmap != null } == true
+    val scroll = rememberScrollState()
+    LaunchedEffect(entries.firstOrNull()) { scroll.scrollTo(0) }
+    Row(
+        Modifier.fillMaxWidth().height(barHeight).horizontalScroll(scroll),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        for (e in entries) key(e) {
+            val image = ClipImages.isImage(e)
+            Row(
+                Modifier.height(chipH).clip(shape)
+                    .then(
+                        if (frostChip) Modifier.frostSurface(shape, palette.accentSoft.copy(alpha = 0.55f), palette.accentSoft)
+                        else Modifier
+                            .then(if (drawnBehind) Modifier.background(palette.background.copy(alpha = 1f)) else Modifier)
+                            .background(palette.accentSoft.copy(alpha = palette.accentSoft.alpha * chipAlpha))
+                    )
+                    .clickable { actions.pasteOfferEntry(e) }.padding(start = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (image) {
+                    ClipThumb(e, Modifier.size(icon).clip(RoundedCornerShape(8.dp)), palette.func, maxPx = 96)
+                } else {
+                    Box(Modifier.size(icon).clip(CircleShape).background(palette.accent), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.ContentPaste, null, tint = palette.onAccent, modifier = Modifier.size(14.dp))
+                    }
+                }
+                Text(
+                    if (image) ts("Картинка", "Picture") else if (LongTexts.isLong(e)) LongTexts.offerLabel(e) else e.take(80).replace('\n', ' '),
+                    modifier = Modifier.widthIn(max = 110.dp),
+                    color = palette.onAccentSoft, fontFamily = font, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                Box(
+                    Modifier.size(chipH).clip(CircleShape).clickable { actions.dismissOfferEntry(e) },
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Rounded.Close, tr("Скрыть"), tint = palette.onAccentSoft.copy(alpha = 0.7f), modifier = Modifier.size(16.dp)) }
+            }
+        }
     }
 }
 
@@ -733,13 +793,17 @@ object Toolbar {
         }
         for (b in ScriptHost.buttons) if (b.toolbar) add(ToolDef("btn:${b.pluginId}:${b.id}", tr(b.title), null, null, b.icon))
         add(ToolDef("translate", tr("Переводчик"), "translate", Icons.Rounded.Translate, null))
+        add(ToolDef("voice", ts("Голосовой ввод", "Voice typing"), "mic", Icons.Rounded.Mic, null))
         add(ToolDef("ai_fix", tr("Исправить текст"), "ai_fix", Icons.Rounded.AutoFixHigh, null))
         add(ToolDef("gif", "GIF", "gif", Icons.Rounded.GifBox, null))
         add(ToolDef("clipboard", tr("Буфер обмена"), "clipboard", Icons.Rounded.ContentPaste, null))
         add(ToolDef("text_edit", tr("Text editing"), "text_edit", Icons.Rounded.Edit, null))
+        add(ToolDef("undo", ts("Отменить", "Undo"), null, Icons.AutoMirrored.Rounded.Undo, null))
+        add(ToolDef("redo", ts("Повторить", "Redo"), null, Icons.AutoMirrored.Rounded.Redo, null))
         add(ToolDef("text_style", tr("Text styles"), null, Icons.Rounded.TextFields, null))
         add(ToolDef("emoji", tr("Эмодзи"), "emoji", Icons.Rounded.EmojiEmotions, null))
         add(ToolDef("one_handed", tr("Одна рука"), "one_handed", Icons.Rounded.SwapHoriz, null))
+        add(ToolDef("resize", ts("Размер клавиатуры", "Resize keyboard"), null, Icons.Rounded.AspectRatio, null))
         add(ToolDef("floating", tr("Плавающая клавиатура"), "floating", Icons.Rounded.PictureInPictureAlt, null))
         add(ToolDef("incognito", tr("Инкогнито"), "incognito", Icons.Rounded.VisibilityOff, null))
         add(ToolDef("settings", tr("Настройки"), "settings", Icons.Rounded.Settings, null))
@@ -796,7 +860,8 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
     var dragDx by remember { mutableFloatStateOf(0f) }
     // отпускание после долгого нажатия/перетаскивания не считается нажатием
     var dragEndedAt by remember { mutableLongStateOf(0L) }
-    val step = with(LocalDensity.current) { 42.dp.toPx() }
+    val dragTravel = remember { FloatArray(1) }
+    val scroll = rememberScrollState()
     val hidden = settings.toolbarHiddenSet
 
     // beta 46: where each toolbar button is, so a panel can grow out of the button that opened it and close back into it
@@ -827,6 +892,13 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
             }
             id == "plugins" -> actions.togglePanel(ActivePanel.PLUGINS)
             id == "translate" -> actions.togglePanel(ActivePanel.TRANSLATE)
+            id == "voice" -> actions.togglePanel(ActivePanel.VOICE)
+            id == "undo" -> actions.editKey("undo")
+            id == "redo" -> actions.editKey("redo")
+            id == "resize" -> {
+                SettingsNav.jump = SettingsPage.SIZE
+                actions.openSettings()
+            }
             id == "ai_fix" -> actions.togglePanel(ActivePanel.AI_WRITE)
             id == "gif" -> actions.togglePanel(ActivePanel.GIF)
             id == "clipboard" -> actions.togglePanel(ActivePanel.CLIPBOARD)
@@ -865,12 +937,58 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
         )
     ) {
     val minWidth = maxWidth
+    // Auto fit: the buttons get narrower so they all stay on screen. When they would go under 32 dp, auto fit turns
+    // itself off: the buttons go back to 40 dp and the bar scrolls.
+    val shieldRoom = if (shieldOn) 46.dp else 0.dp
+    val count = order.count { it in byId }.coerceAtLeast(1)
+    val fit = kotlin.math.floor(((minWidth - shieldRoom - 8.dp - 2.dp * (count - 1)) / count).value).dp
+    val buttonW = if (fit >= 32.dp && fit < 40.dp) fit else 40.dp
+    val density = LocalDensity.current
+    val step = with(density) { (buttonW + 2.dp).toPx() }
+    val viewportPx = with(density) { (minWidth - shieldRoom).toPx() }
+    val sidePx = with(density) { 4.dp.toPx() }
+    fun moveDrag(dx: Float) {
+        val id = dragging ?: return
+        dragDx += dx
+        var cur = order.indexOf(id)
+        if (cur < 0) return
+        while (dragDx > step / 2f && cur < order.lastIndex) {
+            order = order.toMutableList().also { java.util.Collections.swap(it, cur, cur + 1) }
+            dragDx -= step
+            cur++
+            actions.keyTick()
+        }
+        while (dragDx < -step / 2f && cur > 0) {
+            order = order.toMutableList().also { java.util.Collections.swap(it, cur, cur - 1) }
+            dragDx += step
+            cur--
+            actions.keyTick()
+        }
+    }
+    // a button held near an edge scrolls the bar, so it can be dragged to any place
+    LaunchedEffect(dragging, step, viewportPx) {
+        while (dragging != null) {
+            withFrameNanos { }
+            val i = order.indexOf(dragging ?: break)
+            if (i < 0) break
+            val center = sidePx + i * step + (step - gapPx) / 2f + dragDx
+            val dir = when {
+                dragTravel[0] > step / 4f && center > scroll.value + viewportPx - step -> 1f
+                dragTravel[0] < -step / 4f && center < scroll.value + step -> -1f
+                else -> 0f
+            }
+            if (dir != 0f) {
+                val moved = scroll.scrollBy(dir * step / 8f)
+                if (moved != 0f) moveDrag(moved)
+            }
+        }
+    }
     Row(
         // кнопок мало — они стоят по центру; много — ряд прокручивается
         // the shield's room is cut off BEFORE the scroll, so buttons scroll inside what is left and never slide under the shield
-        modifier = Modifier.fillMaxHeight().padding(end = if (shieldOn) 46.dp else 0.dp).horizontalScroll(rememberScrollState())
+        modifier = Modifier.fillMaxHeight().padding(end = if (shieldOn) 46.dp else 0.dp).horizontalScroll(scroll)
             .widthIn(min = if (shieldOn) minWidth - 46.dp else minWidth).padding(horizontal = 4.dp)
-            .pointerInput(ids) {
+            .pointerInput(ids, step) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = start@{ at ->
                         // while a plugin arranges the toolbar the order is the plugin's; dragging would not stick
@@ -880,22 +998,14 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
                         val i = ((at.x - offset) / step).toInt()
                         dragging = order.getOrNull(i) ?: return@start
                         dragDx = 0f
+                        dragTravel[0] = 0f
                         actions.keyTick()
                     },
                     onDrag = drag@{ change, amount ->
-                        val id = dragging ?: return@drag
+                        if (dragging == null) return@drag
                         change.consume()
-                        dragDx += amount.x
-                        val cur = order.indexOf(id)
-                        if (dragDx > step / 2f && cur in 0 until order.lastIndex) {
-                            order = order.toMutableList().also { java.util.Collections.swap(it, cur, cur + 1) }
-                            dragDx -= step
-                            actions.keyTick()
-                        } else if (dragDx < -step / 2f && cur > 0) {
-                            order = order.toMutableList().also { java.util.Collections.swap(it, cur, cur - 1) }
-                            dragDx += step
-                            actions.keyTick()
-                        }
+                        dragTravel[0] += amount.x
+                        moveDrag(amount.x)
                     },
                     onDragEnd = {
                         if (dragging != null) Toolbar.save(context, order, hidden)
@@ -919,6 +1029,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
                 val selected = when (id) {
                     "plugins" -> state.panel == ActivePanel.PLUGINS
                     "translate" -> state.panel == ActivePanel.TRANSLATE
+                    "voice" -> state.panel == ActivePanel.VOICE
                     "ai_fix" -> state.aiBusy || state.panel == ActivePanel.AI_WRITE || state.panel == ActivePanel.AI_PROMPT
                     "gif" -> state.panel == ActivePanel.GIF || state.panel == ActivePanel.GIF_SEARCH
                     "clipboard" -> state.panel == ActivePanel.CLIPBOARD
@@ -948,7 +1059,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
                             morphPanel(id)?.let { panel -> PanelMorph.track(panel, it, palette.func) }
                         }
                 ) {
-                    ToolButton(def, selected || isDrag, palette, fg) { click(id) }
+                    ToolButton(def, selected || isDrag, palette, fg, buttonW) { click(id) }
                 }
             }
         }
@@ -958,10 +1069,13 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
 }
 
 @Composable
-internal fun ToolButton(def: ToolDef, selected: Boolean, palette: KeyPalette, tint: Color, onClick: () -> Unit) {
+internal fun ToolButton(
+    def: ToolDef, selected: Boolean, palette: KeyPalette, tint: Color,
+    width: androidx.compose.ui.unit.Dp = 40.dp, onClick: () -> Unit
+) {
     val color by animateColorAsState(if (selected) palette.onAccent else tint, tween(160), label = "toolFg")
     Box(
-        modifier = Modifier.toolHighlight(selected, palette.accent).washClickable(if (selected) palette.onAccent else palette.accent, onClick),
+        modifier = Modifier.toolHighlight(selected, palette.accent, width).washClickable(if (selected) palette.onAccent else palette.accent, onClick),
         contentAlignment = Alignment.Center
     ) {
         val slot = def.slot
@@ -989,10 +1103,10 @@ internal fun ToolIcon(icon: ImageVector, selected: Boolean, palette: KeyPalette,
  * скругление панели и у краёв не торчит квадратом. Появляется пружинкой из центра, а не скачком.
  */
 @Composable
-private fun Modifier.toolHighlight(selected: Boolean, accent: Color): Modifier {
+private fun Modifier.toolHighlight(selected: Boolean, accent: Color, width: androidx.compose.ui.unit.Dp = 40.dp): Modifier {
     val t by animateFloatAsState(if (selected) 1f else 0f, spring(dampingRatio = 0.55f, stiffness = 700f), label = "toolSel")
     return this
-        .size(width = 40.dp, height = 36.dp)
+        .size(width = width, height = 36.dp)
         .clip(CircleShape)
         .drawBehind {
             if (t > 0.01f) {
