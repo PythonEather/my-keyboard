@@ -1557,8 +1557,15 @@ class ComposeKeyboardService : InputMethodService(),
     }
 
     /** Касания по буквам слова — только если они точно относятся к нему (слово набрано по буквам). */
-    private fun touchesOf(word: String): List<KeyTouch?>? =
+    private fun rawTouchesOf(word: String): List<KeyTouch?>? =
         if (word.isNotEmpty() && touchesFor == word && wordTouches.size == word.length) wordTouches.toList() else null
+
+    /** beta 10: where this finger usually lands, per layout. Kept in memory only; no words are stored. */
+    private val calibration = HashMap<String, TouchCalibration>()
+
+    private fun touchProfile(): TouchCalibration = calibration.getOrPut(kb.language.id) { TouchCalibration() }
+
+    private fun touchesOf(word: String): List<KeyTouch?>? = touchProfile().adjust(rawTouchesOf(word), word)
 
     private fun trackTouch(before: String, after: String, touch: KeyTouch?) {
         if (touchesFor != before || wordTouches.size != before.length) {
@@ -2258,6 +2265,8 @@ class ComposeKeyboardService : InputMethodService(),
             if (' ' !in correction) learn(lastCommittedWord, correction)
             lastCommittedWord = correction.substringAfterLast(' ')
         } else {
+            // beta 10: a word you kept as typed teaches the tap calibration
+            if (suffix == " " && !noCorrectWord && !flags.isPassword) rawTouchesOf(word)?.let { touchProfile().observe(it, word) }
             icCommit(ic, word + suffix)
             undo = null
             learn(lastCommittedWord, word)
@@ -4276,7 +4285,8 @@ class ComposeKeyboardService : InputMethodService(),
         glideJob?.cancel()
         glideJob = serviceScope.launch {
             val words = withContext(Dispatchers.Default) {
-                GlideDecoder.decode(path, keys, keyWidth, WordPredictorEngine.glideLexicon(lang), 3, WordPredictorEngine.glideContext(lang, prev))
+                val found = GlideDecoder.decode(path, keys, keyWidth, WordPredictorEngine.glideLexicon(lang), 16, WordPredictorEngine.glideContext(lang, prev))
+                NeuralSwipe.rerank(applicationContext, found, path, keys, keyWidth).take(3)
             }
             if (words.isEmpty()) {
                 // слово не распозналось — остаётся буква, с которой начали, ничего не теряется

@@ -76,7 +76,18 @@ data class PressAnim(
     val damping: Float = 0.5f,
     /** Скорость возврата (жёсткость пружины). */
     val stiffness: Float = 600f,
-    val custom: Boolean = false
+    val custom: Boolean = false,
+    // beta 10: motion on the way down and back. All are zero at rest and while the key is held.
+    /** Side to side rotation, degrees. */
+    val swing: Float = 0f,
+    /** Stretch that alternates between wide and tall. */
+    val wave: Float = 0f,
+    /** Extra jump, dp (minus is up). */
+    val hop: Float = 0f,
+    val flipX: Float = 0f,
+    val flipY: Float = 0f,
+    /** Side to side shift, dp. */
+    val slide: Float = 0f
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("title", title).put("sx", scaleX.toDouble()).put("sy", scaleY.toDouble())
@@ -119,6 +130,42 @@ object Anims {
         PressAnim("none", "Без анимации", 1f, 1f, damping = 1f, stiffness = 1500f)
     )
 
+    /** beta 10: 32 playful ones, kept apart so themes still pick [presets] by place. */
+    val playful = listOf(
+        PressAnim("p_butter", "Butter", 0.93f, 0.93f, damping = 0.62f, stiffness = 1100f),
+        PressAnim("p_velvet", "Velvet", 0.95f, 0.92f, damping = 0.7f, stiffness = 900f, lift = 1.5f),
+        PressAnim("p_pearl", "Pearl", 1.04f, 1.04f, damping = 0.55f, stiffness = 950f, alpha = 0.8f),
+        PressAnim("p_glide", "Glide", 0.96f, 0.96f, damping = 0.6f, stiffness = 950f, slide = 3f),
+        PressAnim("p_breeze", "Breeze", 0.97f, 0.97f, damping = 0.5f, stiffness = 850f, swing = 7f),
+        PressAnim("p_wiggle", "Wiggle", 0.96f, 0.96f, damping = 0.42f, stiffness = 900f, swing = 16f),
+        PressAnim("p_shimmy", "Shimmy", 0.95f, 0.95f, damping = 0.45f, stiffness = 1000f, slide = 5f, swing = 5f),
+        PressAnim("p_boing", "Boing", 1.06f, 0.9f, damping = 0.38f, stiffness = 850f, wave = 0.14f),
+        PressAnim("p_gummy", "Gummy", 1.1f, 0.86f, damping = 0.4f, stiffness = 900f, wave = 0.1f),
+        PressAnim("p_slime", "Slime", 1.16f, 0.78f, damping = 0.4f, stiffness = 800f, lift = 3f, wave = 0.08f),
+        PressAnim("p_hop", "Hop", 0.97f, 0.97f, damping = 0.45f, stiffness = 900f, hop = -9f),
+        PressAnim("p_bunny", "Bunny", 1.06f, 0.9f, damping = 0.42f, stiffness = 900f, hop = -10f, wave = 0.08f),
+        PressAnim("p_moon", "Moonwalk", 0.96f, 0.96f, damping = 0.6f, stiffness = 800f, hop = -5f, slide = 4f),
+        PressAnim("p_rocket", "Rocket", 0.88f, 1.14f, damping = 0.45f, stiffness = 900f, lift = -7f),
+        PressAnim("p_duck", "Duck", 1.1f, 0.84f, damping = 0.55f, stiffness = 1000f, lift = 4f),
+        PressAnim("p_coin", "Coin flip", 0.96f, 0.96f, damping = 0.6f, stiffness = 850f, flipY = 65f),
+        PressAnim("p_card", "Card tip", 0.95f, 0.95f, damping = 0.55f, stiffness = 900f, flipX = 55f),
+        PressAnim("p_door", "Swing door", 0.97f, 0.97f, damping = 0.5f, stiffness = 850f, flipY = -45f, slide = 3f),
+        PressAnim("p_flap", "Flap", 0.95f, 0.95f, damping = 0.45f, stiffness = 900f, flipX = -50f, hop = -4f),
+        PressAnim("p_tumble", "Tumble", 0.92f, 0.92f, damping = 0.55f, stiffness = 850f, rotate = 8f, flipX = 40f),
+        PressAnim("p_twirl", "Twirl", 0.88f, 0.88f, damping = 0.55f, stiffness = 850f, rotate = 25f),
+        PressAnim("p_reverse", "Back spin", 0.88f, 0.88f, damping = 0.55f, stiffness = 850f, rotate = -25f),
+        PressAnim("p_party", "Party", 1.1f, 1.1f, damping = 0.4f, stiffness = 900f, swing = 14f, hop = -5f),
+        PressAnim("p_disco", "Disco", 1.06f, 1.06f, damping = 0.42f, stiffness = 950f, swing = 10f, flipY = 35f),
+        PressAnim("p_heartbeat", "Heartbeat", 1.14f, 1.14f, damping = 0.38f, stiffness = 1000f, wave = 0.05f),
+        PressAnim("p_bubble", "Bubble", 1.16f, 1.16f, damping = 0.5f, stiffness = 900f, lift = -3f, alpha = 0.75f),
+        PressAnim("p_ghost", "Ghost", 1.08f, 1.08f, damping = 0.8f, stiffness = 900f, lift = -4f, alpha = 0.35f),
+        PressAnim("p_stamp", "Stamp", 0.84f, 0.84f, damping = 0.55f, stiffness = 1400f, rotate = -4f),
+        PressAnim("p_dive", "Dive", 0.86f, 0.86f, damping = 0.65f, stiffness = 950f, lift = 5f, flipX = 30f),
+        PressAnim("p_peek", "Peek", 1.0f, 0.86f, damping = 0.5f, stiffness = 950f, lift = -6f, rotate = 7f),
+        PressAnim("p_zigzag", "Zigzag", 0.94f, 0.94f, damping = 0.42f, stiffness = 1100f, slide = 4f, hop = -4f, swing = -8f),
+        PressAnim("p_jellyfish", "Jellyfish", 0.92f, 1.1f, damping = 0.4f, stiffness = 800f, wave = 0.12f, hop = -6f),
+    )
+
     /** Анимация из темы — та же формула, что у готовых. */
     fun fromEffect(e: PressEffect?, pressScale: Float?): PressAnim = when (e) {
         PressEffect.JELLY -> presets[1]
@@ -147,13 +194,13 @@ object Anims {
 
     /** Готовый список и карта id → анимация: forKey вызывается для каждой клавиши, а список собирался заново. */
     @Volatile private var allRaw = ""
-    @Volatile private var allCached: List<PressAnim> = presets
-    @Volatile private var byId: Map<String, PressAnim> = presets.associateBy { it.id }
+    @Volatile private var allCached: List<PressAnim> = presets + playful
+    @Volatile private var byId: Map<String, PressAnim> = (presets + playful).associateBy { it.id }
 
     private fun cached(settings: KeyboardSettings): List<PressAnim> {
         val raw = settings.customAnims
         if (raw != allRaw) {
-            val list = presets + custom(settings)
+            val list = presets + playful + custom(settings)
             val map = HashMap<String, PressAnim>(list.size * 2)
             // при совпадении id побеждает первый, как и раньше в firstOrNull
             list.forEach { map.putIfAbsent(it.id, it) }
@@ -273,10 +320,20 @@ object Anims {
     /** a — прогресс нажатия (может «перелетать» за 1 и уходить ниже 0 у упругих анимаций). */
     fun apply(scope: androidx.compose.ui.graphics.GraphicsLayerScope, anim: PressAnim, a: Float, strength: Float) {
         val k = a * strength
-        scope.scaleX = 1f + (anim.scaleX - 1f) * k
-        scope.scaleY = 1f + (anim.scaleY - 1f) * k
-        if (anim.lift != 0f) scope.translationY = anim.lift * scope.density * k
-        if (anim.rotate != 0f) scope.rotationZ = anim.rotate * k
+        val twice = kotlin.math.sin(a * 6.2831855f) * strength
+        val once = kotlin.math.sin(a * 3.1415927f) * strength
+        scope.scaleX = (1f + (anim.scaleX - 1f) * k) * (1f + anim.wave * twice)
+        scope.scaleY = (1f + (anim.scaleY - 1f) * k) * (1f - anim.wave * twice)
+        val y = anim.lift * k + anim.hop * once
+        if (y != 0f) scope.translationY = y * scope.density
+        if (anim.slide != 0f) scope.translationX = anim.slide * twice * scope.density
+        val z = anim.rotate * k + anim.swing * twice
+        if (z != 0f) scope.rotationZ = z
+        if (anim.flipX != 0f || anim.flipY != 0f) {
+            scope.cameraDistance = 12f
+            scope.rotationX = anim.flipX * once
+            scope.rotationY = anim.flipY * once
+        }
         if (anim.alpha < 1f) scope.alpha = (1f - (1f - anim.alpha) * k.coerceIn(0f, 1f)).coerceIn(0f, 1f)
     }
 }
@@ -441,6 +498,24 @@ object AppTransitions {
 
 // ----------------------------------------------------------------------- экран настроек
 
+/** beta 10: the 32 playful press animations, three in a row, opened by a tap. Press a sample to play it. */
+@Composable
+private fun PlayfulAnimGrid(selected: String, speed: Float, strength: Float, onSelect: (String) -> Unit) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val chosen = Anims.playful.firstOrNull { it.id == selected }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(onClick = { open = !open }, modifier = Modifier.fillMaxWidth()) {
+            Text(uiL("32 playful animations", "32 игривые анимации") + (chosen?.let { " · " + it.title } ?: ""))
+        }
+        if (open) Anims.playful.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                row.forEach { anim -> AnimSample(anim, speed, strength, selected == anim.id, anim.title) { onSelect(anim.id) } }
+                repeat(3 - row.size) { Spacer(Modifier.width(92.dp)) }
+            }
+        }
+    }
+}
+
 /** Клавиша-образец: нажмите — проиграется анимация. */
 @Composable
 internal fun AnimSample(
@@ -547,12 +622,13 @@ internal fun AnimationsPage(settings: KeyboardSettings) {
                 AnimSample(themeAnim, speed, settings.pressAnimation.coerceAtLeast(0.3f), settings.animPress == "THEME", "Как в теме") {
                     put { putString("anim_press", "THEME") }
                 }
-                Anims.all(settings).forEach { anim ->
+                Anims.all(settings).filter { it !in Anims.playful }.forEach { anim ->
                     AnimSample(anim, speed, settings.pressAnimation.coerceAtLeast(0.3f), settings.animPress == anim.id, anim.title) {
                         put { putString("anim_press", anim.id) }
                     }
                 }
             }
+            PlayfulAnimGrid(settings.animPress, speed, settings.pressAnimation.coerceAtLeast(0.3f)) { id -> put { putString("anim_press", id) } }
             AnimGroup {
                 AnimValueRow("Сила анимации нажатия", settings.pressAnimation, 0f..2f, ::percent) { v -> put { putFloat("press_animation", if (v < 0.05f) 0f else v) } }
                 AnimValueRow("Подсветка нажатой клавиши", settings.pressHighlight, 0f..1f, ::percent) { v -> put { putFloat("press_highlight", if (v < 0.05f) 0f else v) } }

@@ -98,3 +98,12 @@ LOCAL_SRC_FILES := kb_bake.cpp kb_bake_jni.cpp
 LOCAL_CPPFLAGS := -std=c++17 -fno-rtti -fno-exceptions -fvisibility=hidden -O2 -DNDEBUG -ffunction-sections -fdata-sections
 LOCAL_LDFLAGS := -Wl,--gc-sections
 include $(BUILD_SHARED_LIBRARY)
+
+# swipekb (from upstream Expressive Keyboard 11.3.4, MIT; model licence in assets/ml): the neural net that re-orders swipe results.
+include $(CLEAR_VARS)
+LOCAL_MODULE := materialboard_swipe
+LOCAL_SRC_FILES := neural_swipe_jni.cpp swipekb/swipe_net.cpp swipekb/swipe_layout.cpp
+LOCAL_C_INCLUDES := $(LOCAL_PATH)
+LOCAL_CPPFLAGS := -std=c++17 -O3 -ffast-math -fvisibility=hidden
+LOCAL_LDLIBS := -lm
+include $(BUILD_SHARED_LIBRARY)
