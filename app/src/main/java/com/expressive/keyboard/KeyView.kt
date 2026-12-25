@@ -357,9 +357,10 @@ internal fun KeyView(
     val skin = LocalSkin.current
     val backdrop = LocalBackdrop.current
     // без подложки плашки нет у обычных клавиш; Enter и включённый Shift остаются акцентными
-    val plate = settings.keyBackground
-    val accentKey = key.type == KeyType.ENTER || (key.type == KeyType.SHIFT && shift != ShiftState.OFF)
-    val colors = remember(key.type, key.tint, shift, palette, plate) {
+    val pictured = KeyArt.has(key)
+    val plate = settings.keyBackground && !pictured
+    val accentKey = !pictured && (key.type == KeyType.ENTER || (key.type == KeyType.SHIFT && shift != ShiftState.OFF))
+    val colors = remember(key.type, key.tint, shift, palette, plate, pictured) {
         val c = keyColors(key.type, shift, palette)
         val tint = key.tint
         when {
@@ -373,7 +374,7 @@ internal fun KeyView(
             else -> c
         }
     }
-    val style = remember(skin, key.type, key.label, key.tint, shift, colors, plate) {
+    val style = remember(skin, key.type, key.label, key.tint, shift, colors, plate, pictured) {
         val st = skin?.styleFor(key.type, key.label)
         // включённый Shift заливается акцентом, иначе в стекле и контурах его состояние не видно
         val merged = if (st != null && key.type == KeyType.SHIFT && shift != ShiftState.OFF) {

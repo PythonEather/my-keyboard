@@ -341,6 +341,9 @@ fun KeyboardRoot(
                         KeyboardPhoto(image, settings, Modifier.matchParentSize(), bgAlpha)
                         if (settings.bgDim > 0f) Box(Modifier.matchParentSize().background(palette.background.copy(alpha = settings.bgDim * bgAlpha)))
                     }
+                    if (KeyArt.moving != "NONE" && bgAlpha > 0.01f) {
+                        MovingWallpaper(KeyArt.moving, palette.accent, settings.pressAnimation > 0f, Modifier.matchParentSize().graphicsLayer { alpha = bgAlpha })
+                    }
                     // фон — до самых краёв экрана, клавиши — в стороне от выреза камеры, боковой панели навигации
                     // и скруглённых углов экрана; отступы одинаковые с обеих сторон, иначе в альбомной одна
                     // половина упиралась в край, а у другой был пустой вырез
@@ -1143,6 +1146,9 @@ internal fun KeyGrid(
     glide: GlideController
 ) {
     DeepProfile.composed(DeepProfile.KEY_GRID)
+    val artContext = LocalContext.current
+    LaunchedEffect(Unit) { KeyArt.load(artContext) }
+    val artFrame = remember { ArtFrame() }
     val page = state.symbolsPage
     val shift = state.shift
     val enter = state.enterAction
@@ -1204,7 +1210,7 @@ internal fun KeyGrid(
         pageFade.animateTo(1f, tween((140 / settings.animSpeed).toInt().coerceIn(70, 280), easing = FastOutSlowInEasing))
     }
     Column(
-        Modifier.fillMaxSize().graphicsLayer { alpha = pageFade.value },
+        Modifier.fillMaxSize().onPlaced { artFrame.coords = it }.graphicsLayer { alpha = pageFade.value },
         verticalArrangement = Arrangement.spacedBy(settings.rowSpacingDp.dp)
     ) {
         rows.forEachIndexed { rowIndex, row ->
@@ -1221,6 +1227,7 @@ internal fun KeyGrid(
                     }
                     val isChar = key.type == KeyType.CHARACTER
                     val keyModifier = Modifier.weight(if (key.type == KeyType.ENTER) key.weight * settings.enterWidth else key.weight).fillMaxHeight()
+                        .keyArt(key, settings, palette, artFrame)
                     val cell: @Composable (Modifier) -> Unit = { cellModifier ->
                         KeyView(
                             key = key,

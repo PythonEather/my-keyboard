@@ -48,6 +48,24 @@ fun tr(ru: String, vararg args: Any?): String {
 }
 
 internal val EN_STRINGS: Map<String, String> = hashMapOf(
+    "Печатайте в цвете" to "Type in color",
+    "Клавиатура уже выглядит красиво. Настройка займёт минуту." to "The keyboard already looks good. Setup takes one minute.",
+    "Выберите стиль" to "Pick a look",
+    "Нажмите на один. Поменять можно в любой момент." to "Tap one. You can change it any time.",
+    "Обои и клавиши" to "Wallpapers and keys",
+    "Стартовый экран" to "Start screen",
+    "Движущиеся обои" to "Moving wallpaper",
+    "Видео не нужно" to "No video needed",
+    "Волны" to "Waves",
+    "Фигуры" to "Shapes",
+    "Звёзды" to "Stars",
+    "Одна картинка на все клавиши" to "One picture across all keys",
+    "Видна только внутри клавиш" to "Shows only inside the keys",
+    "Подложка поверх картинки" to "Key color over pictures",
+    "Полупрозрачный цвет клавиши, буквы читаются лучше" to "A see-through key color, letters are easier to read",
+    "Нажмите клавишу, чтобы выбрать картинку. Удерживайте, чтобы убрать." to "Tap a key to pick a picture. Hold to remove it.",
+    "Не удалось открыть картинку" to "Could not open the picture",
+    "Показать стартовый экран снова" to "Show start screen again",
     // первая настройка и выбор количества форм
     "Пропустить" to "Skip",
     "Начать" to "Start",

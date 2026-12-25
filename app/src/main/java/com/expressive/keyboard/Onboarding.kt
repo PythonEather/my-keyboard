@@ -146,6 +146,9 @@ import kotlin.math.sqrt
 object Onboarding {
     private const val KEY = "onboarding_done"
 
+    /** Set from Settings to show the start screen again. */
+    var replay by mutableStateOf(false)
+
     /** Нужна ли первая настройка: только при свежей установке и только один раз. */
     fun needed(context: Context): Boolean {
         val sp = KeyboardPrefs.prefs(context)
@@ -162,7 +165,7 @@ object Onboarding {
     fun finish(context: Context) = KeyboardPrefs.prefs(context).edit().putBoolean(KEY, true).apply()
 }
 
-private enum class OnbStep { WELCOME, ENABLE, THEME, SHAPES, FEATURES, DONE }
+private enum class OnbStep { WELCOME, ENABLE, LOOK, DONE }
 
 @Composable
 fun OnboardingScreen(settings: KeyboardSettings, onFinish: () -> Unit) {
@@ -175,10 +178,11 @@ fun OnboardingScreen(settings: KeyboardSettings, onFinish: () -> Unit) {
     // новичкам — спокойная панель: ИИ, переводчик, GIF и плагины выключены, пока их не включат
     LaunchedEffect(Unit) {
         val sp = KeyboardPrefs.prefs(context)
-        if (!sp.contains("toolbar_hidden")) KeyboardPrefs.edit(context) { putString("toolbar_hidden", ONB_EXTRAS.joinToString(",") { it.first }) }
+        if (!Onboarding.replay && !sp.contains("toolbar_hidden")) KeyboardPrefs.edit(context) { putString("toolbar_hidden", ONB_EXTRAS.joinToString(",") { it.first }) }
     }
-    Scaffold(containerColor = cs.surfaceContainer) { padding ->
+    Scaffold(containerColor = cs.surface) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+            OnbBackdrop()
             Column(Modifier.fillMaxSize().widthIn(max = 720.dp).padding(horizontal = 20.dp)) {
                 Spacer(Modifier.height(12.dp))
                 if (step != OnbStep.WELCOME) {
@@ -207,9 +211,7 @@ fun OnboardingScreen(settings: KeyboardSettings, onFinish: () -> Unit) {
                         when (s) {
                             OnbStep.WELCOME -> WelcomeStep(settings)
                             OnbStep.ENABLE -> EnableStep()
-                            OnbStep.THEME -> ThemeStep(settings)
-                            OnbStep.SHAPES -> ShapesStep(settings)
-                            OnbStep.FEATURES -> FeaturesStep(settings)
+                            OnbStep.LOOK -> LookStep(settings)
                             OnbStep.DONE -> DoneStep(settings)
                         }
                         Spacer(Modifier.height(8.dp))
@@ -265,18 +267,75 @@ private fun StepTitle(title: String, subtitle: String) {
 }
 
 @Composable
+private fun OnbBackdrop() {
+    val cs = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxSize().blur(48.dp)) {
+        Box(Modifier.align(Alignment.TopStart).offset((-90).dp, (-70).dp).size(300.dp).wavyBackground(WavySpec.of(ExpressiveShapePreset.FLOWER_6), cs.tertiaryContainer))
+        Box(Modifier.align(Alignment.CenterEnd).offset(110.dp, 0.dp).size(280.dp).wavyBackground(WavySpec.of(ExpressiveShapePreset.COOKIE_12), cs.primaryContainer))
+        Box(Modifier.align(Alignment.BottomStart).offset((-70).dp, 60.dp).size(260.dp).wavyBackground(WavySpec.of(ExpressiveShapePreset.CLOVER_4), cs.secondaryContainer))
+    }
+}
+
+@Composable
 private fun WelcomeStep(settings: KeyboardSettings) {
-    Spacer(Modifier.height(32.dp))
-    StepBadge(Icons.Rounded.Keyboard, ExpressiveShapePreset.COOKIE_12, settings)
-    StepTitle(
-        "Привет! Настроим клавиатуру под вас",
-        "Пять коротких шагов: включить клавиатуру, выбрать тему, сколько будет форм и какие функции нужны. Всё это потом можно поменять в настройках."
-    )
+    val cs = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(170.dp).wavyBackground(WavySpec.of(ExpressiveShapePreset.COOKIE_12), cs.primary))
+        Box(Modifier.align(Alignment.TopEnd).size(90.dp).wavyBackground(WavySpec.of(ExpressiveShapePreset.CLOVER_4), cs.tertiary))
+        Text("Aa", style = MaterialTheme.typography.displayLargeEmphasized, color = cs.onPrimary)
+    }
+    StepTitle("Печатайте в цвете", "Клавиатура уже выглядит красиво. Настройка займёт минуту.")
+    PreviewSection(settings)
     SettingsSection(null) {
         AppLanguageItem(settings)
     }
     // после переустановки: вернуть словарь Т9 и настройки из копии
     T9BackupSection(title = "Переустанавливаете?", compact = true)
+}
+
+private class OnbLook(val name: String, val seed: Long, val mode: String, val swatch: Long, val ink: Long, val black: Boolean = false)
+
+private val ONB_LOOKS = listOf(
+    OnbLook("Violet", 0xFF6A2BD9, "LIGHT", 0xFFD9C2FF, 0xFF1E1033),
+    OnbLook("Mango", 0xFFE59400, "LIGHT", 0xFFFFD659, 0xFF1E1033),
+    OnbLook("Mint", 0xFF00A86B, "LIGHT", 0xFF9FF0C8, 0xFF1E1033),
+    OnbLook("AMOLED", 0xFF8F6BFF, "DARK", 0xFF000000, 0xFFFFFFFF, black = true)
+)
+
+private fun applyLook(context: Context, look: OnbLook) {
+    DesignStyle.EXPRESSIVE.apply(context)
+    KeyboardPrefs.edit(context) {
+        putString("color_source", "SEED")
+        putInt("seed_color", look.seed.toInt())
+        putString("theme_mode", look.mode)
+        putInt("color_background", if (look.black) 0xFF000000.toInt() else 0)
+        putInt("color_key", if (look.black) 0xFF161616.toInt() else 0)
+        listOf("color_key_text", "color_func", "color_func_text", "color_accent", "color_accent_text").forEach { putInt(it, 0) }
+    }
+}
+
+@Composable
+private fun LookStep(settings: KeyboardSettings) {
+    val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    StepTitle("Выберите стиль", "Нажмите на один. Поменять можно в любой момент.")
+    ONB_LOOKS.chunked(2).forEach { pair ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            pair.forEach { look ->
+                val sel = settings.colorSource == "SEED" && settings.seedColor == look.seed.toInt()
+                val corner by animateDpAsState(if (sel) 44.dp else 18.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "lookCorner")
+                Box(
+                    Modifier.weight(1f).height(88.dp).clip(RoundedCornerShape(corner.coerceAtLeast(0.dp))).background(Color(look.swatch))
+                        .then(if (sel) Modifier.border(4.dp, cs.primary, RoundedCornerShape(corner.coerceAtLeast(0.dp))) else Modifier)
+                        .clickable { applyLook(context, look) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(if (sel) "${look.name} ✓" else look.name, style = MaterialTheme.typography.titleLargeEmphasized, color = Color(look.ink))
+                }
+            }
+        }
+    }
+    PreviewSection(settings)
 }
 
 @Composable
@@ -331,26 +390,6 @@ private fun OnbCheckItem(n: Int, title: String, subtitle: String, done: Boolean,
     }
 }
 
-@Composable
-private fun ThemeStep(settings: KeyboardSettings) {
-    StepTitle("Какая тема?", "Нажмите на карточку — клавиатура сразу перекрасится. Ниже видно, как она выглядит на самом деле.")
-    SettingsSection(null) { ThemeModeItem(settings) }
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surfaceBright)) {
-        DesignPicker(settings)
-    }
-    PreviewSection(settings)
-}
-
-@Composable
-private fun ShapesStep(settings: KeyboardSettings) {
-    StepTitle(
-        "Сколько форм?",
-        "В Material 3 Expressive много выразительных форм: «печеньки», цветы, клевер. Если для вас это перебор, выберите, сколько оставить."
-    )
-    ShapeAmountPicker(settings)
-    PreviewSection(settings)
-}
-
 /** Функции на панели над клавиатурой, которые новичку не нужны с первого дня. */
 internal val ONB_EXTRAS = listOf(
     "ai_fix" to "Исправление текста ИИ",
@@ -358,50 +397,6 @@ internal val ONB_EXTRAS = listOf(
     "gif" to "GIF",
     "plugins" to "Плагины и моды"
 )
-
-@Composable
-private fun FeaturesStep(settings: KeyboardSettings) {
-    val context = LocalContext.current
-    StepTitle(
-        "Что вам нужно?",
-        "Оставьте только то, чем будете пользоваться. Выключенное не мешает и не тратит заряд, а включить его можно в любой момент."
-    )
-    SettingsSection("Набор текста") {
-        ToggleItem(Icons.Rounded.Lightbulb, "Подсказки слов", "Строка с вариантами над клавишами", settings.showSuggestions) { v ->
-            KeyboardPrefs.edit(context) { putBoolean("show_suggestions", v) }
-        }
-        ToggleItem(Icons.Rounded.Gesture, "Свайп-набор", "Ведите пальцем по буквам, не отрывая", settings.glideTyping) { v ->
-            KeyboardPrefs.edit(context) { putBoolean("glide_typing", v) }
-        }
-        ToggleItem(Icons.Rounded.Mic, "Голосовой ввод", "Кнопка микрофона в строке подсказок", settings.showMicButton) { v ->
-            KeyboardPrefs.edit(context) { putBoolean("show_mic_button", v) }
-        }
-        ToggleItem(Icons.Rounded.ContentPaste, "История буфера обмена", "Последние скопированные тексты под рукой", settings.clipboardHistory) { v ->
-            KeyboardPrefs.edit(context) { putBoolean("clipboard_history", v) }
-        }
-    }
-    SettingsSection("Отклик") {
-        ToggleItem(Icons.Rounded.Vibration, "Вибрация", "Лёгкий отклик на каждое нажатие", settings.hapticsEnabled) { v ->
-            KeyboardPrefs.edit(context) { putBoolean("haptics_enabled", v) }
-        }
-        ToggleItem(Icons.AutoMirrored.Rounded.VolumeUp, "Звук клавиш", null, settings.soundEnabled) { v ->
-            KeyboardPrefs.edit(context) { putBoolean("sound_enabled", v) }
-        }
-    }
-    SettingsSection("Дополнительно на панели") {
-        val hidden = settings.toolbarHiddenSet
-        val icons = mapOf(
-            "ai_fix" to Icons.Rounded.AutoFixHigh, "translate" to Icons.Rounded.Translate,
-            "gif" to Icons.Rounded.GifBox, "plugins" to Icons.Rounded.Extension
-        )
-        ONB_EXTRAS.forEach { (id, title) ->
-            ToggleItem(icons[id] ?: Icons.Rounded.Extension, title, null, id !in hidden) { on ->
-                val next = if (on) hidden - id else hidden + id
-                KeyboardPrefs.edit(context) { putString("toolbar_hidden", next.joinToString(",")) }
-            }
-        }
-    }
-}
 
 @Composable
 private fun DoneStep(settings: KeyboardSettings) {

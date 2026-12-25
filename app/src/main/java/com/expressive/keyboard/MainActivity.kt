@@ -179,9 +179,10 @@ class MainActivity : ComponentActivity() {
                 }
                 AppLaunchGate(settings, warmUp) {
                     var onboarding by remember { mutableStateOf(Onboarding.needed(this@MainActivity)) }
-                    if (onboarding) OnboardingScreen(settings) {
+                    if (onboarding || Onboarding.replay) OnboardingScreen(settings) {
                         Onboarding.finish(this@MainActivity)
                         onboarding = false
+                        Onboarding.replay = false
                     } else SettingsScreen(settings)
                 }
             }

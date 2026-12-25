@@ -111,7 +111,7 @@ internal object PageTabs {
         SettingsPage.COLORS -> listOf(
             PageTab("Цвета", Icons.Rounded.Palette, listOf("Палитра", "Цвета клавиш"), others = true),
             PageTab("Style", Icons.Rounded.Category, listOf("Формы", "Main menu cards")),
-            PageTab("Фон", Icons.Rounded.Wallpaper, listOf("Размытие", "Живые обои под клавишами", "Фоновая картинка", "Shadows")),
+            PageTab("Фон", Icons.Rounded.Wallpaper, listOf("Размытие", "Живые обои под клавишами", "Обои и клавиши", "Стартовый экран", "Фоновая картинка", "Shadows")),
             // must stay last: MergedTab builds it
             PageTab("Effects", Icons.Rounded.AutoAwesome, listOf("Press shockwave", "Tilt parallax", "Ambient glow", "Typing glow", "Key glow", "Edge swipe for one hand", "Space bar cursor ticks", "GIF"))
         )

@@ -389,6 +389,7 @@ internal fun ColorsPage(settings: KeyboardSettings) {
             else Toast.makeText(context, tr("Не удалось открыть видео. Нужен ролик до 60 МБ"), Toast.LENGTH_LONG).show()
         }
     }
+    KeyArtSection(settings)
     SettingsSection("Живые обои под клавишами") {
         ActionItem(
             icon = Icons.Rounded.Wallpaper,
