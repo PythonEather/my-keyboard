@@ -784,6 +784,10 @@ internal class SkinKeyCache {
     var liquid: Any? = null
     var bitmapShader: BitmapShader? = null
     var bitmapFor: ImageBitmap? = null
+    /** Android 8-12 GPU glass (GlGlass.kt): the finished picture of this key and what it was made for. */
+    var gpuShader: BitmapShader? = null
+    internal var gpuKey: GlassBakeKey? = null
+    var gpuFor: ImageBitmap? = null
     /** Тени клавиши в покое — отрисованы один раз в картинку (размытие тени дорогое). */
     var shadowBmp: android.graphics.Bitmap? = null
     var shadowKey: Any? = null
@@ -1186,23 +1190,33 @@ private fun DrawScope.drawGlassBody(
     else drawGlassOverlay(st, g, pressed, p, ph, rect, c, dark, bmp != null, flat)
 }
 
-/** The GPU picture of this key, with the pressed one faded over it. False = not available, draw the plain cut. */
+/**
+ * The GPU picture of this key. It is shaded only while the key is at rest: a press animates the radius and can move the key a
+ * little, and shading again for each of those frames stalled the UI thread. False = not available, draw the plain cut.
+ */
 private fun DrawScope.drawGpuGlass(
     c: SkinKeyCache, bmp: ImageBitmap, s: Float, pos: Offset, rect: Rect, r: Float, g: GlassSpec, p: Float,
     dark: Boolean, overWindowBlur: Boolean
 ): Boolean {
-    val zoom = 1f + 0.1f * g.refraction
-    val key = GlassBakeKey(rect, pos, r, zoom, g, dark, overWindowBlur, 0f, density)
-    val rest = GlGlass.picture(bmp, s, key) ?: return false
-    fun put(picture: ImageBitmap, alpha: Float) {
-        val shader = BitmapShader(picture.asAndroidBitmap(), AndroidShader.TileMode.CLAMP, AndroidShader.TileMode.CLAMP)
-        c.matrix.reset()
-        c.matrix.setTranslate(rect.left, rect.top)
-        shader.setLocalMatrix(c.matrix)
-        drawPath(c.path, ShaderBrush(shader), alpha = alpha)
+    if (abs(p) < 0.005f) {
+        val at = Offset(pos.x.roundToInt().toFloat(), pos.y.roundToInt().toFloat())
+        val key = GlassBakeKey(rect, at, r, 1f + 0.1f * g.refraction, g, dark, overWindowBlur, density)
+        val old = c.gpuKey
+        if (old == null || c.gpuFor !== bmp || !old.closeTo(key)) {
+            val picture = GlGlass.picture(bmp, s, key) ?: return false
+            c.gpuShader = BitmapShader(picture.asAndroidBitmap(), AndroidShader.TileMode.CLAMP, AndroidShader.TileMode.CLAMP)
+            c.gpuKey = key
+            c.gpuFor = bmp
+        }
     }
-    put(rest, 1f)
-    if (p > 0.001f) GlGlass.picture(bmp, s, key.copy(zoom = zoom + 0.04f, press = 1f))?.let { put(it, p.coerceAtMost(1f)) }
+    val shader = c.gpuShader ?: return false
+    if (c.gpuFor !== bmp) return false
+    c.matrix.reset()
+    c.matrix.setTranslate(rect.left, rect.top)
+    // the stronger lens under the finger: the finished picture grown a little, so typing costs no GPU shading
+    if (p > 0.001f) c.matrix.postScale(1f + 0.04f * p, 1f + 0.04f * p, rect.center.x, rect.center.y)
+    shader.setLocalMatrix(c.matrix)
+    drawPath(c.path, ShaderBrush(shader))
     return true
 }
 

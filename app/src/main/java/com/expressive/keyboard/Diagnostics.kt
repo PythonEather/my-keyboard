@@ -324,6 +324,7 @@ internal object Diag {
                 .append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
             append("Safe mode: ").append(SafeMode.describe(context)).append('\n')
             append("Hold Enter (last): ").append(HoldEnterLog.last).append('\n')
+            append(GlGlass.report()).append('\n')
             // 12.2.0 beta 81: what is wrong and what to change, read from the recorders below (the details follow it)
             ReportDiagnosis.block(context)?.let { append('\n').append(it).append("\n\n") }
             append("===== STARTUP AND TYPING =====\n")

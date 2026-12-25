@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta15
+
+Faster GPU glass, less blur, GPU glass line in the report. Full notes: `release-notes/12.2.1beta15.md`.
+
 ## 12.2.1beta14
 
 Bevel refraction glass on Android 8 to 12. Full notes: `release-notes/12.2.1beta14.md`.

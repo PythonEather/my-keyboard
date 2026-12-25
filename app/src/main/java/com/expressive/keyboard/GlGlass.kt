@@ -16,23 +16,32 @@ import androidx.compose.ui.graphics.asImageBitmap
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.min
 
 /** One finished glass key: everything its picture is made of. */
 internal data class GlassBakeKey(
     val rect: Rect, val pos: Offset, val r: Float, val zoom: Float, val spec: GlassSpec,
-    val dark: Boolean, val overWindowBlur: Boolean, val press: Float, val density: Float
-)
+    val dark: Boolean, val overWindowBlur: Boolean, val density: Float
+) {
+    /** Near enough that the finished picture can stay. */
+    fun closeTo(o: GlassBakeKey): Boolean =
+        rect == o.rect && abs(r - o.r) < 0.5f && abs(pos.x - o.pos.x) < 1.5f && abs(pos.y - o.pos.y) < 1.5f &&
+            spec == o.spec && dark == o.dark && overWindowBlur == o.overWindowBlur && density == o.density
+}
 
 /**
  * SDF bevel refraction on the GPU for Android 8 to 12, where AGSL (RuntimeShader) does not exist. The same math as LiquidShader
  * and GlassShader, written in GLSL ES 2.0. The backdrop is a still picture, so each key is shaded once in a private off-screen
- * EGL context, read back and kept; after that drawing a key only copies its picture. A pressed key has a second picture that
- * fades in. Main thread only. If anything fails once, it stays off and the old static glass is drawn.
+ * EGL context, read back and kept; after that drawing a key only copies its picture, pressed or not. Main thread only. If anything fails once, it stays off and the old static glass is drawn.
  */
 internal object GlGlass {
     private var failed = false
+    private var failure = ""
+    private var baked = 0
+    private var bakeNanos = 0L
+    private var longestNanos = 0L
     private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
     private var context: EGLContext = EGL14.EGL_NO_CONTEXT
     private var surface: EGLSurface = EGL14.EGL_NO_SURFACE
@@ -48,12 +57,20 @@ internal object GlGlass {
         .apply { put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)); position(0) }
     private val cache = PictureLru<ImageBitmap>(192)
 
+    /** One line for the Diagnostics report. */
+    fun report(): String = when {
+        failed -> "GPU glass: failed, the plain glass is drawn ($failure)"
+        baked == 0 -> "GPU glass: not used in this run"
+        else -> "GPU glass: used, $baked key pictures shaded in ${bakeNanos / 1_000_000} ms, longest ${longestNanos / 1_000_000} ms"
+    }
+
     /** The picture of one key (its size is the size of rect), or null when the GPU path cannot be used. */
     fun picture(bmp: ImageBitmap, s: Float, k: GlassBakeKey): ImageBitmap? {
         if (failed) return null
         // a new backdrop makes every finished key out of date
         if (uploaded === bmp) cache[k]?.let { return it }
         return try {
+            val start = System.nanoTime()
             val oldDisplay = EGL14.eglGetCurrentDisplay()
             val oldContext = EGL14.eglGetCurrentContext()
             val oldDraw = EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW)
@@ -63,13 +80,20 @@ internal object GlGlass {
             try {
                 if (program == 0) createProgram()
                 if (uploaded !== bmp) upload(bmp)
-                render(bmp, s, k).also { cache[k] = it }
+                render(bmp, s, k).also {
+                    cache[k] = it
+                    val took = System.nanoTime() - start
+                    baked++
+                    bakeNanos += took
+                    if (took > longestNanos) longestNanos = took
+                }
             } finally {
                 if (oldContext != EGL14.EGL_NO_CONTEXT) EGL14.eglMakeCurrent(oldDisplay, oldDraw, oldRead, oldContext)
                 else EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
             }
         } catch (error: Throwable) {
             failed = true
+            failure = error.toString().take(200)
             cache.clear()
             android.util.Log.w("GlGlass", "GPU glass is off: $error")
             null
@@ -173,11 +197,11 @@ internal object GlGlass {
         GLES20.glUniform1f(uniform("zoom"), k.zoom)
         GLES20.glUniform1f(uniform("radius"), k.r)
         GLES20.glUniform1f(uniform("liquid"), if (liquid) 1f else 0f)
-        GLES20.glUniform1f(uniform("refr"), if (liquid) g.refraction * m * 0.45f * (1f + 0.25f * k.press) else g.refraction * m * 0.38f)
+        GLES20.glUniform1f(uniform("refr"), if (liquid) g.refraction * m * 0.45f else g.refraction * m * 0.38f)
         GLES20.glUniform1f(uniform("disp"), g.dispersion * if (liquid) 0.5f else 0.4f)
         GLES20.glUniform1f(uniform("smear"), (1.5f + g.blur * 0.25f) * k.density)
         GLES20.glUniform1f(uniform("alpha"), if (k.overWindowBlur) 0.34f else 0.92f)
-        GLES20.glUniform1f(uniform("press"), k.press)
+        GLES20.glUniform1f(uniform("press"), 0f)
         GLES20.glUniform1f(uniform("amount"), g.liquid)
         GLES20.glUniform1f(uniform("night"), if (k.dark) 1f else 0f)
         GLES20.glEnableVertexAttribArray(0)

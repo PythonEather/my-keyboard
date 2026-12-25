@@ -257,7 +257,8 @@ fun KeyboardRoot(
         }
         LaunchedEffect(
             skin, image, palette.background, settings.bgDim, settings.photoFrame, rootSize, blurDp, settings.liquidGlass, settings.canUseLiquidGlass,
-            settings.bgFrostStatic, settings.bgBlurDp, partsFrost
+            settings.bgFrostStatic, settings.bgBlurDp, partsFrost,
+            settings.flatGlass, settings.frostToolbar, settings.frostPluginPanel, settings.frostPanels
         ) {
             val needsBackdrop = skin != null && (skin.usesGlass || partsFrost) && (blurDp == null || skin.usesLiquid)
             backdrop.overWindowBlur = blurDp != null
@@ -268,7 +269,10 @@ fun KeyboardRoot(
             // static liquid glass always gets some frost, even if the theme asks for clear glass
             val liquidMin = if (settings.liquidGlass && settings.staticGlassOnly && settings.canUseLiquidGlass) 4f else 0f
             // static frosted glass: the glass containers are frozen at the blur the user chose (a frosted toolbar or panel alone gets a medium one)
-            val frostMin = if (settings.bgFrostStatic && settings.bgBlurDp > 0.5f) settings.bgBlurDp else if (partsFrost) 12f else 0f
+            // Android 8-12 Liquid Glass with no frost setting of its own stays at 4 dp, so the bending can be seen
+            val onlyGlass = liquidMin > 0f && !settings.flatGlass && !settings.frostToolbar && !settings.frostPluginPanel && !settings.frostPanels
+            val frostMin = if (settings.bgFrostStatic && settings.bgBlurDp > 0.5f) settings.bgBlurDp
+            else if (onlyGlass) 4f else if (partsFrost) 12f else 0f
             val minBlur = max(liquidMin, frostMin)
             // beta 8: the picture made last time is used again when nothing it is made from has changed (it was made at every open)
             val cacheKey = listOf(
