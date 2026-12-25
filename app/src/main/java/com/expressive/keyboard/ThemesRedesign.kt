@@ -466,6 +466,19 @@ internal fun ThemesGalleryTab(settings: KeyboardSettings, onNavigate: (SettingsP
                     Switch(checked = settings.flatGlass, onCheckedChange = { KeyboardPrefs.edit(context) { putBoolean("flat_glass", it) } })
                 }
             }
+            // 12.2.1 beta 17: shown for glass themes too, not only with Liquid Glass on
+            if (settings.staticGlassOnly) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(Modifier.weight(1f).padding(start = 66.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(uiL("Static blur", "Статичное размытие"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            uiL("The old glass: blurred picture, no GPU bevel. Lightest", "Прежнее стекло: размытая картинка без преломления на GPU. Самое лёгкое"),
+                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = !settings.blurCfg.gpuGlass, onCheckedChange = { KeyboardPrefs.edit(context) { putBoolean("gpu_glass", !it) } })
+                }
+            }
             if (!settings.staticGlassOnly) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Column(Modifier.weight(1f).padding(start = 66.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {

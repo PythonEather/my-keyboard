@@ -14,13 +14,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.layer.CompositingStrategy
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -65,16 +66,30 @@ internal fun Modifier.motionTrail(amount: () -> Float): Modifier =
     if (Build.VERSION.SDK_INT >= 31) graphicsLayer {
         val x = amount() * 36.dp.toPx() * MotionBlur.strength
         renderEffect = if (x > 0.5f) BlurEffect(x, 0.1f, TileMode.Clamp) else null
-    } else drawWithContent {
-        drawContent()
-        val a = amount()
-        if (a > 0.02f) {
-            val spread = a * 56.dp.toPx() * MotionBlur.strength
-            for (step in floatArrayOf(-1f, -0.5f, 0.5f, 1f)) drawIntoCanvas { canvas ->
-                canvas.saveLayer(Rect(0f, 0f, size.width, size.height), Paint().apply { alpha = if (abs(step) > 0.7f) 0.3f else 0.45f })
-                translate(left = spread * step) { this@drawWithContent.drawContent() }
-                canvas.restore()
+    } else composed {
+        // 12.2.1 beta 17: the content is recorded once and the GPU replays it, instead of drawing it five times into four offscreen layers
+        val content = rememberGraphicsLayer()
+        val near = rememberGraphicsLayer()
+        val far = rememberGraphicsLayer()
+        drawWithContent {
+            val a = amount()
+            if (a <= 0.02f) {
+                drawContent()
+                return@drawWithContent
             }
+            content.record { this@drawWithContent.drawContent() }
+            drawLayer(content)
+            // one layer for each opacity: a layer's alpha is shared by every place it is drawn
+            for ((copy, alpha) in listOf(near to 0.45f, far to 0.3f)) {
+                copy.compositingStrategy = CompositingStrategy.ModulateAlpha
+                copy.alpha = alpha
+                copy.record { drawLayer(content) }
+            }
+            val spread = a * 56.dp.toPx() * MotionBlur.strength
+            translate(left = -spread) { drawLayer(far) }
+            translate(left = -spread * 0.5f) { drawLayer(near) }
+            translate(left = spread * 0.5f) { drawLayer(near) }
+            translate(left = spread) { drawLayer(far) }
         }
     }
 

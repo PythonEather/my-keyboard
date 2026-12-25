@@ -254,11 +254,12 @@ fun KeyboardRoot(
             backdrop.frostPanels = settings.frostPanels
             backdrop.glassAll = glassAll
             backdrop.flatGlass = glassAll && settings.flatGlass
+            backdrop.gpuGlass = settings.blurCfg.gpuGlass
         }
         LaunchedEffect(
             skin, image, palette.background, settings.bgDim, settings.photoFrame, rootSize, blurDp, settings.liquidGlass, settings.canUseLiquidGlass,
             settings.bgFrostStatic, settings.bgBlurDp, partsFrost,
-            settings.flatGlass, settings.frostToolbar, settings.frostPluginPanel, settings.frostPanels
+            settings.flatGlass, settings.frostToolbar, settings.frostPluginPanel, settings.frostPanels, settings.blurCfg.gpuGlass
         ) {
             val needsBackdrop = skin != null && (skin.usesGlass || partsFrost) && (blurDp == null || skin.usesLiquid)
             backdrop.overWindowBlur = blurDp != null
@@ -270,7 +271,7 @@ fun KeyboardRoot(
             val liquidMin = if (settings.liquidGlass && settings.staticGlassOnly && settings.canUseLiquidGlass) 4f else 0f
             // static frosted glass: the glass containers are frozen at the blur the user chose (a frosted toolbar or panel alone gets a medium one)
             // Android 8-12 Liquid Glass with no frost setting of its own stays at 4 dp, so the bending can be seen
-            val onlyGlass = liquidMin > 0f && !settings.flatGlass && !settings.frostToolbar && !settings.frostPluginPanel && !settings.frostPanels
+            val onlyGlass = settings.blurCfg.gpuGlass && liquidMin > 0f && !settings.flatGlass && !settings.frostToolbar && !settings.frostPluginPanel && !settings.frostPanels
             val frostMin = if (settings.bgFrostStatic && settings.bgBlurDp > 0.5f) settings.bgBlurDp
             else if (onlyGlass) 4f else if (partsFrost) 12f else 0f
             val minBlur = max(liquidMin, frostMin)
@@ -338,7 +339,7 @@ fun KeyboardRoot(
                     if (liveFile != null && bgAlpha > 0.01f) {
                         LiveWallpaperView(
                             liveFile, settings.liveBgVersion, Modifier.matchParentSize(), alpha = bgAlpha,
-                            scrim = palette.background.copy(alpha = settings.bgDim * bgAlpha)
+                            scrim = palette.background.copy(alpha = settings.bgDim * bgAlpha), blurDp = settings.blurCfg.videoDp
                         )
                     }
                     if (image != null && liveFile == null && bgAlpha > 0.01f) {

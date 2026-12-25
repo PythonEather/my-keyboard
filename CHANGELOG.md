@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta17
+
+Video wallpaper blur, static glass switch, lighter motion blur. Full notes: `release-notes/12.2.1beta17.md`.
+
 ## 12.2.1beta16
 
 GPU glass is shaded off the main thread, in one batch. Full notes: `release-notes/12.2.1beta16.md`.

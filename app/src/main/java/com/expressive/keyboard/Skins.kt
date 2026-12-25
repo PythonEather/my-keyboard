@@ -622,6 +622,8 @@ class Backdrop {
     var glassAll by mutableStateOf(false)
     /** Flat liquid glass (beta 8): blur and tint only, no shine, lens, grain, rim or shadows. */
     var flatGlass by mutableStateOf(false)
+    /** 12.2.1 beta 17: off = the old static glass, no GPU bevel. */
+    var gpuGlass by mutableStateOf(true)
 }
 
 /** beta 8: a few finished pictures are shared by all keys that look the same (an LRU, so it cannot grow). Used on the main thread only. */
@@ -1164,6 +1166,7 @@ private fun DrawScope.drawGlassBody(
         } else if (!flat && Build.VERSION.SDK_INT >= 33 && g.refraction > 0.01f) {
             GlassShader.draw(this, c, bmp, s, pos, rect, r, zoom, g)
         } else if (!flat && Build.VERSION.SDK_INT < 33 && (g.liquid > 0.01f || g.refraction > 0.01f) &&
+            backdrop.gpuGlass &&
             drawGpuGlass(c, bmp, s, pos, rect, r, g, p, dark, backdrop.overWindowBlur)
         ) {
             // Android 8-12: the same bevel refraction, shaded by OpenGL ES (GlGlass.kt)

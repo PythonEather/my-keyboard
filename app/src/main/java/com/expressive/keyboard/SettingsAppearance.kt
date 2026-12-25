@@ -407,6 +407,13 @@ internal fun ColorsPage(settings: KeyboardSettings) {
                 }
             } else null
         )
+        if (settings.liveBgVersion != 0L) {
+            SliderItem(
+                Icons.Rounded.BlurOn, uiL("Video blur", "Размытие видео"), settings.blurCfg.videoDp, 0f..24f,
+                { if (it < 1f) uiL("Off", "Выкл") else "${it.roundToInt()} dp" },
+                onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("video_blur_dp", if (v < 1f) 0f else v) } }
+            )
+        }
     }
     SettingsSection("Фоновая картинка") {
         ActionItem(

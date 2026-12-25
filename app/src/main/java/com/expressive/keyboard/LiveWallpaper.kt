@@ -13,6 +13,7 @@ import android.view.TextureView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -80,15 +81,19 @@ internal fun LiveWallpaperView(
     version: Long,
     modifier: Modifier = Modifier,
     alpha: Float = 1f,
-    scrim: Color = Color.Transparent
+    scrim: Color = Color.Transparent,
+    blurDp: Float = 0f
 ) {
     Box(modifier) {
-        AndroidView(
-            modifier = Modifier.matchParentSize().graphicsLayer { this.alpha = alpha },
-            factory = { ctx -> LiveVideoView(ctx).also { it.setClip(file.absolutePath, version) } },
-            update = { it.setClip(file.absolutePath, version) },
-            onRelease = { it.shutDown() }
-        )
+        // the blurred and the plain view are set up differently, so switching between them makes a new one
+        key(blurDp > 0f) {
+            AndroidView(
+                modifier = Modifier.matchParentSize().graphicsLayer { this.alpha = alpha },
+                factory = { ctx -> LiveVideoView(ctx).also { it.blurDp = blurDp; it.setClip(file.absolutePath, version) } },
+                update = { it.blurDp = blurDp; it.setClip(file.absolutePath, version) },
+                onRelease = { it.shutDown() }
+            )
+        }
         if (scrim.alpha > 0f) Box(Modifier.matchParentSize().background(scrim))
     }
 }
@@ -101,6 +106,12 @@ internal class LiveVideoView(context: Context) : TextureView(context), TextureVi
     private var videoW = 0
     private var videoH = 0
     private var windowShown = true
+    private var pipe: VideoBlurPipe? = null
+    var blurDp = 0f
+        set(value) {
+            field = value
+            if (value > 0f) pipe?.strength = value
+        }
 
     init {
         surfaceTextureListener = this
@@ -128,7 +139,7 @@ internal class LiveVideoView(context: Context) : TextureView(context), TextureVi
             mp.setSurface(s)
             mp.isLooping = true
             mp.setVolume(0f, 0f)
-            mp.setOnVideoSizeChangedListener { _, w, h -> videoW = w; videoH = h; applyCover() }
+            mp.setOnVideoSizeChangedListener { _, w, h -> videoW = w; videoH = h; pipe?.video(w, h); applyCover() }
             mp.setOnPreparedListener { m -> if (windowShown && player === m) m.start() }
             // a broken clip must never take the keyboard down: drop the player and keep the normal background
             mp.setOnErrorListener { m, _, _ -> if (player === m) stop(); true }
@@ -151,6 +162,8 @@ internal class LiveVideoView(context: Context) : TextureView(context), TextureVi
 
     /** TextureView stretches the video over the view; this scales it back so the picture fills the view uncropped-aspect ("cover"). */
     private fun applyCover() {
+        // with blur the pipe crops the video itself
+        if (pipe != null) { setTransform(Matrix()); return }
         val vw = width.toFloat()
         val vh = height.toFloat()
         if (vw <= 0f || vh <= 0f || videoW <= 0 || videoH <= 0) return
@@ -173,17 +186,50 @@ internal class LiveVideoView(context: Context) : TextureView(context), TextureVi
     }
 
     override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-        surface = Surface(st)
-        start()
+        if (blurDp <= 0f) {
+            surface = Surface(st)
+            start()
+            return
+        }
+        var made: VideoBlurPipe? = null
+        made = VideoBlurPipe(
+            st, w, h, resources.displayMetrics.density, blurDp,
+            onReady = { input ->
+                if (pipe === made) {
+                    surface = Surface(input)
+                    made?.video(videoW, videoH)
+                    start()
+                }
+            },
+            onFail = {
+                if (pipe === made) {
+                    stop()
+                    surface?.release()
+                    made?.quit()
+                    pipe = null
+                    surfaceTexture?.let { surface = Surface(it) }
+                    applyCover()
+                    start()
+                }
+            }
+        )
+        pipe = made
     }
 
-    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = applyCover()
+    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
+        pipe?.resize(w, h)
+        applyCover()
+    }
 
     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
         stop()
         surface?.release()
         surface = null
-        return true
+        val blur = pipe ?: return true
+        pipe = null
+        // the GL thread releases the texture after it has stopped drawing into it
+        blur.release()
+        return false
     }
 
     override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}

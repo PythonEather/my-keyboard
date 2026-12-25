@@ -153,6 +153,9 @@ internal val BOTTOM_OFFSET_RANGE = -16f..64f
 private const val DEFAULT_BOTTOM_OFFSET_DP = -12f
 
 @Immutable
+/** [videoDp] blurs the video wallpaper (0 = off). [gpuGlass] off = the old static glass on Android 8 to 12. */
+data class BlurSettings(val videoDp: Float = 0f, val gpuGlass: Boolean = true)
+
 data class KeyboardSettings(
     val themeMode: String = "SYSTEM",
     val keyHeightDp: Float = 54f,
@@ -310,6 +313,8 @@ data class KeyboardSettings(
     /** Space bar, energy saving and press shockwave: one small object each (see KeyboardSettingGroups.kt). */
     val spaceCfg: SpaceBarSettings = SpaceBarSettings(),
     val ecoCfg: EcoSettings = EcoSettings(),
+    /** 12.2.1 beta 17: blur choices, grouped because this class is close to the JVM limit of parameters. */
+    val blurCfg: BlurSettings = BlurSettings(),
     val shockwaveCfg: ShockwaveSettings = ShockwaveSettings(),
     /** Edge swipe: swipe in from the screen edge to shrink the keyboard to that side (one-hand mode). */
     val edgeSwipeCfg: EdgeSwipeSettings = EdgeSwipeSettings(),
@@ -603,6 +608,7 @@ data class KeyboardSettings(
             pressAnimation = if (ecoPress) 0f else pressAnimation,
             panelAnimations = panelAnimations && !ecoPanels,
             windowBlur = if (ecoBlur) "OFF" else windowBlur,
+            blurCfg = if (ecoBlur) blurCfg.copy(videoDp = 0f) else blurCfg,
             liquidGlass = liquidGlass && !ecoBlur,
             glassMerge = glassMerge && !ecoBlur,
             glideTrail = glideTrail && !ecoTrail,
@@ -785,6 +791,7 @@ object KeyboardPrefs {
             frostPluginPanel = p.getBoolean("frost_plugin_panel", false),
             frostPanels = p.getBoolean("frost_panels", false),
             dynamicShadow = p.getBoolean("dynamic_shadow", false),
+            blurCfg = BlurSettings(p.getFloat("video_blur_dp", 0f).coerceIn(0f, 24f), p.getBoolean("gpu_glass", true)),
             securityCfg = SecuritySettings(
                 chip = p.getBoolean("security_reminder", true),
                 shield = p.getBoolean("security_shield", true),
@@ -1051,7 +1058,7 @@ object KeyboardPrefs {
             "key_height_dp", "header_height_dp", "landscape_scale", "corner_radius_dp", "key_spacing_dp", "row_spacing_dp", "bottom_offset_dp",
             "wave_amplitude_percent", "vibration_ms", "vibration_amplitude", "long_press_ms", "enter_hold_ms", "key_opacity", "bg_transparency", "bg_dim",
             "photo_zoom", "photo_width", "photo_height", "photo_x", "photo_y",
-            "key_glow_strength", "key_glow_size", "key_glow_x", "key_glow_y", "key_glow_round", "key_glow_width", "key_glow_spill", "key_glow_spread", "ambient_glow_strength", "ambient_glow_reach", "bg_blur_dp", "window_blur_dp", "key_label_scale", "side_padding_dp", "one_handed_w", "float_width", "float_key_height_dp", "flick_sensitivity", "space_cursor_speed", "space_line_speed", "enter_width", "number_row_scale", "press_animation", "press_highlight", "key_push_strength", "key_push_rings", "key_push_bounce", "key_push_speed", "key_push_squash", "button_wash_speed", "button_wash_strength", "shockwave_speed", "shockwave_strength", "shockwave_reach", "shockwave_ripple", "tilt_parallax_strength", "typing_glow_max", "typing_glow_full_cps", "typing_glow_calm", "typing_glow_thickness", "edge_swipe_zone_dp", "edge_swipe_distance_dp", "sound_key_pitch", "sound_wobble", "emoji_key_width", "emoji_key_icon_scale", "page_switch_anim", "sound_volume", "anim_speed"
+            "key_glow_strength", "key_glow_size", "key_glow_x", "key_glow_y", "key_glow_round", "key_glow_width", "key_glow_spill", "key_glow_spread", "ambient_glow_strength", "ambient_glow_reach", "bg_blur_dp", "window_blur_dp", "video_blur_dp", "key_label_scale", "side_padding_dp", "one_handed_w", "float_width", "float_key_height_dp", "flick_sensitivity", "space_cursor_speed", "space_line_speed", "enter_width", "number_row_scale", "press_animation", "press_highlight", "key_push_strength", "key_push_rings", "key_push_bounce", "key_push_speed", "key_push_squash", "button_wash_speed", "button_wash_strength", "shockwave_speed", "shockwave_strength", "shockwave_reach", "shockwave_ripple", "tilt_parallax_strength", "typing_glow_max", "typing_glow_full_cps", "typing_glow_calm", "typing_glow_thickness", "edge_swipe_zone_dp", "edge_swipe_distance_dp", "sound_key_pitch", "sound_wobble", "emoji_key_width", "emoji_key_icon_scale", "page_switch_anim", "sound_volume", "anim_speed"
         ).forEach { put(it, 'f') }
         listOf(
             "wave_count", "seed_color", "color_background", "color_key", "color_key_text", "color_func",
@@ -1060,7 +1067,7 @@ object KeyboardPrefs {
         listOf(
             "key_glow", "key_glow_sync", "dynamic_shadow", "bg_frost_static", "frost_toolbar", "frost_plugin_panel", "frost_panels", "show_number_row", "show_key_borders", "key_preview", "key_background", "emoji_return_keyboard", "auto_capitalize", "auto_correct_enabled",
             "double_space_period", "haptics_enabled", "vibrate_on_release", "strong_special_keys", "sound_enabled",
-            "show_hints", "show_header", "number_pad", "floating_keyboard", "liquid_glass", "flat_glass", "glass_merge", "myanmar_visual", "show_suggestions", "inline_calculator", "enter_hold_send", "enter_hold_newline", "show_mic_button", "suggestions_full_width", "show_emoji_key", "show_globe_key", "panel_animations",
+            "show_hints", "show_header", "number_pad", "floating_keyboard", "liquid_glass", "flat_glass", "gpu_glass", "glass_merge", "myanmar_visual", "show_suggestions", "inline_calculator", "enter_hold_send", "enter_hold_newline", "show_mic_button", "suggestions_full_width", "show_emoji_key", "show_globe_key", "panel_animations",
             "backspace_swipe", "swipe_down_hide", "clipboard_history", "clip_offer_top", "key_push", "button_wash", "shockwave", "shockwave_ring", "tilt_parallax", "tilt_parallax_invert", "typing_glow", "ambient_glow", "edge_swipe", "edge_swipe_haptic", "per_app_themes", "day_night", "space_ticks", "space_tick_lines", "typing_stats", "instant_input", "glide_typing", "glide_trail", "swipe_up_hint",
             "space_long_press", "auto_pair", "incognito", "dict_auto_download", "punctuation_keys", "smart_punctuation",
             "system_spellcheck", "edit_bar", "auto_space_punct", "eco_mode", "eco_press", "eco_panels", "eco_blur", "eco_trail", "eco_preview", "eco_haptics", "eco_sound", "eco_suggestions", "dash_merge", "clip_screenshots", "correct_everywhere", "dynamic_zones", "ai_voice_cleanup", "tools_button", "pinned_tools", "landscape_split"
