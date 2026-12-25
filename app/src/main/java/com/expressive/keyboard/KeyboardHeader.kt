@@ -304,8 +304,14 @@ internal fun HeaderBar(
                 "bar" -> {
         val hideOnSwipe = settings.swipeDownHide && panel == ActivePanel.KEYBOARD
         val cActionsHide by rememberUpdatedState(actions)
+        // 12.2.1 beta 20: with frosted keys the middle strip is frosted too, its icons were hard to read over the sharp video
+        val barFrost = LocalFrostKeys.current
+        val barKey = remember { Any() }
+        if (barFrost) DisposableEffect(barKey) { onDispose { FrostKeys.remove(barKey) } }
         Box(
             Modifier.weight(1f).fillMaxHeight().onGloballyPositioned { centers["bar"] = it.positionInRoot().x + it.size.width / 2f }.then(
+                if (barFrost) Modifier.onGloballyPositioned { FrostKeys.put(barKey, it, it.size.height / 2f) } else Modifier
+            ).then(
                 if (!hideOnSwipe) Modifier else Modifier.pointerInput(Unit) {
                     // свайп вниз закрывает клавиатуру; события не забираем — подсказки и их прокрутка работают как раньше
                     awaitEachGesture {
