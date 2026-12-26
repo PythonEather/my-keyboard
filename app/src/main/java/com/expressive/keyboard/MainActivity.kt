@@ -387,11 +387,6 @@ internal fun SettingsPageScaffold(
         ThemeEditorScreen(settings, onNavigate)
         return
     }
-    // three scrolling pages (and System); Plugins, About and Diagnostics keep the old scaffold
-    if (isMerged(page)) {
-        MergedSettingsScreen(page, settings, showBack, onNavigate)
-        return
-    }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val cs = MaterialTheme.colorScheme
     var testText by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
@@ -446,7 +441,7 @@ internal fun SettingsPageScaffold(
     // 12.1.0 alpha 31: "Fading top bar" (Themes -> App). The header floats over the page; a page with fixed parts above its scrolling part starts
     // below the header, a page without them (the main menu) scrolls under it.
     val fadeBar = remember(page) { runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.FADE_TOP_BAR, true) }.getOrDefault(true) }
-    val hubFamily = hubFamilyOf(page)
+    val hubFamily = hubFamilyOf(page)?.takeIf { it.pages.size == 1 }
     val fixedAbove = newLook || showTest || tabInfo != null || page == SettingsPage.ANIMATIONS || hubFamily != null
     // 12.1.0 alpha 35: on phones the main menu draws its own header (the big title and the round search button), see HomeMenu.kt
     val ownHeader = page == SettingsPage.HOME && selected == null
@@ -459,7 +454,7 @@ internal fun SettingsPageScaffold(
         topBar = {
             if (ownHeader) { /* the main menu draws its own header */ }
             else if (fadeBar) { /* the header is drawn over the page below */ }
-            else if (newLook) CompactHeader(hubFamilyOf(page)?.title?.text ?: page.title, showBack) { onNavigate(page.parent) }
+            else if (newLook) CompactHeader(hubFamily?.title?.text ?: page.title, showBack) { onNavigate(page.parent) }
             else LargeTopAppBar(
                 title = { Text(tr(page.title), fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
@@ -484,7 +479,6 @@ internal fun SettingsPageScaffold(
     ) { padding ->
         Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(padding).padding(top = if (fadeBar && fixedAbove) headerDp else 0.dp)) {
-            if (hubFamily != null) HubSwitcher(page, hubFamily, onNavigate)
             if (showTest && (page !in FLOATING_PAGES || tryOpen)) {
                 LaunchedEffect(tryOpen) {
                     if (tryOpen) { withFrameNanos { }; runCatching { tryFocus.requestFocus() } }
@@ -765,31 +759,49 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
             }
         }
         if (!editingPins) {
-            for (section in HUB) {
-                val arranged = PluginSettingsLayout.arrange(section.families.flatMap { it.pages }, layout).filter { it !in pins }
-                val rows = section.families
-                    .map { f -> f to arranged.filter { it in f.pages } }
-                    .filter { it.second.isNotEmpty() }
-                    .sortedBy { arranged.indexOf(it.second.first()) }
-                if (rows.isEmpty()) continue
-                HomeSectionTitle(section.title, clock, ord++)
-                if (grid && CompactSettings.on) {
-                    HomeHubGrid(rows, i, expressive, clock, ord, onNavigate)
-                    i += rows.size
-                    ord += rows.size
-                } else Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    rows.forEachIndexed { n, (family, members) ->
-                        val target = members.first()
-                        HubRow(
-                            family, target, n == 0, n == rows.lastIndex, i++, expressive,
-                            selected = selected != null && (selected in family.pages || selected.parent in family.pages),
-                            modifier = Modifier.introReveal(clock, ord++)
-                        ) { onNavigate(target) }
+            val looks = PluginSettingsLayout.arrange(
+                listOf(SettingsPage.SIZE, SettingsPage.KEYS, SettingsPage.THEMES, SettingsPage.COLORS, SettingsPage.ANIMATIONS), layout
+            ).filter { it !in pins }
+            if (looks.isNotEmpty()) {
+                if (grid) {
+                    HomeSectionTitle("Внешний вид", clock, ord++)
+                    HomeBentoGrid(looks, i, expressive, clock, ord, onNavigate)
+                    ord += looks.size
+                    i += looks.size
+                } else SettingsSection("Внешний вид") {
+                    for (p in looks) {
+                        CategoryTile(p, i++, selected = p == selected || p == selected?.parent, expressive = expressive) { onNavigate(p) }
                     }
                 }
-                if (SettingsPage.TOOLBAR in arranged && imeSelected && !micGranted) HomeWideCard(
-                    Icons.Rounded.Mic, tr("Микрофон для голосового ввода"), null, 1, expressive, clock, ord++
-                ) { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+            }
+            val groups = listOf(
+                "Ввод" to listOf(SettingsPage.LANGUAGES, SettingsPage.GESTURES, SettingsPage.TYPING, SettingsPage.FEEDBACK),
+                "Инструменты" to listOf(SettingsPage.LAYOUT, SettingsPage.TOOLBAR, SettingsPage.CLIPBOARD, SettingsPage.PLUGINS, SettingsPage.MCP),
+                "Приложение" to listOf(SettingsPage.POWER, SettingsPage.BACKUP, SettingsPage.DIAGNOSTICS, SettingsPage.ABOUT)
+            )
+            for ((title, allPages) in groups) {
+                val pages = PluginSettingsLayout.arrange(allPages, layout).filter { it !in pins }
+                if (pages.isEmpty()) continue
+                val showMic = SettingsPage.TOOLBAR in allPages && imeSelected && !micGranted
+                if (grid) {
+                    HomeSectionTitle(title, clock, ord++)
+                    if (title == "Ввод") HomeListGroup(pages, i, expressive, clock, ord, onNavigate)
+                    else HomeChipFlow(pages, i, expressive, clock, ord, onNavigate)
+                    ord += pages.size
+                    i += pages.size
+                    if (showMic) HomeWideCard(
+                        Icons.Rounded.Mic, tr("Микрофон для голосового ввода"), null, 1, expressive, clock, ord++
+                    ) { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+                } else SettingsSection(title) {
+                    for (p in pages) {
+                        val idx = i++
+                        CategoryTile(p, idx, selected = p == selected || p == selected?.parent, expressive = expressive) { onNavigate(p) }
+                    }
+                    if (showMic) {
+                        ActionItem(Icons.Rounded.Mic, "Микрофон для голосового ввода", null,
+                            onClick = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) })
+                    }
+                }
             }
             if (arranger == null) HomeWideCard(
                 Icons.Rounded.Edit, tr("Arrange important settings"),
