@@ -151,14 +151,6 @@ internal class PluginMoreItem(val icon: ImageVector, val title: String, val subt
 @Composable
 internal fun PluginHowCard(text: String, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
-    val host = LocalSubPageHost.current
-    if (host != null) {
-        val label = uiL("How plugins work", "Как работают плагины")
-        SubPageEntry(host, label, { Text(tr(text), style = MaterialTheme.typography.bodyLarge) }) { openPage ->
-            NavCard(label, uiL("Install, use and make your own", "Установка, использование и свои моды"), openPage)
-        }
-        return
-    }
     var open by rememberSaveable { mutableStateOf(false) }
     val turn = animateFloatAsState(if (open) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "howTurn")
     val spec = rememberBlobSpec(4, true)
@@ -261,14 +253,6 @@ private fun PluginTile(
 @Composable
 internal fun PluginMoreWays(items: List<PluginMoreItem>, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
-    val host = LocalSubPageHost.current
-    if (host != null) {
-        val label = uiL("More ways to add", "Другие способы")
-        SubPageEntry(host, label, { items.forEach { NavCard(tr(it.title), tr(it.subtitle), it.onClick) } }) { openPage ->
-            NavCard(label, uiL("Clipboard, examples to start from", "Буфер обмена, примеры для старта"), openPage)
-        }
-        return
-    }
     var open by rememberSaveable { mutableStateOf(false) }
     val turn = animateFloatAsState(if (open) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "moreTurn")
     Column(
@@ -326,14 +310,6 @@ internal fun PluginGroupTitle(title: String, count: Int, modifier: Modifier = Mo
 @Composable
 internal fun PluginFoldGroup(title: String, count: Int, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val host = LocalSubPageHost.current
-    if (host != null) {
-        val label = tr(title)
-        SubPageEntry(host, label, { Column(verticalArrangement = Arrangement.spacedBy(10.dp), content = content) }) { openPage ->
-            NavCard(label, count.toString(), openPage)
-        }
-        return
-    }
     var open by rememberSaveable(title) { mutableStateOf(false) }
     val turn = animateFloatAsState(if (open) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 400f), label = "groupTurn")
     Column(modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.85f, stiffness = 380f)), verticalArrangement = Arrangement.spacedBy(10.dp)) {

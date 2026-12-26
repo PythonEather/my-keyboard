@@ -306,7 +306,7 @@ internal fun SettingsSection(title: String?, collapsible: Boolean = false, conte
     val acc = LocalAccordion.current
     val useAcc = acc != null && newLook && title != null
     val host = LocalSubPageHost.current
-    if (host != null && newLook && title != null && (useAcc || collapsible)) {
+    if (host != null && newLook && title != null && useAcc) {
         val label = plain(tr(title))
         SubPageEntry(host, label, { TileGrid(content) }) { openPage -> NavCard(label, null, openPage) }
         return
