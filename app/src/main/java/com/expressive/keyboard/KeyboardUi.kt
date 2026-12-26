@@ -971,6 +971,9 @@ internal fun KeyboardScreen(
             if (settings.editBar && !settings.landscape) EditBar(state, actions, palette)
             // the rows of the toolbar: the pinned tool pill, or the header with the toolbar; with the top bar on they lie on its backdrop
             val toolbarRows: @Composable () -> Unit = {
+                if (state.voiceBar != VoiceBarPhase.OFF && panel == ActivePanel.KEYBOARD) {
+                    VoiceBarStrip(state, actions, voice, settings, palette, font)
+                } else {
                 // закреплённая панель функций — одна: если строку инструментов открыли в заголовке, вторая не нужна
                 if (settings.pinnedTools && panel == ActivePanel.KEYBOARD && !state.toolbarOpen) {
                     Box(Modifier.fillMaxWidth().height((if (settings.landscape) settings.headerHeightDp - 8f else settings.headerHeightDp).dp), contentAlignment = Alignment.Center) {
@@ -981,6 +984,7 @@ internal fun KeyboardScreen(
                 // а панель инструментов показывается, если её открыли вручную
                 if (settings.showHeader || panel != ActivePanel.KEYBOARD || state.toolbarOpen) {
                     HeaderBar(state, actions, settings, palette, font, spec)
+                }
                 }
             }
             // just-copied offer in its own row above the toolbar, so the toolbar and the suggestions stay where they are

@@ -537,6 +537,7 @@ class ComposeKeyboardService : InputMethodService(),
             }
         }
         voice = VoiceInput(this, onResult = ::commitVoice, onNoEngine = ::launchVoiceWindow)
+        voice.onEnd = ::voiceBarEnd
         clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboardManager?.addPrimaryClipChangedListener(clipListener)
         syncClipboard()
@@ -549,7 +550,7 @@ class ComposeKeyboardService : InputMethodService(),
             androidx.compose.runtime.snapshotFlow { kb.panel }.collect { p ->
                 if (lastPanel == ActivePanel.SCRIPT_INPUT && p != ActivePanel.SCRIPT_INPUT) ScriptHost.promptClosed()
                 lastPanel = p
-                ScriptHost.voiceBusy = p == ActivePanel.VOICE
+                ScriptHost.voiceBusy = p == ActivePanel.VOICE || kb.voiceBar != VoiceBarPhase.OFF
                 if (ScriptHost.has("panel")) ScriptHost.emit("panel", p.name.lowercase())
             }
         }
@@ -845,6 +846,7 @@ class ComposeKeyboardService : InputMethodService(),
         // «Отменить» правку ИИ относится только к этому полю и этому показу клавиатуры
         clearAiUndo()
         if (kb.panel == ActivePanel.VOICE) voice.stop()
+        voiceBarClose()
         WordPredictorEngine.flush()
         ScriptHost.emit("finish")
     }
@@ -951,6 +953,7 @@ class ComposeKeyboardService : InputMethodService(),
         BackgroundBatch.keyboardShown(false)
         inputView?.removeCallbacks(blurWatch)
         voice.stop()
+        voiceBarClose()
         kb.panel = ActivePanel.KEYBOARD
         kb.toolbarOpen = false
         WordPredictorEngine.flush()
@@ -2696,6 +2699,7 @@ class ComposeKeyboardService : InputMethodService(),
     // ------------------------------------------------------------------ KeyboardActions
 
     override fun keyDown(key: KeyModel) {
+        if (kb.voiceBar == VoiceBarPhase.DONE || kb.voiceBar == VoiceBarPhase.READY) voiceBarClose()
         if (Diag.timing) Diag.keyPressed()
         val special = key.type == KeyType.SPACE || key.type == KeyType.ENTER ||
             key.type == KeyType.BACKSPACE || key.type == KeyType.SHIFT
@@ -3258,6 +3262,11 @@ class ComposeKeyboardService : InputMethodService(),
     override fun togglePanel(panel: ActivePanel) {
         HapticsEngine.keyPress(this, inputView, settings, false)
         val old = kb.panel
+        if (panel == ActivePanel.VOICE && old != ActivePanel.VOICE && VoiceBarStyle.isOn(this)) {
+            if (kb.voiceBar != VoiceBarPhase.OFF) voiceBarClose() else voiceBarOpen(false)
+            return
+        }
+        voiceBarClose()
         val next = if (old == panel) ActivePanel.KEYBOARD else panel
         if (old == ActivePanel.VOICE && next != ActivePanel.VOICE) voice.stop()
         if (next == ActivePanel.EMOJI || next == ActivePanel.EMOJI_SEARCH) EmojiCatalog.warmUp(this, now = true)
@@ -3323,6 +3332,10 @@ class ComposeKeyboardService : InputMethodService(),
         HapticsEngine.tick(this, inputView, settings)
         val s = settings
         val keys = AiKeys.of(s)
+        if (VoiceBarStyle.isOn(this)) {
+            voiceBarOpen(true)
+            return
+        }
         if (kb.panel == ActivePanel.VOICE) voice.stop()
         kb.rambler = true
         kb.panel = ActivePanel.VOICE
@@ -3347,6 +3360,7 @@ class ComposeKeyboardService : InputMethodService(),
     private fun launchVoiceWindow(): Boolean {
         if (!VoiceBridge.available(this)) return false
         if (!VoiceBridge.launch(this, kb.language.locale)) return false
+        voiceBarClose()
         kb.panel = ActivePanel.KEYBOARD
         return true
     }
@@ -3377,7 +3391,11 @@ class ComposeKeyboardService : InputMethodService(),
         if (before != null && !before.isWhitespace() && before !in "([{«\"'„“") t = " $t"
         commitText("$t ")
         if (kb.shift == ShiftState.SINGLE) kb.shift = ShiftState.OFF
-        cleanVoice("$t ")
+        // with the listening bar the whole session is cleaned once, at the end
+        if (kb.voiceBar == VoiceBarPhase.LISTENING) {
+            kb.voiceSaid += "$t "
+            kb.voiceShown = kb.voiceSaid
+        } else cleanVoice("$t ")
     }
 
     /**
@@ -3409,6 +3427,169 @@ class ComposeKeyboardService : InputMethodService(),
             ic.endBatchEdit()
             expectUnknown()
         }
+    }
+
+    // ---- 12.2.1 beta 25: the listening bar (VoiceBar.kt) ----
+
+    private var voiceSession = 0
+    private var voiceJob: kotlinx.coroutines.Job? = null
+
+    private fun voiceBarOpen(rambler: Boolean) {
+        voiceBarClose()
+        if (kb.panel == ActivePanel.VOICE) voice.stop()
+        kb.panel = ActivePanel.KEYBOARD
+        kb.toolbarOpen = false
+        kb.rambler = rambler
+        kb.voiceSaid = ""
+        kb.voiceShown = ""
+        kb.voiceTone = "said"
+        kb.voiceNote = ""
+        currentInputConnection?.let { finishComposing(it) }
+        ScriptHost.voiceBusy = true
+        // a third party voice app starts only from the mic button, so the user can still change the app first
+        if (!rambler && settings.voiceMethod != "auto") kb.voiceBar = VoiceBarPhase.READY else voiceBarListen()
+    }
+
+    private fun voiceBarListen() {
+        kb.voiceNote = ""
+        kb.voiceBar = VoiceBarPhase.LISTENING
+        voice.start(kb.language, kb.rambler)
+        if (kb.voiceBar == VoiceBarPhase.LISTENING && !voice.listening) {
+            kb.voiceNote = voice.status
+            kb.voiceBar = VoiceBarPhase.READY
+        }
+    }
+
+    private fun voiceBarClose() {
+        if (kb.voiceBar == VoiceBarPhase.OFF) return
+        voiceSession++
+        voiceJob?.cancel()
+        kb.voiceBar = VoiceBarPhase.OFF
+        kb.rambler = false
+        voice.stop()
+        ScriptHost.voiceBusy = false
+    }
+
+    private fun voiceBarEnd() {
+        if (kb.voiceBar != VoiceBarPhase.LISTENING) return
+        voiceSession++
+        when {
+            kb.voiceSaid.isBlank() -> {
+                kb.voiceNote = voice.status
+                kb.voiceBar = VoiceBarPhase.READY
+            }
+            !flags.isPassword && (settings.aiVoiceCleanup || kb.rambler) -> voiceBarRewrite("clean")
+            else -> kb.voiceBar = VoiceBarPhase.DONE
+        }
+    }
+
+    /** Replaces the dictated text, only while it still stands right before the cursor. */
+    private fun voiceBarSwap(new: String): Boolean {
+        val old = kb.voiceShown
+        if (new == old) return true
+        val ic = currentInputConnection ?: return false
+        val before = runCatching { ic.timedBefore(old.length, "voiceBar")?.toString() }.getOrNull()
+        if (before != old || composing.isNotEmpty()) {
+            kb.voiceNote = uiL("The text changed, left as it is", "Текст изменили, оставляю как есть")
+            return false
+        }
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(old.length, 0)
+        if (new.isNotEmpty()) ic.commitText(new, 1)
+        ic.endBatchEdit()
+        expectUnknown()
+        kb.voiceShown = new
+        return true
+    }
+
+    private fun voiceBarRewrite(tone: String) {
+        voiceJob?.cancel()
+        kb.voiceNote = ""
+        if (tone == "said") {
+            if (voiceBarSwap(kb.voiceSaid)) kb.voiceTone = "said"
+            kb.voiceBar = VoiceBarPhase.DONE
+            return
+        }
+        val keys = AiKeys.of(settings)
+        val llm = AiFix.hasLlm(keys)
+        if (flags.isPassword || (!llm && tone != "clean")) {
+            kb.voiceNote = uiL("Needs an AI key (AI settings)", "Нужен ключ ИИ (настройки «ИИ»)")
+            kb.voiceBar = VoiceBarPhase.DONE
+            return
+        }
+        val said = kb.voiceSaid
+        val lang = kb.language.id.substringBefore('-')
+        val task = when (tone) { "formal" -> AiTask.PROFESSIONAL; "short" -> AiTask.CONCISE; else -> AiTask.DICTATION }
+        val session = voiceSession
+        kb.voiceBar = VoiceBarPhase.CLEANING
+        voiceJob = serviceScope.launch {
+            val out = if (llm) AiFix.run(this@ComposeKeyboardService, said.trim(), keys, lang, task).getOrNull()?.first?.trim()
+            else LocalSpeechClean.clean(said, lang).trim()
+            if (session != voiceSession) return@launch
+            if (out.isNullOrEmpty()) kb.voiceNote = uiL("AI did not answer, kept your words", "ИИ не ответил, оставил ваши слова")
+            else if (voiceBarSwap(said.takeWhile { it == ' ' } + out + " ")) kb.voiceTone = tone
+            kb.voiceBar = VoiceBarPhase.DONE
+        }
+    }
+
+    override fun voiceBarMain() {
+        HapticsEngine.keyPress(this, inputView, settings, true)
+        when (kb.voiceBar) {
+            VoiceBarPhase.READY -> {
+                voice.refreshPermission()
+                val method = settings.voiceMethod
+                if (!kb.rambler && method != "auto" && launchChosenVoice(method)) voiceBarClose()
+                else if (!voice.permissionGranted) requestMicPermission()
+                else voiceBarListen()
+            }
+            VoiceBarPhase.LISTENING -> {
+                voice.finish()
+                // some recognizers never answer after stopListening
+                val session = voiceSession
+                serviceScope.launch {
+                    kotlinx.coroutines.delay(3000)
+                    if (session == voiceSession && kb.voiceBar == VoiceBarPhase.LISTENING) {
+                        voice.stop()
+                        voiceBarEnd()
+                    }
+                }
+            }
+            else -> voiceBarClose()
+        }
+    }
+
+    override fun voiceBarCancel() {
+        HapticsEngine.keyPress(this, inputView, settings, false)
+        when (kb.voiceBar) {
+            VoiceBarPhase.LISTENING -> {
+                voice.stop()
+                voiceBarSwap("")
+                voiceBarClose()
+            }
+            VoiceBarPhase.CLEANING -> {
+                voiceSession++
+                voiceJob?.cancel()
+                kb.voiceBar = VoiceBarPhase.DONE
+            }
+            VoiceBarPhase.DONE -> if (kb.voiceShown != kb.voiceSaid) voiceBarRewrite("said") else {
+                voiceBarSwap("")
+                voiceBarClose()
+            }
+            else -> voiceBarClose()
+        }
+    }
+
+    override fun voiceTone(id: String) {
+        HapticsEngine.tick(this, inputView, settings)
+        if (kb.voiceBar == VoiceBarPhase.DONE) voiceBarRewrite(id)
+    }
+
+    override fun voiceBarPanel(pickApp: Boolean) {
+        voiceBarClose()
+        kb.voicePickApp = pickApp
+        kb.rambler = false
+        kb.panel = ActivePanel.VOICE
+        kb.toolbarOpen = false
     }
 
     override fun openVoiceFallback() {

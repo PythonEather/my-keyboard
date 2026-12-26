@@ -994,11 +994,11 @@ private fun ClipChip(label: String, selected: Boolean, palette: KeyPalette, font
 
 private enum class VoiceView { MIC, METHODS, LOOK }
 
-private class VoiceMethod(val id: String, val title: String, val subtitle: String)
+internal class VoiceMethod(val id: String, val title: String, val subtitle: String)
 
 private val VOICE_ACCENTS = listOf("#D97757", "#9B4521", "#6750A4", "#00897B", "#1E88E5", "#C2185B", "#2E7D32", "#F9A825", "#E53935")
 
-private fun parseVoiceAccent(s: String): Color? =
+internal fun parseVoiceAccent(s: String): Color? =
     if (s.length == 7 && s[0] == '#') runCatching { Color(AndroidColor.parseColor(s)) }.getOrNull() else null
 
 private fun readableOn(c: Color): Color = if (c.luminance() > 0.5f) Color(0xFF1B1B1B) else Color.White
@@ -1007,9 +1007,9 @@ private fun saveVoicePref(context: Context, key: String, value: String) =
     KeyboardPrefs.edit(context) { putString(key, value) }
 
 /** Кто может слушать: встроенное распознавание, голосовые клавиатуры и приложения с окном «Говорите». */
-private var voiceMethodsCache: List<VoiceMethod>? = null
+internal var voiceMethodsCache: List<VoiceMethod>? = null
 
-private fun voiceMethods(context: Context): List<VoiceMethod> {
+internal fun voiceMethods(context: Context): List<VoiceMethod> {
     val out = ArrayList<VoiceMethod>()
     out += VoiceMethod("auto", tr("Системный по умолчанию"), tr("Выбирает лучший вариант сам"))
     val pm = context.packageManager
@@ -1320,6 +1320,16 @@ private fun VoiceLookView(
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         VoiceSubHeader(tr("Внешний вид"), tr("Цвет и форму микрофона можно менять"), palette, font, onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            VoiceSectionLabel(uiL("Voice typing style", "Вид голосового ввода"), palette, font)
+            var bar by remember { mutableStateOf(VoiceBarStyle.isOn(context)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(true to uiL("Listening bar", "Полоса"), false to uiL("Classic panel", "Классическая панель")).forEach { (value, label) ->
+                    VoiceChip(label, if (bar == value) accent else palette.func, if (bar == value) readableOn(accent) else palette.onFunc, font, onClick = {
+                        bar = value
+                        VoiceBarStyle.set(context, value)
+                    })
+                }
+            }
             VoiceSectionLabel(tr("Цвет акцента"), palette, font)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 VoiceSwatch(palette.accent, settings.voiceAccent.isEmpty(), tr("Из темы"), palette.onLetter) { saveVoicePref(context, "voice_accent", "") }
@@ -1441,7 +1451,8 @@ internal fun VoicePanel(
         value = withContext(Dispatchers.IO) { voiceMethods(context) }.also { voiceMethodsCache = it }
     }
     val chosen = methods.firstOrNull { it.id == settings.voiceMethod } ?: methods.first()
-    var view by remember { mutableStateOf(VoiceView.MIC) }
+    var view by remember { mutableStateOf(if (state.voicePickApp) VoiceView.METHODS else VoiceView.MIC) }
+    LaunchedEffect(Unit) { state.voicePickApp = false }
     var picked by remember { mutableStateOf(false) }
     LaunchedEffect(picked) {
         if (picked) {

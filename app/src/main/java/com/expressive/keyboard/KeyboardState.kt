@@ -165,6 +165,13 @@ class KeyboardState {
     var calculation by mutableStateOf<SuggestionChipModel?>(null)
     /** Голосовая панель открыта удержанием микрофона — режим Rambler. */
     var rambler by mutableStateOf(false)
+    /** 12.2.1 beta 25: the listening bar (see VoiceBar.kt). */
+    var voiceBar by mutableStateOf(VoiceBarPhase.OFF)
+    var voiceSaid by mutableStateOf("")
+    var voiceShown by mutableStateOf("")
+    var voiceTone by mutableStateOf("said")
+    var voiceNote by mutableStateOf("")
+    var voicePickApp by mutableStateOf(false)
     var toolbarOpen by mutableStateOf(false)
     var suggestions by mutableStateOf(SuggestionChipModel.EMPTY_ROW)
     /** Варианты китайского/японского ввода: показываются лентой вместо трёх подсказок. */
@@ -290,6 +297,10 @@ interface KeyboardActions {
     fun backspaceSelectDone(delete: Boolean) {}
     /** Удержание микрофона: Rambler — диктовка без спешки, ИИ убирает «э-э», повторы и оговорки. */
     fun rambler() {}
+    fun voiceBarMain() {}
+    fun voiceBarCancel() {}
+    fun voiceTone(id: String) {}
+    fun voiceBarPanel(pickApp: Boolean) {}
     /** Поле ввода мода: submit — отправить набранное (✓), иначе закрыть без отправки (←). */
     fun scriptPromptDone(submit: Boolean) {}
 }
@@ -361,6 +372,10 @@ internal class SafeActions(private val a: KeyboardActions, private val onError: 
     override fun backspaceSelect(words: Int) = guard { a.backspaceSelect(words) }
     override fun backspaceSelectDone(delete: Boolean) = guard { a.backspaceSelectDone(delete) }
     override fun rambler() = guard { a.rambler() }
+    override fun voiceBarMain() = guard { a.voiceBarMain() }
+    override fun voiceBarCancel() = guard { a.voiceBarCancel() }
+    override fun voiceTone(id: String) = guard { a.voiceTone(id) }
+    override fun voiceBarPanel(pickApp: Boolean) = guard { a.voiceBarPanel(pickApp) }
     override fun scriptPromptDone(submit: Boolean) = guard { a.scriptPromptDone(submit) }
 }
 
@@ -380,6 +395,15 @@ class VoiceInput(
     /** beta 72: the sentence that was just typed into the field; the voice panel keeps it on screen for a few seconds. */
     var lastHeard by mutableStateOf("")
         private set
+
+    /** Called when recognition is over (not after stop()). */
+    var onEnd: () -> Unit = {}
+
+    /** Stop the microphone but keep what was heard: the result still arrives. */
+    fun finish() {
+        continuous = false
+        runCatching { recognizer?.stopListening() }
+    }
 
     fun clearHeard() {
         lastHeard = ""
@@ -460,6 +484,7 @@ class VoiceInput(
                 }
             }
             if (broken) destroyRecognizer()
+            onEnd()
         }
         override fun onResults(results: Bundle?) {
             active = false
@@ -474,7 +499,7 @@ class VoiceInput(
                 status = tr("Вставлено: {0}", best)
                 onResult(best)
             } else status = tr("Речь не распознана")
-            if (continuous) lastLanguage?.let { launch(it) }
+            if (continuous) lastLanguage?.let { launch(it) } else onEnd()
         }
         override fun onPartialResults(partialResults: Bundle?) {
             val p = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
