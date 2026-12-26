@@ -203,6 +203,9 @@ data class KeyboardSettings(
     // --- цвета ---
     val colorSource: String = "DYNAMIC",          // DYNAMIC (обои) | SEED (свой цвет)
     val seedColor: Int = 0xFF6750A4.toInt(),
+    val paletteStyle: String = "TONAL_SPOT",      // TONAL_SPOT, VIBRANT, EXPRESSIVE, NEUTRAL, MONOCHROME, FIDELITY
+    val contrastLevel: String = "STANDARD",       // STANDARD, MEDIUM, HIGH
+    val wallpaperColor: Int = 0,                  // which of the wallpaper colours builds the theme
     val colorBackground: Int = 0,                 // 0 = авто
     val colorKey: Int = 0,
     val colorKeyText: Int = 0,
@@ -770,6 +773,9 @@ object KeyboardPrefs {
             customFontVersion = p.getLong("custom_font_version", 0L),
             colorSource = p.getString("color_source", "DYNAMIC") ?: "DYNAMIC",
             seedColor = p.getInt("seed_color", 0xFF6750A4.toInt()),
+            paletteStyle = p.getString("palette_style", "TONAL_SPOT") ?: "TONAL_SPOT",
+            contrastLevel = p.getString("contrast_level", "STANDARD") ?: "STANDARD",
+            wallpaperColor = p.getInt("wallpaper_color", 0),
             colorBackground = p.getInt("color_background", 0),
             colorKey = p.getInt("color_key", 0),
             colorKeyText = p.getInt("color_key_text", 0),
@@ -1067,7 +1073,7 @@ object KeyboardPrefs {
             "key_glow_strength", "key_glow_size", "key_glow_x", "key_glow_y", "key_glow_round", "key_glow_width", "key_glow_spill", "key_glow_spread", "ambient_glow_strength", "ambient_glow_reach", "bg_blur_dp", "window_blur_dp", "video_blur_dp", "video_back_blur_dp", "key_label_scale", "side_padding_dp", "one_handed_w", "float_width", "float_key_height_dp", "flick_sensitivity", "space_cursor_speed", "space_line_speed", "enter_width", "number_row_scale", "press_animation", "press_highlight", "key_push_strength", "key_push_rings", "key_push_bounce", "key_push_speed", "key_push_squash", "button_wash_speed", "button_wash_strength", "shockwave_speed", "shockwave_strength", "shockwave_reach", "shockwave_ripple", "tilt_parallax_strength", "typing_glow_max", "typing_glow_full_cps", "typing_glow_calm", "typing_glow_thickness", "edge_swipe_zone_dp", "edge_swipe_distance_dp", "sound_key_pitch", "sound_wobble", "emoji_key_width", "emoji_key_icon_scale", "page_switch_anim", "sound_volume", "anim_speed"
         ).forEach { put(it, 'f') }
         listOf(
-            "wave_count", "seed_color", "color_background", "color_key", "color_key_text", "color_func",
+            "wave_count", "wallpaper_color", "seed_color", "color_background", "color_key", "color_key_text", "color_func",
             "color_func_text", "color_accent", "color_accent_text", "key_glow_color", "ambient_glow_color", "font_weight", "clipboard_size", "custom_dpi", "day_start_min", "night_start_min"
         ).forEach { put(it, 'i') }
         listOf(
@@ -1079,7 +1085,7 @@ object KeyboardPrefs {
             "system_spellcheck", "edit_bar", "auto_space_punct", "eco_mode", "eco_press", "eco_panels", "eco_blur", "eco_trail", "eco_preview", "eco_haptics", "eco_sound", "eco_suggestions", "dash_merge", "clip_screenshots", "correct_everywhere", "dynamic_zones", "ai_voice_cleanup", "tools_button", "pinned_tools", "landscape_split"
         ).forEach { put(it, 'b') }
         listOf(
-            "theme_mode", "key_glow_keys", "key_glow_style", "accent_shape_preset", "popup_shape_preset", "haptic_mode", "font_style", "color_source", "one_handed", "space_swipe", "photo_fit", "key_push_mode", "emoji_key_pos", "typing_glow_edge", "typing_glow_color", "edge_swipe_opposite", "day_night_mode", "space_tick_strength",
+            "theme_mode", "key_glow_keys", "key_glow_style", "accent_shape_preset", "popup_shape_preset", "haptic_mode", "font_style", "color_source", "palette_style", "contrast_level", "one_handed", "space_swipe", "photo_fit", "key_push_mode", "emoji_key_pos", "typing_glow_edge", "typing_glow_color", "edge_swipe_opposite", "day_night_mode", "space_tick_strength",
             "eco_when", "globe_long_press", "tools_long_press", "window_blur", "hold_mode", "ai_provider", "space_long_action", "languages", "auto_correct_strength", "translate_target", "gemini_model", "anthropic_model", "openai_model", "groq_model", "openrouter_model", "toolbar_order", "toolbar_hidden", "user_layouts",
             "space_left_key", "space_right_key", "mic_action", "extra_button", "header_order", "popup_style", "key_variants", "sound_style", "emoji_style", "clipboard_keep", "app_language", "design_style", "shape_amount", "skin_options", "anim_press", "anim_popup", "anim_panel", "anim_panel_cfg", "anim_open", "anim_open_cfg", "custom_anims", "lang_layouts"
         ).forEach { put(it, 's') }

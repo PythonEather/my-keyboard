@@ -7,6 +7,14 @@
 
 package com.expressive.keyboard
 
+import dynamiccolor.DynamicScheme
+import hct.Hct
+import scheme.SchemeExpressive
+import scheme.SchemeFidelity
+import scheme.SchemeMonochrome
+import scheme.SchemeNeutral
+import scheme.SchemeTonalSpot
+import scheme.SchemeVibrant
 import android.Manifest
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -167,64 +175,76 @@ internal val LightFallback = lightColorScheme(
     onSurface = Color(0xFF1D1B20), onSurfaceVariant = Color(0xFF49454F), outlineVariant = Color(0xFFCAC4D0)
 )
 
-/** HSL-тон с той же логикой, что у тональных палитр Material: оттенок фиксирован, меняется светлота. */
-private fun tone(h: Float, s: Float, l: Float): Color =
-    Color.hsl(((h % 360f) + 360f) % 360f, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))
-
-/** Схема Material 3 из одного «зерна» — когда Monet недоступен или выбран свой цвет. */
-fun seedColorScheme(seed: Color, dark: Boolean): ColorScheme {
-    val hsl = FloatArray(3)
-    androidx.core.graphics.ColorUtils.colorToHSL(seed.toArgb(), hsl)
-    val h = hsl[0]
-    val s = hsl[1].coerceIn(0.25f, 0.9f)
-    val th = h + 60f
-    val n = 0.10f
-    return if (!dark) lightColorScheme(
-        primary = tone(h, s, 0.40f), onPrimary = Color.White,
-        primaryContainer = tone(h, s * 0.95f, 0.88f), onPrimaryContainer = tone(h, s, 0.12f),
-        inversePrimary = tone(h, s, 0.80f),
-        secondary = tone(h, s * 0.3f, 0.40f), onSecondary = Color.White,
-        secondaryContainer = tone(h, s * 0.45f, 0.88f), onSecondaryContainer = tone(h, s * 0.4f, 0.12f),
-        tertiary = tone(th, s * 0.55f, 0.40f), onTertiary = Color.White,
-        tertiaryContainer = tone(th, s * 0.6f, 0.88f), onTertiaryContainer = tone(th, s * 0.6f, 0.12f),
-        background = tone(h, n, 0.975f), onBackground = tone(h, n, 0.11f),
-        surface = tone(h, n, 0.975f), onSurface = tone(h, n, 0.11f),
-        surfaceVariant = tone(h, n * 1.6f, 0.90f), onSurfaceVariant = tone(h, n * 1.6f, 0.30f),
-        surfaceTint = tone(h, s, 0.40f),
-        inverseSurface = tone(h, n, 0.19f), inverseOnSurface = tone(h, n, 0.95f),
-        outline = tone(h, n, 0.50f), outlineVariant = tone(h, n, 0.80f),
-        surfaceBright = tone(h, n, 0.985f), surfaceDim = tone(h, n, 0.86f),
-        surfaceContainerLowest = Color.White, surfaceContainerLow = tone(h, n * 1.4f, 0.955f),
-        surfaceContainer = tone(h, n * 1.6f, 0.935f), surfaceContainerHigh = tone(h, n * 1.6f, 0.915f),
-        surfaceContainerHighest = tone(h, n * 1.6f, 0.895f)
-    ) else darkColorScheme(
-        primary = tone(h, s * 0.85f, 0.80f), onPrimary = tone(h, s, 0.20f),
-        primaryContainer = tone(h, s * 0.8f, 0.30f), onPrimaryContainer = tone(h, s * 0.9f, 0.90f),
-        inversePrimary = tone(h, s, 0.40f),
-        secondary = tone(h, s * 0.3f, 0.80f), onSecondary = tone(h, s * 0.3f, 0.20f),
-        secondaryContainer = tone(h, s * 0.3f, 0.28f), onSecondaryContainer = tone(h, s * 0.35f, 0.90f),
-        tertiary = tone(th, s * 0.5f, 0.80f), onTertiary = tone(th, s * 0.5f, 0.20f),
-        tertiaryContainer = tone(th, s * 0.45f, 0.30f), onTertiaryContainer = tone(th, s * 0.5f, 0.90f),
-        background = tone(h, n, 0.065f), onBackground = tone(h, n, 0.90f),
-        surface = tone(h, n, 0.065f), onSurface = tone(h, n, 0.90f),
-        surfaceVariant = tone(h, n * 1.5f, 0.28f), onSurfaceVariant = tone(h, n * 1.5f, 0.80f),
-        surfaceTint = tone(h, s * 0.85f, 0.80f),
-        inverseSurface = tone(h, n, 0.90f), inverseOnSurface = tone(h, n, 0.19f),
-        outline = tone(h, n, 0.58f), outlineVariant = tone(h, n, 0.30f),
-        surfaceBright = tone(h, n, 0.235f), surfaceDim = tone(h, n, 0.065f),
-        surfaceContainerLowest = tone(h, n, 0.04f), surfaceContainerLow = tone(h, n * 1.3f, 0.10f),
-        surfaceContainer = tone(h, n * 1.4f, 0.12f), surfaceContainerHigh = tone(h, n * 1.4f, 0.165f),
-        surfaceContainerHighest = tone(h, n * 1.4f, 0.21f)
+/** A real Material 3 scheme (HCT, Google's material-color-utilities) from one seed colour. */
+fun seedColorScheme(seed: Color, dark: Boolean, style: String = "TONAL_SPOT", contrast: String = "STANDARD"): ColorScheme {
+    val hct = Hct.fromInt(seed.toArgb())
+    val level = when (contrast) { "MEDIUM" -> 0.5; "HIGH" -> 1.0; else -> 0.0 }
+    val s: DynamicScheme = when (style) {
+        "VIBRANT" -> SchemeVibrant(hct, dark, level)
+        "EXPRESSIVE" -> SchemeExpressive(hct, dark, level)
+        "NEUTRAL" -> SchemeNeutral(hct, dark, level)
+        "MONOCHROME" -> SchemeMonochrome(hct, dark, level)
+        "FIDELITY" -> SchemeFidelity(hct, dark, level)
+        else -> SchemeTonalSpot(hct, dark, level)
+    }
+    return (if (dark) darkColorScheme() else lightColorScheme()).copy(
+        primary = Color(s.primary),
+        onPrimary = Color(s.onPrimary),
+        primaryContainer = Color(s.primaryContainer),
+        onPrimaryContainer = Color(s.onPrimaryContainer),
+        inversePrimary = Color(s.inversePrimary),
+        secondary = Color(s.secondary),
+        onSecondary = Color(s.onSecondary),
+        secondaryContainer = Color(s.secondaryContainer),
+        onSecondaryContainer = Color(s.onSecondaryContainer),
+        tertiary = Color(s.tertiary),
+        onTertiary = Color(s.onTertiary),
+        tertiaryContainer = Color(s.tertiaryContainer),
+        onTertiaryContainer = Color(s.onTertiaryContainer),
+        background = Color(s.background),
+        onBackground = Color(s.onBackground),
+        surface = Color(s.surface),
+        onSurface = Color(s.onSurface),
+        surfaceVariant = Color(s.surfaceVariant),
+        onSurfaceVariant = Color(s.onSurfaceVariant),
+        surfaceTint = Color(s.surfaceTint),
+        inverseSurface = Color(s.inverseSurface),
+        inverseOnSurface = Color(s.inverseOnSurface),
+        error = Color(s.error),
+        onError = Color(s.onError),
+        errorContainer = Color(s.errorContainer),
+        onErrorContainer = Color(s.onErrorContainer),
+        outline = Color(s.outline),
+        outlineVariant = Color(s.outlineVariant),
+        scrim = Color(s.scrim),
+        surfaceBright = Color(s.surfaceBright),
+        surfaceDim = Color(s.surfaceDim),
+        surfaceContainer = Color(s.surfaceContainer),
+        surfaceContainerHigh = Color(s.surfaceContainerHigh),
+        surfaceContainerHighest = Color(s.surfaceContainerHighest),
+        surfaceContainerLow = Color(s.surfaceContainerLow),
+        surfaceContainerLowest = Color(s.surfaceContainerLowest),
     )
 }
 
 fun resolveColorScheme(context: Context, dark: Boolean, amoled: Boolean, settings: KeyboardSettings = KeyboardSettings()): ColorScheme {
+    val style = settings.paletteStyle
+    val contrast = settings.contrastLevel
+    // nothing changed by the user: Android 12+ keeps the exact system colours
+    val untouched = style == "TONAL_SPOT" && contrast == "STANDARD" && settings.wallpaperColor == 0
     val base = when {
-        settings.colorSource == "SEED" -> seedColorScheme(Color(settings.seedColor), dark)
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+        settings.colorSource == "SEED" -> seedColorScheme(Color(settings.seedColor), dark, style, contrast)
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && untouched ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> DarkFallback
-        else -> LightFallback
+        else -> {
+            val choices = WallpaperSeeds.choices(context)
+            val seed = choices.getOrNull(settings.wallpaperColor) ?: choices.firstOrNull()
+            when {
+                seed != null -> seedColorScheme(Color(seed), dark, style, contrast)
+                untouched -> if (dark) DarkFallback else LightFallback
+                else -> seedColorScheme(Color(0xFF6750A4), dark, style, contrast)
+            }
+        }
     }
     return if (!amoled) base else base.copy(
         background = Color.Black,
@@ -273,7 +293,8 @@ fun ExpressiveTheme(settings: KeyboardSettings, appUi: Boolean = false, content:
         else -> systemDark
     }
     val configuration = LocalConfiguration.current
-    val scheme = remember(dark, settings.themeMode, settings.colorSource, settings.seedColor, configuration) {
+    val scheme = remember(dark, settings.themeMode, settings.colorSource, settings.seedColor, settings.paletteStyle,
+        settings.contrastLevel, settings.wallpaperColor, WallpaperSeeds.version, configuration) {
         resolveColorScheme(context, dark, settings.themeMode == "AMOLED", settings)
     }
     val font = remember(settings.fontStyle, settings.customFontVersion) { FontRepository.resolve(context, settings) }

@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta37
+
+Material You now works on Android 8 to 11: colours come from your wallpaper. New palette styles and contrast levels for every Android version. Custom colours use Google's real colour math now, so they look a bit different.
+
 ## 12.2.1beta36
 
 The voice bar is glass now: your video or wallpaper blur shows through it and its buttons, with soft lights and a glowing rim while you speak.
