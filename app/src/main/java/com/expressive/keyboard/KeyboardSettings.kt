@@ -202,6 +202,7 @@ data class KeyboardSettings(
     val customFontVersion: Long = 0L,
     // --- цвета ---
     val colorSource: String = "DYNAMIC",          // DYNAMIC (обои) | SEED (свой цвет) | OFF (без Material You)
+    val classicColors: Boolean = false,           // colours as before 12.2.1 beta 37
     val seedColor: Int = 0xFF6750A4.toInt(),
     val paletteStyle: String = "TONAL_SPOT",      // TONAL_SPOT, VIBRANT, EXPRESSIVE, NEUTRAL, MONOCHROME, FIDELITY
     val contrastLevel: String = "STANDARD",       // STANDARD, MEDIUM, HIGH
@@ -772,6 +773,7 @@ object KeyboardPrefs {
             customFontName = p.getString("custom_font_name", "") ?: "",
             customFontVersion = p.getLong("custom_font_version", 0L),
             colorSource = p.getString("color_source", "DYNAMIC") ?: "DYNAMIC",
+            classicColors = p.getBoolean("classic_colors", false),
             seedColor = p.getInt("seed_color", 0xFF6750A4.toInt()),
             paletteStyle = p.getString("palette_style", "TONAL_SPOT") ?: "TONAL_SPOT",
             contrastLevel = p.getString("contrast_level", "STANDARD") ?: "STANDARD",
@@ -1077,7 +1079,7 @@ object KeyboardPrefs {
             "color_func_text", "color_accent", "color_accent_text", "key_glow_color", "ambient_glow_color", "font_weight", "clipboard_size", "custom_dpi", "day_start_min", "night_start_min"
         ).forEach { put(it, 'i') }
         listOf(
-            "key_glow", "key_glow_sync", "dynamic_shadow", "bg_frost_static", "frost_toolbar", "frost_plugin_panel", "frost_panels", "show_number_row", "show_key_borders", "key_preview", "key_background", "emoji_return_keyboard", "auto_capitalize", "auto_correct_enabled",
+            "classic_colors", "key_glow", "key_glow_sync", "dynamic_shadow", "bg_frost_static", "frost_toolbar", "frost_plugin_panel", "frost_panels", "show_number_row", "show_key_borders", "key_preview", "key_background", "emoji_return_keyboard", "auto_capitalize", "auto_correct_enabled",
             "double_space_period", "haptics_enabled", "vibrate_on_release", "strong_special_keys", "sound_enabled",
             "show_hints", "show_header", "number_pad", "floating_keyboard", "liquid_glass", "flat_glass", "gpu_glass", "glass_merge", "myanmar_visual", "show_suggestions", "inline_calculator", "enter_hold_send", "enter_hold_newline", "show_mic_button", "suggestions_full_width", "show_emoji_key", "show_globe_key", "panel_animations",
             "backspace_swipe", "swipe_down_hide", "clipboard_history", "clip_offer_top", "key_push", "button_wash", "shockwave", "shockwave_ring", "tilt_parallax", "tilt_parallax_invert", "typing_glow", "ambient_glow", "edge_swipe", "edge_swipe_haptic", "per_app_themes", "day_night", "space_ticks", "space_tick_lines", "typing_stats", "instant_input", "glide_typing", "glide_trail", "swipe_up_hint",

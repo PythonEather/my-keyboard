@@ -175,6 +175,56 @@ internal val LightFallback = lightColorScheme(
     onSurface = Color(0xFF1D1B20), onSurfaceVariant = Color(0xFF49454F), outlineVariant = Color(0xFFCAC4D0)
 )
 
+private fun classicTone(h: Float, s: Float, l: Float): Color =
+    Color.hsl(((h % 360f) + 360f) % 360f, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))
+
+/** Custom colour maths from before 12.2.1 beta 37, used by "Classic colours". */
+private fun classicSeedColorScheme(seed: Color, dark: Boolean): ColorScheme {
+    val hsl = FloatArray(3)
+    androidx.core.graphics.ColorUtils.colorToHSL(seed.toArgb(), hsl)
+    val h = hsl[0]
+    val s = hsl[1].coerceIn(0.25f, 0.9f)
+    val th = h + 60f
+    val n = 0.10f
+    return if (!dark) lightColorScheme(
+        primary = classicTone(h, s, 0.40f), onPrimary = Color.White,
+        primaryContainer = classicTone(h, s * 0.95f, 0.88f), onPrimaryContainer = classicTone(h, s, 0.12f),
+        inversePrimary = classicTone(h, s, 0.80f),
+        secondary = classicTone(h, s * 0.3f, 0.40f), onSecondary = Color.White,
+        secondaryContainer = classicTone(h, s * 0.45f, 0.88f), onSecondaryContainer = classicTone(h, s * 0.4f, 0.12f),
+        tertiary = classicTone(th, s * 0.55f, 0.40f), onTertiary = Color.White,
+        tertiaryContainer = classicTone(th, s * 0.6f, 0.88f), onTertiaryContainer = classicTone(th, s * 0.6f, 0.12f),
+        background = classicTone(h, n, 0.975f), onBackground = classicTone(h, n, 0.11f),
+        surface = classicTone(h, n, 0.975f), onSurface = classicTone(h, n, 0.11f),
+        surfaceVariant = classicTone(h, n * 1.6f, 0.90f), onSurfaceVariant = classicTone(h, n * 1.6f, 0.30f),
+        surfaceTint = classicTone(h, s, 0.40f),
+        inverseSurface = classicTone(h, n, 0.19f), inverseOnSurface = classicTone(h, n, 0.95f),
+        outline = classicTone(h, n, 0.50f), outlineVariant = classicTone(h, n, 0.80f),
+        surfaceBright = classicTone(h, n, 0.985f), surfaceDim = classicTone(h, n, 0.86f),
+        surfaceContainerLowest = Color.White, surfaceContainerLow = classicTone(h, n * 1.4f, 0.955f),
+        surfaceContainer = classicTone(h, n * 1.6f, 0.935f), surfaceContainerHigh = classicTone(h, n * 1.6f, 0.915f),
+        surfaceContainerHighest = classicTone(h, n * 1.6f, 0.895f)
+    ) else darkColorScheme(
+        primary = classicTone(h, s * 0.85f, 0.80f), onPrimary = classicTone(h, s, 0.20f),
+        primaryContainer = classicTone(h, s * 0.8f, 0.30f), onPrimaryContainer = classicTone(h, s * 0.9f, 0.90f),
+        inversePrimary = classicTone(h, s, 0.40f),
+        secondary = classicTone(h, s * 0.3f, 0.80f), onSecondary = classicTone(h, s * 0.3f, 0.20f),
+        secondaryContainer = classicTone(h, s * 0.3f, 0.28f), onSecondaryContainer = classicTone(h, s * 0.35f, 0.90f),
+        tertiary = classicTone(th, s * 0.5f, 0.80f), onTertiary = classicTone(th, s * 0.5f, 0.20f),
+        tertiaryContainer = classicTone(th, s * 0.45f, 0.30f), onTertiaryContainer = classicTone(th, s * 0.5f, 0.90f),
+        background = classicTone(h, n, 0.065f), onBackground = classicTone(h, n, 0.90f),
+        surface = classicTone(h, n, 0.065f), onSurface = classicTone(h, n, 0.90f),
+        surfaceVariant = classicTone(h, n * 1.5f, 0.28f), onSurfaceVariant = classicTone(h, n * 1.5f, 0.80f),
+        surfaceTint = classicTone(h, s * 0.85f, 0.80f),
+        inverseSurface = classicTone(h, n, 0.90f), inverseOnSurface = classicTone(h, n, 0.19f),
+        outline = classicTone(h, n, 0.58f), outlineVariant = classicTone(h, n, 0.30f),
+        surfaceBright = classicTone(h, n, 0.235f), surfaceDim = classicTone(h, n, 0.065f),
+        surfaceContainerLowest = classicTone(h, n, 0.04f), surfaceContainerLow = classicTone(h, n * 1.3f, 0.10f),
+        surfaceContainer = classicTone(h, n * 1.4f, 0.12f), surfaceContainerHigh = classicTone(h, n * 1.4f, 0.165f),
+        surfaceContainerHighest = classicTone(h, n * 1.4f, 0.21f)
+    )
+}
+
 /** A real Material 3 scheme (HCT, Google's material-color-utilities) from one seed colour. */
 fun seedColorScheme(seed: Color, dark: Boolean, style: String = "TONAL_SPOT", contrast: String = "STANDARD"): ColorScheme {
     val hct = Hct.fromInt(seed.toArgb())
@@ -235,6 +285,14 @@ fun resolveColorScheme(context: Context, dark: Boolean, amoled: Boolean, setting
     val base = when {
         // Off: the plain basic colours, with no wallpaper, palette style or contrast
         settings.colorSource == "OFF" -> if (dark) DarkFallback else LightFallback
+        // Classic: the colours exactly as they were before 12.2.1 beta 37
+        settings.classicColors -> when {
+            settings.colorSource == "SEED" -> classicSeedColorScheme(Color(settings.seedColor), dark)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+                if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            dark -> DarkFallback
+            else -> LightFallback
+        }
         settings.colorSource == "SEED" -> seedColorScheme(Color(settings.seedColor), dark, style, contrast)
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && untouched ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -295,7 +353,7 @@ fun ExpressiveTheme(settings: KeyboardSettings, appUi: Boolean = false, content:
         else -> systemDark
     }
     val configuration = LocalConfiguration.current
-    val scheme = remember(dark, settings.themeMode, settings.colorSource, settings.seedColor, settings.paletteStyle,
+    val scheme = remember(dark, settings.themeMode, settings.colorSource, settings.classicColors, settings.seedColor, settings.paletteStyle,
         settings.contrastLevel, settings.wallpaperColor, WallpaperSeeds.version, configuration) {
         resolveColorScheme(context, dark, settings.themeMode == "AMOLED", settings)
     }

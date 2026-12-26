@@ -258,8 +258,8 @@ internal fun ColorsPage(settings: KeyboardSettings) {
     }
     val monet = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val wallVersion = WallpaperSeeds.version
-    val wallChoices = remember(wallVersion, cs, settings.colorSource) {
-        if (settings.colorSource == "DYNAMIC") WallpaperSeeds.choices(context) else emptyList()
+    val wallChoices = remember(wallVersion, cs, settings.colorSource, settings.classicColors) {
+        if (settings.colorSource == "DYNAMIC" && !settings.classicColors) WallpaperSeeds.choices(context) else emptyList()
     }
     val filesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) WallpaperSeeds.refresh()
@@ -304,11 +304,20 @@ internal fun ColorsPage(settings: KeyboardSettings) {
             Icons.Rounded.Palette, "Палитра Material You",
             if (settings.colorSource == "OFF") uiL("Off: plain basic colours", "Выключено: обычные базовые цвета")
             else if (settings.colorSource == "SEED") "Вся тема строится из выбранного цвета"
+            else if (settings.classicColors && monet) uiL("Colours come from your wallpaper", "Цвета берутся из обоев")
+            else if (settings.classicColors) uiL("Classic: the basic purple palette", "Классика: базовая фиолетовая палитра")
             else if (wallChoices.isNotEmpty()) uiL("Colours come from your wallpaper", "Цвета берутся из обоев")
             else uiL("No wallpaper colours yet, using the basic palette", "Цвета обоев пока не получены — базовая палитра"),
             listOf("DYNAMIC" to "Из обоев", "SEED" to "Свой цвет", "OFF" to uiL("Off", "Выкл")),
             settings.colorSource
         ) { v -> KeyboardPrefs.edit(context) { putString("color_source", v) } }
+        if (settings.colorSource != "OFF") {
+            ToggleItem(
+                Icons.Rounded.History, uiL("Classic colours", "Классические цвета"),
+                uiL("Colours as they were before 12.2.1 beta 37", "Цвета как до 12.2.1 beta 37"),
+                settings.classicColors
+            ) { on -> KeyboardPrefs.edit(context) { putBoolean("classic_colors", on) } }
+        }
         AnimatedVisibility(
             visible = settings.colorSource == "SEED",
             enter = expandVertically(spring(dampingRatio = 0.8f, stiffness = 400f)) + fadeIn(),
@@ -332,7 +341,7 @@ internal fun ColorsPage(settings: KeyboardSettings) {
             }
         }
     }
-    if (settings.colorSource != "OFF") {
+    if (settings.colorSource != "OFF" && !settings.classicColors) {
         SettingsSection(uiL("Palette style and contrast", "Стиль палитры и контраст")) {
             if (settings.colorSource == "DYNAMIC" && wallChoices.size > 1) {
                 GroupItem {
