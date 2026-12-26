@@ -399,7 +399,8 @@ internal fun SectionCard(title: String?, collapsible: Boolean, open: Boolean, on
     val cs = MaterialTheme.colorScheme
     val look = LocalSubpageLook.current
     val (tint, accent) = sectionTone(title)
-    val flat = LocalFlatSections.current
+    val clean = LocalCleanSettings.current
+    val flat = LocalFlatSections.current || clean
     val spec = remember(look?.wavy) { if (look?.wavy == true) WavySpec.of(ExpressiveShapePreset.COOKIE_12) else WavySpec.Circle }
     val index = LocalSectionIndex.current
     val ref = remember(title) { SectionRef(title ?: "") }
@@ -412,7 +413,7 @@ internal fun SectionCard(title: String?, collapsible: Boolean, open: Boolean, on
     Column(
         Modifier.fillMaxWidth()
             .onPlaced { ref.coords = it }
-            .clip(RoundedCornerShape(if (flat) 24.dp else 36.dp))
+            .clip(RoundedCornerShape(if (clean) 0.dp else if (flat) 24.dp else 36.dp))
             .background(if (flat) Color.Transparent else glassSurface(tint.copy(alpha = 0.55f)))
             .padding(if (flat) 0.dp else 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -425,8 +426,8 @@ internal fun SectionCard(title: String?, collapsible: Boolean, open: Boolean, on
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(Modifier.size(if (flat) 14.dp else 22.dp).wavyBackground(spec, accent))
-                Text(tr(title), Modifier.weight(1f), style = if (flat) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
+                if (!clean) Box(Modifier.size(if (flat) 14.dp else 22.dp).wavyBackground(spec, accent))
+                Text(plain(tr(title)), Modifier.weight(1f), style = if (clean) MaterialTheme.typography.titleSmall else if (flat) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = if (clean) cs.primary else cs.onSurface)
                 if (collapsible) {
                     val turn by animateFloatAsState(if (open) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "sectionChevron")
                     Icon(Icons.Rounded.KeyboardArrowDown, null, tint = accent, modifier = Modifier.graphicsLayer { rotationZ = turn })
@@ -565,7 +566,7 @@ internal fun ItemTitle(icon: ImageVector, title: String, subtitle: String?, badg
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         IconBadge(icon, modifier = badge)
         Column(Modifier.weight(1f)) {
-            Text(tr(title), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(plain(tr(title)), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             if (subtitle != null) {
                 Text(tr(subtitle), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -667,9 +668,9 @@ internal fun SliderItem(
             if (newLook) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     IconBadge(icon)
-                    Text(tr(title), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(plain(tr(title)), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        format(local), style = MaterialTheme.typography.headlineMedium,
+                        format(local), style = if (LocalCleanSettings.current) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary
                     )
                 }

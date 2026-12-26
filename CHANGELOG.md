@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta29
+
+Cleaner settings pages: one full-width row per option, smaller section titles, less decoration, a soft slide-in when a page opens, and easier names such as Swipe typing and Saved phrases. Full notes: `release-notes/12.2.1beta29.md`.
+
 ## 12.2.1beta28
 
 Settings are easier to find. The main menu is now four short groups with a line under each item saying what is inside. Related pages sit together: switch between them with the buttons at the top. Full notes: `release-notes/12.2.1beta28.md`.

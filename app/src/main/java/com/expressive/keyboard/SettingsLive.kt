@@ -472,7 +472,7 @@ internal fun ToggleTile(icon: ImageVector, title: String, subtitle: String?, che
                 checked = checked, onCheckedChange = onChange
             )
         }
-        Text(tr(title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = ink)
+        Text(plain(tr(title)), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = ink)
         if (subtitle != null) {
             Text(tr(subtitle), style = MaterialTheme.typography.bodySmall, color = inkSoft)
         }
@@ -531,10 +531,11 @@ private class Runs {
 internal fun TileGrid(content: @Composable ColumnScope.() -> Unit) {
     val card = glassSurface(MaterialTheme.colorScheme.surfaceBright)
     val runs = remember { Runs() }
+    val tiles = !LocalCleanSettings.current
     Column(Modifier.fillMaxWidth()) {
         val column = this
         Layout(
-            content = { CompositionLocalProvider(LocalTileGrid provides true) { column.content() } },
+            content = { CompositionLocalProvider(LocalTileGrid provides tiles) { column.content() } },
             modifier = Modifier.fillMaxWidth().drawBehind {
                 val cut = SEG_GAP.toPx()
                 for (s in runs.shown.value) {

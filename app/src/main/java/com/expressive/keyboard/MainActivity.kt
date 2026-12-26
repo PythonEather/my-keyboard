@@ -425,6 +425,8 @@ internal fun SettingsPageScaffold(
             runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.NEW_LOOK, true) }.getOrDefault(true)
     }
     val cardTint = remember(page) { readCardTint(appContext) }
+    val clean = newLook && page != SettingsPage.PLUGINS && page != SettingsPage.DIAGNOSTICS && page != SettingsPage.BETA_PROGRAM
+    val rise by animateFloatAsState(if (bodyReady) 0f else 1f, spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow), label = "bodyRise")
     // 12.1.0 alpha 35: wavy sliders (Diagnostics), read when a page opens
     val effectsOpen = page == SettingsPage.COLORS && tabIndex == COLORS_EFFECTS_TAB
     val wavySliders = BetaPrefs.wavySliders || page in EXPRESSIVE_PAGES || effectsOpen
@@ -490,11 +492,14 @@ internal fun SettingsPageScaffold(
             // 12.1.0 beta 92: the Themes page pins a short "Now wearing" strip instead of the big picture
             if (newLook && bodyReady && page == SettingsPage.THEMES) NowWearingStrip(settings, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             else if (newLook && bodyReady && page in DOCK_PAGES) PreviewDock(settings, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            if (newLook && bodyReady && page !in CONCEPT_PAGES && page != SettingsPage.ANIMATIONS) SectionChips(sections, pageScroll)
+            if (newLook && !clean && bodyReady && page !in CONCEPT_PAGES && page != SettingsPage.ANIMATIONS) SectionChips(sections, pageScroll)
             Column(
                 modifier = Modifier.fillMaxSize().onPlaced { sections.viewport = it }
                     .verticalScroll(pageScroll).padding(horizontal = 16.dp).navigationBarsPadding()
-                    .graphicsLayer { alpha = bodyAlpha },
+                    .graphicsLayer {
+                        alpha = bodyAlpha
+                        if (clean) translationY = rise * 40.dp.toPx()
+                    },
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 Spacer(Modifier.height(if (fadeBar && !fixedAbove) headerDp + 4.dp else 4.dp))
@@ -502,7 +507,7 @@ internal fun SettingsPageScaffold(
                 val expressiveLook = DesignStyle.keepsExpressiveSettings(settings.designStyle) && settings.shapeAmount == ShapeAmount.FULL
                 val subLook = remember(page, expressiveLook) { if (page == SettingsPage.HOME) null else SubpageLook(expressiveLook) }
                 // every page except Home gets the new look (see SettingsRedesign.kt)
-                CompositionLocalProvider(LocalWavySliders provides wavySliders, LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint, LocalFlatSections provides (page in FLOATING_PAGES), LocalWavePhase provides wavePhase) {
+                CompositionLocalProvider(LocalCleanSettings provides clean, LocalWavySliders provides wavySliders, LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint, LocalFlatSections provides (page in FLOATING_PAGES), LocalWavePhase provides wavePhase) {
                     if (page != SettingsPage.HOME && page != SettingsPage.WHATS_NEW && page != SettingsPage.THEMES) PageHeader(page, expressiveLook)
                     if (page == SettingsPage.LANGUAGES && (tabInfo?.selected ?: 0) == 0) {
                         val names = Languages.enabled(settings).size
