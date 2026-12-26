@@ -258,7 +258,9 @@ internal fun ColorsPage(settings: KeyboardSettings) {
     }
     val monet = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val wallVersion = WallpaperSeeds.version
-    val wallChoices = remember(wallVersion, cs) { WallpaperSeeds.choices(context) }
+    val wallChoices = remember(wallVersion, cs, settings.colorSource) {
+        if (settings.colorSource == "DYNAMIC") WallpaperSeeds.choices(context) else emptyList()
+    }
     val filesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) WallpaperSeeds.refresh()
         else Toast.makeText(context, uiL("Allow Files access in the app's system settings", "Разрешите доступ к файлам в настройках приложения"), Toast.LENGTH_LONG).show()
@@ -300,10 +302,11 @@ internal fun ColorsPage(settings: KeyboardSettings) {
     SettingsSection("Палитра") {
         ChoiceItem(
             Icons.Rounded.Palette, "Палитра Material You",
-            if (settings.colorSource == "SEED") "Вся тема строится из выбранного цвета"
+            if (settings.colorSource == "OFF") uiL("Off: plain basic colours", "Выключено: обычные базовые цвета")
+            else if (settings.colorSource == "SEED") "Вся тема строится из выбранного цвета"
             else if (wallChoices.isNotEmpty()) uiL("Colours come from your wallpaper", "Цвета берутся из обоев")
             else uiL("No wallpaper colours yet, using the basic palette", "Цвета обоев пока не получены — базовая палитра"),
-            listOf("DYNAMIC" to "Из обоев", "SEED" to "Свой цвет"),
+            listOf("DYNAMIC" to "Из обоев", "SEED" to "Свой цвет", "OFF" to uiL("Off", "Выкл")),
             settings.colorSource
         ) { v -> KeyboardPrefs.edit(context) { putString("color_source", v) } }
         AnimatedVisibility(
@@ -329,37 +332,39 @@ internal fun ColorsPage(settings: KeyboardSettings) {
             }
         }
     }
-    SettingsSection(uiL("Palette style and contrast", "Стиль палитры и контраст")) {
-        if (settings.colorSource != "SEED" && wallChoices.size > 1) {
-            GroupItem {
-                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    wallChoices.forEachIndexed { i, c ->
-                        ColorDot(Color(c), settings.wallpaperColor == i) { KeyboardPrefs.edit(context) { putInt("wallpaper_color", i) } }
+    if (settings.colorSource != "OFF") {
+        SettingsSection(uiL("Palette style and contrast", "Стиль палитры и контраст")) {
+            if (settings.colorSource == "DYNAMIC" && wallChoices.size > 1) {
+                GroupItem {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        wallChoices.forEachIndexed { i, c ->
+                            ColorDot(Color(c), settings.wallpaperColor == i) { KeyboardPrefs.edit(context) { putInt("wallpaper_color", i) } }
+                        }
                     }
                 }
             }
+            if (!monet && settings.colorSource == "DYNAMIC" && wallChoices.isEmpty() && !WallpaperSeeds.canReadPicture(context)) {
+                ActionItem(
+                    icon = Icons.Rounded.Wallpaper,
+                    title = uiL("Read colours from the wallpaper", "Взять цвета из обоев"),
+                    subtitle = uiL("This phone needs the Files permission for it", "На этом телефоне нужен доступ к файлам"),
+                    onClick = { filesLauncher.launch(android.Manifest.permission.READ_EXTERNAL_STORAGE) }
+                )
+            }
+            ChoiceItem(
+                Icons.Rounded.Palette, uiL("Palette style", "Стиль палитры"), null,
+                listOf(
+                    "TONAL_SPOT" to "Tonal Spot", "VIBRANT" to "Vibrant", "EXPRESSIVE" to "Expressive",
+                    "NEUTRAL" to "Neutral", "MONOCHROME" to "Mono", "FIDELITY" to "Fidelity"
+                ),
+                settings.paletteStyle
+            ) { v -> KeyboardPrefs.edit(context) { putString("palette_style", v) } }
+            ChoiceItem(
+                Icons.Rounded.Tune, uiL("Contrast level", "Уровень контраста"), null,
+                listOf("STANDARD" to uiL("Standard", "Обычный"), "MEDIUM" to uiL("Medium", "Средний"), "HIGH" to uiL("High", "Высокий")),
+                settings.contrastLevel
+            ) { v -> KeyboardPrefs.edit(context) { putString("contrast_level", v) } }
         }
-        if (!monet && settings.colorSource != "SEED" && wallChoices.isEmpty() && !WallpaperSeeds.canReadPicture(context)) {
-            ActionItem(
-                icon = Icons.Rounded.Wallpaper,
-                title = uiL("Read colours from the wallpaper", "Взять цвета из обоев"),
-                subtitle = uiL("This phone needs the Files permission for it", "На этом телефоне нужен доступ к файлам"),
-                onClick = { filesLauncher.launch(android.Manifest.permission.READ_EXTERNAL_STORAGE) }
-            )
-        }
-        ChoiceItem(
-            Icons.Rounded.Palette, uiL("Palette style", "Стиль палитры"), null,
-            listOf(
-                "TONAL_SPOT" to "Tonal Spot", "VIBRANT" to "Vibrant", "EXPRESSIVE" to "Expressive",
-                "NEUTRAL" to "Neutral", "MONOCHROME" to "Mono", "FIDELITY" to "Fidelity"
-            ),
-            settings.paletteStyle
-        ) { v -> KeyboardPrefs.edit(context) { putString("palette_style", v) } }
-        ChoiceItem(
-            Icons.Rounded.Tune, uiL("Contrast level", "Уровень контраста"), null,
-            listOf("STANDARD" to uiL("Standard", "Обычный"), "MEDIUM" to uiL("Medium", "Средний"), "HIGH" to uiL("High", "Высокий")),
-            settings.contrastLevel
-        ) { v -> KeyboardPrefs.edit(context) { putString("contrast_level", v) } }
     }
     SettingsSection("Цвета клавиш") {
         if (settings.skinPlugin.isNotEmpty()) {

@@ -201,7 +201,7 @@ data class KeyboardSettings(
     val customFontName: String = "",
     val customFontVersion: Long = 0L,
     // --- цвета ---
-    val colorSource: String = "DYNAMIC",          // DYNAMIC (обои) | SEED (свой цвет)
+    val colorSource: String = "DYNAMIC",          // DYNAMIC (обои) | SEED (свой цвет) | OFF (без Material You)
     val seedColor: Int = 0xFF6750A4.toInt(),
     val paletteStyle: String = "TONAL_SPOT",      // TONAL_SPOT, VIBRANT, EXPRESSIVE, NEUTRAL, MONOCHROME, FIDELITY
     val contrastLevel: String = "STANDARD",       // STANDARD, MEDIUM, HIGH

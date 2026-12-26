@@ -233,6 +233,8 @@ fun resolveColorScheme(context: Context, dark: Boolean, amoled: Boolean, setting
     // nothing changed by the user: Android 12+ keeps the exact system colours
     val untouched = style == "TONAL_SPOT" && contrast == "STANDARD" && settings.wallpaperColor == 0
     val base = when {
+        // Off: the plain basic colours, with no wallpaper, palette style or contrast
+        settings.colorSource == "OFF" -> if (dark) DarkFallback else LightFallback
         settings.colorSource == "SEED" -> seedColorScheme(Color(settings.seedColor), dark, style, contrast)
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && untouched ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
