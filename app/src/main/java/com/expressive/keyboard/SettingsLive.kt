@@ -530,7 +530,7 @@ private class Runs {
 @Composable
 internal fun TileGrid(content: @Composable ColumnScope.() -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val card = glassSurface(if (LocalCleanSettings.current) androidx.compose.ui.graphics.lerp(cs.surfaceBright, cs.primaryContainer, 0.28f) else cs.surfaceBright)
+    val card = glassSurface(if (LocalCleanSettings.current && !LocalPremium.current) androidx.compose.ui.graphics.lerp(cs.surfaceBright, cs.primaryContainer, 0.28f) else cs.surfaceBright)
     val runs = remember { Runs() }
     val tiles = !LocalCleanSettings.current
     Column(Modifier.fillMaxWidth()) {

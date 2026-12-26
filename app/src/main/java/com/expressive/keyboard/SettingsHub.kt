@@ -45,24 +45,17 @@ internal val HUB: List<HubSection> = listOf(
     HubSection("Внешний вид", listOf(
         HubFamily(t("Look", "Вид", "Aspecto"),
             t("Themes, colors, animations", "Темы, цвета, анимации", "Temas, colores, animaciones"),
-            listOf(SettingsPage.THEMES, SettingsPage.COLORS, SettingsPage.ANIMATIONS),
-            listOf(t("Themes", "Темы", "Temas"), t("Colors", "Цвета", "Colores"), t("Motion", "Анимации", "Animación"))),
+            listOf(SettingsPage.THEMES, SettingsPage.COLORS, SettingsPage.ANIMATIONS)),
         HubFamily(t("Keyboard", "Клавиатура", "Teclado"),
-            t("Size, keys, key places", "Размер, клавиши, места", "Tamaño, teclas, posiciones"),
-            listOf(SettingsPage.SIZE, SettingsPage.KEYS, SettingsPage.LAYOUT),
-            listOf(t("Size", "Размер", "Tamaño"), t("Keys", "Клавиши", "Teclas"), t("Places", "Места", "Posiciones")))
+            t("Size, keys, toolbar, sound", "Размер, клавиши, панель, звук", "Tamaño, teclas, barra, sonido"),
+            listOf(SettingsPage.SIZE, SettingsPage.KEYS, SettingsPage.LAYOUT, SettingsPage.TOOLBAR, SettingsPage.FEEDBACK))
     )),
     HubSection("Ввод", listOf(
         HubFamily(t("Typing", "Набор", "Escritura"),
-            t("Languages, autocorrect, swipe", "Языки, исправление, свайп", "Idiomas, corrector, deslizar"),
-            listOf(SettingsPage.TYPING, SettingsPage.LANGUAGES, SettingsPage.GESTURES),
-            listOf(t("Fixes", "Правка", "Corrector"), t("Languages", "Языки", "Idiomas"), t("Gestures", "Жесты", "Gestos")))
+            t("Autocorrect, languages, swipe, clipboard", "Исправление, языки, свайп, буфер", "Corrector, idiomas, deslizar, copiado"),
+            listOf(SettingsPage.TYPING, SettingsPage.LANGUAGES, SettingsPage.GESTURES, SettingsPage.CLIPBOARD))
     )),
     HubSection("Инструменты", listOf(
-        HubFamily(t("Tools", "Инструменты", "Herramientas"),
-            t("Toolbar, clipboard, sound", "Панель, буфер, звук", "Barra, portapapeles, sonido"),
-            listOf(SettingsPage.TOOLBAR, SettingsPage.CLIPBOARD, SettingsPage.FEEDBACK),
-            listOf(t("Toolbar", "Панель", "Barra"), t("Clipboard", "Буфер", "Copiado"), t("Sound", "Звук", "Sonido"))),
         HubFamily(t("Plugins & mods", "Плагины и моды", "Plugins y mods"),
             t("Scripts, panels, games", "Скрипты, панели, игры", "Scripts, paneles, juegos"),
             listOf(SettingsPage.PLUGINS))
@@ -70,8 +63,7 @@ internal val HUB: List<HubSection> = listOf(
     HubSection("Приложение", listOf(
         HubFamily(t("System", "Система", "Sistema"),
             t("Backup, battery, AI connect", "Копия, батарея, ИИ", "Copia, batería, IA"),
-            listOf(SettingsPage.BACKUP, SettingsPage.POWER, SettingsPage.MCP),
-            listOf(t("Backup", "Копия", "Copia"), t("Battery", "Батарея", "Batería"), t("MCP", "MCP", "MCP"))),
+            listOf(SettingsPage.BACKUP, SettingsPage.POWER, SettingsPage.MCP)),
         HubFamily(t("Diagnostics", "Диагностика", "Diagnóstico"),
             t("Timings, memory, logs", "Замеры, память, журналы", "Tiempos, memoria, registros"),
             listOf(SettingsPage.DIAGNOSTICS)),

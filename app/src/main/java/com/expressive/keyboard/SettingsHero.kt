@@ -15,7 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /** Pages that share one screen keep the same key, so moving between them does not slide a new screen in. */
-internal fun hubKey(page: SettingsPage): String = hubFamilyOf(page)?.pages?.first()?.name ?: page.name
+internal fun hubKey(page: SettingsPage): String = mergedKey(page) ?: page.name
 
 /** Strong accent pairs for the menu icons. */
 @Composable

@@ -385,6 +385,11 @@ internal fun SettingsPageScaffold(
         ThemeEditorScreen(settings, onNavigate)
         return
     }
+    // three scrolling pages (and System); Plugins, About and Diagnostics keep the old scaffold
+    if (isMerged(page)) {
+        MergedSettingsScreen(page, settings, showBack, onNavigate)
+        return
+    }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val cs = MaterialTheme.colorScheme
     var testText by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
