@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta26
+
+The voice listening bar now has GPU shader light: a breathing glow by the mic, ribbons that follow your voice, and a sweep while the text is cleaned. With blur off it uses a solid accent-tinted surface. The ready and "didn’t catch that" messages moved inside the bar. Full notes: `release-notes/12.2.1beta26.md`.
+
 ## 12.2.1beta25
 
 Listening bar for voice typing; the classic panel and third party voice apps stay. Full notes: `release-notes/12.2.1beta25.md`.

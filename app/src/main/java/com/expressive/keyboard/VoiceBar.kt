@@ -45,6 +45,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
@@ -140,16 +142,37 @@ internal fun VoiceBarStrip(state: KeyboardState, actions: KeyboardActions, voice
                     state.voiceNote.ifEmpty { if (external) uiL("Tap the mic to talk with $appName", "Нажмите микрофон: $appName") else uiL("Tap the mic and speak", "Нажмите микрофон и говорите") }
                 } else voice.status
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    if (words.isEmpty()) Text(hint, color = palette.muted, fontFamily = font, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                    if (words.isEmpty()) { if (phase != VoiceBarPhase.READY) Text(hint, color = palette.muted, fontFamily = font, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
                     else Text(line, color = palette.onLetter, fontFamily = font, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, textAlign = TextAlign.Center)
                 }
             }
         }
 
-        Box(Modifier.fillMaxWidth().height(56.dp).clip(CircleShape).background(palette.func.copy(alpha = 0.85f))) {
+        // Blur on: the static glass under the light. Blur off: a solid surface tinted with the accent.
+        val blurred = LocalBackdrop.current?.glassReady() == true
+        val back = if (blurred) palette.func.copy(alpha = 0.85f) else lerp(palette.func.copy(alpha = 1f), accent, 0.08f)
+        Box(Modifier.fillMaxWidth().height(56.dp).clip(CircleShape).glassFill(back, CircleShape)) {
+            val glow = !VoiceGlow.failed
+            if (glow) {
+                val mode = when {
+                    phase == VoiceBarPhase.LISTENING -> 1f
+                    phase == VoiceBarPhase.CLEANING -> 2f
+                    phase == VoiceBarPhase.DONE || state.voiceNote.isNotEmpty() -> 3f
+                    else -> 0f
+                }
+                AndroidView({ VoiceGlowView(it) }, Modifier.matchParentSize()) {
+                    it.mode = mode
+                    it.accent = accent
+                    it.level = if (mode == 1f) voice.rms.coerceIn(0f, 10f) / 10f else 0f
+                }
+            }
+            if (phase == VoiceBarPhase.READY && state.voiceSaid.isBlank()) {
+                val ready = state.voiceNote.ifEmpty { if (external) uiL("Tap the mic to talk with $appName", "Нажмите микрофон: $appName") else uiL("Tap the mic and speak", "Нажмите микрофон и говорите") }
+                Text(ready, Modifier.align(Alignment.Center).padding(horizontal = 58.dp), color = palette.onFunc, fontFamily = font, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            }
             when (phase) {
-                VoiceBarPhase.LISTENING -> VoiceWaves(voice, accent)
-                VoiceBarPhase.CLEANING -> VoiceSweep(accent)
+                VoiceBarPhase.LISTENING -> if (!glow) VoiceWaves(voice, accent)
+                VoiceBarPhase.CLEANING -> if (!glow) VoiceSweep(accent)
                 VoiceBarPhase.DONE -> {
                     val note = state.voiceNote.ifEmpty {
                         val words = voiceWords(state.voiceSaid)

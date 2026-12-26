@@ -7,6 +7,65 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
+| 12.2.1beta26 | 2026-12-26 | _not committed yet_ | |
+| 12.2.1beta25 | 2026-12-26 | `a01c953` | 12.2.1 beta 25: voice listening bar |
+| 12.2.1beta24 | 2026-12-26 | `4c4b096` | 12.2.1 beta 24: M3 MCP page, theme MCP fixes |
+| 12.2.1beta23 | 2026-12-26 | `cf3e286` | 12.2.1beta23: lighter glass keys, edit symbol pages |
+| 12.2.1beta22 | 2026-12-26 | `c86b6d8` | 12.2.1beta22: less lag with video wallpaper |
+| 12.2.1beta21 | 2026-12-26 | `e0f4ac9` | 12.2.1beta21: video background blur, frosted panels and popup |
+| 12.2.1beta20 | 2026-12-25 | `15249c6` | 12.2.1beta20: add missing parts |
+| 12.2.1beta19 | 2026-12-25 | `afb36e9` | 12.2.1 beta 19: second top button |
+| 12.2.1beta18 | 2026-12-25 | `a27a553` | 12.2.1 beta 18: frosted keys |
+| 12.2.1beta17 | 2026-12-25 | `6adff1d` | 12.2.1 beta 17: video blur |
+| 12.2.1beta16 | 2026-12-25 | `751ea55` | 12.2.1 beta 16: GPU glass off the main thread |
+| 12.2.1beta15 | 2026-12-25 | `66fd327` | 12.2.1 beta 15: faster GPU glass, less blur, report line |
+| 12.2.1beta14 | 2026-12-25 | `39147eb` | 12.2.1 beta 14: GPU bevel refraction glass on Android 8-12 |
+| 12.2.1beta13 | 2026-12-25 | `59d7dbf` | 12.2.1 beta 13: more toolbar buttons, auto fit, paste tabs |
+| 12.2.1beta12 | 2026-12-25 | `d943ffb` | 12.2.1 beta 12 |
+| 12.2.1beta11 | 2026-12-25 | `6cdca7c` | 12.2.1 beta 11 |
+| 12.2.1beta10 | 2026-12-25 | `c97fec7` | 12.2.1 beta 10: neural swipe, tap calibration, English data, 32 press animations |
+| 12.2.1beta9 | 2026-12-25 | `38990e2` | 12.2.1 beta 9: morph popup styles, dark glass keys fix, MCP page order |
+| 12.2.1beta8 | 2026-12-25 | `618ee0a` | 12.2.1 beta 8: flat glass, glass lag fix, delete freeze fix, faster backup |
+| 12.2.1beta7 | 2026-12-25 | `d77c6c7` | 12.2.1 beta 7: glass button fix and six glass themes |
+| 12.2.1beta6 | 2026-12-25 | `ba567d2` | 12.2.1 beta 6: static glass everywhere, lighter glow, MCP page and theme tools |
+| 12.2.1beta5 | 2026-12-25 | `907a295` | 12.2.1 beta 5: friendlier theme editor |
+| 12.2.1beta4 | 2026-12-25 | `c7d1488` | 12.2.1 beta 4: edit keys on the keyboard, control centre removed |
+| 12.2.1beta3 | 2026-12-25 | `cc276c6` | 12.2.1 beta 3: control centre and theme editor fixes |
+| 12.2.1beta2 | 2026-12-25 | `26a9178` | 12.2.1 beta 2: simpler theme editor on the real keyboard |
+| 12.2.1beta1 | 2026-12-25 | `4d0e165` | 12.2.1 beta 1: theme editor upgrade |
+| 12.2.0 | 2026-12-25 | `8495329` | 12.2.0 stable |
+| 12.2.0beta117 | 2026-12-24 | `a9e3d82` | 12.2.0 beta 117: particle engine release |
+| 12.2.0beta116 | 2026-12-24 | `611cece` | 12.2.0 beta 116: version bump, release notes and changelog |
+| 12.2.0beta115 | 2026-12-24 | `60cbc79` | 12.2.0 beta 115: share layouts from the + button |
+| 12.2.0beta114 | 2026-12-24 | `149acbc` | 12.2.0 beta 114: remove typing library |
+| 12.2.0beta113 | 2026-12-24 | `1c9d091` | 12.2.0 beta 113 |
+| 12.2.0beta112 | 2026-12-24 | `a5c6d90` | 12.2.0 beta 112 |
+| 12.2.0beta111 | 2026-12-24 | `32fb276` | 12.2.0 beta 111 |
+| 12.2.0beta110 | 2026-12-24 | `32fa5d1` | 12.2.0 beta 110 |
+| 12.2.0beta109 | 2026-12-24 | `3bd0f15` | 12.2.0 beta 109: blur, keys, storage, layout publishing |
+| 12.2.0beta108 | 2026-12-24 | `ef569d2` | 12.2.0 beta 108: polish day |
+| 12.2.0beta107 | 2026-12-23 | `b53cd9e` | 12.2.0 beta 107: safer saves, lighter plugin loading |
+| 12.2.0beta106 | 2026-12-22 | `7d91db8` | 12.2.0 beta 106: settings cleanup, Effects tab, delete several plugins |
+| 12.2.0beta105 | 2026-12-22 | `0d729f8` | 12.2.0 beta 105: pill appears above the keyboard |
+| 12.2.0beta104 | 2026-12-22 | `e2069fd` | 12.2.0 beta 104: pill mode for floating plugin screens |
+| 12.2.0beta103 | 2026-12-22 | `c4f4b3c` | 12.2.0 beta 103: new About page, keyboard opening waits for slow frames |
+| 12.2.0beta102 | 2026-12-22 | `e6c6d05` | 12.2.0 beta 102: merge renderer rewrite, undo beta 101 page loading |
+| 12.2.0beta101 | 2026-12-22 | `9c8701d` | 12.2.0 beta 101 |
+| 12.2.0beta100 | 2026-12-21 | `2a7ed68` | 12.2.0 beta 100 |
+| 12.2.0beta99 | 2026-12-21 | `cd6a217` | 12.2.0 beta 99 |
+| 12.2.0beta98 | 2026-12-21 | `421aba1` | 12.2.0 beta 98: pack model vertices on GPU |
+| 12.2.0beta97 | 2026-12-21 | `3d26f1c` | 12.2.0 beta 97: merge still 3D objects into 6m clusters |
+| 12.2.0beta96 | 2026-12-21 | `8fa30b2` | 12.2.0 beta 96 |
+| 12.2.0beta95 | 2026-12-21 | `91ffa0c` | 12.2.0 beta 95 |
+| 12.2.0beta94 | 2026-12-21 | `d04489b` | 12.2.0 beta 94 |
+| 12.2.0beta93 | 2026-12-21 | `7013d6e` | 12.2.0 beta 93: 3D quality presets, bloom, GL invalidate, shader cache |
+| 12.2.0beta92 | 2026-12-21 | `440f3c6` | 12.2.0 beta 92 |
+| 12.2.0beta91 | 2026-12-21 | `0bbc654` | 12.2.0 beta 91 |
+| 12.2.0beta90 | 2026-12-21 | `0091777` | 12.2.0 beta 90 |
+| 12.2.0beta89 | 2026-12-21 | `fea5591` | 12.2.0 beta 89 |
+| 12.2.0beta88 | 2026-12-20 | `59be1f5` | 12.2.0 beta 88 |
+| 12.2.0beta87 | 2026-12-20 | `b86c268` | 12.2.0 beta 87 |
+| 12.2.0beta86 | 2026-12-20 | `276aec9` | 12.2.0 beta 86 |
 | 12.2.0beta85 | 2026-12-20 | `e021c38` | 12.2.0 beta 85 |
 | 12.2.0beta84 | 2026-12-20 | `735f05c` | 12.2.0 beta 84 |
 | 12.2.0beta83 | 2026-12-20 | `b5b0b63` | 12.2.0 beta 83: Community share FAB, zip export for files/Lua, PR flow |
