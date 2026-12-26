@@ -154,7 +154,7 @@ private const val DEFAULT_BOTTOM_OFFSET_DP = -12f
 
 @Immutable
 /** [videoDp] blurs the video wallpaper (0 = off). [frostKeys] blurs it behind the keys only. [gpuGlass] off = the old static glass on Android 8 to 12. */
-data class BlurSettings(val videoDp: Float = 0f, val gpuGlass: Boolean = true, val frostKeys: Boolean = false)
+data class BlurSettings(val videoDp: Float = 0f, val gpuGlass: Boolean = true, val frostKeys: Boolean = false, val videoBackDp: Float = 0f)
 
 @Immutable
 data class HeaderSlots(val extraAction: String = "OFF", val order: String = HeaderOrder.DEFAULT)
@@ -796,7 +796,7 @@ object KeyboardPrefs {
             frostPluginPanel = p.getBoolean("frost_plugin_panel", false),
             frostPanels = p.getBoolean("frost_panels", false),
             dynamicShadow = p.getBoolean("dynamic_shadow", false),
-            blurCfg = BlurSettings(p.getFloat("video_blur_dp", 0f).coerceIn(0f, 24f), p.getBoolean("gpu_glass", true), p.getBoolean("video_frost_keys", false)),
+            blurCfg = BlurSettings(p.getFloat("video_blur_dp", 0f).coerceIn(0f, 24f), p.getBoolean("gpu_glass", true), p.getBoolean("video_frost_keys", false), p.getFloat("video_back_blur_dp", 0f).coerceIn(0f, 16f)),
             securityCfg = SecuritySettings(
                 chip = p.getBoolean("security_reminder", true),
                 shield = p.getBoolean("security_shield", true),
@@ -1064,7 +1064,7 @@ object KeyboardPrefs {
             "key_height_dp", "header_height_dp", "landscape_scale", "corner_radius_dp", "key_spacing_dp", "row_spacing_dp", "bottom_offset_dp",
             "wave_amplitude_percent", "vibration_ms", "vibration_amplitude", "long_press_ms", "enter_hold_ms", "key_opacity", "bg_transparency", "bg_dim",
             "photo_zoom", "photo_width", "photo_height", "photo_x", "photo_y",
-            "key_glow_strength", "key_glow_size", "key_glow_x", "key_glow_y", "key_glow_round", "key_glow_width", "key_glow_spill", "key_glow_spread", "ambient_glow_strength", "ambient_glow_reach", "bg_blur_dp", "window_blur_dp", "video_blur_dp", "key_label_scale", "side_padding_dp", "one_handed_w", "float_width", "float_key_height_dp", "flick_sensitivity", "space_cursor_speed", "space_line_speed", "enter_width", "number_row_scale", "press_animation", "press_highlight", "key_push_strength", "key_push_rings", "key_push_bounce", "key_push_speed", "key_push_squash", "button_wash_speed", "button_wash_strength", "shockwave_speed", "shockwave_strength", "shockwave_reach", "shockwave_ripple", "tilt_parallax_strength", "typing_glow_max", "typing_glow_full_cps", "typing_glow_calm", "typing_glow_thickness", "edge_swipe_zone_dp", "edge_swipe_distance_dp", "sound_key_pitch", "sound_wobble", "emoji_key_width", "emoji_key_icon_scale", "page_switch_anim", "sound_volume", "anim_speed"
+            "key_glow_strength", "key_glow_size", "key_glow_x", "key_glow_y", "key_glow_round", "key_glow_width", "key_glow_spill", "key_glow_spread", "ambient_glow_strength", "ambient_glow_reach", "bg_blur_dp", "window_blur_dp", "video_blur_dp", "video_back_blur_dp", "key_label_scale", "side_padding_dp", "one_handed_w", "float_width", "float_key_height_dp", "flick_sensitivity", "space_cursor_speed", "space_line_speed", "enter_width", "number_row_scale", "press_animation", "press_highlight", "key_push_strength", "key_push_rings", "key_push_bounce", "key_push_speed", "key_push_squash", "button_wash_speed", "button_wash_strength", "shockwave_speed", "shockwave_strength", "shockwave_reach", "shockwave_ripple", "tilt_parallax_strength", "typing_glow_max", "typing_glow_full_cps", "typing_glow_calm", "typing_glow_thickness", "edge_swipe_zone_dp", "edge_swipe_distance_dp", "sound_key_pitch", "sound_wobble", "emoji_key_width", "emoji_key_icon_scale", "page_switch_anim", "sound_volume", "anim_speed"
         ).forEach { put(it, 'f') }
         listOf(
             "wave_count", "seed_color", "color_background", "color_key", "color_key_text", "color_func",

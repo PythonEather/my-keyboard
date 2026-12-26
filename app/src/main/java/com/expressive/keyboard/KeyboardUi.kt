@@ -346,7 +346,7 @@ fun KeyboardRoot(
                                 if (frostWanted) Modifier.onGloballyPositioned { FrostKeys.origin(it.positionInWindow()) } else Modifier
                             ),
                             frostKeys = frostWanted, alpha = bgAlpha,
-                            scrim = palette.background.copy(alpha = settings.bgDim * bgAlpha), blurDp = settings.blurCfg.videoDp
+                            scrim = palette.background.copy(alpha = settings.bgDim * bgAlpha), blurDp = settings.blurCfg.videoDp, backBlurDp = settings.blurCfg.videoBackDp
                         )
                     }
                     if (image != null && liveFile == null && bgAlpha > 0.01f) {

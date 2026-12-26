@@ -259,6 +259,8 @@ internal fun rememberWindowBlurSupported(): Boolean {
 internal fun Modifier.panelSurface(palette: KeyPalette, radius: Dp = 24.dp): Modifier = composed {
     val st = LocalSkin.current?.panel
     val backdrop = LocalBackdrop.current
+    // over a video with frosted keys every panel is frosted by the video thread
+    if (LocalFrostKeys.current) return@composed this.videoFrost(st?.radius?.dp ?: radius, palette.panel)
     if (backdrop != null && (backdrop.frostPanels || backdrop.glassAll) && backdrop.bitmap != null) {
         return@composed this.frostSurface(RoundedCornerShape(st?.radius?.dp ?: radius), palette.panel.copy(alpha = 0.55f), palette.panel)
     }

@@ -264,10 +264,12 @@ private fun BoxScope.SecurityDetails(uses: List<SensitiveUse>, trusted: Set<Stri
     val shape = RoundedCornerShape(20.dp)
     // beta 44: "Frost the plugin panel": the frozen blur of the keyboard picture under the panel; without that picture the panel stays as it was
     val frostPanel = (frost || LocalBackdrop.current?.glassAll == true) && LocalBackdrop.current?.bitmap != null
+    val videoPanel = LocalFrostKeys.current
     Column(
         Modifier.align(Alignment.TopCenter).padding(top = 6.dp, start = 8.dp, end = 8.dp).fillMaxWidth()
             .then(
-                if (frostPanel) Modifier.frostSurface(shape, palette.panel.copy(alpha = 0.55f), palette.panel)
+                if (videoPanel) Modifier.videoFrost(20.dp, palette.panel)
+                else if (frostPanel) Modifier.frostSurface(shape, palette.panel.copy(alpha = 0.55f), palette.panel)
                 else Modifier.clip(shape).background(palette.panel)
             )
             .border(1.dp, palette.outline, shape).padding(12.dp)

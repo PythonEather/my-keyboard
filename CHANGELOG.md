@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta21
+
+Background blur with frosted keys, frosted panels and key popup over video. Full notes: `release-notes/12.2.1beta21.md`.
+
 ## 12.2.1beta20
 
 Living Key app icon, frosted top bar, Frosted keys switch fix. Full notes: `release-notes/12.2.1beta20.md`.

@@ -1,5 +1,6 @@
 package com.expressive.keyboard
 
+import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -11,6 +12,7 @@ import android.opengl.GLES20
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import androidx.compose.ui.graphics.asImageBitmap
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -31,6 +33,8 @@ internal class VideoBlurPipe(
     private val onFail: () -> Unit
 ) {
     @Volatile var strength = blurDp
+    /** With [frost]: blur of the whole video behind the keys and panels, 0 = sharp. */
+    @Volatile var back = 0f
     /** Sharp video, blurred only behind the keys in [FrostKeys]. */
     @Volatile var frost = false
     /** Main thread: called when the first frame with (or without) frosted keys is on screen. */
@@ -59,6 +63,10 @@ internal class VideoBlurPipe(
     private var outW = 0
     private var outH = 0
     private var shownFrost = false
+    private var snapTex = 0
+    private var snapBuffer = 0
+    private var snapW = 0
+    private var snapH = 0
     private var sharpProgram = 0
     private var keyProgram = 0
     private var frames = 0
@@ -224,11 +232,13 @@ internal class VideoBlurPipe(
             st.updateTexImage()
             st.getTransformMatrix(matrix)
             val s = strength
-            val down = if (s <= 8f) 4 else 8
+            val frosted = frost
+            val b = if (frosted) back else 0f
+            // a light background blur needs the bigger buffer, or it looks as strong as the keys
+            val down = if (b >= 1f) { if (b <= 8f) 4 else 8 } else if (s <= 8f) 4 else 8
             val w = max(16, viewW / down)
             val h = max(16, viewH / down)
             if (w != workW || h != workH) resizeBuffers(w, h)
-            val frosted = frost
             // frosted keys need the video at full size; plain blur stays in the small buffer
             val wantW = if (frosted) viewW else w
             val wantH = if (frosted) viewH else h
@@ -251,16 +261,26 @@ internal class VideoBlurPipe(
             pass(videoProgram!!, buffers[0], videoTex, GLES11Ext.GL_TEXTURE_EXTERNAL_OES, matrix, sx, sy, 0.25f / w, 0.25f / h)
             // the offsets are in texels of the small buffer
             val radius = (s * density / down / 6f).coerceIn(0.35f, 1.5f)
-            val passes = (1 + (s / 8f).toInt()).coerceIn(1, 4)
+            val backPasses = if (b >= 1f) (1 + (b / 8f).toInt()).coerceIn(1, 3) else 0
+            val backRadius = (b * density / down / 6f).coerceIn(0.35f, 1.5f)
+            // the keys go on from the background blur, so they are always blurred more than it
+            val passes = if (backPasses > 0) (1 + (s / 8f).toInt()).coerceIn(backPasses + 2, 5) else (1 + (s / 8f).toInt()).coerceIn(1, 4)
             var src = 0
+            var background = 0
             for (i in 0 until passes) {
                 val last = i == passes - 1
-                val o = (i + 0.5f) * radius
+                val o = (i + 0.5f) * if (i < backPasses) backRadius else radius
                 pass(blurProgram!!, if (last && !frosted) 0 else buffers[1 - src], textures[src], GLES20.GL_TEXTURE_2D, identity, 1f, 1f, o / w, o / h)
                 src = 1 - src
+                if (i == backPasses - 1) {
+                    background = textures[src]
+                    // drawn now, the next passes write over this texture
+                    copy(0, viewW, viewH, background, 1f)
+                }
             }
-            val keys = if (frosted) drawFrost(textures[src], sx, sy) else 0
+            val keys = if (frosted) drawFrost(textures[src], sx, sy, background == 0) else 0
             EGL14.eglSwapBuffers(display, window)
+            if (frosted && frames % 6 == 0) snapshot(textures[src])
             if (frosted != shownFrost) {
                 shownFrost = frosted
                 main.post { onFrost?.invoke(frosted) }
@@ -275,8 +295,50 @@ internal class VideoBlurPipe(
         }
     }
 
+    /** Draws a whole blurred picture into [target], upside down when [sy] is -1. */
+    private fun copy(target: Int, w: Int, h: Int, tex: Int, sy: Float) {
+        val p = blurProgram!!
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, target)
+        GLES20.glViewport(0, 0, w, h)
+        GLES20.glUseProgram(p.id)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
+        GLES20.glUniform1i(p.img, 0)
+        GLES20.glUniformMatrix4fv(p.m, 1, false, identity, 0)
+        GLES20.glUniform2f(p.scale, 1f, sy)
+        GLES20.glUniform2f(p.off, 0f, 0f)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+    }
+
+    /** A very small copy of the blurred video, a few times a second, for the popup of a held key. */
+    private fun snapshot(tex: Int) {
+        val w = 96
+        val h = (w * viewH / viewW).coerceIn(16, 192)
+        if (snapTex == 0) {
+            val ids = IntArray(1)
+            GLES20.glGenTextures(1, ids, 0)
+            snapTex = ids[0]
+            clamp(GLES20.GL_TEXTURE_2D, snapTex)
+            GLES20.glGenFramebuffers(1, ids, 0)
+            snapBuffer = ids[0]
+        }
+        if (w != snapW || h != snapH) {
+            snapW = w
+            snapH = h
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, snapTex)
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, snapBuffer)
+            GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, snapTex, 0)
+        }
+        copy(snapBuffer, w, h, tex, -1f)
+        val pixels = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
+        GLES20.glReadPixels(0, 0, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        bitmap.copyPixelsFromBuffer(pixels)
+        FrostKeys.snap = FrostKeys.Snap(bitmap.asImageBitmap(), viewW, viewH)
+    }
+
     /** The sharp video on the whole view, then the blurred picture inside a rounded box for every key. Returns the key count. */
-    private fun drawFrost(blurred: Int, sx: Float, sy: Float): Int {
+    private fun drawFrost(blurred: Int, sx: Float, sy: Float, sharp: Boolean): Int {
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         GLES20.glViewport(0, 0, viewW, viewH)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
@@ -285,7 +347,7 @@ internal class VideoBlurPipe(
         GLES20.glUniform1i(GLES20.glGetUniformLocation(sharpProgram, "img"), 0)
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(sharpProgram, "m"), 1, false, matrix, 0)
         GLES20.glUniform2f(GLES20.glGetUniformLocation(sharpProgram, "scale"), sx, sy)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        if (sharp) GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
 
         val rects = FrostKeys.rects
         GLES20.glUseProgram(keyProgram)
@@ -317,6 +379,7 @@ internal class VideoBlurPipe(
     private fun teardown() {
         if (dead) return
         dead = true
+        if (frost) FrostKeys.snap = null
         runCatching { input?.setOnFrameAvailableListener(null); input?.release() }
         input = null
         if (display != EGL14.EGL_NO_DISPLAY) {

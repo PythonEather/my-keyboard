@@ -409,16 +409,21 @@ internal fun ColorsPage(settings: KeyboardSettings) {
         )
         if (settings.liveBgVersion != 0L) {
             SliderItem(
-                Icons.Rounded.BlurOn, uiL("Video blur", "Размытие видео"), settings.blurCfg.videoDp, 0f..24f,
+                Icons.Rounded.BlurOn, if (settings.blurCfg.frostKeys) uiL("Key and panel blur", "Размытие клавиш и панелей") else uiL("Video blur", "Размытие видео"), settings.blurCfg.videoDp, 0f..24f,
                 { if (it < 1f) uiL("Off", "Выкл") else "${it.roundToInt()} dp" },
                 onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("video_blur_dp", if (v < 1f) 0f else v) } }
             )
             if (settings.blurCfg.videoDp > 0f) ToggleItem(
                 Icons.Rounded.AutoAwesome,
                 uiL("Frosted keys", "Матовые клавиши"),
-                uiL("Sharp video, blur only behind the keys", "Видео чёткое, размыто только под клавишами"),
+                uiL("Stronger blur behind keys and panels", "Сильнее размытие под клавишами и панелями"),
                 settings.blurCfg.frostKeys
             ) { v -> KeyboardPrefs.edit(context) { putBoolean("video_frost_keys", v) } }
+            if (settings.blurCfg.videoDp > 0f && settings.blurCfg.frostKeys) SliderItem(
+                Icons.Rounded.BlurOn, uiL("Background blur", "Размытие фона"), settings.blurCfg.videoBackDp, 0f..16f,
+                { if (it < 1f) uiL("Off", "Выкл") else "${it.roundToInt()} dp" },
+                onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("video_back_blur_dp", if (v < 1f) 0f else v) } }
+            )
         }
     }
     SettingsSection("Фоновая картинка") {

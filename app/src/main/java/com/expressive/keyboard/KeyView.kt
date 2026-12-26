@@ -1374,6 +1374,9 @@ internal fun BoxScope.PopupBubbles(
     val canvasHolder = remember { CoordsHolder() }
     val cut = backdrop.glassReady()
     val glassPaint = remember { GlassPaint() }
+    // over a frosted video the popup shows a blurred still of it
+    val videoFrost = LocalFrostKeys.current
+    val still = remember(s.expanded) { if (videoFrost && FrostKeys.live) FrostKeys.snap else null }
     val style = remember(font) { TextStyle(fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp) }
     val items = if (s.expanded) s.variants else listOf(s.primary)
     val layouts = remember(items, style) { items.map { measurer.measure(AnnotatedString(it), style = style) } }
@@ -1414,8 +1417,19 @@ internal fun BoxScope.PopupBubbles(
         val selPos = selAnim.value
         val n = layouts.size
         val origin = if (cut) keyPosIn(canvasHolder, backdrop) else null
+        val onVideo = if (still != null) canvasHolder.coords?.takeIf { it.isAttached }?.let { FrostKeys.local(it) } else null
         fun body(shape: Path, color: Color, strength: Float = 0.68f) {
-            if (!drawGlassCut(shape, backdrop, origin, color.copy(alpha = color.alpha * strength), glassPaint)) drawPath(shape, color)
+            if (still != null && onVideo != null) {
+                clipPath(shape) {
+                    drawImage(
+                        still.image,
+                        dstOffset = IntOffset(-onVideo.x.roundToInt(), -onVideo.y.roundToInt()),
+                        dstSize = IntSize(still.viewW, still.viewH),
+                        filterQuality = FilterQuality.Low
+                    )
+                }
+                drawPath(shape, color.copy(alpha = color.alpha * strength))
+            } else if (!drawGlassCut(shape, backdrop, origin, color.copy(alpha = color.alpha * strength), glassPaint)) drawPath(shape, color)
         }
         val (rowLeft, slot) = popupRow(n, s.anchorX, size.width, density)
         // много вариантов — ячейки уже, и кружки уменьшаются вместе с ними

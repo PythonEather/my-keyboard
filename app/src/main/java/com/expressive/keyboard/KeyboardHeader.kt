@@ -796,9 +796,10 @@ internal fun CandidateStrip(candidates: List<String>, actions: KeyboardActions, 
     val listState = rememberLazyListState()
     val plain = LocalSkin.current?.plainChips == true
     LaunchedEffect(candidates) { listState.scrollToItem(0) }
+    val videoBar = LocalFrostKeys.current && FrostKeys.live
     LazyRow(
         state = listState,
-        modifier = Modifier.fillMaxWidth().height(40.dp).clip(CircleShape).glassFill(if (plain) Color.Transparent else palette.func, CircleShape),
+        modifier = Modifier.fillMaxWidth().height(40.dp).clip(CircleShape).glassFill(if (plain) Color.Transparent else palette.func.copy(alpha = if (videoBar) 0.35f else palette.func.alpha), CircleShape),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
         contentPadding = PaddingValues(horizontal = 4.dp)
@@ -975,9 +976,12 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
     val shieldOn = settings.securityShield
     // beta 44: "Frost the toolbar" shows the frozen blur of the picture under the toolbar; without that picture it keeps its normal look
     val frostBar = settings.frostToolbar && LocalBackdrop.current?.bitmap != null
+    // over a frosted video the strip behind is already blurred, so the toolbar is only tinted
+    val videoBar = LocalFrostKeys.current && FrostKeys.live
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(44.dp).then(
-            if (frostBar) Modifier.frostSurface(CircleShape, palette.func.copy(alpha = if (LocalBackdrop.current?.glassAll == true) 0.32f else 0.5f), palette.func)
+            if (videoBar) Modifier.clip(CircleShape).background(palette.func.copy(alpha = 0.35f))
+            else if (frostBar) Modifier.frostSurface(CircleShape, palette.func.copy(alpha = if (LocalBackdrop.current?.glassAll == true) 0.32f else 0.5f), palette.func)
             else Modifier.chipBackground(chipStyle, palette.func, CircleShape)
         )
     ) {

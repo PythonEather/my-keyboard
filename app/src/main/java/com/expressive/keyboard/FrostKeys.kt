@@ -2,13 +2,27 @@ package com.expressive.keyboard
 
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 
 /** True inside a keyboard that wants frosted keys over its sharp video wallpaper. */
 internal val LocalFrostKeys = staticCompositionLocalOf { false }
@@ -17,6 +31,14 @@ internal val LocalFrostKeys = staticCompositionLocalOf { false }
 internal object FrostKeys {
     /** True once the video is really drawn with frosted keys; only then the keys turn see-through. */
     var live by mutableStateOf(false)
+
+    /** A tiny blurred copy of the video, with the size of the video view. */
+    class Snap(val image: ImageBitmap, val viewW: Int, val viewH: Int)
+
+    @Volatile var snap: Snap? = null
+
+    /** Where a place in the window lies on the video view. */
+    fun local(c: LayoutCoordinates): Offset = c.positionInWindow() - origin
 
     /** left, top, right, bottom, corner radius of every key, in pixels of the video view. */
     @Volatile var rects = FloatArray(0)
@@ -59,4 +81,22 @@ internal object FrostKeys {
             rects = out
         }
     }
+}
+
+/** A panel over a video with frosted keys: see-through with a tint, the video thread blurs the video behind it. */
+internal fun Modifier.videoFrost(radius: Dp, color: Color, tint: Float = 0.55f): Modifier = composed {
+    val id = remember { Any() }
+    val holder = remember { CoordsHolder() }
+    val px = with(LocalDensity.current) { radius.toPx() }
+    DisposableEffect(id) { onDispose { FrostKeys.remove(id) } }
+    // the opening animation moves the panel without a new layout, so its place is read again while it runs
+    LaunchedEffect(id) {
+        repeat(45) {
+            withFrameNanos { }
+            holder.coords?.takeIf { it.isAttached }?.let { FrostKeys.put(id, it, px) }
+        }
+    }
+    onGloballyPositioned { holder.coords = it; FrostKeys.put(id, it, px) }
+        .clip(RoundedCornerShape(radius))
+        .drawBehind { drawRect(if (FrostKeys.live) color.copy(alpha = color.alpha * tint) else color) }
 }

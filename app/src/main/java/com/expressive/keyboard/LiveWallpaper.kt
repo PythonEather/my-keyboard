@@ -85,15 +85,16 @@ internal fun LiveWallpaperView(
     alpha: Float = 1f,
     scrim: Color = Color.Transparent,
     blurDp: Float = 0f,
-    frostKeys: Boolean = false
+    frostKeys: Boolean = false,
+    backBlurDp: Float = 0f
 ) {
     Box(modifier) {
         // the blurred and the plain view are set up differently, so switching between them makes a new one
         key(blurDp > 0f) {
             AndroidView(
                 modifier = Modifier.matchParentSize().graphicsLayer { this.alpha = alpha },
-                factory = { ctx -> LiveVideoView(ctx).also { it.blurDp = blurDp; it.frost = frostKeys; it.setClip(file.absolutePath, version) } },
-                update = { it.blurDp = blurDp; it.frost = frostKeys; it.setClip(file.absolutePath, version) },
+                factory = { ctx -> LiveVideoView(ctx).also { it.blurDp = blurDp; it.backDp = backBlurDp; it.frost = frostKeys; it.setClip(file.absolutePath, version) } },
+                update = { it.blurDp = blurDp; it.backDp = backBlurDp; it.frost = frostKeys; it.setClip(file.absolutePath, version) },
                 onRelease = { it.shutDown() }
             )
         }
@@ -117,6 +118,12 @@ internal class LiveVideoView(context: Context) : TextureView(context), TextureVi
         set(value) {
             field = value
             if (value > 0f) pipe?.strength = value
+        }
+
+    var backDp = 0f
+        set(value) {
+            field = value
+            pipe?.back = value
         }
 
     var frost = false
@@ -257,6 +264,7 @@ internal class LiveVideoView(context: Context) : TextureView(context), TextureVi
             }
         )
         made.frost = frost
+        made.back = backDp
         made.onFrost = { on -> if (pipe === made && frost) FrostKeys.live = on }
         pipe = made
     }
