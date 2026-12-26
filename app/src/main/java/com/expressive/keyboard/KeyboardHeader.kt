@@ -883,6 +883,11 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
     val context = LocalContext.current
     val chipStyle = LocalSkin.current?.chips
     val fg = chipStyle?.text ?: palette.onFunc
+    // Bold icons: the clipboard button shows how many entries are saved
+    val bold = BoldIcons.isOn(context)
+    val clips by androidx.compose.runtime.produceState(0, bold, state.panel, state.clipOffer) {
+        value = if (bold) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ClipStore.load(context, settings).size } else 0
+    }
     // 12.1.0 alpha 32: the list is built again only when what it reads changes (the plugins, their buttons, the language): all three are
     // state, so a change still redraws the toolbar. Off = at every redraw, as before.
     val cacheOn = remember { BetaPrefs.toolbarCache }
@@ -1108,7 +1113,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
                             morphPanel(id)?.let { panel -> PanelMorph.track(panel, it, palette.func) }
                         }
                 ) {
-                    ToolButton(def, selected || isDrag, palette, fg, buttonW) { click(id) }
+                    ToolButton(def, selected || isDrag, palette, fg, buttonW, if (id == "clipboard") clips else 0) { click(id) }
                 }
             }
         }
@@ -1120,7 +1125,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
 @Composable
 internal fun ToolButton(
     def: ToolDef, selected: Boolean, palette: KeyPalette, tint: Color,
-    width: androidx.compose.ui.unit.Dp = 40.dp, onClick: () -> Unit
+    width: androidx.compose.ui.unit.Dp = 40.dp, badge: Int = 0, onClick: () -> Unit
 ) {
     val color by animateColorAsState(if (selected) palette.onAccent else tint, tween(160), label = "toolFg")
     Box(
@@ -1132,6 +1137,14 @@ internal fun ToolButton(
             slot != null && def.icon != null -> SlotIcon(slot, color, 20.dp, selected) { Icon(def.icon, def.title, tint = color, modifier = Modifier.size(20.dp)) }
             def.spec != null -> SpecIcon(def.spec, color, 20.dp)
             def.icon != null -> Icon(def.icon, def.title, tint = color, modifier = Modifier.size(20.dp))
+        }
+        if (badge > 0) Box(
+            Modifier.align(Alignment.TopEnd).padding(top = 1.dp, end = 1.dp).background(color, androidx.compose.foundation.shape.RoundedCornerShape(5.dp)).padding(horizontal = 3.dp)
+        ) {
+            androidx.compose.material3.Text(
+                if (badge > 99) "99+" else "$badge", color = if (color.luminance() > 0.5f) Color.Black else Color.White,
+                fontSize = 9.sp, lineHeight = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1
+            )
         }
     }
 }

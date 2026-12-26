@@ -1,5 +1,6 @@
 package com.expressive.keyboard
 
+import androidx.compose.ui.platform.LocalContext
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -18,7 +19,6 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -269,7 +269,7 @@ object IconStore {
 fun SlotIcon(slot: String, tint: Color, size: Dp, pressed: Boolean = false, default: @Composable () -> Unit) {
     when (val c = IconStore.get(slot)) {
         // your own icon first, then a plugin's; with neither, the Expressive set (or the old Material icon when that is switched off)
-        null -> if (IconStore.expressive && ExpressiveIcons.has(slot)) ExpressiveIcon(slot, tint, size, pressed) else default()
+        null -> if (!BoldIcons.isOn(LocalContext.current) && IconStore.expressive && ExpressiveIcons.has(slot)) ExpressiveIcon(slot, tint, size, pressed) else default()
         is CustomIcon.Label -> IconLabel(c.text, tint, size)
         is CustomIcon.Picture -> Image(
             c.image, null, Modifier.size(size),
@@ -320,7 +320,7 @@ fun SpecIcon(spec: String, tint: Color, size: Dp) {
         spec == "@shift" -> GlyphIcon(Glyph.SHIFT, tint, size)
         spec == "@grid" -> GlyphIcon(Glyph.GRID, tint, size)
         spec.startsWith("@") -> {
-            val ex = if (IconStore.expressive) ExpressiveIcons.named(spec.drop(1)) else null
+            val ex = if (IconStore.expressive && !BoldIcons.isOn(LocalContext.current)) ExpressiveIcons.named(spec.drop(1)) else null
             if (ex != null) ExpressiveIcon(ex, tint, size)
             else NAMED_ICONS[spec.drop(1)]?.let { Icon(it, null, tint = tint, modifier = Modifier.size(size)) }
                 ?: IconLabel(spec.drop(1).take(2), tint, size)

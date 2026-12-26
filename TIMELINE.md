@@ -7,7 +7,8 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.2.1beta26 | 2026-12-26 | _not committed yet_ | |
+| 12.2.1beta27 | 2026-12-26 | _not committed yet_ | |
+| 12.2.1beta26 | 2026-12-26 | `773d611` | 12.2.1beta26: voice bar shader light |
 | 12.2.1beta25 | 2026-12-26 | `a01c953` | 12.2.1 beta 25: voice listening bar |
 | 12.2.1beta24 | 2026-12-26 | `4c4b096` | 12.2.1 beta 24: M3 MCP page, theme MCP fixes |
 | 12.2.1beta23 | 2026-12-26 | `cf3e286` | 12.2.1beta23: lighter glass keys, edit symbol pages |

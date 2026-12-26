@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta27
+
+New "Bold icons" switch (Icon look), off by default: a chunky, solid status bar style for app and toolbar icons, plus a saved entry count on the clipboard button. Your own custom icons stay, and turning it off brings the old icons back. Full notes: `release-notes/12.2.1beta27.md`.
+
 ## 12.2.1beta26
 
 The voice listening bar now has GPU shader light: a breathing glow by the mic, ribbons that follow your voice, and a sweep while the text is cleaned. With blur off it uses a solid accent-tinted surface. The ready and "didn’t catch that" messages moved inside the bar. Full notes: `release-notes/12.2.1beta26.md`.

@@ -417,6 +417,11 @@ internal fun IconsPage(settings: KeyboardSettings) {
     }
     SettingsSection("Icon look") {
         ToggleItem(
+            Icons.Rounded.Palette, uiL("Bold icons", "Жирные значки"),
+            uiL("Chunky status bar style for app and toolbar icons. Your own icons stay", "Крупные значки в стиле строки состояния. Свои значки остаются"),
+            BoldIcons.isOn(context)
+        ) { BoldIcons.set(context, it) }
+        ToggleItem(
             Icons.Rounded.AutoAwesome, "Expressive icons",
             "Two-tone icons in one drawing style for the toolbar and the keys. Off brings back the classic Google Material icons",
             IconStore.expressive

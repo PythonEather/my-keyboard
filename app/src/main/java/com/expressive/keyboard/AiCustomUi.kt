@@ -93,7 +93,7 @@ private fun CustomAiDialog(initial: CustomAi, onDismiss: () -> Unit, onSave: (Cu
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { androidx.compose.material3.Icon(Icons.Rounded.Hub, null) },
+        icon = { Icon(Icons.Rounded.Hub, null) },
         title = { Text(tr(if (initial.id.isEmpty()) "Свой ИИ-сервис" else "Изменить сервис")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -134,7 +134,7 @@ private fun CustomAiDialog(initial: CustomAi, onDismiss: () -> Unit, onSave: (Cu
                     visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
                         IconButton(onClick = { showKey = !showKey }) {
-                            androidx.compose.material3.Icon(if (showKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, tr("Показать ключ"))
+                            Icon(if (showKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, tr("Показать ключ"))
                         }
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -166,7 +166,7 @@ private fun CustomAiDialog(initial: CustomAi, onDismiss: () -> Unit, onSave: (Cu
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     if (testing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    else androidx.compose.material3.Icon(Icons.Rounded.NetworkCheck, null, Modifier.size(18.dp))
+                    else Icon(Icons.Rounded.NetworkCheck, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(tr(if (testing) "Проверяю…" else "Проверить подключение"))
                 }
