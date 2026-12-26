@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta28
+
+Settings are easier to find. The main menu is now four short groups with a line under each item saying what is inside. Related pages sit together: switch between them with the buttons at the top. Full notes: `release-notes/12.2.1beta28.md`.
+
 ## 12.2.1beta27
 
 New "Bold icons" switch (Icon look), off by default: a chunky, solid status bar style for app and toolbar icons, plus a saved entry count on the clipboard button. Your own custom icons stay, and turning it off brings the old icons back. Full notes: `release-notes/12.2.1beta27.md`.
