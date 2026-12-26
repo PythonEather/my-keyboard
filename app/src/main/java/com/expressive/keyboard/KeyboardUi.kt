@@ -957,6 +957,12 @@ internal fun KeyboardScreen(
             modifier = Modifier.fillMaxWidth()
                 .then(if (fullscreen) Modifier.align(Alignment.BottomCenter).onSizeChanged { keysPx = it.height } else Modifier)
                 .then(if (ModFx.layerActive) Modifier.modKeyboardLayer() else Modifier)
+                // over a video wallpaper the window is redrawn for every video frame: keep the keys as one finished picture,
+                // so a frame costs one image and not every shadow and fill of every key
+                .then(
+                    if (settings.liveBgVersion != 0L) Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    else Modifier
+                )
                 .edgeSwipeOneHand(settings, edgeContext, panel == ActivePanel.KEYBOARD && !settings.landscape)
                 .padding(horizontal = settings.sidePaddingDp.dp, vertical = gap),
             verticalArrangement = Arrangement.spacedBy(gap)
