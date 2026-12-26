@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta35
+
+The settings and Home screens are back to how they were in 12.2.1beta27.
+
 ## 12.2.1beta32
 
 Settings pages are short now: every page folds under its title and its sections fold into cards, one open at a time.

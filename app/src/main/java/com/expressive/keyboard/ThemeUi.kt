@@ -420,15 +420,16 @@ internal fun ThemesPage(settings: KeyboardSettings, onNavigate: (SettingsPage) -
 
     // 12.1.0 beta 92: the page is three screens picked by the tab bar. Themes and Custom are built in ThemesRedesign.kt;
     // the third tab (Auto) is added by MergedTab in MainActivity.
-    // null means the merged Look page: show all three parts
-    val openTab = LocalPageTabs.current?.selected
-    if (openTab == null || openTab == 0) ThemesGalleryTab(settings, onNavigate)
-    if (openTab == null || openTab == 1) ThemesCustomTab(
-        settings, onNavigate,
-        onImport = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*")) },
-        onDeleteSkin = { confirmDelete = it }
-    )
-    if (openTab == null || openTab == 2) SettingsLookSections()
+    when (LocalPageTabs.current?.selected ?: 0) {
+        0 -> ThemesGalleryTab(settings, onNavigate)
+        1 -> ThemesCustomTab(
+            settings, onNavigate,
+            onImport = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*")) },
+            onDeleteSkin = { confirmDelete = it }
+        )
+        2 -> SettingsLookSections()
+        else -> Unit
+    }
 
     confirmDelete?.let { p ->
         AlertDialog(

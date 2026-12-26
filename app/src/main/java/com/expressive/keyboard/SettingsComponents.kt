@@ -302,42 +302,27 @@ internal fun SettingsSection(title: String?, collapsible: Boolean = false, conte
     // tabbed pages: a section that is not in the open tab is not composed at all
     val tabs = LocalPageTabs.current
     if (tabs != null && !tabs.shows(title)) return
-    // 12.2.1 beta 32: a page is a list of section cards; a tap opens one section on its own and the others are gone until Back
-    val acc = LocalAccordion.current
-    val useAcc = acc != null && newLook && title != null
-    val host = LocalSubPageHost.current
-    if (host != null && newLook && title != null && useAcc) {
-        val label = plain(tr(title))
-        SubPageEntry(host, label, { TileGrid(content) }) { openPage -> NavCard(label, null, openPage) }
-        return
-    }
     // sections of a freshly opened tab settle in one after another; a section that appears later (a switch turned on) does not wait
-    val clean = LocalCleanSettings.current
-    val born = remember { SystemClock.uptimeMillis() }
-    val reveal = remember { Animatable(if (clean || (tabs != null && born - tabs.createdAt < 700L)) 0f else 1f) }
+    val reveal = remember { Animatable(if (tabs != null && SystemClock.uptimeMillis() - tabs.createdAt < 700L) 0f else 1f) }
     val order = remember { if (tabs != null) tabs.counter[0]++ else 0 }
     LaunchedEffect(Unit) {
         if (reveal.value < 1f) {
-            delay(order.coerceAtMost(5) * 55L)
+            delay(order.coerceAtMost(5) * 45L)
             reveal.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow))
         }
     }
     Column(
         Modifier.then(
-            if (tabs != null || clean) Modifier.graphicsLayer {
+            if (tabs != null) Modifier.graphicsLayer {
                 val r = reveal.value
                 alpha = r.coerceIn(0f, 1f)
-                translationY = (1f - r) * 40.dp.toPx()
-                scaleX = 0.94f + 0.06f * r
-                scaleY = 0.94f + 0.06f * r
+                translationY = (1f - r) * 28.dp.toPx()
             } else Modifier
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (newLook) {
-            SectionCard(
-                title, collapsible, open, { open = !open }, content
-            )
+            SectionCard(title, collapsible, open, { open = !open }, content)
         } else {
             if (title != null) {
                 Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -373,35 +358,6 @@ internal class SectionIndex {
 }
 
 internal val LocalSectionIndex = compositionLocalOf<SectionIndex?> { null }
-
-/** Marks a page whose sections are pages of their own (see SubPages.kt). */
-internal class SectionAccordion
-
-internal val LocalAccordion = compositionLocalOf<SectionAccordion?> { null }
-
-/** The "Short pages" switch (Settings home -> This screen). A state, so the pages change at once when it is flipped. */
-internal object CompactSettings {
-    var on by mutableStateOf(true)
-    private var loaded = false
-
-    fun load(context: Context) {
-        if (loaded) return
-        loaded = true
-        on = runCatching { BetaPrefs.prefs(context).getBoolean(BetaPrefs.COMPACT_SETTINGS, true) }.getOrDefault(true)
-    }
-
-    fun set(context: Context, value: Boolean) {
-        loaded = true
-        on = value
-        runCatching { BetaPrefs.setBool(context, BetaPrefs.COMPACT_SETTINGS, value) }
-    }
-}
-
-/** Pages that keep their own long layout: Home, What's new, the theme editor, Plugins, Diagnostics, About, Beta program, MCP. */
-internal val ACCORDION_SKIP = setOf(
-    SettingsPage.HOME, SettingsPage.WHATS_NEW, SettingsPage.THEME_EDITOR, SettingsPage.PLUGINS,
-    SettingsPage.DIAGNOSTICS, SettingsPage.ABOUT, SettingsPage.BETA_PROGRAM, SettingsPage.MCP
-)
 
 /** The colour of the section cards (Diagnostics -> Section card colour). [mode] is mix, primary, secondary, tertiary, neutral or custom. */
 @Immutable
@@ -443,8 +399,7 @@ internal fun SectionCard(title: String?, collapsible: Boolean, open: Boolean, on
     val cs = MaterialTheme.colorScheme
     val look = LocalSubpageLook.current
     val (tint, accent) = sectionTone(title)
-    val clean = LocalCleanSettings.current
-    val flat = LocalFlatSections.current || clean
+    val flat = LocalFlatSections.current
     val spec = remember(look?.wavy) { if (look?.wavy == true) WavySpec.of(ExpressiveShapePreset.COOKIE_12) else WavySpec.Circle }
     val index = LocalSectionIndex.current
     val ref = remember(title) { SectionRef(title ?: "") }
@@ -457,7 +412,7 @@ internal fun SectionCard(title: String?, collapsible: Boolean, open: Boolean, on
     Column(
         Modifier.fillMaxWidth()
             .onPlaced { ref.coords = it }
-            .clip(RoundedCornerShape(if (clean) 0.dp else if (flat) 24.dp else 36.dp))
+            .clip(RoundedCornerShape(if (flat) 24.dp else 36.dp))
             .background(if (flat) Color.Transparent else glassSurface(tint.copy(alpha = 0.55f)))
             .padding(if (flat) 0.dp else 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -470,19 +425,15 @@ internal fun SectionCard(title: String?, collapsible: Boolean, open: Boolean, on
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (!clean) Box(Modifier.size(if (flat) 14.dp else 22.dp).wavyBackground(spec, accent))
-                Text(plain(tr(title)), Modifier.weight(1f), style = if (clean) MaterialTheme.typography.titleSmall else if (flat) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = if (clean) cs.primary else cs.onSurface)
+                Box(Modifier.size(if (flat) 14.dp else 22.dp).wavyBackground(spec, accent))
+                Text(tr(title), Modifier.weight(1f), style = if (flat) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
                 if (collapsible) {
                     val turn by animateFloatAsState(if (open) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "sectionChevron")
                     Icon(Icons.Rounded.KeyboardArrowDown, null, tint = accent, modifier = Modifier.graphicsLayer { rotationZ = turn })
                 }
             }
         }
-        AnimatedVisibility(
-            visible = open,
-            enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + expandVertically(spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)),
-            exit = fadeOut(spring(stiffness = Spring.StiffnessMedium)) + shrinkVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium))
-        ) {
+        AnimatedVisibility(visible = open, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
             TileGrid(content)
         }
     }
@@ -491,7 +442,7 @@ internal fun SectionCard(title: String?, collapsible: Boolean, open: Boolean, on
 /** A row of pills under the page header that scrolls the page to a section. Only shown when the open page (or tab) has three sections or more. */
 @Composable
 internal fun SectionChips(index: SectionIndex, scroll: ScrollState) {
-    if (index.items.size < 3 || LocalAccordion.current != null) return
+    if (index.items.size < 3) return
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -596,7 +547,7 @@ private fun CardGroupItem(onClick: (() -> Unit)?, content: @Composable () -> Uni
 }
 
 @Composable
-internal fun IconBadge(icon: ImageVector, container: Color = if (LocalCleanSettings.current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer, tint: Color = if (LocalCleanSettings.current) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer, modifier: Modifier = Modifier) {
+internal fun IconBadge(icon: ImageVector, container: Color = MaterialTheme.colorScheme.secondaryContainer, tint: Color = MaterialTheme.colorScheme.onSecondaryContainer, modifier: Modifier = Modifier) {
     val look = LocalSubpageLook.current
     if (look != null) {
         // sub pages: a soft cookie shape (a circle when expressive shapes are off), the same family as the Home cards
@@ -614,7 +565,7 @@ internal fun ItemTitle(icon: ImageVector, title: String, subtitle: String?, badg
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         IconBadge(icon, modifier = badge)
         Column(Modifier.weight(1f)) {
-            Text(plain(tr(title)), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(tr(title), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             if (subtitle != null) {
                 Text(tr(subtitle), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -716,9 +667,9 @@ internal fun SliderItem(
             if (newLook) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     IconBadge(icon)
-                    Text(plain(tr(title)), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr(title), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        format(local), style = if (LocalCleanSettings.current) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                        format(local), style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary
                     )
                 }

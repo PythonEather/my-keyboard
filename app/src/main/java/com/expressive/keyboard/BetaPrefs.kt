@@ -51,8 +51,6 @@ internal object BetaPrefs {
     /** 12.1.0 beta 1: the outline of the cards on the main menu (off = flat), and how strong it is (10..100). Read when the menu opens. */
     const val MENU_OUTLINE = "menu_card_outline"
     const val MENU_OUTLINE_STRENGTH = "menu_card_outline_strength"
-    /** 12.2.1 beta 32: short settings pages (pages and sections fold, one open at a time). On by default; off = the old long pages. */
-    const val COMPACT_SETTINGS = "compact_settings"
 
     @Volatile private var sp: SharedPreferences? = null
 

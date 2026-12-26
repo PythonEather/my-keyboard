@@ -186,7 +186,7 @@ internal fun ExpandingSearch(query: String, onQueryChange: (String) -> Unit, pla
 /** The card at the top of every page except Home: a wavy icon and what the page is for. It settles in once. */
 @Composable
 internal fun PageHeader(page: SettingsPage, wavy: Boolean) {
-    if (page.subtitle.isBlank() || page in FLOATING_PAGES || LocalCleanSettings.current) return
+    if (page.subtitle.isBlank() || page in FLOATING_PAGES) return
     val cs = MaterialTheme.colorScheme
     val spec = remember(page, wavy) { if (wavy) WavySpec.of(page.shape) else WavySpec.Circle }
     val enter = remember { Animatable(0f) }

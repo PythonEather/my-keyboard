@@ -60,11 +60,7 @@ object SettingsSearch {
         if (lang == cacheLang) return
         pageEntries = SettingsPage.entries.filter { it != SettingsPage.HOME && it != SettingsPage.THEME_EDITOR }
             .map { Entry(tr(it.title), (tr(it.title) + "\u0000" + tr(it.subtitle) + "\u0000" + it.title).lowercase(), it) }
-        itemEntries = index.map { (t, p) ->
-            val shown = tr(t)
-            val easy = PLAIN_WORDS[shown] ?: shown
-            Entry(easy, (easy + "\u0000" + shown + "\u0000" + t).lowercase(), p)
-        }
+        itemEntries = index.map { (t, p) -> Entry(tr(t), (tr(t) + "\u0000" + t).lowercase(), p) }
         cacheLang = lang
     }
 

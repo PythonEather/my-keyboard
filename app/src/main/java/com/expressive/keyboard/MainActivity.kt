@@ -183,7 +183,7 @@ class MainActivity : ComponentActivity() {
                         Onboarding.finish(this@MainActivity)
                         onboarding = false
                         Onboarding.replay = false
-                    } else SubPageLayer { SettingsScreen(settings) }
+                    } else SettingsScreen(settings)
                 }
             }
         }
@@ -339,7 +339,6 @@ private fun SettingsScreenBody(settings: KeyboardSettings) {
                 AnimatedContent(
                     targetState = detail,
                     transitionSpec = { AppTransitions.detail(AppTransitions.norm(settings.animApp)) },
-                    contentKey = { hubKey(it) },
                     label = "detailPane"
                 ) { p ->
                     Box(pageBlur()) {
@@ -353,18 +352,15 @@ private fun SettingsScreenBody(settings: KeyboardSettings) {
         }
         return
     }
-    val subPages = LocalSubPageHost.current
-    LaunchedEffect(page) { subPages?.closeAll() }
     androidx.activity.compose.BackHandler(enabled = page != SettingsPage.HOME) {
         page = page.parent
     }
     AnimatedContent(
         targetState = page,
         transitionSpec = {
-            val forward = initialState == targetState.parent || initialState == SettingsPage.HOME || isHubForward(initialState, targetState)
+            val forward = initialState == targetState.parent || initialState == SettingsPage.HOME
             AppTransitions.page(AppTransitions.norm(settings.animApp), forward)
         },
-        contentKey = { hubKey(it) },
         label = "settingsPage"
     ) { p ->
         Box(Modifier.fillMaxSize().then(pageBlur()).background(settingsPageBg()), contentAlignment = Alignment.TopCenter) {
@@ -394,15 +390,12 @@ internal fun SettingsPageScaffold(
     val tabDefs = remember(page) { PageTabs.of(page) }
     var tabIndex by androidx.compose.runtime.saveable.rememberSaveable(page) { mutableStateOf(0) }
     val tabInfo = remember(tabDefs, tabIndex) { tabDefs?.let { PageTabsInfo(it, tabIndex.coerceIn(0, it.lastIndex), PageTabs.pinned(page)) } }
-    val pageScroll = key(page) { rememberScrollState() }
+    val pageScroll = rememberScrollState()
     // 12.2.0 beta 56: on pages with the floating bar the test field opens from the button beside the bar
     var tryOpen by remember(page) { mutableStateOf(false) }
     val tryFocus = remember { FocusRequester() }
     // the sections of the open page (and tab) for the jump bar under the header
     val sections = remember(page, tabIndex) { SectionIndex() }
-    CompactSettings.load(LocalContext.current)
-    val compactOn = CompactSettings.on
-    val accordion = remember(page, tabIndex, compactOn) { if (!compactOn || page in ACCORDION_SKIP) null else SectionAccordion() }
     LaunchedEffect(tabIndex) { pageScroll.animateScrollTo(0) }
     // The page body (often hundreds of items in one column) used to be built in the very first frame of the slide, so
     // opening a page waited for all of it. Now the bar and the slide start at once and the body is built two frames later
@@ -432,8 +425,6 @@ internal fun SettingsPageScaffold(
             runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.NEW_LOOK, true) }.getOrDefault(true)
     }
     val cardTint = remember(page) { readCardTint(appContext) }
-    val clean = newLook && page != SettingsPage.PLUGINS && page != SettingsPage.DIAGNOSTICS && page != SettingsPage.BETA_PROGRAM
-    val rise by animateFloatAsState(if (bodyReady) 0f else 1f, spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow), label = "bodyRise")
     // 12.1.0 alpha 35: wavy sliders (Diagnostics), read when a page opens
     val effectsOpen = page == SettingsPage.COLORS && tabIndex == COLORS_EFFECTS_TAB
     val wavySliders = BetaPrefs.wavySliders || page in EXPRESSIVE_PAGES || effectsOpen
@@ -441,8 +432,7 @@ internal fun SettingsPageScaffold(
     // 12.1.0 alpha 31: "Fading top bar" (Themes -> App). The header floats over the page; a page with fixed parts above its scrolling part starts
     // below the header, a page without them (the main menu) scrolls under it.
     val fadeBar = remember(page) { runCatching { BetaPrefs.prefs(appContext).getBoolean(BetaPrefs.FADE_TOP_BAR, true) }.getOrDefault(true) }
-    val hubFamily = hubFamilyOf(page)?.takeIf { it.pages.size == 1 }
-    val fixedAbove = newLook || showTest || tabInfo != null || page == SettingsPage.ANIMATIONS || hubFamily != null
+    val fixedAbove = newLook || showTest || tabInfo != null || page == SettingsPage.ANIMATIONS
     // 12.1.0 alpha 35: on phones the main menu draws its own header (the big title and the round search button), see HomeMenu.kt
     val ownHeader = page == SettingsPage.HOME && selected == null
     var headerPx by remember { mutableStateOf(0) }
@@ -454,7 +444,7 @@ internal fun SettingsPageScaffold(
         topBar = {
             if (ownHeader) { /* the main menu draws its own header */ }
             else if (fadeBar) { /* the header is drawn over the page below */ }
-            else if (newLook) CompactHeader(hubFamily?.title?.text ?: page.title, showBack) { onNavigate(page.parent) }
+            else if (newLook) CompactHeader(page.title, showBack) { onNavigate(page.parent) }
             else LargeTopAppBar(
                 title = { Text(tr(page.title), fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
@@ -498,14 +488,11 @@ internal fun SettingsPageScaffold(
             // 12.1.0 beta 92: the Themes page pins a short "Now wearing" strip instead of the big picture
             if (newLook && bodyReady && page == SettingsPage.THEMES) NowWearingStrip(settings, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             else if (newLook && bodyReady && page in DOCK_PAGES) PreviewDock(settings, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            if (newLook && !clean && bodyReady && page !in CONCEPT_PAGES && page != SettingsPage.ANIMATIONS) SectionChips(sections, pageScroll)
+            if (newLook && bodyReady && page !in CONCEPT_PAGES && page != SettingsPage.ANIMATIONS) SectionChips(sections, pageScroll)
             Column(
                 modifier = Modifier.fillMaxSize().onPlaced { sections.viewport = it }
                     .verticalScroll(pageScroll).padding(horizontal = 16.dp).navigationBarsPadding()
-                    .graphicsLayer {
-                        alpha = bodyAlpha
-                        if (clean) translationY = rise * 40.dp.toPx()
-                    },
+                    .graphicsLayer { alpha = bodyAlpha },
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 Spacer(Modifier.height(if (fadeBar && !fixedAbove) headerDp + 4.dp else 4.dp))
@@ -513,9 +500,8 @@ internal fun SettingsPageScaffold(
                 val expressiveLook = DesignStyle.keepsExpressiveSettings(settings.designStyle) && settings.shapeAmount == ShapeAmount.FULL
                 val subLook = remember(page, expressiveLook) { if (page == SettingsPage.HOME) null else SubpageLook(expressiveLook) }
                 // every page except Home gets the new look (see SettingsRedesign.kt)
-                CompositionLocalProvider(LocalCleanSettings provides clean, LocalWavySliders provides wavySliders, LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalAccordion provides accordion, LocalCardTint provides cardTint, LocalFlatSections provides (page in FLOATING_PAGES), LocalWavePhase provides wavePhase) {
+                CompositionLocalProvider(LocalWavySliders provides wavySliders, LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint, LocalFlatSections provides (page in FLOATING_PAGES), LocalWavePhase provides wavePhase) {
                     if (page != SettingsPage.HOME && page != SettingsPage.WHATS_NEW && page != SettingsPage.THEMES) PageHeader(page, expressiveLook)
-                    if (clean) SettingsHero(page)
                     if (page == SettingsPage.LANGUAGES && (tabInfo?.selected ?: 0) == 0) {
                         val names = Languages.enabled(settings).size
                         BetaHero(uiL("$names active", "Активно: $names"), uiL("Layouts and suggestion dictionaries", "Раскладки и словари подсказок"), Icons.Rounded.Language)
@@ -588,7 +574,7 @@ internal fun SettingsPageScaffold(
         if (ownHeader) HomeDockBar(pageScroll, { sections.viewport }, Modifier.align(Alignment.BottomCenter))
         if (ownHeader) HomeStatusScrim(Modifier.align(Alignment.TopStart))
         else if (fadeBar) {
-            FadingHeader(hubFamily?.title?.text ?: page.title, showBack, cs.surfaceContainer, { headerPx = it }, Modifier.align(Alignment.TopStart)) { onNavigate(page.parent) }
+            FadingHeader(page.title, showBack, cs.surfaceContainer, { headerPx = it }, Modifier.align(Alignment.TopStart)) { onNavigate(page.parent) }
         }
         }
     }
@@ -756,6 +742,18 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
                         for (p in pins) CategoryTile(p, i++, selected = p == selected || p == selected?.parent, expressive = expressive) { onNavigate(p) }
                     }
                 }
+                if (grid) {
+                    HomeWideCard(
+                        Icons.Rounded.Edit, tr("Arrange important settings"),
+                        uiL("Pin pages to the top, drag into your order", "Закрепите страницы сверху и расставьте по порядку"),
+                        3, expressive, clock, ord++
+                    ) { editingPins = true }
+                } else SettingsSection(null) {
+                    ActionItem(
+                        Icons.Rounded.Edit, "Arrange important settings", "Pin pages to the top and drag them into your order",
+                        onClick = { editingPins = true }
+                    )
+                }
             }
         }
         if (!editingPins) {
@@ -803,11 +801,6 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
                     }
                 }
             }
-            if (arranger == null) HomeWideCard(
-                Icons.Rounded.Edit, tr("Arrange important settings"),
-                uiL("Pin pages to the top, drag into your order", "Закрепите страницы сверху и расставьте по порядку"),
-                3, expressive, clock, ord++
-            ) { editingPins = true }
             // on phones the language switcher moved from the top (it was a big card on every visit) to the bottom
             if (grid) SettingsSection(null) { AppLanguageItem(settings) }
             HomeLookSection(settings)

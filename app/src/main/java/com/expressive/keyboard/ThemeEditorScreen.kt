@@ -244,10 +244,6 @@ internal fun ThemeEditorScreen(settings: KeyboardSettings, onNavigate: (Settings
     }
 
     val error = remember(json) { ThemeEditor.error() }
-    val subPageTop: @Composable () -> Unit = {
-        DayNight()
-        if (!ThemeEditor.liveInput) KeyboardHelper(settings) { showKeyboard() }
-    }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         // an invisible text field: it is what brings up the real keyboard
@@ -288,7 +284,6 @@ internal fun ThemeEditorScreen(settings: KeyboardSettings, onNavigate: (Settings
         TabBar(tab) { tab = it }
         if (error != null) Text(error, Modifier.padding(horizontal = 16.dp), color = cs.error, style = MaterialTheme.typography.bodySmall)
 
-        CompositionLocalProvider(LocalSubPageTop provides subPageTop) {
         AnimatedContent(
             targetState = tab,
             transitionSpec = {
@@ -314,7 +309,6 @@ internal fun ThemeEditorScreen(settings: KeyboardSettings, onNavigate: (Settings
                 }
                 Spacer(Modifier.height(24.dp))
             }
-        }
         }
     }
 
@@ -400,14 +394,6 @@ private fun HelpCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    val host = LocalSubPageHost.current
-    if (host != null) {
-        SubPageEntry(host, title, {
-            Text(help, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
-        }) { openPage -> NavCard(title, help, openPage) }
-        return
-    }
     var open by rememberSaveable(id) { mutableStateOf(startOpen) }
     val turn by animateFloatAsState(if (open) 180f else 0f, spring(dampingRatio = 0.6f), label = "cardArrow")
     Surface(shape = RoundedCornerShape(26.dp), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
