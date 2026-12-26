@@ -959,7 +959,8 @@ internal fun DrawScope.drawSkinKey(
     // тень: нажатая клавиша «прижимается» к фону; свечение у контура горит всегда, у остальных — при нажатии
     // beta 8: flat glass has no shadow and no glow
     val flatGlass = material == SkinMaterial.GLASS && backdrop?.flatGlass == true
-    val shadow = if (flatGlass) 0f else st.shadow ?: if (material == SkinMaterial.NEUMORPH) 7f else 0f
+    // a drop shadow under a see-through key shows as a second outline, and it costs a big picture per key
+    val shadow = if (material == SkinMaterial.GLASS) 0f else st.shadow ?: if (material == SkinMaterial.NEUMORPH) 7f else 0f
     val glowPx = 12.dp.toPx()
     val hl = PressFx.highlight
     val shadowColor = st.shadowColor ?: if (material == SkinMaterial.NEUMORPH) Color.Black.copy(alpha = if (dark) 0.55f else 0.22f)
@@ -989,10 +990,13 @@ internal fun DrawScope.drawSkinKey(
     }
     if ((part and SKIN_SHADOW) != 0 && (shadowDp > 0f || (!flatGlass && st.glow != null))) {
         val draw: DrawScope.() -> Unit = {
+            val restGlow = material == SkinMaterial.OUTLINE && st.glow != null
             if (p < 0.01f) {
                 // в покое — готовая картинка теней; живые тени — только у нажатой клавиши
-                val pad = (shadowDp.dp.toPx() * 2.5f + glowPx * 2f + if (dyn) 6.dp.toPx() else 0f).coerceAtLeast(1f)
-                restShadows(c, listOf(size.width, size.height, r, st, dark, dsx, dsy, shadowDp), pad) { shadows(it, 0f) }
+                if (shadowDp > 0f || restGlow) {
+                    val pad = (shadowDp.dp.toPx() * 2.5f + (if (restGlow) glowPx * 2f else 0f) + if (dyn) 6.dp.toPx() else 0f).coerceAtLeast(1f)
+                    restShadows(c, listOf(size.width, size.height, r, st, dark, dsx, dsy, shadowDp), pad) { shadows(it, 0f) }
+                }
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 drawIntoCanvas { shadows(it.nativeCanvas, p) }
             }
@@ -1132,6 +1136,10 @@ private fun DrawScope.drawGlass(
     rest: Boolean = false
 ) {
     if (g.opacity >= 0.99f) return drawGlassBody(st, g, pressed, p, ph, rect, r, c, backdrop, keyPos, dark, rest)
+    // at rest the two draws take the opacity themselves, a layer per key and per frame is very slow on weak GPUs
+    if (rest && Build.VERSION.SDK_INT < 33) {
+        return drawGlassBody(st, g, pressed, p, ph, rect, r, c, backdrop, keyPos, dark, rest, g.opacity.coerceIn(0f, 1f))
+    }
     // клавиша целиком полупрозрачная: рисуем в слой и накладываем с нужной непрозрачностью
     val paint = Paint().apply { alpha = g.opacity.coerceIn(0f, 1f) }
     drawIntoCanvas { cv ->
@@ -1153,7 +1161,8 @@ private fun DrawScope.drawGlassBody(
     backdrop: Backdrop?,
     keyPos: () -> Offset?,
     dark: Boolean,
-    rest: Boolean
+    rest: Boolean,
+    alpha: Float = 1f
 ) {
     val flat = backdrop?.flatGlass == true
     val bmp = backdrop?.bitmap
@@ -1167,7 +1176,7 @@ private fun DrawScope.drawGlassBody(
             GlassShader.draw(this, c, bmp, s, pos, rect, r, zoom, g)
         } else if (!flat && Build.VERSION.SDK_INT < 33 && (g.liquid > 0.01f || g.refraction > 0.01f) &&
             backdrop.gpuGlass &&
-            drawGpuGlass(c, bmp, s, pos, rect, r, g, p, dark, backdrop.overWindowBlur)
+            drawGpuGlass(c, bmp, s, pos, rect, r, g, p, dark, backdrop.overWindowBlur, alpha)
         ) {
             // Android 8-12: the same bevel refraction, shaded by OpenGL ES (GlGlass.kt)
         } else {
@@ -1185,11 +1194,11 @@ private fun DrawScope.drawGlassBody(
                 c.matrix.postTranslate(-pos.x, -pos.y)
                 c.matrix.postScale(z, z, rect.center.x, rect.center.y)
                 bs.setLocalMatrix(c.matrix)
-                drawPath(c.path, ShaderBrush(bs))
+                drawPath(c.path, ShaderBrush(bs), alpha = alpha)
             }
         }
     }
-    if (rest) drawGlassOverlayShared(st, g, pressed, ph, rect, r, c, dark, bmp != null, flat)
+    if (rest) drawGlassOverlayShared(st, g, pressed, ph, rect, r, c, dark, bmp != null, flat, alpha)
     else drawGlassOverlay(st, g, pressed, p, ph, rect, c, dark, bmp != null, flat)
 }
 
@@ -1199,7 +1208,7 @@ private fun DrawScope.drawGlassBody(
  */
 private fun DrawScope.drawGpuGlass(
     c: SkinKeyCache, bmp: ImageBitmap, s: Float, pos: Offset, rect: Rect, r: Float, g: GlassSpec, p: Float,
-    dark: Boolean, overWindowBlur: Boolean
+    dark: Boolean, overWindowBlur: Boolean, alpha: Float = 1f
 ): Boolean {
     // beta 16: pictures are shaded on another thread; this draws again when they arrive
     GlGlass.observe()
@@ -1226,7 +1235,7 @@ private fun DrawScope.drawGpuGlass(
     // the stronger lens under the finger: the finished picture grown a little, so typing costs no GPU shading
     if (p > 0.001f) c.matrix.postScale(1f + 0.04f * p, 1f + 0.04f * p, rect.center.x, rect.center.y)
     shader.setLocalMatrix(c.matrix)
-    drawPath(c.path, ShaderBrush(shader))
+    drawPath(c.path, ShaderBrush(shader), alpha = alpha)
     return true
 }
 
@@ -1245,7 +1254,8 @@ private fun DrawScope.drawGlassOverlayShared(
     c: SkinKeyCache,
     dark: Boolean,
     hasBackdrop: Boolean,
-    flat: Boolean
+    flat: Boolean,
+    alpha: Float = 1f
 ) {
     // room for the outer half of the outlines
     val pad = 2.dp.toPx().roundToInt()
@@ -1284,7 +1294,7 @@ private fun DrawScope.drawGlassOverlayShared(
         c.overlayDensity = density
         c.overlayRect = rect
     }
-    drawImage(picture, topLeft = Offset(-pad.toFloat(), -pad.toFloat()))
+    drawImage(picture, topLeft = Offset(-pad.toFloat(), -pad.toFloat()), alpha = alpha)
 }
 
 /** Everything over the cut of the blurred picture: tint, haze, grain, lens, press colour, finger glow, highlights, rim. Flat glass keeps the tint (and the haze if there is no picture). */

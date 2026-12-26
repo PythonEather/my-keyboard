@@ -145,6 +145,7 @@ internal fun EditKey(
     onResizeEnd: () -> Unit,
     onDrop: (String) -> Boolean,
     modifier: Modifier,
+    onTap: (() -> Unit)? = null,
     content: @Composable (Modifier) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -156,6 +157,7 @@ internal fun EditKey(
     val resize by rememberUpdatedState(onResize)
     val resizeEnd by rememberUpdatedState(onResizeEnd)
     val drop by rememberUpdatedState(onDrop)
+    val tap by rememberUpdatedState(onTap)
     var width by remember { mutableFloatStateOf(1f) }
     var height by remember { mutableFloatStateOf(1f) }
     val slack = with(LocalDensity.current) { 14.dp.toPx() }
@@ -210,7 +212,7 @@ internal fun EditKey(
         // hold and drag: move
         Box(
             Modifier.matchParentSize()
-                .pointerInput(id) { detectTapGestures { } }
+                .pointerInput(id) { detectTapGestures { tap?.invoke() } }
                 .pointerInput(id) {
                     detectDragGesturesAfterLongPress(
                         onDragStart = {

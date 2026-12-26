@@ -959,8 +959,9 @@ internal fun KeyboardScreen(
                 .then(if (ModFx.layerActive) Modifier.modKeyboardLayer() else Modifier)
                 // over a video wallpaper the window is redrawn for every video frame: keep the keys as one finished picture,
                 // so a frame costs one image and not every shadow and fill of every key
+                // glass keys too: an animation above them then does not draw every key again
                 .then(
-                    if (settings.liveBgVersion != 0L) Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    if (settings.liveBgVersion != 0L || LocalSkin.current?.usesGlass == true) Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     else Modifier
                 )
                 .edgeSwipeOneHand(settings, edgeContext, panel == ActivePanel.KEYBOARD && !settings.landscape)
@@ -1288,6 +1289,10 @@ internal fun KeyGrid(
                                 id = editId, order = rowIndex * 3 + keyIndex, weight = key.weight, rowWeight = rowTotal, rowScale = rowScale,
                                 wiggle = wiggle, enter = editEnter, palette = palette,
                                 onTick = { actions.keyTick() },
+                                // ?123, =\< and ABC still switch the page while the keys are edited
+                                onTap = if (key.type == KeyType.MODE_SYMBOLS || key.type == KeyType.SYMBOLS_PAGE) {
+                                    { actions.commitKey(key, key.label) }
+                                } else null,
                                 onResize = { w, h -> KeyEdit.draft = layoutId to (sizes + (editId to w) + (rowName to h)) },
                                 onResizeEnd = {
                                     KeyEdit.draft?.let { (id, map) ->

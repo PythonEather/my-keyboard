@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta23
+
+Lighter glass keys, no extra outline under them, edit keys on symbol pages. Full notes: `release-notes/12.2.1beta23.md`.
+
 ## 12.2.1beta22
 
 Less lag with a video wallpaper. Full notes: `release-notes/12.2.1beta22.md`.
