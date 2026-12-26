@@ -80,9 +80,17 @@ private fun keepPictures(new: Any?, old: Any?) {
 private fun read(store: McpThemeStore, id: String): JSONObject = store.json(id)?.let { JSONObject(it) }
     ?: throw McpError("E_NOT_FOUND", "There is no theme \"$id\".", "Call list_themes for the ids.")
 
+/** Built-in themes carry this app-only flag. A copy of one must not be refused because of it. */
+private const val APP_ONLY = "enabledByDefault"
+
+/** Some AI apps send an object argument as JSON text. */
+private fun obj(a: JSONObject, key: String): JSONObject? =
+    a.optJSONObject(key) ?: (a.opt(key) as? String)?.let { runCatching { JSONObject(it) }.getOrNull() }
+
 /** The only way a theme gets written: checked fields, a user id, never over something that is not a theme. */
 private fun write(store: McpThemeStore, theme: JSONObject): String {
     needWrite(store)
+    theme.remove(APP_ONLY)
     val extra = theme.keys().asSequence().filter { it !in TOP_FIELDS }.toList()
     if (extra.isNotEmpty()) throw McpError("E_DENIED", "A theme cannot have these fields: ${extra.joinToString()}.", "Send only ${TOP_FIELDS.joinToString()}.")
     if (theme.optJSONObject("skin") == null) throw McpError("E_ARGS", "A theme needs a \"skin\" object.", "Call theme_docs.")
@@ -112,12 +120,12 @@ internal fun mcpThemeTools(store: McpThemeStore): List<McpTool> = listOf(
     },
     McpTool("read_theme", "Read a theme", "The JSON of one theme. Pictures show as <keep>.",
         """{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}""", "Arguments: `id`.") { a ->
-        read(store, args(a, "id")).also { hidePictures(it) }.toString(2)
+        read(store, args(a, "id")).also { it.remove(APP_ONLY); hidePictures(it) }.toString(2)
     },
     McpTool("write_theme", "Write a theme", "Creates or replaces one of the user's themes. Needs Write. Set apply true to put it on the keyboard.",
         """{"type":"object","properties":{"theme":{"type":"object","description":"The whole theme, see theme_docs."},"apply":{"type":"boolean"}},"required":["theme"],"additionalProperties":false}""",
         "Arguments: `theme`, `apply`.", readOnly = false) { a ->
-        val theme = a.optJSONObject("theme") ?: throw McpError("E_ARGS", "Missing argument \"theme\".", "Send the theme as an object.")
+        val theme = obj(a, "theme") ?: throw McpError("E_ARGS", "Missing argument \"theme\".", "Send the theme as an object.")
         val id = write(store, theme)
         if (a.optBoolean("apply")) store.apply(id)
         "Saved $id" + if (a.optBoolean("apply")) " and applied it." else "."
@@ -127,10 +135,11 @@ internal fun mcpThemeTools(store: McpThemeStore): List<McpTool> = listOf(
         "Arguments: `id`, `changes`.", readOnly = false) { a ->
         needWrite(store)
         val theme = read(store, args(a, "id"))
-        val changes = a.optJSONObject("changes") ?: throw McpError("E_ARGS", "Missing argument \"changes\".", "Send {\"keys.*.radius\": 16}.")
+        val changes = obj(a, "changes") ?: throw McpError("E_ARGS", "Missing argument \"changes\".", "Send {\"keys.*.radius\": 16}.")
         val skin = theme.optJSONObject("skin") ?: JSONObject().also { theme.put("skin", it) }
         for (path in changes.keys()) {
-            val parts = path.split('.').filter { it.isNotEmpty() }
+            // "skin.colors.accent" means the same as "colors.accent"; without this it made skin.skin and changed nothing
+            val parts = path.removePrefix("skin.").split('.').filter { it.isNotEmpty() }
             if (parts.isEmpty()) continue
             var at: JSONObject = skin
             for (p in parts.dropLast(1)) at = at.optJSONObject(p) ?: JSONObject().also { at.put(p, it) }

@@ -18,7 +18,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -39,8 +38,7 @@ internal fun McpHubPage() {
             uiL("Let an AI app on this phone help you. Turn the server on, then pick what it may use.", "Пусть ИИ-приложение на этом телефоне помогает вам. Включите сервер и выберите, что ему можно."),
             style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant
         )
-        // the server panel is made for a dark page
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color(0xFF0B0B10))) { McpPanel(logs = false) }
+        McpPanel(logs = false)
         McpToolSet(
             McpSwitches.LIGHT, Icons.Rounded.ViewInAr, "PocketLight MCP",
             uiL("Games and 3D projects", "Игры и 3D-проекты"), tools, off, change
@@ -53,7 +51,7 @@ internal fun McpHubPage() {
             McpSwitches.THEME, Icons.Rounded.Brush, uiL("Theme editor MCP", "MCP редактора тем"),
             uiL("Make and change themes", "Создавать и менять темы"), tools, off, change
         )
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color(0xFF0B0B10))) { McpPanel(logs = true) }
+        McpPanel(logs = true)
     }
 }
 

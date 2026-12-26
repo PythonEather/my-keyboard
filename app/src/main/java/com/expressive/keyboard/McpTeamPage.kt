@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -41,12 +42,13 @@ import kotlinx.coroutines.delay
  * A permission belongs to one slot at a time: turning it on for a second slot asks whether to take it from the first. Below the slots
  * the page shows the board (tasks and the newest notes) and has a note box, so the user can send a note to one slot or to all.
  */
-private val TEAM_CARD = Color(0xFF121218)
-private val TEAM_ITEM = Color(0xFF1A1A22)
-private val TEAM_BLUE = Color(0xFF8CB4F0)
-private val TEAM_MUTED = Color(0xFFA1A1AA)
-private val TEAM_OK = Color(0xFF86D9A0)
-private val TEAM_BAD = Color(0xFFFF8A80)
+private val TEAM_CARD: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainerLow
+private val TEAM_ITEM: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainerHigh
+private val TEAM_BLUE: Color @Composable get() = MaterialTheme.colorScheme.tertiary
+private val TEAM_MUTED: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+private val TEAM_OK: Color @Composable get() = MaterialTheme.colorScheme.primary
+private val TEAM_BAD: Color @Composable get() = MaterialTheme.colorScheme.error
+private val TEAM_TEXT: Color @Composable get() = MaterialTheme.colorScheme.onSurface
 
 private fun teamCopy(context: Context, label: String, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -67,7 +69,7 @@ private fun seenText(at: Long): String {
 private fun permLabel(p: String): String = when (p) {
     McpTeam.SCRIPTS -> uiL("Write scripts (.lua, .js)", "Писать скрипты (.lua, .js)")
     McpTeam.SCENES -> uiL("Write scenes and maps", "Писать сцены и карты")
-    McpTeam.ASSETS -> uiL("Models, textures, shaders, sounds", "Модели, текстуры, шейдеры, звуки")
+    McpTeam.ASSETS -> uiL("Models, textures, shaders, sounds, themes", "Модели, текстуры, шейдеры, звуки, темы")
     else -> uiL("Play, stop, undo, switch on and off", "Запуск, остановка, отмена, включение")
 }
 
@@ -94,10 +96,10 @@ internal fun McpTeamCard() {
     val notes = remember(tick) { McpTeam.recentNotes(8) }
 
     Column(
-        Modifier.fillMaxWidth().background(TEAM_CARD, RoundedCornerShape(12.dp)).padding(12.dp),
+        Modifier.fillMaxWidth().background(TEAM_CARD, RoundedCornerShape(28.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(uiL("AI team", "Команда ИИ"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Text(uiL("AI team", "Команда ИИ"), color = TEAM_TEXT, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text(
             uiL(
                 "Give each AI its own slot link instead of the main link. You accept an AI when it connects, and it can only do what its switches allow. A permission belongs to one slot at a time. The main link above keeps full access.",
@@ -112,7 +114,7 @@ internal fun McpTeamCard() {
             Button(onClick = { newName = ""; askName = true }) { Text(uiL("Add AI slot", "Добавить слот ИИ"), fontSize = 13.sp) }
         }
 
-        Text(uiL("Board", "Доска"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(uiL("Board", "Доска"), color = TEAM_TEXT, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         if (tasks.isEmpty() && notes.isEmpty()) {
             Text(uiL("No tasks or notes yet. The AIs use the tools team_board, post_note, read_notes and claim_task.", "Задач и заметок пока нет. ИИ используют инструменты team_board, post_note, read_notes и claim_task."), color = TEAM_MUTED, fontSize = 12.sp)
         }
@@ -130,25 +132,17 @@ internal fun McpTeamCard() {
             ),
             color = TEAM_MUTED, fontSize = 12.sp
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (m in listOf(5, 10, 20, 30)) {
-                if (McpTeam.staleSeconds == m * 60) Button(onClick = {}) { Text("$m min", fontSize = 12.sp) }
-                else OutlinedButton(onClick = { McpTeam.setStale(m * 60); teamLog("stale time", "$m min"); tick++ }) { Text("$m min", fontSize = 12.sp) }
-            }
+        ButtonGroup(listOf(5, 10, 20, 30).map { "$it" to "$it min" }, (McpTeam.staleSeconds / 60).toString()) { m ->
+            McpTeam.setStale(m.toInt() * 60); teamLog("stale time", "$m min"); tick++
         }
         for (n in notes) {
             Text("${n.from} → ${n.to}: ${n.text}", color = TEAM_MUTED, fontSize = 12.sp)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(uiL("To", "Кому"), color = TEAM_MUTED, fontSize = 12.sp)
-            for (r in listOf("all") + slots.map { it.id }) {
-                if (r == noteTo) Button(onClick = { noteTo = r }) { Text(r, fontSize = 12.sp) }
-                else OutlinedButton(onClick = { noteTo = r }) { Text(r, fontSize = 12.sp) }
-            }
-        }
+        Text(uiL("To", "Кому"), color = TEAM_MUTED, fontSize = 12.sp)
+        ButtonGroup((listOf("all") + slots.map { it.id }).map { it to it }, noteTo) { noteTo = it }
         OutlinedTextField(
             value = noteText, onValueChange = { noteText = it.take(500) },
-            label = { Text(uiL("Note from you", "Заметка от вас")) }, modifier = Modifier.fillMaxWidth()
+            label = { Text(uiL("Note from you", "Заметка от вас")) }, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
@@ -244,7 +238,7 @@ internal fun McpTeamCard() {
 private fun TeamSlot(s: McpSlotInfo, onChange: () -> Unit, onTake: (String, String) -> Unit, onRemove: (String) -> Unit) {
     val context = LocalContext.current
     Column(
-        Modifier.fillMaxWidth().background(TEAM_ITEM, RoundedCornerShape(10.dp)).padding(10.dp),
+        Modifier.fillMaxWidth().background(TEAM_ITEM, RoundedCornerShape(20.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         val status: String
@@ -258,7 +252,7 @@ private fun TeamSlot(s: McpSlotInfo, onChange: () -> Unit, onTake: (String, Stri
             s.state == McpTeam.ACCEPTED -> { status = uiL("Accepted", "Принят"); statusColor = TEAM_OK }
             else -> { status = uiL("Waiting for an AI to connect", "Ждёт подключения ИИ"); statusColor = TEAM_MUTED }
         }
-        Text(s.label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(s.label, color = TEAM_TEXT, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         Text(status, color = statusColor, fontSize = 12.sp)
         val silent = s.state == McpTeam.ACCEPTED && !s.paused && s.lastSeen > 0L && McpTeam.clock() - s.lastSeen > McpTeam.staleSeconds * 1000L
         Text(
@@ -281,7 +275,7 @@ private fun TeamSlot(s: McpSlotInfo, onChange: () -> Unit, onTake: (String, Stri
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     permLabel(p) + (if (holder != null && holder != s.id) "  ($holder)" else ""),
-                    color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f)
+                    color = TEAM_TEXT, fontSize = 13.sp, modifier = Modifier.weight(1f)
                 )
                 Switch(checked = p in s.perms, onCheckedChange = { on ->
                     if (on) {
@@ -296,7 +290,7 @@ private fun TeamSlot(s: McpSlotInfo, onChange: () -> Unit, onTake: (String, Stri
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(uiL("Pause this slot", "Приостановить слот"), color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            Text(uiL("Pause this slot", "Приостановить слот"), color = TEAM_TEXT, fontSize = 13.sp, modifier = Modifier.weight(1f))
             Switch(checked = s.paused, onCheckedChange = { McpTeam.setPaused(s.id, it); teamLog(if (it) "slot paused" else "slot resumed", s.label); onChange() })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -323,7 +317,7 @@ private fun TeamTask(t: McpTaskInfo, onRelease: () -> Unit, onReassign: () -> Un
         Text(
             "• ${t.title}: ${t.status}" + (if (t.owner.isNotEmpty()) " (${t.owner})" else "") +
                 (if (t.stale) "  " + uiL("STALE", "ЗАВИСЛА") else "") + "  · " + seenText(t.at),
-            color = if (t.stale) TEAM_BAD else if (t.status == "done") TEAM_OK else Color.White, fontSize = 12.sp
+            color = if (t.stale) TEAM_BAD else if (t.status == "done") TEAM_OK else TEAM_TEXT, fontSize = 12.sp
         )
         if (t.status != "done") {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

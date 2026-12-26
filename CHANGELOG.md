@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta24
+
+Material 3 Expressive MCP page, theme editor MCP fixes. Full notes: `release-notes/12.2.1beta24.md`.
+
 ## 12.2.1beta23
 
 Lighter glass keys, no extra outline under them, edit keys on symbol pages. Full notes: `release-notes/12.2.1beta23.md`.

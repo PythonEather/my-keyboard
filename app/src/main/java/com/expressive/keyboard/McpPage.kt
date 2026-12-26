@@ -38,6 +38,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 
 /*
  * 12.1.0 beta 70, PocketLight MCP: the MCP page (PocketLight start screen, sidebar item "AI (MCP)").
@@ -46,11 +66,54 @@ import kotlinx.coroutines.delay
  * link. Copy link and Copy token put the secret on the clipboard (the page itself only shows the link with the token hidden); New token
  * kills the old link at once. The console shows every call with its result, and Copy console copies all of it.
  */
-private val MCP_CARD = Color(0xFF121218)
-private val MCP_BLUE = Color(0xFF8CB4F0)
-private val MCP_MUTED = Color(0xFFA1A1AA)
-private val MCP_BAD = Color(0xFFFF8A80)
-private val MCP_OK = Color(0xFF86D9A0)
+/* 12.2.1 beta 24: Material 3 Expressive look. Colors come from the app theme, so the page follows light, dark and Material You. */
+private val MCP_BLUE: Color @Composable get() = MaterialTheme.colorScheme.tertiary
+private val MCP_MUTED: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+private val MCP_BAD: Color @Composable get() = MaterialTheme.colorScheme.error
+private val MCP_OK: Color @Composable get() = MaterialTheme.colorScheme.primary
+
+@Composable
+private fun McpCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    }
+}
+
+@Composable
+private fun McpHead(icon: ImageVector, title: String, about: String?, aboutColor: Color = MCP_MUTED, trailing: (@Composable () -> Unit)? = null) {
+    val cs = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(46.dp).clip(RoundedCornerShape(16.dp)).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = cs.onPrimaryContainer)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (about != null) Text(about, style = MaterialTheme.typography.bodySmall, color = aboutColor)
+        }
+        if (trailing != null) trailing()
+    }
+}
+
+/** One switch row. The card turns to the container color while it is on, with a spring. */
+@Composable
+private fun McpSwitchRow(icon: ImageVector, title: String, about: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val back by animateColorAsState(if (checked) cs.secondaryContainer else cs.surfaceContainerHigh, spring(stiffness = 500f), label = "mcpRow")
+    val corner by animateDpAsState(if (checked) 32.dp else 20.dp, spring(dampingRatio = 0.55f, stiffness = 500f), label = "mcpCorner")
+    Surface(shape = RoundedCornerShape(corner), color = back, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(icon, null)
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(about, style = MaterialTheme.typography.bodySmall, color = MCP_MUTED)
+            }
+            Switch(
+                checked = checked, enabled = enabled, onCheckedChange = onChange,
+                thumbContent = if (checked) { { Icon(Icons.Rounded.Check, null, Modifier.size(SwitchDefaults.IconSize)) } } else null
+            )
+        }
+    }
+}
 
 private fun copyText(context: Context, label: String, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -74,129 +137,119 @@ internal fun McpPanel(logs: Boolean) {
     val lines = remember(tick, McpRuntime.console.revision) { McpRuntime.console.snapshot() }
 
     Column(
-        Modifier.fillMaxWidth().padding(16.dp),
+        Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (!logs) {
-        Text(uiL("AI assistant access (MCP)", "Доступ для ИИ-ассистента (MCP)"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        Text(
-            uiL(
-                "While this is on, an AI app that has a link below can read your projects: the file list, scripts, scenes, logs and syntax check. It can change them only while Write is on. Anyone who has the link has the same access, so keep it private.",
-                "Пока это включено, ИИ-приложение, у которого есть ссылка ниже, может читать ваши проекты: список файлов, скрипты, сцены, логи и проверку синтаксиса. Изменять их можно, только когда включена запись. У кого есть ссылка, у того тот же доступ, поэтому не показывайте её другим."
-            ),
-            color = MCP_MUTED, fontSize = 13.sp
-        )
-
-        Row(
-            Modifier.fillMaxWidth().background(MCP_CARD, RoundedCornerShape(12.dp)).padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(uiL("MCP server", "MCP-сервер"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Text(
-                    if (on) uiL("On · ${McpRuntime.address}:${McpRuntime.port} · this phone only", "Включён · ${McpRuntime.address}:${McpRuntime.port} · только этот телефон") else uiL("Off", "Выключен"),
-                    color = if (on) MCP_OK else MCP_MUTED, fontSize = 13.sp
+        McpCard {
+            McpHead(
+                Icons.Rounded.Dns, uiL("MCP server", "MCP-сервер"),
+                if (on) uiL("On · ${McpRuntime.address}:${McpRuntime.port} · this phone only", "Включён · ${McpRuntime.address}:${McpRuntime.port} · только этот телефон") else uiL("Off", "Выключен"),
+                if (on) MCP_OK else MCP_MUTED
+            ) {
+                Switch(
+                    checked = on, onCheckedChange = { McpRuntime.setOn(context, it) },
+                    thumbContent = if (on) { { Icon(Icons.Rounded.Check, null, Modifier.size(SwitchDefaults.IconSize)) } } else null
                 )
             }
-            Switch(checked = on, onCheckedChange = { McpRuntime.setOn(context, it) })
-        }
-        var askWrite by remember { mutableStateOf(false) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(uiL("Write (the AI can change projects)", "Запись (ИИ может изменять проекты)"), color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
-            Switch(checked = McpRuntime.writeOn, enabled = on, onCheckedChange = { if (it) askWrite = true else McpRuntime.writeOn = false })
-        }
-        if (askWrite) AlertDialog(
-            onDismissRequest = { askWrite = false },
-            title = { Text(uiL("Allow changes?", "Разрешить изменения?")) },
-            text = { Text(uiL("Anyone with a link can then change your scripts, which run inside your keyboard.", "Любой, у кого есть ссылка, сможет менять ваши скрипты, которые работают внутри клавиатуры.")) },
-            confirmButton = { TextButton(onClick = { McpRuntime.writeOn = true; askWrite = false }) { Text(uiL("Allow", "Разрешить")) } },
-            dismissButton = { TextButton(onClick = { askWrite = false }) { Text(uiL("Cancel", "Отмена")) } }
-        )
-        // 12.2.0 beta 28: play_project and stop_project without the Studio on screen
-        LaunchedEffect(Unit) { McpRuntime.loadBackgroundPlay(context) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(uiL("Play in the background", "Запуск в фоне"), color = Color.White, fontSize = 14.sp)
-                Text(
-                    uiL("play_project and stop_project work with no Studio on screen: up to 30 s, nothing is drawn. Still needs Write.", "play_project и stop_project работают без Studio на экране: до 30 с, картинка не рисуется. Нужна запись."),
-                    color = MCP_MUTED, fontSize = 12.sp
-                )
-            }
-            Switch(checked = McpRuntime.backgroundPlay, onCheckedChange = { McpRuntime.setBackgroundPlay(context, it) })
-        }
-        McpRuntime.error?.let { Text(it, color = MCP_BAD, fontSize = 13.sp) }
-        if (on) {
-            val check = remember(tick) { McpRuntime.selfCheck }
             Text(
-                when {
-                    check == null -> uiL("Self-check: running…", "Самопроверка: идёт…")
-                    check == "ok" -> uiL("Self-check: reachable on this phone", "Самопроверка: доступен на этом телефоне")
-                    else -> uiL("Self-check failed: ", "Самопроверка не прошла: ") + check
-                },
-                color = if (check == null || check == "ok") MCP_MUTED else MCP_BAD, fontSize = 12.sp
+                uiL(
+                    "While this is on, an AI app with a link can read your projects and themes. It can change them only while Write is on. Anyone with the link has the same access, so keep it private.",
+                    "Пока это включено, ИИ-приложение со ссылкой может читать ваши проекты и темы. Изменять их можно, только когда включена запись. У кого есть ссылка, у того тот же доступ."
+                ),
+                style = MaterialTheme.typography.bodySmall, color = MCP_MUTED
             )
+            var askWrite by remember { mutableStateOf(false) }
+            McpSwitchRow(
+                Icons.Rounded.Edit, uiL("Write", "Запись"),
+                if (McpRuntime.writeOn) uiL("The AI can change projects and themes.", "ИИ может менять проекты и темы.")
+                else uiL("Off: the AI can only look. Turns off again when the app restarts.", "Выключено: ИИ может только смотреть. Выключается при перезапуске приложения."),
+                McpRuntime.writeOn, enabled = on
+            ) { if (it) askWrite = true else McpRuntime.writeOn = false }
+            if (askWrite) AlertDialog(
+                onDismissRequest = { askWrite = false },
+                title = { Text(uiL("Allow changes?", "Разрешить изменения?")) },
+                text = { Text(uiL("Anyone with a link can then change your scripts, which run inside your keyboard.", "Любой, у кого есть ссылка, сможет менять ваши скрипты, которые работают внутри клавиатуры.")) },
+                confirmButton = { TextButton(onClick = { McpRuntime.writeOn = true; askWrite = false }) { Text(uiL("Allow", "Разрешить")) } },
+                dismissButton = { TextButton(onClick = { askWrite = false }) { Text(uiL("Cancel", "Отмена")) } }
+            )
+            // 12.2.0 beta 28: play_project and stop_project without the Studio on screen
+            LaunchedEffect(Unit) { McpRuntime.loadBackgroundPlay(context) }
+            McpSwitchRow(
+                Icons.Rounded.PlayArrow, uiL("Play in the background", "Запуск в фоне"),
+                uiL("Play and stop with no Studio on screen: up to 30 s, nothing is drawn. Needs Write.", "Запуск и остановка без Studio на экране: до 30 с, без картинки. Нужна запись."),
+                McpRuntime.backgroundPlay
+            ) { McpRuntime.setBackgroundPlay(context, it) }
+            McpRuntime.error?.let { Text(it, color = MCP_BAD, style = MaterialTheme.typography.bodySmall) }
+            if (on) {
+                val check = remember(tick) { McpRuntime.selfCheck }
+                Text(
+                    when {
+                        check == null -> uiL("Self-check: running…", "Самопроверка: идёт…")
+                        check == "ok" -> uiL("Self-check: reachable on this phone", "Самопроверка: доступен на этом телефоне")
+                        else -> uiL("Self-check failed: ", "Самопроверка не прошла: ") + check
+                    },
+                    color = if (check == null || check == "ok") MCP_MUTED else MCP_BAD, style = MaterialTheme.typography.labelMedium
+                )
+            }
         }
 
-        Column(
-            Modifier.fillMaxWidth().background(MCP_CARD, RoundedCornerShape(12.dp)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        McpCard {
             var relayOn by remember { mutableStateOf(McpRuntime.relayWanted(context)) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(uiL("Public link (relay)", "Публичная ссылка (ретранслятор)"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    val s = McpRuntime.relayState
-                    Text(
-                        when (s) {
-                            McpRelay.CONNECTED -> uiL("Connected", "Подключено")
-                            McpRelay.CONNECTING -> uiL("Connecting…", "Подключение…")
-                            McpRelay.REPLACED_STATE -> uiL("Replaced by another connection", "Заменено другим подключением")
-                            else -> if (relayOn) uiL("Waiting for the MCP server", "Ожидает MCP-сервер") else uiL("Off", "Выключено")
-                        },
-                        color = if (s == McpRelay.CONNECTED) MCP_OK else MCP_MUTED, fontSize = 13.sp
-                    )
-                }
+            val state = McpRuntime.relayState
+            McpHead(
+                Icons.Rounded.Public, uiL("Public link (relay)", "Публичная ссылка (ретранслятор)"),
+                when (state) {
+                    McpRelay.CONNECTED -> uiL("Connected", "Подключено")
+                    McpRelay.CONNECTING -> uiL("Connecting…", "Подключение…")
+                    McpRelay.REPLACED_STATE -> uiL("Replaced by another connection", "Заменено другим подключением")
+                    else -> if (relayOn) uiL("Waiting for the MCP server", "Ожидает MCP-сервер") else uiL("Off", "Выключено")
+                },
+                if (state == McpRelay.CONNECTED) MCP_OK else MCP_MUTED
+            ) {
                 Switch(checked = relayOn, onCheckedChange = { relayOn = it; McpRuntime.setRelay(context, it) })
             }
-            Text(uiL("What the AI app reads goes through the PocketLight relay on Cloudflare. Anyone with the link can read your projects, and change them while Write is on.", "Данные, которые читает ИИ-приложение, идут через ретранслятор PocketLight в Cloudflare. Любой, у кого есть ссылка, может читать ваши проекты."), color = MCP_MUTED, fontSize = 12.sp)
+            Text(
+                uiL(
+                    "Cloud AI apps such as ChatGPT or claude.ai need this link, they cannot reach 127.0.0.1. Traffic goes through the PocketLight relay on Cloudflare.",
+                    "Облачным ИИ (ChatGPT, claude.ai) нужна эта ссылка: адрес 127.0.0.1 им недоступен. Данные идут через ретранслятор PocketLight в Cloudflare."
+                ),
+                style = MaterialTheme.typography.bodySmall, color = MCP_MUTED
+            )
             if (relayOn) Button(onClick = {
                 copyText(context, "PocketLight public link", McpRuntime.publicLink(context))
                 Toast.makeText(context, uiL("Public link copied", "Публичная ссылка скопирована"), Toast.LENGTH_SHORT).show()
-            }) { Text(uiL("Copy public link", "Копировать публичную ссылку"), fontSize = 13.sp) }
+            }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(uiL("Copy public link", "Копировать публичную ссылку")) }
         }
 
-        Column(
-            Modifier.fillMaxWidth().background(MCP_CARD, RoundedCornerShape(12.dp)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(uiL("Link", "Ссылка"), color = MCP_MUTED, fontSize = 12.sp)
-            Text(shownLink, color = MCP_BLUE, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+        McpCard {
+            McpHead(Icons.Rounded.Link, uiL("Link on this phone", "Ссылка на этом телефоне"), null)
+            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
+                Text(shownLink, color = MCP_BLUE, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(12.dp))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
                     copyText(context, "PocketLight MCP link", McpRuntime.link(context))
                     Toast.makeText(context, uiL("Link copied", "Ссылка скопирована"), Toast.LENGTH_SHORT).show()
-                }) { Text(uiL("Copy link", "Копировать ссылку"), fontSize = 13.sp) }
-                OutlinedButton(onClick = {
+                }, modifier = Modifier.weight(1f)) { Text(uiL("Copy link", "Ссылка")) }
+                FilledTonalButton(onClick = {
                     copyText(context, "PocketLight MCP token", token)
                     Toast.makeText(context, uiL("Token copied", "Токен скопирован"), Toast.LENGTH_SHORT).show()
-                }) { Text(uiL("Copy token", "Копировать токен"), fontSize = 13.sp) }
+                }, modifier = Modifier.weight(1f)) { Text(uiL("Copy token", "Токен")) }
             }
-            OutlinedButton(onClick = { askNewToken = true }) { Text(uiL("New token", "Новый токен"), fontSize = 13.sp) }
+            OutlinedButton(onClick = { askNewToken = true }, modifier = Modifier.fillMaxWidth()) { Text(uiL("New token", "Новый токен")) }
         }
 
         } else {
         McpTeamCard()
 
         // 12.2.0 beta 84: what the AI does, one readable line per call (the raw console is further down)
-        Column(
-            Modifier.fillMaxWidth().background(MCP_CARD, RoundedCornerShape(12.dp)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        McpCard {
             var changesOnly by remember { mutableStateOf(true) }
             val ago = McpActivity.secondsSinceLastCall(lines, System.currentTimeMillis())
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(uiL("Live: what the AI does", "Живое: что делает ИИ"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(uiL("Live: what the AI does", "Живое: что делает ИИ"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
                         when {
                             ago == null -> uiL("No AI has called yet", "ИИ пока не вызывал инструменты")
@@ -222,12 +275,9 @@ internal fun McpPanel(logs: Boolean) {
             }
         }
 
-        Column(
-            Modifier.fillMaxWidth().background(MCP_CARD, RoundedCornerShape(12.dp)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        McpCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(uiL("Console", "Консоль") + " (${lines.size})", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                Text(uiL("Console", "Консоль") + " (${lines.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 TextButton(onClick = {
                     copyText(context, "PocketLight MCP console", McpRuntime.console.text())
                     Toast.makeText(context, uiL("Console copied", "Консоль скопирована"), Toast.LENGTH_SHORT).show()
