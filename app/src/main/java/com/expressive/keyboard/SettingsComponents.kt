@@ -302,10 +302,11 @@ internal fun SettingsSection(title: String?, collapsible: Boolean = false, conte
     // tabbed pages: a section that is not in the open tab is not composed at all
     val tabs = LocalPageTabs.current
     if (tabs != null && !tabs.shows(title)) return
-    // the first section of a page starts open, the rest start folded
+    // 12.2.1 beta 32: a page is a list of section cards; a tap opens one section on its own and the others are gone until Back
     val acc = LocalAccordion.current
     val useAcc = acc != null && newLook && title != null
-    if (acc != null && useAcc) remember(acc) { if (!acc.claimed) { acc.claimed = true; acc.opened = title } }
+    if (acc != null && useAcc && acc.opened != null && acc.opened != title) return
+    if (acc != null && useAcc && acc.opened == title) androidx.activity.compose.BackHandler { acc.opened = null }
     // sections of a freshly opened tab settle in one after another; a section that appears later (a switch turned on) does not wait
     val clean = LocalCleanSettings.current
     val born = remember { SystemClock.uptimeMillis() }
@@ -498,7 +499,7 @@ internal fun SectionCard(title: String?, collapsible: Boolean, open: Boolean, on
 /** A row of pills under the page header that scrolls the page to a section. Only shown when the open page (or tab) has three sections or more. */
 @Composable
 internal fun SectionChips(index: SectionIndex, scroll: ScrollState) {
-    if (index.items.size < 3) return
+    if (index.items.size < 3 || LocalAccordion.current != null) return
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current

@@ -94,8 +94,13 @@ internal fun MergedSettingsScreen(page: SettingsPage, settings: KeyboardSettings
     val visited = remember { BooleanArray(3) }
     visited[tab] = true
     val tops = remember { mutableStateMapOf<SettingsPage, Int>() }
-    // 12.2.1 beta 32: every page of the stack folds under its title; the page you came for starts open
-    val openParts = remember { mutableStateMapOf<SettingsPage, Boolean>() }
+    // 12.2.1 beta 32: each page of the stack is its own screen. The stack is a list of page cards; a tap opens only that page
+    // (its sections are cards again, each opening on its own), and Back goes one step up. Coming for one page opens it at once.
+    val openedPart = remember { mutableStateMapOf<Int, SettingsPage>() }
+    remember(page, compact) {
+        if (compact && page != groups[tab].first()) openedPart[tab] = page else openedPart.remove(tab)
+    }
+    if (compact && openedPart[tab] != null) androidx.activity.compose.BackHandler { openedPart.remove(tab) }
     LaunchedEffect(page) {
         if (page != groups[tab].first()) {
             snapshotFlow { tops[groups[tab].last()] }.first { it != null }
@@ -148,14 +153,17 @@ internal fun MergedSettingsScreen(page: SettingsPage, settings: KeyboardSettings
                                     Modifier.collapsedIf(i != tab).fillMaxSize().verticalScroll(scrolls[i]).padding(horizontal = 16.dp),
                                     verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 20.dp)
                                 ) {
+                                    LaunchedEffect(openedPart[i]) { scrolls[i].scrollTo(0) }
                                     parts.take(built).forEachIndexed { n, p ->
-                                        val partOpen = !compact || (openParts[p] ?: (p == page))
+                                        val shown = openedPart[i]
+                                        if (compact && shown != null && shown != p) return@forEachIndexed
+                                        val partOpen = !compact || shown == p
                                         val accordion = remember(p, compact) { if (!compact || p == SettingsPage.MCP) null else SectionAccordion() }
                                         Column(
                                             Modifier.onPlaced { tops[p] = it.positionInParent().y.toInt() },
                                             verticalArrangement = Arrangement.spacedBy(14.dp)
                                         ) {
-                                            if (compact) PartTitle(p, n, partOpen) { openParts[p] = !partOpen }
+                                            if (compact) PartTitle(p, n, partOpen) { if (partOpen) openedPart.remove(i) else openedPart[i] = p }
                                             else PartTitleClassic(p, n)
                                             AnimatedVisibility(
                                                 partOpen,
