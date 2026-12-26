@@ -403,6 +403,9 @@ internal fun SettingsPageScaffold(
     val tryFocus = remember { FocusRequester() }
     // the sections of the open page (and tab) for the jump bar under the header
     val sections = remember(page, tabIndex) { SectionIndex() }
+    CompactSettings.load(LocalContext.current)
+    val compactOn = CompactSettings.on
+    val accordion = remember(page, tabIndex, compactOn) { if (!compactOn || page in ACCORDION_SKIP) null else SectionAccordion() }
     LaunchedEffect(tabIndex) { pageScroll.animateScrollTo(0) }
     // The page body (often hundreds of items in one column) used to be built in the very first frame of the slide, so
     // opening a page waited for all of it. Now the bar and the slide start at once and the body is built two frames later
@@ -514,7 +517,7 @@ internal fun SettingsPageScaffold(
                 val expressiveLook = DesignStyle.keepsExpressiveSettings(settings.designStyle) && settings.shapeAmount == ShapeAmount.FULL
                 val subLook = remember(page, expressiveLook) { if (page == SettingsPage.HOME) null else SubpageLook(expressiveLook) }
                 // every page except Home gets the new look (see SettingsRedesign.kt)
-                CompositionLocalProvider(LocalCleanSettings provides clean, LocalWavySliders provides wavySliders, LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint, LocalFlatSections provides (page in FLOATING_PAGES), LocalWavePhase provides wavePhase) {
+                CompositionLocalProvider(LocalCleanSettings provides clean, LocalWavySliders provides wavySliders, LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalAccordion provides accordion, LocalCardTint provides cardTint, LocalFlatSections provides (page in FLOATING_PAGES), LocalWavePhase provides wavePhase) {
                     if (page != SettingsPage.HOME && page != SettingsPage.WHATS_NEW && page != SettingsPage.THEMES) PageHeader(page, expressiveLook)
                     if (clean) SettingsHero(page)
                     if (page == SettingsPage.LANGUAGES && (tabInfo?.selected ?: 0) == 0) {
@@ -768,7 +771,11 @@ internal fun HomePage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
                     .sortedBy { arranged.indexOf(it.second.first()) }
                 if (rows.isEmpty()) continue
                 HomeSectionTitle(section.title, clock, ord++)
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (grid && CompactSettings.on) {
+                    HomeHubGrid(rows, i, expressive, clock, ord, onNavigate)
+                    i += rows.size
+                    ord += rows.size
+                } else Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     rows.forEachIndexed { n, (family, members) ->
                         val target = members.first()
                         HubRow(

@@ -787,3 +787,68 @@ internal fun HomeTileGrid(pages: List<SettingsPage>, firstIndex: Int, expressive
         }
     }
 }
+
+// ----------------------------------------------------------------------- 12.2.1 beta 32: the hub as big colour cards
+
+/**
+ * The groups of the main menu as big tinted cards, two to a row (a lone last one takes the whole row), each with a large blob icon,
+ * the name and one line. Used instead of the stacked rows while "Short pages" is on.
+ */
+@Composable
+internal fun HomeHubGrid(
+    rows: List<Pair<HubFamily, List<SettingsPage>>>, firstIndex: Int, expressive: Boolean,
+    intro: () -> Float, firstOrder: Int, onNavigate: (SettingsPage) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        rows.chunked(2).forEachIndexed { r, pair ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEachIndexed { c, (family, members) ->
+                    val n = r * 2 + c
+                    HomeHubCard(
+                        family, members.first(), firstIndex + n, expressive, pair.size == 1, intro, firstOrder + n,
+                        Modifier.weight(1f).fillMaxHeight()
+                    ) { onNavigate(members.first()) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeHubCard(
+    family: HubFamily, target: SettingsPage, index: Int, expressive: Boolean, wide: Boolean,
+    intro: () -> Float, order: Int, modifier: Modifier, onClick: () -> Unit
+) {
+    val spec = rememberBlobSpec(index, expressive)
+    val (bg, fg) = blobColors(index)
+    ExpressivePress(bg, 36.dp, 20.dp, modifier.introReveal(intro, order), onClick) { rot ->
+        if (wide) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 96.dp).padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Box(Modifier.size(56.dp).wavyBackground(spec, fg.copy(alpha = 0.16f), rot), contentAlignment = Alignment.Center) {
+                    MotionIcon(target.icon, fg, target.motion(), Modifier.size(28.dp), id = index, active = { rot() > 20f })
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(family.title.text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(family.hint.text, style = MaterialTheme.typography.bodyMedium, color = fg.copy(alpha = 0.8f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        } else {
+            Column(
+                Modifier.fillMaxSize().heightIn(min = 156.dp).padding(16.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Box(Modifier.size(56.dp).wavyBackground(spec, fg.copy(alpha = 0.16f), rot), contentAlignment = Alignment.Center) {
+                    MotionIcon(target.icon, fg, target.motion(), Modifier.size(28.dp), id = index, active = { rot() > 20f })
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(family.title.text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(family.hint.text, style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.8f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}

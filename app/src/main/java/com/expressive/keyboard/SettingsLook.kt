@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.IconButton
@@ -175,6 +176,10 @@ internal fun HomeLookSection(settings: KeyboardSettings) {
         }
     }
     SettingsSection("This screen") {
+        ToggleItem(
+            Icons.Rounded.UnfoldLess, "Short pages",
+            "Pages and sections fold, one open at a time, so nothing is a long scroll. Off = the old long pages", CompactSettings.on
+        ) { CompactSettings.set(context, it) }
         ActionItem(
             Icons.Rounded.Wallpaper, "Wallpaper behind Settings",
             if (settings.settingsWallpaper != 0L) "Tap to pick another picture" else "Pick a picture; the cards turn into frosted glass",

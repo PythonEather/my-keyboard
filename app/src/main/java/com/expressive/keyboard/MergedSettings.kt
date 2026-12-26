@@ -2,7 +2,19 @@
 
 package com.expressive.keyboard
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,6 +35,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.first
@@ -69,6 +82,8 @@ private fun PremiumTheme(content: @Composable () -> Unit) {
 @Composable
 internal fun MergedSettingsScreen(page: SettingsPage, settings: KeyboardSettings, showBack: Boolean, onNavigate: (SettingsPage) -> Unit) {
     val system = page in SYSTEM
+    CompactSettings.load(LocalContext.current)
+    val compact = CompactSettings.on
     val tab = if (system) 0 else MERGED.indexOfFirst { page in it }.coerceAtLeast(0)
     val groups = if (system) listOf(SYSTEM) else MERGED
     val names = if (system) listOf(uiL("System", "Система"))
@@ -79,6 +94,8 @@ internal fun MergedSettingsScreen(page: SettingsPage, settings: KeyboardSettings
     val visited = remember { BooleanArray(3) }
     visited[tab] = true
     val tops = remember { mutableStateMapOf<SettingsPage, Int>() }
+    // 12.2.1 beta 32: every page of the stack folds under its title; the page you came for starts open
+    val openParts = remember { mutableStateMapOf<SettingsPage, Boolean>() }
     LaunchedEffect(page) {
         if (page != groups[tab].first()) {
             snapshotFlow { tops[groups[tab].last()] }.first { it != null }
@@ -129,15 +146,28 @@ internal fun MergedSettingsScreen(page: SettingsPage, settings: KeyboardSettings
                                 LaunchedEffect(Unit) { while (built < parts.size) { withFrameNanos { }; built++ } }
                                 Column(
                                     Modifier.collapsedIf(i != tab).fillMaxSize().verticalScroll(scrolls[i]).padding(horizontal = 16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                                    verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 20.dp)
                                 ) {
                                     parts.take(built).forEachIndexed { n, p ->
+                                        val partOpen = !compact || (openParts[p] ?: (p == page))
+                                        val accordion = remember(p, compact) { if (!compact || p == SettingsPage.MCP) null else SectionAccordion() }
                                         Column(
                                             Modifier.onPlaced { tops[p] = it.positionInParent().y.toInt() },
                                             verticalArrangement = Arrangement.spacedBy(14.dp)
                                         ) {
-                                            PartTitle(p, n)
-                                            MergedPart(p, settings, onNavigate)
+                                            if (compact) PartTitle(p, n, partOpen) { openParts[p] = !partOpen }
+                                            else PartTitleClassic(p, n)
+                                            AnimatedVisibility(
+                                                partOpen,
+                                                enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + expandVertically(spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)),
+                                                exit = fadeOut(spring(stiffness = Spring.StiffnessMedium)) + shrinkVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium))
+                                            ) {
+                                                CompositionLocalProvider(LocalAccordion provides accordion) {
+                                                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                                        MergedPart(p, settings, onNavigate)
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                     Spacer(Modifier.navigationBarsPadding().height(120.dp))
@@ -155,9 +185,37 @@ internal fun MergedSettingsScreen(page: SettingsPage, settings: KeyboardSettings
     }
 }
 
-/** A big heading with its own shape, so you always know where you are. */
+/** 12.2.1 beta 32: a folded page is a big card with its blob icon, its name and one line about it. A tap opens or folds it. */
 @Composable
-private fun PartTitle(page: SettingsPage, index: Int) {
+private fun PartTitle(page: SettingsPage, index: Int, open: Boolean, onToggle: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val (bg, fg) = vividColors(index)
+    val spec = rememberBlobSpec(index, true)
+    ExpressivePress(
+        if (open) cs.surfaceContainerHighest else cs.surfaceBright, 36.dp, 20.dp,
+        Modifier.fillMaxWidth(), onToggle
+    ) { rot ->
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(Modifier.size(52.dp).wavyBackground(spec, bg, rot), contentAlignment = Alignment.Center) {
+                MotionIcon(page.icon, fg, page.motion(), Modifier.size(26.dp), id = index, active = { rot() > 20f })
+            }
+            Column(Modifier.weight(1f)) {
+                Text(tr(page.title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr(page.subtitle), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            val turn by animateFloatAsState(if (open) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "partChevron")
+            Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.graphicsLayer { rotationZ = turn }, tint = cs.onSurfaceVariant)
+        }
+    }
+}
+
+/** The old heading of a page in the stack (Short pages off). */
+@Composable
+private fun PartTitleClassic(page: SettingsPage, index: Int) {
     val (bg, fg) = vividColors(index)
     Row(
         Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,

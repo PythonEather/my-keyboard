@@ -302,6 +302,10 @@ internal fun SettingsSection(title: String?, collapsible: Boolean = false, conte
     // tabbed pages: a section that is not in the open tab is not composed at all
     val tabs = LocalPageTabs.current
     if (tabs != null && !tabs.shows(title)) return
+    // the first section of a page starts open, the rest start folded
+    val acc = LocalAccordion.current
+    val useAcc = acc != null && newLook && title != null
+    if (acc != null && useAcc) remember(acc) { if (!acc.claimed) { acc.claimed = true; acc.opened = title } }
     // sections of a freshly opened tab settle in one after another; a section that appears later (a switch turned on) does not wait
     val clean = LocalCleanSettings.current
     val born = remember { SystemClock.uptimeMillis() }
@@ -326,7 +330,18 @@ internal fun SettingsSection(title: String?, collapsible: Boolean = false, conte
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (newLook) {
-            SectionCard(title, collapsible, open, { open = !open }, content)
+            SectionCard(
+                title, collapsible || useAcc,
+                if (acc != null && useAcc) acc.opened == title else open,
+                {
+                    if (acc != null && useAcc) {
+                        acc.opened = if (acc.opened == title) null else title
+                    } else {
+                        open = !open
+                    }
+                },
+                content
+            )
         } else {
             if (title != null) {
                 Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -362,6 +377,38 @@ internal class SectionIndex {
 }
 
 internal val LocalSectionIndex = compositionLocalOf<SectionIndex?> { null }
+
+/** 12.2.1 beta 32: one section of a page is open at a time, the others are folded, so a page is a short list of cards. */
+internal class SectionAccordion {
+    var opened by mutableStateOf<String?>(null)
+    var claimed = false
+}
+
+internal val LocalAccordion = compositionLocalOf<SectionAccordion?> { null }
+
+/** The "Short pages" switch (Settings home -> This screen). A state, so the pages change at once when it is flipped. */
+internal object CompactSettings {
+    var on by mutableStateOf(true)
+    private var loaded = false
+
+    fun load(context: Context) {
+        if (loaded) return
+        loaded = true
+        on = runCatching { BetaPrefs.prefs(context).getBoolean(BetaPrefs.COMPACT_SETTINGS, true) }.getOrDefault(true)
+    }
+
+    fun set(context: Context, value: Boolean) {
+        loaded = true
+        on = value
+        runCatching { BetaPrefs.setBool(context, BetaPrefs.COMPACT_SETTINGS, value) }
+    }
+}
+
+/** Pages that keep their own long layout: Home, What's new, the theme editor, Plugins, Diagnostics, About, Beta program, MCP. */
+internal val ACCORDION_SKIP = setOf(
+    SettingsPage.HOME, SettingsPage.WHATS_NEW, SettingsPage.THEME_EDITOR, SettingsPage.PLUGINS,
+    SettingsPage.DIAGNOSTICS, SettingsPage.ABOUT, SettingsPage.BETA_PROGRAM, SettingsPage.MCP
+)
 
 /** The colour of the section cards (Diagnostics -> Section card colour). [mode] is mix, primary, secondary, tertiary, neutral or custom. */
 @Immutable
@@ -438,7 +485,11 @@ internal fun SectionCard(title: String?, collapsible: Boolean, open: Boolean, on
                 }
             }
         }
-        AnimatedVisibility(visible = open, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+        AnimatedVisibility(
+            visible = open,
+            enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + expandVertically(spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)),
+            exit = fadeOut(spring(stiffness = Spring.StiffnessMedium)) + shrinkVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium))
+        ) {
             TileGrid(content)
         }
     }
@@ -451,6 +502,7 @@ internal fun SectionChips(index: SectionIndex, scroll: ScrollState) {
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val acc = LocalAccordion.current
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -460,6 +512,7 @@ internal fun SectionChips(index: SectionIndex, scroll: ScrollState) {
                 Modifier.clip(CircleShape).background(glassSurface(cs.surfaceBright))
                     .clickable {
                         scope.launch {
+                            if (acc != null) { acc.opened = ref.title; delay(350) }
                             val target = ref.coords
                             val view = index.viewport
                             if (target != null && view != null && target.isAttached && view.isAttached) {
