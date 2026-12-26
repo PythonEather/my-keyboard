@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta36
+
+The voice bar is glass now: your video or wallpaper blur shows through it and its buttons, with soft lights and a glowing rim while you speak.
+
 ## 12.2.1beta35
 
 The settings and Home screens are back to how they were in 12.2.1beta27.

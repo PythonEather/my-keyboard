@@ -11,6 +11,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -24,7 +25,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -42,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.lerp
@@ -110,8 +115,9 @@ internal fun VoiceBarStrip(state: KeyboardState, actions: KeyboardActions, voice
                 ).forEach { (id, label) ->
                     val on = state.voiceTone == id
                     Box(
-                        Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(if (on) 20.dp else 12.dp))
-                            .background(if (on) accent else palette.func).clickable { actions.voiceTone(id) },
+                        Modifier.weight(1f).fillMaxHeight()
+                            .voiceGlass(if (on) 20.dp else 12.dp, if (on) accent else palette.func, if (on) 0.86f else 0.4f)
+                            .clickable { actions.voiceTone(id) },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(label, color = if (on) onAccent else palette.onFunc, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
@@ -119,7 +125,7 @@ internal fun VoiceBarStrip(state: KeyboardState, actions: KeyboardActions, voice
                 }
             } else {
                 Box(
-                    Modifier.widthIn(max = 120.dp).fillMaxHeight().clip(CircleShape).background(palette.func)
+                    Modifier.widthIn(max = 120.dp).fillMaxHeight().voiceGlass(20.dp, palette.func, 0.4f)
                         .clickable { actions.voiceBarPanel(true) }.padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -147,10 +153,8 @@ internal fun VoiceBarStrip(state: KeyboardState, actions: KeyboardActions, voice
             }
         }
 
-        // Blur on: the static glass under the light. Blur off: a solid surface tinted with the accent.
-        val blurred = LocalBackdrop.current?.glassReady() == true
-        val back = if (blurred) palette.func.copy(alpha = 0.85f) else lerp(palette.func.copy(alpha = 1f), accent, 0.08f)
-        Box(Modifier.fillMaxWidth().height(56.dp).clip(CircleShape).glassFill(back, CircleShape)) {
+        // 12.2.1 beta 36: the same glass as the keys (video blur or static blur) under the light. No blur: a solid surface tinted with the accent.
+        Box(Modifier.fillMaxWidth().height(56.dp).voiceGlass(28.dp, lerp(palette.func.copy(alpha = 1f), accent, 0.08f), 0.36f)) {
             val glow = !VoiceGlow.failed
             if (glow) {
                 val mode = when {
@@ -193,7 +197,7 @@ internal fun VoiceBarStrip(state: KeyboardState, actions: KeyboardActions, voice
             VoiceBarButton(
                 Modifier.align(Alignment.CenterStart).padding(start = 6.dp),
                 if (undo) Icons.AutoMirrored.Rounded.Undo else Icons.Rounded.Close,
-                if (undo) uiL("Undo", "Отменить") else uiL("Cancel", "Отмена"), palette.letter, palette.onLetter
+                if (undo) uiL("Undo", "Отменить") else uiL("Cancel", "Отмена"), palette.letter.copy(alpha = 0.6f), palette.onLetter
             ) { actions.voiceBarCancel() }
             if (phase != VoiceBarPhase.CLEANING) {
                 val mic = phase == VoiceBarPhase.READY
@@ -207,9 +211,34 @@ internal fun VoiceBarStrip(state: KeyboardState, actions: KeyboardActions, voice
     }
 }
 
+/**
+ * 12.2.1 beta 36: glass for the voice bar and its chips. Over a video with frosted keys the video thread blurs behind it; with a
+ * blurred picture it is drawn like a glass key (bevel refraction, also on Android 8-12); otherwise it is solid.
+ * [strength] is how much of [color] lies over the blur.
+ */
+private fun Modifier.voiceGlass(radius: Dp, color: Color, strength: Float): Modifier = composed {
+    val backdrop = LocalBackdrop.current
+    val video = LocalFrostKeys.current
+    val holder = remember { CoordsHolder() }
+    val cache = remember { SkinKeyCache() }
+    val solid = color.copy(alpha = 1f)
+    val style = remember(solid, strength) {
+        KeyStyle(
+            material = SkinMaterial.GLASS, shape = SkinShape.ROUNDED, fill = SkinFill.Solid(solid.copy(alpha = strength)),
+            glass = GlassSpec(refraction = 0.75f, dispersion = 0.1f, highlight = 0.7f, rim = 0.8f)
+        )
+    }
+    val base = remember(solid) { KeyColors(solid, solid, solid, solid) }
+    if (video) this.videoFrost(radius, solid, strength)
+    else if (backdrop?.bitmap == null) this.clip(RoundedCornerShape(radius)).background(solid)
+    else this.onGloballyPositioned { holder.coords = it }
+        .drawBehind { drawSkinKey(style, base, 0f, radius.toPx(), radius.toPx(), cache, backdrop) { keyPosIn(holder, backdrop) } }
+        .clip(RoundedCornerShape(radius))
+}
+
 @Composable
 private fun VoiceBarButton(modifier: Modifier, icon: ImageVector, label: String, back: Color, tint: Color, onClick: () -> Unit) {
-    Box(modifier.size(44.dp).clip(CircleShape).background(back).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(modifier.size(44.dp).clip(CircleShape).background(back).border(1.dp, GLASS_RIM, CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = tint, modifier = Modifier.size(22.dp))
     }
 }

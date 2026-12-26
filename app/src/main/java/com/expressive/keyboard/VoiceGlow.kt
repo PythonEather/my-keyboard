@@ -13,7 +13,8 @@ import androidx.compose.ui.graphics.Color
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/* 12.2.1 beta 26: the light inside the listening bar. One quad, one pass, no FBO. If GL fails once, the old canvas waves come back. */
+/* 12.2.1 beta 26: the light inside the listening bar. One quad, one pass, no FBO. If GL fails once, the old canvas waves come back.
+ * beta 36: soft lights and a glowing rim, drawn only while listening or rewriting; then they fade and the glass stays clean. */
 internal object VoiceGlow {
     var failed by mutableStateOf(false)
 }
@@ -27,31 +28,49 @@ precision highp float;
 precision mediump float;
 #endif
 uniform vec2 uSize;
-uniform float uTime, uLevel, uMode;
+uniform float uTime, uLevel, uMode, uFade;
 uniform mediump vec3 uAccent;
 void main() {
     vec2 p = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y);
     float r = uSize.y * 0.5;
     vec2 q = abs(p - uSize * 0.5) - (uSize * 0.5 - r);
     float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-    vec2 uv = p / uSize;
-    float mic = length((p - vec2(uSize.x - r, r)) / vec2(uSize.x * 0.7, uSize.y * 1.2));
-    float breathe = 0.5 + 0.5 * sin(uTime * 2.0944);
-    float a = exp(-mic * mic * 3.0) * (uMode < 0.5 ? 0.24 + 0.11 * breathe : 0.3);
-    if (uMode > 0.5 && uMode < 1.5) {
-        float tall = (0.05 + 0.24 * uLevel) * smoothstep(0.0, 0.5, uv.x);
-        float w1 = uv.y - 0.6 - tall * sin(uv.x * 13.0 + uTime * 4.7124);
-        float w2 = uv.y - 0.68 - tall * 0.7 * sin(uv.x * 19.0 + uTime * 6.2832);
-        a += (exp(-w1 * w1 * 160.0) + 0.6 * exp(-w2 * w2 * 260.0)) * (0.22 + 0.5 * uLevel) * smoothstep(0.0, 0.3, uv.x);
-    } else if (uMode > 1.5 && uMode < 2.5) {
-        float x = uv.x - (1.2 - 1.4 * fract(uTime / 1.2));
-        a += exp(-x * x * 40.0) * 0.65;
-    } else if (uMode > 2.5) {
-        a *= 0.5;
+    float aspect = uSize.x / uSize.y;
+    vec2 s = vec2(p.x / uSize.y, p.y / uSize.y);
+    vec3 soft = mix(uAccent, vec3(1.0), 0.5);
+    float swell = uMode < 1.5 ? uLevel : 0.25;
+    vec3 col = vec3(0.0);
+    float a = 0.0;
+    // three soft lights; whole turns per 60 s, so the clock can wrap without a jump
+    for (int i = 0; i < 3; i++) {
+        float k = float(i);
+        float t = uTime * 0.10472 * (9.0 + 4.0 * k);
+        vec2 c = vec2((0.25 + 0.25 * k + 0.14 * sin(t + k * 2.1)) * aspect, 0.8 + 0.2 * cos(2.0 * t + k) - 0.35 * swell);
+        vec2 v = s - c;
+        v.x *= 0.45;
+        float rad = 0.45 + 0.55 * swell;
+        float g = exp(-dot(v, v) / (rad * rad) * 1.6) * (0.28 + 0.42 * swell);
+        col = mix(uAccent, soft, k * 0.5) * g + col * (1.0 - g);
+        a = g + a * (1.0 - g);
     }
-    a += (1.0 - smoothstep(0.0, 2.5, abs(d + 1.5))) * (1.0 - uv.y) * 0.35;
-    a = clamp(a, 0.0, 0.85) * (1.0 - smoothstep(-1.0, 0.5, d));
-    gl_FragColor = vec4(uAccent * a, a);
+    // the rim: steady and voice-driven while listening, a comet going round while rewriting
+    float w = uSize.y * 0.03;
+    float line = 1.0 - smoothstep(0.0, w * 1.5, abs(d + w));
+    float halo = exp(-abs(d) / (uSize.y * 0.12));
+    float rim;
+    if (uMode < 1.5) {
+        rim = line * (0.55 + 0.45 * uLevel) + halo * 0.25 * uLevel;
+    } else {
+        float turn = atan(p.y - r, (p.x - uSize.x * 0.5) / aspect) / 6.2832;
+        float head = fract(turn - uTime * 0.83333);
+        float comet = head * head * head * head;
+        rim = (line + halo * 0.35) * comet;
+    }
+    rim = clamp(rim, 0.0, 0.9);
+    col = soft * rim + col * (1.0 - rim);
+    a = rim + a * (1.0 - rim);
+    float f = uFade * (1.0 - smoothstep(-1.0, 0.5, d));
+    gl_FragColor = vec4(col * f, a * f);
 }
 """
 
@@ -130,20 +149,34 @@ internal class VoiceGlowView(context: Context) : TextureView(context), TextureVi
             GLES20.glEnableVertexAttribArray(pos)
             GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, quad)
             val (uSize, uTime, uLevel, uMode, uAccent) = listOf("uSize", "uTime", "uLevel", "uMode", "uAccent").map { GLES20.glGetUniformLocation(program, it) }
+            val uFade = GLES20.glGetUniformLocation(program, "uFade")
             val start = System.nanoTime()
             var smooth = 0f
+            var fade = 0f
+            var active = 1f
+            var drawn = 0L // the size of the last clear frame, 0 = one is still owed
             while (thread === me) {
                 if (shown) {
-                    smooth += (level - smooth) * 0.3f
-                    val c = accent
-                    GLES20.glViewport(0, 0, w, h)
-                    GLES20.glUniform2f(uSize, w.toFloat(), h.toFloat())
-                    GLES20.glUniform1f(uTime, ((System.nanoTime() - start) / 1_000_000L % 60_000L) / 1000f)
-                    GLES20.glUniform1f(uLevel, smooth)
-                    GLES20.glUniform1f(uMode, mode)
-                    GLES20.glUniform3f(uAccent, c.red, c.green, c.blue)
-                    GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-                    EGL14.eglSwapBuffers(display, surface)
+                    val now = mode
+                    val busy = now > 0.5f && now < 2.5f
+                    if (busy) active = now
+                    fade += ((if (busy) 1f else 0f) - fade) * 0.12f
+                    if (!busy && fade < 0.01f) fade = 0f
+                    val size = w.toLong() * 100_000L + h
+                    if (fade > 0f || drawn != size) {
+                        smooth += (level - smooth) * 0.3f
+                        val c = accent
+                        GLES20.glViewport(0, 0, w, h)
+                        GLES20.glUniform2f(uSize, w.toFloat(), h.toFloat())
+                        GLES20.glUniform1f(uTime, ((System.nanoTime() - start) / 1_000_000L % 60_000L) / 1000f)
+                        GLES20.glUniform1f(uLevel, smooth)
+                        GLES20.glUniform1f(uMode, active)
+                        GLES20.glUniform1f(uFade, fade)
+                        GLES20.glUniform3f(uAccent, c.red, c.green, c.blue)
+                        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+                        EGL14.eglSwapBuffers(display, surface)
+                        drawn = if (fade == 0f) size else 0L
+                    }
                 }
                 Thread.sleep(33)
             }
