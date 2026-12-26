@@ -339,6 +339,7 @@ private fun SettingsScreenBody(settings: KeyboardSettings) {
                 AnimatedContent(
                     targetState = detail,
                     transitionSpec = { AppTransitions.detail(AppTransitions.norm(settings.animApp)) },
+                    contentKey = { hubKey(it) },
                     label = "detailPane"
                 ) { p ->
                     Box(pageBlur()) {
@@ -361,6 +362,7 @@ private fun SettingsScreenBody(settings: KeyboardSettings) {
             val forward = initialState == targetState.parent || initialState == SettingsPage.HOME || isHubForward(initialState, targetState)
             AppTransitions.page(AppTransitions.norm(settings.animApp), forward)
         },
+        contentKey = { hubKey(it) },
         label = "settingsPage"
     ) { p ->
         Box(Modifier.fillMaxSize().then(pageBlur()).background(settingsPageBg()), contentAlignment = Alignment.TopCenter) {
@@ -390,7 +392,7 @@ internal fun SettingsPageScaffold(
     val tabDefs = remember(page) { PageTabs.of(page) }
     var tabIndex by androidx.compose.runtime.saveable.rememberSaveable(page) { mutableStateOf(0) }
     val tabInfo = remember(tabDefs, tabIndex) { tabDefs?.let { PageTabsInfo(it, tabIndex.coerceIn(0, it.lastIndex), PageTabs.pinned(page)) } }
-    val pageScroll = rememberScrollState()
+    val pageScroll = key(page) { rememberScrollState() }
     // 12.2.0 beta 56: on pages with the floating bar the test field opens from the button beside the bar
     var tryOpen by remember(page) { mutableStateOf(false) }
     val tryFocus = remember { FocusRequester() }
@@ -447,7 +449,7 @@ internal fun SettingsPageScaffold(
         topBar = {
             if (ownHeader) { /* the main menu draws its own header */ }
             else if (fadeBar) { /* the header is drawn over the page below */ }
-            else if (newLook) CompactHeader(page.title, showBack) { onNavigate(page.parent) }
+            else if (newLook) CompactHeader(hubFamilyOf(page)?.title?.text ?: page.title, showBack) { onNavigate(page.parent) }
             else LargeTopAppBar(
                 title = { Text(tr(page.title), fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
@@ -509,6 +511,7 @@ internal fun SettingsPageScaffold(
                 // every page except Home gets the new look (see SettingsRedesign.kt)
                 CompositionLocalProvider(LocalCleanSettings provides clean, LocalWavySliders provides wavySliders, LocalSubpageLook provides subLook, LocalPageTabs provides tabInfo, LocalNewLook provides newLook, LocalSectionIndex provides sections, LocalCardTint provides cardTint, LocalFlatSections provides (page in FLOATING_PAGES), LocalWavePhase provides wavePhase) {
                     if (page != SettingsPage.HOME && page != SettingsPage.WHATS_NEW && page != SettingsPage.THEMES) PageHeader(page, expressiveLook)
+                    if (clean) SettingsHero(page)
                     if (page == SettingsPage.LANGUAGES && (tabInfo?.selected ?: 0) == 0) {
                         val names = Languages.enabled(settings).size
                         BetaHero(uiL("$names active", "Активно: $names"), uiL("Layouts and suggestion dictionaries", "Раскладки и словари подсказок"), Icons.Rounded.Language)
@@ -581,7 +584,7 @@ internal fun SettingsPageScaffold(
         if (ownHeader) HomeDockBar(pageScroll, { sections.viewport }, Modifier.align(Alignment.BottomCenter))
         if (ownHeader) HomeStatusScrim(Modifier.align(Alignment.TopStart))
         else if (fadeBar) {
-            FadingHeader(page.title, showBack, cs.surfaceContainer, { headerPx = it }, Modifier.align(Alignment.TopStart)) { onNavigate(page.parent) }
+            FadingHeader(hubFamily?.title?.text ?: page.title, showBack, cs.surfaceContainer, { headerPx = it }, Modifier.align(Alignment.TopStart)) { onNavigate(page.parent) }
         }
         }
     }

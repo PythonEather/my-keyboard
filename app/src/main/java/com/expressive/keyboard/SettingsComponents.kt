@@ -303,20 +303,24 @@ internal fun SettingsSection(title: String?, collapsible: Boolean = false, conte
     val tabs = LocalPageTabs.current
     if (tabs != null && !tabs.shows(title)) return
     // sections of a freshly opened tab settle in one after another; a section that appears later (a switch turned on) does not wait
-    val reveal = remember { Animatable(if (tabs != null && SystemClock.uptimeMillis() - tabs.createdAt < 700L) 0f else 1f) }
+    val clean = LocalCleanSettings.current
+    val born = remember { SystemClock.uptimeMillis() }
+    val reveal = remember { Animatable(if (clean || (tabs != null && born - tabs.createdAt < 700L)) 0f else 1f) }
     val order = remember { if (tabs != null) tabs.counter[0]++ else 0 }
     LaunchedEffect(Unit) {
         if (reveal.value < 1f) {
-            delay(order.coerceAtMost(5) * 45L)
+            delay(order.coerceAtMost(5) * 55L)
             reveal.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow))
         }
     }
     Column(
         Modifier.then(
-            if (tabs != null) Modifier.graphicsLayer {
+            if (tabs != null || clean) Modifier.graphicsLayer {
                 val r = reveal.value
                 alpha = r.coerceIn(0f, 1f)
-                translationY = (1f - r) * 28.dp.toPx()
+                translationY = (1f - r) * 40.dp.toPx()
+                scaleX = 0.94f + 0.06f * r
+                scaleY = 0.94f + 0.06f * r
             } else Modifier
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -548,7 +552,7 @@ private fun CardGroupItem(onClick: (() -> Unit)?, content: @Composable () -> Uni
 }
 
 @Composable
-internal fun IconBadge(icon: ImageVector, container: Color = MaterialTheme.colorScheme.secondaryContainer, tint: Color = MaterialTheme.colorScheme.onSecondaryContainer, modifier: Modifier = Modifier) {
+internal fun IconBadge(icon: ImageVector, container: Color = if (LocalCleanSettings.current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer, tint: Color = if (LocalCleanSettings.current) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer, modifier: Modifier = Modifier) {
     val look = LocalSubpageLook.current
     if (look != null) {
         // sub pages: a soft cookie shape (a circle when expressive shapes are off), the same family as the Home cards

@@ -43,47 +43,35 @@ private fun t(en: String, ru: String, es: String) = HubText(en, ru, es)
 
 internal val HUB: List<HubSection> = listOf(
     HubSection("Внешний вид", listOf(
-        HubFamily(t("Themes & colors", "Темы и цвета", "Temas y colores"),
-            t("Light or dark, background, effects", "Светлая и тёмная, фон, эффекты", "Claro u oscuro, fondo, efectos"),
-            listOf(SettingsPage.THEMES, SettingsPage.COLORS),
-            listOf(t("Themes", "Темы", "Temas"), t("Colors", "Цвета", "Colores"))),
-        HubFamily(t("Size & keys", "Размер и клавиши", "Tamaño y teclas"),
-            t("Height, floating mode, font, key places", "Высота, плавающий режим, шрифт, места клавиш", "Altura, modo flotante, fuente, posición"),
+        HubFamily(t("Look", "Вид", "Aspecto"),
+            t("Themes, colors, animations", "Темы, цвета, анимации", "Temas, colores, animaciones"),
+            listOf(SettingsPage.THEMES, SettingsPage.COLORS, SettingsPage.ANIMATIONS),
+            listOf(t("Themes", "Темы", "Temas"), t("Colors", "Цвета", "Colores"), t("Motion", "Анимации", "Animación"))),
+        HubFamily(t("Keyboard", "Клавиатура", "Teclado"),
+            t("Size, keys, key places", "Размер, клавиши, места", "Tamaño, teclas, posiciones"),
             listOf(SettingsPage.SIZE, SettingsPage.KEYS, SettingsPage.LAYOUT),
-            listOf(t("Size", "Размер", "Tamaño"), t("Keys", "Клавиши", "Teclas"), t("Key places", "Места", "Posiciones"))),
-        HubFamily(t("Animations", "Анимации", "Animaciones"),
-            t("Key press, speed, panels", "Нажатие, скорость, панели", "Pulsación, velocidad, paneles"),
-            listOf(SettingsPage.ANIMATIONS))
+            listOf(t("Size", "Размер", "Tamaño"), t("Keys", "Клавиши", "Teclas"), t("Places", "Места", "Posiciones")))
     )),
     HubSection("Ввод", listOf(
-        HubFamily(t("Languages & words", "Языки и слова", "Idiomas y palabras"),
-            t("Layouts, dictionaries, your words", "Раскладки, словари, свои слова", "Distribuciones, diccionarios, tus palabras"),
-            listOf(SettingsPage.LANGUAGES)),
-        HubFamily(t("Typing & gestures", "Набор и жесты", "Escritura y gestos"),
-            t("Autocorrect, AI fix, swipe typing", "Автоисправление, ИИ, свайп-набор", "Autocorrector, IA, escritura deslizante"),
-            listOf(SettingsPage.TYPING, SettingsPage.GESTURES),
-            listOf(t("Typing", "Набор", "Escritura"), t("Gestures", "Жесты", "Gestos"))),
-        HubFamily(t("Sound & vibration", "Звук и вибрация", "Sonido y vibración"),
-            t("Key sounds and haptics", "Звуки и отклик клавиш", "Sonidos y respuesta táctil"),
-            listOf(SettingsPage.FEEDBACK))
+        HubFamily(t("Typing", "Набор", "Escritura"),
+            t("Languages, autocorrect, swipe", "Языки, исправление, свайп", "Idiomas, corrector, deslizar"),
+            listOf(SettingsPage.TYPING, SettingsPage.LANGUAGES, SettingsPage.GESTURES),
+            listOf(t("Fixes", "Правка", "Corrector"), t("Languages", "Языки", "Idiomas"), t("Gestures", "Жесты", "Gestos")))
     )),
     HubSection("Инструменты", listOf(
-        HubFamily(t("Toolbar & clipboard", "Панель и буфер", "Barra y portapapeles"),
-            t("Buttons, emoji, icons, history", "Кнопки, эмодзи, иконки, история", "Botones, emoji, iconos, historial"),
-            listOf(SettingsPage.TOOLBAR, SettingsPage.CLIPBOARD),
-            listOf(t("Toolbar", "Панель", "Barra"), t("Clipboard", "Буфер", "Portapapeles"))),
+        HubFamily(t("Tools", "Инструменты", "Herramientas"),
+            t("Toolbar, clipboard, sound", "Панель, буфер, звук", "Barra, portapapeles, sonido"),
+            listOf(SettingsPage.TOOLBAR, SettingsPage.CLIPBOARD, SettingsPage.FEEDBACK),
+            listOf(t("Toolbar", "Панель", "Barra"), t("Clipboard", "Буфер", "Copiado"), t("Sound", "Звук", "Sonido"))),
         HubFamily(t("Plugins & mods", "Плагины и моды", "Plugins y mods"),
             t("Scripts, panels, games", "Скрипты, панели, игры", "Scripts, paneles, juegos"),
-            listOf(SettingsPage.PLUGINS)),
-        HubFamily(t("MCP", "MCP", "MCP"),
-            t("Connect AI assistants", "Подключение ИИ-помощников", "Conecta asistentes de IA"),
-            listOf(SettingsPage.MCP))
+            listOf(SettingsPage.PLUGINS))
     )),
     HubSection("Приложение", listOf(
-        HubFamily(t("Backup & battery", "Копия и батарея", "Copia y batería"),
-            t("Export, reset, power saving", "Экспорт, сброс, энергосбережение", "Exportar, restablecer, ahorro"),
-            listOf(SettingsPage.BACKUP, SettingsPage.POWER),
-            listOf(t("Backup", "Копия", "Copia"), t("Battery", "Батарея", "Batería"))),
+        HubFamily(t("System", "Система", "Sistema"),
+            t("Backup, battery, AI connect", "Копия, батарея, ИИ", "Copia, batería, IA"),
+            listOf(SettingsPage.BACKUP, SettingsPage.POWER, SettingsPage.MCP),
+            listOf(t("Backup", "Копия", "Copia"), t("Battery", "Батарея", "Batería"), t("MCP", "MCP", "MCP"))),
         HubFamily(t("Diagnostics", "Диагностика", "Diagnóstico"),
             t("Timings, memory, logs", "Замеры, память, журналы", "Tiempos, memoria, registros"),
             listOf(SettingsPage.DIAGNOSTICS)),
@@ -149,17 +137,17 @@ internal fun HubRow(
     val shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
     val outline = rememberMenuOutline()
     val blob = rememberBlobSpec(index, expressive)
-    val (bg, fg) = blobColors(index)
+    val (bg, fg) = vividColors(index)
     Row(
         modifier.fillMaxWidth().clip(shape)
             .background(if (selected) cs.secondaryContainer else glassSurface(cs.surfaceBright))
             .then(if (outline != Color.Unspecified) Modifier.border(BorderStroke(1.5.dp, outline), shape) else Modifier)
             .clickable(interactionSource = source, indication = LocalIndication.current, onClick = onClick)
-            .heightIn(min = 76.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+            .heightIn(min = 88.dp).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Box(Modifier.size(48.dp).wavyBackground(blob, bg), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(56.dp).wavyBackground(blob, bg), contentAlignment = Alignment.Center) {
             MotionIcon(target.icon, fg, target.motion(), Modifier.size(24.dp), id = index, active = { pressed.value })
         }
         Column(Modifier.weight(1f)) {
