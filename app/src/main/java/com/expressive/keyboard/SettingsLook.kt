@@ -178,7 +178,7 @@ internal fun HomeLookSection(settings: KeyboardSettings) {
     SettingsSection("This screen") {
         ToggleItem(
             Icons.Rounded.UnfoldLess, "Short pages",
-            "Pages and sections fold, one open at a time, so nothing is a long scroll. Off = the old long pages", CompactSettings.on
+            "Every page and section opens on its own screen. Off = the old long pages", CompactSettings.on
         ) { CompactSettings.set(context, it) }
         ActionItem(
             Icons.Rounded.Wallpaper, "Wallpaper behind Settings",

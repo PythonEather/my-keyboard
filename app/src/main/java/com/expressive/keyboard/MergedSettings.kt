@@ -94,13 +94,6 @@ internal fun MergedSettingsScreen(page: SettingsPage, settings: KeyboardSettings
     val visited = remember { BooleanArray(3) }
     visited[tab] = true
     val tops = remember { mutableStateMapOf<SettingsPage, Int>() }
-    // 12.2.1 beta 32: each page of the stack is its own screen. The stack is a list of page cards; a tap opens only that page
-    // (its sections are cards again, each opening on its own), and Back goes one step up. Coming for one page opens it at once.
-    val openedPart = remember { mutableStateMapOf<Int, SettingsPage>() }
-    remember(page, compact) {
-        if (compact && page != groups[tab].first()) openedPart[tab] = page else openedPart.remove(tab)
-    }
-    if (compact && openedPart[tab] != null) androidx.activity.compose.BackHandler { openedPart.remove(tab) }
     LaunchedEffect(page) {
         if (page != groups[tab].first()) {
             snapshotFlow { tops[groups[tab].last()] }.first { it != null }
@@ -153,28 +146,27 @@ internal fun MergedSettingsScreen(page: SettingsPage, settings: KeyboardSettings
                                     Modifier.collapsedIf(i != tab).fillMaxSize().verticalScroll(scrolls[i]).padding(horizontal = 16.dp),
                                     verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 20.dp)
                                 ) {
-                                    LaunchedEffect(openedPart[i]) { scrolls[i].scrollTo(0) }
+                                    val host = LocalSubPageHost.current
                                     parts.take(built).forEachIndexed { n, p ->
-                                        val shown = openedPart[i]
-                                        if (compact && shown != null && shown != p) return@forEachIndexed
-                                        val partOpen = !compact || shown == p
                                         val accordion = remember(p, compact) { if (!compact || p == SettingsPage.MCP) null else SectionAccordion() }
+                                        val body: @Composable () -> Unit = {
+                                            CompositionLocalProvider(LocalAccordion provides accordion) {
+                                                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                                    MergedPart(p, settings, onNavigate)
+                                                }
+                                            }
+                                        }
                                         Column(
                                             Modifier.onPlaced { tops[p] = it.positionInParent().y.toInt() },
                                             verticalArrangement = Arrangement.spacedBy(14.dp)
                                         ) {
-                                            if (compact) PartTitle(p, n, partOpen) { if (partOpen) openedPart.remove(i) else openedPart[i] = p }
-                                            else PartTitleClassic(p, n)
-                                            AnimatedVisibility(
-                                                partOpen,
-                                                enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + expandVertically(spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)),
-                                                exit = fadeOut(spring(stiffness = Spring.StiffnessMedium)) + shrinkVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium))
-                                            ) {
-                                                CompositionLocalProvider(LocalAccordion provides accordion) {
-                                                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                                        MergedPart(p, settings, onNavigate)
-                                                    }
+                                            if (compact && host != null) {
+                                                SubPageEntry(host, tr(p.title), body, autoOpen = i == tab && p == page && page != groups[tab].first()) { openPage ->
+                                                    PartTitle(p, n, openPage)
                                                 }
+                                            } else {
+                                                PartTitleClassic(p, n)
+                                                body()
                                             }
                                         }
                                     }
@@ -193,15 +185,15 @@ internal fun MergedSettingsScreen(page: SettingsPage, settings: KeyboardSettings
     }
 }
 
-/** 12.2.1 beta 32: a folded page is a big card with its blob icon, its name and one line about it. A tap opens or folds it. */
+/** A page of the stack: a big card with its blob icon, its name and one line about it. A tap opens its own page. */
 @Composable
-private fun PartTitle(page: SettingsPage, index: Int, open: Boolean, onToggle: () -> Unit) {
+private fun PartTitle(page: SettingsPage, index: Int, onOpen: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val (bg, fg) = vividColors(index)
     val spec = rememberBlobSpec(index, true)
     ExpressivePress(
-        if (open) cs.surfaceContainerHighest else cs.surfaceBright, 36.dp, 20.dp,
-        Modifier.fillMaxWidth(), onToggle
+        cs.surfaceBright, 36.dp, 20.dp,
+        Modifier.fillMaxWidth(), onOpen
     ) { rot ->
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
@@ -215,8 +207,7 @@ private fun PartTitle(page: SettingsPage, index: Int, open: Boolean, onToggle: (
                 Text(tr(page.title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(tr(page.subtitle), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            val turn by animateFloatAsState(if (open) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "partChevron")
-            Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.graphicsLayer { rotationZ = turn }, tint = cs.onSurfaceVariant)
+            Icon(Icons.Rounded.ChevronRight, null, tint = cs.onSurfaceVariant)
         }
     }
 }

@@ -183,7 +183,7 @@ class MainActivity : ComponentActivity() {
                         Onboarding.finish(this@MainActivity)
                         onboarding = false
                         Onboarding.replay = false
-                    } else SettingsScreen(settings)
+                    } else SubPageLayer { SettingsScreen(settings) }
                 }
             }
         }
@@ -353,6 +353,8 @@ private fun SettingsScreenBody(settings: KeyboardSettings) {
         }
         return
     }
+    val subPages = LocalSubPageHost.current
+    LaunchedEffect(page) { subPages?.closeAll() }
     androidx.activity.compose.BackHandler(enabled = page != SettingsPage.HOME) {
         page = page.parent
     }

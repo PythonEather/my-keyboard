@@ -305,8 +305,12 @@ internal fun SettingsSection(title: String?, collapsible: Boolean = false, conte
     // 12.2.1 beta 32: a page is a list of section cards; a tap opens one section on its own and the others are gone until Back
     val acc = LocalAccordion.current
     val useAcc = acc != null && newLook && title != null
-    if (acc != null && useAcc && acc.opened != null && acc.opened != title) return
-    if (acc != null && useAcc && acc.opened == title) androidx.activity.compose.BackHandler { acc.opened = null }
+    val host = LocalSubPageHost.current
+    if (host != null && newLook && title != null && (useAcc || collapsible)) {
+        val label = plain(tr(title))
+        SubPageEntry(host, label, { TileGrid(content) }) { openPage -> NavCard(label, null, openPage) }
+        return
+    }
     // sections of a freshly opened tab settle in one after another; a section that appears later (a switch turned on) does not wait
     val clean = LocalCleanSettings.current
     val born = remember { SystemClock.uptimeMillis() }
@@ -332,16 +336,7 @@ internal fun SettingsSection(title: String?, collapsible: Boolean = false, conte
     ) {
         if (newLook) {
             SectionCard(
-                title, collapsible || useAcc,
-                if (acc != null && useAcc) acc.opened == title else open,
-                {
-                    if (acc != null && useAcc) {
-                        acc.opened = if (acc.opened == title) null else title
-                    } else {
-                        open = !open
-                    }
-                },
-                content
+                title, collapsible, open, { open = !open }, content
             )
         } else {
             if (title != null) {
@@ -379,11 +374,8 @@ internal class SectionIndex {
 
 internal val LocalSectionIndex = compositionLocalOf<SectionIndex?> { null }
 
-/** 12.2.1 beta 32: one section of a page is open at a time, the others are folded, so a page is a short list of cards. */
-internal class SectionAccordion {
-    var opened by mutableStateOf<String?>(null)
-    var claimed = false
-}
+/** Marks a page whose sections are pages of their own (see SubPages.kt). */
+internal class SectionAccordion
 
 internal val LocalAccordion = compositionLocalOf<SectionAccordion?> { null }
 
@@ -503,7 +495,6 @@ internal fun SectionChips(index: SectionIndex, scroll: ScrollState) {
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val acc = LocalAccordion.current
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -513,7 +504,6 @@ internal fun SectionChips(index: SectionIndex, scroll: ScrollState) {
                 Modifier.clip(CircleShape).background(glassSurface(cs.surfaceBright))
                     .clickable {
                         scope.launch {
-                            if (acc != null) { acc.opened = ref.title; delay(350) }
                             val target = ref.coords
                             val view = index.viewport
                             if (target != null && view != null && target.isAttached && view.isAttached) {
