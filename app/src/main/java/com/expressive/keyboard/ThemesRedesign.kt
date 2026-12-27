@@ -463,7 +463,17 @@ internal fun ThemesGalleryTab(settings: KeyboardSettings, onNavigate: (SettingsP
                             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
                         )
                     }
-                    Switch(checked = settings.flatGlass, onCheckedChange = { KeyboardPrefs.edit(context) { putBoolean("flat_glass", it) } })
+                    Switch(checked = settings.flatGlass, onCheckedChange = { KeyboardPrefs.edit(context) { putBoolean("flat_glass", it); if (it) putBoolean("soft_light_glass", false) } })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(Modifier.weight(1f).padding(start = 66.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(uiL("Soft light glass", "Стекло с мягким светом"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            uiL("HyperOS style: soft light from the top, lit edges and a gentle inner glow", "В стиле HyperOS: мягкий свет сверху, подсвеченные края и лёгкое свечение внутри"),
+                            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = settings.softLight, onCheckedChange = { KeyboardPrefs.edit(context) { putBoolean("soft_light_glass", it); if (it) putBoolean("flat_glass", false) } })
                 }
             }
             // 12.2.1 beta 17: shown for glass themes too, not only with Liquid Glass on

@@ -62,7 +62,8 @@ internal fun DrawScope.drawGlassCut(path: Path, bd: Backdrop?, origin: Offset?, 
     if (bd == null || origin == null || !bd.glassReady()) return false
     drawPath(path, paint.of(bd, origin) ?: return false)
     drawPath(path, tint)
-    if (!bd.flatGlass) drawPath(path, GLASS_RIM, style = Stroke(1.dp.toPx()))
+    if (bd.softLight) drawSoftLight(path)
+    else if (!bd.flatGlass) drawPath(path, GLASS_RIM, style = Stroke(1.dp.toPx()))
     return true
 }
 
@@ -84,7 +85,10 @@ internal fun Modifier.glassFill(color: Color, shape: Shape = RectangleShape, str
                     drawPath(path, blur)
                     drawPath(path, tint)
                     // no rim on a plain rectangle: the parent's clip would cut it into loose lines
-                    if (shape != RectangleShape && !bd.flatGlass) drawPath(path, GLASS_RIM, style = Stroke(1.dp.toPx()))
+                    if (shape != RectangleShape) {
+                        if (bd.softLight) drawSoftLight(path)
+                        else if (!bd.flatGlass) drawPath(path, GLASS_RIM, style = Stroke(1.dp.toPx()))
+                    }
                 }
             }
         }
@@ -139,7 +143,9 @@ private fun DrawScope.drawGlassTurned(
     }
     drawPath(shape, blur)
     drawPath(shape, color.copy(alpha = color.alpha * 0.65f))
-    if (!bd.flatGlass) drawPath(shape, GLASS_RIM, style = Stroke(1.dp.toPx()))
+    // wavy shapes are not clipped (see GlassPaint), so no wide inner glow here
+    if (bd.softLight) drawSoftLight(shape, inner = false)
+    else if (!bd.flatGlass) drawPath(shape, GLASS_RIM, style = Stroke(1.dp.toPx()))
 }
 
 /** A theme's button style turned into glass while static glass is on; "icon only" buttons stay as they are. */

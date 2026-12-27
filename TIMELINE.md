@@ -7,7 +7,21 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.2.1beta27 | 2026-12-26 | _not committed yet_ | |
+| 12.2.1beta41 | 2026-12-27 | _not committed yet_ | |
+| 12.2.1beta40 | 2026-12-27 | `5a11ba4` | 12.2.1beta40: button stack |
+| 12.2.1beta39 | 2026-12-26 | `faed5c6` | 12.2.1beta39: Classic colours switch |
+| 12.2.1beta38 | 2026-12-26 | `384bd4d` | 12.2.1beta38: Material You can be turned off |
+| 12.2.1beta37 | 2026-12-26 | `ad94627` | 12.2.1beta37: wallpaper colours on Android 8-11, palette styles, contrast levels |
+| 12.2.1beta36 | 2026-12-26 | `c77196a` | 12.2.1beta36: glass voice bar |
+| 12.2.1beta35 | 2026-12-26 | `74a182a` | 12.2.1beta35: bring back the beta 27 UI |
+| 12.2.1beta34 | 2026-12-26 | `70ffe0d` | 12.2.1beta34: folding back on Plugins and Diagnostics |
+| 12.2.1beta33 | 2026-12-26 | `1819a4c` | 12.2.1beta33: every section is its own page |
+| 12.2.1beta32 | 2026-12-26 | `1e39a2e` | 12.2.1beta32: short settings pages, Home cards |
+| 12.2.1beta31 | 2026-12-26 | `a32bde1` | 12.2.1beta31 |
+| 12.2.1beta30 | 2026-12-26 | `b97f512` | 12.2.1beta30: merged premium settings |
+| 12.2.1beta29 | 2026-12-26 | `1f4c38c` | 12.2.1beta29: cleaner settings pages |
+| 12.2.1beta28 | 2026-12-26 | `75985f6` | 12.2.1beta28: new Settings menu |
+| 12.2.1beta27 | 2026-12-26 | `a3f9cab` | 12.2.1beta27: optional bold icons |
 | 12.2.1beta26 | 2026-12-26 | `773d611` | 12.2.1beta26: voice bar shader light |
 | 12.2.1beta25 | 2026-12-26 | `a01c953` | 12.2.1 beta 25: voice listening bar |
 | 12.2.1beta24 | 2026-12-26 | `4c4b096` | 12.2.1 beta 24: M3 MCP page, theme MCP fixes |

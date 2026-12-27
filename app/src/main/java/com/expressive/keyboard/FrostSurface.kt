@@ -7,6 +7,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -50,6 +52,7 @@ internal fun Modifier.frostSurface(shape: Shape, tint: Color, fallback: Color): 
                 filterQuality = FilterQuality.Low
             )
             drawRect(tint)
-            if (bd.glassAll && !bd.flatGlass) drawOutline(shape.createOutline(size, layoutDirection, this), GLASS_RIM, style = Stroke(2.dp.toPx()))
+            if (bd.softLight) drawSoftLight(Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawBehind)) })
+            else if (bd.glassAll && !bd.flatGlass) drawOutline(shape.createOutline(size, layoutDirection, this), GLASS_RIM, style = Stroke(2.dp.toPx()))
         }
 }

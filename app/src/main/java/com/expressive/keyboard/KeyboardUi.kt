@@ -254,7 +254,8 @@ fun KeyboardRoot(
         SideEffect {
             backdrop.frostPanels = settings.frostPanels
             backdrop.glassAll = glassAll
-            backdrop.flatGlass = glassAll && settings.flatGlass
+            backdrop.flatGlass = glassAll && settings.flatGlass && !settings.softLight
+            backdrop.softLight = glassAll && settings.softLight
             backdrop.gpuGlass = settings.blurCfg.gpuGlass
         }
         LaunchedEffect(

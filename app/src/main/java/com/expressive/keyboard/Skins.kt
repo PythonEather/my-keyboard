@@ -622,6 +622,8 @@ class Backdrop {
     var glassAll by mutableStateOf(false)
     /** Flat liquid glass (beta 8): blur and tint only, no shine, lens, grain, rim or shadows. */
     var flatGlass by mutableStateOf(false)
+    /** 12.2.1 beta 41: soft light finish instead of the usual shine. */
+    var softLight by mutableStateOf(false)
     /** 12.2.1 beta 17: off = the old static glass, no GPU bevel. */
     var gpuGlass by mutableStateOf(true)
 }
@@ -645,7 +647,7 @@ internal object SharedPictures {
 /** The key of a finished glass overlay picture: everything the picture is made of, and nothing about where the key stands. */
 private data class GlassOverlayKey(
     val style: KeyStyle, val w: Int, val h: Int, val rect: Rect, val r: Float, val dark: Boolean,
-    val hasBackdrop: Boolean, val flat: Boolean, val density: Float
+    val hasBackdrop: Boolean, val flat: Boolean, val soft: Boolean, val density: Float
 )
 
 /**
@@ -803,6 +805,7 @@ internal class SkinKeyCache {
     var overlayDark = false
     var overlayHasBackdrop = false
     var overlayFlat = false
+    var overlaySoft = false
     var overlayDensity = 0f
     /** Куда нажал палец (в пикселях клавиши): блик жидкого стекла светится под пальцем. */
     var touch: Offset? = null
@@ -1165,6 +1168,7 @@ private fun DrawScope.drawGlassBody(
     alpha: Float = 1f
 ) {
     val flat = backdrop?.flatGlass == true
+    val soft = backdrop?.softLight == true
     val bmp = backdrop?.bitmap
     val pos = if (bmp != null) keyPos() else null
     if (bmp != null && pos != null) {
@@ -1198,8 +1202,8 @@ private fun DrawScope.drawGlassBody(
             }
         }
     }
-    if (rest) drawGlassOverlayShared(st, g, pressed, ph, rect, r, c, dark, bmp != null, flat, alpha)
-    else drawGlassOverlay(st, g, pressed, p, ph, rect, c, dark, bmp != null, flat)
+    if (rest) drawGlassOverlayShared(st, g, pressed, ph, rect, r, c, dark, bmp != null, flat, soft, alpha)
+    else drawGlassOverlay(st, g, pressed, p, ph, rect, c, dark, bmp != null, flat, soft)
 }
 
 /**
@@ -1255,6 +1259,7 @@ private fun DrawScope.drawGlassOverlayShared(
     dark: Boolean,
     hasBackdrop: Boolean,
     flat: Boolean,
+    soft: Boolean,
     alpha: Float = 1f
 ) {
     // room for the outer half of the outlines
@@ -1264,11 +1269,11 @@ private fun DrawScope.drawGlassOverlayShared(
     val mine = c.overlayBmp
     val picture: ImageBitmap
     if (mine != null && c.overlayStyle === st && c.overlayW == w && c.overlayH == h && c.overlayR == r && c.overlayDark == dark &&
-        c.overlayHasBackdrop == hasBackdrop && c.overlayFlat == flat && c.overlayDensity == density && c.overlayRect == rect
+        c.overlayHasBackdrop == hasBackdrop && c.overlayFlat == flat && c.overlaySoft == soft && c.overlayDensity == density && c.overlayRect == rect
     ) {
         picture = mine
     } else {
-        val key = GlassOverlayKey(st, w, h, rect, r, dark, hasBackdrop, flat, density)
+        val key = GlassOverlayKey(st, w, h, rect, r, dark, hasBackdrop, flat, soft, density)
         val found = SharedPictures.overlays[key]
         if (found != null) {
             picture = found
@@ -1277,7 +1282,7 @@ private fun DrawScope.drawGlassOverlayShared(
             val area = size
             CanvasDrawScope().draw(this, layoutDirection, Canvas(made), area) {
                 translate(pad.toFloat(), pad.toFloat()) {
-                    drawGlassOverlay(st, g, pressed, 0f, ph, rect, c, dark, hasBackdrop, flat)
+                    drawGlassOverlay(st, g, pressed, 0f, ph, rect, c, dark, hasBackdrop, flat, soft)
                 }
             }
             SharedPictures.overlays[key] = made
@@ -1291,6 +1296,7 @@ private fun DrawScope.drawGlassOverlayShared(
         c.overlayDark = dark
         c.overlayHasBackdrop = hasBackdrop
         c.overlayFlat = flat
+        c.overlaySoft = soft
         c.overlayDensity = density
         c.overlayRect = rect
     }
@@ -1308,7 +1314,8 @@ private fun DrawScope.drawGlassOverlay(
     c: SkinKeyCache,
     dark: Boolean,
     hasBackdrop: Boolean,
-    flat: Boolean
+    flat: Boolean,
+    soft: Boolean
 ) {
     // тонировка
     val fill = st.fill
@@ -1328,11 +1335,11 @@ private fun DrawScope.drawGlassOverlay(
             )
         })
     }
-    if (!flat && g.grain > 0.01f) drawPath(c.path, PatternTiles.grain, alpha = (g.grain * if (dark) 0.7f else 0.9f).coerceAtMost(1f))
+    if (!flat && !soft && g.grain > 0.01f) drawPath(c.path, PatternTiles.grain, alpha = (g.grain * if (dark) 0.7f else 0.9f).coerceAtMost(1f))
     // приложение под клавиатурой ей недоступно, а однотонный фон при сдвиге не меняется, поэтому одного шейдера
     // не видно: преломление показывает ещё и кромка линзы, её ширина и сила зависят от ползунка
     val lens = g.refraction
-    if (!flat && lens > 0.01f) clipPath(c.path) {
+    if (!flat && !soft && lens > 0.01f) clipPath(c.path) {
         val w = min(rect.width, rect.height) * 0.6f * lens
         val brush = c.brush(Triple("lens", rect, lens to dark)) {
             Brush.linearGradient(
@@ -1353,7 +1360,7 @@ private fun DrawScope.drawGlassOverlay(
         )
     }
 
-    val hl = if (flat) 0f else g.highlight
+    val hl = if (flat || soft) 0f else g.highlight
     if (hl > 0f) {
         drawPath(c.path, c.brush(Triple("hl", rect, hl)) {
             Brush.verticalGradient(
@@ -1369,7 +1376,7 @@ private fun DrawScope.drawGlassOverlay(
             Brush.radialGradient(listOf(Color.White.copy(alpha = 0.2f * hl), Color.Transparent), spot, min(rect.width, rect.height) * 0.9f)
         })
     }
-    val rim = if (flat) 0f else g.rim
+    val rim = if (flat || soft) 0f else g.rim
     if (!dark) {
         // белый ободок на светлом фоне не виден — тонкая тёмная кромка снаружи держит форму клавиши
         drawPath(c.path, Color(0xFF1B2A4A).copy(alpha = 0.13f), style = Stroke(1.dp.toPx()))
@@ -1389,6 +1396,7 @@ private fun DrawScope.drawGlassOverlay(
             style = Stroke(1.25.dp.toPx())
         )
     }
+    if (soft) drawSoftLight(c.path)
 }
 
 /**

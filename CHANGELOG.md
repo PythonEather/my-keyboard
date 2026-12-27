@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta41
+
+New switch: Soft light glass (under Liquid Glass, next to Flat glass). A HyperOS style finish with soft light from the top, lit edges and a gentle inner glow on keys, buttons, chips and panels. It is off by default, and turning it on switches Flat glass off.
+
 ## 12.2.1beta40
 
 New option: Button stack (Settings, under Second button). The grid, mic and second button share one place. Swipe up or down to switch, tap to use. Edit keys still shows them apart.

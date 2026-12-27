@@ -154,7 +154,7 @@ private const val DEFAULT_BOTTOM_OFFSET_DP = -12f
 
 @Immutable
 /** [videoDp] blurs the video wallpaper (0 = off). [frostKeys] blurs it behind the keys only. [gpuGlass] off = the old static glass on Android 8 to 12. */
-data class BlurSettings(val videoDp: Float = 0f, val gpuGlass: Boolean = true, val frostKeys: Boolean = false, val videoBackDp: Float = 0f)
+data class BlurSettings(val videoDp: Float = 0f, val gpuGlass: Boolean = true, val frostKeys: Boolean = false, val videoBackDp: Float = 0f, val softLight: Boolean = false)
 
 @Immutable
 data class HeaderSlots(val extraAction: String = "OFF", val order: String = HeaderOrder.DEFAULT, val stack: Boolean = false, val stackTop: String = "")
@@ -579,6 +579,8 @@ data class KeyboardSettings(
     val hasBackgroundImage: Boolean get() = bgImageVersion != 0L
 
     /** Below Android 13 liquid glass is static: the picture behind the keys is blurred once. Needs a still picture. */
+    /** 12.2.1 beta 41: HyperOS style soft light finish on liquid glass (kept in [blurCfg], the settings class is at its size limit). */
+    val softLight: Boolean get() = blurCfg.softLight
     val staticGlassOnly: Boolean get() = android.os.Build.VERSION.SDK_INT < 33
     val canUseLiquidGlass: Boolean get() = !staticGlassOnly || (hasBackgroundImage && liveBgVersion == 0L)
 
@@ -804,7 +806,7 @@ object KeyboardPrefs {
             frostPluginPanel = p.getBoolean("frost_plugin_panel", false),
             frostPanels = p.getBoolean("frost_panels", false),
             dynamicShadow = p.getBoolean("dynamic_shadow", false),
-            blurCfg = BlurSettings(p.getFloat("video_blur_dp", 0f).coerceIn(0f, 24f), p.getBoolean("gpu_glass", true), p.getBoolean("video_frost_keys", false), p.getFloat("video_back_blur_dp", 0f).coerceIn(0f, 16f)),
+            blurCfg = BlurSettings(p.getFloat("video_blur_dp", 0f).coerceIn(0f, 24f), p.getBoolean("gpu_glass", true), p.getBoolean("video_frost_keys", false), p.getFloat("video_back_blur_dp", 0f).coerceIn(0f, 16f), p.getBoolean("soft_light_glass", false)),
             securityCfg = SecuritySettings(
                 chip = p.getBoolean("security_reminder", true),
                 shield = p.getBoolean("security_shield", true),
@@ -1082,7 +1084,7 @@ object KeyboardPrefs {
         listOf(
             "button_stack", "classic_colors", "key_glow", "key_glow_sync", "dynamic_shadow", "bg_frost_static", "frost_toolbar", "frost_plugin_panel", "frost_panels", "show_number_row", "show_key_borders", "key_preview", "key_background", "emoji_return_keyboard", "auto_capitalize", "auto_correct_enabled",
             "double_space_period", "haptics_enabled", "vibrate_on_release", "strong_special_keys", "sound_enabled",
-            "show_hints", "show_header", "number_pad", "floating_keyboard", "liquid_glass", "flat_glass", "gpu_glass", "glass_merge", "myanmar_visual", "show_suggestions", "inline_calculator", "enter_hold_send", "enter_hold_newline", "show_mic_button", "suggestions_full_width", "show_emoji_key", "show_globe_key", "panel_animations",
+            "show_hints", "show_header", "number_pad", "floating_keyboard", "liquid_glass", "flat_glass", "soft_light_glass", "gpu_glass", "glass_merge", "myanmar_visual", "show_suggestions", "inline_calculator", "enter_hold_send", "enter_hold_newline", "show_mic_button", "suggestions_full_width", "show_emoji_key", "show_globe_key", "panel_animations",
             "backspace_swipe", "swipe_down_hide", "clipboard_history", "clip_offer_top", "key_push", "button_wash", "shockwave", "shockwave_ring", "tilt_parallax", "tilt_parallax_invert", "typing_glow", "ambient_glow", "edge_swipe", "edge_swipe_haptic", "per_app_themes", "day_night", "space_ticks", "space_tick_lines", "typing_stats", "instant_input", "glide_typing", "glide_trail", "swipe_up_hint",
             "space_long_press", "auto_pair", "incognito", "dict_auto_download", "punctuation_keys", "smart_punctuation",
             "system_spellcheck", "edit_bar", "auto_space_punct", "eco_mode", "eco_press", "eco_panels", "eco_blur", "eco_trail", "eco_preview", "eco_haptics", "eco_sound", "eco_suggestions", "dash_merge", "clip_screenshots", "correct_everywhere", "dynamic_zones", "ai_voice_cleanup", "tools_button", "pinned_tools", "landscape_split"
