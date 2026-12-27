@@ -157,7 +157,7 @@ private const val DEFAULT_BOTTOM_OFFSET_DP = -12f
 data class BlurSettings(val videoDp: Float = 0f, val gpuGlass: Boolean = true, val frostKeys: Boolean = false, val videoBackDp: Float = 0f)
 
 @Immutable
-data class HeaderSlots(val extraAction: String = "OFF", val order: String = HeaderOrder.DEFAULT)
+data class HeaderSlots(val extraAction: String = "OFF", val order: String = HeaderOrder.DEFAULT, val stack: Boolean = false, val stackTop: String = "")
 
 data class KeyboardSettings(
     val themeMode: String = "SYSTEM",
@@ -841,7 +841,8 @@ object KeyboardPrefs {
             inlineCalculator = p.getBoolean("inline_calculator", true),
             showMicButton = p.getBoolean("show_mic_button", true),
             micAction = p.getString("mic_action", "VOICE") ?: "VOICE",
-            headerCfg = HeaderSlots(p.getString("extra_button", "OFF") ?: "OFF", p.getString("header_order", null) ?: HeaderOrder.DEFAULT),
+            headerCfg = HeaderSlots(p.getString("extra_button", "OFF") ?: "OFF", p.getString("header_order", null) ?: HeaderOrder.DEFAULT,
+                p.getBoolean("button_stack", false), p.getString("button_stack_top", "") ?: ""),
             popupStyle = p.getString("popup_style", "SHAPE") ?: "SHAPE",
             keyVariants = (p.getString(UserVariants.PREF, "") ?: "").also { UserVariants.update(it) },
             suggestionsFullWidth = p.getBoolean("suggestions_full_width", false),
@@ -1079,7 +1080,7 @@ object KeyboardPrefs {
             "color_func_text", "color_accent", "color_accent_text", "key_glow_color", "ambient_glow_color", "font_weight", "clipboard_size", "custom_dpi", "day_start_min", "night_start_min"
         ).forEach { put(it, 'i') }
         listOf(
-            "classic_colors", "key_glow", "key_glow_sync", "dynamic_shadow", "bg_frost_static", "frost_toolbar", "frost_plugin_panel", "frost_panels", "show_number_row", "show_key_borders", "key_preview", "key_background", "emoji_return_keyboard", "auto_capitalize", "auto_correct_enabled",
+            "button_stack", "classic_colors", "key_glow", "key_glow_sync", "dynamic_shadow", "bg_frost_static", "frost_toolbar", "frost_plugin_panel", "frost_panels", "show_number_row", "show_key_borders", "key_preview", "key_background", "emoji_return_keyboard", "auto_capitalize", "auto_correct_enabled",
             "double_space_period", "haptics_enabled", "vibrate_on_release", "strong_special_keys", "sound_enabled",
             "show_hints", "show_header", "number_pad", "floating_keyboard", "liquid_glass", "flat_glass", "gpu_glass", "glass_merge", "myanmar_visual", "show_suggestions", "inline_calculator", "enter_hold_send", "enter_hold_newline", "show_mic_button", "suggestions_full_width", "show_emoji_key", "show_globe_key", "panel_animations",
             "backspace_swipe", "swipe_down_hide", "clipboard_history", "clip_offer_top", "key_push", "button_wash", "shockwave", "shockwave_ring", "tilt_parallax", "tilt_parallax_invert", "typing_glow", "ambient_glow", "edge_swipe", "edge_swipe_haptic", "per_app_themes", "day_night", "space_ticks", "space_tick_lines", "typing_stats", "instant_input", "glide_typing", "glide_trail", "swipe_up_hint",

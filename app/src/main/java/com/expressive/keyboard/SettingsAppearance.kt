@@ -820,6 +820,12 @@ internal fun KeysPage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
             ), settings.headerCfg.extraAction
         ) { v -> KeyboardPrefs.edit(context) { putString("extra_button", v) } }
         ToggleItem(
+            Icons.Rounded.Layers, uiL("Button stack", "Стопка кнопок"),
+            uiL("The grid, mic and second button share one place. Swipe it up or down to switch",
+                "Сетка, микрофон и вторая кнопка на одном месте. Смахните вверх или вниз, чтобы переключить"),
+            settings.headerCfg.stack
+        ) { KeyboardPrefs.edit(context) { putBoolean("button_stack", it) } }
+        ToggleItem(
             Icons.Rounded.WidthFull, "Подсказкам вся ширина",
             "Пока предлагаются слова, кнопки меню и микрофона прячутся", settings.suggestionsFullWidth
         ) { KeyboardPrefs.edit(context) { putBoolean("suggestions_full_width", it) } }

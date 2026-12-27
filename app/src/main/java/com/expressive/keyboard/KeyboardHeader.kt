@@ -265,16 +265,21 @@ internal fun HeaderBar(
             content = content
         )
     }
-    Row(
-        modifier = Modifier.fillMaxWidth().height(headerH),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (sideHidden) 0.dp else 6.dp)
-    ) {
-        for (part in order) key(part) {
-            when (part) {
-                "menu" -> {
-        // кнопку панели функций можно убрать; «назад» в панелях остаётся всегда
-        if ((panel != ActivePanel.KEYBOARD || settings.toolsButton) && !sideHidden) slot("menu") { Box(contentAlignment = Alignment.Center) {
+    val incognitoBadge: @Composable BoxScope.() -> Unit = {
+        if (panel == ActivePanel.KEYBOARD && (settings.incognito || state.fieldIncognito)) {
+
+                Box(
+                    Modifier.align(Alignment.TopEnd).size(18.dp).clip(CircleShape).background(palette.accentSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    SlotIcon("incognito", palette.onAccentSoft, 12.dp) {
+                        Icon(Icons.Rounded.VisibilityOff, null, tint = palette.onAccentSoft, modifier = Modifier.size(12.dp))
+                    }
+                }
+            }
+    }
+    val menuButton: @Composable (Boolean) -> Unit = { badge ->
+        Box(contentAlignment = Alignment.Center) {
             headerButton({ actions.headerMenu() }, {
                 // удержание на клавиатуре: по настройке — панель функций строкой над подсказками или панель редактирования
                 if (panel == ActivePanel.KEYBOARD) {
@@ -289,17 +294,43 @@ internal fun HeaderBar(
                 }
             }
             // значок инкогнито: включён в клавиатуре или приложение (вкладка инкогнито) просит ничего не запоминать
-            if (panel == ActivePanel.KEYBOARD && (settings.incognito || state.fieldIncognito)) {
-                Box(
-                    Modifier.align(Alignment.TopEnd).size(18.dp).clip(CircleShape).background(palette.accentSoft),
-                    contentAlignment = Alignment.Center
-                ) {
-                    SlotIcon("incognito", palette.onAccentSoft, 12.dp) {
-                        Icon(Icons.Rounded.VisibilityOff, null, tint = palette.onAccentSoft, modifier = Modifier.size(12.dp))
-                    }
+            if (badge) incognitoBadge()
+        }
+    }
+    // 12.2.1 beta 40: the side buttons as one stack. Edit keys shows them apart, so they can still be moved
+    val sideIds = order.filter {
+        it == "menu" && settings.toolsButton || it == "mic" && settings.showMicButton ||
+            it == "extra" && settings.headerCfg.extraAction != "OFF"
+    }
+    val stacked = settings.headerCfg.stack && !editing && !sideHidden && sideIds.size > 1
+    Row(
+        modifier = Modifier.fillMaxWidth().height(headerH),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (sideHidden) 0.dp else 6.dp)
+    ) {
+        for (part in order) key(part) {
+            if (stacked && part != "bar") {
+                if (part == sideIds.first()) {
+                    // in a panel the stack turns into the back button
+                    if (panel != ActivePanel.KEYBOARD) menuButton(true)
+                    else ButtonStack(
+                        sideIds, settings.headerCfg.stackTop, button, palette.onFunc,
+                        onTick = { actions.keyTick() },
+                        onTurned = { id -> KeyboardPrefs.edit(context) { putString("button_stack_top", id) } },
+                        card = { id ->
+                            when (id) {
+                                "menu" -> menuButton(false)
+                                "mic" -> sideButton(settings.micAction)
+                                else -> sideButton(settings.headerCfg.extraAction)
+                            }
+                        },
+                        overlay = incognitoBadge,
+                    )
                 }
-            }
-        } }
+            } else when (part) {
+                "menu" -> {
+        // кнопку панели функций можно убрать; «назад» в панелях остаётся всегда
+        if ((panel != ActivePanel.KEYBOARD || settings.toolsButton) && !sideHidden) slot("menu") { menuButton(true) }
                 }
                 "bar" -> {
         val hideOnSwipe = settings.swipeDownHide && panel == ActivePanel.KEYBOARD

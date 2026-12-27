@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta40
+
+New option: Button stack (Settings, under Second button). The grid, mic and second button share one place. Swipe up or down to switch, tap to use. Edit keys still shows them apart.
+
 ## 12.2.1beta39
 
 New switch: Classic colours (Settings, Colors & background, under Material You palette). It brings back the colours from before 12.2.1 beta 37, including the old custom colour, and keeps the other new features. Palette style and contrast are hidden while it is on.
