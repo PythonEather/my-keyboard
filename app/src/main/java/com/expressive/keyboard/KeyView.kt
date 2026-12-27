@@ -7,6 +7,10 @@
 
 package com.expressive.keyboard
 
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import android.Manifest
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -1126,6 +1130,11 @@ internal fun KeyView(
                     drawRoundRect(color = lerp(colors.bg, colors.activeBg, p * PressFx.highlight), cornerRadius = cr)
                     if (border) drawRoundRect(color = borderColor, cornerRadius = cr, style = Stroke(1.dp.toPx()))
                 }
+                // themed keys get their soft light in drawSkinKey
+                if ((st == null || (frost && FrostKeys.live)) && (plate || accentKey) && backdrop?.softLight == true) {
+                    val r = lerpF(rest, fr.second * m, p).coerceIn(0f, m / 2f)
+                    drawSoftLight(Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(r, r))) })
+                }
             }
             // wash: the sweep lies over the key body and under the label
             .then(if (wash != null) Modifier.drawBehind {
@@ -1429,7 +1438,10 @@ internal fun BoxScope.PopupBubbles(
                     )
                 }
                 drawPath(shape, color.copy(alpha = color.alpha * strength))
-            } else if (!drawGlassCut(shape, backdrop, origin, color.copy(alpha = color.alpha * strength), glassPaint)) drawPath(shape, color)
+            } else if (drawGlassCut(shape, backdrop, origin, color.copy(alpha = color.alpha * strength), glassPaint)) {
+                return
+            } else drawPath(shape, color)
+            if (backdrop?.softLight == true) drawSoftLight(shape, inner = false)
         }
         val (rowLeft, slot) = popupRow(n, s.anchorX, size.width, density)
         // много вариантов — ячейки уже, и кружки уменьшаются вместе с ними

@@ -1060,6 +1060,8 @@ internal fun DrawScope.drawSkinKey(
         }
         drawPath(c.path, brush, style = stroke)
     }
+    // soft light: over every plate, glass or flat; keys without a plate stay bare
+    if (backdrop?.softLight == true && (material != SkinMaterial.NONE || st.fill != null)) drawSoftLight(c.path)
 }
 
 /**
@@ -1396,7 +1398,6 @@ private fun DrawScope.drawGlassOverlay(
             style = Stroke(1.25.dp.toPx())
         )
     }
-    if (soft) drawSoftLight(c.path)
 }
 
 /**

@@ -151,7 +151,9 @@ import kotlin.math.sqrt
 internal fun Modifier.chipBackground(style: KeyStyle?, fallback: Color, shape: androidx.compose.ui.graphics.Shape): Modifier = composed {
     val iconOnly = style != null && style.material == SkinMaterial.NONE && style.fill == null
     if (!iconOnly && LocalBackdrop.current.glassReady()) this.clip(shape).glassFill(style?.fill?.primary ?: fallback, shape, strength = 0.38f)
-    else this.plainChipBackground(style, fallback, shape)
+    else this.plainChipBackground(style, fallback, shape).let {
+        if (iconOnly || fallback.alpha == 0f) it else it.softLightOver(shape)
+    }
 }
 
 private fun Modifier.plainChipBackground(style: KeyStyle?, fallback: Color, shape: androidx.compose.ui.graphics.Shape): Modifier {

@@ -70,7 +70,11 @@ internal fun DrawScope.drawGlassCut(path: Path, bd: Backdrop?, origin: Offset?, 
 /** Like background(color, shape), but static glass when it is on. */
 internal fun Modifier.glassFill(color: Color, shape: Shape = RectangleShape, strength: Float = 0.6f): Modifier = composed {
     val bd = LocalBackdrop.current
-    if (color.alpha == 0f || bd == null || !bd.glassReady()) return@composed this.background(color, shape)
+    if (color.alpha == 0f) return@composed this.background(color, shape)
+    if (bd == null || !bd.glassReady()) {
+        val plain = this.background(color, shape)
+        return@composed if (shape == RectangleShape) plain else plain.softLightOver(shape)
+    }
     val holder = remember { CoordsHolder() }
     val paint = remember { GlassPaint() }
     this.onGloballyPositioned { holder.coords = it }
@@ -97,7 +101,11 @@ internal fun Modifier.glassFill(color: Color, shape: Shape = RectangleShape, str
 /** The wavy buttons (both sides of the toolbar and the round panel buttons) as static glass. The shape turns, the picture does not. */
 internal fun Modifier.glassWavy(spec: WavySpec, color: Color, rotation: () -> Float = { 0f }): Modifier = composed {
     val bd = LocalBackdrop.current
-    if (bd == null || !bd.glassReady()) return@composed this.wavyBackground(spec, color, rotation)
+    if (bd == null || !bd.glassReady()) return@composed this.wavyBackground(spec, color, rotation).drawWithCache {
+        val path = buildWavyPath(spec, size.width / 2f, size.height / 2f, min(size.width, size.height) / 2f)
+        val turned = Path()
+        onDrawBehind { if (bd?.softLight == true && color.alpha > 0f) drawSoftLightTurned(path, turned, rotation()) }
+    }
     val holder = remember { CoordsHolder() }
     val paint = remember { GlassPaint() }
     this.onGloballyPositioned { holder.coords = it }
@@ -111,7 +119,17 @@ internal fun Modifier.glassWavy(spec: WavySpec, color: Color, rotation: () -> Fl
 /** The microphone: a shape that morphs, as static glass. */
 internal fun Modifier.glassMorph(from: WavySpec, to: WavySpec, progress: () -> Float, color: Color, rotation: () -> Float = { 0f }): Modifier = composed {
     val bd = LocalBackdrop.current
-    if (bd == null || !bd.glassReady()) return@composed this.morphingBackground(from, to, progress, color, rotation)
+    if (bd == null || !bd.glassReady()) return@composed this.morphingBackground(from, to, progress, color, rotation).drawWithCache {
+        val path = Path()
+        val turned = Path()
+        val radius = min(size.width, size.height) / 2f
+        onDrawBehind {
+            if (bd?.softLight == true && color.alpha > 0f) {
+                buildMorphPath(from, to, progress(), size.width / 2f, size.height / 2f, radius, path)
+                drawSoftLightTurned(path, turned, rotation())
+            }
+        }
+    }
     val holder = remember { CoordsHolder() }
     val paint = remember { GlassPaint() }
     this.onGloballyPositioned { holder.coords = it }
@@ -124,6 +142,12 @@ internal fun Modifier.glassMorph(from: WavySpec, to: WavySpec, progress: () -> F
                 drawGlassTurned(path, turned, bd, keyPosIn(holder, bd), paint, color, rotation())
             }
         }
+}
+
+private fun DrawScope.drawSoftLightTurned(path: Path, turned: Path, degrees: Float) {
+    val turn = android.graphics.Matrix().apply { setRotate(degrees, center.x, center.y) }
+    path.asAndroidPath().transform(turn, turned.asAndroidPath())
+    drawSoftLight(turned, inner = false)
 }
 
 /** The shape is turned, not the canvas, so the picture under it stays still. */

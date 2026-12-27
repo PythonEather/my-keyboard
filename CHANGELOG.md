@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta42
+
+Soft light glass now has the same lit edge as Expressive Launcher Pro, and no longer needs Liquid Glass. It works over a background picture, a live wallpaper or the app behind the keyboard, on flat and glass keys, and together with Flat glass.
+
 ## 12.2.1beta41
 
 New switch: Soft light glass (under Liquid Glass, next to Flat glass). A HyperOS style finish with soft light from the top, lit edges and a gentle inner glow on keys, buttons, chips and panels. It is off by default, and turning it on switches Flat glass off.
