@@ -257,6 +257,29 @@ fun KeyboardRoot(
             backdrop.flatGlass = glassAll && settings.flatGlass
             backdrop.softLight = settings.softLight
             backdrop.gpuGlass = settings.blurCfg.gpuGlass
+            backdrop.softVideo = settings.liveBgVersion != 0L && bgAlpha > 0.01f
+            SoftGlass.wanted = settings.softLight
+        }
+        // soft light glass: the colour map of whatever is behind the keys
+        val softContext = LocalContext.current
+        val wallColors = WallpaperSeeds.version
+        LaunchedEffect(
+            settings.softLight, skin, image, palette, settings.bgDim, settings.photoFrame, settings.bgImageVersion,
+            rootSize, blurDp, bgAlpha, wallColors
+        ) {
+            if (!settings.softLight || rootSize.width == 0 || rootSize.height == 0) {
+                backdrop.softMap = null
+                return@LaunchedEffect
+            }
+            // a picture is only the colour source while it shows: not behind window blur or a see-through background
+            val picture = bgAlpha > 0.01f && (image != null || (skin?.hasBackground == true && blurDp == null))
+            delay(50L)
+            backdrop.softMap = withContext(Dispatchers.Default) {
+                softColorMap(
+                    softContext, rootSize, density, skin, palette.background, image, settings.photoFrame,
+                    settings.bgDim, picture, palette.accent
+                )
+            }
         }
         LaunchedEffect(
             skin, image, palette.background, settings.bgDim, settings.photoFrame, rootSize, blurDp, settings.liquidGlass, settings.canUseLiquidGlass,

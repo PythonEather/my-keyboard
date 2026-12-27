@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta43
+
+Soft light glass now takes the colours behind each key, button and panel, on the whole face and on the edge, instead of a white line. It follows a background picture, the theme background or a video wallpaper. With a phone live wallpaper or another app behind the keyboard it uses your wallpaper's colours. Turn it on or off in Themes.
+
 ## 12.2.1beta42
 
 Soft light glass now has the same lit edge as Expressive Launcher Pro, and no longer needs Liquid Glass. It works over a background picture, a live wallpaper or the app behind the keyboard, on flat and glass keys, and together with Flat glass.

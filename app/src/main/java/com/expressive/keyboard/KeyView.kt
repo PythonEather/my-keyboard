@@ -1133,7 +1133,7 @@ internal fun KeyView(
                 // themed keys get their soft light in drawSkinKey
                 if ((st == null || (frost && FrostKeys.live)) && (plate || accentKey) && backdrop?.softLight == true) {
                     val r = lerpF(rest, fr.second * m, p).coerceIn(0f, m / 2f)
-                    drawSoftLight(Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(r, r))) })
+                    drawSoftLight(Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(r, r))) }, backdrop, keyPosIn(holder, backdrop))
                 }
             }
             // wash: the sweep lies over the key body and under the label
@@ -1426,6 +1426,7 @@ internal fun BoxScope.PopupBubbles(
         val selPos = selAnim.value
         val n = layouts.size
         val origin = if (cut) keyPosIn(canvasHolder, backdrop) else null
+        val softOrigin = if (backdrop?.softLight == true) keyPosIn(canvasHolder, backdrop) else null
         val onVideo = if (still != null) canvasHolder.coords?.takeIf { it.isAttached }?.let { FrostKeys.local(it) } else null
         fun body(shape: Path, color: Color, strength: Float = 0.68f) {
             if (still != null && onVideo != null) {
@@ -1441,7 +1442,7 @@ internal fun BoxScope.PopupBubbles(
             } else if (drawGlassCut(shape, backdrop, origin, color.copy(alpha = color.alpha * strength), glassPaint)) {
                 return
             } else drawPath(shape, color)
-            if (backdrop?.softLight == true) drawSoftLight(shape, inner = false)
+            if (backdrop?.softLight == true) drawSoftLight(shape, backdrop, softOrigin)
         }
         val (rowLeft, slot) = popupRow(n, s.anchorX, size.width, density)
         // много вариантов — ячейки уже, и кружки уменьшаются вместе с ними

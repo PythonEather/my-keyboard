@@ -3,6 +3,7 @@ package com.expressive.keyboard
 import android.os.SystemClock
 import android.os.HandlerThread
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.media.MediaMetadataRetriever
@@ -18,10 +19,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.File
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * Live wallpaper: a muted looping video behind the keyboard keys or behind the Settings pages.
@@ -202,6 +206,7 @@ internal class LiveVideoView(context: Context) : TextureView(context), TextureVi
     }
 
     fun shutDown() {
+        SoftGlass.video = null
         stop()
         dropSurface()
     }
@@ -290,7 +295,26 @@ internal class LiveVideoView(context: Context) : TextureView(context), TextureVi
         return false
     }
 
-    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+    private var sampled = 0L
+
+    /** Soft light glass takes its colours from the video, a little less than twice a second. */
+    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+        if (!SoftGlass.wanted) return
+        val now = SystemClock.uptimeMillis()
+        if (now - sampled < 600L) return
+        sampled = now
+        runCatching { sample()?.let { SoftGlass.video = it } }
+    }
+
+    private fun sample(): ImageBitmap? {
+        val frame = getBitmap(48, 32) ?: return null
+        // the blur pipe crops the video itself
+        if (pipe != null || videoW <= 0 || videoH <= 0 || width <= 0 || height <= 0) return frame.asImageBitmap()
+        val scale = max(width.toFloat() / videoW, height.toFloat() / videoH)
+        val w = (48 * width / (scale * videoW)).roundToInt().coerceIn(1, 48)
+        val h = (32 * height / (scale * videoH)).roundToInt().coerceIn(1, 32)
+        return Bitmap.createBitmap(frame, (48 - w) / 2, (32 - h) / 2, w, h).asImageBitmap()
+    }
 
     companion object {
         private val main by lazy { Handler(Looper.getMainLooper()) }

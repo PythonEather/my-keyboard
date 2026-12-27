@@ -34,7 +34,7 @@ internal fun Modifier.frostSurface(shape: Shape, tint: Color, fallback: Color): 
             val pos = if (bd != null && bmp != null) keyPosIn(holder, bd) else null
             if (bd == null || bmp == null || pos == null || size.width < 1f || size.height < 1f) {
                 drawRect(fallback)
-                if (bd?.softLight == true) drawSoftLight(Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawBehind)) })
+                if (bd?.softLight == true) drawSoftLight(Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawBehind)) }, bd, keyPosIn(holder, bd))
                 return@drawBehind
             }
             val s = bd.scale
@@ -53,7 +53,7 @@ internal fun Modifier.frostSurface(shape: Shape, tint: Color, fallback: Color): 
                 filterQuality = FilterQuality.Low
             )
             drawRect(tint)
-            if (bd.softLight) drawSoftLight(Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawBehind)) })
+            if (bd.softLight) drawSoftLight(Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawBehind)) }, bd, pos)
             else if (bd.glassAll && !bd.flatGlass) drawOutline(shape.createOutline(size, layoutDirection, this), GLASS_RIM, style = Stroke(2.dp.toPx()))
         }
 }

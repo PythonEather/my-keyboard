@@ -624,6 +624,10 @@ class Backdrop {
     var flatGlass by mutableStateOf(false)
     /** 12.2.1 beta 41: soft light finish instead of the usual shine. */
     var softLight by mutableStateOf(false)
+    /** Soft light glass: the colours behind the keyboard, stretched over it. */
+    var softMap by mutableStateOf<ImageBitmap?>(null)
+    /** The video wallpaper shows, so its frames are the colour source. */
+    var softVideo by mutableStateOf(false)
     /** 12.2.1 beta 17: off = the old static glass, no GPU bevel. */
     var gpuGlass by mutableStateOf(true)
 }
@@ -1061,7 +1065,7 @@ internal fun DrawScope.drawSkinKey(
         drawPath(c.path, brush, style = stroke)
     }
     // soft light: over every plate, glass or flat; keys without a plate stay bare
-    if (backdrop?.softLight == true && (material != SkinMaterial.NONE || st.fill != null)) drawSoftLight(c.path)
+    if (backdrop?.softLight == true && (material != SkinMaterial.NONE || st.fill != null)) drawSoftLight(c.path, backdrop, keyPos())
 }
 
 /**
