@@ -50,7 +50,8 @@ internal object Diag {
     fun describeWith(f: () -> String) { describe = f }
 
     fun serviceCreated() {
-        serviceCreatedAt = SystemClock.elapsedRealtime()
+        // only the first one: createDone() also keeps the first, and a restarted service gave a negative onCreate time
+        if (serviceCreatedAt == 0L) serviceCreatedAt = SystemClock.elapsedRealtime()
     }
 
     /** 12.1.0 alpha 6: the end of onCreate, and the first time Android asks for the keyboard view: they split the service start into work and waiting. */

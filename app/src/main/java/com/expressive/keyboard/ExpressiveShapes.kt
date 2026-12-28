@@ -423,12 +423,37 @@ class WavyShape(private val spec: WavySpec) : androidx.compose.ui.graphics.Shape
         Outline.Generic(buildWavyPath(spec, size.width / 2f, size.height / 2f, min(size.width, size.height) / 2f))
 }
 
+/**
+ * 12.2.1 beta 44: a wavy shape is drawn once into a white picture and then only tinted and turned. Drawing the dented path
+ * itself on every frame was slow on weak GPUs. The colour is not part of the key, so a colour animation reuses the picture.
+ */
+private val wavyMasks = android.util.LruCache<Triple<WavySpec, Int, Int>, ImageBitmap>(24)
+
+/** null for a circle (already cheap) and for sizes too large to keep as a picture: the caller draws the path then. */
+private fun wavyMask(spec: WavySpec, size: Size): ImageBitmap? {
+    if (spec.profile == ShapeProfile.CIRCLE) return null
+    val w = size.width.roundToInt()
+    val h = size.height.roundToInt()
+    if (w !in 1..384 || h !in 1..384) return null
+    val key = Triple(spec, w, h)
+    wavyMasks.get(key)?.let { return it }
+    val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+    val path = buildWavyPath(spec, w / 2f, h / 2f, min(w, h) / 2f)
+    val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
+    android.graphics.Canvas(bitmap).drawPath(path.asAndroidPath(), paint)
+    return bitmap.asImageBitmap().also { wavyMasks.put(key, it) }
+}
+
 /** Волнистый фон без clip/shadow: путь кэшируется по размеру, вращение читается только при отрисовке. */
 fun Modifier.wavyBackground(spec: WavySpec, color: Color, rotation: () -> Float = { 0f }): Modifier =
     this.drawWithCache {
-        val path = buildWavyPath(spec, size.width / 2f, size.height / 2f, min(size.width, size.height) / 2f)
+        val mask = wavyMask(spec, size)
+        val path = if (mask == null) buildWavyPath(spec, size.width / 2f, size.height / 2f, min(size.width, size.height) / 2f) else null
+        val tint = if (mask != null) ColorFilter.tint(color) else null
         onDrawBehind {
-            rotate(rotation(), center) { drawPath(path, color) }
+            rotate(rotation(), center) {
+                if (mask != null) drawImage(mask, colorFilter = tint) else drawPath(path!!, color)
+            }
         }
     }
 
@@ -507,8 +532,16 @@ fun Modifier.morphingBackground(
     this.drawWithCache {
         val path = Path()
         val radius = min(size.width, size.height) / 2f
+        // at rest the shape is just [from]: use its picture, build the path only while it is morphing
+        val resting = wavyMask(from, size)
+        val tint = if (resting != null) ColorFilter.tint(color) else null
         onDrawBehind {
-            buildMorphPath(from, to, progress(), size.width / 2f, size.height / 2f, radius, path)
-            rotate(rotation(), center) { drawPath(path, color) }
+            val p = progress()
+            if (resting != null && p <= 0.001f) {
+                rotate(rotation(), center) { drawImage(resting, colorFilter = tint) }
+            } else {
+                buildMorphPath(from, to, p, size.width / 2f, size.height / 2f, radius, path)
+                rotate(rotation(), center) { drawPath(path, color) }
+            }
         }
     }
