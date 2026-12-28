@@ -441,7 +441,8 @@ private fun accessibilityNote(context: android.content.Context): String = runCat
     val names = am.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
         .mapNotNull { it.resolveInfo?.serviceInfo?.packageName }.distinct()
     "accessibility services on " + names.size + (if (names.isEmpty()) "" else " (" + names.joinToString() + ")") +
-        ", touch exploration " + (if (am.isTouchExplorationEnabled) "yes" else "no")
+        ", touch exploration " + (if (am.isTouchExplorationEnabled) "yes" else "no") +
+        ", key tree hidden " + (if (KeyTree.hidden) "yes" else "no")
 }.getOrDefault("accessibility services unknown")
 
 /** Diagnostics: which internet addresses each plugin contacted and how much data went each way. Never what the data was. */

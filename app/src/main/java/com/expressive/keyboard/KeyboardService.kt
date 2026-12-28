@@ -48,6 +48,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
@@ -648,6 +649,7 @@ class ComposeKeyboardService : InputMethodService(),
             d.setViewTreeViewModelStoreOwner(this)
             d.setViewTreeSavedStateRegistryOwner(this)
         }
+        KeyTree.refresh(this)
         val view = ComposeView(this).apply {
             setBackgroundColor(AndroidColor.TRANSPARENT)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -659,28 +661,34 @@ class ComposeKeyboardService : InputMethodService(),
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             setContent {
               CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
-                KeyboardRoot(kb, safeActions, voice, onBackground = { bg, transparent ->
-                    navColor = if (transparent) AndroidColor.TRANSPARENT else bg.toArgb()
-                    navLight = bg.luminance() > 0.5f
-                    applyWindowColors()
-                }, onWindowBlur = { radius, tint, corner ->
-                    blurRadius = radius
-                    blurTint = tint.toArgb()
-                    blurCornerDp = corner
-                    applyWindowColors()
-                }, onFloatBounds = { r ->
-                    if (r != floatRect) {
-                        floatRect = r
-                        // окно пересчитает, где ловить касания, при следующем проходе отрисовки
-                        inputView?.invalidate()
-                    }
-                }, onScreenRects = { k, c ->
-                    if (k != screenKbRect || c != screenCardRect) {
-                        screenKbRect = k
-                        screenCardRect = c
-                        inputView?.invalidate()
-                    }
-                })
+                // beta 45: no key tree for accessibility while nothing enabled can read it (see KeyTree)
+                androidx.compose.foundation.layout.Box(
+                    modifier = if (KeyTree.hidden) androidx.compose.ui.Modifier.clearAndSetSemantics {} else androidx.compose.ui.Modifier,
+                    propagateMinConstraints = true
+                ) {
+                    KeyboardRoot(kb, safeActions, voice, onBackground = { bg, transparent ->
+                        navColor = if (transparent) AndroidColor.TRANSPARENT else bg.toArgb()
+                        navLight = bg.luminance() > 0.5f
+                        applyWindowColors()
+                    }, onWindowBlur = { radius, tint, corner ->
+                        blurRadius = radius
+                        blurTint = tint.toArgb()
+                        blurCornerDp = corner
+                        applyWindowColors()
+                    }, onFloatBounds = { r ->
+                        if (r != floatRect) {
+                            floatRect = r
+                            // окно пересчитает, где ловить касания, при следующем проходе отрисовки
+                            inputView?.invalidate()
+                        }
+                    }, onScreenRects = { k, c ->
+                        if (k != screenKbRect || c != screenCardRect) {
+                            screenKbRect = k
+                            screenCardRect = c
+                            inputView?.invalidate()
+                        }
+                    })
+                }
               }
             }
         }
@@ -735,6 +743,7 @@ class ComposeKeyboardService : InputMethodService(),
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         ThemeEditor.liveInput = info?.packageName == packageName && info?.privateImeOptions?.contains(ThemeEditor.IME_TAG) == true
         super.onStartInputView(info, restarting)
+        KeyTree.refresh(this)
         // beta 69: a text style is for the field it was turned on in
         if (!restarting) kb.textStyle = null
         WindowTrace.add("input view start, restarting=$restarting")

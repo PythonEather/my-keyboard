@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta45
+
+Faster typing when an accessibility service that does not read the screen is on, such as one used only to lock the screen. Screen readers and other services that read the screen work as before.
+
 ## 12.2.1beta44
 
 Wavy toolbar buttons are now drawn in a lighter way, to reduce lag on slower phones. Also fixes a wrong startup time shown in Diagnostics.
