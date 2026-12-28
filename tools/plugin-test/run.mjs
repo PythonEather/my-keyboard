@@ -344,6 +344,7 @@ const SAMPLE = {
   shake: { strength: 3.1 }, audio: { level: 0.3, bands: [0, 0, 0, 0, 0, 0, 0, 0] },
   app: { package: "test", name: "Test", color: "#336699" },
   media: { access: true, active: true, playing: true, title: "t", artist: "a", album: "b", app: "p", position: 1, duration: 100 },
+  screen: { open: true, mode: "fullscreen", reason: "" }, notification: { package: "test", app: "Test" },
   frame: 16, space: undefined, enter: undefined, backspace: undefined, show: undefined, hide: undefined, finish: undefined,
 };
 
