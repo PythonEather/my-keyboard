@@ -7,7 +7,9 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.2.1beta46 | 2026-12-29 | _not committed yet_ | |
+| 12.2.1beta48 | 2026-12-29 | _not committed yet_ | |
+| 12.2.1beta47 | 2026-12-29 | `fc3a343` | 12.2.1beta47: save memory fix |
+| 12.2.1beta46 | 2026-12-29 | `a820213` | 12.2.1beta46: translator paste, keep 3 backups, Pocket Guard |
 | 12.2.1beta45 | 2026-12-28 | `0b700d7` | 12.2.1beta45: faster with accessibility on |
 | 12.2.1beta44 | 2026-12-28 | `fd4bb22` | 12.2.1beta44: lighter wavy buttons |
 | 12.2.1beta43 | 2026-12-27 | `75bca6f` | 12.2.1beta43: soft glass colour |

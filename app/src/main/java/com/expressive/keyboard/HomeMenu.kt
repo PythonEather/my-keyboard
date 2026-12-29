@@ -428,7 +428,7 @@ internal fun HomeStatusScrim(modifier: Modifier = Modifier) {
 internal fun HomeFeatured(page: SettingsPage, expressive: Boolean, intro: () -> Float, order: Int, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val version = remember { BuildConfig.VERSION_NAME.substringBefore('-') }
-    ExpressivePress(cs.primary, 36.dp, 22.dp, Modifier.fillMaxWidth().introReveal(intro, order), onClick) { _ ->
+    ExpressivePress(cs.primary, 36.dp, 22.dp, Modifier.fillMaxWidth().introReveal(intro, order).newDot(page, 20.dp), onClick) { _ ->
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 tr(page.title).uppercase() + " \u00B7 " + version,
@@ -554,7 +554,7 @@ private fun HomeBentoTall(page: SettingsPage, index: Int, expressive: Boolean, i
     val cs = MaterialTheme.colorScheme
     val spec = rememberBlobSpec(index, expressive)
     val (bg, fg) = blobColors(index)
-    ExpressivePress(glassSurface(cs.surfaceBright), 34.dp, 18.dp, modifier.introReveal(intro, order), onClick, outline = rememberMenuOutline()) { rot ->
+    ExpressivePress(glassSurface(cs.surfaceBright), 34.dp, 18.dp, modifier.introReveal(intro, order).newDot(page), onClick, outline = rememberMenuOutline()) { rot ->
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Box(Modifier.size(48.dp).wavyBackground(spec, bg, rot), contentAlignment = Alignment.Center) {
                 MotionIcon(page.icon, fg, page.motion(), Modifier.size(26.dp), id = index, active = { rot() > 20f })
@@ -575,7 +575,7 @@ private fun HomeBentoTall(page: SettingsPage, index: Int, expressive: Boolean, i
 private fun HomeBentoWide(page: SettingsPage, index: Int, expressive: Boolean, intro: () -> Float, order: Int, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val spec = rememberBlobSpec(index, expressive)
-    ExpressivePress(cs.inverseSurface, 36.dp, 20.dp, Modifier.fillMaxWidth().introReveal(intro, order), onClick) { rot ->
+    ExpressivePress(cs.inverseSurface, 36.dp, 20.dp, Modifier.fillMaxWidth().introReveal(intro, order).newDot(page), onClick) { rot ->
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -615,7 +615,7 @@ internal fun HomeListGroup(pages: List<SettingsPage>, firstIndex: Int, expressiv
             val rowSource = remember { MutableInteractionSource() }
             val rowPressed = rowSource.collectIsPressedAsState()
             Row(
-                Modifier.fillMaxWidth().clickable(interactionSource = rowSource, indication = LocalIndication.current) { onNavigate(p) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth().newDot(p).clickable(interactionSource = rowSource, indication = LocalIndication.current) { onNavigate(p) }.padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -651,7 +651,7 @@ private fun HomeChip(page: SettingsPage, index: Int, expressive: Boolean, intro:
     val cs = MaterialTheme.colorScheme
     val spec = rememberBlobSpec(index, expressive)
     val (bg, fg) = blobColors(index)
-    ExpressivePress(glassSurface(cs.surfaceBright), 28.dp, 16.dp, Modifier.heightIn(min = 52.dp).introReveal(intro, order), onClick, outline = rememberMenuOutline()) { rot ->
+    ExpressivePress(glassSurface(cs.surfaceBright), 28.dp, 16.dp, Modifier.heightIn(min = 52.dp).introReveal(intro, order).newDot(page, 8.dp), onClick, outline = rememberMenuOutline()) { rot ->
         Row(
             Modifier.padding(start = 8.dp, end = 18.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -734,7 +734,7 @@ private fun HomeTile(page: SettingsPage, index: Int, expressive: Boolean, intro:
     val spec = rememberBlobSpec(index, expressive)
     val (bg, fg) = blobColors(index)
     ExpressivePress(
-        glassSurface(cs.surfaceBright), 34.dp, 18.dp, modifier.introReveal(intro, order), onClick,
+        glassSurface(cs.surfaceBright), 34.dp, 18.dp, modifier.introReveal(intro, order).newDot(page), onClick,
         outline = rememberMenuOutline()
     ) { rot ->
         Row(

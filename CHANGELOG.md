@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta48
+
+- New What's new page: big animated cards. Tap one to open the feature.
+- A small red indicator shows where new features are. It goes away once you open that page. Fresh installs do not get it.
+
 ## 12.2.1beta47
 
 PocketLight uses less memory when it saves models, sounds and textures, because the project is now written once per save.

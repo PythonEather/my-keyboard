@@ -401,7 +401,9 @@ internal fun SettingsPageScaffold(
     // opening a page waited for all of it. Now the bar and the slide start at once and the body is built two frames later
     // and fades in. The first screen after launch, and a page restored with its scroll position, are built at once.
     var bodyReady by remember(page) { mutableStateOf(!SettingsNav.warm || pageScroll.value > 0 || MotionBlur.pages) }
+    val dotContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(page) {
+        NewDots.open(dotContext, page)
         if (!bodyReady) {
             withFrameNanos { }
             withFrameNanos { }

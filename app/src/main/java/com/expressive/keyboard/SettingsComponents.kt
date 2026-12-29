@@ -949,7 +949,7 @@ internal fun CategoryTile(page: SettingsPage, index: Int, selected: Boolean = fa
     val corner = animateDpAsState(if (pressed) 22.dp else if (selected) 16.dp else 4.dp, spring(dampingRatio = 0.6f, stiffness = 700f), label = "tileCorner")
     val tileBg = androidx.compose.animation.animateColorAsState(if (selected) cs.primaryContainer else glassSurface(cs.surfaceBright), label = "tileBg")
     Row(
-        Modifier.fillMaxWidth().roundedLayer { corner.value }.drawBehind { drawRect(tileBg.value) }
+        Modifier.fillMaxWidth().newDot(page).roundedLayer { corner.value }.drawBehind { drawRect(tileBg.value) }
             .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
