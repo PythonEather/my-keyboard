@@ -92,6 +92,7 @@ internal class AndroidStudioWriter(private val app: Context) : StudioWriter {
         StudioExternal.bump(project)   // beta 66: an open Studio reads the project again
     }
     override fun validate(stored: String) { PluginParser.parse(stored, false) }
+    override fun notice(project: String, text: String) { GuardDesk.toast(app, text) }
     override fun save(project: String, old: String, new: String) { snaps.save(project, old); install(project, new) }
     override fun undo(project: String): Boolean {
         val last = snaps.list(project).firstOrNull() ?: return false
@@ -376,7 +377,8 @@ internal object McpRuntime {
         loadBackgroundPlay(app)
         val androidPlayer = AndroidStudioPlayer()
         val mcpPlay = McpPlay(androidPlayer)
-        val toolbox = McpToolbox(AndroidStudioCommands(app), console, AndroidStudioWriter(app), mcpPlay, AndroidPocketKeyMods(app), AndroidDocSource(app), AndroidDiagSource(app), AndroidThemeStore(app))
+        val spaces = GuardDesk.workspaces(app)
+        val toolbox = McpToolbox(WorkspaceCommands(AndroidStudioCommands(app), spaces), console, WorkspaceWriter(AndroidStudioWriter(app), spaces), mcpPlay, AndroidPocketKeyMods(app), AndroidDocSource(app), AndroidDiagSource(app), AndroidThemeStore(app))
         McpSwitches.off = toolsOff(app)
         val dispatcher = McpDispatcher(toolbox, console) { BuildConfig.VERSION_NAME }
         val s = McpServer(dispatcher, console, { tokenValue }, slotFor = { given -> slotDispatcherFor(given) })

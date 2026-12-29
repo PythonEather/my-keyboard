@@ -34,7 +34,9 @@ object McpErrors {
         "E_NOT_OPEN" to "The tool needs the Studio open on the project (with its Scene tab on screen) and it is not.",
         "E_BUSY" to "Something is in the way: a play session is running (end it first), or the user has unsaved changes open in the PocketKey editor for that mod.",
         "E_CONFLICT" to "Another AI holds the file (see lock_file), or the file changed since you read it (the if_version you sent is out of date). Nothing was saved.",
-        "E_DENIED" to "A team slot is not allowed to do this: it was not accepted yet, it is paused, or it does not hold the permission the tool needs."
+        "E_DENIED" to "A team slot is not allowed to do this: it was not accepted yet, it is paused, or it does not hold the permission the tool needs.",
+        "E_BLOCKED" to "PocketLight cut this AI connection. The user has to let it back.",
+        "E_DEVICE_LIMIT" to "The data is more than this phone can handle. Nothing was saved and the connection is cut."
     )
 }
 
@@ -88,7 +90,7 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
         mcpFlickerTools() +
         mcpScreenTools() +
         mcpPhysicsTools() +
-        (writer?.let { mcpWriteTools(host, it, play, mods) + McpTextureMapTools.tools(it) } ?: emptyList()) +
+        (writer?.let { mcpWriteTools(host, it, play, mods) + McpTextureMapTools.tools(it) + McpGuard.tools(it) } ?: emptyList()) +
         mcpTeamTools() +
         (themes?.let { mcpThemeTools(it) } ?: emptyList())
 
@@ -281,12 +283,18 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
         var shown = 0
         var inFiles = 0
         var skippedMeshes = 0
+        val until = System.nanoTime() + 5_000_000_000L
+        var tooLarge = 0
+        var unsearched = 0
         for (f in host.files(id).orEmpty()) {
             if (f.kind == "binary" || !f.path.startsWith(prefix)) continue
             if (f.path.endsWith(".mesh.json") && !prefix.startsWith("models/")) { skippedMeshes++; continue }
+            if (f.bytes > 2_000_000) { tooLarge++; continue }
+            if (System.nanoTime() > until) { unsearched++; continue }
             val lines = (host.readText(id, f.path) ?: continue).split("\n")
             var any = false
             for ((i, line) in lines.withIndex()) {
+                if (i % 2000 == 1999 && System.nanoTime() > until) { unsearched++; break }
                 if (!hit(line)) continue
                 any = true
                 total++
@@ -304,7 +312,9 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
         "# search_files in $id: $total matches in $inFiles files" +
             (if (skip > 0) ", showing $shown from offset $skip" else if (shown < total) ", showing the first $shown" else "") +
             (if (more > 0) " ($more more: send offset ${skip + shown}, a bigger max_results or a prefix)" else "") +
-            (if (skippedMeshes > 0) "; skipped $skippedMeshes mesh files (use prefix models/ to search them)" else "") + "\n" + out
+            (if (skippedMeshes > 0) "; skipped $skippedMeshes mesh files (use prefix models/ to search them)" else "") +
+            (if (tooLarge > 0) "; skipped $tooLarge files over 2 MB (read them in parts with read_file)" else "") +
+            (if (unsearched > 0) "; stopped after 5 seconds, $unsearched files not fully searched (send a prefix)" else "") + "\n" + out
     }
 
     private val OUTLINE_LINE = Regex(

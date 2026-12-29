@@ -239,6 +239,8 @@ internal fun McpPanel(logs: Boolean) {
             OutlinedButton(onClick = { askNewToken = true }, modifier = Modifier.fillMaxWidth()) { Text(uiL("New token", "Новый токен")) }
         }
 
+        PocketGuardCard()
+
         } else {
         McpTeamCard()
 

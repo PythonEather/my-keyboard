@@ -251,6 +251,8 @@ interface KeyboardActions {
     fun insertTranslation()
     /** Поставить курсор в тексте переводчика (тап по слову) и обновить подсказки. */
     fun setTranslatorCursor(pos: Int) {}
+    /** Puts the copied text into the translator at its cursor. */
+    fun pasteIntoTranslator() {}
     fun commitSymbol(text: String)
     fun runPluginAction(pluginId: String, index: Int)
     /** Мгновенный ввод: буква уже вставлена при касании — заменить её вариантом (или убрать, если new пустой). */
@@ -346,6 +348,7 @@ internal class SafeActions(private val a: KeyboardActions, private val onError: 
     override fun clearClipboard() = guard { a.clearClipboard() }
     override fun insertTranslation() = guard { a.insertTranslation() }
     override fun setTranslatorCursor(pos: Int) = guard { a.setTranslatorCursor(pos) }
+    override fun pasteIntoTranslator() = guard { a.pasteIntoTranslator() }
     override fun commitSymbol(text: String) = guard { a.commitSymbol(text) }
     override fun runPluginAction(pluginId: String, index: Int) = guard { a.runPluginAction(pluginId, index) }
     override fun replaceLast(old: String, new: String) = guard { a.replaceLast(old, new) }

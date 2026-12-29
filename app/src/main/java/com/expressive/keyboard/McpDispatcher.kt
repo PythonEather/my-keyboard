@@ -106,7 +106,11 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
             console.problem("call", name.ifEmpty { "?" }, "E_ARGS", "Unknown tool \"$name\".", "Call tools/list for the tool names.")
             return Reply(200, error(id, -32602, "Unknown tool: $name"))
         }
+        val who = slotId ?: "main"
+        var job: McpGate.Job? = null
+        var worked = false
         return try {
+            McpGate.blockedReason(who)?.let { throw McpError("E_BLOCKED", "PocketLight cut this connection: $it", "Wait until the user lets you back. Do not send the same data again.") }
             if (!McpSwitches.on(name)) throw McpError("E_DENIED", "The user switched $name off.", "Ask the user to switch it on in Settings, MCP.")
             if (slotId != null) {
                 McpTeam.check(slotId, tool, args)
@@ -115,19 +119,32 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
             } else {
                 args.remove("_slot")
             }
+            if (!tool.readOnly && name != "stop_project" && name != "unlock_file") {
+                if (McpGate.tooBig(args.toString().length, McpGate.freeMemory())) {
+                    throw McpError("E_DEVICE_LIMIT", "This call is too big for the memory of this phone. Nothing was saved.", "Make it smaller. Do not send it again.")
+                }
+                job = McpGate.begin(name, who) ?: throw McpError("E_BUSY", "Another change is still running.", "Call job_status and wait.")
+            }
             val out = tool.run(args)
+            worked = true
             val ms = (System.nanoTime() - started) / 1_000_000
             console.add(McpLine(System.currentTimeMillis(), "call", name, true, ms, shownIn, McpConsole.clip(out), change = !tool.readOnly))
             ok(id, result(out, false))
         } catch (e: McpError) {
+            if (e.code == "E_DEVICE_LIMIT") McpGate.block(who, e.message ?: "too big")
             val ms = (System.nanoTime() - started) / 1_000_000
             console.add(McpLine(System.currentTimeMillis(), "call", name, false, ms, shownIn, McpConsole.clip(e.message ?: ""), e.code, McpConsole.clip(e.hint), change = !tool.readOnly))
             ok(id, result("${e.code}: ${e.message}\nHint: ${e.hint}", true))
+        } catch (e: OutOfMemoryError) {
+            McpGate.block(who, "$name ran out of memory")
+            ok(id, result("E_DEVICE_LIMIT: this phone ran out of memory. Nothing was saved.\nHint: Make it smaller. Do not send it again.", true))
         } catch (e: Throwable) {
             val ms = (System.nanoTime() - started) / 1_000_000
             val msg = e.toString()
             console.add(McpLine(System.currentTimeMillis(), "call", name, false, ms, shownIn, McpConsole.clip(msg), "E_FAILED", "Copy the console and report it.", change = !tool.readOnly))
             ok(id, result("E_FAILED: the tool failed inside PocketLight ($msg)\nHint: Call read_console for the details.", true))
+        } finally {
+            job?.let { McpGate.end(it, worked) }
         }
     }
 
@@ -159,6 +176,7 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
         const val MAX_BATCH = 20
         private val IMAGE_TAG = Regex("""\[\[image:([a-z]+/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)]]""")
         const val INSTRUCTIONS =
+            "Your changes go into a workspace copy of the project, not into the installed game: check workspace_status, and when you are done call request_merge. Only the user can merge. " +
             "PocketLight is a low-poly 3D game engine inside the Expressive Keyboard Pro Android app. Projects are plugin zips written in Lua or JavaScript with scene, map and entity files. " +
             "It is read-only unless the user turns Write on: start with pocketlight_status, then list_projects, then list_files, read_file, scene_objects, read_log and check_syntax. " +
             "If a project has notes/progress.md.txt, list_files and pocketlight_status (with project) return it as progress_notes: read it first, and with Write on call save_progress after every milestone (it keeps the old notes in notes/progress_history.md.txt), so the project carries its own memory and the user never has to ask. " +

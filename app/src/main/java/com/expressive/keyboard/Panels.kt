@@ -374,7 +374,14 @@ internal fun TranslatorBar(state: KeyboardState, actions: KeyboardActions, setti
                 }
             }
         }
-        if (input.isNotEmpty()) {
+        if (input.isEmpty()) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).glassFill(palette.func, CircleShape).clickable { actions.pasteIntoTranslator() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.ContentPaste, tr("Вставить"), tint = palette.onFunc, modifier = Modifier.size(20.dp))
+            }
+        } else {
             Box(
                 Modifier.size(40.dp).clip(CircleShape).clickable {
                     state.translatorInput = ""

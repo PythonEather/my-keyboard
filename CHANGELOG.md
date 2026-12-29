@@ -2,6 +2,16 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta46
+
+Paste button in the translator: copy a message, open the translator and tap paste.
+
+Automatic backup keeps 3 copies on new installs. Installs with more copies get a "Keep only 3" button on the Backup page.
+
+PocketLight: an AI connected over MCP now changes a workspace copy of a game, which is merged from the AI (MCP) page. Pocket Guard keeps 2 older versions and protects the newest one marked "This works". If a merged version fails to start, the old one comes back. An AI can ask for a restore, and the answer is given on the phone. One change runs at a time, project search stops after 5 seconds, and an import too big for the phone is refused and cuts that AI connection until it is allowed back.
+
+A "Test copy" button installs the workspace as a separate project, so the changes can be played before the merge.
+
 ## 12.2.1beta45
 
 Faster typing when an accessibility service that does not read the screen is on, such as one used only to lock the screen. Screen readers and other services that read the screen work as before.

@@ -99,7 +99,12 @@ internal object AutoBackup {
     fun schedule(context: Context): Int = sp(context).getInt(SCHEDULE, DAILY).coerceIn(DAILY, UPDATES_ONLY)
     fun setSchedule(context: Context, value: Int) { sp(context).edit().putInt(SCHEDULE, value).apply() }
 
-    fun keep(context: Context): Int = sp(context).getInt(KEEP, 7).coerceIn(1, 60)
+    /** A new install keeps 3 copies. One that already made copies stays at 7 until the person chooses, so nothing is deleted unasked. */
+    fun keep(context: Context): Int {
+        val p = sp(context)
+        if (!p.contains(KEEP)) p.edit().putInt(KEEP, if (p.getLong(LAST_AT, 0L) == 0L) 3 else 7).apply()
+        return p.getInt(KEEP, 3).coerceIn(1, 60)
+    }
     fun setKeep(context: Context, value: Int) { sp(context).edit().putInt(KEEP, value.coerceIn(1, 60)).apply() }
 
     fun parts(context: Context): Set<String> {
@@ -193,6 +198,13 @@ internal object AutoBackup {
         return sum
     }
 
+    /** Keeps only the 3 newest copies from now on and removes the older ones at once. */
+    fun keepThree(c: Context) {
+        val app = c.applicationContext
+        setKeep(app, 3)
+        Thread({ prune(app) }, "auto-backup-prune").start()
+    }
+
     fun deleteAll(c: Context) {
         val app = c.applicationContext
         if (Build.VERSION.SDK_INT >= 29) pruneMediaStore(app, 0)
@@ -207,7 +219,8 @@ internal object AutoBackup {
         val personal = BackupParts.TYPED in parts
         val keys = BackupParts.KEYS in parts
         val size = if (Build.VERSION.SDK_INT >= 29) writeMediaStore(app, name, parts, personal, keys) else writeFile(app, name, parts, personal, keys)
-        prune(app)
+        // the older copies go only after the new one is written and is not empty
+        if (size > 0L) prune(app)
         return name + " (" + formatSize(size) + ")"
     }
 
@@ -334,6 +347,13 @@ internal fun AutoBackupSection() {
                 tick++
             }
         )
+        if (keep > 3) {
+            ActionItem(
+                Icons.Rounded.Delete, ab("Keep only 3", "Оставить только 3"),
+                ab("Tap to delete older automatic copies now", "Нажмите, чтобы удалить старые автокопии"),
+                onClick = { AutoBackup.keepThree(context); tick++ }
+            )
+        }
         for (part in BackupParts.ALL) {
             ToggleItem(Icons.Rounded.Check, BackupParts.label(part), null, part in parts) {
                 AutoBackup.setPart(context, part, it)

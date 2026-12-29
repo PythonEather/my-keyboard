@@ -281,7 +281,7 @@ internal object BackupParts {
     /** What a new automatic backup holds until the person changes it: no typed data and no keys. */
     val DEFAULT = setOf(SETTINGS, PLUGINS, LOOK)
 
-    private val PLUGIN_DIRS = setOf("plugins", "plugin_files", "plugin_snapshots")
+    private val PLUGIN_DIRS = setOf("plugins", "plugin_files", "plugin_snapshots", "ai_workspace", "pocket_guard")
     private val MEDIA_DIRS = setOf("plugin_media", "plugin_media_new")
 
     fun ofFile(top: String): String = when {

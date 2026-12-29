@@ -84,6 +84,10 @@ internal object McpModels {
             for (r in plan.reports) report.append('\n').append(r.lines().joinToString("\n")).append('\n')
             if (plan.files.isEmpty()) bad("Nothing to import. " + plan.refused.joinToString(" "), "Send a .glb, .gltf, .obj, .mtl, .bin, .png, .jpg or .webp file.")
             if (dry) return@synchronized "Dry run, nothing was saved.\n$report".trimEnd()
+            val most = McpGate.triangleLimit()
+            plan.reports.firstOrNull { it.triangles > most }?.let {
+                throw McpError("E_DEVICE_LIMIT", "Import stopped: " + it.path + " has " + it.triangles + " triangles and this phone takes at most " + most + ". Nothing was saved.", "Make it smaller. Do not send the same file again.")
+            }
             val broken = plan.reports.filter { it.error != null }
             if (broken.isNotEmpty()) bad("Not imported: " + broken.joinToString(" ") { "${it.path} could not be read (${it.error})." }, "Fix the model or send dry_run: true to see the report. Nothing was saved.")
             val credit = ModelImport.Credit(a.optString("license"), a.optString("author"), a.optString("source"))

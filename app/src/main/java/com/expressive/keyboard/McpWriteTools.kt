@@ -6,6 +6,12 @@ import org.json.JSONObject
 /* 12.1.0 beta 73: tools that change a project. All of them need the Write switch; the previous version is kept for undo. */
 interface StudioWriter {
     fun allowed(): Boolean
+    /** The installed text, also when [stored] answers from a workspace. */
+    fun current(project: String): String? = stored(project)
+    /** The AI workspaces, or null where there are none. */
+    val desk: Workspaces? get() = null
+    /** Tells the person that an AI waits for an answer. */
+    fun notice(project: String, text: String) {}
     /** The stored text of the user's own project, or null (missing or built in). */
     fun stored(project: String): String?
     /** 12.2.0 beta 21: throws when the app would refuse to install this stored plugin (a manifest it cannot read). Changes nothing. */

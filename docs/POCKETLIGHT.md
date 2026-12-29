@@ -1101,3 +1101,7 @@ Good order of work: `pocketlight_status`, `list_projects`, `file_outline` or `se
 - `add_object`: Adds an object to a scene file.
 - `set_enabled`: Switches a project on (it runs on the keyboard) or off.
 - `undo`: Restores the version from before the last change (also a change saved in the Studio).
+
+## AI workspaces and Pocket Guard (12.2.1 beta 46)
+
+MCP changes go to a workspace copy (`ai_workspace/<project>`), shared by the AI and the person. Only the person merges it, on the AI (MCP) page. Merge checks the manifest and the syntax, keeps the old version in Pocket Guard (`pocket_guard/<project>`, 2 older versions, the newest one marked "This works" is never removed) and installs. A merged version that fails while starting is replaced by the old one and moved back to the workspace. No tool reads Pocket Guard. Tools: `workspace_status`, `workspace_tools`, `workspace_tool_save`, `request_merge`, `request_restore`, `job_status`. "Test copy" installs the workspace as `<project>.testcopy`, switched off and hidden from MCP, with its own saves; Merge and Throw away remove it. Not tested on a phone. Not covered: PocketKey mods, themes and Studio edits do not use the workspace, and play_project runs the installed version.

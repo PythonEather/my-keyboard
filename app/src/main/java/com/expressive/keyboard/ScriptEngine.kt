@@ -692,7 +692,8 @@ object ScriptHost {
             val took = SystemClock.uptimeMillis() - started
             loadTimes[p.id] = p.id + " (" + p.scriptEngine.name.lowercase() + ") " + took + " ms"
             log(p.id, "✓ loaded in " + took + " ms")
-        }.onFailure { stop(m) }
+            GuardDesk.started(context, p)
+        }.onFailure { stop(m); GuardDesk.startFailed(context, p) }
         return if (ok) m else null
     }
 

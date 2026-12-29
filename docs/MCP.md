@@ -116,6 +116,12 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `run_mod` | Restart a PocketKey mod and read its log (changes a project) |
 | `set_material_maps` | Put maps on a material slot (changes a project) |
 | `fetch_texture` | Fetch a picture from the web (changes a project) |
+| `workspace_status` | AI workspace of a project (read-only) |
+| `workspace_tools` | Read helper scripts (read-only) |
+| `workspace_tool_save` | Keep a helper script (changes a project) |
+| `request_merge` | Ask the user to merge (changes a project) |
+| `request_restore` | Ask the user to restore (changes a project) |
+| `job_status` | State of the last changes (read-only) |
 | `team_board` | Team board (read-only) |
 | `post_note` | Post a note (read-only) |
 | `read_notes` | Read notes (read-only) |
@@ -3590,6 +3596,156 @@ Arguments (JSON schema):
 }
 ```
 
+### `workspace_status`
+
+Says whether the project has a workspace, whether the installed project changed since, which requests wait for the user and which helper scripts are kept.
+
+Call it before you change a project. Your changes go into a workspace copy. play_project and the game itself run the installed version until the user presses Merge.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `workspace_tools`
+
+Lists the helper scripts kept in a workspace, or shows one.
+
+Without name it lists them. A script such as tank.py was left by an AI for the next one. PocketLight does not run it: run it on your own machine.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `workspace_tool_save`
+
+Saves a helper script (for example tank.py) in the workspace for other AIs. It is never part of the game. Needs the Write switch.
+
+Helper scripts stay after a merge or after the workspace is thrown away.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project",
+    "name",
+    "text"
+  ]
+}
+```
+
+### `request_merge`
+
+Asks the user to merge the workspace into the installed project. Only the user can merge. Needs the Write switch.
+
+Call it when your work is finished and checked. In message say what changed. Only one merge request can wait at a time.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    },
+    "agent": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project",
+    "message"
+  ]
+}
+```
+
+### `request_restore`
+
+Asks the user to bring back an older version from Pocket Guard. No AI can read or restore it. No answer means no. Needs the Write switch.
+
+Say why in reason. Only one restore request can wait at a time.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "agent": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project",
+    "reason"
+  ]
+}
+```
+
+### `job_status`
+
+Shows the change that is running now and the last ten changes.
+
+After a timeout call it before you send the same change again.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
 ### `team_board`
 
 Shows the AI team: the slots (letter, name, state, permissions), the tasks and who does them, and how many new notes wait for you. Call it first when you work with other AIs.
@@ -3758,6 +3914,8 @@ A tool that fails still answers normally: the result has `isError: true` and its
 | `E_BUSY` | Something is in the way: a play session is running (end it first), or the user has unsaved changes open in the PocketKey editor for that mod. |
 | `E_CONFLICT` | Another AI holds the file (see lock_file), or the file changed since you read it (the if_version you sent is out of date). Nothing was saved. |
 | `E_DENIED` | A team slot is not allowed to do this: it was not accepted yet, it is paused, or it does not hold the permission the tool needs. |
+| `E_BLOCKED` | PocketLight cut this AI connection. The user has to let it back. |
+| `E_DEVICE_LIMIT` | The data is more than this phone can handle. Nothing was saved and the connection is cut. |
 
 ## The console
 

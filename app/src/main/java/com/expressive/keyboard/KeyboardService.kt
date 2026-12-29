@@ -4361,6 +4361,25 @@ class ComposeKeyboardService : InputMethodService(),
         commitText("$result ")
     }
 
+    private val TRANSLATE_PASTE_MAX = 4500
+
+    override fun pasteIntoTranslator() {
+        if (kb.panel != ActivePanel.TRANSLATE) return
+        HapticsEngine.tick(this, inputView, settings)
+        val text = runCatching {
+            val clip = clipboardManager?.primaryClip ?: return@runCatching null
+            // a password marked by the system is never sent to the translation service
+            if (clip.itemCount == 0 || clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) null
+            else clip.getItemAt(0).text?.toString()?.trim()
+        }.getOrNull()
+        if (text.isNullOrEmpty()) {
+            Toast.makeText(this, tr("No text to paste"), Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (text.length > TRANSLATE_PASTE_MAX) Toast.makeText(this, tr("Only the first {0} characters were pasted", TRANSLATE_PASTE_MAX), Toast.LENGTH_SHORT).show()
+        translatorInsert(text.take(TRANSLATE_PASTE_MAX))
+    }
+
     override fun setTranslatorCursor(pos: Int) {
         if (kb.panel != ActivePanel.TRANSLATE) return
         val cursor = pos.coerceIn(0, kb.translatorInput.length)
