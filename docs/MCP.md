@@ -3916,6 +3916,8 @@ A tool that fails still answers normally: the result has `isError: true` and its
 | `E_DENIED` | A team slot is not allowed to do this: it was not accepted yet, it is paused, or it does not hold the permission the tool needs. |
 | `E_BLOCKED` | PocketLight cut this AI connection. The user has to let it back. |
 | `E_DEVICE_LIMIT` | The data is more than this phone can handle. Nothing was saved and the connection is cut. |
+| `E_NO_ROOM` | Not enough free memory for this change, or this call already ran out of memory. The connection stays. |
+| `E_OOM` | The phone ran out of memory during the call. A second time cuts the connection. |
 
 ## The console
 

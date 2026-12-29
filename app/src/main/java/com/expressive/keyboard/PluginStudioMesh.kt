@@ -685,9 +685,11 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
         }
         try {
             val glb = MeshGlb.write(mesh, stem, clips, extras)
-            var s = PluginPackage.putBytes(current, srcPath, MeshJson.write(mesh, stem, clips, extras).toByteArray(Charsets.UTF_8), replace = true)
-            s = MeshExtras.putPicture(s, srcPath, extras)
-            s = PluginPackage.putBytes(s, glbPath, glb, replace = true)
+            val png = MeshTex.pngPath(srcPath)
+            val picture = extras.tex?.png()
+            val puts = mutableListOf(srcPath to MeshJson.write(mesh, stem, clips, extras).toByteArray(Charsets.UTF_8), glbPath to glb)
+            if (picture != null) puts.add(png to picture)
+            val s = PluginPackage.putAll(current, puts, if (picture == null) listOf(png) else emptyList())
             val texLeftOut = extras.tex?.let { !it.fits(MeshMods.bake(mesh)) } == true
             val isNew = glbPath !in paths
             current = s
@@ -703,6 +705,9 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
         } catch (e: IllegalArgumentException) {
             message = e.message
             ScriptHost.log(pluginId, "mesh: not saved (${e.message})")
+        } catch (e: OutOfMemoryError) {
+            message = uiL("Out of memory while saving. Close other apps, then save again.", "Не хватило памяти при сохранении. Закройте другие приложения и сохраните снова.")
+            ScriptHost.log(pluginId, "mesh: out of memory while saving (project ${current.length / 1024} K characters)")
         }
     }
 

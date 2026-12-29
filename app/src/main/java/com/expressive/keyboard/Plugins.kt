@@ -1442,6 +1442,8 @@ object PluginRepository {
      * the bundled file for built-in ones. Returns the file name and its text, or null if nothing is found.
      * Importing this text again restores the plugin, even after the original file is gone.
      */
+    fun storedSize(context: Context, id: String): Long = File(File(context.applicationContext.filesDir, DIR), "$id.json").length()
+
     fun exportSource(context: Context, p: KeyboardPlugin): Pair<String, String>? {
         val app = context.applicationContext
         if (!p.builtIn) {

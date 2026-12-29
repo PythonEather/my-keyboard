@@ -28,11 +28,10 @@ internal object McpSounds {
 
     /** Writes the WAV and keeps (or drops) its recipe, so a sound made from sliders can be changed later. */
     fun put(stored: String, path: String, s: Sound, recipe: SfxParams?): String {
-        var out = PluginPackage.putBytes(stored, path, SoundLab.wav(s), replace = true)
         val side = recipePath(path)
-        if (recipe != null) out = PluginPackage.putBytes(out, side, JsonOut.write(recipe.toMap(), 2).toByteArray(), replace = true)
-        else if (PluginPackage.list(out).any { it.path == side }) out = PluginPackage.remove(out, side)
-        return out
+        val puts = mutableListOf(path to SoundLab.wav(s))
+        if (recipe != null) puts.add(side to JsonOut.write(recipe.toMap(), 2).toByteArray())
+        return PluginPackage.putAll(stored, puts, if (recipe == null) listOf(side) else emptyList())
     }
 
     private fun save(w: StudioWriter, id: String, stored: String, path: String, s: Sound, recipe: SfxParams?): String {
@@ -116,7 +115,8 @@ internal object McpSounds {
         val replace = a.optBoolean("replace")
         val loop = a.optBoolean("loop")
         val used = PluginPackage.list(stored).map { it.path }.toMutableSet()
-        var next = stored
+        val puts = ArrayList<Pair<String, ByteArray>>()
+        val sides = ArrayList<String>()
         val lines = ArrayList<String>()
         for (i in 0 until list.length()) {
             val o = list.optJSONObject(i) ?: bad("File ${i + 1} is not an object.", "Send { \"name\": \"boom.wav\", \"base64\": \"...\" }.")
@@ -141,11 +141,13 @@ internal object McpSounds {
             val fitted = SoundLab.fit(raw)
             if (fitted.data.size * 2 > IMPORT_MAX_BYTES) bad("\"$name\" is more than ${IMPORT_MAX_BYTES / 1048576} MB as a 16-bit mono WAV.", "Send a shorter sound, or cut it first.")
             val s = if (loop) SoundLab.loopEnds(fitted) else fitted
-            next = try { put(next, path, s, null) } catch (e: IllegalArgumentException) { bad("Not imported: ${e.message}", "Nothing was changed.") }
+            puts.add(path to SoundLab.wav(s))
+            sides.add(recipePath(path))
             used += path
             val loopText = if (loop) "\nLoop length " + String.format(java.util.Locale.US, "%.3f", s.data.size.toDouble() / s.rate) + " s (${s.data.size} samples at ${s.rate} Hz), the first and last 10 ms are faded so it does not click." else ""
             lines += "$path: " + SoundLab.report(s) + loopText
         }
+        val next = try { PluginPackage.putAll(stored, puts, sides) } catch (e: IllegalArgumentException) { bad("Not imported: ${e.message}", "Nothing was changed.") }
         w.save(id, stored, next)
         return "Imported ${lines.size} sound${if (lines.size == 1) "" else "s"} into $id. Use them with sound_info, remix_sound and kb.playAudio(\"path\"). The undo tool brings back the previous version.\n" +
             lines.joinToString("\n") + "\nYou cannot hear them: ask the user to press Play in the Sound Lab. Keep only sounds the user has the right to use."

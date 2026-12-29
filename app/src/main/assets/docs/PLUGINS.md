@@ -937,6 +937,7 @@ The `kb.*` functions, events, permissions and time limits are the same as for Ja
 - **`print(...)`** and `console.log(...)` write to the Script log.
 - **Lua 5.5 differences from 5.4:** decimal numbers print with all the digits needed to read them back (`0.1 + 0.2` prints `0.30000000000000004`; use `string.format("%.1f", x)` or `math.floor` for text on screen, whole numbers print as before). A `for` loop variable is read only (copy it to a local before changing it). `global` is a keyword for declarations and still works as a variable name.
 - **`require("lib.maze")`** (or `require("lib/maze.lua")`) loads another `.lua` file from the mod's `.zip`; the result is cached.
+- **Long scripts.** A `local` stays in its own file, so a module returns a table with what it shares. From 1500 lines the Studio and the MCP write tools suggest splitting, and from 5000 they warn. Nothing is blocked. JavaScript mods use `kb.require("./name")`.
 - **Sandbox.** The standard libraries `base`, `coroutine`, `table`, `string`, `utf8` and `math` are there. `io`, `os`, `debug`, `package`, `dofile`, `loadfile`, `collectgarbage` and `string.dump` are removed, and `load` reads text only. A script gets 256 MB of memory (64 MB before 11.2.44; check `kb.supports("bigScript")`), and a script that runs past its time limit is stopped even if it wraps the loop in `pcall`.
 - Lua mods are not covered by the `tools/plugin-test` check (it runs JavaScript in Node).
 

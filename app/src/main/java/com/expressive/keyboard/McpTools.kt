@@ -36,7 +36,9 @@ object McpErrors {
         "E_CONFLICT" to "Another AI holds the file (see lock_file), or the file changed since you read it (the if_version you sent is out of date). Nothing was saved.",
         "E_DENIED" to "A team slot is not allowed to do this: it was not accepted yet, it is paused, or it does not hold the permission the tool needs.",
         "E_BLOCKED" to "PocketLight cut this AI connection. The user has to let it back.",
-        "E_DEVICE_LIMIT" to "The data is more than this phone can handle. Nothing was saved and the connection is cut."
+        "E_DEVICE_LIMIT" to "The data is more than this phone can handle. Nothing was saved and the connection is cut.",
+        "E_NO_ROOM" to "Not enough free memory for this change, or this call already ran out of memory. The connection stays.",
+        "E_OOM" to "The phone ran out of memory during the call. A second time cuts the connection."
     )
 }
 
@@ -95,6 +97,8 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
         (themes?.let { mcpThemeTools(it) } ?: emptyList())
 
     fun find(name: String): McpTool? = tools.firstOrNull { it.name == name }
+
+    fun projectSize(id: String): Long = if (id.isBlank()) 0L else writer?.size(id) ?: 0L
 
     // ------------------------------------------------------------------------------------------------ argument helpers
 

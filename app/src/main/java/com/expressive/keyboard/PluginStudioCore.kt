@@ -150,10 +150,23 @@ class PluginSnapshots(private val root: File, private val keep: Int = 20) {
         if (text.isBlank()) return false
         val d = dir(id).apply { mkdirs() }
         val newest = list(id).firstOrNull()
-        if (newest != null && runCatching { newest.file.readText() }.getOrNull() == text) return false
+        if (newest != null && runCatching { sameText(newest.file, text) }.getOrDefault(false)) return false
         var at = System.currentTimeMillis()
         while (File(d, "%013d.txt".format(at)).exists()) at++
         File(d, "%013d.txt".format(at)).writeText(text)
+        list(id).drop(keep).forEach { it.file.delete() }
+        return true
+    }
+
+    /** Like [save], but copies a file, so the old text is never loaded. */
+    fun saveFile(id: String, source: File): Boolean {
+        if (source.length() == 0L) return false
+        val d = dir(id).apply { mkdirs() }
+        val newest = list(id).firstOrNull()
+        if (newest != null && runCatching { sameBytes(newest.file, source) }.getOrDefault(false)) return false
+        var at = System.currentTimeMillis()
+        while (File(d, "%013d.txt".format(at)).exists()) at++
+        source.copyTo(File(d, "%013d.txt".format(at)))
         list(id).drop(keep).forEach { it.file.delete() }
         return true
     }
@@ -167,6 +180,36 @@ class PluginSnapshots(private val root: File, private val keep: Int = 20) {
     fun read(s: Snap): String = s.file.readText()
 
     fun clear(id: String) { dir(id).deleteRecursively() }
+}
+
+/** True when [file] holds exactly [text] (UTF-8), read in small pieces. */
+internal fun sameText(file: File, text: String): Boolean {
+    if (file.length() < text.length) return false
+    file.reader(Charsets.UTF_8).use { r ->
+        val buf = CharArray(8192)
+        var at = 0
+        while (true) {
+            val n = r.read(buf)
+            if (n < 0) return at == text.length
+            if (at + n > text.length) return false
+            for (i in 0 until n) if (buf[i] != text[at + i]) return false
+            at += n
+        }
+    }
+}
+
+/** True when two files hold the same bytes. */
+internal fun sameBytes(a: File, b: File): Boolean {
+    if (a.length() != b.length()) return false
+    a.inputStream().buffered().use { x ->
+        b.inputStream().buffered().use { y ->
+            while (true) {
+                val c = x.read()
+                if (c != y.read()) return false
+                if (c < 0) return true
+            }
+        }
+    }
 }
 
 /** The basic shell: /system/bin/sh with a time limit. It is only ever started by what the person types in the Studio console. */

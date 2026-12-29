@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1beta47
+
+PocketLight uses less memory when it saves models, sounds and textures, because the project is now written once per save.
+
+A connected AI is no longer cut off the first time the phone runs out of memory. It is cut off the second time, and it cannot repeat the same call. A change that would not fit in free memory is refused and the AI stays connected.
+
+Long scripts now show a tip in the Studio to split them into several files, starting at 1500 lines.
+
 ## 12.2.1beta46
 
 Paste button in the translator: copy a message, open the translator and tap paste.

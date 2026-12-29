@@ -171,7 +171,7 @@ internal object McpTextureGen {
                 }
             }
 
-            var cur = stored
+            val puts = ArrayList<Pair<String, ByteArray>>()
             val sb = StringBuilder()
             val warnings = LinkedHashSet<String>()
             var total = 0L
@@ -179,11 +179,7 @@ internal object McpTextureGen {
             if (resized) sb.append("The size was rounded to a power of two.\n")
             for ((n, path) in paths) {
                 val png = PngWriter.encode(width, height, pics[n]!!)
-                cur = try {
-                    PluginPackage.putBytes(cur, path, png, replace = true)
-                } catch (e: IllegalArgumentException) {
-                    bad("Not made: ${e.message}", "Nothing was saved.")
-                }
+                puts.add(path to png)
                 total += TextureGen.memWithMips(width, height)
                 sb.append("- $path ($n): $width x $height, file ${ModelReport.sizeText(png.size)}\n")
                 TextureInspector.inspect(path, png)?.warnings?.let { warnings.addAll(it) }
@@ -191,6 +187,8 @@ internal object McpTextureGen {
             sb.append("Memory: about ${TextureInspector.memText(total)} for the set as plain RGBA with mipmaps.\n")
             if (total > TextureGen.SET_WARN_BYTES) warnings += "the set is over ${TextureInspector.memText(TextureGen.SET_WARN_BYTES)} as plain RGBA with mipmaps. Make the pictures smaller or leave maps out."
             for (m in warnings) sb.append("Warning: $m\n")
+
+            var cur = try { PluginPackage.putAll(stored, puts) } catch (e: IllegalArgumentException) { bad("Not made: ${e.message}", "Nothing was saved.") }
 
             if (slot.isNotBlank()) {
                 val scene = McpMaterials.scenePath(cur, JSONObject().put("path", a.optString("scene")))

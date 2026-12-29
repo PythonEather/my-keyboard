@@ -100,17 +100,20 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
     private fun call(id: Any, params: JSONObject, started: Long): Reply {
         val name = params.optString("name", "")
         val args = params.optJSONObject("arguments") ?: (params.opt("arguments") as? String)?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() } ?: JSONObject()
-        val shownIn = McpConsole.clip(args.toString())
+        val raw = args.toString()
+        val shownIn = McpConsole.clip(raw)
         val tool = toolbox.find(name)
         if (tool == null) {
             console.problem("call", name.ifEmpty { "?" }, "E_ARGS", "Unknown tool \"$name\".", "Call tools/list for the tool names.")
             return Reply(200, error(id, -32602, "Unknown tool: $name"))
         }
         val who = slotId ?: "main"
+        val key = McpGate.callKey(who, name, raw)
         var job: McpGate.Job? = null
         var worked = false
         return try {
             McpGate.blockedReason(who)?.let { throw McpError("E_BLOCKED", "PocketLight cut this connection: $it", "Wait until the user lets you back. Do not send the same data again.") }
+            if (McpGate.crashedBefore(key)) throw McpError("E_NO_ROOM", "This exact call already ran out of memory.", "Do not send it again. Do the job in a smaller way.")
             if (!McpSwitches.on(name)) throw McpError("E_DENIED", "The user switched $name off.", "Ask the user to switch it on in Settings, MCP.")
             if (slotId != null) {
                 McpTeam.check(slotId, tool, args)
@@ -123,6 +126,7 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
                 if (McpGate.tooBig(args.toString().length, McpGate.freeMemory())) {
                     throw McpError("E_DEVICE_LIMIT", "This call is too big for the memory of this phone. Nothing was saved.", "Make it smaller. Do not send it again.")
                 }
+                if (name !in NO_REWRITE) checkRoom(args.optString("project"))
                 job = McpGate.begin(name, who) ?: throw McpError("E_BUSY", "Another change is still running.", "Call job_status and wait.")
             }
             val out = tool.run(args)
@@ -136,8 +140,14 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
             console.add(McpLine(System.currentTimeMillis(), "call", name, false, ms, shownIn, McpConsole.clip(e.message ?: ""), e.code, McpConsole.clip(e.hint), change = !tool.readOnly))
             ok(id, result("${e.code}: ${e.message}\nHint: ${e.hint}", true))
         } catch (e: OutOfMemoryError) {
-            McpGate.block(who, "$name ran out of memory")
-            ok(id, result("E_DEVICE_LIMIT: this phone ran out of memory. Nothing was saved.\nHint: Make it smaller. Do not send it again.", true))
+            val cut = McpGate.crashed(who, key, name)
+            runCatching {
+                val ms = (System.nanoTime() - started) / 1_000_000
+                val note = "out of memory: project ${toolbox.projectSize(args.optString("project")) / 1024} KB, free ${McpGate.freeMemory() / 1_048_576} MB" + if (cut) ", connection cut" else ""
+                console.add(McpLine(System.currentTimeMillis(), "call", name, false, ms, shownIn, note, "E_OOM", "Do not send it again.", change = !tool.readOnly))
+            }
+            ok(id, result(if (cut) "E_DEVICE_LIMIT: this phone ran out of memory twice, so PocketLight cut this connection.\nHint: Wait until the user lets you back."
+                else "E_OOM: this phone ran out of memory and the call did not finish.\nHint: Check what is there before you go on. Do not send the same call again.", true))
         } catch (e: Throwable) {
             val ms = (System.nanoTime() - started) / 1_000_000
             val msg = e.toString()
@@ -145,6 +155,17 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
             ok(id, result("E_FAILED: the tool failed inside PocketLight ($msg)\nHint: Call read_console for the details.", true))
         } finally {
             job?.let { McpGate.end(it, worked) }
+        }
+    }
+
+    /** Refuses a change, without cutting the connection, when the project is too big for the memory that is free. */
+    private fun checkRoom(project: String) {
+        val size = toolbox.projectSize(project)
+        if (size <= 0L || McpGate.fits(size, McpGate.freeMemory())) return
+        System.gc()
+        val free = McpGate.freeMemory()
+        if (!McpGate.fits(size, free)) {
+            throw McpError("E_NO_ROOM", "Not enough free memory to save this project (project ${size / 1024} KB, free ${free / 1_048_576} MB). Nothing was changed.", "Ask the user to close other apps, or to make the project smaller.")
         }
     }
 
@@ -171,6 +192,9 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
         JSONObject().put("jsonrpc", "2.0").put("id", id).put("error", JSONObject().put("code", code).put("message", message)).toString()
 
     companion object {
+        /** Tools that name a project but do not write it again. */
+        private val NO_REWRITE = setOf("lock_file", "play_project", "set_enabled", "request_merge", "request_restore", "workspace_tool_save")
+
         /** Newest first. The server answers with the client's version when it is in this list, else with the first. */
         val SUPPORTED = listOf("2025-06-18", "2025-03-26", "2024-11-05")
         const val MAX_BATCH = 20
@@ -181,6 +205,7 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
             "It is read-only unless the user turns Write on: start with pocketlight_status, then list_projects, then list_files, read_file, scene_objects, read_log and check_syntax. " +
             "If a project has notes/progress.md.txt, list_files and pocketlight_status (with project) return it as progress_notes: read it first, and with Write on call save_progress after every milestone (it keeps the old notes in notes/progress_history.md.txt), so the project carries its own memory and the user never has to ask. " +
             "PocketKey mods (the JavaScript mods of the PocketKey editor) have their own tools: list_mods, read_mod and mod_log, then edit_mod, write_mod and run_mod when Write is on. " +
+            "Keep scripts small: past about 1500 lines, move one system into its own file and load it with require(\"name\") in Lua or kb.require(\"./name\") in JavaScript. " +
             "For sound effects use make_sfx and edit_sound instead of generating samples in kb code, unless the user asks for that; make_sfx type custom plays a wave you define yourself, and import_sound adds ready-made WAV files that remix_sound can change. " +
             "For voice acting you are the director and the user is the actor: voice_line sends a line with a delivery note, the user records their own voice in the Studio (Voice button), voice_status with wait_seconds tells you when a take is recorded and kept, and sound_info measures it. You cannot hear it, so judge only the numbers. " +
             "When two AIs work on one project, each sends its own \"agent\" name: lock_file holds a file while you write it, and read_file gives a version you send back as if_version with write_file. " +

@@ -600,9 +600,11 @@ internal object McpMeshes {
             val stem = path.removePrefix("models/").removeSuffix(MeshJson.SUFFIX)
             val glb = try { MeshGlb.write(mesh, stem, result.clips, result.extras) } catch (e: IllegalArgumentException) { bad("Not saved: ${e.message}", "Nothing was changed.") }
             val saved = try {
-                val s1 = PluginPackage.putBytes(stored, path, MeshJson.write(mesh, stem, result.clips, result.extras).toByteArray(Charsets.UTF_8), replace = true)
-                val s2 = MeshExtras.putPicture(s1, path, result.extras)
-                PluginPackage.putBytes(s2, glbPath, glb, replace = true)
+                val png = MeshTex.pngPath(path)
+                val picture = result.extras.tex?.png()
+                val puts = mutableListOf(path to MeshJson.write(mesh, stem, result.clips, result.extras).toByteArray(Charsets.UTF_8), glbPath to glb)
+                if (picture != null) puts.add(png to picture)
+                PluginPackage.putAll(stored, puts, if (picture == null) listOf(png) else emptyList())
             } catch (e: IllegalArgumentException) {
                 bad("Not saved: ${e.message}", "Nothing was changed.")
             }

@@ -225,16 +225,21 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
     }
 
     fun addStaged() {
-        var cur = pkg
-        var added = 0
+        val have = PluginPackage.list(pkg).map { it.path }.toMutableSet()
+        val puts = ArrayList<Pair<String, ByteArray>>()
         for (s in staged) {
-            runCatching { PluginPackage.putBytes(cur, s.path, s.bytes, replace = false) }
-                .onSuccess { cur = it; added++; ScriptHost.log(pluginId, "texture: added ${s.path} (${ModelReport.sizeText(s.bytes.size)})") }
-                .onFailure { message = it.message ?: it.toString() }
+            if (!have.add(s.path)) message = "\"${s.path}\" already exists"
+            else if (s.bytes.size > PluginPackage.IMPORT_LIMIT) message = "\"${s.path}\" is too big"
+            else puts.add(s.path to s.bytes)
         }
-        if (added > 0) {
-            onChange(cur)
-            message = uiL("Added $added. Save the project to keep them.", "Добавлено: $added. Сохраните проект.")
+        if (puts.isNotEmpty()) {
+            runCatching { PluginPackage.putAll(pkg, puts) }
+                .onSuccess { next ->
+                    onChange(next)
+                    puts.forEach { ScriptHost.log(pluginId, "texture: added ${it.first} (${ModelReport.sizeText(it.second.size)})") }
+                    message = uiL("Added ${puts.size}. Save the project to keep them.", "Добавлено: ${puts.size}. Сохраните проект.")
+                }
+                .onFailure { message = it.message ?: it.toString() }
         }
         staged = emptyList()
     }

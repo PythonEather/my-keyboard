@@ -276,7 +276,7 @@ internal object McpTerrains {
             val folder = a.optString("folder").trim().trim('/').ifBlank { "textures" }
             val replace = a.optBoolean("replace")
             val used = PluginPackage.list(stored).map { it.path }.toMutableSet()
-            var next = stored
+            val puts = ArrayList<Pair<String, ByteArray>>()
             val lines = ArrayList<String>()
             for (i in 0 until list.length()) {
                 val o = list.optJSONObject(i) ?: bad("File ${i + 1} is not an object.", "Send { \"name\": \"ground.png\", \"base64\": \"...\" }.")
@@ -294,10 +294,11 @@ internal object McpTerrains {
                 val stem = name.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.').replace(Regex("[^A-Za-z0-9_.-]"), "_").replace("..", "_").trim('.', '_').ifBlank { "picture" + (i + 1) }
                 val path = PluginPackage.cleanPath("$folder/$stem.$kind") ?: bad("\"$folder/$stem.$kind\" is not a valid file name.", "Use letters, digits, _ . - and / only in folder.")
                 if (path in used && !replace) bad("\"$path\" already exists.", "Send replace: true to overwrite it, or another name.")
-                next = try { PluginPackage.putBytes(next, path, bytes, replace = true) } catch (e: IllegalArgumentException) { bad("Not imported: ${e.message}", "Nothing was changed.") }
+                puts.add(path to bytes)
                 used += path
                 lines += TextureInspector.inspect(path, bytes)?.lines()?.joinToString("\n") ?: "$path: $kind file ${ModelReport.sizeText(bytes.size)}. The size could not be read from its header."
             }
+            val next = try { PluginPackage.putAll(stored, puts) } catch (e: IllegalArgumentException) { bad("Not imported: ${e.message}", "Nothing was changed.") }
             w.save(id, stored, next)
             "Imported ${lines.size} picture${if (lines.size == 1) "" else "s"} into $id. Use one as a height map with import_heightmap, or on an object with set_object_texture. The undo tool brings back the previous version.\n" +
                 lines.joinToString("\n") + "\nKeep only pictures the user has the right to use."

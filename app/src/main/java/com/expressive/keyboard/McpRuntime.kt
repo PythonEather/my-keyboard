@@ -86,6 +86,8 @@ internal class AndroidStudioWriter(private val app: Context) : StudioWriter {
     private val snaps = PluginSnapshots(java.io.File(app.filesDir, "plugin_snapshots"))
     private fun find(id: String) = PluginRepository.plugins.firstOrNull { it.id == id && !it.builtIn }
     override fun allowed() = McpRuntime.writeOn
+    override fun exists(project: String): Boolean = find(project) != null
+    override fun size(project: String): Long = if (find(project) == null) 0L else PluginRepository.storedSize(app, project)
     override fun stored(project: String): String? = find(project)?.let { PluginRepository.exportSource(app, it)?.second }
     private fun install(project: String, text: String) {
         PluginRepository.importText(app, text, startOn = if (PluginRepository.isEnabled(project)) null else false).getOrThrow()

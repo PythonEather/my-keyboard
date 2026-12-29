@@ -10,6 +10,10 @@ interface StudioWriter {
     fun current(project: String): String? = stored(project)
     /** The AI workspaces, or null where there are none. */
     val desk: Workspaces? get() = null
+    /** True when there is such a project. Overridden where this can be told without loading it. */
+    fun exists(project: String): Boolean = current(project) != null
+    /** About how big the stored project is, without loading it. 0 when unknown. */
+    fun size(project: String): Long = 0L
     /** Tells the person that an AI waits for an answer. */
     fun notice(project: String, text: String) {}
     /** The stored text of the user's own project, or null (missing or built in). */
@@ -62,7 +66,8 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
         w.save(project, stored, next)
         val version = McpFileLocks.version(new)
         McpFileLocks.note(project, path, agent, version)
-        return "Saved $path in $project. The undo tool brings back the previous version. Version $version."
+        val tip = ScriptSize.advice(path, new)?.let { "\n$it" } ?: ""
+        return "Saved $path in $project. The undo tool brings back the previous version. Version $version.$tip"
     }
     fun scene(a: JSONObject, project: String, stored: String, change: (JSONArray) -> Unit): String {
         val path = arg(a, "path")

@@ -154,6 +154,29 @@ object PluginPackage {
         return JsonOut.write(o, 0)
     }
 
+    /**
+     * Several files put in (replaced when there) and taken out with one read and one write of the project.
+     * A path in [remove] that is not there is ignored.
+     */
+    fun putAll(stored: String, put: List<Pair<String, ByteArray>>, remove: List<String> = emptyList()): String {
+        val o = parse(stored)
+        val main = mainPath(o)
+        val files = filesOf(o)
+        for (path in remove) if (path != MANIFEST && path != main) files.remove(path)
+        var added = 0
+        for ((path, data) in put) {
+            val clean = cleanPath(path) ?: throw IllegalArgumentException("\"$path\" is not a valid file name (letters, digits, _ . - and / only)")
+            require(clean != MANIFEST) { "plugin.json cannot be replaced this way" }
+            require(clean != main) { "\"$clean\" is the main script" }
+            require(data.size <= IMPORT_LIMIT) { "\"$clean\" is ${data.size / 1024} KB, more than the ${IMPORT_LIMIT / 1024} KB limit" }
+            val b64 = Base64.getEncoder().encodeToString(data)
+            added += b64.length + clean.length + 8
+            files[clean] = b64
+        }
+        if (files.isEmpty()) o.remove("files") else o["files"] = files
+        return JsonOut.write(o, 0, stored.length + stored.length / 16 + added + 1024)
+    }
+
     /** Removes a file (not the manifest and not the main script). */
     fun remove(stored: String, path: String): String {
         val o = parse(stored)
@@ -268,7 +291,8 @@ object PluginPackage {
 
 /** A small JSON writer for the plugin's own values (maps, lists, strings, numbers, booleans, null). */
 internal object JsonOut {
-    fun write(v: Any?, indent: Int): String = StringBuilder().also { put(it, v, indent, 0) }.toString()
+    /** [expect] is the likely length, so a big text is not copied again and again while it grows. */
+    fun write(v: Any?, indent: Int, expect: Int = 16): String = StringBuilder(expect).also { put(it, v, indent, 0) }.toString()
 
     private fun put(sb: StringBuilder, v: Any?, indent: Int, level: Int) {
         when (v) {

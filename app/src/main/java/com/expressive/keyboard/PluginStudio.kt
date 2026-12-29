@@ -939,6 +939,21 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     }
 }
 
+/** A tip over the code of a long script. It blocks nothing. */
+@Composable
+private fun SplitTip(lines: Int, lua: Boolean) {
+    if (lines < ScriptSize.SOFT) return
+    val how = ScriptSize.loader(lua)
+    val strong = lines >= ScriptSize.STRONG
+    Text(
+        if (strong) uiL("$lines lines. Split this script before adding more: move one system into its own file and load it with $how.", "Строк: $lines. Разделите скрипт, прежде чем добавлять ещё: вынесите одну систему в отдельный файл и подключите через $how.")
+        else uiL("$lines lines. Think about moving one system into its own file ($how).", "Строк: $lines. Подумайте, не вынести ли одну систему в отдельный файл ($how)."),
+        color = if (strong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)
+    )
+}
+
 @Composable
 private fun StudioCodeTab(
     tfv: TextFieldValue, onChange: (TextFieldValue) -> Unit, editable: Boolean, tooBig: Boolean, lua: Boolean,
@@ -949,7 +964,10 @@ private fun StudioCodeTab(
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     if (tooBig) {
-        PartEditor(tfv.text, editable) { onChange(TextFieldValue(it)) }
+        Column(Modifier.fillMaxSize()) {
+            SplitTip(remember(tfv.text) { ScriptSize.lines(tfv.text) }, lua)
+            Box(Modifier.weight(1f)) { PartEditor(tfv.text, editable) { onChange(TextFieldValue(it)) } }
+        }
         return
     }
     val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp, color = cs.onSurface)
@@ -976,6 +994,7 @@ private fun StudioCodeTab(
     }
     val hScroll = rememberScrollState()
     Column(Modifier.fillMaxSize()) {
+        SplitTip(lineCount, lua)
         if (!editable && plugin.files.isNotEmpty()) {
             Text(tr("Plugins installed from a .zip cannot be edited here yet: they carry pictures and data files. Edit the files on your computer and import the .zip again."), Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }

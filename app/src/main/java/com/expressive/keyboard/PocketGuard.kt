@@ -54,7 +54,7 @@ class PocketGuard(private val root: File) {
         if (current.isBlank()) return
         val works = isMarked(id, current)
         val newest = copies(id).firstOrNull()
-        if (newest != null && newest.file.readText() == current) {
+        if (newest != null && sameText(newest.file, current)) {
             if (works && !newest.works) newest.file.renameTo(File(dir(id), "%013d.works.txt".format(newest.at)))
             return
         }
@@ -99,6 +99,9 @@ class Workspaces(private val root: File) {
 
     fun has(id: String): Boolean = work(id).exists()
 
+    /** Bytes of the workspace copy, 0 when there is none. */
+    fun size(id: String): Long = work(id).length()
+
     fun text(id: String): String? = work(id).let { if (it.exists()) it.readText() else null }
 
     fun open(id: String, current: String) {
@@ -108,7 +111,7 @@ class Workspaces(private val root: File) {
     }
 
     fun save(id: String, next: String) {
-        text(id)?.let { history.save(id, it) }
+        history.saveFile(id, work(id))
         putSafe(work(id), next)
     }
 
@@ -209,7 +212,31 @@ object McpGate {
     @Synchronized fun blockedList(): List<Pair<String, String>> = blocked.map { it.key to it.value }
     @Synchronized fun release(agent: String) {
         blocked.remove(agent)
+        crashes.remove(agent)
+        failed.removeAll { it.startsWith(agent + "\n") }
     }
+
+    private val crashes = HashMap<String, Int>()
+    private val failed = HashSet<String>()
+
+    fun callKey(agent: String, tool: String, args: String): String = agent + "\n" + tool + "\n" + args.length + "\n" + args.hashCode()
+
+    @Synchronized fun crashedBefore(key: String): Boolean = key in failed
+
+    /** Records an out of memory crash. True when it is the second one and the connection is now cut. */
+    @Synchronized fun crashed(agent: String, key: String, tool: String): Boolean {
+        failed.add(key)
+        val n = (crashes[agent] ?: 0) + 1
+        crashes[agent] = n
+        if (n < 2) return false
+        blocked[agent] = "$tool ran out of memory (second time)"
+        return true
+    }
+
+    /** A first guess, not measured: a save holds about this many times the project in memory. */
+    const val SAVE_COPIES = 6L
+
+    fun fits(projectBytes: Long, freeBytes: Long): Boolean = projectBytes * SAVE_COPIES <= freeBytes
 
     /** A rough guess: a change holds several copies of its text in memory at once. */
     fun tooBig(chars: Int, freeBytes: Long): Boolean = chars > 500_000 && chars * 12L > freeBytes
@@ -239,10 +266,13 @@ internal class WorkspaceWriter(private val real: StudioWriter, private val space
     override val desk: Workspaces get() = spaces
     override fun allowed() = real.allowed()
     override fun current(project: String): String? = if (TestCopy.isOne(project)) null else real.stored(project)
-    override fun stored(project: String): String? = current(project)?.let { spaces.text(project) ?: it }
+    override fun exists(project: String): Boolean = !TestCopy.isOne(project) && real.exists(project)
+    override fun size(project: String): Long = if (TestCopy.isOne(project)) 0L else spaces.size(project).takeIf { it > 0L } ?: real.size(project)
+    // The installed project is loaded only when there is no workspace copy.
+    override fun stored(project: String): String? = if (!exists(project)) null else spaces.text(project) ?: real.stored(project)
     override fun validate(stored: String) = real.validate(stored)
     override fun save(project: String, old: String, new: String) {
-        spaces.open(project, real.stored(project) ?: old)
+        if (!spaces.has(project)) spaces.open(project, real.stored(project) ?: old)
         spaces.save(project, new)
     }
     override fun undo(project: String): Boolean = spaces.undo(project)

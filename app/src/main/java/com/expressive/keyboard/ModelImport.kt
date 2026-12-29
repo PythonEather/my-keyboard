@@ -91,12 +91,12 @@ internal object ModelImport {
 
     /** Writes the plan (and the credit file of every model, when [credit] has anything) into the stored project text. */
     fun apply(stored: String, plan: Plan, credit: Credit): String {
-        var s = stored
-        for (f in plan.files) s = PluginPackage.putBytes(s, f.path, f.bytes, replace = true)
+        val puts = ArrayList<Pair<String, ByteArray>>()
+        for (f in plan.files) puts.add(f.path to f.bytes)
         if (!credit.isEmpty()) {
-            for (r in plan.reports) s = PluginPackage.putBytes(s, creditPath(r.path), creditText(r.path, credit).toByteArray(Charsets.UTF_8), replace = true)
+            for (r in plan.reports) puts.add(creditPath(r.path) to creditText(r.path, credit).toByteArray(Charsets.UTF_8))
         }
-        return s
+        return if (puts.isEmpty()) stored else PluginPackage.putAll(stored, puts)
     }
 
     /** `models/fox.glb` has its credit in `models/fox.license.json`. */
