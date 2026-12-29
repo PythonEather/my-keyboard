@@ -1,10 +1,10 @@
 package com.expressive.keyboard
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
@@ -16,6 +16,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -46,32 +49,32 @@ internal fun WhatsNewPage(onNavigate: (SettingsPage) -> Unit) {
     remember { NewDots.load(context) }
     val clock = rememberPageIntro(true)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        NewHero(Modifier.introReveal(clock, 0))
+        NewBanner(Modifier.introReveal(clock, 0))
         items.forEachIndexed { n, item ->
             NewCard(item, n, Modifier.introReveal(clock, n + 1)) { item.page?.let(onNavigate) }
         }
     }
 }
 
+/** The release picture, edge to edge. Its bottom fades out in the PNG itself, so it blends into any theme. */
 @Composable
-private fun NewHero(modifier: Modifier) {
-    val cs = MaterialTheme.colorScheme
-    val spec = rememberBlobSpec(2, true)
-    val spin = remember { Animatable(-180f) }
-    var taps by remember { mutableStateOf(0) }
-    LaunchedEffect(taps) { spin.animateTo(taps * 360f, spring(dampingRatio = 0.55f, stiffness = 60f)) }
-    ExpressivePress(cs.primary, 40.dp, 24.dp, modifier.fillMaxWidth(), { taps++ }) { rot ->
-        Row(Modifier.fillMaxWidth().padding(22.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(BuildConfig.VERSION_NAME.substringBefore('-'), style = MaterialTheme.typography.labelLarge, color = cs.onPrimary)
-                Text(uiL("Keyboard glow-up", "Клавиатура похорошела"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = cs.onPrimary)
-                Text(uiL("Tap a card to try it", "Нажмите карточку, чтобы попробовать"), style = MaterialTheme.typography.bodyMedium, color = cs.onPrimary)
+private fun NewBanner(modifier: Modifier) {
+    Image(
+        painterResource(R.drawable.whatsnew_banner),
+        contentDescription = "Expressive Keyboard Pro " + BuildConfig.VERSION_NAME.substringBefore('-'),
+        modifier = Modifier
+            // the page has 16 dp at each side; the picture goes past it
+            .layout { measurable, constraints ->
+                val side = 16.dp.roundToPx()
+                val width = constraints.maxWidth + side * 2
+                val picture = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                layout(constraints.maxWidth, picture.height) { picture.place(-side, 0) }
             }
-            Box(Modifier.size(72.dp).wavyBackground(spec, cs.onPrimary) { spin.value + rot() }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.NewReleases, null, Modifier.size(34.dp), tint = cs.primary)
-            }
-        }
-    }
+            // the entrance goes after the widening, so its layer does not cut the sides while it fades in
+            .then(modifier)
+            .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)),
+        contentScale = ContentScale.FillWidth
+    )
 }
 
 @Composable

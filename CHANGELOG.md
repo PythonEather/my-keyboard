@@ -2,6 +2,29 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.2.1
+
+A keyboard update.
+
+- Edit keys and toolbar buttons right on the real keyboard.
+- New toolbar buttons: Voice typing, Undo, Redo and Resize keyboard.
+- Simpler theme editor. Pictures and sounds can be set for each key.
+- 30 new long-press popup styles, a second top bar button and Button stack.
+- New Soft light glass, video blur and Frosted keys.
+- Material You works on Android 8 to 11. It can be turned off, or use Classic colours.
+- Smarter swipe typing and a new voice typing bar.
+- Paste button in the translator.
+- New What's new page with a red indicator on new features.
+
+Performance:
+
+- Less lag and freezing with glass keys on Android 8 to 12.
+- Less work to draw keys over glass and video wallpapers.
+- The voice panel opens faster, and video wallpapers no longer freeze the keyboard when they open.
+- Faster typing with accessibility services that do not read the screen.
+- Delete no longer freezes when the app you type in is slow.
+- Lighter wavy toolbar buttons and faster automatic backup.
+
 ## 12.2.1beta48
 
 - New What's new page: big animated cards. Tap one to open the feature.
