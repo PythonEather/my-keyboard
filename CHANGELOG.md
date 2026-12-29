@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3UnstableV1
+
+⚠️ DO NOT INSTALL THIS unless you are testing.
+
+This is an unstable experiment for moving PocketLight to C++. It can crash, freeze or lose its data.
+
+It installs as a separate app, "EKP Unstable". Keep your normal keyboard enabled.
+
 ## 12.2.1beta47
 
 PocketLight uses less memory when it saves models, sounds and textures, because the project is now written once per save.
