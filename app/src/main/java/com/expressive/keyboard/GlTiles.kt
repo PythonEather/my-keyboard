@@ -11,7 +11,8 @@ package com.expressive.keyboard
  * No Android classes here (the mesh type is a parameter), so it is unit-tested on a plain JVM.
  */
 class TileSets<M>(private val onChange: () -> Unit) {
-    class Tile<M>(val id: String, val mesh: M, val numbers: Int, val center: FloatArray?, val radius: Float)
+    /** [last]: see-through, drawn after all other tiles. */
+    class Tile<M>(val id: String, val mesh: M, val numbers: Int, val center: FloatArray?, val radius: Float, val last: Boolean = false)
 
     /** What a renderer reads: [version] moves when anything changed, [visible] is what to draw now, [all] is every tile that still exists. */
     class Snapshot<M>(val version: Int, val visible: List<Tile<M>>, val all: List<Tile<M>>)
@@ -48,7 +49,7 @@ class TileSets<M>(private val onChange: () -> Unit) {
 
     /** Adds or replaces a tile. Returns null when it is in, or the reason it is not (nothing changes then). */
     @Synchronized
-    fun put(setKey: String, id: String, mesh: M, numbers: Int, center: FloatArray?, radius: Float): String? {
+    fun put(setKey: String, id: String, mesh: M, numbers: Int, center: FloatArray?, radius: Float, last: Boolean = false): String? {
         val isNewSet = !sets.containsKey(setKey)
         if (isNewSet && sets.size >= MAX_SETS) return "at most $MAX_SETS tile sets at once: clear one with kb.glTileClear"
         val s = sets.getOrPut(setKey) { SetData() }
@@ -56,7 +57,7 @@ class TileSets<M>(private val onChange: () -> Unit) {
         if (old == null && s.tiles.size >= MAX_TILES) return "a tile set holds at most $MAX_TILES tiles: remove some first"
         val after = s.numbers - (old?.numbers ?: 0) + numbers
         if (after > MAX_NUMBERS) return "a tile set holds at most $MAX_NUMBERS numbers in all (now ${s.numbers}): remove tiles you no longer need"
-        s.tiles[id] = Tile(id, mesh, numbers, center, radius.coerceAtLeast(0f))
+        s.tiles[id] = Tile(id, mesh, numbers, center, radius.coerceAtLeast(0f), last)
         s.numbers = after
         changed(s)
         return null
@@ -105,7 +106,7 @@ class TileSets<M>(private val onChange: () -> Unit) {
         val s = sets[setKey] ?: return null
         s.cache?.let { return it }
         val all = s.tiles.values.toList()
-        val snap = Snapshot(s.version, all.filter { shown(s, it) }, all)
+        val snap = Snapshot(s.version, all.filter { shown(s, it) }.sortedBy { it.last }, all)
         s.cache = snap
         return snap
     }

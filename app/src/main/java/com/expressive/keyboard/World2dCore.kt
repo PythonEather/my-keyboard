@@ -38,6 +38,33 @@ class World2dCore(val width: Int, val height: Int) {
         /** the cell centre this unit was last ordered to, NaN when its path is known or it has none */
         var spotX = Double.NaN
         var spotY = Double.NaN
+        /** look: angle in radians ([angled] = the script set one), [turn] = face the way it walks, tint, alpha, sheet */
+        var angle = 0.0
+        var angled = false
+        var turn = false
+        var tr = 1f
+        var tg = 1f
+        var tb = 1f
+        var alpha = 1f
+        var sheet = 1
+    }
+
+    /** A free picture (kb.world2d sprite). [parent] is a unit slot or -1; then x and y are an offset from that unit. */
+    private class Prop {
+        var alive = false
+        var parent = -1
+        var x = 0.0
+        var y = 0.0
+        var w = 1.0
+        var h = 1.0
+        var angle = 0.0
+        var r = 1f
+        var g = 1f
+        var b = 1f
+        var alpha = 1f
+        var frame = 0
+        var sheet = 1
+        var flags = 0
     }
 
     /**
@@ -45,7 +72,7 @@ class World2dCore(val width: Int, val height: Int) {
      * only the first [count] sprites are drawn. [POOL] sets are used in turn, so a set is written again only [POOL] frames later,
      * long after the GL thread has copied it to the GPU.
      */
-    class Sprites(val rect: FloatArray, val uv: FloatArray, val color: FloatArray, val z: FloatArray) {
+    class Sprites(val rect: FloatArray, val uv: FloatArray, val color: FloatArray, val z: FloatArray, val extra: FloatArray) {
         var count = 0
     }
 
@@ -56,7 +83,8 @@ class World2dCore(val width: Int, val height: Int) {
         val box: DoubleArray?,
     )
 
-    class Result(val needPath: IntArray, val arrived: IntArray, val sprites: Sprites?)
+    /** [soft] are the see-through sprites, far to near; null when there are none. Both are only new when [sprites] is not null. */
+    class Result(val needPath: IntArray, val arrived: IntArray, val sprites: Sprites?, val soft: Sprites?)
 
     private val solid = BooleanArray(width * height)
     private var mapVersion = 0
@@ -72,6 +100,13 @@ class World2dCore(val width: Int, val height: Int) {
     private var count = 0
     private val pool = arrayOfNulls<Sprites>(POOL)
     private var turn = 0
+    private var extras = FloatArray(64)
+    private var softs = BooleanArray(16)
+    private var softCount = 0
+    private val softPool = arrayOfNulls<Sprites>(POOL)
+    private val props = ArrayList<Prop>()
+    private val sheetCols = IntArray(MAX_SHEETS + 1)
+    private val sheetRows = IntArray(MAX_SHEETS + 1)
 
     private fun walker(slot: Int): Walker {
         require(slot in 0 until MAX_UNITS) { "world2d: at most $MAX_UNITS units" }
@@ -100,6 +135,37 @@ class World2dCore(val width: Int, val height: Int) {
                     u.t = 0.0; u.frame = u.sprite; u.moving = false; u.left = false
                     u.field = null; u.asked = false; u.path = null; u.at = 0
                     u.spotX = Double.NaN; u.spotY = Double.NaN
+                    u.angle = 0.0; u.angled = false; u.turn = false
+                    u.tr = 1f; u.tg = 1f; u.tb = 1f; u.alpha = 1f; u.sheet = 1
+                }
+                LOOK -> {
+                    val u = walker(int())
+                    val degrees = next()
+                    u.angled = int() != 0
+                    if (u.angled) u.angle = Math.toRadians(degrees)
+                    u.tr = next().toFloat(); u.tg = next().toFloat(); u.tb = next().toFloat()
+                    u.alpha = next().toFloat().coerceIn(0f, 1f)
+                    u.sheet = int().coerceIn(1, MAX_SHEETS)
+                    u.turn = int() != 0
+                }
+                PROP -> {
+                    val p = prop(int())
+                    p.alive = true
+                    p.parent = int()
+                    p.x = next(); p.y = next(); p.w = next(); p.h = next()
+                    p.angle = Math.toRadians(next())
+                    p.r = next().toFloat(); p.g = next().toFloat(); p.b = next().toFloat()
+                    p.alpha = next().toFloat().coerceIn(0f, 1f)
+                    p.frame = int()
+                    p.sheet = int().coerceIn(1, MAX_SHEETS)
+                    p.flags = int()
+                }
+                PROP_GONE -> prop(int()).alive = false
+                SHEET -> {
+                    val id = int()
+                    val cols = int()
+                    val rows = int()
+                    if (id in 2..MAX_SHEETS) { sheetCols[id] = cols.coerceAtLeast(1); sheetRows[id] = rows.coerceAtLeast(1) }
                 }
                 REMOVE -> {
                     val u = walker(int())
@@ -156,6 +222,12 @@ class World2dCore(val width: Int, val height: Int) {
             dirty = true
         }
         prune()
+    }
+
+    private fun prop(slot: Int): Prop {
+        require(slot in 0 until MAX_PROPS) { "world2d: at most $MAX_PROPS sprites" }
+        while (props.size <= slot) props.add(Prop())
+        return props[slot]
     }
 
     /** A field no unit follows is not needed any more. */
@@ -326,7 +398,8 @@ class World2dCore(val width: Int, val height: Int) {
         }
         val sprites = if (dirty || redraw) draw(view) else null
         dirty = false
-        return Result(need.copyOf(needs), done.copyOf(dones), sprites)
+        val soft = if (sprites != null && softCount > 0) publishSoft() else null
+        return Result(need.copyOf(needs), done.copyOf(dones), sprites, soft)
     }
 
     /** True when the unit's path is finished with. */
@@ -349,6 +422,7 @@ class World2dCore(val width: Int, val height: Int) {
             val d = Math.sqrt(dx * dx + dy * dy)
             val side = if (iso) dx - dy else dx
             if (Math.abs(side) > 0.01) u.left = side < 0
+            if (u.turn && d > 0.01) u.angle = Math.atan2(if (iso) (dx + dy) * 0.5 else dy, side)
             if (d <= far) {
                 u.x = px; u.y = py; far -= d
                 if (f != null) next = downhill(f, cellOf(u.x, u.y)) else u.at++
@@ -377,51 +451,109 @@ class World2dCore(val width: Int, val height: Int) {
     private fun sprite(
         x: Double, y: Double, w: Double, h: Double, z: Double, r: Float, g: Float, b: Float, kind: Float,
         u0: Float = 0f, v0: Float = 1f, u1: Float = 1f, v1: Float = 0f,
+        angle: Double = 0.0, alpha: Float = 1f, sheet: Int = 1, soft: Boolean = false,
     ) {
         if (count == depths.size) {
             depths = depths.copyOf(count * 2)
             rect = rect.copyOf(count * 8)
             uvs = uvs.copyOf(count * 8)
             colors = colors.copyOf(count * 8)
+            extras = extras.copyOf(count * 8)
+            softs = softs.copyOf(count * 2)
         }
         val a = count * 4
         rect[a] = x.toFloat(); rect[a + 1] = y.toFloat(); rect[a + 2] = w.toFloat(); rect[a + 3] = h.toFloat()
         uvs[a] = u0; uvs[a + 1] = v0; uvs[a + 2] = u1; uvs[a + 3] = v1
         colors[a] = r; colors[a + 1] = g; colors[a + 2] = b; colors[a + 3] = kind
+        extras[a] = angle.toFloat(); extras[a + 1] = alpha; extras[a + 2] = (sheet - 1).toFloat(); extras[a + 3] = if (soft) 1f else 0f
         depths[count] = z.toFloat()
+        softs[count] = soft
+        if (soft) softCount++
         count++
     }
 
+    private fun sheetReady(v: View, sheet: Int): Boolean = if (sheet == 1) v.atlas else sheetCols[sheet] > 0
+
+    /** One cell of a picture sheet, centred on ([cx], [cy]). The sheet must be ready. */
+    private fun picture(
+        v: View, cx: Double, cy: Double, w: Double, h: Double, z: Double, frame: Int, sheet: Int, flip: Boolean,
+        r: Float, g: Float, b: Float, angle: Double, alpha: Float, soft: Boolean,
+    ) {
+        val cols = if (sheet == 1) v.cols else sheetCols[sheet]
+        val rows = if (sheet == 1) v.rows else sheetRows[sheet]
+        val i = frame - 1
+        val col = i % cols
+        val row = i / cols
+        val e = 0.002
+        var u0 = ((col + e) / cols).toFloat()
+        var u1 = ((col + 1 - e) / cols).toFloat()
+        if (flip) u0 = u1.also { u1 = u0 }
+        sprite(
+            cx - w * 0.5, cy - h * 0.5, w, h, z, r, g, b, 1f, u0, (1 - (row + e) / rows).toFloat(), u1, (1 - (row + 1 - e) / rows).toFloat(),
+            angle, alpha, sheet, soft,
+        )
+    }
+
+    private fun screenX(v: View, x: Double, y: Double): Double = if (v.iso) (x - y) * v.tile else x * v.tile
+
+    private fun screenY(v: View, x: Double, y: Double): Double = if (v.iso) (x + y) * v.tile * 0.5 else y * v.tile
+
+    private fun depthOf(v: View, x: Double, y: Double): Double = 0.6 - 1.2 * (if (v.iso) (x + y) / (width + height) else y / height)
+
     private fun draw(v: View): Sprites {
         count = 0
+        softCount = 0
         val t = v.tile
         val halfw = v.vw * 0.5 / v.zoom + t * 2
         val halfh = v.vh * 0.5 / v.zoom + t * 2
         for (u in walkers) {
-            if (!u.alive) continue
-            val px = if (v.iso) (u.x - u.y) * t else u.x * t
-            val py = if (v.iso) (u.x + u.y) * t * 0.5 else u.y * t
+            if (!u.alive || u.alpha <= 0f) continue
+            val px = screenX(v, u.x, u.y)
+            val py = screenY(v, u.x, u.y)
             if (Math.abs(px - v.camx) >= halfw || Math.abs(py - v.camy) >= halfh) continue
             val s = u.size * t
-            val z = 0.6 - 1.2 * (if (v.iso) (u.x + u.y) / (width + height) else u.y / height)
+            val z = depthOf(v, u.x, u.y)
             if (u.selected) {
                 val rx = s * 0.65
                 val ry = if (v.iso) s * 0.35 else s * 0.65
                 sprite(px - rx, py - ry, rx * 2, ry * 2, z + 0.004, 1f, 235f / 255f, 59f / 255f, 3f)
             }
             var top = if (v.iso) py - s else py - s * 0.5
-            if (u.frame > 0 && v.atlas) {
-                val i = u.frame - 1
-                val col = i % v.cols
-                val row = i / v.cols
-                val e = 0.002
-                var u0 = ((col + e) / v.cols).toFloat()
-                var u1 = ((col + 1 - e) / v.cols).toFloat()
-                if (u.left) u0 = u1.also { u1 = u0 }
-                sprite(px - s * 0.5, top, s, s, z, 1f, 1f, 1f, 1f, u0, (1 - (row + e) / v.rows).toFloat(), u1, (1 - (row + 1 - e) / v.rows).toFloat())
+            val soft = u.alpha < 1f
+            if (u.frame > 0 && sheetReady(v, u.sheet)) {
+                val rotates = u.turn || u.angled
+                picture(v, px, top + s * 0.5, s, s, z, u.frame, u.sheet, u.left && !rotates, u.tr, u.tg, u.tb, if (rotates) u.angle else 0.0, u.alpha, soft)
             } else {
                 if (u.moving) top -= Math.abs(Math.sin(u.t * 12)) * s * 0.12
-                sprite(px - s * 0.4, top + s * 0.1, s * 0.8, s * 0.8, z, u.r, u.g, u.b, 2f)
+                sprite(px - s * 0.4, top + s * 0.1, s * 0.8, s * 0.8, z, u.r, u.g, u.b, 2f, alpha = u.alpha, soft = soft)
+            }
+        }
+        for (p in props) {
+            if (!p.alive || p.alpha <= 0f) continue
+            val px: Double
+            val py: Double
+            var z: Double
+            if (p.parent >= 0) {
+                val u = walkers.getOrNull(p.parent)
+                if (u == null || !u.alive) continue
+                px = screenX(v, u.x, u.y) + screenX(v, p.x, p.y)
+                py = screenY(v, u.x, u.y) + screenY(v, p.x, p.y) - (if (v.iso) u.size * t * 0.5 else 0.0)
+                z = depthOf(v, u.x, u.y) - 0.001
+            } else {
+                px = screenX(v, p.x, p.y)
+                py = screenY(v, p.x, p.y)
+                z = depthOf(v, p.x, p.y)
+            }
+            val w = p.w * t
+            val h = p.h * t
+            val reach = Math.max(w, h)
+            if (Math.abs(px - v.camx) >= halfw + reach || Math.abs(py - v.camy) >= halfh + reach) continue
+            z = if (p.flags and TOP != 0) -0.93 else z.coerceIn(-0.9, 0.92)
+            val soft = p.flags and SOFT != 0 || p.alpha < 1f
+            if (p.frame > 0 && sheetReady(v, p.sheet)) {
+                picture(v, px, py, w, h, z, p.frame, p.sheet, p.flags and FLIP != 0, p.r, p.g, p.b, p.angle, p.alpha, soft)
+            } else {
+                sprite(px - w * 0.5, py - h * 0.5, w, h, z, p.r, p.g, p.b, 2f, angle = p.angle, alpha = p.alpha, soft = soft)
             }
         }
         val box = v.box
@@ -438,28 +570,69 @@ class World2dCore(val width: Int, val height: Int) {
             sprite(ax, ay, e, by - ay + e, -0.95, 1f, 1f, 1f, 0f)
             sprite(bx - e, ay, e, by - ay + e, -0.95, 1f, 1f, 1f, 0f)
         }
-        if (count == 0) sprite(0.0, 0.0, 0.001, 0.0, 0.0, 1f, 1f, 1f, 0f)   // an empty mesh is refused
+        if (count == softCount) sprite(0.0, 0.0, 0.001, 0.0, 0.0, 1f, 1f, 1f, 0f)   // an empty mesh is refused
         return publish()
     }
 
-    private fun publish(): Sprites {
-        val room = (count + BLOCK - 1) / BLOCK * BLOCK
-        var out = pool[turn]
+    private fun bufferFor(into: Array<Sprites?>, used: Int): Sprites {
+        val room = (used + BLOCK - 1) / BLOCK * BLOCK
+        var out = into[turn]
         if (out == null || out.z.size != room) {
-            out = Sprites(FloatArray(room * 4), FloatArray(room * 4), FloatArray(room * 4), FloatArray(room))
-            pool[turn] = out
+            out = Sprites(FloatArray(room * 4), FloatArray(room * 4), FloatArray(room * 4), FloatArray(room), FloatArray(room * 4))
+            into[turn] = out
         }
+        out.count = used
+        return out
+    }
+
+    private fun copy(from: Int, out: Sprites, to: Int) {
+        System.arraycopy(rect, from * 4, out.rect, to * 4, 4)
+        System.arraycopy(uvs, from * 4, out.uv, to * 4, 4)
+        System.arraycopy(colors, from * 4, out.color, to * 4, 4)
+        System.arraycopy(extras, from * 4, out.extra, to * 4, 4)
+        out.z[to] = depths[from]
+    }
+
+    /** The solid sprites of this frame. [publishSoft] must follow for the see-through ones, before the next frame. */
+    private fun publish(): Sprites {
+        val out = bufferFor(pool, count - softCount)
+        if (softCount == 0) {
+            System.arraycopy(rect, 0, out.rect, 0, count * 4)
+            System.arraycopy(uvs, 0, out.uv, 0, count * 4)
+            System.arraycopy(colors, 0, out.color, 0, count * 4)
+            System.arraycopy(extras, 0, out.extra, 0, count * 4)
+            System.arraycopy(depths, 0, out.z, 0, count)
+            turn = (turn + 1) % POOL
+        } else {
+            var n = 0
+            for (i in 0 until count) if (!softs[i]) copy(i, out, n++)
+        }
+        return out
+    }
+
+    private fun publishSoft(): Sprites {
+        // far to near: a larger z is farther away. The index in the low bits keeps the order of equal depths.
+        val keys = LongArray(softCount)
+        var n = 0
+        for (i in 0 until count) if (softs[i]) keys[n++] = (((1f - depths[i]) * 1_000_000f).toLong() shl 20) or i.toLong()
+        keys.sort()
+        val out = bufferFor(softPool, softCount)
+        for (k in keys.indices) copy((keys[k] and 0xFFFFF).toInt(), out, k)
         turn = (turn + 1) % POOL
-        System.arraycopy(rect, 0, out.rect, 0, count * 4)
-        System.arraycopy(uvs, 0, out.uv, 0, count * 4)
-        System.arraycopy(colors, 0, out.color, 0, count * 4)
-        System.arraycopy(depths, 0, out.z, 0, count)
-        out.count = count
         return out
     }
 
     companion object {
         const val MAX_UNITS = 10_000
+        const val MAX_PROPS = 10_000
+        const val MAX_SHEETS = 4
+        private const val FLIP = 1
+        private const val SOFT = 2
+        private const val TOP = 4
+        private const val LOOK = 10
+        private const val PROP = 11
+        private const val PROP_GONE = 12
+        private const val SHEET = 13
         const val BLOCK = 256
         const val POOL = 4
         private const val CELL = 1

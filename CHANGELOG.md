@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta12
+
+- `kb.world2d` (2D and 2.5D): pictures can now rotate, take a team color, fade and have soft see-through edges. Mods can place free sprites, put a sprite on top of a unit (like a turret) and use up to 4 picture sheets.
+
 ## 12.3.0beta11
 
 - `kb.world2d`: move orders for big groups are now worked out in the app, for shorter frame spikes when you order thousands of units again and again. Mods need no changes.

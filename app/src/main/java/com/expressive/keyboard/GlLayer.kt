@@ -1950,7 +1950,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         for (tile in snap.visible) {
             var ids = tileGpu[tile]
             if (ids == null) {
-                if (uploaded >= TILE_UPLOADS_PER_FRAME) {
+                if (uploaded >= TILE_UPLOADS_PER_FRAME && !tile.last) {
                     pending = true
                     continue
                 }
@@ -1958,7 +1958,17 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
                 tileGpu[tile] = ids
                 uploaded++
             }
+            if (tile.last) {
+                // see-through: mixed with what is behind it and not written to the depth buffer
+                GLES20.glEnable(GLES20.GL_BLEND)
+                GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                GLES20.glDepthMask(false)
+            }
             issueDraw(item, tile.mesh, ids)
+            if (tile.last) {
+                GLES20.glDepthMask(true)
+                if (!item.blend) GLES20.glDisable(GLES20.GL_BLEND)
+            }
         }
         tilesPending = pending
     }

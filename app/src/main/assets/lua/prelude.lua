@@ -539,19 +539,33 @@ in vec4 iRect;
 in vec4 iUv;
 in vec4 iColor;
 in float iZ;
+in vec4 iExtra;
 uniform vec4 uCam;
 uniform vec2 uView;
 out vec2 vUv;
 out vec4 vCol;
 out float vKind;
+out float vSheet;
+out float vAlpha;
+out float vSoft;
 void main() {
   vec2 p = aPos.xy;
   float z = aPos.z;
   vUv = aUv;
   vCol = aCol;
   vKind = aKind;
+  vSheet = (aKind > 0.5 && aKind < 1.5) ? floor((aKind - 1.0) * 10.0 + 0.5) : 0.0;
+  vAlpha = 1.0;
+  vSoft = 0.0;
   if (iRect.z > 0.0) {
-    p = iRect.xy + aPos.xy * iRect.zw;
+    vec2 mid = iRect.xy + iRect.zw * 0.5;
+    vec2 d = (aPos.xy - 0.5) * iRect.zw;
+    float cs = cos(iExtra.x);
+    float sn = sin(iExtra.x);
+    p = mid + vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
+    vAlpha = iExtra.y;
+    vSheet = iExtra.z;
+    vSoft = iExtra.w;
     z = iZ;
     vUv = mix(iUv.xy, iUv.zw, aPos.xy);
     vCol = vec4(iColor.rgb, 1.0);
@@ -566,19 +580,34 @@ local FRAG = [[
 #version 300 es
 precision mediump float;
 uniform sampler2D uAtlas;
+uniform sampler2D uAtlas2;
+uniform sampler2D uAtlas3;
+uniform sampler2D uAtlas4;
 in vec2 vUv;
 in vec4 vCol;
 in float vKind;
+in float vSheet;
+in float vAlpha;
+in float vSoft;
 out vec4 o;
+vec4 picture() {
+  if (vSheet < 0.5) return texture(uAtlas, vUv);
+  if (vSheet < 1.5) return texture(uAtlas2, vUv);
+  if (vSheet < 2.5) return texture(uAtlas3, vUv);
+  return texture(uAtlas4, vUv);
+}
 void main() {
   vec4 c = vCol;
   if (vKind > 1.5) {
     float d = length(vUv - 0.5) * 2.0;
     if (d > 1.0 || (vKind > 2.5 && d < 0.72)) discard;
   } else if (vKind > 0.5) {
-    c = texture(uAtlas, vUv) * vCol;
+    c = picture() * vCol;
   }
-  if (c.a < 0.5) discard;
+  if (vSoft > 0.5) {
+    c *= vAlpha;
+    if (c.a < 0.004) discard;
+  } else if (c.a < 0.5) discard;
   o = c;
 }
 ]]
@@ -687,10 +716,14 @@ function W2:uniforms()
     return { uCam = { self.camx, self.camy, self.zoom, 0 }, uView = { self.vw, self.vh } }
 end
 
+local function texture(src) return src and { src = src, filter = "nearest" } or "" end
+
 function W2:element()
+    local s = self.sheets
     return { type = "gl", id = self.layer, tiles = self.layer, vert = VERT, frag = FRAG, depth = true, fps = self.fps,
         scale = self.scale, clear = self.clear, uniforms = self:uniforms(),
-        textures = { uAtlas = self.atlas and { src = self.atlas, filter = "nearest" } or "" } }
+        textures = { uAtlas = texture(self.atlas), uAtlas2 = texture(s[1] and s[1].src),
+            uAtlas3 = texture(s[2] and s[2].src), uAtlas4 = texture(s[3] and s[3].src) } }
 end
 
 -- map
@@ -725,11 +758,22 @@ function W2:fill(rule)
     end
 end
 
--- picture cell of the atlas (1 = top left, counting along the rows)
-function W2:uv(cell)
+-- picture cell of a sheet (1 = top left, counting along the rows); sheet 1 is the atlas
+function W2:uv(cell, sheet)
+    local cols, rows = self.cols, self.rows
+    local extra = sheet and self.sheets[sheet - 1]
+    if extra then cols, rows = extra.cols or 8, extra.rows or 8 end
     local i = math.floor(cell) - 1
-    local col, row, e = i % self.cols, i // self.cols, 0.002
-    return (col + e) / self.cols, 1 - (row + e) / self.rows, (col + 1 - e) / self.cols, 1 - (row + 1 - e) / self.rows
+    local col, row, e = i % cols, i // cols, 0.002
+    return (col + e) / cols, 1 - (row + e) / rows, (col + 1 - e) / cols, 1 - (row + 1 - e) / rows
+end
+
+-- true when a building is drawn as a picture
+function W2:pictured(b)
+    if not b.sprite then return false end
+    local sheet = b.sheet or 1
+    if sheet == 1 then return self.atlas ~= nil end
+    return self.sheets[sheet - 1] ~= nil
 end
 
 function W2:buildChunk(index)
@@ -786,6 +830,8 @@ end
 
 -- units: a unit looks like a table. The app walks and draws it, so what the app needs goes there in one call per update.
 local UNIT, REMOVE, SET, COLOR, PATH, FOLLOW, FIELD, ANIM = 2, 3, 4, 5, 6, 7, 8, 9
+local LOOK, PROP, PROP_GONE, SHEET = 10, 11, 12, 13
+local LOOKS = { angle = true, tint = true, alpha = true, sheet = true, turn = true }
 local NUMBER = { x = 1, y = 2, speed = 3, size = 4, sprite = 6, idle = 7, walk = 8, selected = 9 }
 local LIVE = { x = 1, y = 2, moving = 3, left = 4 }   -- changed by the app, read back when asked for
 
@@ -820,6 +866,17 @@ function W2:fetch()
     end
 end
 
+local function tintOf(value)
+    if type(value) == "string" then return rgb(value) end
+    return WHITE
+end
+
+local function pushLook(w, s, d)
+    local angle, c = tonumber(d.angle), tintOf(d.tint)
+    w:push(LOOK, s, angle or 0, angle and 1 or 0, c[1], c[2], c[3], tonumber(d.alpha) or 1,
+        math.floor(tonumber(d.sheet) or 1), d.turn and 1 or 0)
+end
+
 local UnitMT = {
     __index = function(u, key)
         local live = LIVE[key]
@@ -834,7 +891,10 @@ local UnitMT = {
     end,
     __newindex = function(u, key, value)
         local w, s, d = rawget(u, "_w"), rawget(u, "_s"), rawget(u, "_d")
-        if key == "x" or key == "y" then
+        if LOOKS[key] then
+            d[key] = value
+            pushLook(w, s, d)
+        elseif key == "x" or key == "y" then
             w:push(SET, s, NUMBER[key], value)
             w.pos[s * 4 + LIVE[key]] = value
         elseif NUMBER[key] then
@@ -870,12 +930,14 @@ local UnitMT = {
 function W2:unit(o)
     o = o or {}
     local d = { speed = o.speed or 3, size = o.size or 0.8, color = o.color or "#E53935",
-        sprite = o.sprite, idle = o.idle, walk = o.walk, selected = false }
+        sprite = o.sprite, idle = o.idle, walk = o.walk, selected = false,
+        angle = o.angle, tint = o.tint, alpha = o.alpha, sheet = o.sheet, turn = o.turn }
     local s = table.remove(self.freeSlots)
     if not s then s = self.slotCount; self.slotCount = s + 1 end
     local u = setmetatable({ _w = self, _s = s, _d = d, team = o.team, data = o.data }, UnitMT)
     local x, y, c = o.x or 0.5, o.y or 0.5, rgb(d.color)
     self:push(UNIT, s, x, y, d.speed, d.size, c[1], c[2], c[3], d.sprite or 0, self:animId(d.idle), self:animId(d.walk), 0)
+    if d.angle or d.tint or d.alpha or d.sheet or d.turn then pushLook(self, s, d) end
     local pos, a = self.pos, s * 4
     pos[a + 1], pos[a + 2], pos[a + 3], pos[a + 4] = x, y, 0, 0
     self.slots[s] = u
@@ -889,6 +951,10 @@ function W2:remove(unit)
         if self.units[i] == unit then
             local x, y = unit.x, unit.y
             local s, d = rawget(unit, "_s"), rawget(unit, "_d")
+            for j = #self.props, 1, -1 do
+                local p = self.props[j]
+                if p and rawget(p, "_d").parent == unit then self:removeSprite(p) end
+            end
             self:push(REMOVE, s)
             self.slots[s] = nil
             self.freeSlots[#self.freeSlots + 1] = s
@@ -902,6 +968,74 @@ function W2:remove(unit)
         end
     end
     return false
+end
+
+-- free sprites: pictures that do not walk or block, alone or on top of a unit
+local PROP_KEYS = { x = true, y = true, sprite = true, sheet = true, size = true, w = true, h = true, angle = true,
+    tint = true, color = true, alpha = true, flip = true, soft = true, top = true, parent = true }
+
+local PropMT = {
+    __index = function(p, key)
+        local d = rawget(p, "_d")
+        return d and d[key]
+    end,
+    __newindex = function(p, key, value)
+        if PROP_KEYS[key] then
+            rawget(p, "_d")[key] = value
+            rawget(p, "_w"):pushSprite(p)
+        else
+            rawset(p, key, value)
+        end
+    end,
+}
+
+function W2:pushSprite(p)
+    local d, parent = rawget(p, "_d"), rawget(p, "_d").parent
+    local slot, under, alpha = rawget(p, "_s"), -1, tonumber(d.alpha) or 1
+    if parent then
+        under = rawget(parent, "_s")
+        if not under then under, alpha = -1, 0 end   -- the unit is gone
+    end
+    local size = tonumber(d.size) or 1
+    local picture = math.floor(tonumber(d.sprite) or 0)
+    local c
+    if picture > 0 then c = tintOf(d.tint) else c = tintOf(d.color) end
+    local at = parent and 0 or 0.5
+    self:push(PROP, slot, under, tonumber(d.x) or at, tonumber(d.y) or at, tonumber(d.w) or size, tonumber(d.h) or size,
+        tonumber(d.angle) or 0, c[1], c[2], c[3], alpha, picture, math.floor(tonumber(d.sheet) or 1),
+        (d.flip and 1 or 0) + (d.soft and 2 or 0) + (d.top and 4 or 0))
+    if self.outn > 20000 then self:flush() end
+end
+
+function W2:sprite(o)
+    o = o or {}
+    local d = {}
+    for key in pairs(PROP_KEYS) do d[key] = o[key] end
+    local s = table.remove(self.freeProps)
+    if not s then s = self.propCount; self.propCount = s + 1 end
+    local p = setmetatable({ _w = self, _s = s, _d = d, _i = #self.props + 1, data = o.data }, PropMT)
+    self.props[#self.props + 1] = p
+    self:pushSprite(p)
+    self.dirty = true
+    return p
+end
+
+function W2:removeSprite(p)
+    local i = rawget(p, "_i")
+    if not i or self.props[i] ~= p then return false end
+    local s, d = rawget(p, "_s"), rawget(p, "_d")
+    self:push(PROP_GONE, s)
+    self.freeProps[#self.freeProps + 1] = s
+    local last = table.remove(self.props)
+    if last ~= p then
+        self.props[i] = last
+        rawset(last, "_i", i)
+    end
+    setmetatable(p, nil)
+    for k, v in pairs(d) do p[k] = v end
+    p._w, p._s, p._d, p._i, p.dead = nil, nil, nil, nil, true
+    self.dirty = true
+    return true
 end
 
 function W2:anim(name, def)
@@ -1081,7 +1215,7 @@ function W2:building(o)
     for cy = y, y + h - 1 do
         for cx = x, x + w - 1 do self:block(cx, cy, true) end
     end
-    local b = { x = x, y = y, w = w, h = h, color = o.color or "#B0855A", tall = o.tall or self.tile, sprite = o.sprite, data = o.data }
+    local b = { x = x, y = y, w = w, h = h, color = o.color or "#B0855A", tall = o.tall or self.tile, sprite = o.sprite, sheet = o.sheet, data = o.data }
     self.buildings[#self.buildings + 1] = b
     b.chunk = (y // CHUNK) * self.across + x // CHUNK
     local cell = self.cells[b.chunk] or {}
@@ -1116,10 +1250,11 @@ function W2:drawBuilding(out, b)
     local bx, by = self:project(x1, y0)
     local cx, cy = self:project(x1, y1)
     local dx, dy = self:project(x0, y1)
-    if b.sprite and self.atlas then
-        local z = self:depth(b.x + b.w * 0.5, b.y + b.h * 0.5)
-        if self.mode == "iso" then rect(out, dx, cy - (bx - dx), bx, cy, z, WHITE, 1, self:uv(b.sprite))
-        else rect(out, ax, ay, cx, cy, z, WHITE, 1, self:uv(b.sprite)) end
+    if self:pictured(b) then
+        local z, sheet = self:depth(b.x + b.w * 0.5, b.y + b.h * 0.5), b.sheet or 1
+        local kind = 1 + (sheet - 1) * 0.1
+        if self.mode == "iso" then rect(out, dx, cy - (bx - dx), bx, cy, z, WHITE, kind, self:uv(b.sprite, sheet))
+        else rect(out, ax, ay, cx, cy, z, WHITE, kind, self:uv(b.sprite, sheet)) end
     elseif self.mode == "iso" then
         local za, zb, zc, zd = self:depth(x0, y0), self:depth(x1, y0), self:depth(x1, y1), self:depth(x0, y1)
         quad(out, dx, dy - tall, zd, cx, cy - tall, zc, cx, cy, zc, dx, dy, zd, color, 0.6, 0)
@@ -1165,7 +1300,7 @@ function W2:occlude()
     local t0 = kb.clock()
     local columns, owner, near, top, n = {}, {}, {}, {}, 0
     for _, b in ipairs(self.buildings) do
-        if not (b.sprite and self.atlas) then
+        if not self:pictured(b) then
             local x2, y2, h = b.x + b.w, b.y + b.h, b.tall * 2 / self.tile
             for k = b.x - y2, x2 - b.y - 1 do
                 for i = 1, 3 do
@@ -1193,7 +1328,7 @@ function W2:occlude()
         kb.pause()
     end
     for _, b in ipairs(self.buildings) do
-        self:hide(b, not seen[b] and not (b.sprite and self.atlas))
+        self:hide(b, not seen[b] and not self:pictured(b))
     end
     kb.log(string.format("world2d: %d of %d buildings are hidden (%.0f ms)", self.hidden, #self.buildings, kb.clock() - t0))
 end
@@ -1209,7 +1344,7 @@ function W2:cull()
 end
 
 function W2:stats()
-    return { units = #self.units, buildings = #self.buildings, hidden = self.hidden }
+    return { units = #self.units, buildings = #self.buildings, hidden = self.hidden, sprites = #self.props }
 end
 
 -- gestures: tap, one finger drag = pan, hold then drag = selection box, two fingers = zoom
@@ -1354,6 +1489,7 @@ return function(o)
         mapVersion = 0, fieldCount = 0, animIds = {}, animCount = 0,
         out = {}, outn = 0, slots = {}, freeSlots = {}, slotCount = 0, pos = {}, stamp = 0, posStamp = 0, phase = 0, flowFrom = o.flowFrom ~= false and (o.flowFrom or 12),
         queue = {}, queueStart = 1, queueEnd = 0, fingers = {}, count = 0,
+        sheets = o.sheets or {}, props = {}, freeProps = {}, propCount = 0,
     }, W2)
     self.grid = kb.path.grid({ width = width, height = height, cell = 1, x = 0, z = 0 })
     self.across = (width + CHUNK - 1) // CHUNK
@@ -1361,6 +1497,9 @@ return function(o)
     for i = 0, self.chunks - 1 do self.dirtyChunks[i] = true end
     kb.glTileClear(self.layer)
     kb.world2dNew(self.layer, width, height)
+    for i = 1, math.min(#self.sheets, 3) do
+        self:push(SHEET, i + 1, self.sheets[i].cols or 8, self.sheets[i].rows or 8)
+    end
     self:centerOn(width * 0.5, height * 0.5)
     self:step(0)   -- first in the set, so the units are always the first thing uploaded
     return self

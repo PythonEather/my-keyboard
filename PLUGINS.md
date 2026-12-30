@@ -1830,6 +1830,7 @@ Positions are in **tiles**, counted from 0: tile `(0, 0)` is the first one, its 
 | `team` | Only units with this `team` can be selected |
 | `occlusion` | In `"iso"`, buildings completely behind taller ones are not drawn (on by default); `world:stats()` returns `units`, `buildings`, `hidden` |
 | `flowFrom` | Groups this big share one flow field (12); `false` gives every unit its own A* path |
+| `sheets` | Up to 3 more picture sheets, `{ { src, cols, rows }, ... }`, used as `sheet = 2`, `3`, `4` (`sheet = 1` is `atlas`). From 12.3.0 beta 12 |
 | `collide` | `true` makes units push each other apart (off by default; it costs time with many units) |
 | `layer`, `fps`, `scale`, `clear`, `zoom`, `minZoom`, `maxZoom` | Layer name, frame rate (60), resolution, background colour, zoom |
 
@@ -1845,6 +1846,36 @@ Positions are in **tiles**, counted from 0: tile `(0, 0)` is the first one, its 
 | `world:order(x, y, units)` | Walk to a tile; the group spreads over free tiles. Paths are searched a few per update |
 | `world:building({ x, y, w, h, tall, color, sprite, data })`, `canPlace(x, y, w, h)`, `removeBuilding(b)` | Buildings block their tiles. `building` returns `nil` when the place is taken |
 | `world:centerOn(x, y)`, `camera(px, py, zoom)`, `toTile(sx, sy)`, `toScreen(x, y)`, `resize(w, h)`, `setMode(mode)`, `destroy()` | Camera (`camera` takes world pixels) and cleanup |
+
+### Sprites, turning, tint and see-through (12.3.0 beta 12)
+
+Check `kb.supports("world2dSprites")`. Example: [`world2d_sprites.lua`](app/src/main/assets/examples/world2d_sprites.lua).
+
+Units also take, at creation or later:
+
+| Field | Meaning |
+|---|---|
+| `angle` | Degrees, clockwise. A unit with an angle is not mirrored when it walks left |
+| `turn` | `true` turns the unit the way it walks. Draw its picture facing right |
+| `tint` | `"#RRGGBB"` multiplied with the picture: white parts take the colour, black parts stay black |
+| `alpha` | 0 to 1 |
+| `sheet` | Which picture sheet `sprite` and its animations come from |
+
+`local s = world:sprite({ ... })` makes a picture that does not walk or block; `world:removeSprite(s)` removes it.
+Every field below can be changed later (`s.angle = s.angle + 5`).
+
+| Field | Meaning |
+|---|---|
+| `x`, `y` | Centre in tiles. With `parent`, an offset from that unit |
+| `parent` | A unit: the sprite moves with it, is drawn over it and is removed with it. It does not turn with the unit |
+| `sprite`, `sheet` | Cell and sheet. Without `sprite` it is a circle of `color` |
+| `size`, or `w` and `h` | In tiles (1) |
+| `angle`, `tint`, `alpha`, `flip` | As for units; `flip` mirrors it |
+| `soft` | `true` keeps soft edges (smoke, glow, shadows). `alpha` below 1 does this too |
+| `top` | `true` draws it over everything on the map |
+
+See-through sprites are sorted and drawn after everything else, so use them for effects rather than for thousands of units.
+`world:stats().sprites` is the number of free sprites.
 
 Gestures: one finger drags the map, hold 0.3 s and then drag to select, two fingers zoom, tap a unit to select it,
 tap the ground to send the selection there.

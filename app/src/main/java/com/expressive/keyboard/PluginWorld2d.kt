@@ -53,18 +53,9 @@ internal object PluginWorld2d {
         val core = world(k)
         val result = core.step(p[0], view, p[1] != 0.0)
         result.sprites?.let { s ->
-            val mesh = GlMesh(
-                GLES20.GL_TRIANGLES, ORDER.size,
-                mapOf(
-                    "aPos" to GlAttrib(2, CORNERS),
-                    "iRect" to GlAttrib(4, s.rect, 1),
-                    "iUv" to GlAttrib(4, s.uv, 1),
-                    "iColor" to GlAttrib(4, s.color, 1),
-                    "iZ" to GlAttrib(1, s.z, 1),
-                ),
-                ORDER, null, false, s.count,
-            )
-            GlSupport.tiles.put(k, "s", mesh, s.z.size * 13 + 14, null, 0f)?.let { throw IllegalStateException("world2d: $it") }
+            put(k, "s", s, false)
+            val soft = result.soft
+            if (soft == null) GlSupport.tiles.remove(k, "s.soft") else put(k, "s.soft", soft, true)
         }
         // units that need a path: slot, x and y of the cell; then the units that arrived
         val out = DoubleArray(result.needPath.size * 3 + result.arrived.size + 2)
@@ -79,6 +70,22 @@ internal object PluginWorld2d {
         out[i++] = result.arrived.size.toDouble()
         for (slot in result.arrived) out[i++] = slot.toDouble()
         return out
+    }
+
+    private fun put(k: String, id: String, s: World2dCore.Sprites, last: Boolean) {
+        val mesh = GlMesh(
+            GLES20.GL_TRIANGLES, ORDER.size,
+            mapOf(
+                "aPos" to GlAttrib(2, CORNERS),
+                "iRect" to GlAttrib(4, s.rect, 1),
+                "iUv" to GlAttrib(4, s.uv, 1),
+                "iColor" to GlAttrib(4, s.color, 1),
+                "iZ" to GlAttrib(1, s.z, 1),
+                "iExtra" to GlAttrib(4, s.extra, 1),
+            ),
+            ORDER, null, false, s.count,
+        )
+        GlSupport.tiles.put(k, id, mesh, s.z.size * 17 + 14, null, 0f, last)?.let { throw IllegalStateException("world2d: $it") }
     }
 
     @Synchronized
