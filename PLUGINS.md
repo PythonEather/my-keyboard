@@ -1891,6 +1891,8 @@ Buildings need flat ground without a road. Iso building occlusion is off while t
 
 ### Sprites, turning, tint and see-through (12.3.0 beta 12)
 
+From 12.3.0 beta 16 the Studio has an Atlas editor that draws these pictures and packs them into `atlas/sheet.png` (8 columns).
+
 Check `kb.supports("world2dSprites")`. Example: [`world2d_sprites.lua`](app/src/main/assets/examples/world2d_sprites.lua).
 
 Units also take, at creation or later:

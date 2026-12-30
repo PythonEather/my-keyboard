@@ -1,0 +1,494 @@
+package com.expressive.keyboard
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlin.math.floor
+import kotlin.math.min
+
+/*
+ * 12.3.0 beta 16: the Atlas editor screen. Tools on the left, the sprite in the middle, colour, layers and sprites on the right.
+ * One finger draws, two fingers move and zoom. The rules are in AtlasTools.kt.
+ */
+
+private val A_BACK = Color(0xFF1E1E1E)
+private val A_PANEL = Color(0xFF383838)
+private val A_PICK = Color(0xFF3E78C2)
+private val A_TEXT = Color(0xFFD8D8D8)
+private val A_SWATCHES = listOf(
+    0xFF000000, 0xFF20242A, 0xFF6B6F76, 0xFFFFFFFF, 0xFF3E4A24, 0xFF556B2F, 0xFF8A9A5B, 0xFFC2B280,
+    0xFF6D4C41, 0xFFD32F2F, 0xFFF57C00, 0xFFFBC02D, 0xFF388E3C, 0xFF1976D2, 0xFF80DEEA, 0xFF7B1FA2
+).map { it.toInt() }
+
+private const val BRUSH = 0
+private const val ERASER = 1
+private const val FILL = 2
+private const val LINE = 3
+private const val RECT = 4
+private const val BOX = 5
+private const val OVAL = 6
+private const val DISC = 7
+private const val PICK = 8
+
+@Composable
+internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String) -> Unit, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val names = remember(pkg) { Atlas.names(pkg) }
+    var name by remember { mutableStateOf(Atlas.names(pkg).firstOrNull() ?: "sprite") }
+    var sprite by remember { mutableStateOf(Atlas.load(pkg, name) ?: Atlas.blank(64)) }
+    var nameText by remember { mutableStateOf(name) }
+    var active by remember { mutableIntStateOf(sprite.layers.lastIndex) }
+    var rev by remember { mutableIntStateOf(0) }
+    var dirty by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var help by remember { mutableStateOf(names.isEmpty()) }
+    var closeFailed by remember { mutableStateOf(false) }
+
+    var tool by remember { mutableIntStateOf(BRUSH) }
+    var width by remember { mutableIntStateOf(1) }
+    var ink by remember { mutableIntStateOf(0xFF556B2F.toInt()) }
+    var inkText by remember { mutableStateOf("#556B2F") }
+    var mirrorUD by remember { mutableStateOf(false) }
+    var mirrorLR by remember { mutableStateOf(false) }
+    var grid by remember { mutableStateOf(true) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    var box by remember { mutableStateOf(IntSize(1, 1)) }
+
+    val undo = remember { ArrayList<Pair<Int, IntArray>>() }
+    val redo = remember { ArrayList<Pair<Int, IntArray>>() }
+
+    fun setInk(c: Int) { ink = c; inkText = TextureMaker.hex(c) }
+    fun changed() { rev++; dirty = true; closeFailed = false }
+    fun forget() { undo.clear(); redo.clear() }
+    fun step(from: ArrayList<Pair<Int, IntArray>>, to: ArrayList<Pair<Int, IntArray>>) {
+        val (at, pixels) = from.removeLastOrNull() ?: return
+        if (at !in sprite.layers.indices) return
+        to.add(at to sprite.layers[at].pixels)
+        sprite.layers[at].pixels = pixels
+        changed()
+    }
+
+    // ---------------- drawing
+    fun cellSize(): Float = min(box.width, box.height) * 0.9f / sprite.size * zoom
+    fun origin(): Offset = Offset(box.width / 2f, box.height / 2f) + pan - Offset(sprite.size * cellSize() / 2f, sprite.size * cellSize() / 2f)
+    fun cellOf(p: Offset): IntOffset {
+        val o = origin()
+        val c = cellSize()
+        return IntOffset(floor((p.x - o.x) / c).toInt(), floor((p.y - o.y) / c).toInt())
+    }
+
+    /** Draws from [a] to [b] on the active layer; [base] is the layer as it was when the finger went down. */
+    fun stroke(base: IntArray, a: IntOffset, previous: IntOffset, b: IntOffset) {
+        val layer = sprite.layers[active]
+        val n = sprite.size
+        val px = if (tool >= LINE) base.copyOf() else layer.pixels
+        when (tool) {
+            BRUSH -> Atlas.line(px, n, previous.x, previous.y, b.x, b.y, width, ink, mirrorLR, mirrorUD)
+            ERASER -> Atlas.line(px, n, previous.x, previous.y, b.x, b.y, width, 0, mirrorLR, mirrorUD)
+            FILL -> Atlas.fill(px, n, b.x, b.y, ink, mirrorLR, mirrorUD)
+            LINE -> Atlas.line(px, n, a.x, a.y, b.x, b.y, width, ink, mirrorLR, mirrorUD)
+            RECT, BOX -> Atlas.rect(px, n, a.x, a.y, b.x, b.y, tool == BOX, width, ink, mirrorLR, mirrorUD)
+            OVAL, DISC -> Atlas.oval(px, n, a.x, a.y, b.x, b.y, tool == DISC, width, ink, mirrorLR, mirrorUD)
+        }
+        layer.pixels = px
+        changed()
+    }
+
+    // ---------------- the project
+    /** The project with the open sprite written into it, or null when that failed. */
+    fun saved(): String? {
+        if (!dirty) return pkg
+        return runCatching { PluginPackage.putBytes(pkg, Atlas.path(name), Atlas.encode(sprite).toByteArray(Charsets.UTF_8), replace = true) }
+            .onSuccess {
+                onChange(it)
+                dirty = false
+                ScriptHost.log(pluginId, "atlas: saved $name (${sprite.size}x${sprite.size}, ${sprite.layers.size} layers)")
+                message = uiL("Saved $name. Save the project to keep it.", "Сохранено: $name. Сохраните проект.")
+            }
+            .onFailure { message = it.message ?: it.toString() }
+            .getOrNull()
+    }
+
+    fun show(next: AtlasSprite, nextName: String) {
+        sprite = next
+        name = nextName
+        nameText = nextName
+        active = next.layers.lastIndex
+        zoom = 1f
+        pan = Offset.Zero
+        forget()
+        rev++
+    }
+
+    fun open(other: String) {
+        if (saved() == null) return
+        val next = Atlas.load(pkg, other)
+        if (next == null) message = uiL("Could not read $other.", "Не удалось прочитать $other.") else show(next, other)
+    }
+
+    fun create(size: Int) {
+        val project = saved() ?: return
+        val have = Atlas.names(project)
+        if (have.size >= Atlas.MAX_SPRITES) { message = uiL("64 sprites is the limit.", "Максимум 64 спрайта."); return }
+        val wanted = Atlas.cleanName(nameText)?.takeIf { it != "sheet" } ?: "sprite"
+        show(Atlas.blank(size), Atlas.freeName(wanted, have))
+        dirty = true
+    }
+
+    fun rename() {
+        val to = Atlas.cleanName(nameText)
+        if (to == null || to == "sheet") { message = uiL("Use letters, digits, _ or -.", "Только латиница, цифры, _ и -."); return }
+        if (to == name) return
+        if (to in names) { message = uiL("That name is taken.", "Имя занято."); return }
+        if (name !in names) { name = to; dirty = true; return }
+        val project = saved() ?: return
+        runCatching { Atlas.rename(project, name, to) }
+            .onSuccess { onChange(it); name = to; message = uiL("Renamed to $to.", "Переименовано: $to.") }
+            .onFailure { message = it.message ?: it.toString() }
+    }
+
+    fun delete() {
+        if (name !in names) { show(Atlas.blank(sprite.size), name); dirty = false; return }
+        runCatching { PluginPackage.remove(pkg, Atlas.path(name)) }
+            .onSuccess { next ->
+                onChange(next)
+                ScriptHost.log(pluginId, "atlas: deleted $name")
+                val other = Atlas.names(next).firstOrNull()
+                dirty = false
+                show(other?.let { Atlas.load(next, it) } ?: Atlas.blank(64), other ?: "sprite")
+                message = uiL("Deleted. Pack again to update the sheet.", "Удалено. Соберите лист заново.")
+            }
+            .onFailure { message = it.message ?: it.toString() }
+    }
+
+    fun pack() {
+        val project = saved() ?: return
+        runCatching { Atlas.pack(project) }
+            .onSuccess {
+                onChange(it.stored)
+                ScriptHost.log(pluginId, "atlas: packed ${it.order.count { n -> n.isNotEmpty() }} sprites, cell ${it.cell}, rows ${it.rows}")
+                val cells = it.order.mapIndexed { i, n -> if (n.isEmpty()) null else "${i + 1}=$n" }.filterNotNull().joinToString()
+                message = "atlas/sheet.png  cols=8 rows=${it.rows}  $cells"
+            }
+            .onFailure { message = it.message ?: it.toString() }
+    }
+
+    val importPng = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            if (sprite.layers.size >= Atlas.MAX_LAYERS) message = uiL("8 layers is the limit.", "Максимум 8 слоёв.")
+            else {
+                val picture = runCatching { readPicked(context, uri).bytes?.let { decodePixels(it, 1024) } }.getOrNull()
+                if (picture == null) message = uiL("Could not read that picture.", "Не удалось прочитать картинку.")
+                else {
+                    sprite.layers.add(AtlasLayer("import", Atlas.fit(picture.first, picture.second, picture.third, sprite.size)))
+                    active = sprite.layers.lastIndex
+                    changed()
+                }
+            }
+        }
+    }
+    val exportPng = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)!!.use { it.write(PngWriter.encode(sprite.size, sprite.size, sprite.composite())) }
+            }
+                .onSuccess { message = uiL("PNG exported.", "PNG сохранён.") }
+                .onFailure { message = it.message ?: it.toString() }
+        }
+    }
+
+    fun close() {
+        if (saved() != null || closeFailed) onClose()
+        else { closeFailed = true; message = (message ?: "") + uiL(" — close again to leave without saving.", " — закройте ещё раз, чтобы выйти без сохранения.") }
+    }
+
+    Dialog(
+        onDismissRequest = { close() },
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false)
+    ) {
+        Surface(Modifier.fillMaxSize(), color = A_BACK) {
+            val tick = rev
+            val picture = remember(tick, sprite) {
+                Bitmap.createBitmap(sprite.composite(), sprite.size, sprite.size, Bitmap.Config.ARGB_8888).asImageBitmap()
+            }
+            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().background(A_PANEL).horizontalScroll(rememberScrollState()).padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AtlasBtn("✕") { close() }
+                    AtlasText(uiL("Atlas editor", "Редактор атласа") + " · $name" + (if (dirty) " *" else ""))
+                    AtlasField(nameText, 110) { nameText = it }
+                    AtlasBtn(uiL("Rename", "Переименовать")) { rename() }
+                    AtlasText(uiL("New:", "Новый:"))
+                    for (s in Atlas.SIZES) AtlasBtn("$s") { create(s) }
+                    AtlasBtn(uiL("Save", "Сохранить")) { saved() }
+                    AtlasBtn(uiL("Import PNG", "Импорт PNG")) { importPng.launch(arrayOf("image/png", "image/jpeg", "image/webp")) }
+                    AtlasBtn(uiL("Export PNG", "Экспорт PNG")) { exportPng.launch("$name.png") }
+                    AtlasBtn(uiL("Pack sheet", "Собрать лист")) { pack() }
+                    AtlasBtn("?") { help = true }
+                }
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        Modifier.width(92.dp).fillMaxHeight().background(A_PANEL).verticalScroll(rememberScrollState()).padding(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        val labels = listOf(
+                            uiL("Brush", "Кисть"), uiL("Eraser", "Ластик"), uiL("Fill", "Заливка"), uiL("Line", "Линия"),
+                            uiL("Rect", "Рамка"), uiL("Box", "Блок"), uiL("Oval", "Овал"), uiL("Disc", "Круг"), uiL("Pick", "Пипетка")
+                        )
+                        labels.forEachIndexed { i, label -> AtlasBtn(label, tool == i, Modifier.fillMaxWidth()) { tool = i } }
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AtlasBtn("−") { if (width > 1) width-- }
+                            AtlasText("$width")
+                            AtlasBtn("+") { if (width < 32) width++ }
+                        }
+                        AtlasBtn("⇅ " + uiL("Mirror", "Зеркало"), mirrorUD, Modifier.fillMaxWidth()) { mirrorUD = !mirrorUD }
+                        AtlasBtn("⇆ " + uiL("Mirror", "Зеркало"), mirrorLR, Modifier.fillMaxWidth()) { mirrorLR = !mirrorLR }
+                        AtlasBtn(uiL("Grid", "Сетка"), grid, Modifier.fillMaxWidth()) { grid = !grid }
+                        AtlasBtn(uiL("Undo", "Отмена"), false, Modifier.fillMaxWidth()) { step(undo, redo) }
+                        AtlasBtn(uiL("Redo", "Повтор"), false, Modifier.fillMaxWidth()) { step(redo, undo) }
+                        AtlasBtn(uiL("Fit", "Вписать"), false, Modifier.fillMaxWidth()) { zoom = 1f; pan = Offset.Zero }
+                    }
+
+                    Canvas(
+                        Modifier.weight(1f).fillMaxHeight().clipToBounds().onSizeChanged { box = it }.pointerInput(Unit) {
+                            awaitEachGesture {
+                                val first = awaitFirstDown()
+                                val start = cellOf(first.position)
+                                var previous = start
+                                val inside = start.x in 0 until sprite.size && start.y in 0 until sprite.size
+                                val picking = tool == PICK
+                                if (picking) {
+                                    if (inside) {
+                                        val c = sprite.composite()[start.y * sprite.size + start.x]
+                                        if (c ushr 24 != 0) { setInk(c or 0xFF000000.toInt()); tool = BRUSH }
+                                    }
+                                }
+                                val drawing = !picking && active in sprite.layers.indices
+                                val base = if (drawing) sprite.layers[active].pixels.copyOf() else IntArray(0)
+                                var painted = false
+                                var pinched = false
+                                val wasDirty = dirty
+                                if (drawing) {
+                                    stroke(base, start, start, start)
+                                    painted = true
+                                }
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val down = event.changes.count { it.pressed }
+                                    if (down >= 2) {
+                                        // a second finger means move or zoom: take back what the first one drew
+                                        if (painted) {
+                                            sprite.layers[active].pixels = base
+                                            painted = false
+                                            dirty = wasDirty
+                                            rev++
+                                        }
+                                        pinched = true
+                                        zoom = (zoom * event.calculateZoom()).coerceIn(0.5f, 16f)
+                                        pan += event.calculatePan()
+                                    } else if (down == 1 && painted && !pinched && tool != FILL) {
+                                        val now = cellOf(event.changes.first { it.pressed }.position)
+                                        if (now != previous) {
+                                            stroke(base, start, previous, now)
+                                            previous = now
+                                        }
+                                    }
+                                    event.changes.forEach { it.consume() }
+                                    if (down == 0) break
+                                }
+                                if (painted) {
+                                    undo.add(active to base)
+                                    if (undo.size > 30) undo.removeAt(0)
+                                    redo.clear()
+                                }
+                            }
+                        }
+                    ) {
+                        val c = cellSize()
+                        val o = origin()
+                        val side = sprite.size * c
+                        val block = side / 8f
+                        for (y in 0 until 8) for (x in 0 until 8) {
+                            drawRect(if ((x + y) % 2 == 0) Color(0xFF9A9A9A) else Color(0xFF777777), o + Offset(x * block, y * block), Size(block, block))
+                        }
+                        drawImage(
+                            picture,
+                            dstOffset = IntOffset(o.x.toInt(), o.y.toInt()),
+                            dstSize = IntSize(side.toInt(), side.toInt()),
+                            filterQuality = FilterQuality.None
+                        )
+                        if (grid && c >= 8f) {
+                            val faint = Color(0x30000000)
+                            for (i in 0..sprite.size) {
+                                drawLine(faint, o + Offset(i * c, 0f), o + Offset(i * c, side))
+                                drawLine(faint, o + Offset(0f, i * c), o + Offset(side, i * c))
+                            }
+                        }
+                        if (mirrorUD) drawLine(A_PICK, o + Offset(0f, side / 2f), o + Offset(side, side / 2f), 2f)
+                        if (mirrorLR) drawLine(A_PICK, o + Offset(side / 2f, 0f), o + Offset(side / 2f, side), 2f)
+                    }
+
+                    Column(
+                        Modifier.width(190.dp).fillMaxHeight().background(A_PANEL).verticalScroll(rememberScrollState()).padding(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(26.dp).background(Color(ink)).border(1.dp, A_TEXT))
+                            AtlasField(inkText, 90) { text -> inkText = text; TextureMaker.parseColor(text)?.let { ink = it } }
+                        }
+                        for (row in A_SWATCHES.chunked(8)) Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            for (c in row) Box(Modifier.size(20.dp).background(Color(c)).clickable { setInk(c) })
+                        }
+
+                        AtlasText(uiL("Layers (top first)", "Слои (верхний первый)"))
+                        for (i in sprite.layers.indices.reversed()) {
+                            val layer = sprite.layers[i]
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                AtlasBtn(if (layer.visible) "●" else "○") { layer.visible = !layer.visible; changed() }
+                                AtlasBtn(layer.name, active == i, Modifier.weight(1f)) { active = i }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            AtlasBtn("+") {
+                                if (sprite.layers.size < Atlas.MAX_LAYERS) {
+                                    val label = Atlas.freeName("layer", sprite.layers.map { it.name })
+                                    sprite.layers.add(AtlasLayer(label, IntArray(sprite.size * sprite.size)))
+                                    active = sprite.layers.lastIndex
+                                    forget()
+                                    changed()
+                                }
+                            }
+                            AtlasBtn("🗑") {
+                                if (sprite.layers.size > 1) {
+                                    sprite.layers.removeAt(active)
+                                    active = active.coerceAtMost(sprite.layers.lastIndex)
+                                    forget()
+                                    changed()
+                                }
+                            }
+                            AtlasBtn("↑") {
+                                if (active < sprite.layers.lastIndex) {
+                                    sprite.layers.add(active + 1, sprite.layers.removeAt(active))
+                                    active++
+                                    forget()
+                                    changed()
+                                }
+                            }
+                            AtlasBtn("↓") {
+                                if (active > 0) {
+                                    sprite.layers.add(active - 1, sprite.layers.removeAt(active))
+                                    active--
+                                    forget()
+                                    changed()
+                                }
+                            }
+                        }
+                        sprite.layers.getOrNull(active)?.let { layer ->
+                            AtlasText(uiL("Opacity ", "Непрозрачность ") + "${layer.opacity}%")
+                            Slider(
+                                value = layer.opacity.toFloat(), onValueChange = { layer.opacity = it.toInt(); changed() },
+                                valueRange = 0f..100f, modifier = Modifier.height(24.dp)
+                            )
+                        }
+
+                        AtlasText(uiL("Sprites", "Спрайты"))
+                        for (n in names) AtlasBtn(n, n == name, Modifier.fillMaxWidth()) { if (n != name) open(n) }
+                        AtlasBtn(uiL("Delete sprite", "Удалить спрайт")) { delete() }
+                    }
+                }
+                message?.let { Box(Modifier.fillMaxWidth().background(A_PANEL).padding(horizontal = 6.dp, vertical = 2.dp)) { AtlasText(it, 2) } }
+            }
+        }
+        if (help) AlertDialog(
+            onDismissRequest = { help = false },
+            confirmButton = { TextButton(onClick = { help = false }) { Text("OK") } },
+            title = { Text(uiL("Make your first tank", "Твой первый танк")) },
+            text = {
+                Text(
+                    uiL(
+                        "One finger draws, two fingers move and zoom. The tank faces RIGHT.\n\n" +
+                            "1. Type tank_hull, tap New 64.\n" +
+                            "2. Turn on ⇅ Mirror, so you draw only one side.\n" +
+                            "3. Layer body: Box in dark colour for a track, then a green Box for the hull.\n" +
+                            "4. Turn ⇅ Mirror off. Layer shadow: a dark Box a little lower and to the left of the hull.\n" +
+                            "5. Type tank_turret, tap New 64, turn ⇅ Mirror on. Draw a Disc in the middle and a thick Line to the right for the gun.\n" +
+                            "6. Tap Pack sheet. It shows the cell numbers and rows.\n" +
+                            "7. In your Lua:\n\n",
+                        "Один палец рисует, два двигают и приближают. Танк смотрит ВПРАВО.\n\n" +
+                            "1. Напиши tank_hull, нажми Новый 64.\n" +
+                            "2. Включи ⇅ Зеркало: рисуешь только одну сторону.\n" +
+                            "3. Слой body: тёмный Блок для гусеницы, потом зелёный Блок для корпуса.\n" +
+                            "4. Выключи ⇅ Зеркало. Слой shadow: тёмный Блок чуть ниже и левее корпуса.\n" +
+                            "5. Напиши tank_turret, нажми Новый 64, включи ⇅ Зеркало. Круг в центре и толстая Линия вправо — пушка.\n" +
+                            "6. Нажми Собрать лист. Появятся номера клеток и rows.\n" +
+                            "7. В Lua:\n\n"
+                    ) +
+                        "local world = kb.world2d.new({ atlas = \"atlas/sheet.png\", cols = 8, rows = 1 })\n" +
+                        "local tank = world:unit({ x = 5.5, y = 5.5, sprite = 1, turn = true, size = 1 })\n" +
+                        "world:sprite({ parent = tank, sprite = 2, size = 1 })",
+                    Modifier.verticalScroll(rememberScrollState())
+                )
+            }
+        )
+    }
+}
+
+@Composable
+private fun AtlasText(text: String, lines: Int = 1) =
+    Text(text, color = A_TEXT, fontSize = 11.sp, lineHeight = 14.sp, maxLines = lines, overflow = TextOverflow.Ellipsis)
+
+@Composable
+private fun AtlasBtn(text: String, selected: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.height(28.dp).background(if (selected) A_PICK else Color(0xFF585858), RoundedCornerShape(3.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) { AtlasText(text) }
+}
+
+@Composable
+private fun AtlasField(value: String, width: Int, onChange: (String) -> Unit) {
+    BasicTextField(
+        value, onChange, singleLine = true, textStyle = TextStyle(color = A_TEXT, fontSize = 12.sp), cursorBrush = SolidColor(A_TEXT),
+        modifier = Modifier.width(width.dp).background(Color(0xFF2A2A2A), RoundedCornerShape(3.dp)).padding(horizontal = 6.dp, vertical = 6.dp)
+    )
+}

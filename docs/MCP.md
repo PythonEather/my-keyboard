@@ -123,6 +123,10 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `request_merge` | Ask the user to merge (changes a project) |
 | `request_restore` | Ask the user to restore (changes a project) |
 | `job_status` | State of the last changes (read-only) |
+| `atlas_info` | List the 2D sprites of a project (read-only) |
+| `atlas_view` | Look at a sprite or the sprite sheet (read-only) |
+| `atlas_draw` | Draw on a 2D sprite (changes a project) |
+| `atlas_pack` | Pack the sprites into one sheet (changes a project) |
 | `team_board` | Team board (read-only) |
 | `post_note` | Post a note (read-only) |
 | `read_notes` | Read notes (read-only) |
@@ -3759,6 +3763,163 @@ Arguments (JSON schema):
 {
   "type": "object",
   "properties": {}
+}
+```
+
+### `atlas_info`
+
+Lists the sprites made with the Atlas editor: size, layers and cell number on atlas/sheet.png. 2D and 2.5D projects only.
+
+Call it before drawing, so you use the names and layers that are there. A 3D-only project is refused.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `atlas_view`
+
+Returns a picture of one sprite, or of atlas/sheet.png when name is left out.
+
+Call it after drawing to check the result. Small pictures are enlarged with hard pixel edges.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `atlas_draw`
+
+Makes or edits a sprite with layers: pixel, line, rect, box, oval, disc, fill, erase, clear and image operations, with mirroring and renaming. Needs the Write switch.
+
+x goes right and y goes down from the top left pixel. rect and oval are outlines, box and disc are filled. A top view unit should face right, so mirror_ud gives both sides of a tank at once. image puts an 8-bit PNG of the project onto the layer.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "size": {
+      "type": "integer",
+      "enum": [
+        32,
+        64,
+        128,
+        256
+      ]
+    },
+    "layer": {
+      "type": "string"
+    },
+    "opacity": {
+      "type": "integer"
+    },
+    "visible": {
+      "type": "boolean"
+    },
+    "mirror_lr": {
+      "type": "boolean"
+    },
+    "mirror_ud": {
+      "type": "boolean"
+    },
+    "rename_to": {
+      "type": "string"
+    },
+    "ops": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string"
+          },
+          "x": {
+            "type": "integer"
+          },
+          "y": {
+            "type": "integer"
+          },
+          "x2": {
+            "type": "integer"
+          },
+          "y2": {
+            "type": "integer"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "color": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      }
+    }
+  },
+  "required": [
+    "project",
+    "name"
+  ]
+}
+```
+
+### `atlas_pack`
+
+Puts every sprite into atlas/sheet.png, 8 cells in a row, and returns the cell numbers to use in kb.world2d. Needs the Write switch.
+
+A sprite keeps its cell number when others are added, renamed or deleted. Use the rows number from the answer in kb.world2d.new.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project"
+  ]
 }
 ```
 

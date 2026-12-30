@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta16
+
+- New: the **Atlas editor** for 2D and 2.5D projects (`kb.world2d`), in the Studio toolbar. Layers, brush, shapes, fill, mirror, zoom, naming, PNG import and export, and a built-in "Make your first tank" guide.
+- **Pack sheet** puts every sprite into `atlas/sheet.png`. A sprite keeps its cell number when you add, rename or delete others.
+- 3D-only projects do not show the Atlas button.
+- MCP: `atlas_info`, `atlas_view`, `atlas_draw`, `atlas_pack`.
+
 ## 12.3.0beta15
 
 - `kb.world2d` got physics for side view games: gravity, bodies that collide with blocked cells, bounce, triggers and touch events. New demo: `world2d_physics.lua`.

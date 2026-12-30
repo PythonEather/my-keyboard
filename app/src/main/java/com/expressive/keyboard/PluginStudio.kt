@@ -273,6 +273,8 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     var confirmClose by remember { mutableStateOf(false) }
     var versionsOpen by remember { mutableStateOf(false) }
     var texturing by remember { mutableStateOf(false) }
+    // 12.3.0 beta 16: the Atlas editor, shown only for 2D projects
+    var atlasEditing by remember { mutableStateOf(false) }
     // 12.2.0 beta 22: the Sound Lab
     var soundLab by remember { mutableStateOf(false) }
     // 12.2.0 beta 65: Voice Acting. The MCP sends lines, the user records them; [voiceOpen] is how many still wait (the red number on the Voice button)
@@ -683,6 +685,16 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 Icon(Icons.Rounded.Image, uiL("Textures", "Текстуры"), Modifier.size(16.dp))
                 if (!compactTools) Text(uiL("Textures", "Текстуры"), fontSize = 12.sp, maxLines = 1)
             }
+            // 12.3.0 beta 16: Atlas is for 2D and 2.5D, so a 3D-only project does not show it
+            val usesAtlas by androidx.compose.runtime.produceState(false, pkg) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { Atlas.uses(pkg) }.getOrDefault(false) }
+            }
+            if (isPkg && editable && usesAtlas) Row(
+                Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(ucs.surfaceVariant).clickable(enabled = loaded) { atlasEditing = true }.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(uiL("Atlas", "Атлас"), fontSize = 12.sp, maxLines = 1)
+            }
             // beta 10: Import model sits in the toolbar too
             if (isPkg && editable) Row(
                 Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(ucs.surfaceVariant).clickable(enabled = loaded) { importingModel = true }.padding(horizontal = 8.dp),
@@ -753,6 +765,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
         if (texturing) TexturesDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { texturing = false })
+        if (atlasEditing) AtlasEditorDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { atlasEditing = false })
         if (soundLab) SoundLabDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { soundLab = false })
         if (voiceActing) VoiceActingDialog(project = plugin.id, onKeep = { path, wav -> keepVoice(path, wav) }, onClose = { voiceActing = false })
         if (meshEditing) MeshEditorDialog(
