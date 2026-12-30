@@ -40,7 +40,7 @@ internal object PluginWorld2d {
         return world(key(pluginId, layer)).order(tx, ty, flowFrom, fieldId, IntArray(n.size) { n[it].toInt() })
     }
 
-    /** p: dt, redraw, camx, camy, zoom, vw, vh, tile, iso, cols, rows, atlas and, with a selection box, x1, y1, x2, y2. */
+    /** p: dt, redraw, camx, camy, zoom, vw, vh, tile, iso, cols, rows, atlas, the selection box x1, y1, x2, y2, relief, sunx, suny, 1 when there is a box. */
     @Synchronized
     fun step(pluginId: String, layer: String, params: Any?): DoubleArray {
         val k = key(pluginId, layer)
@@ -48,7 +48,8 @@ internal object PluginWorld2d {
         require(p.size >= 12) { "world2d: bad step" }
         val view = World2dCore.View(
             p[2], p[3], p[4], p[5], p[6], p[7], p[8] != 0.0, p[9].toInt().coerceAtLeast(1), p[10].toInt().coerceAtLeast(1), p[11] != 0.0,
-            if (p.size >= 16) p.copyOfRange(12, 16) else null,
+            if (p.size >= 20 && p[19] != 0.0) p.copyOfRange(12, 16) else null,
+            p.size >= 19 && p[16] != 0.0, if (p.size >= 19) p[17] else 0.6, if (p.size >= 19) p[18] else 0.35,
         )
         val core = world(k)
         val result = core.step(p[0], view, p[1] != 0.0)

@@ -2431,7 +2431,7 @@ object ScriptHost {
             val numbers = mesh.attribs.values.sumOf { it.data.size } + (mesh.indices?.size ?: 0)
             val center = (o["center"] as? List<*>)?.takeIf { it.size >= 3 }?.let { c -> FloatArray(3) { i -> (c[i] as? Number)?.toFloat() ?: 0f } }
             val radius = (o["radius"] as? Number)?.toFloat() ?: 0f
-            GlSupport.tiles.put(setKey, tileId, mesh, numbers, center, radius)?.let { throw IllegalArgumentException("glTile: $it") }
+            GlSupport.tiles.put(setKey, tileId, mesh, numbers, center, radius, o["soft"] == true)?.let { throw IllegalArgumentException("glTile: $it") }
             true
         }
         // 12.3.0 beta 7: the units of kb.world2d (used by the Lua prelude), see World2dCore
@@ -2585,7 +2585,7 @@ object ScriptHost {
                 "dynamicShadow" -> true
                 "bench" -> true
                 "packedLists" -> m.plugin.scriptEngine == PluginScriptEngine.QUICKJS && BetaPrefs.qjsPacked
-                "luaMath", "luaSlice", "pathfinding", "world2d", "world2dSprites" -> m.plugin.scriptEngine == PluginScriptEngine.LUA   // luaSlice (12.1.0 beta 20): kb.clock, kb.slice, kb.pause, kb.over, kb.budgetLeft
+                "luaMath", "luaSlice", "pathfinding", "world2d", "world2dSprites", "world2dDepth" -> m.plugin.scriptEngine == PluginScriptEngine.LUA   // luaSlice (12.1.0 beta 20): kb.clock, kb.slice, kb.pause, kb.over, kb.budgetLeft
                 "luaNativeJson" -> m.plugin.scriptEngine == PluginScriptEngine.LUA && BetaPrefs.luaNativeJson
                 "luaNoise" -> m.plugin.scriptEngine == PluginScriptEngine.LUA && BetaPrefs.nativeNoise
                 "noiseGrid" -> BetaPrefs.nativeNoise

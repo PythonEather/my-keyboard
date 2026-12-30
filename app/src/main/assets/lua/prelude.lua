@@ -542,12 +542,19 @@ in float iZ;
 in vec4 iExtra;
 uniform vec4 uCam;
 uniform vec2 uView;
+uniform float uLit;
+uniform vec3 uAmbient;
+uniform vec4 uLightAt[8];
+uniform vec4 uLightColor[8];
 out vec2 vUv;
 out vec4 vCol;
+out vec3 vLight;
 out float vKind;
 out float vSheet;
 out float vAlpha;
 out float vSoft;
+out float vAdd;
+flat out highp vec2 vBits;
 void main() {
   vec2 p = aPos.xy;
   float z = aPos.z;
@@ -557,19 +564,55 @@ void main() {
   vSheet = (aKind > 0.5 && aKind < 1.5) ? floor((aKind - 1.0) * 10.0 + 0.5) : 0.0;
   vAlpha = 1.0;
   vSoft = 0.0;
+  vAdd = 0.0;
+  vBits = vec2(0.0);
+  bool unlit = false;
+  bool window = false;
   if (iRect.z > 0.0) {
     vec2 mid = iRect.xy + iRect.zw * 0.5;
     vec2 d = (aPos.xy - 0.5) * iRect.zw;
     float cs = cos(iExtra.x);
     float sn = sin(iExtra.x);
     p = mid + vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
+    int flags = int(iExtra.w + 0.5);
     vAlpha = iExtra.y;
     vSheet = iExtra.z;
-    vSoft = iExtra.w;
+    vSoft = float(flags & 1);
+    vAdd = float((flags >> 1) & 1);
+    unlit = (flags & 4) != 0;
     z = iZ;
     vUv = mix(iUv.xy, iUv.zw, aPos.xy);
     vCol = vec4(iColor.rgb, 1.0);
     vKind = iColor.a;
+    if (vKind > 4.5) {
+      vUv = aPos.xy;
+      vBits = iUv.xy;
+    }
+  } else if (aKind < -1.5) {
+    vKind = 0.0;
+    vSoft = 1.0;
+    unlit = true;
+  } else if (aKind < -0.5) {
+    vKind = 0.0;
+    window = true;
+  }
+  vLight = vec3(1.0);
+  if (uLit > 0.5 && !unlit) {
+    vec3 sum = uAmbient;
+    for (int i = 0; i < 8; i++) {
+      vec4 a = uLightAt[i];
+      if (a.z <= 0.0) continue;
+      vec2 d = p - a.xy;
+      if (uLit > 1.5) d.y *= 2.0;
+      float k = clamp(1.0 - length(d) / a.z, 0.0, 1.0);
+      sum += uLightColor[i].rgb * (k * a.w);
+    }
+    vLight = min(sum, vec3(1.6));
+    if (window) {
+      float night = clamp((0.85 - dot(uAmbient, vec3(0.333))) * 2.5, 0.0, 1.0);
+      vCol.rgb = mix(vCol.rgb, vec3(1.0, 0.82, 0.45), night);
+      vLight = mix(vLight, vec3(1.0), night);
+    }
   }
   vec2 s = (p - uCam.xy) * uCam.z * 2.0 / uView;
   gl_Position = vec4(s.x, -s.y, z, 1.0);
@@ -585,10 +628,13 @@ uniform sampler2D uAtlas3;
 uniform sampler2D uAtlas4;
 in vec2 vUv;
 in vec4 vCol;
+in vec3 vLight;
 in float vKind;
 in float vSheet;
 in float vAlpha;
 in float vSoft;
+in float vAdd;
+flat in highp vec2 vBits;
 out vec4 o;
 vec4 picture() {
   if (vSheet < 0.5) return texture(uAtlas, vUv);
@@ -598,15 +644,26 @@ vec4 picture() {
 }
 void main() {
   vec4 c = vCol;
-  if (vKind > 1.5) {
+  if (vKind > 4.5) {
+    int col = int(min(vUv.x * 5.0, 4.0));
+    int row = int(min(vUv.y * 7.0, 6.0));
+    int bits = int(row < 4 ? vBits.x : vBits.y);
+    if (((bits >> ((row < 4 ? row : row - 4) * 5 + col)) & 1) == 0) discard;
+  } else if (vKind > 3.5) {
+    float d = length(vUv - 0.5) * 2.0;
+    float k = max(1.0 - d, 0.0);
+    c *= k * k;
+  } else if (vKind > 1.5) {
     float d = length(vUv - 0.5) * 2.0;
     if (d > 1.0 || (vKind > 2.5 && d < 0.72)) discard;
   } else if (vKind > 0.5) {
     c = picture() * vCol;
   }
+  c.rgb *= vLight;
   if (vSoft > 0.5) {
     c *= vAlpha;
     if (c.a < 0.004) discard;
+    if (vAdd > 0.5) c.a = 0.0;
   } else if (c.a < 0.5) discard;
   o = c;
 }
@@ -624,11 +681,24 @@ end
 
 local function clamp(v, lo, hi) if v < lo then return lo elseif v > hi then return hi end return v end
 
+-- 5 x 7 letters as dots: { rows 1-4, rows 5-7 }
+local FONT = {
+    ["0"]={714286,14899}, ["1"]={135364,14468}, ["2"]={279086,31812}, ["3"]={266527,14896}, ["4"]={305544,8479}, ["5"]={539711,14896},
+    ["6"]={492620,14897}, ["7"]={139807,2114}, ["8"]={476718,14897}, ["9"]={1001006,6416}, ["A"]={1033774,17969}, ["B"]={509487,15921},
+    ["C"]={34350,14881}, ["D"]={574759,7473}, ["E"]={492607,31777}, ["F"]={492607,1057}, ["G"]={951854,31281}, ["H"]={1033777,17969},
+    ["I"]={135310,14468}, ["J"]={270620,6440}, ["K"]={103729,17701}, ["L"]={33825,31777}, ["M"]={710513,17969}, ["N"]={708145,17977},
+    ["O"]={575022,14897}, ["P"]={509487,1057}, ["Q"]={575022,22837}, ["R"]={509487,17701}, ["S"]={459838,15888}, ["T"]={135327,4228},
+    ["U"]={575025,14897}, ["V"]={575025,4433}, ["W"]={706097,10933}, ["X"]={141873,17962}, ["Y"]={345649,4228}, ["Z"]={139807,31778},
+    ["-"]={1015808,0}, ["+"]={1020032,132}, ["."]={0,6336}, [","]={0,2182}, [":"]={6336,198}, ["!"]={135300,4100},
+    ["?"]={279086,4100}, ["/"]={139776,34}, ["%"]={139875,25378}, ["("]={67720,8322}, [")"]={270466,2184}, ["#"]={359754,10591},
+    ["'"]={2182,0}, ["="]={31744,31}, ["*"]={480384,149},
+}
+
 -- a batch: flat lists that become one mesh; reused between frames to make less garbage
 local function batch() return { p = {}, u = {}, c = {}, k = {}, i = {}, n = 0 } end
 
 -- corners go top-left, top-right, bottom-right, bottom-left
-local function quad(b, x1, y1, z1, x2, y2, z2, x3, y3, z3, x4, y4, z4, color, shade, kind, u0, v0, u1, v1)
+local function quad(b, x1, y1, z1, x2, y2, z2, x3, y3, z3, x4, y4, z4, color, shade, kind, u0, v0, u1, v1, alpha)
     local n, p, u, c, k, ix = b.n, b.p, b.u, b.c, b.k, b.i
     local a = n * 12
     p[a + 1], p[a + 2], p[a + 3], p[a + 4], p[a + 5], p[a + 6] = x1, y1, z1, x2, y2, z2
@@ -639,7 +709,7 @@ local function quad(b, x1, y1, z1, x2, y2, z2, x3, y3, z3, x4, y4, z4, color, sh
     u[a + 5], u[a + 6], u[a + 7], u[a + 8] = u1, v1, u0, v1
     local r, g, bl = color[1] * shade, color[2] * shade, color[3] * shade
     a = n * 16
-    for j = 0, 12, 4 do c[a + j + 1], c[a + j + 2], c[a + j + 3], c[a + j + 4] = r, g, bl, 1 end
+    for j = 0, 12, 4 do c[a + j + 1], c[a + j + 2], c[a + j + 3], c[a + j + 4] = r, g, bl, alpha or 1 end
     a = n * 4
     k[a + 1], k[a + 2], k[a + 3], k[a + 4] = kind, kind, kind, kind
     local at, v = n * 6, n * 4
@@ -712,8 +782,70 @@ end
 
 function W2:resize(w, h) self.vw, self.vh, self.moved = w, h, true end
 
+-- light: the whole world is lit by ambient plus the 8 lights nearest the camera
+function W2:isLit()
+    local a = self.dark
+    return #self.lights > 0 or a[1] < 1 or a[2] < 1 or a[3] < 1
+end
+
 function W2:uniforms()
-    return { uCam = { self.camx, self.camy, self.zoom, 0 }, uView = { self.vw, self.vh } }
+    local u = { uCam = { self.camx, self.camy, self.zoom, 0 }, uView = { self.vw, self.vh }, uLit = 0, uAmbient = self.dark }
+    if not self:isLit() then return u end
+    u.uLit = self.mode == "iso" and 2 or 1
+    local near = self.lights
+    if #near > 8 then
+        near = {}
+        for i, l in ipairs(self.lights) do
+            local px, py = self:project(l.x, l.y)
+            near[i] = l
+            l.far = (px - self.camx) ^ 2 + (py - self.camy) ^ 2
+        end
+        table.sort(near, function(a, b) return a.far < b.far end)
+    end
+    local at, color = {}, {}
+    for i = 1, 8 do
+        local l, j = near[i], (i - 1) * 4
+        if l then
+            local px, py = self:project(l.x, l.y)
+            local c = rgb(l.color or "#FFD9A0")
+            at[j + 1], at[j + 2], at[j + 3], at[j + 4] = px, py - (l.lift or 0) * self.tile, (l.radius or 4) * self.tile, l.strength or 1
+            color[j + 1], color[j + 2], color[j + 3], color[j + 4] = c[1], c[2], c[3], 1
+        else
+            at[j + 1], at[j + 2], at[j + 3], at[j + 4] = 0, 0, 0, 0
+            color[j + 1], color[j + 2], color[j + 3], color[j + 4] = 0, 0, 0, 0
+        end
+    end
+    u.uLightAt, u.uLightColor = at, color
+    return u
+end
+
+-- ambient("#404A70") darkens the world, ambient() is daylight again
+function W2:ambient(color)
+    local c = color and rgb(color) or WHITE
+    self.dark = { c[1], c[2], c[3] }
+    self.relight = true
+end
+
+-- light({ x, y, radius = 4 (tiles), color, strength = 1, lift, life }); change its fields any time
+function W2:light(o)
+    local l = {}
+    for k, v in pairs(o or {}) do l[k] = v end
+    l.x, l.y = l.x or 0, l.y or 0
+    self.lights[#self.lights + 1] = l
+    if l.life then self.timed[#self.timed + 1] = { light = l, age = 0, life = l.life, strength = l.strength or 1 } end
+    self.relight = true
+    return l
+end
+
+function W2:removeLight(l)
+    for i, other in ipairs(self.lights) do
+        if other == l then
+            table.remove(self.lights, i)
+            l.dead, self.relight = true, true
+            return true
+        end
+    end
+    return false
 end
 
 local function texture(src) return src and { src = src, filter = "nearest" } or "" end
@@ -831,7 +963,7 @@ end
 -- units: a unit looks like a table. The app walks and draws it, so what the app needs goes there in one call per update.
 local UNIT, REMOVE, SET, COLOR, PATH, FOLLOW, FIELD, ANIM = 2, 3, 4, 5, 6, 7, 8, 9
 local LOOK, PROP, PROP_GONE, SHEET = 10, 11, 12, 13
-local LOOKS = { angle = true, tint = true, alpha = true, sheet = true, turn = true }
+local LOOKS = { angle = true, tint = true, alpha = true, sheet = true, turn = true, lift = true, bar = true }
 local NUMBER = { x = 1, y = 2, speed = 3, size = 4, sprite = 6, idle = 7, walk = 8, selected = 9 }
 local LIVE = { x = 1, y = 2, moving = 3, left = 4 }   -- changed by the app, read back when asked for
 
@@ -874,7 +1006,7 @@ end
 local function pushLook(w, s, d)
     local angle, c = tonumber(d.angle), tintOf(d.tint)
     w:push(LOOK, s, angle or 0, angle and 1 or 0, c[1], c[2], c[3], tonumber(d.alpha) or 1,
-        math.floor(tonumber(d.sheet) or 1), d.turn and 1 or 0)
+        math.floor(tonumber(d.sheet) or 1), d.turn and 1 or 0, tonumber(d.lift) or 0, tonumber(d.bar) or -1)
 end
 
 local UnitMT = {
@@ -931,13 +1063,13 @@ function W2:unit(o)
     o = o or {}
     local d = { speed = o.speed or 3, size = o.size or 0.8, color = o.color or "#E53935",
         sprite = o.sprite, idle = o.idle, walk = o.walk, selected = false,
-        angle = o.angle, tint = o.tint, alpha = o.alpha, sheet = o.sheet, turn = o.turn }
+        angle = o.angle, tint = o.tint, alpha = o.alpha, sheet = o.sheet, turn = o.turn, lift = o.lift, bar = o.bar }
     local s = table.remove(self.freeSlots)
     if not s then s = self.slotCount; self.slotCount = s + 1 end
     local u = setmetatable({ _w = self, _s = s, _d = d, team = o.team, data = o.data }, UnitMT)
     local x, y, c = o.x or 0.5, o.y or 0.5, rgb(d.color)
     self:push(UNIT, s, x, y, d.speed, d.size, c[1], c[2], c[3], d.sprite or 0, self:animId(d.idle), self:animId(d.walk), 0)
-    if d.angle or d.tint or d.alpha or d.sheet or d.turn then pushLook(self, s, d) end
+    if d.angle or d.tint or d.alpha or d.sheet or d.turn or d.lift or d.bar then pushLook(self, s, d) end
     local pos, a = self.pos, s * 4
     pos[a + 1], pos[a + 2], pos[a + 3], pos[a + 4] = x, y, 0, 0
     self.slots[s] = u
@@ -972,7 +1104,8 @@ end
 
 -- free sprites: pictures that do not walk or block, alone or on top of a unit
 local PROP_KEYS = { x = true, y = true, sprite = true, sheet = true, size = true, w = true, h = true, angle = true,
-    tint = true, color = true, alpha = true, flip = true, soft = true, top = true, parent = true }
+    tint = true, color = true, alpha = true, flip = true, soft = true, top = true, parent = true,
+    lift = true, shape = true, glow = true, shadow = true, glyph = true }
 
 local PropMT = {
     __index = function(p, key)
@@ -1000,10 +1133,13 @@ function W2:pushSprite(p)
     local picture = math.floor(tonumber(d.sprite) or 0)
     local c
     if picture > 0 then c = tintOf(d.tint) else c = tintOf(d.color) end
+    local flags = (d.flip and 1 or 0) + (d.soft and 2 or 0) + (d.top and 4 or 0) + (d.shape == "rect" and 8 or 0)
+        + ((d.glow or d.shape == "glow") and 16 or 0) + (d.shadow and 64 or 0)
+    local sheet = math.floor(tonumber(d.sheet) or 1)
+    if d.glyph then picture, sheet, flags = d.glyph[1], d.glyph[2], flags + 32 end
     local at = parent and 0 or 0.5
     self:push(PROP, slot, under, tonumber(d.x) or at, tonumber(d.y) or at, tonumber(d.w) or size, tonumber(d.h) or size,
-        tonumber(d.angle) or 0, c[1], c[2], c[3], alpha, picture, math.floor(tonumber(d.sheet) or 1),
-        (d.flip and 1 or 0) + (d.soft and 2 or 0) + (d.top and 4 or 0))
+        tonumber(d.angle) or 0, c[1], c[2], c[3], alpha, picture, sheet, flags, tonumber(d.lift) or 0)
     if self.outn > 20000 then self:flush() end
 end
 
@@ -1017,7 +1153,95 @@ function W2:sprite(o)
     self.props[#self.props + 1] = p
     self:pushSprite(p)
     self.dirty = true
+    if o.life then self:fade({ p }, o.life, o.rise) end
     return p
+end
+
+-- effects with a life: they fade out in the second half, can rise, and remove themselves
+function W2:fade(parts, life, rise)
+    local alpha = {}
+    for i, p in ipairs(parts) do alpha[i] = p.alpha or 1 end
+    self.timed[#self.timed + 1] = { parts = parts, alpha = alpha, age = 0, life = life, rise = rise }
+end
+
+local function group(world, parts)
+    return { parts = parts, remove = function()
+        for _, p in ipairs(parts) do world:removeSprite(p) end
+    end }
+end
+
+-- line(x1, y1, x2, y2, { color, width = 0.08, lift, glow, alpha, life })
+function W2:line(x1, y1, x2, y2, o)
+    o = o or {}
+    local ax, ay = self:project(x1, y1)
+    local bx, by = self:project(x2, y2)
+    local width = o.width or 0.08
+    local length = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2) / self.tile
+    return self:sprite({ x = (x1 + x2) * 0.5, y = (y1 + y2) * 0.5, w = length + width * 0.5, h = width,
+        angle = math.deg(math.atan(by - ay, bx - ax)), shape = "rect", color = o.color or "#FFFFFF", lift = o.lift,
+        glow = o.glow, alpha = o.alpha, top = o.top ~= false, life = o.life })
+end
+
+-- outline(x, y, w, h, style): the edges of a tile area (a diamond in iso)
+function W2:outline(x, y, w, h, o)
+    o = o or {}
+    local s = {}
+    for k, v in pairs(o) do s[k] = v end
+    s.life = nil
+    local parts = { self:line(x, y, x + w, y, s), self:line(x + w, y, x + w, y + h, s),
+        self:line(x + w, y + h, x, y + h, s), self:line(x, y + h, x, y, s) }
+    if o.life then self:fade(parts, o.life) end
+    return group(self, parts)
+end
+
+-- text(x, y, "HP 100", { size = 0.5 (letter height in tiles), color, parent = unit, lift, life, rise, alpha })
+-- with a parent, x and y are the offset from the unit. Small letters are drawn as capitals.
+function W2:text(x, y, value, o)
+    o = o or {}
+    value = tostring(value):upper():sub(1, 48)
+    local size, t = o.size or 0.45, self.tile
+    local step = size * t * 6 / 7
+    local parts = {}
+    local function letter(glyph, sx, sy, color)
+        local dx, dy = self:unproject(sx, sy)
+        parts[#parts + 1] = self:sprite({ parent = o.parent, x = (x or 0) + dx, y = (y or 0) + dy, w = size * 5 / 7, h = size,
+            glyph = glyph, color = color, lift = o.lift, alpha = o.alpha, top = true })
+    end
+    for i = 1, #value do
+        local glyph = FONT[value:sub(i, i)]
+        if glyph then
+            local sx = (i - (#value + 1) * 0.5) * step
+            letter(glyph, sx + size * t / 7, size * t / 7, "#101014")   -- drop shadow
+            letter(glyph, sx, 0, o.color or "#FFFFFF")
+        end
+    end
+    if o.life then self:fade(parts, o.life, o.rise) end
+    return group(self, parts)
+end
+
+function W2:effects(dt)
+    local timed = self.timed
+    for i = #timed, 1, -1 do
+        local e = timed[i]
+        e.age = e.age + dt
+        local k = e.age / e.life
+        if e.light then
+            e.light.strength = e.strength * math.max(0, 1 - k)
+            self.relight = true
+            if k >= 1 then self:removeLight(e.light) end
+        else
+            for j, p in ipairs(e.parts) do
+                if not p.dead then
+                    if k >= 1 then self:removeSprite(p)
+                    else
+                        if e.rise then p.lift = (p.lift or 0) + e.rise * dt end
+                        if k > 0.5 then p.alpha = e.alpha[j] * (1 - k) * 2 end
+                    end
+                end
+            end
+        end
+        if k >= 1 then table.remove(timed, i) end
+    end
 end
 
 function W2:removeSprite(p)
@@ -1144,7 +1368,9 @@ function W2:step(dt)
     local p = { dt, self.dirty and 1 or 0, self.camx, self.camy, self.zoom, self.vw, self.vh, self.tile,
         self.mode == "iso" and 1 or 0, self.cols, self.rows, self.atlas and 1 or 0 }
     local box = self.box
-    if box then p[13], p[14], p[15], p[16] = box[1], box[2], box[3], box[4] end
+    if box then p[13], p[14], p[15], p[16] = box[1], box[2], box[3], box[4]
+    else p[13], p[14], p[15], p[16] = 0, 0, 0, 0 end
+    p[17], p[18], p[19], p[20] = self.relief and 1 or 0, self.sun.x, self.sun.y, box and 1 or 0
     self.dirty = false
     local r = kb.world2dStep(self.layer, p)
     self.stamp = self.stamp + 1
@@ -1260,6 +1486,20 @@ function W2:drawBuilding(out, b)
         quad(out, dx, dy - tall, zd, cx, cy - tall, zc, cx, cy, zc, dx, dy, zd, color, 0.6, 0)
         quad(out, cx, cy - tall, zc, bx, by - tall, zb, bx, by, zb, cx, cy, zc, color, 0.8, 0)
         quad(out, ax, ay - tall, za, bx, by - tall, zb, cx, cy - tall, zc, dx, dy - tall, zd, color, 1.1, 0)
+    elseif self.relief then
+        -- top view with relief: a front wall with windows and a raised roof
+        local z, h, t = self:depth(b.x + b.w * 0.5, b.y + b.h * 0.5), b.tall * 0.6, self.tile
+        local edge = t * 0.12
+        quad(out, dx, cy - h, z, cx, cy - h, z, cx, cy, z, dx, cy, z, color, 0.52, 0)
+        if h >= t * 0.3 then
+            for i = 0, b.w * 2 - 1 do
+                local wx = ax + i * t * 0.5 + t * 0.13
+                rect(out, wx, cy - h * 0.72, wx + t * 0.24, cy - h * 0.28, z - 0.001, rgb("#22304A"), -1)
+            end
+        end
+        quad(out, ax, ay - h, z - 0.002, bx, by - h, z - 0.002, cx, cy - h, z - 0.002, dx, dy - h, z - 0.002, color, 1.05, 0)
+        quad(out, ax + edge, ay - h + edge, z - 0.003, bx - edge, by - h + edge, z - 0.003,
+            cx - edge, cy - h - edge, z - 0.003, dx + edge, dy - h - edge, z - 0.003, color, 0.86, 0)
     else
         local z, edge = self:depth(b.x + b.w * 0.5, b.y + b.h * 0.5), self.tile * 0.15
         quad(out, ax, ay, z, bx, by, z, cx, cy, z, dx, dy, z, color, 0.65, 0)
@@ -1267,8 +1507,45 @@ function W2:drawBuilding(out, b)
     end
 end
 
+local BLACK = { 0, 0, 0 }
+
+-- the shadow of a box is the outline around its footprint and the footprint moved away from the sun
+function W2:drawShadowChunk(index)
+    local out, name = batch(), "bs" .. index
+    for _, b in ipairs(self.cells[index] or {}) do
+        local reach = b.tall * 0.8
+        local points = {}
+        for c = 0, 3 do
+            local px, py = self:project(b.x + (c % 2) * b.w, b.y + (c // 2) * b.h)
+            points[#points + 1] = { px, py }
+            points[#points + 1] = { px + self.sun.x * reach, py + self.sun.y * reach }
+        end
+        table.sort(points, function(a, c) return a[1] < c[1] or (a[1] == c[1] and a[2] < c[2]) end)
+        local function turn(o, a, c) return (a[1] - o[1]) * (c[2] - o[2]) - (a[2] - o[2]) * (c[1] - o[1]) end
+        local hull = {}
+        local function add(point, floor)
+            while #hull > floor and turn(hull[#hull - 1], hull[#hull], point) <= 0 do hull[#hull] = nil end
+            hull[#hull + 1] = point
+        end
+        for i = 1, #points do add(points[i], 1) end
+        local lower = #hull
+        for i = #points - 1, 1, -1 do add(points[i], lower) end
+        hull[#hull] = nil
+        local a = hull[1]
+        for i = 2, #hull - 1 do
+            local p, q = hull[i], hull[i + 1]
+            quad(out, a[1], a[2], 0.94, p[1], p[2], 0.94, q[1], q[2], 0.94, q[1], q[2], 0.94, BLACK, 1, -2, 0, 1, 1, 0, 0.35)
+        end
+    end
+    if out.n == 0 then kb.glTile(self.layer, name, nil) return end
+    local m = mesh(out)
+    m.soft = true
+    kb.glTile(self.layer, name, m)
+end
+
 -- one mesh per map chunk, with bounds, so chunks off the screen are not drawn
 function W2:drawBuildingChunk(index)
+    if self.relief then self:drawShadowChunk(index) end
     local out, x1, y1, x2, y2 = batch(), math.huge, math.huge, -math.huge, -math.huge
     for _, b in ipairs(self.cells[index] or {}) do
         if not b.hidden then
@@ -1354,6 +1631,7 @@ function W2:tap(sx, sy)
         if self.team == nil or u.team == self.team then
             local ux, uy = self:toScreen(u.x, u.y)
             if self.mode == "iso" then uy = uy - u.size * self.tile * self.zoom * 0.5 end
+            uy = uy - (u.lift or 0) * self.tile * self.zoom
             local d = (ux - sx) ^ 2 + (uy - sy) ^ 2
             local reach = math.max(16, u.size * self.tile * self.zoom * 0.6)
             if d <= reach * reach and (not bestd or d < bestd) then best, bestd = u, d end
@@ -1440,6 +1718,7 @@ function W2:update(dt)
             self.gesture, self.box, self.dirty = "box", { f.sx, f.sy, f.sx, f.sy }, true
         end
     end
+    self:effects(dt)
     self:paths()
     self:nextChunk()
     if self.cullDirty then self:cull() end
@@ -1450,8 +1729,12 @@ function W2:update(dt)
         self.dirtyBuildings[index] = nil
         self:drawBuildingChunk(index)
     until kb.clock() - t0 >= 2
+    if self.relight and not self.moved then
+        self.relight = false
+        kb.glUniforms(self.layer, self:uniforms())
+    end
     if self.moved then
-        self.moved, self.dirty = false, true
+        self.moved, self.dirty, self.relight = false, true, false
         kb.glUniforms(self.layer, self:uniforms())
         kb.glTileView(self.layer, { self.camx, self.camy, 0 }, math.sqrt(self.vw ^ 2 + self.vh ^ 2) * 0.5 / self.zoom + self.tile)
     end
@@ -1490,7 +1773,10 @@ return function(o)
         out = {}, outn = 0, slots = {}, freeSlots = {}, slotCount = 0, pos = {}, stamp = 0, posStamp = 0, phase = 0, flowFrom = o.flowFrom ~= false and (o.flowFrom or 12),
         queue = {}, queueStart = 1, queueEnd = 0, fingers = {}, count = 0,
         sheets = o.sheets or {}, props = {}, freeProps = {}, propCount = 0,
+        relief = o.relief == true, sun = { x = o.sun and o.sun.x or 0.6, y = o.sun and o.sun.y or 0.35 },
+        lights = {}, dark = { 1, 1, 1 }, timed = {},
     }, W2)
+    if self.relief then kb.log(string.format("world2d: relief on, sun %.2f %.2f", self.sun.x, self.sun.y)) end
     self.grid = kb.path.grid({ width = width, height = height, cell = 1, x = 0, z = 0 })
     self.across = (width + CHUNK - 1) // CHUNK
     self.chunks = self.across * ((height + CHUNK - 1) // CHUNK)

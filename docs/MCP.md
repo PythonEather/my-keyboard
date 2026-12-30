@@ -951,7 +951,7 @@ Arguments (JSON schema):
 
 ### `world2d_kit`
 
-Explains kb.world2d: tile maps, units, buildings, top-down and isometric, building chunks and iso occlusion (`world:stats()`, log line `world2d: N of M buildings are hidden`).
+Explains kb.world2d: tile maps, units, buildings, top-down and isometric, building chunks and iso occlusion (`world:stats()`, log line `world2d: N of M buildings are hidden`), and depth since 12.3.0 beta 13 (`relief`, `lift`, lights, glow, lines, text, bars; log line `world2d: relief on`).
 
 Call it before you make a 2D or 2.5D game.
 

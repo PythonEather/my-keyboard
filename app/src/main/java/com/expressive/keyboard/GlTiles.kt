@@ -106,7 +106,7 @@ class TileSets<M>(private val onChange: () -> Unit) {
         val s = sets[setKey] ?: return null
         s.cache?.let { return it }
         val all = s.tiles.values.toList()
-        val snap = Snapshot(s.version, all.filter { shown(s, it) }.sortedBy { it.last }, all)
+        val snap = Snapshot(s.version, all.filter { shown(s, it) }.sortedBy { if (!it.last) 0 else if (it.id == "s.soft") 2 else 1 }, all)
         s.cache = snap
         return snap
     }

@@ -1123,3 +1123,5 @@ kb.scene(layer, { look = { saturation = 0.8, vignette = 0.3 } })
 ## 2D worlds: big cities (12.3.0 beta 6)
 
 `kb.world2d` draws buildings per 16 x 16 chunk and, in `"iso"`, skips buildings completely behind taller ones (`occlusion`). Check it with `world:stats()`, the log line `world2d: N of M buildings are hidden` and the example `world2d_stress.lua`. MCP: `world2d_kit`. Tested on a computer with stand-ins for the app, not on a phone.
+
+12.3.0 beta 13 adds depth to `kb.world2d`: `relief`, `lift`, unit bars, lights (worked out per corner, 8 at most), glow, lines and text; see PLUGINS.md and the example `world2d_depth.lua`. Checked on a computer: the shaders pass glslangValidator and the examples run against stand-ins for the app. The Kotlin was not compiled and nothing was run on a phone.

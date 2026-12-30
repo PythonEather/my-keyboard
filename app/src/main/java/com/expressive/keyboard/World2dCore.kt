@@ -47,6 +47,9 @@ class World2dCore(val width: Int, val height: Int) {
         var tb = 1f
         var alpha = 1f
         var sheet = 1
+        /** 12.3.0 beta 13: height above the ground in tiles, and the bar above the unit (0..1, below 0: none) */
+        var lift = 0.0
+        var bar = -1.0
     }
 
     /** A free picture (kb.world2d sprite). [parent] is a unit slot or -1; then x and y are an offset from that unit. */
@@ -65,6 +68,7 @@ class World2dCore(val width: Int, val height: Int) {
         var frame = 0
         var sheet = 1
         var flags = 0
+        var lift = 0.0
     }
 
     /**
@@ -81,6 +85,8 @@ class World2dCore(val width: Int, val height: Int) {
         val tile: Double, val iso: Boolean, val cols: Int, val rows: Int, val atlas: Boolean,
         /** selection box in screen units (x1, y1, x2, y2), or null */
         val box: DoubleArray?,
+        /** 12.3.0 beta 13: units cast shadows, [sunx] and [suny] are how far one tile of height throws them */
+        val relief: Boolean = false, val sunx: Double = 0.6, val suny: Double = 0.35,
     )
 
     /** [soft] are the see-through sprites, far to near; null when there are none. Both are only new when [sprites] is not null. */
@@ -137,6 +143,7 @@ class World2dCore(val width: Int, val height: Int) {
                     u.spotX = Double.NaN; u.spotY = Double.NaN
                     u.angle = 0.0; u.angled = false; u.turn = false
                     u.tr = 1f; u.tg = 1f; u.tb = 1f; u.alpha = 1f; u.sheet = 1
+                    u.lift = 0.0; u.bar = -1.0
                 }
                 LOOK -> {
                     val u = walker(int())
@@ -147,6 +154,8 @@ class World2dCore(val width: Int, val height: Int) {
                     u.alpha = next().toFloat().coerceIn(0f, 1f)
                     u.sheet = int().coerceIn(1, MAX_SHEETS)
                     u.turn = int() != 0
+                    u.lift = next()
+                    u.bar = next()
                 }
                 PROP -> {
                     val p = prop(int())
@@ -157,8 +166,11 @@ class World2dCore(val width: Int, val height: Int) {
                     p.r = next().toFloat(); p.g = next().toFloat(); p.b = next().toFloat()
                     p.alpha = next().toFloat().coerceIn(0f, 1f)
                     p.frame = int()
-                    p.sheet = int().coerceIn(1, MAX_SHEETS)
+                    val sheet = int()
                     p.flags = int()
+                    // a letter keeps its dots in frame and sheet
+                    p.sheet = if (p.flags and GLYPH != 0) sheet else sheet.coerceIn(1, MAX_SHEETS)
+                    p.lift = next()
                 }
                 PROP_GONE -> prop(int()).alive = false
                 SHEET -> {
@@ -451,7 +463,7 @@ class World2dCore(val width: Int, val height: Int) {
     private fun sprite(
         x: Double, y: Double, w: Double, h: Double, z: Double, r: Float, g: Float, b: Float, kind: Float,
         u0: Float = 0f, v0: Float = 1f, u1: Float = 1f, v1: Float = 0f,
-        angle: Double = 0.0, alpha: Float = 1f, sheet: Int = 1, soft: Boolean = false,
+        angle: Double = 0.0, alpha: Float = 1f, sheet: Int = 1, soft: Boolean = false, add: Boolean = false, unlit: Boolean = false,
     ) {
         if (count == depths.size) {
             depths = depths.copyOf(count * 2)
@@ -465,7 +477,7 @@ class World2dCore(val width: Int, val height: Int) {
         rect[a] = x.toFloat(); rect[a + 1] = y.toFloat(); rect[a + 2] = w.toFloat(); rect[a + 3] = h.toFloat()
         uvs[a] = u0; uvs[a + 1] = v0; uvs[a + 2] = u1; uvs[a + 3] = v1
         colors[a] = r; colors[a + 1] = g; colors[a + 2] = b; colors[a + 3] = kind
-        extras[a] = angle.toFloat(); extras[a + 1] = alpha; extras[a + 2] = (sheet - 1).toFloat(); extras[a + 3] = if (soft) 1f else 0f
+        extras[a] = angle.toFloat(); extras[a + 1] = alpha; extras[a + 2] = (sheet - 1).toFloat(); extras[a + 3] = ((if (soft) 1 else 0) + (if (add) 2 else 0) + (if (unlit) 4 else 0)).toFloat()
         depths[count] = z.toFloat()
         softs[count] = soft
         if (soft) softCount++
@@ -477,7 +489,7 @@ class World2dCore(val width: Int, val height: Int) {
     /** One cell of a picture sheet, centred on ([cx], [cy]). The sheet must be ready. */
     private fun picture(
         v: View, cx: Double, cy: Double, w: Double, h: Double, z: Double, frame: Int, sheet: Int, flip: Boolean,
-        r: Float, g: Float, b: Float, angle: Double, alpha: Float, soft: Boolean,
+        r: Float, g: Float, b: Float, angle: Double, alpha: Float, soft: Boolean, add: Boolean = false,
     ) {
         val cols = if (sheet == 1) v.cols else sheetCols[sheet]
         val rows = if (sheet == 1) v.rows else sheetRows[sheet]
@@ -490,7 +502,7 @@ class World2dCore(val width: Int, val height: Int) {
         if (flip) u0 = u1.also { u1 = u0 }
         sprite(
             cx - w * 0.5, cy - h * 0.5, w, h, z, r, g, b, 1f, u0, (1 - (row + e) / rows).toFloat(), u1, (1 - (row + 1 - e) / rows).toFloat(),
-            angle, alpha, sheet, soft,
+            angle, alpha, sheet, soft, add, add,
         )
     }
 
@@ -509,17 +521,41 @@ class World2dCore(val width: Int, val height: Int) {
         for (u in walkers) {
             if (!u.alive || u.alpha <= 0f) continue
             val px = screenX(v, u.x, u.y)
-            val py = screenY(v, u.x, u.y)
-            if (Math.abs(px - v.camx) >= halfw || Math.abs(py - v.camy) >= halfh) continue
+            val ground = screenY(v, u.x, u.y)
+            val py = ground - u.lift * t
+            if (Math.abs(px - v.camx) >= halfw || Math.abs(py - v.camy) >= halfh + Math.abs(u.lift) * t) continue
             val s = u.size * t
             val z = depthOf(v, u.x, u.y)
             if (u.selected) {
                 val rx = s * 0.65
                 val ry = if (v.iso) s * 0.35 else s * 0.65
-                sprite(px - rx, py - ry, rx * 2, ry * 2, z + 0.004, 1f, 235f / 255f, 59f / 255f, 3f)
+                sprite(px - rx, ground - ry, rx * 2, ry * 2, z + 0.004, 1f, 235f / 255f, 59f / 255f, 3f)
             }
             var top = if (v.iso) py - s else py - s * 0.5
             val soft = u.alpha < 1f
+            if (v.relief) {
+                // the shadow is the unit's own picture in black, thrown further the higher it flies
+                val far = t * (0.18 * u.size + u.lift)
+                val sx = px + v.sunx * far
+                val sy = ground + v.suny * far - (if (v.iso) s * 0.5 else 0.0)
+                if (u.frame > 0 && sheetReady(v, u.sheet)) {
+                    val rotates = u.turn || u.angled
+                    picture(v, sx, sy, s, s, SHADOW_Z, u.frame, u.sheet, u.left && !rotates, 0f, 0f, 0f, if (rotates) u.angle else 0.0, 0.38f * u.alpha, true)
+                } else {
+                    sprite(sx - s * 0.4, sy - s * 0.4, s * 0.8, s * 0.8, SHADOW_Z, 0f, 0f, 0f, 2f, alpha = 0.38f * u.alpha, soft = true)
+                }
+            }
+            if (u.bar >= 0.0) {
+                val bw = s * 0.9
+                val bh = maxOf(t * 0.1, 3.0)
+                val bx = px - bw * 0.5
+                val by = top - bh * 1.8
+                val f = u.bar.coerceIn(0.0, 1.0)
+                val red = if (f > 0.5) 0.3f else 1f
+                val green = if (f > 0.25) (if (f > 0.5) 0.95f else 0.76f) else 0.23f
+                sprite(bx - 1.5, by - 1.5, bw + 3, bh + 3, -0.938, 0.05f, 0.05f, 0.07f, 0f, unlit = true)
+                if (f > 0.0) sprite(bx, by, bw * f, bh, -0.94, red, green, if (f > 0.5) 0.42f else 0.2f, 0f, unlit = true)
+            }
             if (u.frame > 0 && sheetReady(v, u.sheet)) {
                 val rotates = u.turn || u.angled
                 picture(v, px, top + s * 0.5, s, s, z, u.frame, u.sheet, u.left && !rotates, u.tr, u.tg, u.tb, if (rotates) u.angle else 0.0, u.alpha, soft)
@@ -533,15 +569,18 @@ class World2dCore(val width: Int, val height: Int) {
             val px: Double
             val py: Double
             var z: Double
+            val lifted: Double
             if (p.parent >= 0) {
                 val u = walkers.getOrNull(p.parent)
                 if (u == null || !u.alive) continue
+                lifted = u.lift + p.lift
                 px = screenX(v, u.x, u.y) + screenX(v, p.x, p.y)
-                py = screenY(v, u.x, u.y) + screenY(v, p.x, p.y) - (if (v.iso) u.size * t * 0.5 else 0.0)
+                py = screenY(v, u.x, u.y) + screenY(v, p.x, p.y) - (if (v.iso) u.size * t * 0.5 else 0.0) - lifted * t
                 z = depthOf(v, u.x, u.y) - 0.001
             } else {
+                lifted = p.lift
                 px = screenX(v, p.x, p.y)
-                py = screenY(v, p.x, p.y)
+                py = screenY(v, p.x, p.y) - lifted * t
                 z = depthOf(v, p.x, p.y)
             }
             val w = p.w * t
@@ -549,11 +588,27 @@ class World2dCore(val width: Int, val height: Int) {
             val reach = Math.max(w, h)
             if (Math.abs(px - v.camx) >= halfw + reach || Math.abs(py - v.camy) >= halfh + reach) continue
             z = if (p.flags and TOP != 0) -0.93 else z.coerceIn(-0.9, 0.92)
-            val soft = p.flags and SOFT != 0 || p.alpha < 1f
-            if (p.frame > 0 && sheetReady(v, p.sheet)) {
-                picture(v, px, py, w, h, z, p.frame, p.sheet, p.flags and FLIP != 0, p.r, p.g, p.b, p.angle, p.alpha, soft)
+            if (p.flags and GLYPH != 0) {
+                val lo = p.frame.toFloat()
+                val hi = p.sheet.toFloat()
+                sprite(px - w * 0.5, py - h * 0.5, w, h, z, p.r, p.g, p.b, 5f, lo, hi, lo, hi, p.angle, p.alpha, 1, p.alpha < 1f, false, true)
+                continue
+            }
+            val glow = p.flags and GLOW != 0
+            val soft = glow || p.flags and SOFT != 0 || p.alpha < 1f
+            val pictured = p.frame > 0 && sheetReady(v, p.sheet)
+            val kind = if (p.flags and RECT != 0) 0f else if (glow) 4f else 2f
+            if (p.flags and SHADOW != 0) {
+                val far = t * (0.1 + lifted)
+                val sx = px + v.sunx * far
+                val sy = py + lifted * t + v.suny * far
+                if (pictured) picture(v, sx, sy, w, h, SHADOW_Z, p.frame, p.sheet, p.flags and FLIP != 0, 0f, 0f, 0f, p.angle, 0.38f * p.alpha, true)
+                else sprite(sx - w * 0.5, sy - h * 0.5, w, h, SHADOW_Z, 0f, 0f, 0f, kind, angle = p.angle, alpha = 0.38f * p.alpha, soft = true)
+            }
+            if (pictured) {
+                picture(v, px, py, w, h, z, p.frame, p.sheet, p.flags and FLIP != 0, p.r, p.g, p.b, p.angle, p.alpha, soft, glow)
             } else {
-                sprite(px - w * 0.5, py - h * 0.5, w, h, z, p.r, p.g, p.b, 2f, angle = p.angle, alpha = p.alpha, soft = soft)
+                sprite(px - w * 0.5, py - h * 0.5, w, h, z, p.r, p.g, p.b, kind, angle = p.angle, alpha = p.alpha, soft = soft, add = glow, unlit = glow)
             }
         }
         val box = v.box
@@ -565,10 +620,10 @@ class World2dCore(val width: Int, val height: Int) {
             if (ax > bx) ax = bx.also { bx = ax }
             if (ay > by) ay = by.also { by = ay }
             val e = 2 / v.zoom
-            sprite(ax, ay, bx - ax + e, e, -0.95, 1f, 1f, 1f, 0f)
-            sprite(ax, by - e, bx - ax + e, e, -0.95, 1f, 1f, 1f, 0f)
-            sprite(ax, ay, e, by - ay + e, -0.95, 1f, 1f, 1f, 0f)
-            sprite(bx - e, ay, e, by - ay + e, -0.95, 1f, 1f, 1f, 0f)
+            sprite(ax, ay, bx - ax + e, e, -0.95, 1f, 1f, 1f, 0f, unlit = true)
+            sprite(ax, by - e, bx - ax + e, e, -0.95, 1f, 1f, 1f, 0f, unlit = true)
+            sprite(ax, ay, e, by - ay + e, -0.95, 1f, 1f, 1f, 0f, unlit = true)
+            sprite(bx - e, ay, e, by - ay + e, -0.95, 1f, 1f, 1f, 0f, unlit = true)
         }
         if (count == softCount) sprite(0.0, 0.0, 0.001, 0.0, 0.0, 1f, 1f, 1f, 0f)   // an empty mesh is refused
         return publish()
@@ -629,6 +684,11 @@ class World2dCore(val width: Int, val height: Int) {
         private const val FLIP = 1
         private const val SOFT = 2
         private const val TOP = 4
+        private const val RECT = 8
+        private const val GLOW = 16
+        private const val GLYPH = 32
+        private const val SHADOW = 64
+        private const val SHADOW_Z = 0.94
         private const val LOOK = 10
         private const val PROP = 11
         private const val PROP_GONE = 12

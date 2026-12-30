@@ -118,6 +118,8 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
         "City: world:building({ x, y, w, h, tall, color }), canPlace, removeBuilding. In iso, buildings completely behind taller ones are skipped (occlusion, default on); world:stats() = { units, buildings, hidden } (beta 6). Stress test example: world2d_stress.lua. Positions are tiles from 0. Check kb.supports(\"world2d\"). " +
         "Sprites (12.3.0 beta 12): world:sprite({ x, y, sprite, sheet, size, angle, tint, alpha, flip, soft, top, parent }), removeSprite; " +
         "units take angle, tint, alpha, sheet, turn; up to 3 more picture sheets with sheets = { { src, cols, rows } }. Check kb.supports(\"world2dSprites\"). " +
+        "Depth (12.3.0 beta 13): new({ relief = true }) for 3D buildings and shadows; lift on units and sprites; unit.bar; sprite shape = rect/circle/glow, life, rise; " +
+        "world:line, outline, text, ambient, light, removeLight. Check kb.supports(\"world2dDepth\"). Example: world2d_depth.lua. " +
         "Full reference: read_docs, doc plugins, query world2d."
     val world2dKit = McpTool(
         "world2d_kit", "2D world reference", "Explains kb.world2d: tile maps, units, buildings, top-down and isometric.",

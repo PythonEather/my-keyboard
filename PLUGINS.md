@@ -1847,6 +1847,26 @@ Positions are in **tiles**, counted from 0: tile `(0, 0)` is the first one, its 
 | `world:building({ x, y, w, h, tall, color, sprite, data })`, `canPlace(x, y, w, h)`, `removeBuilding(b)` | Buildings block their tiles. `building` returns `nil` when the place is taken |
 | `world:centerOn(x, y)`, `camera(px, py, zoom)`, `toTile(sx, sy)`, `toScreen(x, y)`, `resize(w, h)`, `setMode(mode)`, `destroy()` | Camera (`camera` takes world pixels) and cleanup |
 
+### Depth: relief, lights, glow, lines and text (12.3.0 beta 13)
+
+Check `kb.supports("world2dDepth")`. Example: [`world2d_depth.lua`](app/src/main/assets/examples/world2d_depth.lua).
+
+`kb.world2d.new({ relief = true, sun = { x = 0.6, y = 0.35 } })` draws top-view buildings with a front wall, windows and a raised roof, and makes buildings and units cast shadows. `sun` is how far one tile of height throws a shadow. It is off by default.
+
+| What | How |
+|---|---|
+| Height | `lift` (tiles above the ground) on units and sprites |
+| Bar over a unit | `unit.bar = 0.7` (0 to 1; below 0 hides it) |
+| Sprite shapes | `shape = "rect"`, `"circle"` or `"glow"`; `glow = true` adds the light of a picture; `shadow = true` |
+| Effects with a life | `life` (seconds) and `rise` (tiles a second) on `world:sprite` |
+| Lines | `world:line(x1, y1, x2, y2, { color, width, lift, glow, alpha, life })` |
+| Area outline | `world:outline(x, y, w, h, style)` |
+| Text | `world:text(x, y, "HP 100", { size, color, parent, lift, life, rise })`; capitals, digits and common signs |
+| Night | `world:ambient("#3A4270")`; `world:ambient()` is day |
+| Lights | `local l = world:light({ x, y, radius, color, strength, lift, life })`, `world:removeLight(l)` |
+
+`line`, `outline` and `text` return a handle with `.remove()`. The 8 lights nearest the camera are drawn. Light is worked out at tile and sprite corners, so keep a radius of 2 tiles or more. Windows light up in the dark.
+
 ### Sprites, turning, tint and see-through (12.3.0 beta 12)
 
 Check `kb.supports("world2dSprites")`. Example: [`world2d_sprites.lua`](app/src/main/assets/examples/world2d_sprites.lua).
