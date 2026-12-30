@@ -120,6 +120,8 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
         "units take angle, tint, alpha, sheet, turn; up to 3 more picture sheets with sheets = { { src, cols, rows } }. Check kb.supports(\"world2dSprites\"). " +
         "Depth (12.3.0 beta 13): new({ relief = true }) for 3D buildings and shadows; lift on units and sprites; unit.bar; sprite shape = rect/circle/glow, life, rise; " +
         "world:line, outline, text, ambient, light, removeLight. Check kb.supports(\"world2dDepth\"). Example: world2d_depth.lua. " +
+        "Terrain (12.3.0 beta 14): world:setTile(x, y, \"water\" or \"road\"), removeRoad, road, setLevel, level, hill, plateau, groundAt. " +
+        "Check kb.supports(\"world2dTerrain\"). Example: world2d_terrain.lua. " +
         "Full reference: read_docs, doc plugins, query world2d."
     val world2dKit = McpTool(
         "world2d_kit", "2D world reference", "Explains kb.world2d: tile maps, units, buildings, top-down and isometric.",

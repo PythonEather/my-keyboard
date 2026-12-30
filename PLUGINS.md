@@ -1867,6 +1867,18 @@ Check `kb.supports("world2dDepth")`. Example: [`world2d_depth.lua`](app/src/main
 
 `line`, `outline` and `text` return a handle with `.remove()`. The 8 lights nearest the camera are drawn. Light is worked out at tile and sprite corners, so keep a radius of 2 tiles or more. Windows light up in the dark.
 
+### Terrain: hills, cliffs, water and roads (12.3.0 beta 14)
+
+Check `kb.supports("world2dTerrain")`. Example: [`world2d_terrain.lua`](app/src/main/assets/examples/world2d_terrain.lua).
+
+- `world:setTile(x, y, "water")`: animated water. Units cannot enter it.
+- `world:setTile(x, y, "road")`, `world:road(x1, y1, x2, y2)`, `world:removeRoad(x, y)`: roads join their neighbours. Units move 1.5 times faster on them. A road over water is a bridge.
+- `world:setLevel(x, y, level)` (0 to 6), `world:level(x, y)`: height of a cell. One level is a slope. A difference of two or more is a cliff that blocks units.
+- `world:hill(x, y, radius, level)`, `world:plateau(x, y, w, h, level)`: shape many cells at once.
+- `world:groundAt(tx, ty)`: ground height in tiles.
+
+Buildings need flat ground without a road. Iso building occlusion is off while the map has raised ground.
+
 ### Sprites, turning, tint and see-through (12.3.0 beta 12)
 
 Check `kb.supports("world2dSprites")`. Example: [`world2d_sprites.lua`](app/src/main/assets/examples/world2d_sprites.lua).

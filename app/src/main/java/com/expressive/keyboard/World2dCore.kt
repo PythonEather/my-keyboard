@@ -93,6 +93,10 @@ class World2dCore(val width: Int, val height: Int) {
     class Result(val needPath: IntArray, val arrived: IntArray, val sprites: Sprites?, val soft: Sprites?)
 
     private val solid = BooleanArray(width * height)
+    /** 12.3.0 beta 14: terrain. A level is [STEP] tiles high; units on a road walk faster. */
+    private val levels = IntArray(width * height)
+    private val roads = BooleanArray(width * height)
+    private var raised = 0
     private var mapVersion = 0
     private var walkers = ArrayList<Walker>()
     private val fields = HashMap<Int, Field>()
@@ -131,6 +135,17 @@ class World2dCore(val width: Int, val height: Int) {
                     val cell = int()
                     val on = int() != 0
                     if (cell in solid.indices) { solid[cell] = on; mapVersion++ }
+                }
+                TERRAIN -> {
+                    val cell = int()
+                    val level = int()
+                    val road = int() != 0
+                    if (cell in levels.indices) {
+                        if (levels[cell] > 0) raised--
+                        if (level > 0) raised++
+                        levels[cell] = level
+                        roads[cell] = road
+                    }
                 }
                 UNIT -> {
                     val u = walker(int())
@@ -425,7 +440,7 @@ class World2dCore(val width: Int, val height: Int) {
             u.path = null; u.moving = false; u.t = 0.0; dirty = true
             return true
         }
-        var far = u.speed * dt
+        var far = u.speed * dt * (if (roads[cellOf(u.x, u.y)]) ROAD_SPEED else 1.0)
         while (there() && far > 0) {
             val px = if (f != null) next % width + 0.5 else path!![u.at * 2]
             val py = if (f != null) next / width + 0.5 else path!![u.at * 2 + 1]
@@ -458,6 +473,22 @@ class World2dCore(val width: Int, val height: Int) {
         var i = (u.t * anim.fps).toInt()
         i = if (anim.loop) i % n else minOf(i, n - 1)
         return anim.frames[maxOf(i, 0)]
+    }
+
+    /** Height of the ground at a point in tiles, smooth between cell centres. */
+    private fun groundAt(x: Double, y: Double): Double {
+        if (raised == 0) return 0.0
+        val cx = (x - 0.5).coerceIn(0.0, width - 1.0)
+        val cy = (y - 0.5).coerceIn(0.0, height - 1.0)
+        val x0 = cx.toInt()
+        val y0 = cy.toInt()
+        val x1 = minOf(x0 + 1, width - 1)
+        val y1 = minOf(y0 + 1, height - 1)
+        val fx = cx - x0
+        val fy = cy - y0
+        val north = levels[y0 * width + x0] * (1 - fx) + levels[y0 * width + x1] * fx
+        val south = levels[y1 * width + x0] * (1 - fx) + levels[y1 * width + x1] * fx
+        return (north * (1 - fy) + south * fy) * STEP
     }
 
     private fun sprite(
@@ -521,15 +552,19 @@ class World2dCore(val width: Int, val height: Int) {
         for (u in walkers) {
             if (!u.alive || u.alpha <= 0f) continue
             val px = screenX(v, u.x, u.y)
-            val ground = screenY(v, u.x, u.y)
+            val hill = groundAt(u.x, u.y)
+            val ground = screenY(v, u.x, u.y) - hill * t
             val py = ground - u.lift * t
             if (Math.abs(px - v.camx) >= halfw || Math.abs(py - v.camy) >= halfh + Math.abs(u.lift) * t) continue
             val s = u.size * t
             val z = depthOf(v, u.x, u.y)
+            // on a hill the shadow and the ring must be just in front of the raised ground
+            val row = 1.2 / (if (v.iso) width + height else height)
+            val shadowZ = if (hill > 0.0) z + 0.1 * row else SHADOW_Z
             if (u.selected) {
                 val rx = s * 0.65
                 val ry = if (v.iso) s * 0.35 else s * 0.65
-                sprite(px - rx, ground - ry, rx * 2, ry * 2, z + 0.004, 1f, 235f / 255f, 59f / 255f, 3f)
+                sprite(px - rx, ground - ry, rx * 2, ry * 2, if (hill > 0.0) z + 0.05 * row else z + 0.004, 1f, 235f / 255f, 59f / 255f, 3f)
             }
             var top = if (v.iso) py - s else py - s * 0.5
             val soft = u.alpha < 1f
@@ -540,9 +575,9 @@ class World2dCore(val width: Int, val height: Int) {
                 val sy = ground + v.suny * far - (if (v.iso) s * 0.5 else 0.0)
                 if (u.frame > 0 && sheetReady(v, u.sheet)) {
                     val rotates = u.turn || u.angled
-                    picture(v, sx, sy, s, s, SHADOW_Z, u.frame, u.sheet, u.left && !rotates, 0f, 0f, 0f, if (rotates) u.angle else 0.0, 0.38f * u.alpha, true)
+                    picture(v, sx, sy, s, s, shadowZ, u.frame, u.sheet, u.left && !rotates, 0f, 0f, 0f, if (rotates) u.angle else 0.0, 0.38f * u.alpha, true)
                 } else {
-                    sprite(sx - s * 0.4, sy - s * 0.4, s * 0.8, s * 0.8, SHADOW_Z, 0f, 0f, 0f, 2f, alpha = 0.38f * u.alpha, soft = true)
+                    sprite(sx - s * 0.4, sy - s * 0.4, s * 0.8, s * 0.8, shadowZ, 0f, 0f, 0f, 2f, alpha = 0.38f * u.alpha, soft = true)
                 }
             }
             if (u.bar >= 0.0) {
@@ -570,23 +605,27 @@ class World2dCore(val width: Int, val height: Int) {
             val py: Double
             var z: Double
             val lifted: Double
+            val hill: Double
             if (p.parent >= 0) {
                 val u = walkers.getOrNull(p.parent)
                 if (u == null || !u.alive) continue
                 lifted = u.lift + p.lift
+                hill = groundAt(u.x, u.y)
                 px = screenX(v, u.x, u.y) + screenX(v, p.x, p.y)
-                py = screenY(v, u.x, u.y) + screenY(v, p.x, p.y) - (if (v.iso) u.size * t * 0.5 else 0.0) - lifted * t
+                py = screenY(v, u.x, u.y) + screenY(v, p.x, p.y) - (if (v.iso) u.size * t * 0.5 else 0.0) - (lifted + hill) * t
                 z = depthOf(v, u.x, u.y) - 0.001
             } else {
                 lifted = p.lift
+                hill = groundAt(p.x, p.y)
                 px = screenX(v, p.x, p.y)
-                py = screenY(v, p.x, p.y) - lifted * t
+                py = screenY(v, p.x, p.y) - (lifted + hill) * t
                 z = depthOf(v, p.x, p.y)
             }
             val w = p.w * t
             val h = p.h * t
             val reach = Math.max(w, h)
             if (Math.abs(px - v.camx) >= halfw + reach || Math.abs(py - v.camy) >= halfh + reach) continue
+            val shadowZ = if (hill > 0.0) z + 0.12 / (if (v.iso) width + height else height) else SHADOW_Z
             z = if (p.flags and TOP != 0) -0.93 else z.coerceIn(-0.9, 0.92)
             if (p.flags and GLYPH != 0) {
                 val lo = p.frame.toFloat()
@@ -602,8 +641,8 @@ class World2dCore(val width: Int, val height: Int) {
                 val far = t * (0.1 + lifted)
                 val sx = px + v.sunx * far
                 val sy = py + lifted * t + v.suny * far
-                if (pictured) picture(v, sx, sy, w, h, SHADOW_Z, p.frame, p.sheet, p.flags and FLIP != 0, 0f, 0f, 0f, p.angle, 0.38f * p.alpha, true)
-                else sprite(sx - w * 0.5, sy - h * 0.5, w, h, SHADOW_Z, 0f, 0f, 0f, kind, angle = p.angle, alpha = 0.38f * p.alpha, soft = true)
+                if (pictured) picture(v, sx, sy, w, h, shadowZ, p.frame, p.sheet, p.flags and FLIP != 0, 0f, 0f, 0f, p.angle, 0.38f * p.alpha, true)
+                else sprite(sx - w * 0.5, sy - h * 0.5, w, h, shadowZ, 0f, 0f, 0f, kind, angle = p.angle, alpha = 0.38f * p.alpha, soft = true)
             }
             if (pictured) {
                 picture(v, px, py, w, h, z, p.frame, p.sheet, p.flags and FLIP != 0, p.r, p.g, p.b, p.angle, p.alpha, soft, glow)
@@ -689,6 +728,9 @@ class World2dCore(val width: Int, val height: Int) {
         private const val GLYPH = 32
         private const val SHADOW = 64
         private const val SHADOW_Z = 0.94
+        private const val TERRAIN = 14
+        const val STEP = 0.4
+        const val ROAD_SPEED = 1.5
         private const val LOOK = 10
         private const val PROP = 11
         private const val PROP_GONE = 12

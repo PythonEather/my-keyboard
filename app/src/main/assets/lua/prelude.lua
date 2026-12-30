@@ -528,6 +528,8 @@ W2.__index = W2
 
 local CHUNK = 16
 local CELL = 1
+-- 12.3.0 beta 14: terrain. STEP is the height of one level in tiles (the same number as in World2dCore)
+local TERRAIN, STEP, MAX_LEVEL = 14, 0.4, 6
 
 local VERT = [[
 #version 300 es
@@ -546,6 +548,7 @@ uniform float uLit;
 uniform vec3 uAmbient;
 uniform vec4 uLightAt[8];
 uniform vec4 uLightColor[8];
+out highp vec2 vWorld;
 out vec2 vUv;
 out vec4 vCol;
 out vec3 vLight;
@@ -588,6 +591,8 @@ void main() {
       vUv = aPos.xy;
       vBits = iUv.xy;
     }
+  } else if (aKind < -2.5) {
+    vKind = -1.0;
   } else if (aKind < -1.5) {
     vKind = 0.0;
     vSoft = 1.0;
@@ -614,6 +619,7 @@ void main() {
       vLight = mix(vLight, vec3(1.0), night);
     }
   }
+  vWorld = p;
   vec2 s = (p - uCam.xy) * uCam.z * 2.0 / uView;
   gl_Position = vec4(s.x, -s.y, z, 1.0);
 }
@@ -635,6 +641,8 @@ in float vAlpha;
 in float vSoft;
 in float vAdd;
 flat in highp vec2 vBits;
+in highp vec2 vWorld;
+uniform highp float uWave;
 out vec4 o;
 vec4 picture() {
   if (vSheet < 0.5) return texture(uAtlas, vUv);
@@ -658,6 +666,9 @@ void main() {
     if (d > 1.0 || (vKind > 2.5 && d < 0.72)) discard;
   } else if (vKind > 0.5) {
     c = picture() * vCol;
+  } else if (vKind < -0.5) {
+    highp float wave = sin(vWorld.x * 0.09 + uWave * 2.0) * sin(vWorld.y * 0.13 - uWave);
+    c.rgb += wave * 0.06 + step(0.8, wave) * 0.14;
   }
   c.rgb *= vLight;
   if (vSoft > 0.5) {
@@ -756,10 +767,17 @@ end
 
 function W2:toScreen(tx, ty)
     local px, py = self:project(tx, ty)
+    if self.top > 0 then py = py - self:groundAt(tx, ty) * self.tile end
     return (px - self.camx) * self.zoom + self.vw * 0.5, (py - self.camy) * self.zoom + self.vh * 0.5
 end
 
 function W2:toTile(sx, sy)
+    -- the highest ground under the finger wins
+    for level = self.top, 1, -1 do
+        local tx, ty = self:unproject((sx - self.vw * 0.5) / self.zoom + self.camx,
+            (sy - self.vh * 0.5) / self.zoom + self.camy + level * STEP * self.tile)
+        if self:level(math.floor(tx), math.floor(ty)) == level then return tx, ty end
+    end
     return self:unproject((sx - self.vw * 0.5) / self.zoom + self.camx, (sy - self.vh * 0.5) / self.zoom + self.camy)
 end
 
@@ -790,6 +808,7 @@ end
 
 function W2:uniforms()
     local u = { uCam = { self.camx, self.camy, self.zoom, 0 }, uView = { self.vw, self.vh }, uLit = 0, uAmbient = self.dark }
+    if self.wetCount > 0 then u.uWave = (kb.clock() / 1000) % (2 * math.pi) end
     if not self:isLit() then return u end
     u.uLit = self.mode == "iso" and 2 or 1
     local near = self.lights
@@ -808,7 +827,7 @@ function W2:uniforms()
         if l then
             local px, py = self:project(l.x, l.y)
             local c = rgb(l.color or "#FFD9A0")
-            at[j + 1], at[j + 2], at[j + 3], at[j + 4] = px, py - (l.lift or 0) * self.tile, (l.radius or 4) * self.tile, l.strength or 1
+            at[j + 1], at[j + 2], at[j + 3], at[j + 4] = px, py - ((l.lift or 0) + self:groundAt(l.x, l.y)) * self.tile, (l.radius or 4) * self.tile, l.strength or 1
             color[j + 1], color[j + 2], color[j + 3], color[j + 4] = c[1], c[2], c[3], 1
         else
             at[j + 1], at[j + 2], at[j + 3], at[j + 4] = 0, 0, 0, 0
@@ -861,20 +880,143 @@ end
 -- map
 function W2:inside(x, y) return x >= 0 and y >= 0 and x < self.width and y < self.height end
 
+local AROUND = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } }
+
+function W2:level(x, y)
+    if not self:inside(x, y) then return 0 end
+    return self.levels[y * self.width + x] or 0
+end
+
+-- what blocks a cell: block(), a building, water, or the foot of a cliff (a neighbour 2 or more levels higher)
+function W2:refresh(x, y)
+    if not self:inside(x, y) then return end
+    local cell = y * self.width + x
+    local on = self.hard[cell] or self.ground[cell] == "water"
+    if not on and self.top >= 2 then
+        local mine = self:level(x, y)
+        for _, d in ipairs(AROUND) do
+            if self:level(x + d[1], y + d[2]) - mine >= 2 then on = true break end
+        end
+    end
+    on = on and true or false
+    if (self.solid[cell] or false) == on then return end
+    self.solid[cell] = on or nil
+    self.mapVersion = self.mapVersion + 1
+    self:push(CELL, cell, on and 1 or 0)
+    if self.outn > 20000 then self:flush() end
+    self.grid:block(x + 0.5, y + 0.5, on)
+end
+
+function W2:redraw(x, y)
+    if self:inside(x, y) then self.dirtyChunks[(y // CHUNK) * self.across + x // CHUNK] = true end
+end
+
+-- road, water or level of a cell changed: its neighbours look different too
+function W2:terrain(x, y)
+    local cell = y * self.width + x
+    local wet = self.ground[cell] == "water" or self.under[cell] == "water"
+    if wet ~= (self.wet[cell] or false) then
+        self.wet[cell] = wet or nil
+        self.wetCount = self.wetCount + (wet and 1 or -1)
+    end
+    self:push(TERRAIN, cell, self.levels[cell] or 0, self.ground[cell] == "road" and 1 or 0)
+    self:redraw(x, y)
+    self:refresh(x, y)
+    for i, d in ipairs(AROUND) do
+        if i <= 4 then self:redraw(x + d[1], y + d[2]) end
+        self:refresh(x + d[1], y + d[2])
+    end
+    self.dirty = true
+    if self.outn > 20000 then self:flush() end
+end
+
+-- value: "#RRGGBB", a picture cell number, "water" or "road"
 function W2:setTile(x, y, value)
     if not self:inside(x, y) then return end
-    self.ground[y * self.width + x] = value
-    self.dirtyChunks[(y // CHUNK) * self.across + x // CHUNK] = true
+    local cell = y * self.width + x
+    local old = self.ground[cell]
+    if value == "road" then
+        if old ~= "road" then self.under[cell] = old end
+    else
+        self.under[cell] = nil
+    end
+    self.ground[cell] = value
+    if value == "road" or value == "water" or old == "road" or old == "water" then self:terrain(x, y)
+    else self:redraw(x, y) end
+end
+
+-- takes a road away again and puts back what was under it
+function W2:removeRoad(x, y)
+    if self:inside(x, y) and self.ground[y * self.width + x] == "road" then
+        self:setTile(x, y, self.under[y * self.width + x] or self.grass)
+    end
+end
+
+-- road(x1, y1, x2, y2): along x, then along y
+function W2:road(x1, y1, x2, y2)
+    for x = math.min(x1, x2), math.max(x1, x2) do self:setTile(x, y1, "road") end
+    for y = math.min(y1, y2), math.max(y1, y2) do self:setTile(x2, y, "road") end
+end
+
+function W2:setLevel(x, y, level)
+    if not self:inside(x, y) then return end
+    level = clamp(math.floor(level), 0, MAX_LEVEL)
+    local cell = y * self.width + x
+    if (self.levels[cell] or 0) == level then return end
+    self.levels[cell] = level > 0 and level or nil
+    self.top = math.max(self.top, level)
+    self:terrain(x, y)
+    -- buildings stand on the ground, so their chunk is drawn again
+    local chunk = (y // CHUNK) * self.across + x // CHUNK
+    for index in pairs(self.cells) do
+        if index == chunk then self.dirtyBuildings[index] = true end
+    end
+    self.cullDirty, self.moved = true, true
+end
+
+-- a round hill that units can walk up: one level at a time
+function W2:hill(cx, cy, radius, level)
+    level = clamp(math.floor(level or 2), 1, MAX_LEVEL)
+    radius = math.max(radius or 0, level * 1.6)
+    local r = math.ceil(radius)
+    for y = cy - r, cy + r do
+        for x = cx - r, cx + r do
+            local far = math.sqrt((x - cx) ^ 2 + (y - cy) ^ 2)
+            local l = math.floor(level * (1 - far / radius) + 0.5)
+            if l > self:level(x, y) then self:setLevel(x, y, l) end
+        end
+    end
+end
+
+-- a flat block of ground; 2 levels or more has cliffs that units cannot climb
+function W2:plateau(x, y, w, h, level)
+    for cy = y, y + h - 1 do
+        for cx = x, x + w - 1 do self:setLevel(cx, cy, level) end
+    end
+end
+
+-- height of the ground at a point, in tiles
+function W2:groundAt(tx, ty)
+    if self.top == 0 then return 0 end
+    local cx, cy = clamp(tx - 0.5, 0, self.width - 1), clamp(ty - 0.5, 0, self.height - 1)
+    local x0, y0 = math.floor(cx), math.floor(cy)
+    local x1, y1 = math.min(x0 + 1, self.width - 1), math.min(y0 + 1, self.height - 1)
+    local fx, fy = cx - x0, cy - y0
+    local north = self:level(x0, y0) * (1 - fx) + self:level(x1, y0) * fx
+    local south = self:level(x0, y1) * (1 - fx) + self:level(x1, y1) * fx
+    return (north * (1 - fy) + south * fy) * STEP
+end
+
+-- how much farther than a unit the raised ground of the same row is drawn
+function W2:bias()
+    if self.mode == "iso" then return 1.2 / (self.width + self.height) end
+    return 0.96 / self.height
 end
 
 function W2:block(x, y, on)
     if not self:inside(x, y) then return end
-    on = on ~= false
-    self.solid[y * self.width + x] = on or nil
-    self.mapVersion = self.mapVersion + 1
-    self:push(CELL, y * self.width + x, on and 1 or 0)
-    if self.outn > 20000 then self:flush() end
-    self.grid:block(x + 0.5, y + 0.5, on)
+    self.hard[y * self.width + x] = on ~= false or nil
+    self:refresh(x, y)
 end
 
 function W2:blocked(x, y) return not self:inside(x, y) or self.solid[y * self.width + x] == true end
@@ -908,24 +1050,96 @@ function W2:pictured(b)
     return self.sheets[sheet - 1] ~= nil
 end
 
+local WATER, FOAM, ASPHALT, DECK, PAINT = rgb("#2C6FB3"), rgb("#BFE4F5"), rgb("#565B63"), rgb("#8C6E4F"), rgb("#E8D36A")
+local EARTH, ROCK, DARK, LIGHT = rgb("#86653F"), rgb("#77716A"), rgb("#1E2418"), rgb("#B9D58A")
+
+-- a corner of the map at a given level: screen position and depth
+function W2:corner(tx, ty, level, high)
+    local px, py = self:project(tx, ty)
+    return px, py - level * STEP * self.tile, high and self:depth(tx, ty) + self:bias() or 0.95
+end
+
+-- a flat piece of one cell, u and v from 0 to 1
+function W2:piece(b, x, y, level, u0, v0, u1, v1, color, over, shade, kind)
+    local high = level > 0
+    local ax, ay, az = self:corner(x + u0, y + v0, level, high)
+    local bx, by, bz = self:corner(x + u1, y + v0, level, high)
+    local cx, cy, cz = self:corner(x + u1, y + v1, level, high)
+    local dx, dy, dz = self:corner(x + u0, y + v1, level, high)
+    over = over or 0
+    quad(b, ax, ay, az - over, bx, by, bz - over, cx, cy, cz - over, dx, dy, dz - over, color, shade or 1, kind or 0)
+end
+
+function W2:isRoad(x, y) return self:inside(x, y) and self.ground[y * self.width + x] == "road" end
+
+function W2:isWet(x, y) return not self:inside(x, y) or self.wet[y * self.width + x] == true end
+
+-- the wall under a raised cell, along one of its near edges
+function W2:face(b, x1, y1, x2, y2, level, low, shade)
+    local ax, ay, az = self:corner(x1, y1, level, true)
+    local bx, by, bz = self:corner(x2, y2, level, true)
+    local drop = (level - low) * STEP * self.tile
+    quad(b, ax, ay, az, bx, by, bz, bx, by + drop, bz, ax, ay + drop, az, level - low >= 2 and ROCK or EARTH, shade, 0)
+    quad(b, ax, ay, az - 0.0005, bx, by, bz - 0.0005, bx, by + 2, bz - 0.0005, ax, ay + 2, az - 0.0005, LIGHT, shade, 0)
+end
+
+function W2:drawCell(b, x, y)
+    local cell = y * self.width + x
+    local value = self.ground[cell] or "#3B7A3B"
+    local level = self.levels[cell] or 0
+    local base = value == "road" and (self.under[cell] or self.grass) or value
+    if base == "water" then
+        self:piece(b, x, y, level, 0, 0, 1, 1, WATER, 0, 1, -3)
+        -- foam where the water meets land
+        if not self:isWet(x, y - 1) then self:piece(b, x, y, level, 0, 0, 1, 0.1, FOAM, 0.0006) end
+        if not self:isWet(x, y + 1) then self:piece(b, x, y, level, 0, 0.9, 1, 1, FOAM, 0.0006) end
+        if not self:isWet(x - 1, y) then self:piece(b, x, y, level, 0, 0, 0.1, 1, FOAM, 0.0006) end
+        if not self:isWet(x + 1, y) then self:piece(b, x, y, level, 0.9, 0, 1, 1, FOAM, 0.0006) end
+    elseif type(base) == "number" and self.atlas then
+        local high = level > 0
+        local ax, ay, az = self:corner(x, y, level, high)
+        local bx, by, bz = self:corner(x + 1, y, level, high)
+        local cx, cy, cz = self:corner(x + 1, y + 1, level, high)
+        local dx, dy, dz = self:corner(x, y + 1, level, high)
+        quad(b, ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, WHITE, 1, 1, self:uv(base))
+    else
+        self:piece(b, x, y, level, 0, 0, 1, 1, type(base) == "string" and rgb(base) or WHITE, 0, 1 + level * 0.07)
+    end
+    if value == "road" then
+        local color = base == "water" and DECK or ASPHALT
+        local n, s, w, e = self:isRoad(x, y - 1), self:isRoad(x, y + 1), self:isRoad(x - 1, y), self:isRoad(x + 1, y)
+        self:piece(b, x, y, level, 0.16, 0.16, 0.84, 0.84, color, 0.001)
+        if n then self:piece(b, x, y, level, 0.16, 0, 0.84, 0.16, color, 0.001) end
+        if s then self:piece(b, x, y, level, 0.16, 0.84, 0.84, 1, color, 0.001) end
+        if w then self:piece(b, x, y, level, 0, 0.16, 0.16, 0.84, color, 0.001) end
+        if e then self:piece(b, x, y, level, 0.84, 0.16, 1, 0.84, color, 0.001) end
+        -- a dash down the middle of straight road and into every bend
+        if n then self:piece(b, x, y, level, 0.47, 0.08, 0.53, 0.38, PAINT, 0.0016) end
+        if s then self:piece(b, x, y, level, 0.47, 0.62, 0.53, 0.92, PAINT, 0.0016) end
+        if w then self:piece(b, x, y, level, 0.08, 0.47, 0.38, 0.53, PAINT, 0.0016) end
+        if e then self:piece(b, x, y, level, 0.62, 0.47, 0.92, 0.53, PAINT, 0.0016) end
+    end
+    if level > 0 then
+        local iso = self.mode == "iso"
+        local south, east = self:level(x, y + 1), self:level(x + 1, y)
+        if south < level then self:face(b, x, y + 1, x + 1, y + 1, level, south, iso and 0.65 or 0.85) end
+        if iso then
+            if east < level then self:face(b, x + 1, y + 1, x + 1, y, level, east, 0.9) end
+        else
+            if east < level then self:piece(b, x, y, level, 0.92, 0, 1, 1, DARK, 0.002) end
+            if self:level(x - 1, y) < level then self:piece(b, x, y, level, 0, 0, 0.08, 1, DARK, 0.002) end
+        end
+        if self:level(x, y - 1) < level then self:piece(b, x, y, level, 0, 0, 1, 0.07, LIGHT, 0.002) end
+    end
+end
+
 function W2:buildChunk(index)
     local cx, cy = index % self.across, index // self.across
     local x0, y0 = cx * CHUNK, cy * CHUNK
     local x1, y1 = math.min(x0 + CHUNK, self.width), math.min(y0 + CHUNK, self.height)
     local b = batch()
     for y = y0, y1 - 1 do
-        for x = x0, x1 - 1 do
-            local value = self.ground[y * self.width + x] or "#3B7A3B"
-            local ax, ay = self:project(x, y)
-            local bx, by = self:project(x + 1, y)
-            local qx, qy = self:project(x + 1, y + 1)
-            local dx, dy = self:project(x, y + 1)
-            if type(value) == "number" and self.atlas then
-                quad(b, ax, ay, 0.95, bx, by, 0.95, qx, qy, 0.95, dx, dy, 0.95, WHITE, 1, 1, self:uv(value))
-            else
-                quad(b, ax, ay, 0.95, bx, by, 0.95, qx, qy, 0.95, dx, dy, 0.95, type(value) == "string" and rgb(value) or WHITE, 1, 0)
-            end
-        end
+        for x = x0, x1 - 1 do self:drawCell(b, x, y) end
     end
     local mx, my = self:project((x0 + x1) * 0.5, (y0 + y1) * 0.5)
     local radius = 0
@@ -934,7 +1148,7 @@ function W2:buildChunk(index)
         radius = math.max(radius, math.sqrt((px - mx) ^ 2 + (py - my) ^ 2))
     end
     local m = mesh(b)
-    m.center, m.radius = { mx, my, 0 }, radius
+    m.center, m.radius = { mx, my, 0 }, radius + self.top * STEP * self.tile
     kb.glTile(self.layer, "c" .. cx .. "_" .. cy, m)
 end
 
@@ -1426,7 +1640,7 @@ end
 function W2:canPlace(x, y, w, h)
     for cy = y, y + h - 1 do
         for cx = x, x + w - 1 do
-            if self:blocked(cx, cy) then return false end
+            if self:blocked(cx, cy) or self:isRoad(cx, cy) or self:level(cx, cy) ~= self:level(x, y) then return false end
         end
     end
     for _, u in ipairs(self.units) do
@@ -1476,8 +1690,13 @@ function W2:drawBuilding(out, b)
     local bx, by = self:project(x1, y0)
     local cx, cy = self:project(x1, y1)
     local dx, dy = self:project(x0, y1)
+    local raise = self:level(x0, y0) * STEP * self.tile
+    ay, by, cy, dy = ay - raise, by - raise, cy - raise, dy - raise
+    -- on raised ground the flat kinds of building come a little nearer, so the ground under them does not cover them
+    local row = b.y + b.h * 0.5
+    if raise > 0 then row = math.max(row, y1 - 0.75) end
     if self:pictured(b) then
-        local z, sheet = self:depth(b.x + b.w * 0.5, b.y + b.h * 0.5), b.sheet or 1
+        local z, sheet = self:depth(b.x + b.w * 0.5, row), b.sheet or 1
         local kind = 1 + (sheet - 1) * 0.1
         if self.mode == "iso" then rect(out, dx, cy - (bx - dx), bx, cy, z, WHITE, kind, self:uv(b.sprite, sheet))
         else rect(out, ax, ay, cx, cy, z, WHITE, kind, self:uv(b.sprite, sheet)) end
@@ -1488,7 +1707,7 @@ function W2:drawBuilding(out, b)
         quad(out, ax, ay - tall, za, bx, by - tall, zb, cx, cy - tall, zc, dx, dy - tall, zd, color, 1.1, 0)
     elseif self.relief then
         -- top view with relief: a front wall with windows and a raised roof
-        local z, h, t = self:depth(b.x + b.w * 0.5, b.y + b.h * 0.5), b.tall * 0.6, self.tile
+        local z, h, t = self:depth(b.x + b.w * 0.5, row), b.tall * 0.6, self.tile
         local edge = t * 0.12
         quad(out, dx, cy - h, z, cx, cy - h, z, cx, cy, z, dx, cy, z, color, 0.52, 0)
         if h >= t * 0.3 then
@@ -1501,7 +1720,7 @@ function W2:drawBuilding(out, b)
         quad(out, ax + edge, ay - h + edge, z - 0.003, bx - edge, by - h + edge, z - 0.003,
             cx - edge, cy - h - edge, z - 0.003, dx + edge, dy - h - edge, z - 0.003, color, 0.86, 0)
     else
-        local z, edge = self:depth(b.x + b.w * 0.5, b.y + b.h * 0.5), self.tile * 0.15
+        local z, edge = self:depth(b.x + b.w * 0.5, row), self.tile * 0.15
         quad(out, ax, ay, z, bx, by, z, cx, cy, z, dx, dy, z, color, 0.65, 0)
         rect(out, ax + edge, ay + edge, cx - edge, cy - edge, z - 0.001, color, 0)
     end
@@ -1515,8 +1734,11 @@ function W2:drawShadowChunk(index)
     for _, b in ipairs(self.cells[index] or {}) do
         local reach = b.tall * 0.8
         local points = {}
+        local level = self:level(b.x, b.y)
+        local z = level > 0 and self:depth(b.x + b.w * 0.5, b.y + b.h) + self:bias() - 0.001 or 0.94
         for c = 0, 3 do
             local px, py = self:project(b.x + (c % 2) * b.w, b.y + (c // 2) * b.h)
+            py = py - level * STEP * self.tile
             points[#points + 1] = { px, py }
             points[#points + 1] = { px + self.sun.x * reach, py + self.sun.y * reach }
         end
@@ -1534,7 +1756,7 @@ function W2:drawShadowChunk(index)
         local a = hull[1]
         for i = 2, #hull - 1 do
             local p, q = hull[i], hull[i + 1]
-            quad(out, a[1], a[2], 0.94, p[1], p[2], 0.94, q[1], q[2], 0.94, q[1], q[2], 0.94, BLACK, 1, -2, 0, 1, 1, 0, 0.35)
+            quad(out, a[1], a[2], z, p[1], p[2], z, q[1], q[2], z, q[1], q[2], z, BLACK, 1, -2, 0, 1, 1, 0, 0.35)
         end
     end
     if out.n == 0 then kb.glTile(self.layer, name, nil) return end
@@ -1552,7 +1774,8 @@ function W2:drawBuildingChunk(index)
             self:drawBuilding(out, b)
             for c = 0, 3 do
                 local px, py = self:project(b.x + (c % 2) * b.w, b.y + (c // 2) * b.h)
-                x1, y1, x2, y2 = math.min(x1, px), math.min(y1, py - b.tall), math.max(x2, px), math.max(y2, py)
+                local raise = self:level(b.x, b.y) * STEP * self.tile
+                x1, y1, x2, y2 = math.min(x1, px), math.min(y1, py - b.tall - raise), math.max(x2, px), math.max(y2, py)
             end
         end
     end
@@ -1613,7 +1836,7 @@ end
 function W2:cull()
     self.cullDirty = false
     if self.cullJob then self.cullJob.cancel(); self.cullJob = nil end
-    if self.mode == "iso" and self.occlusion then
+    if self.mode == "iso" and self.occlusion and self.top == 0 then
         self.cullJob = kb.slice(function() self:occlude() end, { budget = 6, every = 10 })
     else
         for _, b in ipairs(self.buildings) do self:hide(b, false) end
@@ -1719,6 +1942,7 @@ function W2:update(dt)
         end
     end
     self:effects(dt)
+    if self.wetCount > 0 then self.relight = true end   -- the waves move
     self:paths()
     self:nextChunk()
     if self.cullDirty then self:cull() end
@@ -1775,6 +1999,7 @@ return function(o)
         sheets = o.sheets or {}, props = {}, freeProps = {}, propCount = 0,
         relief = o.relief == true, sun = { x = o.sun and o.sun.x or 0.6, y = o.sun and o.sun.y or 0.35 },
         lights = {}, dark = { 1, 1, 1 }, timed = {},
+        levels = {}, top = 0, hard = {}, under = {}, wet = {}, wetCount = 0, grass = o.grass or "#4C8C3F",
     }, W2)
     if self.relief then kb.log(string.format("world2d: relief on, sun %.2f %.2f", self.sun.x, self.sun.y)) end
     self.grid = kb.path.grid({ width = width, height = height, cell = 1, x = 0, z = 0 })

@@ -2,6 +2,16 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta14
+
+- `kb.world2d` (2D and 2.5D) got terrain: hills, cliffs, animated water and roads that connect themselves. Units walk over hills, cannot climb cliffs or enter water, and drive 1.5 times faster on roads. A road over water is a bridge.
+- New demo: `world2d_terrain.lua`.
+
+## 12.3.0beta13
+
+- `kb.world2d` (2D and 2.5D) got depth: 3D buildings in the top view, shadows, flying units, day and night with lights, glow, lines, outlines, text and bars over units. Turn the buildings and shadows on with `relief = true`; older mods look the same.
+- New demo: `world2d_depth.lua`.
+
 ## 12.3.0beta12
 
 - `kb.world2d` (2D and 2.5D): pictures can now rotate, take a team color, fade and have soft see-through edges. Mods can place free sprites, put a sprite on top of a unit (like a turret) and use up to 4 picture sheets.
