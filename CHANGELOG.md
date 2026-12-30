@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta4
+
+- New `kb.world2d` for Lua mods: 2D and 2.5D worlds with a tile map, camera, animated sprites, units you can select and move, buildings and an isometric view.
+- New example "2D world demo" with 200 units, and a new MCP tool `world2d_kit`.
+
 ## 12.3.0beta3
 
 - Plugin HUDs made of rectangles, circles and text (`kb.defineGroup`, Lua) are now read directly, with much less work for each update.

@@ -51,6 +51,7 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `set_controls` | set controls (changes a project) |
 | `audio_kit` | Positional audio reference (read-only) |
 | `path_kit` | Pathfinding reference (read-only) |
+| `world2d_kit` | 2D world reference (read-only) |
 | `read_saves` | Saved data of a project (read-only) |
 | `anim_kit` | Animation state machine reference (read-only) |
 | `check_anim` | Try an animation state machine (read-only) |
@@ -945,6 +946,21 @@ Arguments (JSON schema):
       "type": "string"
     }
   }
+}
+```
+
+### `world2d_kit`
+
+Explains kb.world2d: tile maps, units, buildings, top-down and isometric.
+
+Call it before you make a 2D or 2.5D game.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {}
 }
 ```
 

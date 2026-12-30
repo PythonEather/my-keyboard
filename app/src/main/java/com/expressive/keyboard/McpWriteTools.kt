@@ -112,6 +112,15 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
             ?.joinToString("\n") { (i, l) -> "${i + 1}: ${l.trim().take(160)}" }.orEmpty()
         pathReference + if (lines.isNotEmpty()) "\n\nPath lines in main.lua:\n$lines" else ""
     }
+    val world2dReference = "2D and 2.5D worlds (Lua, 12.3.0 beta 4): local world = kb.world2d.new({ width = 96, height = 96, tile = 32, mode = \"top\" or \"iso\", atlas, cols, rows }); " +
+        "kb.overlay({ world:element() }); kb.captureTouches(true); on touch call world:touch(e); in setInterval call world:update(dt). " +
+        "Map: world:fill(fn), setTile, block. Units: world:unit({ x, y, speed, color, sprite, idle, walk, team }), anim, order, selectAll, clearSelection. " +
+        "City: world:building({ x, y, w, h, tall, color }), canPlace, removeBuilding. Positions are tiles from 0. Check kb.supports(\"world2d\"). " +
+        "Full reference: read_docs, doc plugins, query world2d."
+    val world2dKit = McpTool(
+        "world2d_kit", "2D world reference", "Explains kb.world2d: tile maps, units, buildings, top-down and isometric.",
+        """{"type":"object","properties":{}}""", "Call it before you make a 2D or 2.5D game.", readOnly = true
+    ) { _ -> world2dReference }
     val savesReference = "Save data (Lua and JS, beta 76): kb.saves.save(slot, data, title), kb.saves.load(slot, fallback), has, remove, list(); " +
         "kb.saves.highScore(board, score, { name, max = 10, lower = false }) gives a place 1..max or 0, highScores(board), clearHighScores(board), boards(); " +
         "exportText(), importText(text, { overwrite = \"newer\" }), share(), copy(). A name is 1 to 40 letters, digits, space, . _ -. A value is up to about 256 KB, a plugin has at most 100 slots and boards. " +
@@ -149,7 +158,7 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
         put(p, s, "controls.lua", "-- written by the MCP tool set_controls\nlocal ui = kb.ui.new(\"hud\")\n${lines.joinToString("\n")}\nreturn ui\n") + " " + reference
     }
     return listOf(
-        uiHelp, setControls, audioKit, pathKit, readSaves, *McpMotion.tools(w).toTypedArray(), *McpModels.tools(w).toTypedArray(), *McpMeshes.tools(w).toTypedArray(), *McpTextures.tools(w).toTypedArray(), *McpTextureGen.tools(w).toTypedArray(), *McpTerrains.tools(w).toTypedArray(), *McpMaterials.tools(w).toTypedArray(), *McpShaders.tools(w).toTypedArray(), *McpShaderGraphs.tools(w).toTypedArray(), *McpSounds.tools(w).toTypedArray(), *McpVoice.tools(w).toTypedArray(), *McpFiles.tools(w).toTypedArray(),
+        uiHelp, setControls, audioKit, pathKit, world2dKit, readSaves, *McpMotion.tools(w).toTypedArray(), *McpModels.tools(w).toTypedArray(), *McpMeshes.tools(w).toTypedArray(), *McpTextures.tools(w).toTypedArray(), *McpTextureGen.tools(w).toTypedArray(), *McpTerrains.tools(w).toTypedArray(), *McpMaterials.tools(w).toTypedArray(), *McpShaders.tools(w).toTypedArray(), *McpShaderGraphs.tools(w).toTypedArray(), *McpSounds.tools(w).toTypedArray(), *McpVoice.tools(w).toTypedArray(), *McpFiles.tools(w).toTypedArray(),
         tool("write_file", "Creates or replaces a whole text file (script, scene, map, entity). A file too big for one call goes in pieces: send the first with append false, then every next piece with append true, and give every piece except the last partial true. A partial piece is saved without the syntax or JSON check, and the last piece checks the whole file. The answer gives the length so far.", """$file,"text":{"type":"string"},"append":{"type":"boolean"},"partial":{"type":"boolean"},"if_version":{"type":"string"},"agent":{"type":"string"}""") { a, p, s ->
             val path = arg(a, "path")
             val partial = a.optBoolean("partial", false)

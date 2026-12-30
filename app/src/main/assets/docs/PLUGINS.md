@@ -1810,3 +1810,37 @@ The code is only changed where an object is written as a plain literal, for exam
 from a loop or a formula, or the id is built at run time, the change is live only and the Studio says so. A field that is
 missing (no `pos` yet) is added right after the `id`.
 
+
+## 2D and 2.5D worlds: `kb.world2d` (Lua, 12.3.0 beta 4)
+
+A tile map, units and buildings on one `gl` layer, seen from the top or isometric. Check `kb.supports("world2d")`.
+Complete example: [`world2d_demo.lua`](app/src/main/assets/examples/world2d_demo.lua).
+
+Positions are in **tiles**, counted from 0: tile `(0, 0)` is the first one, its middle is `(0.5, 0.5)`.
+
+`local world = kb.world2d.new(options)`
+
+| Option | Meaning |
+|---|---|
+| `width`, `height` | Map size in tiles, 1 to 256 (64) |
+| `tile` | Tile size in dp at zoom 1 (32) |
+| `mode` | `"top"` or `"iso"` |
+| `atlas`, `cols`, `rows` | A picture of the plugin cut into equal cells (8 x 8). Cell 1 is the top left, counting along the rows |
+| `team` | Only units with this `team` can be selected |
+| `layer`, `fps`, `scale`, `clear`, `zoom`, `minZoom`, `maxZoom` | Layer name, frame rate (30), resolution, background colour, zoom |
+
+| Call | What it does |
+|---|---|
+| `world:element()` | The `gl` element. Put it first in your `kb.overlay` list, and again each time you redraw the HUD |
+| `world:update(dt)` | Call from `setInterval`; `dt` in seconds. Moves units, searches paths, builds the map, draws |
+| `world:touch(e)` | Give it every `touch` event (needs `kb.captureTouches(true)`). Returns `"select", count`, `"order", x, y`, `"tap", x, y` or nothing |
+| `world:fill(fn)`, `world:setTile(x, y, v)`, `world:block(x, y, on)`, `world:blocked(x, y)` | The map. `v` is an atlas cell number or `"#RRGGBB"`; `fill` takes `fn(x, y)` returning `v, isBlocked` |
+| `world:unit({ x, y, speed, size, color, sprite, idle, walk, team, data })`, `world:remove(u)` | Units. Without `atlas` they are circles |
+| `world:anim(name, { frames = { 1, 2, 3 }, fps = 8, loop = true })` | An animation of atlas cells, used by a unit's `idle` and `walk` |
+| `world:selected()`, `selectAll()`, `selectRect(x1, y1, x2, y2)`, `clearSelection()` | Selection (`selectRect` is in screen dp) |
+| `world:order(x, y, units)` | Walk to a tile; the group spreads over free tiles. Paths are searched a few per update |
+| `world:building({ x, y, w, h, tall, color, sprite, data })`, `canPlace(x, y, w, h)`, `removeBuilding(b)` | Buildings block their tiles. `building` returns `nil` when the place is taken |
+| `world:centerOn(x, y)`, `camera(px, py, zoom)`, `toTile(sx, sy)`, `toScreen(x, y)`, `resize(w, h)`, `setMode(mode)`, `destroy()` | Camera (`camera` takes world pixels) and cleanup |
+
+Gestures: one finger drags the map, hold 0.3 s and then drag to select, two fingers zoom, tap a unit to select it,
+tap the ground to send the selection there.

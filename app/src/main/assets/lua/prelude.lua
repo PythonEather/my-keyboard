@@ -518,3 +518,666 @@ do
         kb.saves = saves
     end
 end
+
+-- 12.3.0 beta 4: kb.world2d, 2D and 2.5D worlds (tile map, units, buildings) on one gl layer; see PLUGINS.md.
+-- The source is compiled on the first use: other mods pay nothing, and a fault in it cannot stop them.
+do
+    local source = [==[
+local W2 = {}
+W2.__index = W2
+
+local CHUNK = 16
+
+local VERT = [[
+attribute vec3 aPos;
+attribute vec2 aUv;
+attribute vec4 aCol;
+attribute float aKind;
+uniform vec4 uCam;
+uniform vec2 uView;
+varying vec2 vUv;
+varying vec4 vCol;
+varying float vKind;
+void main() {
+  vec2 s = (aPos.xy - uCam.xy) * uCam.z * 2.0 / uView;
+  vUv = aUv;
+  vCol = aCol;
+  vKind = aKind;
+  gl_Position = vec4(s.x, -s.y, aPos.z, 1.0);
+}
+]]
+
+local FRAG = [[
+precision mediump float;
+uniform sampler2D uAtlas;
+varying vec2 vUv;
+varying vec4 vCol;
+varying float vKind;
+void main() {
+  vec4 c = vCol;
+  if (vKind > 1.5) {
+    float d = length(vUv - 0.5) * 2.0;
+    if (d > 1.0 || (vKind > 2.5 && d < 0.72)) discard;
+  } else if (vKind > 0.5) {
+    c = texture2D(uAtlas, vUv) * vCol;
+  }
+  if (c.a < 0.5) discard;
+  gl_FragColor = c;
+}
+]]
+
+local colors = {}
+local function rgb(text)
+    local c = colors[text]
+    if not c then
+        c = { (tonumber(text:sub(2, 3), 16) or 255) / 255, (tonumber(text:sub(4, 5), 16) or 255) / 255, (tonumber(text:sub(6, 7), 16) or 255) / 255 }
+        colors[text] = c
+    end
+    return c
+end
+
+local function clamp(v, lo, hi) if v < lo then return lo elseif v > hi then return hi end return v end
+
+-- a batch: flat lists that become one mesh; reused between frames to make less garbage
+local function batch() return { p = {}, u = {}, c = {}, k = {}, i = {}, n = 0 } end
+
+-- corners go top-left, top-right, bottom-right, bottom-left
+local function quad(b, x1, y1, z1, x2, y2, z2, x3, y3, z3, x4, y4, z4, color, shade, kind, u0, v0, u1, v1)
+    local n, p, u, c, k, ix = b.n, b.p, b.u, b.c, b.k, b.i
+    local a = n * 12
+    p[a + 1], p[a + 2], p[a + 3], p[a + 4], p[a + 5], p[a + 6] = x1, y1, z1, x2, y2, z2
+    p[a + 7], p[a + 8], p[a + 9], p[a + 10], p[a + 11], p[a + 12] = x3, y3, z3, x4, y4, z4
+    a = n * 8
+    u0, v0, u1, v1 = u0 or 0, v0 or 1, u1 or 1, v1 or 0
+    u[a + 1], u[a + 2], u[a + 3], u[a + 4] = u0, v0, u1, v0
+    u[a + 5], u[a + 6], u[a + 7], u[a + 8] = u1, v1, u0, v1
+    local r, g, bl = color[1] * shade, color[2] * shade, color[3] * shade
+    a = n * 16
+    for j = 0, 12, 4 do c[a + j + 1], c[a + j + 2], c[a + j + 3], c[a + j + 4] = r, g, bl, 1 end
+    a = n * 4
+    k[a + 1], k[a + 2], k[a + 3], k[a + 4] = kind, kind, kind, kind
+    local at, v = n * 6, n * 4
+    ix[at + 1], ix[at + 2], ix[at + 3], ix[at + 4], ix[at + 5], ix[at + 6] = v, v + 1, v + 2, v, v + 2, v + 3
+    b.n = n + 1
+end
+
+local function rect(b, x0, y0, x1, y1, z, color, kind, u0, v0, u1, v1)
+    quad(b, x0, y0, z, x1, y0, z, x1, y1, z, x0, y1, z, color, 1, kind, u0, v0, u1, v1)
+end
+
+local function trim(t, length) for i = #t, length + 1, -1 do t[i] = nil end end
+
+local WHITE = { 1, 1, 1 }
+
+local function mesh(b)
+    if b.n == 0 then rect(b, 0, 0, 0, 0, 0, WHITE, 0) end   -- the host refuses an empty mesh
+    local n = b.n
+    trim(b.p, n * 12); trim(b.u, n * 8); trim(b.c, n * 16); trim(b.k, n * 4); trim(b.i, n * 6)
+    return { attribs = { aPos = { size = 3, data = b.p }, aUv = { size = 2, data = b.u },
+        aCol = { size = 4, data = b.c }, aKind = { size = 1, data = b.k } }, indices = b.i }
+end
+
+-- projection: tile units <-> world pixels
+function W2:project(tx, ty)
+    local t = self.tile
+    if self.mode == "iso" then return (tx - ty) * t, (tx + ty) * t * 0.5 end
+    return tx * t, ty * t
+end
+
+function W2:unproject(px, py)
+    local t = self.tile
+    if self.mode == "iso" then
+        local a, b = px / t, py * 2 / t
+        return (a + b) * 0.5, (b - a) * 0.5
+    end
+    return px / t, py / t
+end
+
+function W2:depth(tx, ty)
+    local k = self.mode == "iso" and (tx + ty) / (self.width + self.height) or ty / self.height
+    return 0.6 - 1.2 * k
+end
+
+function W2:toScreen(tx, ty)
+    local px, py = self:project(tx, ty)
+    return (px - self.camx) * self.zoom + self.vw * 0.5, (py - self.camy) * self.zoom + self.vh * 0.5
+end
+
+function W2:toTile(sx, sy)
+    return self:unproject((sx - self.vw * 0.5) / self.zoom + self.camx, (sy - self.vh * 0.5) / self.zoom + self.camy)
+end
+
+-- camera
+function W2:camera(px, py, zoom)
+    local t, w, h = self.tile, self.width, self.height
+    self.zoom = clamp(zoom or self.zoom, self.minZoom, self.maxZoom)
+    if self.mode == "iso" then
+        self.camx, self.camy = clamp(px, -h * t, w * t), clamp(py, 0, (w + h) * t * 0.5)
+    else
+        self.camx, self.camy = clamp(px, 0, w * t), clamp(py, 0, h * t)
+    end
+    self.moved = true
+end
+
+function W2:centerOn(tx, ty)
+    local px, py = self:project(tx, ty)
+    self:camera(px, py)
+end
+
+function W2:resize(w, h) self.vw, self.vh, self.moved = w, h, true end
+
+function W2:uniforms()
+    return { uCam = { self.camx, self.camy, self.zoom, 0 }, uView = { self.vw, self.vh } }
+end
+
+function W2:element()
+    return { type = "gl", id = self.layer, tiles = self.layer, vert = VERT, frag = FRAG, depth = true, fps = self.fps,
+        scale = self.scale, clear = self.clear, uniforms = self:uniforms(),
+        textures = { uAtlas = self.atlas and { src = self.atlas, filter = "nearest" } or "" } }
+end
+
+-- map
+function W2:inside(x, y) return x >= 0 and y >= 0 and x < self.width and y < self.height end
+
+function W2:setTile(x, y, value)
+    if not self:inside(x, y) then return end
+    self.ground[y * self.width + x] = value
+    self.dirtyChunks[(y // CHUNK) * self.across + x // CHUNK] = true
+end
+
+function W2:block(x, y, on)
+    if not self:inside(x, y) then return end
+    on = on ~= false
+    self.solid[y * self.width + x] = on or nil
+    self.grid:block(x + 0.5, y + 0.5, on)
+end
+
+function W2:blocked(x, y) return not self:inside(x, y) or self.solid[y * self.width + x] == true end
+
+-- fill(function(x, y) return tileValue, isBlocked end)
+function W2:fill(rule)
+    for y = 0, self.height - 1 do
+        for x = 0, self.width - 1 do
+            local value, solid = rule(x, y)
+            self:setTile(x, y, value)
+            if solid then self:block(x, y, true) end
+        end
+    end
+end
+
+-- picture cell of the atlas (1 = top left, counting along the rows)
+function W2:uv(cell)
+    local i = math.floor(cell) - 1
+    local col, row, e = i % self.cols, i // self.cols, 0.002
+    return (col + e) / self.cols, 1 - (row + e) / self.rows, (col + 1 - e) / self.cols, 1 - (row + 1 - e) / self.rows
+end
+
+function W2:buildChunk(index)
+    local cx, cy = index % self.across, index // self.across
+    local x0, y0 = cx * CHUNK, cy * CHUNK
+    local x1, y1 = math.min(x0 + CHUNK, self.width), math.min(y0 + CHUNK, self.height)
+    local b = batch()
+    for y = y0, y1 - 1 do
+        for x = x0, x1 - 1 do
+            local value = self.ground[y * self.width + x] or "#3B7A3B"
+            local ax, ay = self:project(x, y)
+            local bx, by = self:project(x + 1, y)
+            local qx, qy = self:project(x + 1, y + 1)
+            local dx, dy = self:project(x, y + 1)
+            if type(value) == "number" and self.atlas then
+                quad(b, ax, ay, 0.95, bx, by, 0.95, qx, qy, 0.95, dx, dy, 0.95, WHITE, 1, 1, self:uv(value))
+            else
+                quad(b, ax, ay, 0.95, bx, by, 0.95, qx, qy, 0.95, dx, dy, 0.95, type(value) == "string" and rgb(value) or WHITE, 1, 0)
+            end
+        end
+    end
+    local mx, my = self:project((x0 + x1) * 0.5, (y0 + y1) * 0.5)
+    local radius = 0
+    for _, corner in ipairs({ { x0, y0 }, { x1, y0 }, { x1, y1 }, { x0, y1 } }) do
+        local px, py = self:project(corner[1], corner[2])
+        radius = math.max(radius, math.sqrt((px - mx) ^ 2 + (py - my) ^ 2))
+    end
+    local m = mesh(b)
+    m.center, m.radius = { mx, my, 0 }, radius
+    kb.glTile(self.layer, "c" .. cx .. "_" .. cy, m)
+end
+
+-- the chunk nearest to the camera goes first
+function W2:nextChunk()
+    local best, bestd
+    local tx, ty = self:unproject(self.camx, self.camy)
+    for index in pairs(self.dirtyChunks) do
+        local dx = (index % self.across + 0.5) * CHUNK - tx
+        local dy = (index // self.across + 0.5) * CHUNK - ty
+        local d = dx * dx + dy * dy
+        if not bestd or d < bestd then best, bestd = index, d end
+    end
+    if best then
+        self.dirtyChunks[best] = nil
+        self:buildChunk(best)
+    end
+end
+
+-- units
+function W2:unit(o)
+    o = o or {}
+    local u = { x = o.x or 0.5, y = o.y or 0.5, speed = o.speed or 3, size = o.size or 0.8, color = o.color or "#E53935",
+        sprite = o.sprite, idle = o.idle, walk = o.walk, team = o.team, data = o.data, t = 0 }
+    self.units[#self.units + 1] = u
+    self.dirty = true
+    return u
+end
+
+function W2:remove(unit)
+    for i, u in ipairs(self.units) do
+        if u == unit then
+            u.dead = true
+            table.remove(self.units, i)
+            self.dirty = true
+            return true
+        end
+    end
+    return false
+end
+
+function W2:anim(name, def) self.anims[name] = def end
+
+function W2:frameOf(u)
+    local def = self.anims[(u.path and u.walk or u.idle) or ""]
+    if not def then return u.sprite end
+    local n = #def.frames
+    local i = math.floor(u.t * (def.fps or 8))
+    if def.loop == false then i = math.min(i, n - 1) else i = i % n end
+    return def.frames[i + 1]
+end
+
+function W2:selected()
+    local out = {}
+    for _, u in ipairs(self.units) do if u.selected then out[#out + 1] = u end end
+    return out
+end
+
+function W2:clearSelection()
+    for _, u in ipairs(self.units) do u.selected = false end
+    self.dirty = true
+end
+
+function W2:selectAll()
+    local n = 0
+    for _, u in ipairs(self.units) do
+        u.selected = self.team == nil or u.team == self.team
+        if u.selected then n = n + 1 end
+    end
+    self.dirty = true
+    return n
+end
+
+function W2:selectRect(x1, y1, x2, y2)
+    if x1 > x2 then x1, x2 = x2, x1 end
+    if y1 > y2 then y1, y2 = y2, y1 end
+    local n = 0
+    for _, u in ipairs(self.units) do
+        local sx, sy = self:toScreen(u.x, u.y)
+        u.selected = sx >= x1 and sx <= x2 and sy >= y1 and sy <= y2 and (self.team == nil or u.team == self.team)
+        if u.selected then n = n + 1 end
+    end
+    self.dirty = true
+    return n
+end
+
+-- sends the units to free cells around the target, so a group does not pile up on one spot
+function W2:order(tx, ty, units)
+    units = units or self:selected()
+    if #units == 0 then return 0 end
+    local w = self.width
+    local sx, sy = clamp(math.floor(tx), 0, w - 1), clamp(math.floor(ty), 0, self.height - 1)
+    local open, seen, head, spots = { { sx, sy } }, { [sy * w + sx] = true }, 1, {}
+    while open[head] and #spots < #units do
+        local x, y = open[head][1], open[head][2]
+        head = head + 1
+        if not self:blocked(x, y) then spots[#spots + 1] = { x + 0.5, y + 0.5 } end
+        for _, d in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
+            local nx, ny = x + d[1], y + d[2]
+            if self:inside(nx, ny) and not seen[ny * w + nx] then
+                seen[ny * w + nx] = true
+                open[#open + 1] = { nx, ny }
+            end
+        end
+    end
+    for i, u in ipairs(units) do
+        local spot = spots[i]
+        if spot then
+            u.goal = spot
+            self.queueEnd = self.queueEnd + 1
+            self.queue[self.queueEnd] = u
+        end
+    end
+    return #spots
+end
+
+-- paths are searched a few at a time (about 5 ms per update), so a big order does not freeze a tick
+function W2:paths()
+    local t0 = kb.clock()
+    while self.queueStart <= self.queueEnd do
+        local u = self.queue[self.queueStart]
+        self.queue[self.queueStart] = nil
+        self.queueStart = self.queueStart + 1
+        if u.goal and not u.dead then
+            u.path = self.grid:find(u.x, u.y, u.goal[1], u.goal[2], { radius = 3 })
+            u.step, u.goal = 2, nil
+            self.dirty = true
+            if kb.clock() - t0 >= 5 then break end
+        end
+    end
+end
+
+function W2:move(dt)
+    for _, u in ipairs(self.units) do
+        local p = u.path and u.path[u.step]
+        if p then
+            local dx, dy = p.x - u.x, p.z - u.y
+            local d, far = math.sqrt(dx * dx + dy * dy), u.speed * dt
+            local side = self.mode == "iso" and dx - dy or dx
+            if math.abs(side) > 0.01 then u.left = side < 0 end
+            if d <= far then
+                u.x, u.y, u.step = p.x, p.z, u.step + 1
+                if not u.path[u.step] then u.path, u.t = nil, 0 end
+            else
+                u.x, u.y = u.x + dx / d * far, u.y + dy / d * far
+            end
+            self.dirty = true
+        elseif u.path then
+            u.path, u.t = nil, 0
+            self.dirty = true
+        end
+        u.t = u.t + dt
+        local frame = self:frameOf(u)
+        if frame ~= u.frame then u.frame, self.dirty = frame, true end
+    end
+end
+
+local NONE = {}
+
+function W2:separate()
+    local w, cells = self.width, {}
+    for _, u in ipairs(self.units) do
+        local key = math.floor(u.y) * w + math.floor(u.x)
+        local list = cells[key]
+        if list then list[#list + 1] = u else cells[key] = { u } end
+    end
+    for i, a in ipairs(self.units) do
+        local cx, cy = math.floor(a.x), math.floor(a.y)
+        for oy = -1, 1 do
+            for ox = -1, 1 do
+                for _, b in ipairs(cells[(cy + oy) * w + cx + ox] or NONE) do
+                    if a ~= b then
+                        local dx, dy = a.x - b.x, a.y - b.y
+                        local d, want = math.sqrt(dx * dx + dy * dy), (a.size + b.size) * 0.35
+                        if d < want then
+                            if d < 0.001 then dx, dy, d = math.cos(i), math.sin(i), 1 end
+                            local push = (want - d) * 0.25
+                            local nx, ny = a.x + dx / d * push, a.y + dy / d * push
+                            if not self:blocked(math.floor(nx), math.floor(ny)) then
+                                a.x, a.y, self.dirty = nx, ny, true
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- buildings (for city games): a box on the map that blocks its cells
+function W2:canPlace(x, y, w, h)
+    for cy = y, y + h - 1 do
+        for cx = x, x + w - 1 do
+            if self:blocked(cx, cy) then return false end
+        end
+    end
+    for _, u in ipairs(self.units) do
+        if u.x >= x and u.x < x + w and u.y >= y and u.y < y + h then return false end
+    end
+    return true
+end
+
+function W2:building(o)
+    local x, y, w, h = math.floor(o.x), math.floor(o.y), o.w or 2, o.h or 2
+    if not self:canPlace(x, y, w, h) then return nil end
+    for cy = y, y + h - 1 do
+        for cx = x, x + w - 1 do self:block(cx, cy, true) end
+    end
+    local b = { x = x, y = y, w = w, h = h, color = o.color or "#B0855A", tall = o.tall or self.tile, sprite = o.sprite, data = o.data }
+    self.buildings[#self.buildings + 1] = b
+    self.dirty = true
+    return b
+end
+
+function W2:removeBuilding(building)
+    for i, b in ipairs(self.buildings) do
+        if b == building then
+            for cy = b.y, b.y + b.h - 1 do
+                for cx = b.x, b.x + b.w - 1 do self:block(cx, cy, false) end
+            end
+            table.remove(self.buildings, i)
+            self.dirty = true
+            return true
+        end
+    end
+    return false
+end
+
+function W2:drawBuilding(out, b)
+    local x0, y0, x1, y1 = b.x, b.y, b.x + b.w, b.y + b.h
+    local color, tall = rgb(b.color), b.tall
+    local ax, ay = self:project(x0, y0)
+    local bx, by = self:project(x1, y0)
+    local cx, cy = self:project(x1, y1)
+    local dx, dy = self:project(x0, y1)
+    if b.sprite and self.atlas then
+        local z = self:depth(b.x + b.w * 0.5, b.y + b.h * 0.5)
+        if self.mode == "iso" then rect(out, dx, cy - (bx - dx), bx, cy, z, WHITE, 1, self:uv(b.sprite))
+        else rect(out, ax, ay, cx, cy, z, WHITE, 1, self:uv(b.sprite)) end
+    elseif self.mode == "iso" then
+        local za, zb, zc, zd = self:depth(x0, y0), self:depth(x1, y0), self:depth(x1, y1), self:depth(x0, y1)
+        quad(out, dx, dy - tall, zd, cx, cy - tall, zc, cx, cy, zc, dx, dy, zd, color, 0.6, 0)
+        quad(out, cx, cy - tall, zc, bx, by - tall, zb, bx, by, zb, cx, cy, zc, color, 0.8, 0)
+        quad(out, ax, ay - tall, za, bx, by - tall, zb, cx, cy - tall, zc, dx, dy - tall, zd, color, 1.1, 0)
+    else
+        local z, edge = self:depth(b.x + b.w * 0.5, b.y + b.h * 0.5), self.tile * 0.15
+        quad(out, ax, ay, z, bx, by, z, cx, cy, z, dx, dy, z, color, 0.65, 0)
+        rect(out, ax + edge, ay + edge, cx - edge, cy - edge, z - 0.001, color, 0)
+    end
+end
+
+function W2:draw()
+    local out, t = self.sprites, self.tile
+    out.n = 0
+    for _, b in ipairs(self.buildings) do self:drawBuilding(out, b) end
+    local halfw, halfh = self.vw * 0.5 / self.zoom + t * 2, self.vh * 0.5 / self.zoom + t * 2
+    local iso = self.mode == "iso"
+    local ring = rgb("#FFEB3B")
+    for _, u in ipairs(self.units) do
+        local px, py = self:project(u.x, u.y)
+        if math.abs(px - self.camx) < halfw and math.abs(py - self.camy) < halfh then
+            local s, z = u.size * t, self:depth(u.x, u.y)
+            if u.selected then
+                local rx, ry = s * 0.65, iso and s * 0.35 or s * 0.65
+                rect(out, px - rx, py - ry, px + rx, py + ry, z + 0.004, ring, 3)
+            end
+            local top = iso and py - s or py - s * 0.5
+            if u.frame and self.atlas then
+                local u0, v0, u1, v1 = self:uv(u.frame)
+                if u.left then u0, u1 = u1, u0 end
+                rect(out, px - s * 0.5, top, px + s * 0.5, top + s, z, WHITE, 1, u0, v0, u1, v1)
+            else
+                if u.path then top = top - math.abs(math.sin(u.t * 12)) * s * 0.12 end
+                rect(out, px - s * 0.4, top + s * 0.1, px + s * 0.4, top + s * 0.9, z, rgb(u.color), 2)
+            end
+        end
+    end
+    if self.box then
+        local ax, ay = (self.box[1] - self.vw * 0.5) / self.zoom + self.camx, (self.box[2] - self.vh * 0.5) / self.zoom + self.camy
+        local bx, by = (self.box[3] - self.vw * 0.5) / self.zoom + self.camx, (self.box[4] - self.vh * 0.5) / self.zoom + self.camy
+        if ax > bx then ax, bx = bx, ax end
+        if ay > by then ay, by = by, ay end
+        local e = 2 / self.zoom
+        rect(out, ax, ay, bx, ay + e, -0.95, WHITE, 0)
+        rect(out, ax, by - e, bx, by, -0.95, WHITE, 0)
+        rect(out, ax, ay, ax + e, by, -0.95, WHITE, 0)
+        rect(out, bx - e, ay, bx, by, -0.95, WHITE, 0)
+    end
+    kb.glTile(self.layer, "s", mesh(out))
+end
+
+-- gestures: tap, one finger drag = pan, hold then drag = selection box, two fingers = zoom
+function W2:tap(sx, sy)
+    local best, bestd
+    for _, u in ipairs(self.units) do
+        if self.team == nil or u.team == self.team then
+            local ux, uy = self:toScreen(u.x, u.y)
+            if self.mode == "iso" then uy = uy - u.size * self.tile * self.zoom * 0.5 end
+            local d = (ux - sx) ^ 2 + (uy - sy) ^ 2
+            local reach = math.max(16, u.size * self.tile * self.zoom * 0.6)
+            if d <= reach * reach and (not bestd or d < bestd) then best, bestd = u, d end
+        end
+    end
+    if best then
+        self:clearSelection()
+        best.selected = true
+        return "select", 1
+    end
+    local tx, ty = self:toTile(sx, sy)
+    if #self:selected() > 0 then
+        self:order(tx, ty)
+        return "order", tx, ty
+    end
+    return "tap", tx, ty
+end
+
+function W2:twoFingers()
+    local a, b
+    for _, f in pairs(self.fingers) do
+        if not a then a = f elseif not b then b = f end
+    end
+    return a, b
+end
+
+-- feed it every "touch" event; returns "select", count / "order", x, y / "tap", x, y / nil
+function W2:touch(e)
+    local id = e.pointer
+    if e.type == "cancel" then
+        self.fingers, self.count, self.gesture, self.box, self.dirty = {}, 0, nil, nil, true
+    elseif e.type == "down" then
+        if not self.fingers[id] then self.count = self.count + 1 end
+        self.fingers[id] = { x = e.x, y = e.y, sx = e.x, sy = e.y, t = kb.clock() }
+        if self.count == 1 then self.gesture = "tap"
+        else self.gesture, self.box, self.dirty = "pinch", nil, true end
+    elseif e.type == "move" then
+        local f = self.fingers[id]
+        if not f then return end
+        if self.gesture == "pinch" then
+            local a, b = self:twoFingers()
+            if not b then return end
+            local od = math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+            local ox, oy = (a.x + b.x) * 0.5, (a.y + b.y) * 0.5
+            f.x, f.y = e.x, e.y
+            local nd = math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+            local nx, ny = (a.x + b.x) * 0.5, (a.y + b.y) * 0.5
+            local wx = (ox - self.vw * 0.5) / self.zoom + self.camx
+            local wy = (oy - self.vh * 0.5) / self.zoom + self.camy
+            local zoom = clamp(self.zoom * (od > 1 and nd / od or 1), self.minZoom, self.maxZoom)
+            self:camera(wx - (nx - self.vw * 0.5) / zoom, wy - (ny - self.vh * 0.5) / zoom, zoom)
+            return
+        end
+        if self.gesture == "tap" and (e.x - f.sx) ^ 2 + (e.y - f.sy) ^ 2 > 100 then
+            self.gesture = kb.clock() - f.t >= 300 and "box" or "pan"
+        end
+        if self.gesture == "pan" then
+            self:camera(self.camx - (e.x - f.x) / self.zoom, self.camy - (e.y - f.y) / self.zoom)
+        elseif self.gesture == "box" then
+            self.box, self.dirty = { f.sx, f.sy, e.x, e.y }, true
+        end
+        f.x, f.y = e.x, e.y
+    elseif e.type == "up" then
+        if not self.fingers[id] then return end
+        self.fingers[id], self.count = nil, self.count - 1
+        if self.count > 0 then
+            self.gesture = "wait"
+            return
+        end
+        local gesture, box = self.gesture, self.box
+        self.gesture, self.box, self.dirty = nil, nil, true
+        if gesture == "box" and box and (math.abs(box[3] - box[1]) > 10 or math.abs(box[4] - box[2]) > 10) then
+            return "select", self:selectRect(box[1], box[2], box[3], box[4])
+        end
+        if gesture == "tap" or gesture == "box" then return self:tap(e.x, e.y) end
+    end
+end
+
+-- call from a timer; dt in seconds
+function W2:update(dt)
+    if self.gesture == "tap" then
+        local f = self:twoFingers()
+        if f and kb.clock() - f.t >= 300 then
+            self.gesture, self.box, self.dirty = "box", { f.sx, f.sy, f.sx, f.sy }, true
+        end
+    end
+    self:paths()
+    self:move(dt)
+    self:separate()
+    self:nextChunk()
+    self:nextChunk()
+    if self.moved then
+        self.moved, self.dirty = false, true
+        kb.glUniforms(self.layer, self:uniforms())
+        kb.glTileView(self.layer, { self.camx, self.camy, 0 }, math.sqrt(self.vw ^ 2 + self.vh ^ 2) * 0.5 / self.zoom + self.tile)
+    end
+    if self.dirty then
+        self.dirty = false
+        self:draw()
+    end
+end
+
+function W2:setMode(mode)
+    local tx, ty = self:unproject(self.camx, self.camy)
+    self.mode = mode == "iso" and "iso" or "top"
+    self:centerOn(tx, ty)
+    for i = 0, self.chunks - 1 do self.dirtyChunks[i] = true end
+    self.dirty = true
+end
+
+function W2:destroy()
+    kb.glTileClear(self.layer)
+    self.grid:free()
+end
+
+return function(o)
+    o = o or {}
+    local size = kb.keyboardSize()
+    local width, height = clamp(math.floor(o.width or 64), 1, 256), clamp(math.floor(o.height or 64), 1, 256)
+    local self = setmetatable({
+        width = width, height = height, tile = o.tile or 32, mode = o.mode == "iso" and "iso" or "top",
+        layer = o.layer or "world2d", atlas = o.atlas, cols = o.cols or 8, rows = o.rows or 8, team = o.team,
+        fps = o.fps or 30, scale = o.scale or 1, clear = o.clear or "#101418",
+        minZoom = o.minZoom or 0.4, maxZoom = o.maxZoom or 3, zoom = o.zoom or 1, camx = 0, camy = 0,
+        vw = size.width, vh = size.height,
+        ground = {}, solid = {}, units = {}, buildings = {}, anims = {}, dirtyChunks = {}, sprites = batch(),
+        queue = {}, queueStart = 1, queueEnd = 0, fingers = {}, count = 0,
+    }, W2)
+    self.grid = kb.path.grid({ width = width, height = height, cell = 1, x = 0, z = 0 })
+    self.across = (width + CHUNK - 1) // CHUNK
+    self.chunks = self.across * ((height + CHUNK - 1) // CHUNK)
+    for i = 0, self.chunks - 1 do self.dirtyChunks[i] = true end
+    kb.glTileClear(self.layer)
+    self:centerOn(width * 0.5, height * 0.5)
+    self:draw()   -- first in the set, so the units are always the first thing uploaded
+    return self
+end
+]==]
+    local make
+    kb.world2d = { new = function(options)
+        if not make then make = assert(load(source, "=world2d"))() end
+        return make(options)
+    end }
+end
