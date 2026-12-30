@@ -122,6 +122,8 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
         "world:line, outline, text, ambient, light, removeLight. Check kb.supports(\"world2dDepth\"). Example: world2d_depth.lua. " +
         "Terrain (12.3.0 beta 14): world:setTile(x, y, \"water\" or \"road\"), removeRoad, road, setLevel, level, hill, plateau, groundAt. " +
         "Check kb.supports(\"world2dTerrain\"). Example: world2d_terrain.lua. " +
+        "Physics for side view games (12.3.0 beta 15): world:gravity, body, removeBody, trigger, removeTrigger; body.vx, vy, onGround. " +
+        "Check kb.supports(\"world2dPhysics\"). Example: world2d_physics.lua. " +
         "Full reference: read_docs, doc plugins, query world2d."
     val world2dKit = McpTool(
         "world2d_kit", "2D world reference", "Explains kb.world2d: tile maps, units, buildings, top-down and isometric.",

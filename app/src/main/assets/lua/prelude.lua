@@ -1934,6 +1934,143 @@ function W2:touch(e)
 end
 
 -- call from a timer; dt in seconds
+-- 12.3.0 beta 15: physics. A body is a box (x, y = its centre, in tiles) that falls, stops at blocked cells and
+-- reports triggers and touches. Gravity is in tiles per second per second, and +y is down the screen
+function W2:gravity(x, y) self.gx, self.gy = x or 0, y or 0 end
+
+function W2:body(o)
+    o = o or {}
+    local w, h = o.w or o.size or 0.8, o.h or o.size or 0.8
+    local b = { x = o.x or 0.5, y = o.y or 0.5, w = w, h = h, vx = o.vx or 0, vy = o.vy or 0,
+        gravity = o.gravity or 1, bounce = o.bounce or 0, onTouch = o.onTouch, data = o.data,
+        onGround = false, hitWall = false, touching = {} }
+    local shape = o.shape
+    if not o.sprite then shape = shape or "rect" end
+    b.look = self:sprite({ x = b.x, y = b.y, w = w, h = h, sprite = o.sprite, sheet = o.sheet, shape = shape, color = o.color or "#E5484D" })
+    self.bodies[#self.bodies + 1] = b
+    return b
+end
+
+function W2:removeBody(body)
+    for i, b in ipairs(self.bodies) do
+        if b == body then
+            table.remove(self.bodies, i)
+            body.dead = true
+            self:removeSprite(body.look)
+            for _, other in ipairs(self.bodies) do other.touching[body] = nil end
+            for _, t in ipairs(self.triggers) do t.inside[body] = nil end
+            return true
+        end
+    end
+    return false
+end
+
+-- an area that reports bodies: x, y is its top left corner
+function W2:trigger(o)
+    local t = { x = o.x or 0, y = o.y or 0, w = o.w or 1, h = o.h or 1, onEnter = o.onEnter, onExit = o.onExit, data = o.data, inside = {} }
+    self.triggers[#self.triggers + 1] = t
+    return t
+end
+
+function W2:removeTrigger(trigger)
+    for i, t in ipairs(self.triggers) do
+        if t == trigger then
+            table.remove(self.triggers, i)
+            t.dead = true
+            return true
+        end
+    end
+    return false
+end
+
+-- the first blocked cell under a box, or nothing
+function W2:hits(x, y, w, h)
+    for cy = math.floor(y - h / 2 + 1e-6), math.floor(y + h / 2 - 1e-6) do
+        for cx = math.floor(x - w / 2 + 1e-6), math.floor(x + w / 2 - 1e-6) do
+            if self:blocked(cx, cy) then return cx, cy end
+        end
+    end
+end
+
+-- one small move along one axis; true if a cell stopped it
+function W2:slide(b, dx, dy)
+    local x, y = b.x + dx, b.y + dy
+    local cx, cy = self:hits(x, y, b.w, b.h)
+    if not cx then
+        b.x, b.y = x, y
+        return false
+    end
+    if dx > 0 then b.x = cx - b.w / 2
+    elseif dx < 0 then b.x = cx + 1 + b.w / 2
+    elseif dy > 0 then b.y = cy - b.h / 2
+    else b.y = cy + 1 + b.h / 2 end
+    return true
+end
+
+local function overlaps(a, x, y, w, h)
+    return math.abs(a.x - x) * 2 < a.w + w and math.abs(a.y - y) * 2 < a.h + h
+end
+
+function W2:physics(dt)
+    if dt <= 0 then return end
+    dt = math.min(dt, 0.1)
+    for _, b in ipairs(self.bodies) do
+        b.vx = clamp(b.vx + self.gx * b.gravity * dt, -40, 40)
+        b.vy = clamp(b.vy + self.gy * b.gravity * dt, -40, 40)
+        b.onGround, b.hitWall = false, false
+        if self:hits(b.x, b.y, b.w, b.h) then
+            b.vx, b.vy = 0, 0   -- inside a block: it stays put
+        else
+            -- small steps, so a fast body cannot jump through a wall
+            local n = math.max(1, math.ceil(math.max(math.abs(b.vx), math.abs(b.vy)) * dt / 0.4))
+            local sx, sy = b.vx * dt / n, b.vy * dt / n
+            for _ = 1, n do
+                if sx ~= 0 and self:slide(b, sx, 0) then
+                    b.hitWall = true
+                    b.vx, sx = -b.vx * b.bounce, 0
+                end
+                if sy ~= 0 and self:slide(b, 0, sy) then
+                    if sy * self.gy > 0 then b.onGround = true end
+                    if math.abs(b.vy) > 1 then b.vy = -b.vy * b.bounce else b.vy = 0 end
+                    sy = 0
+                end
+            end
+        end
+        local d = rawget(b.look, "_d")
+        if d and (d.x ~= b.x or d.y ~= b.y) then
+            d.x, d.y = b.x, b.y
+            self:pushSprite(b.look)
+        end
+    end
+    -- callbacks run after the loops, so a script may remove bodies and triggers in them
+    local calls = {}
+    for _, t in ipairs(self.triggers) do
+        for _, b in ipairs(self.bodies) do
+            local now = overlaps(b, t.x + t.w / 2, t.y + t.h / 2, t.w, t.h)
+            if now ~= (t.inside[b] == true) then
+                t.inside[b] = now or nil
+                local fn
+                if now then fn = t.onEnter else fn = t.onExit end
+                if fn then calls[#calls + 1] = { fn, b, t } end
+            end
+        end
+    end
+    for _, a in ipairs(self.bodies) do
+        if a.onTouch then
+            for _, b in ipairs(self.bodies) do
+                if a ~= b then
+                    local now = overlaps(a, b.x, b.y, b.w, b.h)
+                    if now and not a.touching[b] then calls[#calls + 1] = { a.onTouch, a, b } end
+                    a.touching[b] = now or nil
+                end
+            end
+        end
+    end
+    for _, c in ipairs(calls) do
+        if not c[2].dead and not c[3].dead then c[1](c[2], c[3]) end
+    end
+end
+
 function W2:update(dt)
     if self.gesture == "tap" then
         local f = self:twoFingers()
@@ -1962,6 +2099,7 @@ function W2:update(dt)
         kb.glUniforms(self.layer, self:uniforms())
         kb.glTileView(self.layer, { self.camx, self.camy, 0 }, math.sqrt(self.vw ^ 2 + self.vh ^ 2) * 0.5 / self.zoom + self.tile)
     end
+    if self.bodies[1] then self:physics(dt) end
     self:step(dt)
     if self.collide then self:separate() end
 end
@@ -1999,6 +2137,7 @@ return function(o)
         sheets = o.sheets or {}, props = {}, freeProps = {}, propCount = 0,
         relief = o.relief == true, sun = { x = o.sun and o.sun.x or 0.6, y = o.sun and o.sun.y or 0.35 },
         lights = {}, dark = { 1, 1, 1 }, timed = {},
+        bodies = {}, triggers = {}, gx = 0, gy = o.gravity or 20,
         levels = {}, top = 0, hard = {}, under = {}, wet = {}, wetCount = 0, grass = o.grass or "#4C8C3F",
     }, W2)
     if self.relief then kb.log(string.format("world2d: relief on, sun %.2f %.2f", self.sun.x, self.sun.y)) end

@@ -496,6 +496,8 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     /** Buffers of the streamed tiles on the GPU, by tile. At most TILE_UPLOADS_PER_FRAME new ones per frame, so a big set arrives over a few frames instead of in one hitch. */
     private val tileGpu = java.util.IdentityHashMap<TileSets.Tile<GlMesh>, IntArray>()
     private var tilesVersion = -1
+    /** 12.3.0 beta 15: buffers of a replaced tile, by tile id, drawn until the new ones are on the GPU. */
+    private val tileOld = HashMap<String, Pair<TileSets.Tile<GlMesh>, IntArray>>()
     private var tilesPending = false
     private var meshOwner: GlMesh? = null
     private var meshKey: String? = null
@@ -803,6 +805,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         dropWindowSurface()
         gpuTimer.release()
         tileGpu.clear()
+        tileOld.clear()
         tilesVersion = -1
         scene3d?.release()
         scene3d = null
@@ -1948,15 +1951,21 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         var uploaded = 0
         var pending = false
         for (tile in snap.visible) {
+            var mesh = tile.mesh
             var ids = tileGpu[tile]
             if (ids == null) {
                 if (uploaded >= TILE_UPLOADS_PER_FRAME && !tile.last) {
                     pending = true
-                    continue
+                    // a replaced tile shows its old mesh for now; only a brand new one waits unseen
+                    val old = tileOld[tile.id] ?: continue
+                    mesh = old.first.mesh
+                    ids = old.second
+                } else {
+                    ids = createBuffers(tile.mesh)
+                    tileGpu[tile] = ids
+                    uploaded++
+                    tileOld.remove(tile.id)?.let { GLES20.glDeleteBuffers(it.second.size, it.second, 0) }
                 }
-                ids = createBuffers(tile.mesh)
-                tileGpu[tile] = ids
-                uploaded++
             }
             if (tile.last) {
                 // see-through: mixed with what is behind it and not written to the depth buffer
@@ -1964,7 +1973,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
                 GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
                 GLES20.glDepthMask(false)
             }
-            issueDraw(item, tile.mesh, ids)
+            issueDraw(item, mesh, ids)
             if (tile.last) {
                 GLES20.glDepthMask(true)
                 if (!item.blend) GLES20.glDisable(GLES20.GL_BLEND)
@@ -1973,18 +1982,31 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         tilesPending = pending
     }
 
-    /** Deletes the GPU buffers of tiles that are not in [keep] any more (removed or replaced). */
+    /** Deletes the GPU buffers of removed tiles. Those of a replaced tile move to [tileOld]. */
     private fun freeTiles(keep: List<TileSets.Tile<GlMesh>>) {
-        if (tileGpu.isEmpty()) return
+        if (tileGpu.isEmpty() && tileOld.isEmpty()) return
         val alive = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<TileSets.Tile<GlMesh>, Boolean>())
         alive.addAll(keep)
+        val kept = HashSet<String>()
+        for (tile in keep) kept.add(tile.id)
+        val gone = tileOld.entries.iterator()
+        while (gone.hasNext()) {
+            val e = gone.next()
+            if (e.key !in kept) {
+                GLES20.glDeleteBuffers(e.value.second.size, e.value.second, 0)
+                gone.remove()
+            }
+        }
         val it = tileGpu.entries.iterator()
         while (it.hasNext()) {
             val e = it.next()
-            if (e.key !in alive) {
-                GLES20.glDeleteBuffers(e.value.size, e.value, 0)
-                it.remove()
-            }
+            val tile = e.key
+            val ids = e.value
+            if (tile in alive) continue
+            if (tile.id in kept) {
+                tileOld.put(tile.id, tile to ids)?.let { old -> GLES20.glDeleteBuffers(old.second.size, old.second, 0) }
+            } else GLES20.glDeleteBuffers(ids.size, ids, 0)
+            it.remove()
         }
     }
 }

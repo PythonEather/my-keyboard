@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta15
+
+- `kb.world2d` got physics for side view games: gravity, bodies that collide with blocked cells, bounce, triggers and touch events. New demo: `world2d_physics.lua`.
+- Fixed: a chunk of a `kb.world2d` map could flicker when terrain was raised or lowered. A changed piece now keeps showing its old picture until the new one is ready. Mods need no changes.
+
 ## 12.3.0beta14
 
 - `kb.world2d` (2D and 2.5D) got terrain: hills, cliffs, animated water and roads that connect themselves. Units walk over hills, cannot climb cliffs or enter water, and drive 1.5 times faster on roads. A road over water is a bridge.

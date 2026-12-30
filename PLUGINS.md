@@ -1867,6 +1867,16 @@ Check `kb.supports("world2dDepth")`. Example: [`world2d_depth.lua`](app/src/main
 
 `line`, `outline` and `text` return a handle with `.remove()`. The 8 lights nearest the camera are drawn. Light is worked out at tile and sprite corners, so keep a radius of 2 tiles or more. Windows light up in the dark.
 
+### Physics: gravity, collision and triggers (12.3.0 beta 15)
+
+Check `kb.supports("world2dPhysics")`. Example: [`world2d_physics.lua`](app/src/main/assets/examples/world2d_physics.lua). It is made for side view games in the `"top"` mode, where +y is down the screen.
+
+- `world:body({ x, y, w, h, color, sprite, sheet, bounce, gravity, onTouch })`: a box that falls and stops at blocked cells. `x, y` is its centre in tiles. Set `body.vx` and `body.vy` to move it. `body.onGround` and `body.hitWall` tell what it hit.
+- `world:gravity(x, y)`: tiles per second per second. The default is 0, 20 (`gravity` in `world2d.new` sets y).
+- `world:trigger({ x, y, w, h, onEnter, onExit })`: an area (`x, y` is its top left corner). Both callbacks get the body and the trigger.
+- `onTouch(body, other)` runs when two bodies start to overlap. Bodies do not push each other.
+- `world:removeBody(body)`, `world:removeTrigger(trigger)`. Physics runs inside `world:update(dt)`.
+
 ### Terrain: hills, cliffs, water and roads (12.3.0 beta 14)
 
 Check `kb.supports("world2dTerrain")`. Example: [`world2d_terrain.lua`](app/src/main/assets/examples/world2d_terrain.lua).
