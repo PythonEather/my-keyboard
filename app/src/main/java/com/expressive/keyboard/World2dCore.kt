@@ -1,0 +1,372 @@
+package com.expressive.keyboard
+
+/*
+ * 12.3.0 beta 7: the units of kb.world2d. Walking along paths and flow fields, animation and the sprite lists are done here;
+ * the script only gives orders. The script sends what changed as one flat list of numbers ([sync]), then asks for a [step].
+ * No Android classes here, so it is unit-tested on a plain JVM.
+ */
+class World2dCore(val width: Int, val height: Int) {
+
+    private class Field(val dist: IntArray, val near: Int, val version: Int) {
+        /** next cell downhill: -2 not looked up yet, -1 none */
+        val next = IntArray(dist.size) { -2 }
+    }
+
+    private class Anim(val fps: Double, val loop: Boolean, val frames: IntArray)
+
+    private class Walker {
+        var alive = false
+        var x = 0.0
+        var y = 0.0
+        var t = 0.0
+        var speed = 3.0
+        var size = 0.8
+        var r = 1f
+        var g = 1f
+        var b = 1f
+        var sprite = 0
+        var idle = 0
+        var walk = 0
+        var frame = 0
+        var selected = false
+        var moving = false
+        var left = false
+        var field: Field? = null
+        var asked = false
+        var path: DoubleArray? = null
+        var at = 0
+    }
+
+    /** One drawn frame: 4 numbers per sprite in [rect], [uv] and [color], 1 in [z]. Fresh arrays each time, the GL thread keeps them. */
+    class Sprites(val count: Int, val rect: FloatArray, val uv: FloatArray, val color: FloatArray, val z: FloatArray)
+
+    class View(
+        val camx: Double, val camy: Double, val zoom: Double, val vw: Double, val vh: Double,
+        val tile: Double, val iso: Boolean, val cols: Int, val rows: Int, val atlas: Boolean,
+        /** selection box in screen units (x1, y1, x2, y2), or null */
+        val box: DoubleArray?,
+    )
+
+    class Result(val needPath: IntArray, val arrived: IntArray, val sprites: Sprites?)
+
+    private val solid = BooleanArray(width * height)
+    private var mapVersion = 0
+    private var walkers = ArrayList<Walker>()
+    private val fields = HashMap<Int, Field>()
+    private val anims = HashMap<Int, Anim>()
+    private var dirty = true
+
+    private var rect = FloatArray(64)
+    private var uvs = FloatArray(64)
+    private var colors = FloatArray(64)
+    private var depths = FloatArray(16)
+    private var count = 0
+
+    private fun walker(slot: Int): Walker {
+        require(slot in 0 until MAX_UNITS) { "world2d: at most $MAX_UNITS units" }
+        while (walkers.size <= slot) walkers.add(Walker())
+        return walkers[slot]
+    }
+
+    /** Records one after another, each starts with its kind. */
+    fun sync(data: DoubleArray) {
+        var i = 0
+        fun next(): Double = data[i++]
+        fun int(): Int = next().toInt()
+        while (i < data.size) {
+            when (val kind = int()) {
+                CELL -> {
+                    val cell = int()
+                    val on = int() != 0
+                    if (cell in solid.indices) { solid[cell] = on; mapVersion++ }
+                }
+                UNIT -> {
+                    val u = walker(int())
+                    u.alive = true
+                    u.x = next(); u.y = next(); u.speed = next(); u.size = next()
+                    u.r = next().toFloat(); u.g = next().toFloat(); u.b = next().toFloat()
+                    u.sprite = int(); u.idle = int(); u.walk = int(); u.selected = int() != 0
+                    u.t = 0.0; u.frame = u.sprite; u.moving = false; u.left = false
+                    u.field = null; u.asked = false; u.path = null; u.at = 0
+                }
+                REMOVE -> {
+                    val u = walker(int())
+                    u.alive = false; u.field = null; u.path = null
+                }
+                SET -> {
+                    val u = walker(int())
+                    val what = int()
+                    val v = next()
+                    when (what) {
+                        1 -> u.x = v
+                        2 -> u.y = v
+                        3 -> u.speed = v
+                        4 -> u.size = v
+                        6 -> u.sprite = v.toInt()
+                        7 -> u.idle = v.toInt()
+                        8 -> u.walk = v.toInt()
+                        9 -> u.selected = v != 0.0
+                    }
+                }
+                COLOR -> {
+                    val u = walker(int())
+                    u.r = next().toFloat(); u.g = next().toFloat(); u.b = next().toFloat()
+                }
+                PATH -> {
+                    val u = walker(int())
+                    val n = int()
+                    u.path = if (n > 0) DoubleArray(n * 2) { next() } else null
+                    u.at = 0
+                    if (n > 0) u.field = null
+                }
+                FOLLOW -> {
+                    val u = walker(int())
+                    u.field = fields[int()]
+                    u.asked = false
+                }
+                FIELD -> {
+                    val id = int()
+                    val source = int()
+                    val spots = IntArray(int()) { int() }
+                    flow(id, source, spots)
+                }
+                ANIM -> {
+                    val id = int()
+                    val fps = next()
+                    val loop = int() != 0
+                    anims[id] = Anim(fps, loop, IntArray(int()) { int() })
+                }
+                else -> throw IllegalArgumentException("world2d: unknown record $kind")
+            }
+            dirty = true
+        }
+        // a field no unit follows is not needed any more
+        if (fields.size > 4) {
+            val used = walkers.mapNotNullTo(HashSet()) { if (it.alive) it.field else null }
+            fields.values.retainAll(used)
+        }
+    }
+
+    /** One breadth-first search for a whole group. */
+    private fun flow(id: Int, source: Int, spots: IntArray) {
+        val dist = IntArray(width * height) { -1 }
+        if (source !in dist.indices) return
+        val queue = IntArray(width * height)
+        var head = 0
+        var tail = 0
+        dist[source] = 0
+        queue[tail++] = source
+        fun visit(cell: Int, d: Int) {
+            if (!solid[cell] && dist[cell] < 0) { dist[cell] = d; queue[tail++] = cell }
+        }
+        while (head < tail) {
+            val cell = queue[head++]
+            val x = cell % width
+            val y = cell / width
+            val d = dist[cell] + 1
+            if (x > 0) visit(cell - 1, d)
+            if (x < width - 1) visit(cell + 1, d)
+            if (y > 0) visit(cell - width, d)
+            if (y < height - 1) visit(cell + width, d)
+        }
+        var near = 0
+        for (s in spots) if (s in dist.indices) near = maxOf(near, dist[s])
+        fields[id] = Field(dist, near + 1, mapVersion)
+    }
+
+    private fun cellOf(x: Double, y: Double): Int =
+        y.toInt().coerceIn(0, height - 1) * width + x.toInt().coerceIn(0, width - 1)
+
+    private fun downhill(f: Field, cell: Int): Int {
+        val known = f.next[cell]
+        if (known != -2) return known
+        val x = cell % width
+        val y = cell / width
+        var best = if (f.dist[cell] < 0) Int.MAX_VALUE else f.dist[cell]
+        var found = -1
+        for (k in 0 until 8) {
+            val nx = x + AROUND_X[k]
+            val ny = y + AROUND_Y[k]
+            if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue
+            val far = f.dist[ny * width + nx]
+            // a diagonal step does not cut a solid corner
+            if (far >= 0 && far < best && !solid[y * width + nx] && !solid[ny * width + x]) { best = far; found = ny * width + nx }
+        }
+        f.next[cell] = found
+        return found
+    }
+
+    /** x and y of one unit. */
+    fun position(slot: Int): DoubleArray = walker(slot).let { doubleArrayOf(it.x, it.y) }
+
+    /** x, y, moving, facing left: 4 numbers per slot. */
+    fun positions(): DoubleArray {
+        val out = DoubleArray(walkers.size * 4)
+        for ((i, u) in walkers.withIndex()) {
+            out[i * 4] = u.x
+            out[i * 4 + 1] = u.y
+            out[i * 4 + 2] = if (u.moving) 1.0 else 0.0
+            out[i * 4 + 3] = if (u.left) 1.0 else 0.0
+        }
+        return out
+    }
+
+    /** Moves every unit by [dt] seconds; the sprites are null when nothing on screen changed (and [redraw] is false). */
+    fun step(dt: Double, view: View, redraw: Boolean): Result {
+        var need = IntArray(0)
+        var needs = 0
+        var done = IntArray(0)
+        var dones = 0
+        for (slot in walkers.indices) {
+            val u = walkers[slot]
+            if (!u.alive) continue
+            val f = u.field
+            if (f != null && !u.asked) {
+                val d = f.dist[cellOf(u.x, u.y)]
+                if (d < 0 || d <= f.near || f.version != mapVersion) {
+                    u.asked = true
+                    if (needs == need.size) need = need.copyOf(maxOf(16, needs * 2))
+                    need[needs++] = slot
+                }
+            }
+            if (walk(u, dt, view.iso)) {
+                if (dones == done.size) done = done.copyOf(maxOf(16, dones * 2))
+                done[dones++] = slot
+            }
+            u.t += dt
+            val frame = frameOf(u)
+            if (frame != u.frame) { u.frame = frame; dirty = true }
+        }
+        val sprites = if (dirty || redraw) draw(view) else null
+        dirty = false
+        return Result(need.copyOf(needs), done.copyOf(dones), sprites)
+    }
+
+    /** True when the unit's path is finished with. */
+    private fun walk(u: Walker, dt: Double, iso: Boolean): Boolean {
+        val f = u.field
+        val path = u.path
+        var next = if (f != null) downhill(f, cellOf(u.x, u.y)) else -1
+        fun there() = if (f != null) next >= 0 else path != null && u.at * 2 + 1 < path.size
+        if (!there()) {
+            if (!u.moving) return false
+            u.path = null; u.moving = false; u.t = 0.0; dirty = true
+            return true
+        }
+        var far = u.speed * dt
+        while (there() && far > 0) {
+            val px = if (f != null) next % width + 0.5 else path!![u.at * 2]
+            val py = if (f != null) next / width + 0.5 else path!![u.at * 2 + 1]
+            val dx = px - u.x
+            val dy = py - u.y
+            val d = Math.sqrt(dx * dx + dy * dy)
+            val side = if (iso) dx - dy else dx
+            if (Math.abs(side) > 0.01) u.left = side < 0
+            if (d <= far) {
+                u.x = px; u.y = py; far -= d
+                if (f != null) next = downhill(f, cellOf(u.x, u.y)) else u.at++
+            } else {
+                u.x += dx / d * far; u.y += dy / d * far; far = 0.0
+            }
+        }
+        u.moving = true
+        dirty = true
+        if (f == null && !there()) {
+            u.path = null; u.moving = false; u.t = 0.0
+            return true
+        }
+        return false
+    }
+
+    private fun frameOf(u: Walker): Int {
+        val anim = anims[if (u.moving && u.walk != 0) u.walk else u.idle] ?: return u.sprite
+        val n = anim.frames.size
+        if (n == 0) return u.sprite
+        var i = (u.t * anim.fps).toInt()
+        i = if (anim.loop) i % n else minOf(i, n - 1)
+        return anim.frames[maxOf(i, 0)]
+    }
+
+    private fun sprite(
+        x: Double, y: Double, w: Double, h: Double, z: Double, r: Float, g: Float, b: Float, kind: Float,
+        u0: Float = 0f, v0: Float = 1f, u1: Float = 1f, v1: Float = 0f,
+    ) {
+        if (count == depths.size) {
+            depths = depths.copyOf(count * 2)
+            rect = rect.copyOf(count * 8)
+            uvs = uvs.copyOf(count * 8)
+            colors = colors.copyOf(count * 8)
+        }
+        val a = count * 4
+        rect[a] = x.toFloat(); rect[a + 1] = y.toFloat(); rect[a + 2] = w.toFloat(); rect[a + 3] = h.toFloat()
+        uvs[a] = u0; uvs[a + 1] = v0; uvs[a + 2] = u1; uvs[a + 3] = v1
+        colors[a] = r; colors[a + 1] = g; colors[a + 2] = b; colors[a + 3] = kind
+        depths[count] = z.toFloat()
+        count++
+    }
+
+    private fun draw(v: View): Sprites {
+        count = 0
+        val t = v.tile
+        val halfw = v.vw * 0.5 / v.zoom + t * 2
+        val halfh = v.vh * 0.5 / v.zoom + t * 2
+        for (u in walkers) {
+            if (!u.alive) continue
+            val px = if (v.iso) (u.x - u.y) * t else u.x * t
+            val py = if (v.iso) (u.x + u.y) * t * 0.5 else u.y * t
+            if (Math.abs(px - v.camx) >= halfw || Math.abs(py - v.camy) >= halfh) continue
+            val s = u.size * t
+            val z = 0.6 - 1.2 * (if (v.iso) (u.x + u.y) / (width + height) else u.y / height)
+            if (u.selected) {
+                val rx = s * 0.65
+                val ry = if (v.iso) s * 0.35 else s * 0.65
+                sprite(px - rx, py - ry, rx * 2, ry * 2, z + 0.004, 1f, 235f / 255f, 59f / 255f, 3f)
+            }
+            var top = if (v.iso) py - s else py - s * 0.5
+            if (u.frame > 0 && v.atlas) {
+                val i = u.frame - 1
+                val col = i % v.cols
+                val row = i / v.cols
+                val e = 0.002
+                var u0 = ((col + e) / v.cols).toFloat()
+                var u1 = ((col + 1 - e) / v.cols).toFloat()
+                if (u.left) u0 = u1.also { u1 = u0 }
+                sprite(px - s * 0.5, top, s, s, z, 1f, 1f, 1f, 1f, u0, (1 - (row + e) / v.rows).toFloat(), u1, (1 - (row + 1 - e) / v.rows).toFloat())
+            } else {
+                if (u.moving) top -= Math.abs(Math.sin(u.t * 12)) * s * 0.12
+                sprite(px - s * 0.4, top + s * 0.1, s * 0.8, s * 0.8, z, u.r, u.g, u.b, 2f)
+            }
+        }
+        val box = v.box
+        if (box != null) {
+            var ax = (box[0] - v.vw * 0.5) / v.zoom + v.camx
+            var ay = (box[1] - v.vh * 0.5) / v.zoom + v.camy
+            var bx = (box[2] - v.vw * 0.5) / v.zoom + v.camx
+            var by = (box[3] - v.vh * 0.5) / v.zoom + v.camy
+            if (ax > bx) ax = bx.also { bx = ax }
+            if (ay > by) ay = by.also { by = ay }
+            val e = 2 / v.zoom
+            sprite(ax, ay, bx - ax + e, e, -0.95, 1f, 1f, 1f, 0f)
+            sprite(ax, by - e, bx - ax + e, e, -0.95, 1f, 1f, 1f, 0f)
+            sprite(ax, ay, e, by - ay + e, -0.95, 1f, 1f, 1f, 0f)
+            sprite(bx - e, ay, e, by - ay + e, -0.95, 1f, 1f, 1f, 0f)
+        }
+        if (count == 0) sprite(0.0, 0.0, 0.001, 0.0, 0.0, 1f, 1f, 1f, 0f)   // an empty mesh is refused
+        return Sprites(count, rect.copyOf(count * 4), uvs.copyOf(count * 4), colors.copyOf(count * 4), depths.copyOf(count))
+    }
+
+    companion object {
+        const val MAX_UNITS = 10_000
+        private const val CELL = 1
+        private const val UNIT = 2
+        private const val REMOVE = 3
+        private const val SET = 4
+        private const val COLOR = 5
+        private const val PATH = 6
+        private const val FOLLOW = 7
+        private const val FIELD = 8
+        private const val ANIM = 9
+        private val AROUND_X = intArrayOf(1, -1, 0, 0, 1, 1, -1, -1)
+        private val AROUND_Y = intArrayOf(0, 0, 1, -1, 1, -1, 1, -1)
+    }
+}

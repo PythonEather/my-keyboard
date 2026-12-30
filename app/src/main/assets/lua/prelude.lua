@@ -527,6 +527,7 @@ local W2 = {}
 W2.__index = W2
 
 local CHUNK = 16
+local CELL = 1
 
 local VERT = [[
 #version 300 es
@@ -633,31 +634,6 @@ local function mesh(b)
         aCol = { size = 4, data = b.c }, aKind = { size = 1, data = b.k } }, indices = b.i }
 end
 
--- sprites: 13 numbers each instead of a 46 number quad
-local function instances() return { r = {}, u = {}, c = {}, z = {}, n = 0 } end
-
-local function sprite(b, x, y, w, h, z, color, kind, u0, v0, u1, v1)
-    local n, r, u, c = b.n, b.r, b.u, b.c
-    local a = n * 4
-    r[a + 1], r[a + 2], r[a + 3], r[a + 4] = x, y, w, h
-    u[a + 1], u[a + 2], u[a + 3], u[a + 4] = u0 or 0, v0 or 1, u1 or 1, v1 or 0
-    c[a + 1], c[a + 2], c[a + 3], c[a + 4] = color[1], color[2], color[3], kind
-    b.z[n + 1] = z
-    b.n = n + 1
-end
-
-local CORNERS = { 0, 0, 1, 0, 1, 1, 0, 1 }
-local ORDER = { 0, 1, 2, 0, 2, 3 }
-
-local function instanced(b)
-    if b.n == 0 then sprite(b, 0, 0, 0.001, 0, 0, WHITE, 0) end
-    local n = b.n
-    trim(b.r, n * 4); trim(b.u, n * 4); trim(b.c, n * 4); trim(b.z, n)
-    return { attribs = { aPos = { size = 2, data = CORNERS }, iRect = { size = 4, divisor = 1, data = b.r },
-        iUv = { size = 4, divisor = 1, data = b.u }, iColor = { size = 4, divisor = 1, data = b.c },
-        iZ = { size = 1, divisor = 1, data = b.z } }, indices = ORDER, instances = n }
-end
-
 -- projection: tile units <-> world pixels
 function W2:project(tx, ty)
     local t = self.tile
@@ -731,6 +707,8 @@ function W2:block(x, y, on)
     on = on ~= false
     self.solid[y * self.width + x] = on or nil
     self.mapVersion = self.mapVersion + 1
+    self:push(CELL, y * self.width + x, on and 1 or 0)
+    if self.outn > 20000 then self:flush() end
     self.grid:block(x + 0.5, y + 0.5, on)
 end
 
@@ -805,11 +783,95 @@ function W2:nextChunk()
     end
 end
 
--- units
+-- units: a unit looks like a table. The app walks and draws it, so what the app needs goes there in one call per update.
+local UNIT, REMOVE, SET, COLOR, PATH, FOLLOW, FIELD, ANIM = 2, 3, 4, 5, 6, 7, 8, 9
+local NUMBER = { x = 1, y = 2, speed = 3, size = 4, sprite = 6, idle = 7, walk = 8, selected = 9 }
+local LIVE = { x = 1, y = 2, moving = 3, left = 4 }   -- changed by the app, read back when asked for
+
+function W2:push(...)
+    local out, n = self.out, self.outn
+    for i = 1, select("#", ...) do out[n + i] = (select(i, ...)) end
+    self.outn = n + select("#", ...)
+end
+
+function W2:flush()
+    if self.outn == 0 then return end
+    local out = self.out
+    self.out, self.outn = {}, 0
+    kb.world2dSync(self.layer, out)
+end
+
+function W2:animId(name)
+    if not name then return 0 end
+    local id = self.animIds[name]
+    if not id then
+        self.animCount = self.animCount + 1
+        id = self.animCount
+        self.animIds[name] = id
+    end
+    return id
+end
+
+function W2:fetch()
+    if self.posStamp ~= self.stamp then
+        self:flush()
+        self.pos, self.posStamp = kb.world2dPositions(self.layer), self.stamp
+    end
+end
+
+local UnitMT = {
+    __index = function(u, key)
+        local live = LIVE[key]
+        if live then
+            local w = rawget(u, "_w")
+            w:fetch()
+            local v = w.pos[rawget(u, "_s") * 4 + live]
+            if live > 2 then return v == 1 end
+            return v
+        end
+        return rawget(u, "_d")[key]
+    end,
+    __newindex = function(u, key, value)
+        local w, s, d = rawget(u, "_w"), rawget(u, "_s"), rawget(u, "_d")
+        if key == "x" or key == "y" then
+            w:push(SET, s, NUMBER[key], value)
+            w.pos[s * 4 + LIVE[key]] = value
+        elseif NUMBER[key] then
+            d[key] = value
+            local v = value
+            if key == "selected" then v = value and 1 or 0
+            elseif key == "idle" or key == "walk" then v = w:animId(value) end
+            w:push(SET, s, NUMBER[key], v or 0)
+        elseif key == "color" then
+            d.color = value
+            local c = rgb(value or "#E53935")
+            w:push(COLOR, s, c[1], c[2], c[3])
+        elseif key == "path" then
+            d.path = value
+            local n = value and math.max(0, #value - 1) or 0
+            w:push(PATH, s, n)
+            for i = 2, n + 1 do w:push(value[i].x, value[i].z) end
+        elseif key == "field" then
+            d.field = value
+            w:push(FOLLOW, s, value and value.id or 0)
+        elseif key ~= "moving" and key ~= "left" then
+            rawset(u, key, value)
+        end
+    end,
+}
+
 function W2:unit(o)
     o = o or {}
-    local u = { x = o.x or 0.5, y = o.y or 0.5, speed = o.speed or 3, size = o.size or 0.8, color = o.color or "#E53935",
-        sprite = o.sprite, idle = o.idle, walk = o.walk, team = o.team, data = o.data, t = 0 }
+    local d = { speed = o.speed or 3, size = o.size or 0.8, color = o.color or "#E53935",
+        sprite = o.sprite, idle = o.idle, walk = o.walk, selected = false }
+    local s = table.remove(self.freeSlots)
+    if not s then s = self.slotCount; self.slotCount = s + 1 end
+    local u = setmetatable({ _w = self, _s = s, _d = d, team = o.team, data = o.data }, UnitMT)
+    local x, y, c = o.x or 0.5, o.y or 0.5, rgb(d.color)
+    self:push(UNIT, s, x, y, d.speed, d.size, c[1], c[2], c[3], d.sprite or 0, self:animId(d.idle), self:animId(d.walk), 0)
+    local pos, a = self.pos, s * 4
+    pos[a + 1], pos[a + 2], pos[a + 3], pos[a + 4] = x, y, 0, 0
+    self.slots[s] = u
     self.units[#self.units + 1] = u
     self.dirty = true
     return u
@@ -818,9 +880,16 @@ end
 function W2:remove(unit)
     for i = #self.units, 1, -1 do
         if self.units[i] == unit then
-            local u = unit
-            u.dead = true
+            local x, y = unit.x, unit.y
+            local s, d = rawget(unit, "_s"), rawget(unit, "_d")
+            self:push(REMOVE, s)
+            self.slots[s] = nil
+            self.freeSlots[#self.freeSlots + 1] = s
             table.remove(self.units, i)
+            -- what the script still holds is a plain table with the last values
+            setmetatable(unit, nil)
+            for k, v in pairs(d) do unit[k] = v end
+            unit._w, unit._s, unit._d, unit.x, unit.y, unit.moving, unit.dead = nil, nil, nil, x, y, false, true
             self.dirty = true
             return true
         end
@@ -828,15 +897,11 @@ function W2:remove(unit)
     return false
 end
 
-function W2:anim(name, def) self.anims[name] = def end
-
-function W2:frameOf(u)
-    local def = self.anims[(u.moving and u.walk or u.idle) or ""]
-    if not def then return u.sprite end
-    local n = #def.frames
-    local i = math.floor(u.t * (def.fps or 8))
-    if def.loop == false then i = math.min(i, n - 1) else i = i % n end
-    return def.frames[i + 1]
+function W2:anim(name, def)
+    self.anims[name] = def
+    local frames = def.frames or {}
+    self:push(ANIM, self:animId(name), def.fps or 8, def.loop == false and 0 or 1, #frames)
+    for _, f in ipairs(frames) do self:push(f) end
 end
 
 function W2:selected()
@@ -846,7 +911,7 @@ function W2:selected()
 end
 
 function W2:clearSelection()
-    for _, u in ipairs(self.units) do u.selected = false end
+    for _, u in ipairs(self.units) do if u.selected then u.selected = false end end
     self.dirty = true
 end
 
@@ -907,8 +972,10 @@ function W2:order(tx, ty, units)
     local field
     if self.flowFrom and #spots >= self.flowFrom then
         local source = math.floor(spots[1][2]) * w + math.floor(spots[1][1])
-        field = { dist = { [source] = 0 }, q = { source }, head = 1, step = {}, spots = spots, version = self.mapVersion }
-        self.pending[#self.pending + 1] = field
+        self.fieldCount = self.fieldCount + 1
+        field = { id = self.fieldCount }
+        self:push(FIELD, field.id, source, #spots)
+        for _, spot in ipairs(spots) do self:push(math.floor(spot[2]) * w + math.floor(spot[1])) end
     end
     for i, u in ipairs(units) do
         local spot = spots[i]
@@ -926,64 +993,17 @@ function W2:ask(u, spot)
     self.queue[self.queueEnd] = u
 end
 
--- one breadth-first search for the whole group, a slice per update
-function W2:flows()
-    local f = self.pending[1]
-    if not f then return end
-    local w, h, solid, q, dist = self.width, self.height, self.solid, f.q, f.dist
-    local t0 = kb.clock()
-    local function visit(cell, d)
-        if not solid[cell] and not dist[cell] then dist[cell] = d; q[#q + 1] = cell end
-    end
-    while f.head <= #q do
-        local cell = q[f.head]
-        f.head = f.head + 1
-        local x, y, d = cell % w, cell // w, dist[cell] + 1
-        if x > 0 then visit(cell - 1, d) end
-        if x < w - 1 then visit(cell + 1, d) end
-        if y > 0 then visit(cell - w, d) end
-        if y < h - 1 then visit(cell + w, d) end
-        if f.head % 128 == 0 and kb.clock() - t0 >= 3 then return end
-    end
-    local near = 0
-    for _, spot in ipairs(f.spots) do
-        near = math.max(near, dist[math.floor(spot[2]) * w + math.floor(spot[1])] or 0)
-    end
-    f.near, f.done, f.q = near + 1, true, nil
-    table.remove(self.pending, 1)
-end
-
-local AROUND = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } }
-
--- the next tile downhill in the field; remembered per tile, so units share it
-function W2:downhill(f, x, y)
-    local w, solid = self.width, self.solid
-    local cell = y * w + x
-    local point = f.step[cell]
-    if point == nil then
-        local best, bx, by = f.dist[cell] or math.huge, nil, nil
-        for _, d in ipairs(AROUND) do
-            local nx, ny = x + d[1], y + d[2]
-            if self:inside(nx, ny) then
-                local far = f.dist[ny * w + nx]
-                if far and far < best and not solid[y * w + nx] and not solid[ny * w + x] then best, bx, by = far, nx, ny end
-            end
-        end
-        point = bx and { x = bx + 0.5, z = by + 0.5 } or false
-        f.step[cell] = point
-    end
-    return point or nil
-end
-
 -- paths are searched a few at a time (about 5 ms per update), so a big order does not freeze a tick
 function W2:paths()
     local t0 = kb.clock()
+    self:flush()   -- new units are known to the app before their position is read
     while self.queueStart <= self.queueEnd do
         local u = self.queue[self.queueStart]
         self.queue[self.queueStart] = nil
         self.queueStart = self.queueStart + 1
         if u.goal and not u.dead then
-            u.path = self.grid:find(u.x, u.y, u.goal[1], u.goal[2], { radius = 3 })
+            local at = kb.world2dPositions(self.layer, rawget(u, "_s"))   -- one unit only, not all of them
+            u.path = self.grid:find(at[1], at[2], u.goal[1], u.goal[2], { radius = 3 })
             u.step, u.goal, u.field = 2, nil, nil
             self.dirty = true
             if kb.clock() - t0 >= 2 then break end
@@ -991,48 +1011,27 @@ function W2:paths()
     end
 end
 
-function W2:move(dt)
-    local w, floor = self.width, math.floor
-    for _, u in ipairs(self.units) do
-        local f = u.field
-        if f and f.done then
-            -- close to the target (or the map changed): get an own short path, keep following the field until it is there
-            if not u.asked then
-                local d = f.dist[floor(u.y) * w + floor(u.x)]
-                if not d or d <= f.near or f.version ~= self.mapVersion then
-                    u.asked = true
-                    self:ask(u, u.spot)
-                end
-            end
-        else
-            f = nil
-        end
-        local p
-        if f then p = self:downhill(f, floor(u.x), floor(u.y)) else p = u.path and u.path[u.step] end
-        if p then
-            local far = u.speed * dt
-            while p and far > 0 do
-                local dx, dy = p.x - u.x, p.z - u.y
-                local d = math.sqrt(dx * dx + dy * dy)
-                local side = self.mode == "iso" and dx - dy or dx
-                if math.abs(side) > 0.01 then u.left = side < 0 end
-                if d <= far then
-                    u.x, u.y, far = p.x, p.z, far - d
-                    if f then p = self:downhill(f, floor(u.x), floor(u.y))
-                    else u.step = u.step + 1; p = u.path[u.step] end
-                else
-                    u.x, u.y, far = u.x + dx / d * far, u.y + dy / d * far, 0
-                end
-            end
-            u.moving = true
-            if not p and not f then u.path, u.moving, u.t = nil, false, 0 end
-            self.dirty = true
-        elseif u.moving then
-            u.path, u.moving, u.t, self.dirty = nil, false, 0, true
-        end
-        u.t = u.t + dt
-        local frame = self:frameOf(u)
-        if frame ~= u.frame then u.frame, self.dirty = frame, true end
+-- walking, animation and the unit sprites, all in the app
+function W2:step(dt)
+    self:flush()
+    local p = { dt, self.dirty and 1 or 0, self.camx, self.camy, self.zoom, self.vw, self.vh, self.tile,
+        self.mode == "iso" and 1 or 0, self.cols, self.rows, self.atlas and 1 or 0 }
+    local box = self.box
+    if box then p[13], p[14], p[15], p[16] = box[1], box[2], box[3], box[4] end
+    self.dirty = false
+    local r = kb.world2dStep(self.layer, p)
+    self.stamp = self.stamp + 1
+    local i = 1
+    for _ = 1, r[i] do
+        i = i + 1
+        local u = self.slots[r[i]]
+        if u and u.spot then self:ask(u, u.spot) end
+    end
+    i = i + 1
+    for _ = 1, r[i] do
+        i = i + 1
+        local u = self.slots[r[i]]
+        if u and rawget(u, "_d").path then u.path = nil end
     end
 end
 
@@ -1220,45 +1219,6 @@ function W2:stats()
     return { units = #self.units, buildings = #self.buildings, hidden = self.hidden }
 end
 
-function W2:draw()
-    local out, t = self.sprites, self.tile
-    out.n = 0
-    local halfw, halfh = self.vw * 0.5 / self.zoom + t * 2, self.vh * 0.5 / self.zoom + t * 2
-    local iso = self.mode == "iso"
-    local ring = rgb("#FFEB3B")
-    for _, u in ipairs(self.units) do
-        local px, py = self:project(u.x, u.y)
-        if math.abs(px - self.camx) < halfw and math.abs(py - self.camy) < halfh then
-            local s, z = u.size * t, self:depth(u.x, u.y)
-            if u.selected then
-                local rx, ry = s * 0.65, iso and s * 0.35 or s * 0.65
-                sprite(out, px - rx, py - ry, rx * 2, ry * 2, z + 0.004, ring, 3)
-            end
-            local top = iso and py - s or py - s * 0.5
-            if u.frame and self.atlas then
-                local u0, v0, u1, v1 = self:uv(u.frame)
-                if u.left then u0, u1 = u1, u0 end
-                sprite(out, px - s * 0.5, top, s, s, z, WHITE, 1, u0, v0, u1, v1)
-            else
-                if u.moving then top = top - math.abs(math.sin(u.t * 12)) * s * 0.12 end
-                sprite(out, px - s * 0.4, top + s * 0.1, s * 0.8, s * 0.8, z, rgb(u.color), 2)
-            end
-        end
-    end
-    if self.box then
-        local ax, ay = (self.box[1] - self.vw * 0.5) / self.zoom + self.camx, (self.box[2] - self.vh * 0.5) / self.zoom + self.camy
-        local bx, by = (self.box[3] - self.vw * 0.5) / self.zoom + self.camx, (self.box[4] - self.vh * 0.5) / self.zoom + self.camy
-        if ax > bx then ax, bx = bx, ax end
-        if ay > by then ay, by = by, ay end
-        local e = 2 / self.zoom
-        sprite(out, ax, ay, bx - ax + e, e, -0.95, WHITE, 0)
-        sprite(out, ax, by - e, bx - ax + e, e, -0.95, WHITE, 0)
-        sprite(out, ax, ay, e, by - ay + e, -0.95, WHITE, 0)
-        sprite(out, bx - e, ay, e, by - ay + e, -0.95, WHITE, 0)
-    end
-    kb.glTile(self.layer, "s", instanced(out))
-end
-
 -- gestures: tap, one finger drag = pan, hold then drag = selection box, two fingers = zoom
 function W2:tap(sx, sy)
     local best, bestd
@@ -1352,10 +1312,7 @@ function W2:update(dt)
             self.gesture, self.box, self.dirty = "box", { f.sx, f.sy, f.sx, f.sy }, true
         end
     end
-    self:flows()
     self:paths()
-    self:move(dt)
-    if self.collide then self:separate() end
     self:nextChunk()
     if self.cullDirty then self:cull() end
     local t0 = kb.clock()
@@ -1370,10 +1327,8 @@ function W2:update(dt)
         kb.glUniforms(self.layer, self:uniforms())
         kb.glTileView(self.layer, { self.camx, self.camy, 0 }, math.sqrt(self.vw ^ 2 + self.vh ^ 2) * 0.5 / self.zoom + self.tile)
     end
-    if self.dirty then
-        self.dirty = false
-        self:draw()
-    end
+    self:step(dt)
+    if self.collide then self:separate() end
 end
 
 function W2:setMode(mode)
@@ -1388,6 +1343,7 @@ end
 function W2:destroy()
     if self.cullJob then self.cullJob.cancel() end
     kb.glTileClear(self.layer)
+    kb.world2dFree(self.layer)
     self.grid:free()
 end
 
@@ -1401,8 +1357,9 @@ return function(o)
         fps = o.fps or 60, scale = o.scale or 1, clear = o.clear or "#101418",
         minZoom = o.minZoom or 0.4, maxZoom = o.maxZoom or 3, zoom = o.zoom or 1, camx = 0, camy = 0,
         vw = size.width, vh = size.height,
-        ground = {}, solid = {}, units = {}, buildings = {}, anims = {}, dirtyChunks = {}, sprites = instances(), cells = {}, dirtyBuildings = {}, hidden = 0, occlusion = o.occlusion ~= false,
-        pending = {}, mapVersion = 0, phase = 0, flowFrom = o.flowFrom ~= false and (o.flowFrom or 12),
+        ground = {}, solid = {}, units = {}, buildings = {}, anims = {}, dirtyChunks = {}, cells = {}, dirtyBuildings = {}, hidden = 0, occlusion = o.occlusion ~= false,
+        mapVersion = 0, fieldCount = 0, animIds = {}, animCount = 0,
+        out = {}, outn = 0, slots = {}, freeSlots = {}, slotCount = 0, pos = {}, stamp = 0, posStamp = 0, phase = 0, flowFrom = o.flowFrom ~= false and (o.flowFrom or 12),
         queue = {}, queueStart = 1, queueEnd = 0, fingers = {}, count = 0,
     }, W2)
     self.grid = kb.path.grid({ width = width, height = height, cell = 1, x = 0, z = 0 })
@@ -1410,8 +1367,9 @@ return function(o)
     self.chunks = self.across * ((height + CHUNK - 1) // CHUNK)
     for i = 0, self.chunks - 1 do self.dirtyChunks[i] = true end
     kb.glTileClear(self.layer)
+    kb.world2dNew(self.layer, width, height)
     self:centerOn(width * 0.5, height * 0.5)
-    self:draw()   -- first in the set, so the units are always the first thing uploaded
+    self:step(0)   -- first in the set, so the units are always the first thing uploaded
     return self
 end
 ]==]

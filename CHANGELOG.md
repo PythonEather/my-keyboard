@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta7
+
+- `kb.world2d` units now walk, animate and are drawn by the app instead of the Lua script, for much less script work with thousands of units. Mods need no changes.
+- The flow field for a big group is now worked out in the app, at once.
+
 ## 12.3.0beta6
 
 - `kb.world2d` buildings are drawn per map chunk, so chunks off the screen cost nothing. In the isometric view, buildings completely hidden behind taller ones are skipped (`occlusion`, on by default). New `world:stats()`.

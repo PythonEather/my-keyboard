@@ -1,0 +1,80 @@
+package com.expressive.keyboard
+
+import android.opengl.GLES20
+
+/* 12.3.0 beta 7: the World2dCore of each kb.world2d layer, and its unit sprites handed to the layer as the tile "s". */
+internal object PluginWorld2d {
+    private const val MAX_WORLDS = 4
+    private val worlds = HashMap<String, World2dCore>()
+    private val CORNERS = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)
+    private val ORDER = intArrayOf(0, 1, 2, 0, 2, 3)
+
+    private fun key(pluginId: String, layer: String): String =
+        GlSupport.liveKey(pluginId, TileSets.cleanId(layer) ?: throw IllegalArgumentException("world2d: bad layer name"))
+
+    private fun numbers(v: Any?): DoubleArray {
+        if (v is PackedNumbers) return v.data
+        val list = v as? List<*> ?: return DoubleArray(0)
+        return DoubleArray(list.size) { (list[it] as? Number)?.toDouble() ?: 0.0 }
+    }
+
+    private fun world(key: String) = worlds[key] ?: throw IllegalStateException("world2d: this world was destroyed")
+
+    @Synchronized
+    fun create(pluginId: String, layer: String, width: Int, height: Int) {
+        val k = key(pluginId, layer)
+        require(k in worlds || worlds.keys.count { it.startsWith("$pluginId/") } < MAX_WORLDS) { "world2d: at most $MAX_WORLDS worlds at once" }
+        worlds[k] = World2dCore(width.coerceIn(1, 256), height.coerceIn(1, 256))
+    }
+
+    @Synchronized
+    fun sync(pluginId: String, layer: String, records: Any?) = world(key(pluginId, layer)).sync(numbers(records))
+
+    @Synchronized
+    fun positions(pluginId: String, layer: String, slot: Int): DoubleArray =
+        world(key(pluginId, layer)).let { if (slot < 0) it.positions() else it.position(slot) }
+
+    /** p: dt, redraw, camx, camy, zoom, vw, vh, tile, iso, cols, rows, atlas and, with a selection box, x1, y1, x2, y2. */
+    @Synchronized
+    fun step(pluginId: String, layer: String, params: Any?): DoubleArray {
+        val k = key(pluginId, layer)
+        val p = numbers(params)
+        require(p.size >= 12) { "world2d: bad step" }
+        val view = World2dCore.View(
+            p[2], p[3], p[4], p[5], p[6], p[7], p[8] != 0.0, p[9].toInt().coerceAtLeast(1), p[10].toInt().coerceAtLeast(1), p[11] != 0.0,
+            if (p.size >= 16) p.copyOfRange(12, 16) else null,
+        )
+        val result = world(k).step(p[0], view, p[1] != 0.0)
+        result.sprites?.let { s ->
+            val mesh = GlMesh(
+                GLES20.GL_TRIANGLES, ORDER.size,
+                mapOf(
+                    "aPos" to GlAttrib(2, CORNERS),
+                    "iRect" to GlAttrib(4, s.rect, 1),
+                    "iUv" to GlAttrib(4, s.uv, 1),
+                    "iColor" to GlAttrib(4, s.color, 1),
+                    "iZ" to GlAttrib(1, s.z, 1),
+                ),
+                ORDER, null, false, s.count,
+            )
+            GlSupport.tiles.put(k, "s", mesh, s.count * 13 + 14, null, 0f)?.let { throw IllegalStateException("world2d: $it") }
+        }
+        val out = DoubleArray(result.needPath.size + result.arrived.size + 2)
+        var i = 0
+        out[i++] = result.needPath.size.toDouble()
+        for (slot in result.needPath) out[i++] = slot.toDouble()
+        out[i++] = result.arrived.size.toDouble()
+        for (slot in result.arrived) out[i++] = slot.toDouble()
+        return out
+    }
+
+    @Synchronized
+    fun free(pluginId: String, layer: String) {
+        worlds.remove(key(pluginId, layer))
+    }
+
+    @Synchronized
+    fun release(pluginId: String) {
+        worlds.keys.removeAll { it.startsWith("$pluginId/") }
+    }
+}

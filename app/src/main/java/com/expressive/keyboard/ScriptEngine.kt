@@ -757,6 +757,7 @@ object ScriptHost {
         PluginNav.release(m.plugin.id)
         PluginBake.release(m.plugin.id)
         PluginFnl.release(m.plugin.id)
+        PluginWorld2d.release(m.plugin.id)
         GlSupport.tiles.clearPlugin(m.plugin.id)
         PluginMemory.onUnloaded(m.plugin.id)
     }
@@ -2300,6 +2301,12 @@ object ScriptHost {
             GlSupport.tiles.put(setKey, tileId, mesh, numbers, center, radius)?.let { throw IllegalArgumentException("glTile: $it") }
             true
         }
+        // 12.3.0 beta 7: the units of kb.world2d (used by the Lua prelude), see World2dCore
+        def(kb, "world2dNew") { a -> PluginWorld2d.create(id, str(a, 0), num(a, 1, 64.0).toInt(), num(a, 2, 64.0).toInt()); true }
+        def(kb, "world2dSync") { a -> PluginWorld2d.sync(id, str(a, 0), fromJs(a.getOrNull(1))); true }
+        def(kb, "world2dStep") { a -> PluginWorld2d.step(id, str(a, 0), fromJs(a.getOrNull(1))) }
+        def(kb, "world2dPositions") { a -> PluginWorld2d.positions(id, str(a, 0), num(a, 1, -1.0).toInt()) }
+        def(kb, "world2dFree") { a -> PluginWorld2d.free(id, str(a, 0)); true }
         def(kb, "glTileView") { a ->
             val setId = TileSets.cleanId(str(a, 0)) ?: return@def false
             val pos = (fromJs(a.getOrNull(1)) as? List<*>)?.takeIf { it.size >= 3 }?.let { c -> FloatArray(3) { i -> (c[i] as? Number)?.toFloat() ?: 0f } }
