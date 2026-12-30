@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta2
+
+- New `kb.physics.poses(world, ids)`: reads many bodies in one call and returns one flat list of numbers.
+- Physics calls made every frame (contacts, pose, state, raycast, snapshot, vehicle state, bound objects) now reuse their buffers, so they make less garbage.
+
 ## 12.3.0beta1
 
 - New Look button in the Studio's top toolbar: every game can have its own look.

@@ -887,6 +887,8 @@ An AI cannot paint, and until now it could only make a flat colour or a two-colo
 
 **Contacts and questions.** `contactsDetailed(world)` is the same queue as `contacts` (a contact is given out once) with `{ a, b, point, normal, depth, speed }`. `raycastAll(world, origin, direction, maxDistance, maxHits)` lists every body on a ray, nearest first. `overlapSphere(world, center, radius, maxBodies)` lists the ids that touch a sphere.
 
+**Many poses at once.** `kb.physics.poses(world, ids)` takes a list of body ids and returns one flat list with 7 numbers for every id, in the same order: `x, y, z, rx, ry, rz, found` (`found` is 1, or 0 with zeros before it when there is no such body). One call instead of one `pose` call per body.
+
 **More shapes.** `addHull(world, { points = { x, y, z, ... }, motion, pos, rot, friction, mass })` makes a convex body (4 to 4096 points). `addCompound(world, { boxes = { { pos, size, rot }, ... }, motion, pos, rot, mass })` makes one body from up to 2048 boxes.
 
 **Joints.** `kb.physics.addConstraint(world, { type, a, b, point, axis, limits, ... })` joins body `a` to body `b` (leave `b` out to fix `a` to the world). `type` is `fixed`, `point`, `hinge` (`axis`, `limits = { min, max }` in degrees, `friction`), `slider` (`axis`, `limits` in metres), `distance` (`point`, `point2`, `limits`), `cone` (`angle`) or `swingtwist` (`swing = { normal, plane }`, `twist = { min, max }`). The anchor and the axis are in world space, with the bodies where they stand now. `motor(world, c, speed)` turns a hinge (radians per second) or moves a slider (metres per second); `motor(world, c)` switches it off. `constraintEnable(world, c, false)`, `constraint(world, c)` and `removeConstraint(world, c)`.

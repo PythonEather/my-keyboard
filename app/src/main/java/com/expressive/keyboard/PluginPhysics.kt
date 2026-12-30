@@ -88,6 +88,20 @@ internal object PluginPhysics {
     private val worlds = HashMap<Int, PhysWorld>()
     private var nextWorld = 1
 
+    // 12.3.0 beta 2: output buffers reused from call to call, so a call made every frame leaves no new arrays behind.
+    // Only used under this object's lock, and every result is copied out of them before the call returns.
+    private val contactIds = IntArray(512)
+    private val contactPoints = FloatArray(768)
+    private val contactValues = FloatArray(2048)
+    private val oneId = IntArray(1)
+    private val small = FloatArray(7)
+    private val bodyRow = FloatArray(28)
+    private val snapshotIds by lazy { IntArray(1500) }
+    private val snapshotValues by lazy { FloatArray(1500 * 28) }
+    private val vehicleValues by lazy { FloatArray(4 + 12 * 16) }
+    private var syncIds = IntArray(0)
+    private var syncPoses = FloatArray(0)
+
     /**
      * 12.1.0 beta 19: loads the physics library (Jolt) on another thread. The library is loaded the first time a mod uses physics, and on the
      * Redmi 9C that took 217 ms on the main thread, in the middle of a game's world load (PhysicsNative.<clinit> in the slow-frame log).
@@ -352,7 +366,7 @@ internal object PluginPhysics {
         def("state") { a ->
             val w = world(pluginId, a) ?: return@def null
             val id = int(a.getOrNull(1)) ?: return@def null
-            val out = FloatArray(7)
+            val out = small
             if (!PhysicsNative.characterState(w.handle, id, out)) return@def null
             mapOf(
                 "pos" to listOf(out[0], out[1], out[2]),
@@ -376,7 +390,7 @@ internal object PluginPhysics {
         def("velocity") { a ->
             val w = world(pluginId, a) ?: return@def null
             val id = int(a.getOrNull(1)) ?: return@def null
-            val out = FloatArray(3)
+            val out = small
             if (PhysicsNative.getVelocity(w.handle, id, out)) listOf(out[0], out[1], out[2]) else null
         }
         def("impulse") { a ->
@@ -403,16 +417,37 @@ internal object PluginPhysics {
         def("pose") { a ->
             val w = world(pluginId, a) ?: return@def null
             val id = int(a.getOrNull(1)) ?: return@def null
-            val out = FloatArray(7)
-            if (PhysicsNative.poses(w.handle, intArrayOf(id), 1, out) != 1) return@def null
+            val out = small
+            oneId[0] = id
+            if (PhysicsNative.poses(w.handle, oneId, 1, out) != 1) return@def null
             val e = euler(out[3], out[4], out[5], out[6])
             mapOf("pos" to listOf(out[0], out[1], out[2]), "rot" to listOf(e[0], e[1], e[2]))
+        }
+        // 12.3.0 beta 2: many poses in one call, as one flat list: x, y, z, rx, ry, rz, found (1 or 0) for every id, in the order asked
+        def("poses") { a ->
+            val w = world(pluginId, a) ?: return@def DoubleArray(0)
+            val ids = ints(a.getOrNull(1)) ?: return@def DoubleArray(0)
+            val n = ids.size
+            if (n > MAX_BODIES) throw IllegalArgumentException("poses(world, ids): at most $MAX_BODIES ids")
+            if (n == 0) return@def DoubleArray(0)
+            val raw = FloatArray(n * 7)
+            PhysicsNative.poses(w.handle, ids, n, raw)
+            val out = DoubleArray(n * 7)
+            for (i in 0 until n) {
+                val o = i * 7
+                // the native side leaves all zeros for an id with no body; a real body's quaternion is never all zeros
+                if (raw[o + 3] == 0f && raw[o + 4] == 0f && raw[o + 5] == 0f && raw[o + 6] == 0f) continue
+                val e = euler(raw[o + 3], raw[o + 4], raw[o + 5], raw[o + 6])
+                for (k in 0..2) { out[o + k] = raw[o + k].toDouble(); out[o + 3 + k] = e[k].toDouble() }
+                out[o + 6] = 1.0
+            }
+            out
         }
         def("raycast") { a ->
             val w = world(pluginId, a) ?: return@def null
             val o = vec(a.getOrNull(1)) ?: return@def null
             val d = vec(a.getOrNull(2)) ?: return@def null
-            val out = FloatArray(7)
+            val out = small
             val id = PhysicsNative.raycast(w.handle, o[0], o[1], o[2], d[0], d[1], d[2], f(a.getOrNull(3), 100f), out)
             if (id < 0) null else mapOf(
                 "id" to id, "distance" to out[0],
@@ -422,10 +457,10 @@ internal object PluginPhysics {
         // contacts that began since the last call: [{ a, b, point }]
         def("contacts") { a ->
             val w = world(pluginId, a) ?: return@def emptyList<Any?>()
-            val ids = IntArray(512)
-            val pts = FloatArray(768)
+            val ids = contactIds
+            val pts = contactPoints
             val n = PhysicsNative.drainContacts(w.handle, ids, pts, 256)
-            List(n) { i -> mapOf("a" to ids[i * 2], "b" to ids[i * 2 + 1], "point" to listOf(pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2])) }
+            if (n <= 0) emptyList<Any?>() else List(n) { i -> mapOf("a" to ids[i * 2], "b" to ids[i * 2 + 1], "point" to listOf(pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2])) }
         }
         def("stats") { a ->
             val w = world(pluginId, a) ?: return@def null
@@ -439,19 +474,20 @@ internal object PluginPhysics {
         def("body") { a ->
             val w = world(pluginId, a) ?: return@def null
             val id = int(a.getOrNull(1)) ?: return@def null
-            val o = FloatArray(28)
+            val o = bodyRow
             if (!PhysicsNative.bodyInfo(w.handle, id, o)) null else bodyMap(id, o)
         }
         // every body and character of the world (static scenery included unless { moving = true })
         def("snapshot") { a ->
             val w = world(pluginId, a) ?: return@def emptyList<Any?>()
             val movingOnly = opts(a, 1)["moving"] == true
-            val ids = IntArray(1500)
-            val out = FloatArray(1500 * 28)
+            val ids = snapshotIds
+            val out = snapshotValues
             val n = PhysicsNative.snapshot(w.handle, ids, out, 1500)
             val list = ArrayList<Any?>()
             for (i in 0 until n) {
-                val o = FloatArray(28) { out[i * 28 + it] }
+                val o = bodyRow
+                out.copyInto(o, 0, i * 28, i * 28 + 28)
                 if (movingOnly && o[1] == 0f) continue
                 list.add(bodyMap(ids[i], o))
             }
@@ -520,10 +556,10 @@ internal object PluginPhysics {
         // contacts that began since the last call (the same queue as contacts), with { a, b, point, normal, depth, speed }
         def("contactsDetailed") { a ->
             val w = world(pluginId, a) ?: return@def emptyList<Any?>()
-            val ids = IntArray(512)
-            val v = FloatArray(2048)
+            val ids = contactIds
+            val v = contactValues
             val n = PhysicsNative.drainContactsEx(w.handle, ids, v, 256)
-            List(n) { i -> contactMap(ids[i * 2], ids[i * 2 + 1], v, i * 8) }
+            if (n <= 0) emptyList<Any?>() else List(n) { i -> contactMap(ids[i * 2], ids[i * 2 + 1], v, i * 8) }
         }
         // every body on a ray, nearest first: raycastAll(world, origin, direction, maxDistance, maxHits)
         def("raycastAll") { a ->
@@ -674,7 +710,7 @@ internal object PluginPhysics {
         def("vehicleState") { a ->
             val w = world(pluginId, a) ?: return@def null
             val id = int(a.getOrNull(1)) ?: return@def null
-            val out = FloatArray(4 + 12 * 16)
+            val out = vehicleValues
             val n = PhysicsNative.vehicleState(w.handle, id, out, 16)
             if (n < 0) null else vehicleMap(out, n)
         }
@@ -919,8 +955,10 @@ internal object PluginPhysics {
     private fun syncScene(w: PhysWorld) {
         if (w.bindings.isEmpty()) return
         val n = w.bindings.size
-        val ids = IntArray(n) { w.bindings[it].id }
-        val out = FloatArray(n * 7)
+        if (syncIds.size < n) { syncIds = IntArray(n); syncPoses = FloatArray(n * 7) }
+        val ids = syncIds
+        for (i in 0 until n) ids[i] = w.bindings[i].id
+        val out = syncPoses
         PhysicsNative.poses(w.handle, ids, n, out)
         val perLayer = LinkedHashMap<String, LinkedHashMap<String, Any?>>()
         for ((i, b) in w.bindings.withIndex()) {

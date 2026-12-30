@@ -158,6 +158,7 @@ internal class QuickJsPluginRuntime(private val assets: AssetManager) : PluginSc
         value is Callback && value.belongsTo(this) -> tag("f", value.id)
         value is PluginScriptFunction -> JSONObject.NULL
         value is List<*> -> tag("a", JSONArray(value.map { encode(it, depth + 1) }))
+        value is DoubleArray -> tag("a", JSONArray(value.map { encode(it, depth + 1) }))
         value is Map<*, *> -> tag("o", JSONArray(value.map { (key, item) ->
             tag(key.toString(), encode(item, depth + 1))
         }))
