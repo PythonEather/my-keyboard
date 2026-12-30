@@ -2,7 +2,7 @@
 {
   "id": "example.world2d_demo",
   "name": "2D world demo",
-  "version": "1.0",
+  "version": "1.1",
   "description": "kb.world2d: 200 units, drag to select, pathfinding, buildings, top-down and isometric",
   "icon": "🗺",
   "permissions": ["screen"],
@@ -10,7 +10,7 @@
 }
 ]=]
 
--- Needs 12.3.0 beta 4 or newer.
+-- Needs 12.3.0 beta 5 or newer, and a phone with OpenGL ES 3.
 -- One finger drags the map. Hold, then drag, to select units. Two fingers zoom. Tap the ground to move the selection.
 
 local world, timer, last
@@ -40,13 +40,29 @@ local function press(label)
 end
 
 local function stop()
-  if timer then clearInterval(timer); timer = nil end
+  if timer then clearTimeout(timer); timer = nil end
   if world then
     world:destroy()
     world = nil
     kb.captureTouches(false)
     kb.clearOverlay()
   end
+end
+
+-- not setInterval: the app keeps 50 ms or more between its calls
+local spent, updates = 0, 0
+local function loop()
+  if not world then return end
+  local now = kb.clock()
+  world:update(math.min((now - last) / 1000, 0.1))
+  last = now
+  local cost = kb.clock() - now
+  spent, updates = spent + cost, updates + 1
+  if updates == 300 then
+    kb.log(string.format("world2d: %.1f ms per update", spent / updates))
+    spent, updates = 0, 0
+  end
+  timer = setTimeout(loop, math.max(4, 16 - cost))
 end
 
 local function start()
@@ -74,11 +90,7 @@ local function start()
   kb.captureTouches(true)
   hud()
   last = kb.clock()
-  timer = setInterval(function()
-    local now = kb.clock()
-    world:update(math.min((now - last) / 1000, 0.1))
-    last = now
-  end, 33)
+  loop()
 end
 
 kb.on("touch", function(e)

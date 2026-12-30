@@ -1814,7 +1814,7 @@ missing (no `pos` yet) is added right after the `id`.
 
 ## 2D and 2.5D worlds: `kb.world2d` (Lua, 12.3.0 beta 4)
 
-A tile map, units and buildings on one `gl` layer, seen from the top or isometric. Check `kb.supports("world2d")`.
+A tile map, units and buildings on one `gl` layer, seen from the top or isometric. Check `kb.supports("world2d")`. It needs a phone with OpenGL ES 3 (instanced sprites).
 Complete example: [`world2d_demo.lua`](app/src/main/assets/examples/world2d_demo.lua).
 
 Positions are in **tiles**, counted from 0: tile `(0, 0)` is the first one, its middle is `(0.5, 0.5)`.
@@ -1828,12 +1828,14 @@ Positions are in **tiles**, counted from 0: tile `(0, 0)` is the first one, its 
 | `mode` | `"top"` or `"iso"` |
 | `atlas`, `cols`, `rows` | A picture of the plugin cut into equal cells (8 x 8). Cell 1 is the top left, counting along the rows |
 | `team` | Only units with this `team` can be selected |
-| `layer`, `fps`, `scale`, `clear`, `zoom`, `minZoom`, `maxZoom` | Layer name, frame rate (30), resolution, background colour, zoom |
+| `flowFrom` | Groups this big share one flow field (12); `false` gives every unit its own A* path |
+| `collide` | `true` makes units push each other apart (off by default; it costs time with many units) |
+| `layer`, `fps`, `scale`, `clear`, `zoom`, `minZoom`, `maxZoom` | Layer name, frame rate (60), resolution, background colour, zoom |
 
 | Call | What it does |
 |---|---|
 | `world:element()` | The `gl` element. Put it first in your `kb.overlay` list, and again each time you redraw the HUD |
-| `world:update(dt)` | Call from `setInterval`; `dt` in seconds. Moves units, searches paths, builds the map, draws |
+| `world:update(dt)` | Call from a `setTimeout` loop (`setInterval` waits at least 50 ms); `dt` in seconds. Moves units, searches paths, builds the map, draws |
 | `world:touch(e)` | Give it every `touch` event (needs `kb.captureTouches(true)`). Returns `"select", count`, `"order", x, y`, `"tap", x, y` or nothing |
 | `world:fill(fn)`, `world:setTile(x, y, v)`, `world:block(x, y, on)`, `world:blocked(x, y)` | The map. `v` is an atlas cell number or `"#RRGGBB"`; `fill` takes `fn(x, y)` returning `v, isBlocked` |
 | `world:unit({ x, y, speed, size, color, sprite, idle, walk, team, data })`, `world:remove(u)` | Units. Without `atlas` they are circles |

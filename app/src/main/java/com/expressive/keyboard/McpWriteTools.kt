@@ -113,7 +113,7 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
         pathReference + if (lines.isNotEmpty()) "\n\nPath lines in main.lua:\n$lines" else ""
     }
     val world2dReference = "2D and 2.5D worlds (Lua, 12.3.0 beta 4): local world = kb.world2d.new({ width = 96, height = 96, tile = 32, mode = \"top\" or \"iso\", atlas, cols, rows }); " +
-        "kb.overlay({ world:element() }); kb.captureTouches(true); on touch call world:touch(e); in setInterval call world:update(dt). " +
+        "kb.overlay({ world:element() }); kb.captureTouches(true); on touch call world:touch(e); call world:update(dt) from a setTimeout loop (setInterval waits at least 50 ms). Needs OpenGL ES 3. " +
         "Map: world:fill(fn), setTile, block. Units: world:unit({ x, y, speed, color, sprite, idle, walk, team }), anim, order, selectAll, clearSelection. " +
         "City: world:building({ x, y, w, h, tall, color }), canPlace, removeBuilding. Positions are tiles from 0. Check kb.supports(\"world2d\"). " +
         "Full reference: read_docs, doc plugins, query world2d."

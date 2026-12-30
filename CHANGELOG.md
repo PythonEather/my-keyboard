@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta5
+
+- Faster `kb.world2d`, aimed at 60 fps: instanced sprites, one flow field for big groups, searches spread over several updates, 60 fps layer. It now needs OpenGL ES 3.
+- Units no longer push each other by default (new option `collide`) and keep their speed at corners.
+- The "2D world demo" no longer runs on `setInterval`, which limited it to 20 fps. Import the example again to get this.
+
 ## 12.3.0beta4
 
 - New `kb.world2d` for Lua mods: 2D and 2.5D worlds with a tile map, camera, animated sprites, units you can select and move, buildings and an isometric view.
