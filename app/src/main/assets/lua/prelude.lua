@@ -785,15 +785,20 @@ function W2:buildChunk(index)
 end
 
 -- the chunk nearest to the camera goes first
-function W2:nextChunk()
+function W2:nearest(set)
     local best, bestd
     local tx, ty = self:unproject(self.camx, self.camy)
-    for index in pairs(self.dirtyChunks) do
+    for index in pairs(set) do
         local dx = (index % self.across + 0.5) * CHUNK - tx
         local dy = (index // self.across + 0.5) * CHUNK - ty
         local d = dx * dx + dy * dy
         if not bestd or d < bestd then best, bestd = index, d end
     end
+    return best
+end
+
+function W2:nextChunk()
+    local best = self:nearest(self.dirtyChunks)
     if best then
         self.dirtyChunks[best] = nil
         self:buildChunk(best)
@@ -811,8 +816,9 @@ function W2:unit(o)
 end
 
 function W2:remove(unit)
-    for i, u in ipairs(self.units) do
-        if u == unit then
+    for i = #self.units, 1, -1 do
+        if self.units[i] == unit then
+            local u = unit
             u.dead = true
             table.remove(self.units, i)
             self.dirty = true
@@ -883,18 +889,20 @@ function W2:order(tx, ty, units)
             taken[math.floor(y) * w + math.floor(x)] = true
         end
     end
-    local open, seen, head, spots = { { sx, sy } }, { [sy * w + sx] = true }, 1, {}
+    local open, seen, head, spots = { sy * w + sx }, { [sy * w + sx] = true }, 1, {}
+    local height = self.height
+    local function visit(cell)
+        if not seen[cell] then seen[cell] = true; open[#open + 1] = cell end
+    end
     while open[head] and #spots < #units do
-        local x, y = open[head][1], open[head][2]
+        local cell = open[head]
+        local x, y = cell % w, cell // w
         head = head + 1
-        if not self:blocked(x, y) and not taken[y * w + x] then spots[#spots + 1] = { x + 0.5, y + 0.5 } end
-        for _, d in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
-            local nx, ny = x + d[1], y + d[2]
-            if self:inside(nx, ny) and not seen[ny * w + nx] then
-                seen[ny * w + nx] = true
-                open[#open + 1] = { nx, ny }
-            end
-        end
+        if not self.solid[cell] and not taken[cell] then spots[#spots + 1] = { x + 0.5, y + 0.5 } end
+        if x < w - 1 then visit(cell + 1) end
+        if x > 0 then visit(cell - 1) end
+        if y < height - 1 then visit(cell + w) end
+        if y > 0 then visit(cell - w) end
     end
     local field
     if self.flowFrom and #spots >= self.flowFrom then
@@ -1083,7 +1091,11 @@ function W2:building(o)
     end
     local b = { x = x, y = y, w = w, h = h, color = o.color or "#B0855A", tall = o.tall or self.tile, sprite = o.sprite, data = o.data }
     self.buildings[#self.buildings + 1] = b
-    self.newBuildings = true
+    b.chunk = (y // CHUNK) * self.across + x // CHUNK
+    local cell = self.cells[b.chunk] or {}
+    self.cells[b.chunk] = cell
+    cell[#cell + 1] = b
+    self.dirtyBuildings[b.chunk], self.cullDirty = true, true
     return b
 end
 
@@ -1094,7 +1106,11 @@ function W2:removeBuilding(building)
                 for cx = b.x, b.x + b.w - 1 do self:block(cx, cy, false) end
             end
             table.remove(self.buildings, i)
-            self.newBuildings = true
+            local cell = self.cells[b.chunk]
+            for j = #cell, 1, -1 do
+                if cell[j] == b then table.remove(cell, j) end
+            end
+            self.dirtyBuildings[b.chunk], self.cullDirty = true, true
             return true
         end
     end
@@ -1124,10 +1140,84 @@ function W2:drawBuilding(out, b)
     end
 end
 
-function W2:drawBuildings()
-    local out = batch()
-    for _, b in ipairs(self.buildings) do self:drawBuilding(out, b) end
-    kb.glTile(self.layer, "b", mesh(out))
+-- one mesh per map chunk, with bounds, so chunks off the screen are not drawn
+function W2:drawBuildingChunk(index)
+    local out, x1, y1, x2, y2 = batch(), math.huge, math.huge, -math.huge, -math.huge
+    for _, b in ipairs(self.cells[index] or {}) do
+        if not b.hidden then
+            self:drawBuilding(out, b)
+            for c = 0, 3 do
+                local px, py = self:project(b.x + (c % 2) * b.w, b.y + (c // 2) * b.h)
+                x1, y1, x2, y2 = math.min(x1, px), math.min(y1, py - b.tall), math.max(x2, px), math.max(y2, py)
+            end
+        end
+    end
+    local name = "b" .. index
+    if out.n == 0 then kb.glTile(self.layer, name, nil) return end
+    local m = mesh(out)
+    m.center, m.radius = { (x1 + x2) * 0.5, (y1 + y2) * 0.5, 0 }, math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2) * 0.5
+    kb.glTile(self.layer, name, m)
+end
+
+function W2:hide(b, hidden)
+    if (b.hidden or false) == hidden then return end
+    b.hidden = hidden
+    self.hidden = self.hidden + (hidden and 1 or -1)
+    self.dirtyBuildings[b.chunk] = true
+end
+
+-- Which buildings are completely behind taller ones (iso only; the view angle never changes, so this holds until buildings change).
+-- u = tx - ty is a screen column, s = tx + ty the screen height. Footprints have whole corners, so three samples per column strip are enough.
+-- In one column a building is hidden when a single building in front of it reaches at least as high.
+function W2:occlude()
+    local t0 = kb.clock()
+    local columns, owner, near, top, n = {}, {}, {}, {}, 0
+    for _, b in ipairs(self.buildings) do
+        if not (b.sprite and self.atlas) then
+            local x2, y2, h = b.x + b.w, b.y + b.h, b.tall * 2 / self.tile
+            for k = b.x - y2, x2 - b.y - 1 do
+                for i = 1, 3 do
+                    local u = k + (i == 1 and 0.001 or i == 2 and 0.5 or 0.999)
+                    local col = columns[k * 3 + i]
+                    if not col then col = {}; columns[k * 3 + i] = col end
+                    n = n + 1
+                    owner[n], near[n] = b, math.max(2 * b.x - u, 2 * b.y + u)
+                    top[n] = near[n] - h
+                    col[#col + 1] = n
+                end
+            end
+        end
+        kb.pause()
+    end
+    local seen = {}
+    local function front(a, c) return near[a] > near[c] end
+    for _, col in pairs(columns) do
+        table.sort(col, front)
+        local high = math.huge
+        for _, e in ipairs(col) do
+            if high > top[e] + 0.000001 then seen[owner[e]] = true end
+            if top[e] < high then high = top[e] end
+        end
+        kb.pause()
+    end
+    for _, b in ipairs(self.buildings) do
+        self:hide(b, not seen[b] and not (b.sprite and self.atlas))
+    end
+    kb.log(string.format("world2d: %d of %d buildings are hidden (%.0f ms)", self.hidden, #self.buildings, kb.clock() - t0))
+end
+
+function W2:cull()
+    self.cullDirty = false
+    if self.cullJob then self.cullJob.cancel(); self.cullJob = nil end
+    if self.mode == "iso" and self.occlusion then
+        self.cullJob = kb.slice(function() self:occlude() end, { budget = 6, every = 10 })
+    else
+        for _, b in ipairs(self.buildings) do self:hide(b, false) end
+    end
+end
+
+function W2:stats()
+    return { units = #self.units, buildings = #self.buildings, hidden = self.hidden }
 end
 
 function W2:draw()
@@ -1267,10 +1357,14 @@ function W2:update(dt)
     self:move(dt)
     if self.collide then self:separate() end
     self:nextChunk()
-    if self.newBuildings then
-        self.newBuildings = false
-        self:drawBuildings()
-    end
+    if self.cullDirty then self:cull() end
+    local t0 = kb.clock()
+    repeat
+        local index = self:nearest(self.dirtyBuildings)
+        if not index then break end
+        self.dirtyBuildings[index] = nil
+        self:drawBuildingChunk(index)
+    until kb.clock() - t0 >= 2
     if self.moved then
         self.moved, self.dirty = false, true
         kb.glUniforms(self.layer, self:uniforms())
@@ -1287,10 +1381,12 @@ function W2:setMode(mode)
     self.mode = mode == "iso" and "iso" or "top"
     self:centerOn(tx, ty)
     for i = 0, self.chunks - 1 do self.dirtyChunks[i] = true end
-    self.newBuildings, self.dirty = true, true
+    for index in pairs(self.cells) do self.dirtyBuildings[index] = true end
+    self.cullDirty, self.dirty = true, true
 end
 
 function W2:destroy()
+    if self.cullJob then self.cullJob.cancel() end
     kb.glTileClear(self.layer)
     self.grid:free()
 end
@@ -1305,7 +1401,7 @@ return function(o)
         fps = o.fps or 60, scale = o.scale or 1, clear = o.clear or "#101418",
         minZoom = o.minZoom or 0.4, maxZoom = o.maxZoom or 3, zoom = o.zoom or 1, camx = 0, camy = 0,
         vw = size.width, vh = size.height,
-        ground = {}, solid = {}, units = {}, buildings = {}, anims = {}, dirtyChunks = {}, sprites = instances(), newBuildings = true,
+        ground = {}, solid = {}, units = {}, buildings = {}, anims = {}, dirtyChunks = {}, sprites = instances(), cells = {}, dirtyBuildings = {}, hidden = 0, occlusion = o.occlusion ~= false,
         pending = {}, mapVersion = 0, phase = 0, flowFrom = o.flowFrom ~= false and (o.flowFrom or 12),
         queue = {}, queueStart = 1, queueEnd = 0, fingers = {}, count = 0,
     }, W2)

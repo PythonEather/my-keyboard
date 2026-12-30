@@ -1828,6 +1828,7 @@ Positions are in **tiles**, counted from 0: tile `(0, 0)` is the first one, its 
 | `mode` | `"top"` or `"iso"` |
 | `atlas`, `cols`, `rows` | A picture of the plugin cut into equal cells (8 x 8). Cell 1 is the top left, counting along the rows |
 | `team` | Only units with this `team` can be selected |
+| `occlusion` | In `"iso"`, buildings completely behind taller ones are not drawn (on by default); `world:stats()` returns `units`, `buildings`, `hidden` |
 | `flowFrom` | Groups this big share one flow field (12); `false` gives every unit its own A* path |
 | `collide` | `true` makes units push each other apart (off by default; it costs time with many units) |
 | `layer`, `fps`, `scale`, `clear`, `zoom`, `minZoom`, `maxZoom` | Layer name, frame rate (60), resolution, background colour, zoom |

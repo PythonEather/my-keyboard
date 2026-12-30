@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta6
+
+- `kb.world2d` buildings are drawn per map chunk, so chunks off the screen cost nothing. In the isometric view, buildings completely hidden behind taller ones are skipped (`occlusion`, on by default). New `world:stats()`.
+- A move order for thousands of units creates much less garbage.
+- New example "2D world stress test": a 256 x 256 city with skyscrapers and a 100 to 2000 unit slider.
+
 ## 12.3.0beta5
 
 - Faster `kb.world2d`, aimed at 60 fps: instanced sprites, one flow field for big groups, searches spread over several updates, 60 fps layer. It now needs OpenGL ES 3.

@@ -1119,3 +1119,7 @@ MCP changes go to a workspace copy (`ai_workspace/<project>`), shared by the AI 
 kb.scene(layer, { look = "warFilm" })
 kb.scene(layer, { look = { saturation = 0.8, vignette = 0.3 } })
 ```
+
+## 2D worlds: big cities (12.3.0 beta 6)
+
+`kb.world2d` draws buildings per 16 x 16 chunk and, in `"iso"`, skips buildings completely behind taller ones (`occlusion`). Check it with `world:stats()`, the log line `world2d: N of M buildings are hidden` and the example `world2d_stress.lua`. MCP: `world2d_kit`. Tested on a computer with stand-ins for the app, not on a phone.
