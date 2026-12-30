@@ -2438,6 +2438,7 @@ object ScriptHost {
         def(kb, "world2dNew") { a -> PluginWorld2d.create(id, str(a, 0), num(a, 1, 64.0).toInt(), num(a, 2, 64.0).toInt()); true }
         def(kb, "world2dSync") { a -> PluginWorld2d.sync(id, str(a, 0), fromJs(a.getOrNull(1))); true }
         def(kb, "world2dStep") { a -> PluginWorld2d.step(id, str(a, 0), fromJs(a.getOrNull(1))) }
+        def(kb, "world2dOrder") { a -> PluginWorld2d.order(id, str(a, 0), num(a, 1, 0.0), num(a, 2, 0.0), num(a, 3, 0.0).toInt(), num(a, 4, 0.0).toInt(), fromJs(a.getOrNull(5))) }
         def(kb, "world2dPositions") { a -> PluginWorld2d.positions(id, str(a, 0), num(a, 1, -1.0).toInt()) }
         def(kb, "world2dFree") { a -> PluginWorld2d.free(id, str(a, 0)); true }
         def(kb, "glTileView") { a ->

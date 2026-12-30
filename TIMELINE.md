@@ -7,7 +7,18 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.2.1 | 2026-12-29 | _not committed yet_ | |
+| 12.3.0beta11 | 2026-12-30 | _not committed yet_ | |
+| 12.3.0beta10 | 2026-12-30 | `006b2c9` | 12.3.0beta10: Lua games in own process |
+| 12.3.0beta9 | 2026-12-30 | `6945473` | 12.3.0beta9: fix profiler blame, faster 2D paths |
+| 12.3.0beta8 | 2026-12-30 | `2b977a8` | 12.3.0beta8: smoother 2D units |
+| 12.3.0beta7 | 2026-12-30 | `752ba34` | 12.3.0beta7: faster 2D units |
+| 12.3.0beta6 | 2026-12-30 | `1ae01a8` | 12.3.0beta6: big 2D cities |
+| 12.3.0beta5 | 2026-12-30 | `d6d2d40` | 12.3.0beta5: faster kb.world2d |
+| 12.3.0beta4 | 2026-12-30 | `57e554a` | 12.3.0beta4: kb.world2d 2D/2.5D worlds |
+| 12.3.0beta3 | 2026-12-30 | `b89e96f` | 12.3.0beta3: faster HUD groups |
+| 12.3.0beta2 | 2026-12-30 | `8795a31` | 12.3.0beta2: physics poses, reuse buffers |
+| 12.3.0beta1 | 2026-12-30 | `4573565` | 12.3.0beta1: Look panel, combine small model parts |
+| 12.2.1 | 2026-12-29 | `b8eafe7` | 12.2.1: stable release |
 | 12.2.1beta48 | 2026-12-29 | `8a6b52f` | 12.2.1beta48: release candidate |
 | 12.2.1beta47 | 2026-12-29 | `fc3a343` | 12.2.1beta47: save memory fix |
 | 12.2.1beta46 | 2026-12-29 | `a820213` | 12.2.1beta46: translator paste, keep 3 backups, Pocket Guard |

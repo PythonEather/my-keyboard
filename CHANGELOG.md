@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta11
+
+- `kb.world2d`: move orders for big groups are now worked out in the app, for shorter frame spikes when you order thousands of units again and again. Mods need no changes.
+
 ## 12.3.0beta10
 
 - Full-screen Lua games (screens opened with `keys = false`) now run in a process of their own. A game that crashes or runs out of memory no longer takes the keyboard with it.

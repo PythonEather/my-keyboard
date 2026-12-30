@@ -948,55 +948,28 @@ end
 -- sends the units to free cells around the target, so a group does not pile up on one spot
 function W2:order(tx, ty, units)
     units = units or self:selected()
-    if #units == 0 then return 0 end
-    local w = self.width
-    local sx, sy = clamp(math.floor(tx), 0, w - 1), clamp(math.floor(ty), 0, self.height - 1)
-    local mine, taken = {}, {}
-    for _, u in ipairs(units) do mine[u] = true end
-    for _, u in ipairs(self.units) do
-        if not mine[u] then
-            local x, y, last = u.x, u.y, u.path and u.path[#u.path]
-            local goal = u.goal or (u.field and u.spot)
-            if goal then x, y = goal[1], goal[2] elseif last then x, y = last.x, last.z end
-            taken[math.floor(y) * w + math.floor(x)] = true
-        end
+    local live, slots, n = {}, {}, 0
+    for i = 1, #units do
+        local u = units[i]
+        local s = rawget(u, "_s")   -- a removed unit has none
+        if s then n = n + 1; live[n], slots[n] = u, s end
     end
-    local open, seen, head, spots = { sy * w + sx }, { [sy * w + sx] = true }, 1, {}
-    local height = self.height
-    local function visit(cell)
-        if not seen[cell] then seen[cell] = true; open[#open + 1] = cell end
-    end
-    while open[head] and #spots < #units do
-        local cell = open[head]
-        local x, y = cell % w, cell // w
-        head = head + 1
-        if not self.solid[cell] and not taken[cell] then spots[#spots + 1] = { x + 0.5, y + 0.5 } end
-        if x < w - 1 then visit(cell + 1) end
-        if x > 0 then visit(cell - 1) end
-        if y < height - 1 then visit(cell + w) end
-        if y > 0 then visit(cell - w) end
-    end
+    if n == 0 then return 0 end
+    self:flush()
+    self.fieldCount = self.fieldCount + 1
+    -- the app picks the cells and builds the flow field (12.3.0 beta 11)
+    local r = kb.world2dOrder(self.layer, tx, ty, self.flowFrom or 0, self.fieldCount, slots)
+    local count = math.floor(r[1])
     local field
-    if self.flowFrom and #spots >= self.flowFrom then
-        local source = math.floor(spots[1][2]) * w + math.floor(spots[1][1])
-        self.fieldCount = self.fieldCount + 1
-        field = { id = self.fieldCount }
-        self:push(FIELD, field.id, source, #spots)
-        local out, at, floor = self.out, self.outn, math.floor
-        for _, spot in ipairs(spots) do
-            at = at + 1
-            out[at] = floor(spot[2]) * w + floor(spot[1])
-        end
-        self.outn = at
+    if r[2] == 1 then field = { id = self.fieldCount } end
+    for i = 1, count do
+        local u = live[i]
+        rawget(u, "_d").field = field
+        rawset(u, "goal", nil)
+        if not field then self:ask(u, { r[2 * i + 1], r[2 * i + 2] }) end
     end
-    for i, u in ipairs(units) do
-        local spot = spots[i]
-        if spot then
-            u.spot, u.field, u.asked, u.goal = spot, field, nil, nil
-            if not field then self:ask(u, spot) end
-        end
-    end
-    return #spots
+    self.dirty = true
+    return count
 end
 
 function W2:ask(u, spot)
@@ -1043,9 +1016,9 @@ function W2:step(dt)
     self.stamp = self.stamp + 1
     local i = 1
     for _ = 1, r[i] do
-        i = i + 1
-        local u = self.slots[r[i]]
-        if u and u.spot then self:ask(u, u.spot) end
+        local u = self.slots[r[i + 1]]
+        if u then self:ask(u, { r[i + 2], r[i + 3] }) end
+        i = i + 3
     end
     i = i + 1
     for _ = 1, r[i] do

@@ -35,6 +35,9 @@ class World2dCore(val width: Int, val height: Int) {
         var asked = false
         var path: DoubleArray? = null
         var at = 0
+        /** the cell centre this unit was last ordered to, NaN when its path is known or it has none */
+        var spotX = Double.NaN
+        var spotY = Double.NaN
     }
 
     /**
@@ -96,10 +99,12 @@ class World2dCore(val width: Int, val height: Int) {
                     u.sprite = int(); u.idle = int(); u.walk = int(); u.selected = int() != 0
                     u.t = 0.0; u.frame = u.sprite; u.moving = false; u.left = false
                     u.field = null; u.asked = false; u.path = null; u.at = 0
+                    u.spotX = Double.NaN; u.spotY = Double.NaN
                 }
                 REMOVE -> {
                     val u = walker(int())
                     u.alive = false; u.field = null; u.path = null
+                    u.spotX = Double.NaN; u.spotY = Double.NaN
                 }
                 SET -> {
                     val u = walker(int())
@@ -125,12 +130,14 @@ class World2dCore(val width: Int, val height: Int) {
                     val n = int()
                     u.path = if (n > 0) DoubleArray(n * 2) { next() } else null
                     u.at = 0
+                    u.spotX = Double.NaN; u.spotY = Double.NaN
                     if (n > 0) u.field = null
                 }
                 FOLLOW -> {
                     val u = walker(int())
                     u.field = fields[int()]
                     u.asked = false
+                    if (u.field == null) { u.spotX = Double.NaN; u.spotY = Double.NaN }
                 }
                 FIELD -> {
                     val id = int()
@@ -148,11 +155,78 @@ class World2dCore(val width: Int, val height: Int) {
             }
             dirty = true
         }
-        // a field no unit follows is not needed any more
+        prune()
+    }
+
+    /** A field no unit follows is not needed any more. */
+    private fun prune() {
         if (fields.size > 4) {
             val used = walkers.mapNotNullTo(HashSet()) { if (it.alive) it.field else null }
             fields.values.retainAll(used)
         }
+    }
+
+    /**
+     * 12.3.0 beta 11: a move order for the units in [slots]. Each gets its own free cell around the target, so a group does not
+     * pile up on one spot. A group of [flowFrom] or more (0: never) follows one flow field, numbered [fieldId].
+     * Returns the number of units given a cell (the first ones of [slots]), 1 or 0 for "they follow the field" and,
+     * without a field only, x and y of each cell: the script then asks for their paths.
+     */
+    fun order(tx: Double, ty: Double, flowFrom: Int, fieldId: Int, slots: IntArray): DoubleArray {
+        val mine = BooleanArray(walkers.size)
+        for (slot in slots) if (slot in mine.indices) mine[slot] = true
+        // cells where the other units stand or are going
+        val taken = BooleanArray(width * height)
+        for ((slot, u) in walkers.withIndex()) {
+            if (!u.alive || mine[slot]) continue
+            var x = u.x
+            var y = u.y
+            val path = u.path
+            if (!u.spotX.isNaN()) { x = u.spotX; y = u.spotY }
+            else if (path != null) { x = path[path.size - 2]; y = path[path.size - 1] }
+            taken[cellOf(x, y)] = true
+        }
+        val start = cellOf(tx, ty)
+        val open = IntArray(width * height)
+        val seen = BooleanArray(width * height)
+        val spots = IntArray(slots.size)
+        var head = 0
+        var tail = 0
+        var found = 0
+        fun visit(cell: Int) {
+            if (!seen[cell]) { seen[cell] = true; open[tail++] = cell }
+        }
+        visit(start)
+        while (head < tail && found < slots.size) {
+            val cell = open[head++]
+            val x = cell % width
+            val y = cell / width
+            if (!solid[cell] && !taken[cell]) spots[found++] = cell
+            if (x < width - 1) visit(cell + 1)
+            if (x > 0) visit(cell - 1)
+            if (y < height - 1) visit(cell + width)
+            if (y > 0) visit(cell - width)
+        }
+        val grouped = flowFrom > 0 && found >= flowFrom
+        if (grouped) flow(fieldId, spots[0], spots.copyOf(found))
+        val out = DoubleArray(2 + if (grouped) 0 else found * 2)
+        out[0] = found.toDouble()
+        out[1] = if (grouped) 1.0 else 0.0
+        for (i in 0 until found) {
+            val u = walker(slots[i])
+            u.spotX = spots[i] % width + 0.5
+            u.spotY = spots[i] / width + 0.5
+            u.asked = false
+            if (grouped) { u.field = fields[fieldId]; u.path = null; u.at = 0 }
+            else {
+                u.field = null
+                out[2 + i * 2] = u.spotX
+                out[3 + i * 2] = u.spotY
+            }
+        }
+        dirty = true
+        if (grouped) prune()
+        return out
     }
 
     /** One breadth-first search for a whole group. */
@@ -204,6 +278,9 @@ class World2dCore(val width: Int, val height: Int) {
         return found
     }
 
+    /** x and y of the cell a unit was ordered to, NaN when it has none. */
+    fun spot(slot: Int): DoubleArray = walker(slot).let { doubleArrayOf(it.spotX, it.spotY) }
+
     /** x and y of one unit. */
     fun position(slot: Int): DoubleArray = walker(slot).let { doubleArrayOf(it.x, it.y) }
 
@@ -233,8 +310,10 @@ class World2dCore(val width: Int, val height: Int) {
                 val d = f.dist[cellOf(u.x, u.y)]
                 if (d < 0 || d <= f.near || f.version != mapVersion) {
                     u.asked = true
-                    if (needs == need.size) need = need.copyOf(maxOf(16, needs * 2))
-                    need[needs++] = slot
+                    if (!u.spotX.isNaN()) {
+                        if (needs == need.size) need = need.copyOf(maxOf(16, needs * 2))
+                        need[needs++] = slot
+                    }
                 }
             }
             if (walk(u, dt, view.iso)) {

@@ -34,6 +34,12 @@ internal object PluginWorld2d {
     fun positions(pluginId: String, layer: String, slot: Int): DoubleArray =
         world(key(pluginId, layer)).let { if (slot < 0) it.positions() else it.position(slot) }
 
+    @Synchronized
+    fun order(pluginId: String, layer: String, tx: Double, ty: Double, flowFrom: Int, fieldId: Int, slots: Any?): DoubleArray {
+        val n = numbers(slots)
+        return world(key(pluginId, layer)).order(tx, ty, flowFrom, fieldId, IntArray(n.size) { n[it].toInt() })
+    }
+
     /** p: dt, redraw, camx, camy, zoom, vw, vh, tile, iso, cols, rows, atlas and, with a selection box, x1, y1, x2, y2. */
     @Synchronized
     fun step(pluginId: String, layer: String, params: Any?): DoubleArray {
@@ -44,7 +50,8 @@ internal object PluginWorld2d {
             p[2], p[3], p[4], p[5], p[6], p[7], p[8] != 0.0, p[9].toInt().coerceAtLeast(1), p[10].toInt().coerceAtLeast(1), p[11] != 0.0,
             if (p.size >= 16) p.copyOfRange(12, 16) else null,
         )
-        val result = world(k).step(p[0], view, p[1] != 0.0)
+        val core = world(k)
+        val result = core.step(p[0], view, p[1] != 0.0)
         result.sprites?.let { s ->
             val mesh = GlMesh(
                 GLES20.GL_TRIANGLES, ORDER.size,
@@ -59,10 +66,16 @@ internal object PluginWorld2d {
             )
             GlSupport.tiles.put(k, "s", mesh, s.z.size * 13 + 14, null, 0f)?.let { throw IllegalStateException("world2d: $it") }
         }
-        val out = DoubleArray(result.needPath.size + result.arrived.size + 2)
+        // units that need a path: slot, x and y of the cell; then the units that arrived
+        val out = DoubleArray(result.needPath.size * 3 + result.arrived.size + 2)
         var i = 0
         out[i++] = result.needPath.size.toDouble()
-        for (slot in result.needPath) out[i++] = slot.toDouble()
+        for (slot in result.needPath) {
+            val spot = core.spot(slot)
+            out[i++] = slot.toDouble()
+            out[i++] = spot[0]
+            out[i++] = spot[1]
+        }
         out[i++] = result.arrived.size.toDouble()
         for (slot in result.arrived) out[i++] = slot.toDouble()
         return out
