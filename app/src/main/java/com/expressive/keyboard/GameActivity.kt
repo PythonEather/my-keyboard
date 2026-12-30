@@ -34,8 +34,9 @@ import androidx.core.view.WindowInsetsControllerCompat
 
 /**
  * 12.1.0 beta 24: what the keyboard service knows about the full-screen game screen that runs in its own Activity.
- * The Activity lives in the same process as the keyboard, so it draws the objects that already exist (the Lua runtime, meshes,
- * textures): it gets no copy of them, only the turn of the screen in its Intent.
+ * For JavaScript games the Activity lives in the keyboard's process and draws the objects that already exist (runtime, meshes,
+ * textures). 12.3.0 beta 10: full-screen Lua games use LuaGameActivity in the ":game" process instead, which loads the plugin itself
+ * (GameProcess.kt); this object then exists once in each process.
  */
 internal object GameHost {
     private const val EXTRA_TURN = "turn"
@@ -154,12 +155,12 @@ internal object GameHost {
      */
     fun glTurnFor(picture: Int, on: Boolean, smooth: Boolean): Int = if (picture != 0 && on && smooth) picture else 0
 
-    private fun classFor(kind: String): Class<out Activity> = when (kind) {
-        "landscape" -> GameActivityLandscape::class.java
-        "reverse landscape" -> GameActivityReverseLandscape::class.java
-        "portrait" -> GameActivityPortrait::class.java
-        "locked" -> GameActivityLocked::class.java
-        else -> GameActivity::class.java
+    private fun classFor(kind: String, own: Boolean): Class<out Activity> = when (kind) {
+        "landscape" -> if (own) LuaGameActivityLandscape::class.java else GameActivityLandscape::class.java
+        "reverse landscape" -> if (own) LuaGameActivityReverseLandscape::class.java else GameActivityReverseLandscape::class.java
+        "portrait" -> if (own) LuaGameActivityPortrait::class.java else GameActivityPortrait::class.java
+        "locked" -> if (own) LuaGameActivityLocked::class.java else GameActivityLocked::class.java
+        else -> if (own) LuaGameActivity::class.java else GameActivity::class.java
     }
 
     fun orientationFor(turn: Int): Int = when {
@@ -207,7 +208,7 @@ internal object GameHost {
     fun line(): String? = status?.let { "Game screen: $it" + (canvas?.let { c -> ", canvas $c" } ?: "") + (openTimes?.let { t -> ", open: $t" } ?: "") + (closeTimes?.let { t -> ", close: $t" } ?: "") + (closeStalls?.let { t -> "\n$t" } ?: "") }
 
     /** Asks Android to start the game Activity. Returns false when the call itself failed (a start that Android drops without saying is caught by the 1.5 s check). */
-    fun launch(ctx: Context, turn: Int, orient: String? = null): Int {
+    fun launch(ctx: Context, turn: Int, orient: String? = null, ownProcess: Boolean = false, extras: (Intent) -> Unit = {}): Int {
         attached = false
         layerReady = false
         launchAt = SystemClock.elapsedRealtime()
@@ -235,14 +236,14 @@ internal object GameHost {
         closeTimes = null
         closeStalls = null
         val ok = runCatching {
-            ctx.startActivity(
-                Intent(ctx, classFor(chosen))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
-                    .putExtra(EXTRA_TURN, turn)
-                    .putExtra(EXTRA_ORIENT, orient ?: "")
-                    .putExtra(EXTRA_PICTURE, picture)
-                    .putExtra(EXTRA_GLTURN, glTurn)
-            )
+            val intent = Intent(ctx, classFor(chosen, ownProcess))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                .putExtra(EXTRA_TURN, turn)
+                .putExtra(EXTRA_ORIENT, orient ?: "")
+                .putExtra(EXTRA_PICTURE, picture)
+                .putExtra(EXTRA_GLTURN, glTurn)
+            extras(intent)
+            ctx.startActivity(intent)
         }.isSuccess
         if (!ok) status = "keyboard window (Android refused to start the game screen)"
         return if (ok) id else -1
@@ -432,10 +433,13 @@ internal object CloseTrace {
  * instead of a keyboard window that gets hidden. No keys: a screen that asked for keys stays in the keyboard window.
  */
 open class GameActivity : ComponentActivity() {
+    /** True when there is no screen to show. The game process has none yet at this point: it loads its plugin after the first frame. */
+    protected open fun screenGone(saved: Bundle?): Boolean = ScriptHost.screenMode == null || !ScriptHost.screenInActivity
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // the plugin closed the screen before the Activity got going
-        if (ScriptHost.screenMode == null || !ScriptHost.screenInActivity) {
+        if (screenGone(savedInstanceState)) {
             finish()
             return
         }
@@ -504,6 +508,11 @@ open class GameActivity : ComponentActivity() {
                                 GameHost.canvas = "${(it.size.width / gameDensity.density).roundToInt()} x ${(it.size.height / gameDensity.density).roundToInt()} dp"
                             }
                         ) {
+                            if (ScriptHost.screenMode == null && GameProc.isGame) {
+                                androidx.compose.material3.Text(
+                                    gameText("Loading…", "Загрузка…"), Modifier.align(androidx.compose.ui.Alignment.Center), color = Color.White
+                                )
+                            }
                             if (ScriptHost.screenMode != null) {
                                 ScriptBackgroundLayer()
                                 ScriptOverlayLayer()

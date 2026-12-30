@@ -190,7 +190,7 @@ object GlTierStore {
     fun ensure(ctx: Context) {
         BetaPrefs.init(ctx)
         val kept = try {
-            QualityTier.byId(ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, null))
+            QualityTier.byId(ProcPrefs.of(ctx, FILE).getString(KEY, null))
         } catch (t: Throwable) {
             null
         }
@@ -209,7 +209,7 @@ object GlTierStore {
     /** The tier moved by the frame times: kept for the next start. */
     fun keep(ctx: Context, t: QualityTier) {
         try {
-            ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY, t.id).apply()
+            ProcPrefs.of(ctx, FILE).edit().putString(KEY, t.id).apply()
         } catch (e: Throwable) {
             // only an optimisation
         }
@@ -224,14 +224,14 @@ object GlLevelStore {
     private const val FILE = "gl_levels"
 
     fun load(ctx: Context, key: String): Int = try {
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getInt(key, 0)
+        ProcPrefs.of(ctx, FILE).getInt(key, 0)
     } catch (t: Throwable) {
         0
     }
 
     fun save(ctx: Context, key: String, level: Int) {
         try {
-            ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putInt(key, level).apply()
+            ProcPrefs.of(ctx, FILE).edit().putInt(key, level).apply()
         } catch (t: Throwable) {
             // only an optimisation
         }

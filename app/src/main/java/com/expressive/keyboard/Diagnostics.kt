@@ -381,6 +381,8 @@ internal object Diag {
                 for (x in l) append("  ").append(x).append('\n')
             }
             runCatching { AutoBackup.reportLine(context) }.getOrNull()?.let { append(it).append('\n') }
+            // 12.3.0 beta 10: the numbers of a game that ran in its own process are kept in a file by that process
+            if (!GameProc.isGame) GameSessions.reportText(context)?.let { append(it) }
             append("\n===== EARLIER RUNS AND HISTORY =====\n")
             append(Bench.nowLine(context)).append('\n')
             DeepProfile.report(context)?.let { append('\n').append(it).append('\n') }

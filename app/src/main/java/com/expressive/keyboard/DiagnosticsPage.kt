@@ -234,6 +234,11 @@ private fun DiagnosticsReports(settings: KeyboardSettings) {
             "Full-screen plugin screens open in the keyboard window again, not in a screen of their own, and GL layers there use the TextureView. Needed only for a game that uses typing inside the game, pointer events or the one-handed keyboard. Takes effect when the screen opens. Off by default",
             BetaPrefs.LEGACY_GAME_WINDOW, false
         )
+        BetaToggle(
+            Icons.Rounded.Speed, "Lua games inside the keyboard's process (old way)",
+            "Full-screen Lua games normally run in a process of their own, so a game that crashes or runs out of memory does not take the keyboard with it. It uses more RAM. Turn this on if a game does not work that way. Takes effect when the screen opens. Off by default",
+            BetaPrefs.LEGACY_GAME_PROCESS, false
+        )
     }
 
     // ---- slow frames

@@ -97,7 +97,7 @@ internal object PartGuard {
     var offParts by mutableStateOf<Set<String>>(emptySet())
         private set
 
-    private fun sp(context: Context) = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private fun sp(context: Context) = ProcPrefs.of(context, FILE)
 
     private fun ensureLoaded(context: Context) {
         if (loaded) return
@@ -180,9 +180,15 @@ internal object PartGuard {
                 ).show()
             }
             // a copy of everything before the part is left off, so nothing is lost if the person wants to go back
-            AutoBackup.runAsync(app, "before-off")
+            if (!GameProc.isGame) AutoBackup.runAsync(app, "before-off")
         }
         return outcome.action
+    }
+
+    /** 12.3.0 beta 10: reads the file again after a game process may have written it. */
+    fun reload(context: Context) {
+        loaded = false
+        ensureLoaded(context.applicationContext)
     }
 
     /** The person turned the part back on: it starts from a clean state. */

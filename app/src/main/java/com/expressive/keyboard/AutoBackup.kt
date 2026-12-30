@@ -59,7 +59,7 @@ internal object AutoBackup {
     private fun waitForQuiet() {
         if (runUrgent) return
         var waited = 0L
-        while ((GameHost.keyboardWindowShown || ScriptHost.screenInActivity) && waited < 20L * 60_000L) {
+        while ((GameHost.keyboardWindowShown || ScriptHost.screenInActivity || GameSessions.active) && waited < 20L * 60_000L) {
             Thread.sleep(1_000L)
             waited += 1_000L
         }
@@ -158,7 +158,7 @@ internal object AutoBackup {
                 // a copy that is not urgent waits until the keyboard and any game screen are off the screen (at most 20 minutes)
                 if (reason == "auto" || reason == "update") {
                     var waited = 0L
-                    while ((GameHost.keyboardWindowShown || ScriptHost.screenInActivity) && waited < 20L * 60_000L) {
+                    while ((GameHost.keyboardWindowShown || ScriptHost.screenInActivity || GameSessions.active) && waited < 20L * 60_000L) {
                         Thread.sleep(5_000L)
                         waited += 5_000L
                     }

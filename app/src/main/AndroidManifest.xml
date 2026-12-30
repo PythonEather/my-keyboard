@@ -129,6 +129,76 @@
             android:windowSoftInputMode="stateAlwaysHidden"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|density|uiMode|fontScale" />
 
+        <!-- 12.3.0 beta 10: full-screen Lua games in a process of their own (GameProcess.kt), so a game that dies does not take the keyboard. -->
+        <activity
+            android:name=".LuaGameActivity"
+            android:process=":game"
+            android:exported="false"
+            android:theme="@style/Theme.ExpressiveKeyboard.Game"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="stateAlwaysHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|density|uiMode|fontScale" />
+        <activity
+            android:name=".LuaGameActivityLandscape"
+            android:process=":game"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.ExpressiveKeyboard.Game"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="stateAlwaysHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|density|uiMode|fontScale" />
+        <activity
+            android:name=".LuaGameActivityReverseLandscape"
+            android:process=":game"
+            android:exported="false"
+            android:screenOrientation="reverseLandscape"
+            android:theme="@style/Theme.ExpressiveKeyboard.Game"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="stateAlwaysHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|density|uiMode|fontScale" />
+        <activity
+            android:name=".LuaGameActivityPortrait"
+            android:process=":game"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.ExpressiveKeyboard.Game"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="stateAlwaysHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|density|uiMode|fontScale" />
+        <activity
+            android:name=".LuaGameActivityLocked"
+            android:process=":game"
+            android:exported="false"
+            android:screenOrientation="locked"
+            android:theme="@style/Theme.ExpressiveKeyboard.Game"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="stateAlwaysHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|density|uiMode|fontScale" />
+        <activity
+            android:name=".PluginOomGameActivity"
+            android:process=":game"
+            android:exported="false"
+            android:theme="@style/Theme.ExpressiveKeyboard.Notice"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask" />
+
+        <!-- The game process reads and writes its saves through this, so the keyboard process stays the only writer. -->
+        <provider
+            android:name=".GameLinkProvider"
+            android:authorities="${applicationId}.gamelink"
+            android:exported="false" />
+
         <!-- App icon choice (12.0.0 beta 4): one launcher entry per icon, exactly one is enabled. The default is Flower keys (12.1.0 beta 1); Rose and the others are
              switched on from Diagnostics -> App icon (AppIcons.kt). All of them open MainActivity. -->
         <activity-alias

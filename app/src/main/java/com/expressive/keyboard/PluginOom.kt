@@ -92,7 +92,8 @@ internal object PluginOom {
     /** Opens the notice for [report]. Call it on the main thread. Never throws: a phone that refuses the Activity still has the plugin stopped. */
     fun show(context: Context, report: PluginMemory.Report) {
         runCatching {
-            val i = Intent(context.applicationContext, PluginOomActivity::class.java)
+            val screen = if (GameProc.isGame) PluginOomGameActivity::class.java else PluginOomActivity::class.java
+            val i = Intent(context.applicationContext, screen)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION)
                 .putExtra(EXTRA_PLUGIN, report.pluginId)
             context.applicationContext.startActivity(i)
@@ -103,7 +104,7 @@ internal object PluginOom {
 }
 
 /** A see-through Activity: the message in a red card over the screen, tap for the details. */
-class PluginOomActivity : ComponentActivity() {
+open class PluginOomActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val id = intent?.getStringExtra(PluginOom.EXTRA_PLUGIN).orEmpty()

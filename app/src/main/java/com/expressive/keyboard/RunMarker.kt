@@ -75,6 +75,8 @@ internal object RunMarker {
 
     /** A plugin screen opened. */
     fun opened(context: Context, plugin: String, mode: String) {
+        // 12.3.0 beta 10: the keyboard process writes this note for a game in its own process
+        if (GameProc.isGame) return
         val app = context.applicationContext
         opensThisRun++
         live = true
@@ -109,6 +111,7 @@ internal object RunMarker {
 
     /** The screen closed on purpose. With [sync] it waits (at most 300 ms) until the note is wiped: use it only when the service is ending. */
     fun closed(context: Context, sync: Boolean = false) {
+        if (GameProc.isGame) return
         if (!live) return
         live = false
         closesThisRun++

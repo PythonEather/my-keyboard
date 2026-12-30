@@ -80,7 +80,11 @@ class ScriptCall internal constructor(
     val pluginId: String,
     internal val fn: PluginScriptFunction,
     internal val runtime: PluginScriptRuntime
-)
+) {
+    /** 12.3.0 beta 10: the panel this handler was rendered in and its place in that render, so the game process can find the same button again. */
+    internal var panelId: String? = null
+    internal var ordinal = 0
+}
 
 /** Элементы панели, которую рисует скрипт: render() возвращает массив таких объектов. */
 @Immutable
@@ -692,8 +696,8 @@ object ScriptHost {
             val took = SystemClock.uptimeMillis() - started
             loadTimes[p.id] = p.id + " (" + p.scriptEngine.name.lowercase() + ") " + took + " ms"
             log(p.id, "✓ loaded in " + took + " ms")
-            GuardDesk.started(context, p)
-        }.onFailure { stop(m); GuardDesk.startFailed(context, p) }
+            if (!GameProc.isGame) GuardDesk.started(context, p)
+        }.onFailure { stop(m); if (!GameProc.isGame) GuardDesk.startFailed(context, p) }
         return if (ok) m else null
     }
 
@@ -734,6 +738,86 @@ object ScriptHost {
         publish()
         renderTick++
         return true
+    }
+
+    // ------------------------------------------------------------------ 12.3.0 beta 10: full-screen Lua games in their own process
+
+    /** Keyboard process: the plugin's game now runs elsewhere, so its timers, sounds and memory here are given up. */
+    private fun suspendForGame(id: String) {
+        val old = mods[id] ?: return
+        stop(old)
+        val next = LinkedHashMap(mods)
+        next.remove(id)
+        mods = next
+        publish()
+        renderTick++
+    }
+
+    /** Keyboard process: the game ended, so the plugin starts again and reads what the game saved. */
+    internal fun resumeAfterGame(id: String) {
+        val ctx = appContext ?: return
+        if (deferred != null) return
+        val p = PluginRepository.active.firstOrNull { it.id == id } ?: return
+        mods[id]?.let { stop(it) }
+        stoppedMods.remove(id)
+        // a script that opens its screen as it loads must not start the game again the moment the person has left it
+        resumingId = id
+        val fresh = try {
+            loadOne(ctx, p)
+        } finally {
+            resumingId = null
+        }
+        val next = LinkedHashMap(mods)
+        if (fresh != null) next[id] = fresh else next.remove(id)
+        mods = next
+        publish()
+        renderTick++
+    }
+
+    private var resumingId: String? = null
+
+    /** Game process: the game screen has been opened at least once since the plugin loaded. */
+    private var gameOpened = false
+
+    /** Game process: starts the one plugin. False when its script did not start. */
+    internal fun gameLoad(context: Context, p: KeyboardPlugin): Boolean {
+        firstLoad = false
+        deferred = null
+        gameOpened = false
+        appContext = context.applicationContext
+        PartGuard.attach(context)
+        ensureMemory(context)
+        mods.values.forEach(::stop)
+        mods = emptyMap()
+        screenOwner = null
+        screenMode = null
+        val m = loadOne(context, p) ?: return false
+        mods = linkedMapOf(p.id to m)
+        publish()
+        renderTick++
+        setVisible(true)
+        emit("show")
+        return true
+    }
+
+    /**
+     * Game process: does again what opened the screen in the keyboard, so the plugin sets its game up the same way. When that does not open a
+     * screen (it was opened by a timer or an event), the screen is opened directly.
+     */
+    internal fun gameOpen(id: String, t: GameTrigger?, panelId: String?, exit: String, turn: Int, orient: String?) {
+        val m = mods[id] ?: return
+        if (t != null) when (t.kind) {
+            "button" -> runButton(id, t.id)
+            "command" -> runCommand(id + "/" + t.id)
+            "panel" -> m.panels[t.id]?.first?.let { panel ->
+                render(panel)
+                lastRender.getOrNull(t.index)?.let { invoke(it, *GameProc.decodeArgs(t.args)) }
+            }
+        }
+        // queued after a kb.screenOpen of the handler above (or of the script's own top level)
+        main.post {
+            if (!gameOpened && mods[id] === m) openScreen(m, "fullscreen", false, panelId?.let { m.panels[it]?.first }, null, exit, turn, orient)
+        }
     }
 
     /** 12.1.0 beta 5: a stopped plugin goes to the part guard: reload it (twice), then leave it off until the person turns it back on. */
@@ -1482,32 +1566,62 @@ object ScriptHost {
             .flatMap { r -> (r as? List<*>)?.mapNotNull { it?.toString()?.takeIf(String::isNotBlank) } ?: emptyList() }
             .distinct()
 
+    /** 12.3.0 beta 10: what the person pressed, while its handler runs; kb.screenOpen keeps it for the game process. */
+    private var trigger: GameTrigger? = null
+
+    private fun <T> withTrigger(t: GameTrigger?, block: () -> T): T {
+        val old = trigger
+        trigger = t
+        try {
+            return block()
+        } finally {
+            trigger = old
+        }
+    }
+
     fun runButton(pluginId: String, id: String) {
         val m = mods[pluginId] ?: return
         val fn = m.buttons[id]?.second ?: return
-        exec(m, CALL_BUDGET_MS, "button:" + id) { m.runtime.call(fn, emptyArray()) }
+        withTrigger(GameTrigger("button", id)) { exec(m, CALL_BUDGET_MS, "button:" + id) { m.runtime.call(fn, emptyArray()) } }
     }
 
     /** Клавиша раскладки с "action": "pluginId/команда". */
     fun runCommand(spec: String): Boolean {
         val m = mods[spec.substringBefore('/')] ?: return false
         val fn = m.commands[spec.substringAfter('/')] ?: return false
-        exec(m, CALL_BUDGET_MS, "command") { m.runtime.call(fn, emptyArray()) }
+        withTrigger(GameTrigger("command", spec.substringAfter('/'))) { exec(m, CALL_BUDGET_MS, "command") { m.runtime.call(fn, emptyArray()) } }
         return true
     }
 
     fun invoke(call: ScriptCall, vararg args: Any?) {
         val m = mods[call.pluginId]?.takeIf { it.runtime === call.runtime } ?: return
-        exec(m, CALL_BUDGET_MS, "callback") {
-            m.runtime.call(call.fn, args)
+        val t = call.panelId?.let { GameTrigger("panel", it, call.ordinal, GameProc.encodeArgs(args)) }
+        withTrigger(t) {
+            exec(m, CALL_BUDGET_MS, "callback") {
+                m.runtime.call(call.fn, args)
+            }
         }
     }
+
+    /** The handlers of the panel render that is running, in order, and of the last one that finished. */
+    private var renderCalls: ArrayList<ScriptCall>? = null
+    private var renderPanel = ""
+    private var lastRender: List<ScriptCall> = emptyList()
 
     fun render(panel: ScriptPanel): List<UiNode> {
         val m = mods[panel.pluginId] ?: return listOf(UiNode.Error("Plugin is turned off"))
         val fn = m.panels[panel.id]?.second ?: return emptyList()
-        return exec(m, CALL_BUDGET_MS, "panel:" + panel.id) { parseNodes(m, m.runtime.call(fn, emptyArray(), readResult = true)) }
-            .getOrElse { listOf(UiNode.Error(describe(it))) }
+        val before = renderCalls
+        val calls = ArrayList<ScriptCall>()
+        renderCalls = calls
+        renderPanel = panel.id
+        try {
+            return exec(m, CALL_BUDGET_MS, "panel:" + panel.id) { parseNodes(m, m.runtime.call(fn, emptyArray(), readResult = true)) }
+                .getOrElse { listOf(UiNode.Error(describe(it))) }
+        } finally {
+            lastRender = calls
+            renderCalls = before
+        }
     }
 
     // ------------------------------------------------------------------ поле ввода мода
@@ -1628,11 +1742,23 @@ object ScriptHost {
         closeScreen()
     }
 
-    private fun openScreen(m: Mod, mode: String, keys: Boolean, panel: ScriptPanel?, size: FloatArray?, exit: String, turn: Int = 0, orient: String? = null, pill: PillOptions? = null) {
+    private fun openScreen(m: Mod, mode: String, keys: Boolean, panel: ScriptPanel?, size: FloatArray?, exit: String, turn: Int = 0, orient: String? = null, pill: PillOptions? = null, from: GameTrigger? = null) {
         // мод могли выключить, пока вызов ждал очереди
         if (mods[m.plugin.id] !== m) return
         // a pill the user just swiped away cannot come straight back
         if (pill != null && pillBlockedMod == m.plugin.id && android.os.SystemClock.uptimeMillis() < pillBlockedUntil) return
+        // 12.3.0 beta 10: a full-screen Lua game runs in a process of its own. The keyboard's copy of the plugin stops until the game ends.
+        val appCtx = appContext
+        if (appCtx != null && !GameProc.isGame && pill == null && GameProc.handsOff(
+                m.plugin.scriptEngine == PluginScriptEngine.LUA, BetaPrefs.gameProcess, BetaPrefs.gameActivity, mode, keys, android.os.Build.VERSION.SDK_INT
+            )
+        ) {
+            if (screenOwner != null) closeScreen("replaced")
+            if (GameSessions.start(appCtx, m.plugin, turn, orient, panel?.id, exit, from)) {
+                suspendForGame(m.plugin.id)
+                return
+            }
+        }
         if (screenOwner != null && screenOwner !== m) closeScreen("replaced")
         screenOwner = m
         screenPill = pill != null
@@ -1644,7 +1770,8 @@ object ScriptHost {
         val ov = pill?.overApps == true && m.has("overlay") && appContext?.let { android.provider.Settings.canDrawOverlays(it) } == true
         screenOverlay = ov
         m.screenGl = glKeysOf(m.overlay)
-        screenKeys = keys
+        // the game process has no keyboard to put under the screen
+        screenKeys = keys && !GameProc.isGame
         screenPanel = panel
         screenSize = size
         screenExit = exit
@@ -1654,11 +1781,16 @@ object ScriptHost {
         val ctx = appContext
         val why = GameHost.whyNot(ctx != null && BetaPrefs.gameActivity, mode, keys, android.os.Build.VERSION.SDK_INT)
         screenInActivity = false
-        if (mode == "fullscreen") {
+        // the game process keeps what its own Activity already noted (status, canvas size)
+        if (mode == "fullscreen" && !GameProc.isGame) {
             GameHost.status = "keyboard window" + (why?.let { " ($it)" } ?: "")
             GameHost.canvas = null
         }
-        if (why == null && ctx != null) {
+        if (GameProc.isGame) {
+            // this process IS the game screen: nothing is started, the Activity that is up draws it
+            screenInActivity = true
+            gameOpened = true
+        } else if (why == null && ctx != null) {
             screenInActivity = true
             val id = GameHost.launch(ctx, turn, orient)
             if (id < 0) screenInActivity = false
@@ -1700,7 +1832,8 @@ object ScriptHost {
             screenInActivity = false
             // 12.1.0 beta 31: from here the close of the game screen is traced (Game screen: close: in the report)
             CloseTrace.begin()
-            GameHost.finish()
+            // in the game process a plugin may close and reopen at once (next level): finish only if nothing reopened it
+            if (GameProc.isGame) main.post { if (screenOwner == null) GameHost.finish() } else GameHost.finish()
         }
         CloseTrace.timed("run marker") { appContext?.let { RunMarker.closed(it) } }
         val hs = m.handlers["screen"]
@@ -2521,7 +2654,7 @@ object ScriptHost {
 
         def(kb, "keyboardSize") { _ ->
             // beta 25: while the game screen has not laid out yet, the size it will have; later its own canvas (see GameActivity), never the hidden keyboard window
-            val ex = if (screenInActivity && !GameHost.layerReady) GameHost.expected else null
+            val ex = if ((screenInActivity || GameProc.isGame) && !GameHost.layerReady) GameHost.expected else null
             if (ex != null) mapOf("width" to ex[0], "height" to ex[1])
             else {
                 val sz = KeyboardGeometry.size()
@@ -2604,7 +2737,7 @@ object ScriptHost {
         }
 
         // --- хранилище плагина (переживает перезапуск)
-        val prefs = ctx.getSharedPreferences("plugin_storage_$id", Context.MODE_PRIVATE)
+        val prefs = ProcPrefs.of(ctx, "plugin_storage_$id")
         val storage = linkedMapOf<String, Any?>()
         def(storage, "get") { a -> prefs.getString(str(a, 0), null) }
         def(storage, "set") { a ->
@@ -2614,13 +2747,13 @@ object ScriptHost {
             Unit
         }
         def(storage, "remove") { a -> prefs.edit().remove(str(a, 0)).apply(); Unit }
-        def(storage, "keys") { _ -> prefs.all.keys.toList() }
+        def(storage, "keys") { _ -> prefs.keyNames().toList() }
         def(storage, "clear") { _ -> prefs.edit().clear().apply(); Unit }
         kb["storage"] = storage
 
         // --- сохранения: именованные слоты и рекорды. Лежат в одном файле, который входит в системную резервную копию;
         // удобный интерфейс (save/load/list/highScore/exportText…) надстраивает assets/kb/prelude-extra.js
-        val savePrefs = ctx.getSharedPreferences("plugin_saves", Context.MODE_PRIVATE)
+        val savePrefs = ProcPrefs.of(ctx, "plugin_saves")
         val savePrefix = "$id/"
         val saves = linkedMapOf<String, Any?>()
         def(saves, "rawGet") { a -> savePrefs.getString(savePrefix + str(a, 0), null) }
@@ -2628,14 +2761,14 @@ object ScriptHost {
             val key = savePrefix + str(a, 0)
             val raw = str(a, 1, "null")
             require(raw.length < 256 * 1024) { "saves: value is larger than 256 KB" }
-            require(savePrefs.contains(key) || savePrefs.all.keys.count { it.startsWith(savePrefix) } < 100) { "saves: at most 100 slots and boards per plugin" }
+            require(savePrefs.contains(key) || savePrefs.keyNames().count { it.startsWith(savePrefix) } < 100) { "saves: at most 100 slots and boards per plugin" }
             savePrefs.edit().putString(key, raw).apply()
             Unit
         }
         // 12.1.0 beta 76: the wall clock in milliseconds, for the Lua kb.saves (Lua has no os library)
         def(saves, "now") { _ -> System.currentTimeMillis().toDouble() }
         def(saves, "rawRemove") { a -> savePrefs.edit().remove(savePrefix + str(a, 0)).apply(); Unit }
-        def(saves, "rawKeys") { _ -> savePrefs.all.keys.filter { it.startsWith(savePrefix) }.map { it.removePrefix(savePrefix) } }
+        def(saves, "rawKeys") { _ -> savePrefs.keyNames().filter { it.startsWith(savePrefix) }.map { it.removePrefix(savePrefix) } }
         kb["saves"] = saves
 
         // --- настройки клавиатуры
@@ -2643,7 +2776,10 @@ object ScriptHost {
         def(settings, "get") { a -> KeyboardPrefs.prefs(ctx).all[str(a, 0)] }
         def(settings, "set") { a ->
             val v = fromJs(a.getOrNull(1)) ?: return@def false
-            KeyboardPrefs.applyPluginSettings(ctx, mapOf(str(a, 0) to v)) > 0
+            if (GameProc.isGame) {
+                GameProc.setSetting(ctx, str(a, 0), v)
+                true
+            } else KeyboardPrefs.applyPluginSettings(ctx, mapOf(str(a, 0) to v)) > 0
         }
         kb["settings"] = settings
 
@@ -2865,9 +3001,11 @@ object ScriptHost {
             val size = if (pill != null) floatArrayOf((w ?: 320f).coerceIn(160f, 600f), (h ?: 64f).coerceIn(48f, 200f))
                 else if (w != null && h != null) floatArrayOf(w.coerceIn(160f, 600f), h.coerceIn(120f, 700f)) else null
             val exit = (o["exit"]?.toString() ?: "topEnd").takeIf { it in setOf("topEnd", "topStart", "bottomEnd", "bottomStart") } ?: "topEnd"
+            if (resumingId == m.plugin.id) return@def true
+            val from = trigger
             main.post {
                 if (studioPlugin == m.plugin.id) { if (mods[m.plugin.id] === m) studioScreen(m) }
-                else openScreen(m, mode, keys, panel, size, exit, turn, m.plugin.orientation, pill)
+                else openScreen(m, mode, keys, panel, size, exit, turn, m.plugin.orientation, pill, from)
             }
             true
         }
@@ -3299,7 +3437,15 @@ object ScriptHost {
         return list.mapNotNull { node(m, it) }
     }
 
-    private fun call(m: Mod, v: Any?) = (v.scriptFunction())?.let { ScriptCall(m.plugin.id, it, m.runtime) }
+    private fun call(m: Mod, v: Any?) = (v.scriptFunction())?.let { f ->
+        ScriptCall(m.plugin.id, f, m.runtime).also { c ->
+            renderCalls?.let { list ->
+                c.panelId = renderPanel
+                c.ordinal = list.size
+                list.add(c)
+            }
+        }
+    }
 
     private fun node(m: Mod, v: Any?): UiNode? {
         if (v is String) return UiNode.Text(v, 14f, false, null, false)

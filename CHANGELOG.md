@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta10
+
+- Full-screen Lua games (screens opened with `keys = false`) now run in a process of their own. A game that crashes or runs out of memory no longer takes the keyboard with it.
+- Saves, storage and settings made by a game are written by the keyboard, so two processes never write the same file.
+- The Diagnostics report has a new part with the numbers of the last game that ran in its own process.
+- New switch in Diagnostics to run Lua games inside the keyboard's process again.
+
 ## 12.3.0beta9
 
 - The Lua profiler now counts time spent in the keyboard against the function that asked for it, so the Diagnostics report points at the right place.

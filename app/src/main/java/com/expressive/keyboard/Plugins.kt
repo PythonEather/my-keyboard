@@ -202,8 +202,7 @@ object ModConfig {
     // beta 91: compiled once; kb.config is called thousands of times a run
     private val BAD_NAME = Regex("[^A-Za-z0-9._-]")
 
-    private fun prefs(context: Context, id: String) =
-        context.applicationContext.getSharedPreferences("plugin_config_" + id.replace(BAD_NAME, "_"), Context.MODE_PRIVATE)
+    private fun prefs(context: Context, id: String) = ProcPrefs.of(context, "plugin_config_" + id.replace(BAD_NAME, "_"))
 
     fun get(context: Context, plugin: KeyboardPlugin, o: ModOption): Any? {
         val all = prefs(context, plugin.id).all
@@ -1112,6 +1111,36 @@ object PluginRepository {
         return keepLight(f, PluginParser.parse(f.readText(), false))
     }
 
+    /** 12.3.0 beta 10: the file a stored plugin was read from; null for a built-in one. */
+    fun storedName(id: String): String? = cache.entries.firstOrNull { it.value.second.id == id }?.key
+
+    /** 12.3.0 beta 10, game process only: reads ONE plugin, starts nothing and writes nothing. */
+    fun loadOnly(context: Context, id: String, fileName: String?): KeyboardPlugin? {
+        val app = context.applicationContext
+        val dir = File(app.filesDir, DIR)
+        fun stored(f: File) = runCatching { readStored(f) }.getOrNull()?.takeIf { it.id == id }
+        fun builtIn(): KeyboardPlugin? {
+            for (f in app.assets.list(DIR).orEmpty()) {
+                if (!f.endsWith(".json") && !f.endsWith(".js")) continue
+                val p = runCatching {
+                    val raw = app.assets.open("$DIR/$f").bufferedReader().use { it.readText() }
+                    PluginParser.parse(if (f.endsWith(".js")) PluginParser.jsToJson(raw) else raw, true)
+                }.getOrNull()
+                if (p != null && p.id == id) return p
+            }
+            return null
+        }
+        val found = fileName?.let { n -> File(dir, n).takeIf { it.isFile }?.let { stored(it) } }
+            ?: builtIn()
+            ?: dir.listFiles { f -> f.name.endsWith(".json") }?.firstNotNullOfOrNull { stored(it) }
+            ?: return null
+        loaded = true
+        plugins = listOf(found)
+        active = listOf(found)
+        disabled = emptySet()
+        return found
+    }
+
     fun reload(context: Context) {
         val started = android.os.SystemClock.elapsedRealtime()
         val app = context.applicationContext
@@ -1224,6 +1253,11 @@ object PluginRepository {
     fun isEnabled(id: String) = id !in disabled
 
     fun setEnabled(context: Context, id: String, enabled: Boolean) {
+        // 12.3.0 beta 10: the game process only knows its one plugin, so switching it off is the keyboard process's job
+        if (GameProc.isGame) {
+            if (!enabled) GameProc.disable(context, id)
+            return
+        }
         // 12.1.0 beta 5: turning a plugin on by hand also clears what the part guard remembers about it
         if (enabled) PartGuard.turnBackOn(context, PartGuard.plugin(id))
         disabled = if (enabled) disabled - id else disabled + id

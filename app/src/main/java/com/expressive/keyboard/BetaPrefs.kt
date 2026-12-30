@@ -39,6 +39,8 @@ internal object BetaPrefs {
     const val CLIP_OFFER_RESERVE = "clip_offer_reserve"
     /** 12.1.0 beta 29: full-screen games back in the keyboard window (the old way). Off by default. */
     const val LEGACY_GAME_WINDOW = "legacy_game_window"
+    /** 12.3.0 beta 10: full-screen Lua games back inside the keyboard's process. Off by default. */
+    const val LEGACY_GAME_PROCESS = "legacy_game_process"
     const val GL_TIER = "gl_tier"
     /** 12.2.0 beta 36: PocketLight scenes (3D layers made by kb.scene) are always drawn at 100% resolution: layer scale 1 and no resolution step down. Off by default. */
     const val SCENE_FULL_RES = "scene_full_res"
@@ -217,6 +219,7 @@ internal object BetaPrefs {
     val glSharpen: Boolean get() = true
     /** 12.1.0 beta 24: a full-screen plugin screen without keys runs in an Activity of its own (same process) instead of the keyboard window. Read when the screen opens. Always on since 12.1.0 beta 29. */
     val gameActivity: Boolean get() = !b(LEGACY_GAME_WINDOW, false)
+    val gameProcess: Boolean get() = !b(LEGACY_GAME_PROCESS, false)
     /** 12.1.0 beta 32: a landscape game on a phone held upright is turned in the last GL pass. Always on since 12.1.0 beta 79. */
     val gameTurnGl: Boolean get() = true
     /** 12.1.0 beta 31: one physics world is made ahead on the warm-up thread when a mod's script mentions kb.physics. Always on since 12.1.0 beta 79. */
