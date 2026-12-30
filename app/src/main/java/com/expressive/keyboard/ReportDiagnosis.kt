@@ -101,7 +101,8 @@ internal object ReportDiagnosis {
         val ticks = PerfTicks.facts()
         return DxInput(
             layers, freezes, ticks, if (ticks != null) PerfTicks.stepCosts() else null, PerfTicks.stepFlips(),
-            monitorOf(), ScriptHost.luaProfileRows(8).map { DxLua(it.name, it.where, it.pctOfTotal, it.callers) }, BetaPrefs.luaProfiler,
+            monitorOf(), // biggest real time first: 84% of a mod that only ran for 80 ms is not a hot function
+            ScriptHost.luaProfileRows(8).filter { it.ns >= 200_000_000L }.sortedByDescending { it.ns }.map { DxLua(it.name, it.where, it.pctOfTotal, it.callers) }, BetaPrefs.luaProfiler,
             AutoBackup.lastRunInfo(context)
         )
     }
@@ -457,7 +458,7 @@ internal object ReportDiagnosis {
         }
         val frames = i.layers.sumOf { it.frames }
         sb.append("Based on: ").append(frames).append(" 3D frames, ").append(i.ticks?.ticks ?: 0L).append(" script ticks, ")
-            .append(m?.seconds ?: 0).append(" s of phone monitor, Lua profile ").append(if (i.lua.isNotEmpty()) "on" else "off").append(".\n")
+            .append(m?.seconds ?: 0).append(" s of phone monitor, Lua profile ").append(if (i.luaOn) "on" else "off").append(".\n")
         sb.append("Labels: MEASURED = read from the phone. ESTIMATE = worked out from counters. INFERRED = a reasoned guess, never a number.\n")
         var n = 1
         for (f in ordered) {

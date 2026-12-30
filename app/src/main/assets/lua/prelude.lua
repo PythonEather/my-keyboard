@@ -851,7 +851,13 @@ local UnitMT = {
             d.path = value
             local n = value and math.max(0, #value - 1) or 0
             w:push(PATH, s, n)
-            for i = 2, n + 1 do w:push(value[i].x, value[i].z) end
+            local out, at = w.out, w.outn   -- written straight in: one call per step was slow with many units
+            for i = 2, n + 1 do
+                local step = value[i]
+                out[at + 1], out[at + 2] = step.x, step.z
+                at = at + 2
+            end
+            w.outn = at
         elseif key == "field" then
             d.field = value
             w:push(FOLLOW, s, value and value.id or 0)
@@ -976,7 +982,12 @@ function W2:order(tx, ty, units)
         self.fieldCount = self.fieldCount + 1
         field = { id = self.fieldCount }
         self:push(FIELD, field.id, source, #spots)
-        for _, spot in ipairs(spots) do self:push(math.floor(spot[2]) * w + math.floor(spot[1])) end
+        local out, at, floor = self.out, self.outn, math.floor
+        for _, spot in ipairs(spots) do
+            at = at + 1
+            out[at] = floor(spot[2]) * w + floor(spot[1])
+        end
+        self.outn = at
     end
     for i, u in ipairs(units) do
         local spot = spots[i]

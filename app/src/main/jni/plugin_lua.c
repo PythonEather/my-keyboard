@@ -1041,6 +1041,7 @@ static int host_function(lua_State *L) {
         return luaL_error(L, "script ran too long and was stopped");
     }
 
+    luaprof_charge(plugin->prof, L);   /* the script's own time up to this call */
     Convert ctx = {plugin, DATA_LIMIT, 0, 0, 0, 0};
     int flat = plugin->wire && plugin->dispatch_wire;   /* 12.1.0 alpha 7: see wire_encode */
     jobjectArray args = NULL;
@@ -1106,6 +1107,7 @@ static int host_function(lua_State *L) {
     }
     push_java(L, env, result, 0);
     if (result) (*env)->DeleteLocalRef(env, result);
+    luaprof_charge(plugin->prof, L);   /* the time in the keyboard goes to the Lua function that asked for it */
     if ((*env)->ExceptionCheck(env)) {
         stop_everything(plugin);
         return luaL_error(L, "Host call failed");

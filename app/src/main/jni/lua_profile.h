@@ -3,8 +3,7 @@
  *
  * What it answers: which Lua function was running when the time went. A count hook fires every LUAPROF_EVERY VM instructions. Each time
  * it fires, the time since the previous firing is added to the function that is running now (its "self" time). So:
- *  - time inside a host call (kb.physics.step, kb.overlay) lands on the Lua function that is running right after it returns,
- *    which is almost always the one that made the call;
+ *  - time inside a host call (kb.physics.step, kb.overlay) is added to the Lua function that made the call (luaprof_charge);
  *  - the clock is restarted at the start of every call from Java into Lua (luaprof_mark), so the idle time between two frames is never counted;
  *  - code that runs in a coroutine created before the profiler was switched on has no hook, and its time lands on the next function that has one.
  *
@@ -94,12 +93,12 @@ static void luaprof_mark(LuaProf *p) {
  * 12.2.0 beta 81: notes the function that called the running one (level 1 of the stack), so the report can say not only that a small helper is hot
  * but which loop calls it. Keeps the LUAPROF_CALLERS callers with the most time; when all slots are taken the smallest one is replaced.
  */
-static void luaprof_note_caller(LuaProfEntry *e, lua_State *L, long long dt) {
+static void luaprof_note_caller(LuaProfEntry *e, lua_State *L, int level, long long dt) {
     lua_Debug up;
     const char *src = "[top]";
     const char *name = "";
     int line = 0;
-    if (lua_getstack(L, 1, &up) && lua_getinfo(L, "Sn", &up)) {
+    if (lua_getstack(L, level, &up) && lua_getinfo(L, "Sn", &up)) {
         if (up.what && up.what[0] == 'C') {
             src = "[C]";
         } else {
@@ -136,8 +135,8 @@ static void luaprof_note_caller(LuaProfEntry *e, lua_State *L, long long dt) {
     t->ns = dt;
 }
 
-/* Called by the count hook. ar is the record the hook was given. */
-static void luaprof_sample(LuaProf *p, lua_State *L, lua_Debug *ar) {
+/* Adds the time since the previous sample to the function in ar. caller_level is the stack level of that function's caller. */
+static void luaprof_add(LuaProf *p, lua_State *L, lua_Debug *ar, int caller_level) {
     if (!p || !p->tab) return;
     long long now = luaprof_now();
     long long dt = p->last ? now - p->last : 0;
@@ -172,18 +171,30 @@ static void luaprof_sample(LuaProf *p, lua_State *L, lua_Debug *ar) {
             e->ns = dt;
             e->samples = 1;
             p->count++;
-            luaprof_note_caller(e, L, dt);
+            luaprof_note_caller(e, L, caller_level, dt);
             return;
         }
         if (e->line == line && strncmp(e->src, src, sizeof(e->src) - 1) == 0) {
             if (e->name[0] == 0 && name[0]) strncpy(e->name, name, sizeof(e->name) - 1);
             e->ns += dt;
             e->samples++;
-            luaprof_note_caller(e, L, dt);
+            luaprof_note_caller(e, L, caller_level, dt);
             return;
         }
     }
     p->other_ns += dt;
+}
+
+/* Called by the count hook. ar is the record the hook was given. */
+static void luaprof_sample(LuaProf *p, lua_State *L, lua_Debug *ar) {
+    luaprof_add(p, L, ar, 1);
+}
+
+/* Called from a host function when it starts and again when it returns, so the time spent in the host is added to the Lua function that
+ * made the call and not to whichever function the next count hook finds. */
+static void luaprof_charge(LuaProf *p, lua_State *L) {
+    lua_Debug ar;
+    if (p && lua_getstack(L, 1, &ar)) luaprof_add(p, L, &ar, 2);
 }
 
 /* The indexes of the (up to) n slowest functions, slowest first. Returns how many were found. */

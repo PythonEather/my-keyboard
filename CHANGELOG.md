@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta9
+
+- The Lua profiler now counts time spent in the keyboard against the function that asked for it, so the Diagnostics report points at the right place.
+- The report no longer lists a function as hot when its script barely ran.
+- `kb.world2d`: less script work when units get new paths and move orders.
+
 ## 12.3.0beta8
 
 - `kb.world2d` reuses the memory for unit sprites instead of making new lists every frame.
