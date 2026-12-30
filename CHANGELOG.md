@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta8
+
+- `kb.world2d` reuses the memory for unit sprites instead of making new lists every frame.
+- Less script work when units get new paths, and when there is no map piece to build.
+
 ## 12.3.0beta7
 
 - `kb.world2d` units now walk, animate and are drawn by the app instead of the Lua script, for much less script work with thousands of units. Mods need no changes.

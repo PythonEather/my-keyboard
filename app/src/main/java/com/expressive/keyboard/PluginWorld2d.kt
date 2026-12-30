@@ -57,7 +57,7 @@ internal object PluginWorld2d {
                 ),
                 ORDER, null, false, s.count,
             )
-            GlSupport.tiles.put(k, "s", mesh, s.count * 13 + 14, null, 0f)?.let { throw IllegalStateException("world2d: $it") }
+            GlSupport.tiles.put(k, "s", mesh, s.z.size * 13 + 14, null, 0f)?.let { throw IllegalStateException("world2d: $it") }
         }
         val out = DoubleArray(result.needPath.size + result.arrived.size + 2)
         var i = 0

@@ -764,6 +764,7 @@ end
 
 -- the chunk nearest to the camera goes first
 function W2:nearest(set)
+    if next(set) == nil then return nil end   -- nothing to build: the usual case
     local best, bestd
     local tx, ty = self:unproject(self.camx, self.camy)
     for index in pairs(set) do
@@ -988,7 +989,7 @@ function W2:order(tx, ty, units)
 end
 
 function W2:ask(u, spot)
-    u.goal = spot
+    rawset(u, "goal", spot)
     self.queueEnd = self.queueEnd + 1
     self.queue[self.queueEnd] = u
 end
@@ -1003,8 +1004,16 @@ function W2:paths()
         self.queueStart = self.queueStart + 1
         if u.goal and not u.dead then
             local at = kb.world2dPositions(self.layer, rawget(u, "_s"))   -- one unit only, not all of them
-            u.path = self.grid:find(at[1], at[2], u.goal[1], u.goal[2], { radius = 3 })
-            u.step, u.goal, u.field = 2, nil, nil
+            local goal = u.goal
+            local path = self.grid:find(at[1], at[2], goal[1], goal[2], { radius = 3 })
+            u.path = path
+            rawset(u, "step", 2)
+            rawset(u, "goal", nil)
+            local d = rawget(u, "_d")
+            if d.field then
+                -- a path with steps already ends the field in the app
+                if path and #path > 1 then d.field = nil else u.field = nil end
+            end
             self.dirty = true
             if kb.clock() - t0 >= 2 then break end
         end
@@ -1031,7 +1040,7 @@ function W2:step(dt)
     for _ = 1, r[i] do
         i = i + 1
         local u = self.slots[r[i]]
-        if u and rawget(u, "_d").path then u.path = nil end
+        if u then rawget(u, "_d").path = nil end   -- the app has dropped it already
     end
 end
 

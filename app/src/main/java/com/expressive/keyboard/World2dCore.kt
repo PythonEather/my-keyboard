@@ -37,8 +37,14 @@ class World2dCore(val width: Int, val height: Int) {
         var at = 0
     }
 
-    /** One drawn frame: 4 numbers per sprite in [rect], [uv] and [color], 1 in [z]. Fresh arrays each time, the GL thread keeps them. */
-    class Sprites(val count: Int, val rect: FloatArray, val uv: FloatArray, val color: FloatArray, val z: FloatArray)
+    /**
+     * One drawn frame: 4 numbers per sprite in [rect], [uv] and [color], 1 in [z]. The arrays have room in steps of [BLOCK] sprites,
+     * only the first [count] sprites are drawn. [POOL] sets are used in turn, so a set is written again only [POOL] frames later,
+     * long after the GL thread has copied it to the GPU.
+     */
+    class Sprites(val rect: FloatArray, val uv: FloatArray, val color: FloatArray, val z: FloatArray) {
+        var count = 0
+    }
 
     class View(
         val camx: Double, val camy: Double, val zoom: Double, val vw: Double, val vh: Double,
@@ -61,6 +67,8 @@ class World2dCore(val width: Int, val height: Int) {
     private var colors = FloatArray(64)
     private var depths = FloatArray(16)
     private var count = 0
+    private val pool = arrayOfNulls<Sprites>(POOL)
+    private var turn = 0
 
     private fun walker(slot: Int): Walker {
         require(slot in 0 until MAX_UNITS) { "world2d: at most $MAX_UNITS units" }
@@ -352,11 +360,29 @@ class World2dCore(val width: Int, val height: Int) {
             sprite(bx - e, ay, e, by - ay + e, -0.95, 1f, 1f, 1f, 0f)
         }
         if (count == 0) sprite(0.0, 0.0, 0.001, 0.0, 0.0, 1f, 1f, 1f, 0f)   // an empty mesh is refused
-        return Sprites(count, rect.copyOf(count * 4), uvs.copyOf(count * 4), colors.copyOf(count * 4), depths.copyOf(count))
+        return publish()
+    }
+
+    private fun publish(): Sprites {
+        val room = (count + BLOCK - 1) / BLOCK * BLOCK
+        var out = pool[turn]
+        if (out == null || out.z.size != room) {
+            out = Sprites(FloatArray(room * 4), FloatArray(room * 4), FloatArray(room * 4), FloatArray(room))
+            pool[turn] = out
+        }
+        turn = (turn + 1) % POOL
+        System.arraycopy(rect, 0, out.rect, 0, count * 4)
+        System.arraycopy(uvs, 0, out.uv, 0, count * 4)
+        System.arraycopy(colors, 0, out.color, 0, count * 4)
+        System.arraycopy(depths, 0, out.z, 0, count)
+        out.count = count
+        return out
     }
 
     companion object {
         const val MAX_UNITS = 10_000
+        const val BLOCK = 256
+        const val POOL = 4
         private const val CELL = 1
         private const val UNIT = 2
         private const val REMOVE = 3
