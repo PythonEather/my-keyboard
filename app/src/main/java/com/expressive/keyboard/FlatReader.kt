@@ -131,6 +131,16 @@ internal class FlatReader(private val functionOf: (Int) -> Any?) {
         return text
     }
 
+    /** The value at the reader's position as a number, or NaN when it is something else. The value is read in every case. */
+    fun readNumberOrNaN(): Float {
+        if (bytes[bi].toInt() == W_NUM) {
+            bi++
+            return nums[ni++].toFloat()
+        }
+        readValue()
+        return Float.NaN
+    }
+
     /**
      * The value at the reader's position as [SceneValues.vec3] reads it (the first three numbers of a list, or one number for all
      * three when [spread] is on), but without making a list: the three numbers come straight from the number array.

@@ -2182,11 +2182,24 @@ object ScriptHost {
         }
         def(kb, "clearOverlay") { _ -> m.overlay = emptyList(); publishOverlay(); Unit }
         // retained groups: send a set of elements once, then draw it with { type: "group", key } in kb.overlay / kb.background
-        def(kb, "defineGroup") { a ->
+        // 12.3.0 beta 3: from a Lua plugin, plain shapes and text are read straight from the flat arguments (see OverlayFlat).
+        // Anything else goes the old way.
+        val groupFlat = fun(r: FlatReader, argc: Int): Any? {
+            if (argc != 2 || r.peekTag() != FlatReader.W_STR) return ScriptBinding.NOT_HANDLED
+            r.readTag()
+            val key = r.readText().take(64)
+            if (key.isBlank()) return ScriptBinding.NOT_HANDLED
+            val items = OverlayFlat.read(r) ?: return ScriptBinding.NOT_HANDLED
+            OverlayGroups.put(id, key, items)
+            return true
+        }
+        kb["defineGroup"] = ScriptBinding("defineGroup", groupFlat) { a ->
             val key = str(a, 0).take(64)
-            if (key.isBlank()) return@def false
-            OverlayGroups.put(id, key, parseItems(m, fromJs(a.getOrNull(1))))
-            true
+            if (key.isBlank()) false
+            else {
+                OverlayGroups.put(id, key, parseItems(m, fromJs(a.getOrNull(1))))
+                true
+            }
         }
         def(kb, "removeGroup") { a -> OverlayGroups.remove(id, str(a, 0).take(64)) }
         // the camera of world groups: kb.view() reads it, kb.view({ x, y, zoom }) sets it (x, y in dp), kb.panZoom() lets fingers move it

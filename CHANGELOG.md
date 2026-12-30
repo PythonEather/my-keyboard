@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta3
+
+- Plugin HUDs made of rectangles, circles and text (`kb.defineGroup`, Lua) are now read directly, with much less work for each update.
+
 ## 12.3.0beta2
 
 - New `kb.physics.poses(world, ids)`: reads many bodies in one call and returns one flat list of numbers.
