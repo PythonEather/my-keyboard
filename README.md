@@ -119,7 +119,7 @@ See also: [Changelog](CHANGELOG.md) · [Timeline](TIMELINE.md) · [Releasing](do
 
 An independent fork of [kotlalipopus/Expressive-Keyboard](https://github.com/kotlalipopus/Expressive-Keyboard), maintained by [PythonEather](https://github.com/PythonEather) with its own releases. Please report bugs from this app here, not to the original author. GLSL layers were first committed to this fork on 22 Nov 2026 (commit `544021f`).
 
-[MIT license](LICENSE). Includes:
+Changes made in this fork after 12.3.0beta11 (PocketLight work included) are under the [Apache License 2.0](LICENSE), with credits in [NOTICE](NOTICE). The original Expressive Keyboard code and this fork up to 12.3.0beta11 stay under the [MIT license](LICENSE-MIT). Includes:
 
 - [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT)
 - [Recast Navigation](https://github.com/recastnavigation/recastnavigation) (zlib)
