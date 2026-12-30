@@ -27,7 +27,9 @@ data class SceneRender(
     val quality: String = "",
     /** 12.2.0 beta 93: 0 off, 1 quarter size with one blur, 2 half size with three. */
     val bloom: Int = 0, val bloomStrength: Float = 0.7f, val bloomThreshold: Float = 0.75f,
-    val lightMax: Int = 4
+    val lightMax: Int = 4,
+    /** 12.3.0 beta 1: the colour grade over the whole scene. */
+    val look: SceneLook = SceneLook()
 ) {
     /** A negative texel tells the shader to read the shadow picture once; only medium and high ask for the soft edge. */
     fun shadowTexel(size: Int): Float = (if (quality == "medium" || quality == "high") 1f else -1f) / size
@@ -109,7 +111,54 @@ data class SceneRender(
         if (m.containsKey("culling")) r = r.copy(culling = m["culling"] == true, cullingSet = true)
         if (m.containsKey("drawDistance")) r = r.copy(drawDistance = SceneValues.num(m["drawDistance"], 0f).coerceIn(0f, 100000f))
         if (m.containsKey("lod")) r = r.copy(lod = m["lod"] != false)
+        if (m.containsKey("look")) r = r.copy(look = SceneLook.from(m["look"], r.look))
         return r
+    }
+}
+
+/** 12.3.0 beta 1: how a whole scene is graded. [preset] is the name of a ready look, or "" for own values. Pure Kotlin. */
+data class SceneLook(
+    val preset: String = "", val brightness: Float = 0f, val contrast: Float = 1f, val saturation: Float = 1f,
+    val tint: List<Float> = listOf(1f, 1f, 1f), val vignette: Float = 0f
+) {
+    val neutral: Boolean
+        get() = brightness == 0f && contrast == 1f && saturation == 1f && vignette == 0f && tint.all { it == 1f }
+
+    /** What a scene file or a patch writes: the preset's name, or the values. */
+    fun toValue(): Any =
+        if (preset.isNotEmpty()) preset
+        else linkedMapOf<String, Any?>(
+            "brightness" to brightness, "contrast" to contrast, "saturation" to saturation, "tint" to tint, "vignette" to vignette
+        )
+
+    companion object {
+        val WAR_FILM = SceneLook("warFilm", -0.03f, 1.15f, 0.55f, listOf(0.92f, 1f, 0.88f), 0.35f)
+        val LEGACY_SUNSET = SceneLook("legacySunset", 0.02f, 1.08f, 1.2f, listOf(1.08f, 0.98f, 0.86f), 0.2f)
+
+        fun byName(n: String): SceneLook? = when (n.lowercase().filter { it.isLetter() }) {
+            "clean", "off" -> SceneLook()
+            "warfilm" -> WAR_FILM
+            "legacysunset" -> LEGACY_SUNSET
+            else -> null
+        }
+
+        /** [v] is a preset name, false, or a table that changes [now] (or its own `preset`). Anything else keeps [now]. */
+        fun from(v: Any?, now: SceneLook): SceneLook {
+            if (v == false) return SceneLook()
+            if (v is String) return byName(v) ?: now
+            val t = v as? Map<*, *> ?: return now
+            val base = (t["preset"] as? String)?.let { byName(it) } ?: now
+            val own = t.keys.any { it != "preset" }
+            val tint = (t["tint"] as? List<*>)?.takeIf { it.size >= 3 }
+            return SceneLook(
+                if (own) "" else base.preset,
+                SceneValues.num(t["brightness"], base.brightness).coerceIn(-0.5f, 0.5f),
+                SceneValues.num(t["contrast"], base.contrast).coerceIn(0.5f, 1.5f),
+                SceneValues.num(t["saturation"], base.saturation).coerceIn(0f, 2f),
+                if (tint == null) base.tint else List(3) { SceneValues.num(tint[it], base.tint[it]).coerceIn(0f, 2f) },
+                SceneValues.num(t["vignette"], base.vignette).coerceIn(0f, 1f)
+            )
+        }
     }
 }
 

@@ -34,7 +34,9 @@ class ModelMaterial(
     /** Pixels with alpha below this are not drawn (glTF alphaMode MASK). 0 = off. */
     val alphaCut: Float = 0f,
     /** Drawn after the opaque objects with blending (glTF alphaMode BLEND, or a colour with alpha below 1). */
-    val translucent: Boolean = false
+    val translucent: Boolean = false,
+    /** 12.3.0 beta 1: the picture is a colour palette made by [Scene3dCombine]. */
+    val palette: Boolean = false
 )
 
 class ModelPart(

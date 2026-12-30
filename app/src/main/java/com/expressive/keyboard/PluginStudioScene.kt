@@ -357,6 +357,7 @@ private fun SceneViewport(
     // 12.2.0 beta 36: the Project strip starts closed (the Project tab opens it), so the scene gets its height; Full view hides every panel
     var projOpen by remember { mutableStateOf(false) }
     var fullView by remember { mutableStateOf(false) }
+    var lookOpen by remember { mutableStateOf(false) }
     // which move handle a finger holds now (StudioGizmo.NONE when none): the handle is drawn bigger
     var dragging by remember(layerKey) { mutableIntStateOf(StudioGizmo.NONE) }
     // the finger handler below lives as long as the layer, so it reads the current values through these
@@ -660,7 +661,7 @@ private fun SceneViewport(
             note = tr("Changed in the scene file text. Save scene keeps it.")
         } else {
             val skybox: Any = if (render.skybox) mapOf("top" to render.skyTop, "horizon" to render.skyHorizon, "bottom" to render.skyBottom, "sun" to render.skySun) else false
-            patch(mapOf("fog" to fog?.let { mapOf("color" to it.color.toList(), "density" to it.density) }, "skybox" to skybox))
+            patch(mapOf("fog" to fog?.let { mapOf("color" to it.color.toList(), "density" to it.density) }, "skybox" to skybox, "look" to render.look.toValue()))
             note = tr("Changed live only. Save scene keeps it in a scene file.")
         }
     }
@@ -1258,6 +1259,7 @@ private fun SceneViewport(
                         StudioDockTab(tr("Move"), gizmoMode == StudioGizmo.MODE_MOVE) { gizmoMode = StudioGizmo.MODE_MOVE }
                         StudioDockTab(tr("Rotate"), gizmoMode == StudioGizmo.MODE_ROTATE) { gizmoMode = StudioGizmo.MODE_ROTATE }
                         StudioDockTab(tr("Scale"), gizmoMode == StudioGizmo.MODE_SCALE) { gizmoMode = StudioGizmo.MODE_SCALE }
+                        if (real) StudioDockTab(tr("Look"), lookOpen) { lookOpen = !lookOpen }
                         StudioDockTab(tr("Gizmos"), gizmosOn) { gizmosOn = !gizmosOn }
                         StudioDockTab(tr("Snap to grid"), snapOn) { snapOn = !snapOn }
                         StudioDockTab(tr("Save scene"), false) { saveScene() }
@@ -1274,7 +1276,13 @@ private fun SceneViewport(
                     }
                     Box(Modifier.weight(1f).fillMaxWidth()) { viewportUi(Modifier.fillMaxSize()) }
                 }
-                if (inspOpen && !fullView && sidePanel == null) Column(Modifier.width(230.dp).fillMaxHeight().background(cs.surface)) {
+                if (lookOpen && real && sidePanel == null) Column(Modifier.width(230.dp).fillMaxHeight().background(cs.surface)) {
+                    StudioPanelTitle(tr("Look"))
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LookPanel(shown.render.look) { setEnvironment(shown.fog, shown.render.copy(look = it)) }
+                    }
+                }
+                if (inspOpen && !lookOpen && !fullView && sidePanel == null) Column(Modifier.width(230.dp).fillMaxHeight().background(cs.surface)) {
                     StudioPanelTitle(tr("Inspector"))
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         inspectorUi()
@@ -1310,6 +1318,31 @@ private fun SceneViewport(
         inspectorUi()
         explorerUi(false)
     }
+}
+
+/** 12.3.0 beta 1: the look of this scene: ready presets and sliders. A slider is written when the finger lets go. */
+@Composable
+private fun LookPanel(look: SceneLook, onChange: (SceneLook) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(selected = look.neutral, onClick = { onChange(SceneLook()) }, label = { Text(tr("Clean")) })
+        FilterChip(selected = look.preset == SceneLook.WAR_FILM.preset, onClick = { onChange(SceneLook.WAR_FILM) }, label = { Text(tr("War Film")) })
+        FilterChip(selected = look.preset == SceneLook.LEGACY_SUNSET.preset, onClick = { onChange(SceneLook.LEGACY_SUNSET) }, label = { Text(tr("Legacy Sunset")) })
+    }
+    LookSlider(tr("Brightness"), look.brightness, -0.3f..0.3f) { onChange(look.copy(preset = "", brightness = it)) }
+    LookSlider(tr("Contrast"), look.contrast, 0.5f..1.5f) { onChange(look.copy(preset = "", contrast = it)) }
+    LookSlider(tr("Saturation"), look.saturation, 0f..2f) { onChange(look.copy(preset = "", saturation = it)) }
+    LookSlider(tr("Dark edges"), look.vignette, 0f..1f) { onChange(look.copy(preset = "", vignette = it)) }
+    listOf("Red tint", "Green tint", "Blue tint").forEachIndexed { i, name ->
+        LookSlider(tr(name), look.tint[i], 0.5f..1.5f) { v -> onChange(look.copy(preset = "", tint = look.tint.mapIndexed { j, old -> if (i == j) v else old })) }
+    }
+}
+
+@Composable
+private fun LookSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onDone: (Float) -> Unit) {
+    var v by remember(value) { mutableFloatStateOf(value) }
+    val done by rememberUpdatedState(onDone)
+    Text(label + "  " + String.format(java.util.Locale.US, "%.2f", v), style = MaterialTheme.typography.bodySmall)
+    Slider(value = v.coerceIn(range.start, range.endInclusive), onValueChange = { v = it }, onValueChangeFinished = { done(v) }, valueRange = range)
 }
 
 /** beta 67: fog (on or off, how thick) and the sky (on or off, a preset). */

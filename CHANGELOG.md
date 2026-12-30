@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta1
+
+- New Look button in the Studio's top toolbar: every game can have its own look.
+- Looks: Clean, War Film and Legacy Sunset, or your own brightness, contrast, saturation, tint and dark edges. Save scene keeps it.
+- Scripts can set it too: `kb.scene(layer, { look = "warFilm" })`.
+- Models made of many small flat-colour pieces are now glued together when they load, so they need far fewer draw calls. Your files do not change.
+
 ## 12.2.1
 
 A keyboard update.

@@ -122,6 +122,9 @@ internal class Scene3dRenderer(
         val lodIbos: IntArray = IntArray(0)
     ) {
         val hasLods: Boolean = lods.any { it != null }
+        /** 12.3.0 beta 1: the model with its small flat pieces glued (shares the other parts with this one), and the glued parts themselves. */
+        var combined: GpuModel? = null
+        var glued: GpuModel? = null
         /** The middle of the model's box and half its diagonal, in the model's own units: a ball that holds the whole model (before the object's scale). */
         val ballX = (bounds[0] + bounds[3]) * 0.5f
         val ballY = (bounds[1] + bounds[4]) * 0.5f
@@ -237,6 +240,7 @@ internal class Scene3dRenderer(
 
     private val quality = AutoQuality()
     private val bloomPass = Scene3dBloom()
+    private val lookPass = Scene3dLook()
     private var lastFrameNs = 0L
     /** What the baked shadow picture was drawn from. */
     private var bakedKey = 0
@@ -376,7 +380,10 @@ internal class Scene3dRenderer(
         val id = memPlugin()
         if (id.isEmpty()) return
         var n = 0L
-        for (m in models.values) for (p in m.parts) n += p.bytes
+        for (m in models.values) {
+            for (p in m.parts) n += p.bytes
+            m.glued?.let { g -> for (p in g.parts) n += p.bytes }
+        }
         if (n == memModelBytes) return
         memModelBytes = n
         PluginMemory.set(id, PluginMemory.MODELS, memSource, n, cause)
@@ -416,6 +423,7 @@ internal class Scene3dRenderer(
     fun release() {
         shadow.release()
         bloomPass.release()
+        lookPass.release()
         particleRenderer.release()
         particleError = null
         bakedKey = 0
@@ -486,7 +494,35 @@ internal class Scene3dRenderer(
         groupCount = 0
     }
 
+    /** 12.3.0 beta 1: adds the glued version of a model. A failure only means the model is drawn piece by piece as before. */
+    private fun combine(key: String, data: ModelData, gpu: GpuModel) {
+        // the indices must match: a part this device could not take is missing from the GPU list
+        if (gpu.parts.size != data.parts.size) return
+        try {
+            val plan = Scene3dCombine.plan(data) ?: return
+            val glued = upload(key + "|glued", ModelData(plan.parts, data.skeleton, data.clips))
+            if (glued.parts.size != plan.parts.size) { free(glued); return }
+            fun merged(list: List<GpuPart>) = list.filterIndexed { i, _ -> i !in plan.taken } + glued.parts
+            val lods = arrayOfNulls<List<GpuPart>>(MeshOptimize.LEVELS)
+            for (l in 0 until MeshOptimize.LEVELS) lods[l] = gpu.lods[l]?.let { merged(it) }
+            gpu.glued = glued
+            gpu.combined = GpuModel(gpu.key, merged(gpu.parts), gpu.skeleton, gpu.clips, gpu.bounds, lods)
+        } catch (t: Throwable) {
+            say("scene: a model could not be combined: " + (t.message ?: t.javaClass.simpleName))
+        }
+    }
+
+    /** The glued version, unless this object's material needs the model's own pieces and texture coordinates. */
+    private fun modelFor(gpu: GpuModel, ov: SceneMaterial): GpuModel {
+        val c = gpu.combined ?: return gpu
+        if (ov.texture != null || ov.shader != null || !ov.normalMap.isNullOrEmpty() || !ov.envMap.isNullOrEmpty() ||
+            !ov.ormMap.isNullOrEmpty() || !ov.emissiveMap.isNullOrEmpty()) return gpu
+        val colour = ov.color
+        return if (colour != null && colour[3] < 0.999f) gpu else c
+    }
+
     private fun free(m: GpuModel) {
+        m.glued?.let { free(it) }
         dropVaos(m.parts.mapTo(HashSet()) { it.vbo })
         for (p in m.parts) GLES20.glDeleteBuffers(2, intArrayOf(p.vbo, p.ibo), 0)
         if (m.lodIbos.isNotEmpty()) GLES20.glDeleteBuffers(m.lodIbos.size, m.lodIbos, 0)
@@ -1108,9 +1144,10 @@ internal class Scene3dRenderer(
             } else if (ms != null) ModelLoader.loadSpec(ms, fromPack, readFile) else ModelLoader.load(src, fromPack, readFile)
             val t0 = System.nanoTime()
             val gpu = upload(key, data)
+            combine(key, data, gpu)
             uploadNs += System.nanoTime() - t0
             models[name] = gpu
-            noteModels("model \"$name\" was loaded (" + MemoryBudgetLogic.mb(gpu.parts.sumOf { it.bytes }) + " on the GPU)")
+            noteModels("model \"$name\" was loaded (" + MemoryBudgetLogic.mb(gpu.parts.sumOf { it.bytes } + (gpu.glued?.parts?.sumOf { it.bytes } ?: 0L)) + " on the GPU)")
             gpu
         } catch (t: Throwable) {
             failed.add(key)
@@ -1170,7 +1207,7 @@ internal class Scene3dRenderer(
                 val m0 = p.material
                 val seeThrough = m0 != null && (m0.translucent || m0.color[3] < 0.999f)
                 val t0 = System.nanoTime()
-                val r = MeshOptimize.optimize(vb, if (p.skinned) 16 else 8, indices, !seeThrough, lodOn && !seeThrough)
+                val r = MeshOptimize.optimize(vb, if (p.skinned) 16 else 8, indices, !seeThrough, lodOn && !seeThrough && m0?.palette != true)
                 MeshOptimizeStats.part(r != null, r?.lods, indices.size / 3, System.nanoTime() - t0)
                 if (r != null) {
                     vb = r.vertices
@@ -1195,6 +1232,7 @@ internal class Scene3dRenderer(
             val picBytes = m?.textureBytes
             val picFile = m?.textureFile
             val tex = when {
+                picBytes != null && m?.palette == true -> GlTexSpec("model:" + key.hashCode() + ":" + parts.size, "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(picBytes), GlTexSpec.Wrap.CLAMP, true, false)
                 picBytes != null -> GlTexSpec("model:" + key.hashCode() + ":" + parts.size, "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(picBytes), GlTexSpec.Wrap.REPEAT, false, true)
                 picFile != null -> GlTexSpec("model:$picFile", picFile, GlTexSpec.Wrap.REPEAT, false, true)
                 else -> null
@@ -1595,6 +1633,12 @@ internal class Scene3dRenderer(
             unbindVao()
             bloomPass.draw(fx.bloom, fx.bloomStrength, fx.bloomThreshold)
         }
+        // 12.3.0 beta 1: the scene's own look, over everything it drew
+        if (!fx.look.neutral) {
+            if (depthBuffer) GlInvalidate.depth(glVersion())
+            unbindVao()
+            lookPass.draw(fx.look)
+        }
         if (blendOn) {
             GLES20.glEnable(GLES20.GL_BLEND)
             GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
@@ -1682,12 +1726,12 @@ internal class Scene3dRenderer(
             val ov = o.material
             // animations move limbs outside the resting box, so skinned models get a wider one
             val seen = !cullOn(state.render) || SceneEffects.visible(frame.viewProj, model, gpu.bounds, if (sk != null) 0.6f else 0.02f)
-            for (p in lodPartsOf(gpu, o, model, cam)) {
+            for (p in lodPartsOf(modelFor(gpu, ov), o, model, cam)) {
                 val m = p.material
                 val color = ov.color ?: m?.color ?: floatArrayOf(1f, 1f, 1f, 1f)
                 val emissive = ov.emissive ?: m?.emissive ?: floatArrayOf(0f, 0f, 0f)
                 val tex = when {
-                    ov.texture == null -> p.texture
+                    ov.texture == null -> if (ov.color != null && m?.palette == true) null else p.texture   // an object colour replaces the palette
                     ov.texture!!.isEmpty() -> null
                     else -> texSpec(ov.texture!!)
                 }
@@ -1823,7 +1867,7 @@ internal class Scene3dRenderer(
                 if (o.anim.isMoving(now, gpu.clips)) moving = true
             }
             val ov = o.material
-            val parts = lodPartsOf(gpu, o, model, cam, share)
+            val parts = lodPartsOf(modelFor(gpu, ov), o, model, cam, share)
             // rewrite step 2: the surfaces of an object are made once and only their per-frame numbers are written again.
             // Particles change their material in place, so they are made every frame as before.
             val particle = o.id.startsWith("~p")
@@ -1835,7 +1879,7 @@ internal class Scene3dRenderer(
                     val color = ov.color ?: m?.color ?: WHITE
                     val emissive = ov.emissive ?: m?.emissive ?: NO_EMISSIVE
                     val tex = when {
-                        ov.texture == null -> p.texture
+                        ov.texture == null -> if (ov.color != null && m?.palette == true) null else p.texture   // an object colour replaces the palette
                         ov.texture!!.isEmpty() -> null
                         else -> texSpec(ov.texture!!)
                     }
@@ -2695,7 +2739,10 @@ internal class Scene3dRenderer(
     /** For the report: which models the solid draw calls of this frame come from, and why some are drawn on their own. One frame, now and then. */
     private fun drawSources(useInst: Boolean): String {
         val names = HashMap<Int, String>()
-        for (m in models.values) for (p in m.parts) names[p.vbo] = m.key
+        for (m in models.values) {
+            for (p in m.parts) names[p.vbo] = m.key
+            m.glued?.let { g -> for (p in g.parts) names[p.vbo] = m.key }
+        }
         val calls = HashMap<String, Int>()
         val surfaces = HashMap<String, Int>()
         fun count(part: GpuPart, draws: Int, items: Int) {

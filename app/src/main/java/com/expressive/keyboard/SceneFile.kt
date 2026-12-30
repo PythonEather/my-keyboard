@@ -180,6 +180,7 @@ object SceneFile {
         if (r.bloom > 0) m["bloom"] = linkedMapOf<String, Any?>("level" to r.bloom, "strength" to r.bloomStrength, "threshold" to r.bloomThreshold)
         else if (r.quality.isNotEmpty()) m["bloom"] = false
         if (!r.lod) m["lod"] = false
+        if (r.look != SceneLook()) m["look"] = r.look.toValue()
     }
 
     private fun obj(o: SceneObject, slots: Map<String, SceneMaterial>): Map<String, Any?> {
