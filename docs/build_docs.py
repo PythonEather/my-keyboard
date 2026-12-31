@@ -15,6 +15,19 @@ REQ = '''<h2 id="requirements">Phone requirements</h2>
 <tr><th>OpenGL ES</th><td>3.1</td><td>3.2 (long-term support)</td><td>3.2</td></tr></table></div>
 <p>The G36 can struggle at 90 fps. ARM phones only. Speed depends on your game.</p>'''
 
+TOOLS = '''<h2 id="tools">3D tools built into the app</h2>
+<p>PocketLight has its own 3D mesh and model editor on the phone. No computer and no outside modelling app needed.</p>
+<ul>
+<li><b>Mesh editor:</b> vertex, edge and face editing, extrude, inset, bevel, loop cut, knife, bridge and merge.</li>
+<li><b>Modifiers:</b> mirror, array, solidify, subdivide and camouflage.</li>
+<li><b>Texturing:</b> UV unwrap and texture painting.</li>
+<li><b>Rigging and animation:</b> bones, keyframe clips and easing.</li>
+<li><b>Models in and out:</b> the editor saves .glb, and you can import .glb, .gltf and .obj.</li>
+<li><b>Scene editor:</b> move, rotate and scale objects, paint terrain, set sky and fog, then press Play.</li>
+<li><b>Shaders and sound:</b> GLSL shader editor, node graph and Sound Lab.</li>
+<li><b>Game code:</b> Lua or JavaScript, with physics, vehicles, joints, particles and bot path finding.</li>
+</ul>'''
+
 HOME = '''<h1>PocketLight documentation</h1>
 <p>PocketLight is a game engine inside Expressive Keyboard Pro, an Android keyboard. You build, play and test games on the phone itself, with no computer.</p>
 <ul><li>A landscape Studio with a scene editor, mesh editor, shader editor and Sound Lab.</li>
@@ -24,7 +37,7 @@ HOME = '''<h1>PocketLight documentation</h1>
 <ul><li>2D top-down and 2.5D isometric scenes with tiles and terrain.</li>
 <li>An Atlas editor for sprites and animation, including 3D models turned into sprites.</li>
 <li>kb.world2d with physics, and a Game window that runs while the editor stays open.</li></ul>
-''' + REQ + '<h2 id="manuals">Manuals</h2><ul>' + ''.join(f'<li><a href="{k}.html">{t}</a></li>' for k, t, _ in PAGES) + '</ul>'
+''' + TOOLS + REQ + '<h2 id="manuals">Manuals</h2><ul>' + ''.join(f'<li><a href="{k}.html">{t}</a></li>' for k, t, _ in PAGES) + '</ul>'
 
 def link(m):
     url = m.group(1)
@@ -51,7 +64,7 @@ for key, (title, body) in bodies.items():
     toc = ''.join(f'<a href="#{i}">{t}</a>' for i, t in re.findall(r'<h2 id="([^"]+)">(.*?)</h2>', body, re.S))
     (OUT / f'{key}.html').write_text(f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} · PocketLight docs</title>
-<meta name="description" content="PocketLight docs: a game engine inside an Android keyboard. {title}, Studio, Lua and JavaScript scripting, phone requirements.">
+<meta name="description" content="PocketLight docs: a game engine inside an Android keyboard. {title}, Studio, 3D mesh editor, Lua and JavaScript scripting, phone requirements.">
 <link rel="stylesheet" href="docs.css"></head><body>
 <header><a href="../">Expressive Keyboard Pro</a><a href="index.html">PocketLight docs</a></header>
 <div class="wrap"><aside><details id="menu" open><summary>Menu</summary>

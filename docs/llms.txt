@@ -4,6 +4,9 @@
 
 PocketLight lets you make and play 3D games on a phone: 17 templates, a landscape Studio, Lua or JavaScript (QuickJS), physics, and an optional MCP server for AI assistants (off by default).
 
+## PocketLight built-in tools
+Scene editor, 3D mesh and model editor (extrude, bevel, loop cut, UV unwrap, texture painting, bones, animation), GLSL shader editor with node graph, Sound Lab, .glb/.gltf/.obj import.
+
 ## Docs
 - [PocketLight docs site](https://pythoneather.github.io/my-keyboard/pocketlight/): manuals and phone requirements; 2D and 2.5D are in beta for 12.3
 - [README](https://github.com/PythonEather/my-keyboard/blob/main/README.md): overview and download
