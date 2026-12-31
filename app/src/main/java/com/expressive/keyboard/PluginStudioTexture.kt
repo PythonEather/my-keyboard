@@ -1,5 +1,6 @@
 package com.expressive.keyboard
 
+import androidx.compose.material.icons.rounded.*
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -257,6 +258,81 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
+        if (newPagesOn(context)) {
+            var step by remember { mutableIntStateOf(0) }
+            Column(Modifier.fillMaxSize().background(NextBack).systemBarsPadding().imePadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Acts {
+                    Act(Icons.Rounded.Close, "Close") { onClose() }
+                    Act(Icons.Rounded.Image, "Pictures", main = step == 0) { step = 0 }
+                    Act(Icons.Rounded.Palette, "New colour", main = step == 1) { step = 1 }
+                    Act(Icons.Rounded.Brush, "Paint", main = step == 2) { step = 2 }
+                }
+                if (step == 2) {
+                    val bmp = remember(rev, paintSize) { Bitmap.createBitmap(canvas.pixels, canvas.width, canvas.height, Bitmap.Config.ARGB_8888).asImageBitmap() }
+                    Box(
+                        Modifier.fillMaxWidth().aspectRatio(1f).background(Color.Gray).onSizeChanged { boxSize = it }
+                            .pointerInput(tool, brush, ink, paintSize) {
+                                detectDragGestures(
+                                    onDragStart = { o -> if (tool == 0) { pushUndo(); val c = cellOf(o); canvas.dot(c[0], c[1], brush, ink); last = c; rev++ } },
+                                    onDrag = { ch, _ -> if (tool == 0) { val c = cellOf(ch.position); val l = last ?: c; canvas.line(l[0], l[1], c[0], c[1], brush, ink); last = c; rev++ } },
+                                    onDragEnd = { last = null },
+                                    onDragCancel = { last = null }
+                                )
+                            }
+                            .pointerInput(tool, brush, ink, paintSize) {
+                                detectTapGestures(onTap = { o -> pushUndo(); val c = cellOf(o); if (tool == 0) canvas.dot(c[0], c[1], brush, ink) else canvas.fill(c[0], c[1], ink); rev++ })
+                            }
+                    ) { Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.None) }
+                } else {
+                    Image(view, null, Modifier.fillMaxWidth().height(190.dp), contentScale = ContentScale.Fit)
+                }
+                message?.let { Text(it, color = Color(0xFF9AA6B8), fontSize = 13.sp) }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (step == 0) {
+                        Act(Icons.Rounded.AddPhotoAlternate, "Add from phone", main = true, enabled = !busy) { picker.launch(arrayOf("image/*")) }
+                        if (staged.isNotEmpty()) Act(Icons.Rounded.Check, "Put ${staged.size} in project", main = true) { addStaged() }
+                        for (bad in refused) Text(bad, color = Color(0xFFFF7A7A), fontSize = 13.sp)
+                        for (row in pictures.chunked(3)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (e in row) Column(Modifier.width(100.dp).clickable { picked = e.path }) {
+                                Box(Modifier.size(100.dp).background(NextCard).border(3.dp, if (picked == e.path) KitAccent else NextCard)) {
+                                    thumbs[e.path]?.let { Image(it, null, Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Crop) }
+                                }
+                                Text(e.path.substringAfterLast('/'), color = Color.White, fontSize = 11.sp, maxLines = 1)
+                            }
+                        }
+                        NextSlider("Shine", smooth, 0f..1f) { smooth = it }
+                        report?.let { r ->
+                            for (t in r.lines()) Text(t, color = Color(0xFF9AA6B8), fontSize = 12.sp)
+                            Acts { for (side in listOf(1024, 512, 256, 128).filter { it < max(r.width, r.height) }) Act(Icons.Rounded.PhotoSizeSelectSmall, "Copy at $side", enabled = !busy) { resize(side) } }
+                        }
+                    } else if (step == 1) {
+                        Box1(makeName, "Name", Modifier.fillMaxWidth()) { makeName = it }
+                        Acts { for (n in SIZES) Act(Icons.Rounded.GridOn, "$n", main = makeSize == n) { makeSize = n } }
+                        Box1(makeColor, "#RRGGBB", Modifier.fillMaxWidth()) { makeColor = it }
+                        Act(Icons.Rounded.FormatColorFill, "Make one colour", main = true) { generate(false) }
+                        Box1(makeColor2, "Second colour #RRGGBB", Modifier.fillMaxWidth()) { makeColor2 = it }
+                        Acts {
+                            Act(Icons.Rounded.SwapVert, if (vertical) "Top to bottom" else "Left to right") { vertical = !vertical }
+                            Act(Icons.Rounded.Gradient, "Make gradient", main = true) { generate(true) }
+                        }
+                    } else {
+                        Acts { for (c in PAINT_COLOURS) Box(Modifier.size(42.dp).background(Color(c)).border(3.dp, if (ink == c) KitAccent else NextCard).clickable { ink = c }) }
+                        Acts {
+                            Act(Icons.Rounded.Brush, "Brush", main = tool == 0) { tool = 0 }
+                            Act(Icons.Rounded.FormatColorFill, "Fill", main = tool == 1) { tool = 1 }
+                            for (rad in listOf(0, 1, 3)) Act(Icons.Rounded.Circle, "${rad * 2 + 1}px", main = brush == rad) { brush = rad }
+                        }
+                        Acts {
+                            Act(Icons.Rounded.Undo, "Undo", enabled = rev >= 0 && undo.isNotEmpty()) { if (undo.isNotEmpty()) { undo.removeAt(undo.size - 1).copyInto(canvas.pixels); rev++ } }
+                            Act(Icons.Rounded.Delete, "Clear") { pushUndo(); canvas.pixels.fill(0xFFFFFFFF.toInt()); rev++ }
+                            Act(Icons.Rounded.Save, "Save", main = true) { put(TextureMaker.freePath(makeName.ifBlank { "paint" }, names()), PngWriter.encode(canvas.width, canvas.height, canvas.pixels), "painted") }
+                        }
+                        Box1(makeName, "Name", Modifier.fillMaxWidth()) { makeName = it }
+                    }
+                }
+            }
+            return@Dialog
+        }
         Column(Modifier.fillMaxSize().background(U_BACK).systemBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(Modifier.fillMaxWidth().height(38.dp).background(U_PANEL).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) { Icon(Icons.Rounded.Close, uiL("Close", "Закрыть"), tint = U_TEXT) }
@@ -348,7 +424,7 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
                                     UHex(makeColor) { makeColor = it }
                                     UBtn(uiL("Flat colour", "Один цвет"), false) { generate(false) }
                                     UHex(makeColor2) { makeColor2 = it }
-                                    UBtn(if (vertical) "↓" else "→", false) { vertical = !vertical }
+                                    UBtn(if (vertical) "Down" else "Right", false) { vertical = !vertical }
                                     UBtn(uiL("Gradient", "Градиент"), false) { generate(true) }
                                 }
                             }
@@ -411,10 +487,7 @@ private fun UText(text: String, color: Color = U_TEXT, lines: Int = 1) =
 
 @Composable
 private fun UBtn(text: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(
-        Modifier.height(28.dp).background(if (selected) U_PICK else Color(0xFF585858), RoundedCornerShape(3.dp)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 8.dp),
-        contentAlignment = Alignment.Center
-    ) { UText(text, if (enabled) Color.White else Color.Gray) }
+    KitButton(text, selected = selected, enabled = enabled, onClick = onClick)
 }
 
 @Composable

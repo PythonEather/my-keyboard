@@ -1,5 +1,9 @@
 package com.expressive.keyboard
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -103,6 +107,45 @@ internal fun ShaderGraphPane(
 
     val picked = selected?.let { id -> graph.node(id) }
 
+    if (newPagesOn(androidx.compose.ui.platform.LocalContext.current)) {
+        Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Add a block, then choose what goes into each part.", color = Color(0xFF9AA6B8), fontSize = 13.sp)
+            if (editable) Acts {
+                for (kind in ShaderGraph.KINDS.filter { it != "output" }) Act(Icons.Rounded.Add, ShaderGraph.title(kind)) { edit { g -> ShaderGraph.addNode(g, kind, 20f, 20f) } }
+            }
+            note?.let { Text(it, color = Color(0xFFFF7A7A), fontSize = 13.sp) }
+            for (n in graph.nodes) key(n.id) {
+                Column(Modifier.fillMaxWidth().background(NextCard, RoundedCornerShape(16.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(ShaderGraph.title(n.kind) + "  #" + n.id, color = Color.White, fontSize = 16.sp)
+                    for (row in rowsOf(n.kind).filter { !it.isOutput }) {
+                        val input = row.input
+                        val from = if (input != null) graph.wireTo(n.id, input) else null
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(row.label, Modifier.width(70.dp), color = Color.White, fontSize = 13.sp)
+                            if (input != null) {
+                                var open by remember { mutableStateOf(false) }
+                                Box {
+                                    Act(Icons.Rounded.Link, if (from != null) "Linked" else "Link", main = from != null, enabled = editable) { open = true }
+                                    KitMenu(expanded = open, onDismissRequest = { open = false }) {
+                                        DropdownMenuItem(text = { Text("Nothing") }, onClick = { open = false; edit { g -> ShaderGraph.disconnect(g, n.id, input) } })
+                                        for (o in graph.nodes.filter { it.id != n.id && it.kind != "output" }) DropdownMenuItem(
+                                            text = { Text(ShaderGraph.title(o.kind) + "  #" + o.id) },
+                                            onClick = { open = false; edit { g -> ShaderGraph.connect(g, o.id, n.id, input) } }
+                                        )
+                                    }
+                                }
+                            }
+                            val valueKey = row.valKey
+                            if (valueKey != null && from == null) GraphNumField(n.vals[valueKey] ?: 0f, editable) { v -> edit { g -> ShaderGraph.setVal(g, n.id, valueKey, v) } }
+                        }
+                    }
+                    if (n.kind != "output") Act(Icons.Rounded.Delete, "Remove block", enabled = editable) { edit { g -> ShaderGraph.removeNode(g, n.id) } }
+                }
+            }
+        }
+        return
+    }
+
     Column(modifier.fillMaxSize().background(cs.surface)) {
         // ---- the buttons and the hint
         Row(
@@ -115,7 +158,7 @@ internal fun ShaderGraphPane(
                         .clickable(enabled = editable) { menu = true }.padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center
                 ) { Text(uiL("+ Node", "+ Узел"), fontSize = 12.sp, color = if (editable) cs.onSurface else cs.outline, maxLines = 1) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                KitMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     ShaderGraph.KINDS.filter { it != "output" }.forEach { kind ->
                         DropdownMenuItem(text = { Text(ShaderGraph.title(kind)) }, onClick = {
                             menu = false

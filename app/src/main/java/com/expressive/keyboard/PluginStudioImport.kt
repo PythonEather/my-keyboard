@@ -1,5 +1,9 @@
 package com.expressive.keyboard
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.rounded.*
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -71,7 +75,40 @@ internal fun ImportModelDialog(pkg: String, pluginId: String, onApply: (stored: 
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
-        Surface(Modifier.fillMaxSize(), color = cs.surface) {
+        if (newPagesOn(context)) {
+            Column(Modifier.fillMaxSize().background(NextBack).systemBarsPadding().imePadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Acts {
+                    Act(Icons.Rounded.Close, "Close") { onClose() }
+                    Text("Import a 3D model", color = Color.White, fontSize = 20.sp)
+                }
+                Text("Step 1: choose every file of the model. Step 2: check it. Step 3: import.", color = Color(0xFF9AA6B8), fontSize = 13.sp)
+                Act(Icons.Rounded.FileOpen, "1. Choose files", main = plan == null, enabled = !busy) { picker.launch(arrayOf("*/*")) }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                error?.let { Text(it, color = Color(0xFFFF7A7A), fontSize = 13.sp) }
+                val p = plan
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (p != null) {
+                        for (r in p.refused) Text(r, color = Color(0xFFFF7A7A), fontSize = 13.sp)
+                        for (f in p.files) Text(f.path + "  " + ModelReport.sizeText(f.bytes.size) + (if (f.replaces) "  (replaces)" else ""), color = Color.White, fontSize = 13.sp)
+                        for (r in p.reports) for (t in r.lines()) Text(t, color = Color(0xFF9AA6B8), fontSize = 12.sp)
+                        Box1(license, "Licence, for example CC0", Modifier.fillMaxWidth()) { license = it }
+                        Box1(author, "Author", Modifier.fillMaxWidth()) { author = it }
+                        Box1(source, "Link where it came from", Modifier.fillMaxWidth()) { source = it }
+                    }
+                }
+                if (p != null) Act(Icons.Rounded.Check, "3. Import", main = true, enabled = !busy && p.files.isNotEmpty() && p.reports.none { it.error != null }) {
+                    runCatching { ModelImport.apply(pkg, p, ModelImport.Credit(license, author, source)) }
+                        .onSuccess {
+                            ScriptHost.log(pluginId, "import: ${p.files.size} files into ${ModelImport.FOLDER}")
+                            for (f in p.files) GlTextureFiles.registerBytes(pluginId, f.path, f.bytes)
+                            val replaced = p.files.filter { it.replaces }.map { it.path }.toSet()
+                            StudioAddModels.request(pluginId, p.reports.filter { it.error == null && it.path !in replaced }.map { it.path })
+                            onApply(it, p.files.size)
+                        }
+                        .onFailure { error = it.message ?: it.toString() }
+                }
+            }
+        } else Surface(Modifier.fillMaxSize(), color = cs.surface) {
             Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, uiL("Close", "Закрыть")) }
@@ -118,7 +155,7 @@ internal fun ImportModelDialog(pkg: String, pluginId: String, onApply: (stored: 
                     val p = plan
                     if (p != null) {
                         if (ignored > 0) Text(uiL("$ignored files after the first $MAX_PICKED were ignored.", "Файлы после первых $MAX_PICKED пропущены: $ignored."), color = cs.error, style = MaterialTheme.typography.bodySmall)
-                        for (r in p.refused) Text("⚠ $r", color = cs.error, style = MaterialTheme.typography.bodySmall)
+                        for (r in p.refused) Text("$r", color = cs.error, style = MaterialTheme.typography.bodySmall)
                         if (p.files.isNotEmpty()) {
                             Text(uiL("Files that will be written", "Файлы, которые будут записаны"), style = MaterialTheme.typography.titleSmall)
                             for (f in p.files) {

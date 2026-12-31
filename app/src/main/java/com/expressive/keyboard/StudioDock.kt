@@ -65,13 +65,13 @@ internal val StudioShapes = androidx.compose.material3.Shapes(
 internal fun StudioDockTab(label: String, selected: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Box(
-        Modifier.clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(if (selected) cs.surface else cs.surfaceContainerLowest)
-            .clickable(onClick = onClick).padding(horizontal = 9.dp, vertical = 5.dp),
+        Modifier.clip(RoundedCornerShape(14.dp)).background(if (selected) cs.primary else cs.surfaceVariant)
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             label, maxLines = 1, softWrap = false, fontSize = 13.sp,
-            color = if (selected) cs.onSurface else cs.onSurfaceVariant
+            color = if (selected) cs.onPrimary else cs.onSurface
         )
     }
 }
@@ -96,8 +96,8 @@ internal fun StudioBigButton(icon: androidx.compose.ui.graphics.vector.ImageVect
 internal fun StudioPanelTitle(text: String) {
     val cs = MaterialTheme.colorScheme
     Text(
-        text, Modifier.fillMaxWidth().background(cs.surfaceContainerHigh).padding(horizontal = 10.dp, vertical = 5.dp),
-        fontSize = 13.sp, color = cs.onSurfaceVariant, maxLines = 1
+        text, Modifier.fillMaxWidth().background(cs.primaryContainer).padding(horizontal = 14.dp, vertical = 10.dp),
+        fontSize = 15.sp, color = cs.onPrimaryContainer, maxLines = 1
     )
 }
 
@@ -110,7 +110,7 @@ internal fun StudioProjectPanel(
 ) {
     val cs = MaterialTheme.colorScheme
     var tab by remember { mutableIntStateOf(0) }
-    Column(Modifier.fillMaxWidth().height(92.dp).background(cs.surface)) {
+    Column(Modifier.fillMaxWidth().height(132.dp).background(cs.surface)) {
         Row(Modifier.fillMaxWidth().background(cs.surfaceContainerHigh).padding(horizontal = 4.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             StudioDockTab(tr("Project"), tab == 0) { tab = 0 }
             StudioDockTab(tr("Console"), tab == 1) { tab = 1 }

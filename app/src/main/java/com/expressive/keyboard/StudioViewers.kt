@@ -49,7 +49,7 @@ internal fun ModelViewDialog(path: String, pkg: String, onClose: () -> Unit) {
             if (cache != null && state != null && cache.isAnimating(state, SceneClock.nowNs())) tick++
         }
     }
-    AlertDialog(
+    KitDialog(
         onDismissRequest = onClose,
         title = { Text(path.substringAfterLast('/'), maxLines = 1) },
         text = {
@@ -63,16 +63,16 @@ internal fun ModelViewDialog(path: String, pkg: String, onClose: () -> Unit) {
                     }
                 }) { bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) } }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (c in clips) FilterChip(selected = c == playing, label = { Text(c) }, onClick = {
+                    for (c in clips) KitChip(selected = c == playing, label = { Text(c) }, onClick = {
                         playing = if (playing == c) null else c
                         state?.apply(mapOf("objects" to mapOf("model" to mapOf("anim" to playing))))
                         tick++
                     })
                 }
-                cache?.problemList()?.forEach { Text("⚠ $it", color = MaterialTheme.colorScheme.error) }
+                cache?.problemList()?.forEach { Text("$it", color = MaterialTheme.colorScheme.error) }
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text(tr("Close")) } }
+        confirmButton = { KitSoftBtn(onClick = onClose) { Text(tr("Close")) } }
     )
 }
 
@@ -90,12 +90,12 @@ internal fun PartEditor(source: String, editable: Boolean, onApply: (String) -> 
     val changed = text != original
     Column(Modifier.fillMaxSize().padding(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { index = i - 1 }, enabled = i > 0 && !changed) { Text("◀") }
-            TextButton(onClick = { index = i + 1 }, enabled = i < starts.lastIndex && !changed) { Text("▶") }
+            KitSoftBtn(onClick = { index = i - 1 }, enabled = i > 0 && !changed) { Text("Prev") }
+            KitSoftBtn(onClick = { index = i + 1 }, enabled = i < starts.lastIndex && !changed) { Text("Next") }
             Text("${i + 1}/${starts.size} · " + tr("line {0}", i * SourceParts.LINES + 1), Modifier.weight(1f).padding(top = 12.dp))
-            Button(onClick = { onApply(SourceParts.replace(source, from, to, text)) }, enabled = editable && changed) { Text(tr("Apply")) }
+            KitBtn(onClick = { onApply(SourceParts.replace(source, from, to, text)) }, enabled = editable && changed) { Text(tr("Apply")) }
         }
-        if (changed) TextButton(onClick = { text = original }) { Text(tr("Discard changes to this part")) }
+        if (changed) KitSoftBtn(onClick = { text = original }) { Text(tr("Discard changes to this part")) }
         Slider(value = i.toFloat(), onValueChange = { if (!changed) index = it.toInt() }, valueRange = 0f..maxOf(1, starts.lastIndex).toFloat())
         OutlinedTextField(
             value = text, onValueChange = { text = it }, readOnly = !editable,

@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta24
+
+- **3D editor redone:** tool rail, bottom dock and sliding sheet.
+- **Advanced mode redone:** new top bar and 3D tool bar with icons and names, new panel titles and tabs.
+- **Settings, menus and dialogs redone:** 3D object, sky, look, terrain and cost panels, drop-down menus, and the close, error, versions and file dialogs.
+- **New pages switch:** new screens for Code, Files, Log, Patch, Shell, Sound, Voice, Textures, Sprites, Shader, materials, model Import and 2D maps. Switch it off for the old ones.
+- No emoji or symbols used as button icons.
+- The Mesh editor is not rebuilt.
+
 ## 12.3.0beta23
 
 - **Simple 3D editor:** the Studio now opens with the scene, one toolbar (**Add, Move, Rotate, Size, Objects, World, Camera**) and one side panel at a time. Every button has its name.

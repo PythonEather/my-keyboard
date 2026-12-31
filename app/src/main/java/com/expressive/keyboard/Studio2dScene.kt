@@ -1,5 +1,7 @@
 package com.expressive.keyboard
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -217,45 +219,8 @@ internal fun Studio2dScene(
         selected = id
     }
 
-    Box(Modifier.fillMaxSize().background(cs.surface)) {
-        if (StudioRuntime.session) Studio2dPlay(pluginId)
-        else Column(Modifier.fillMaxSize()) {
-            Row(Modifier.weight(1f).fillMaxWidth()) {
-                if (hierOpen && !fullView) Column(Modifier.width(150.dp).fillMaxHeight().background(cs.surface)) {
-                    StudioPanelTitle(tr("Hierarchy"))
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        for (o in map.objects) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Chip(if (o.visible) "●" else "○", false) { change(map.put(o.copy(visible = !o.visible))) }
-                                Chip(o.id, selected == o.id, Modifier.weight(1f)) { selected = o.id; placeType = null }
-                            }
-                        }
-                    }
-                }
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Row(
-                        Modifier.fillMaxWidth().background(cs.surfaceContainerHigh).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Chip(tr("Move"), tool == MOVE) { tool = MOVE; placeType = null }
-                        Chip(tr("Rotate"), tool == ROTATE) { tool = ROTATE; placeType = null }
-                        Chip(tr("Scale"), tool == SCALE) { tool = SCALE; placeType = null }
-                        Chip(uiL("Paint", "Кисть"), tool == PAINT) { tool = PAINT; placeType = null; projOpen = true }
-                        Chip(uiL("Erase", "Ластик"), tool == ERASE) { tool = ERASE; placeType = null }
-                        Chip(uiL("Atlas", "Атлас"), false) { onOpenAtlas() }
-                        Chip(if (map.iso) "2.5D" else "2D", false) { cam = null; change(map.copy(iso = !map.iso)) }
-                        Chip(tr("Frame all"), false) { frameAll() }
-                        Chip(tr("Gizmos"), grid) { grid = !grid }
-                        Chip(tr("Snap to grid"), snap) { snap = !snap }
-                        Chip(uiL("Undo", "Отмена"), false) { step(undo, redo) }
-                        Chip(uiL("Redo", "Повтор"), false) { step(redo, undo) }
-                        Chip(tr("Save scene"), false) { write(map); ScriptHost.log(pluginId, "scene2d: saved ${map.objects.size} objects, ${map.tiles.size} tiles"); message = uiL("Saved. Tap Save & Run to apply it.", "Сохранено. Нажмите Сохранить и запустить.") }
-                        Chip(tr("Hierarchy"), hierOpen) { hierOpen = !hierOpen }
-                        Chip(tr("Inspector"), inspOpen) { inspOpen = !inspOpen }
-                        Chip(tr("Project"), projOpen) { projOpen = !projOpen }
-                        Chip(tr("Full view"), fullView) { fullView = !fullView }
-                    }
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
+    val mapView: @Composable (Modifier) -> Unit = { m ->
+        Box(m) {
                         val density = LocalDensity.current.density
                         Canvas(
                             Modifier.fillMaxSize().clipToBounds()
@@ -390,6 +355,119 @@ internal fun Studio2dScene(
                                 .clickable { message = null; placeType = null }.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
+    }
+    if (newPagesOn(androidx.compose.ui.platform.LocalContext.current) && !StudioRuntime.session) {
+        var sheet by remember { mutableStateOf("") }
+        Column(Modifier.fillMaxSize().background(NextBack).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Acts {
+                Act(Icons.Rounded.Undo, "Undo") { step(undo, redo) }
+                Act(Icons.Rounded.Redo, "Redo") { step(redo, undo) }
+                Act(Icons.Rounded.CenterFocusStrong, "Fit") { frameAll() }
+                Act(Icons.Rounded.Brush, "Sprites") { onOpenAtlas() }
+                Act(Icons.Rounded.Save, "Save", main = true) { write(map); message = "Saved. Tap Save and Run to apply it." }
+            }
+            mapView(Modifier.weight(1f).fillMaxWidth())
+            val o = map.objects.firstOrNull { it.id == selected }
+            if (sheet == "add") {
+                Acts { for (type in Scene2d.TYPES + "tile") Act(Icons.Rounded.AddBox, type, main = placeType == type) { placeType = type } }
+                Acts { for (name in pictures.keys) Act(Icons.Rounded.Image, name, main = placeSprite == name) { placeSprite = name; if (placeType == null) placeType = "unit" } }
+            }
+            if (sheet == "paint") {
+                Acts { for (value in PAINT_BASICS + pictures.keys) {
+                    if (value.startsWith("#")) Box(Modifier.size(44.dp).background(tileColor(value)).border(3.dp, if (paintValue == value) Color.White else NextBack).clickable { paintValue = value })
+                    else Act(Icons.Rounded.Image, value, main = paintValue == value) { paintValue = value }
+                } }
+                Acts {
+                    listOf("Brush", "Fill", "Box", "Line", "Pick").forEachIndexed { i, label -> Act(Icons.Rounded.Brush, label, main = shape == i) { shape = i } }
+                }
+                Acts {
+                    listOf("Raise", "Lower", "Level", "Smooth", "Hill").forEachIndexed { i, label -> Act(Icons.Rounded.Landscape, label, main = paintValue == Scene2d.TERRAIN[i]) { paintValue = Scene2d.TERRAIN[i] } }
+                    Act(Icons.Rounded.Remove, "Lower height") { if (high > 1) high-- }
+                    Act(Icons.Rounded.Add, "Height $high") { if (high < Scene2d.MAX_LEVEL) high++ }
+                    Act(Icons.Rounded.Remove, "Smaller brush") { if (brushSize > 1) brushSize-- }
+                    Act(Icons.Rounded.Add, "Brush $brushSize") { if (brushSize < 9) brushSize++ }
+                }
+            }
+            if (o != null) Acts {
+                Text(o.id, color = Color.White, fontSize = 14.sp)
+                Act(Icons.Rounded.ZoomOut, "Smaller") { change(map.put(if (o.type == "building") o.copy(w = max(1, o.w - 1), h = max(1, o.h - 1)) else o.copy(size = o.size * 0.8f))) }
+                Act(Icons.Rounded.ZoomIn, "Bigger") { change(map.put(if (o.type == "building") o.copy(w = o.w + 1, h = o.h + 1) else o.copy(size = o.size * 1.25f))) }
+                Act(Icons.Rounded.RotateRight, "Turn") { change(map.put(o.copy(angle = (o.angle + 45f) % 360f))) }
+                Act(Icons.Rounded.ContentCopy, "Copy") { val id = map.freeId(o.type); change(map.put(o.copy(id = id, x = o.x + 1))); selected = id }
+                Act(Icons.Rounded.Delete, "Delete") { change(map.remove(o.id)); selected = null }
+            }
+            if (sheet == "settings") Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (o == null) {
+                    NumberLine("Map width", map.width.toFloat(), sizeStep(map.width)) { change(map.resized(it.toInt(), map.height)) }
+                    NumberLine("Map height", map.height.toFloat(), sizeStep(map.height)) { change(map.resized(map.width, it.toInt())) }
+                    NumberLine("Tile size", map.tile.toFloat(), 8f) { cam = null; change(map.copy(tile = it.toInt().coerceIn(8, 128))) }
+                    TextLine("Ground colour", map.ground) { if (TextureMaker.parseColor(it) != null) change(map.copy(ground = it)) }
+                    TextLine("Night colour (empty = day)", map.ambient) { if (it.isEmpty() || TextureMaker.parseColor(it) != null) change(map.copy(ambient = it)) }
+                } else {
+                    NumberLine("X", o.x, 0.5f) { change(map.put(o.copy(x = it))) }
+                    NumberLine("Y", o.y, 0.5f) { change(map.put(o.copy(y = it))) }
+                    if (o.type == "building") NumberLine("Tall", o.tall, 8f) { change(map.put(o.copy(tall = it))) }
+                    if (o.type == "light") {
+                        NumberLine("Radius", o.radius, 0.5f) { change(map.put(o.copy(radius = it))) }
+                        NumberLine("Strength", o.strength, 0.25f) { change(map.put(o.copy(strength = it))) }
+                    }
+                    if (o.type == "unit") NumberLine("Speed", o.speed, 0.5f) { change(map.put(o.copy(speed = it))) }
+                    TextLine("Colour", o.color) { if (TextureMaker.parseColor(it) != null) change(map.put(o.copy(color = it))) }
+                }
+            }
+            Acts {
+                Act(Icons.Rounded.Tune, "Settings", main = sheet == "settings") { sheet = if (sheet == "settings") "" else "settings" }
+                Act(Icons.Rounded.OpenWith, "Move", main = tool == MOVE && sheet != "add") { tool = MOVE; placeType = null; sheet = "" }
+                Act(Icons.Rounded.AddBox, "Add", main = sheet == "add") { tool = MOVE; sheet = "add" }
+                Act(Icons.Rounded.Brush, "Paint", main = tool == PAINT) { tool = PAINT; placeType = null; sheet = "paint" }
+                Act(Icons.Rounded.AutoFixNormal, "Erase", main = tool == ERASE) { tool = ERASE; placeType = null; sheet = "" }
+                Act(Icons.Rounded.ViewInAr, if (map.iso) "2.5D" else "2D") { cam = null; change(map.copy(iso = !map.iso)) }
+                Act(Icons.Rounded.GridOn, "Grid", main = grid) { grid = !grid }
+            }
+        }
+        DisposableEffect(Unit) { onDispose { ScriptHost.studio2dView = null } }
+        return
+    }
+
+    Box(Modifier.fillMaxSize().background(cs.surface)) {
+        if (StudioRuntime.session) Studio2dPlay(pluginId)
+        else Column(Modifier.fillMaxSize()) {
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                if (hierOpen && !fullView) Column(Modifier.width(150.dp).fillMaxHeight().background(cs.surface)) {
+                    StudioPanelTitle(tr("Hierarchy"))
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        for (o in map.objects) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Chip(if (o.visible) "Shown" else "Hidden", false) { change(map.put(o.copy(visible = !o.visible))) }
+                                Chip(o.id, selected == o.id, Modifier.weight(1f)) { selected = o.id; placeType = null }
+                            }
+                        }
+                    }
+                }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    Row(
+                        Modifier.fillMaxWidth().background(cs.surfaceContainerHigh).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Chip(tr("Move"), tool == MOVE) { tool = MOVE; placeType = null }
+                        Chip(tr("Rotate"), tool == ROTATE) { tool = ROTATE; placeType = null }
+                        Chip(tr("Scale"), tool == SCALE) { tool = SCALE; placeType = null }
+                        Chip(uiL("Paint", "Кисть"), tool == PAINT) { tool = PAINT; placeType = null; projOpen = true }
+                        Chip(uiL("Erase", "Ластик"), tool == ERASE) { tool = ERASE; placeType = null }
+                        Chip(uiL("Atlas", "Атлас"), false) { onOpenAtlas() }
+                        Chip(if (map.iso) "2.5D" else "2D", false) { cam = null; change(map.copy(iso = !map.iso)) }
+                        Chip(tr("Frame all"), false) { frameAll() }
+                        Chip(tr("Gizmos"), grid) { grid = !grid }
+                        Chip(tr("Snap to grid"), snap) { snap = !snap }
+                        Chip(uiL("Undo", "Отмена"), false) { step(undo, redo) }
+                        Chip(uiL("Redo", "Повтор"), false) { step(redo, undo) }
+                        Chip(tr("Save scene"), false) { write(map); ScriptHost.log(pluginId, "scene2d: saved ${map.objects.size} objects, ${map.tiles.size} tiles"); message = uiL("Saved. Tap Save & Run to apply it.", "Сохранено. Нажмите Сохранить и запустить.") }
+                        Chip(tr("Hierarchy"), hierOpen) { hierOpen = !hierOpen }
+                        Chip(tr("Inspector"), inspOpen) { inspOpen = !inspOpen }
+                        Chip(tr("Project"), projOpen) { projOpen = !projOpen }
+                        Chip(tr("Full view"), fullView) { fullView = !fullView }
+                    }
+                    mapView(Modifier.weight(1f).fillMaxWidth())
                 }
                 if (inspOpen && !fullView) Column(Modifier.width(230.dp).fillMaxHeight().background(cs.surface)) {
                     StudioPanelTitle(tr("Inspector"))
@@ -454,7 +532,7 @@ internal fun Studio2dScene(
                     val shapes = listOf(uiL("Brush", "Кисть"), uiL("Fill", "Заливка"), uiL("Box", "Блок"), uiL("Road line", "Линия"), uiL("Pick", "Пипетка"))
                     shapes.forEachIndexed { i, label -> Chip(label, shape == i) { shape = i } }
                     Label(uiL("Ground:", "Земля:"))
-                    val names = listOf(uiL("▲ Raise", "▲ Выше"), uiL("▼ Lower", "▼ Ниже"), uiL("= Level", "= Уровень"), uiL("≈ Smooth", "≈ Сгладить"), uiL("⛰ Hill", "⛰ Холм"))
+                    val names = listOf(uiL("Raise", "Выше"), uiL("Lower", "Ниже"), uiL("= Level", "= Уровень"), uiL("Smooth", "Сгладить"), uiL("Hill", "Холм"))
                     Scene2d.TERRAIN.forEachIndexed { i, value -> Chip(names[i], paintValue == value) { paintValue = value } }
                     Chip("−", false) { if (high > 1) high-- }
                     Label(uiL("height $high", "высота $high"))
@@ -731,6 +809,6 @@ private fun TextLine(label: String, value: String, onSet: (String) -> Unit) {
             text, { text = it }, singleLine = true, textStyle = TextStyle(color = cs.onSurface, fontSize = 12.sp), cursorBrush = SolidColor(cs.onSurface),
             modifier = Modifier.width(150.dp).background(cs.surfaceVariant, RoundedCornerShape(3.dp)).padding(6.dp)
         )
-        Chip("✓", false) { onSet(text.trim()) }
+        Chip("OK", false) { onSet(text.trim()) }
     }
 }
