@@ -47,6 +47,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.gestures.draggable
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
@@ -267,6 +268,9 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
 
     // unity: the docked, Unity-style editor of PocketLight (beta 55); it opens on the Scene
     var tab by remember { mutableIntStateOf(if (unity) 1 else 0) }
+    var split by remember { mutableStateOf(false) }
+    var splitAt by remember { mutableFloatStateOf(0.5f) }
+    var viewMenu by remember { mutableStateOf(false) }
     var sceneSelect by remember { mutableStateOf<String?>(null) }
     var runAt by remember(id) { mutableLongStateOf(0L) }
     var status by remember(id) { mutableStateOf<String?>(null) }
@@ -313,7 +317,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     // beta 10: a model that was imported but not taken by a scene does not wait for the next time the Studio opens
     DisposableEffect(plugin.id) { onDispose { StudioAddModels.clear(plugin.id) } }
     val vScroll = rememberScrollState()
-    val lineHeightPx = with(density) { 18.sp.toPx() }
+    val lineHeightPx = with(if (unity) studioDensity(context) else density) { 18.sp.toPx() }
 
     fun jumpToLine(n: Int) {
         val lines = tfv.text.split('\n')
@@ -550,14 +554,15 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 canSaveScene = isPkg && editable,
                 projectText = { p -> if (isPkg) runCatching { PluginPackage.read(pkg, p) }.getOrNull() else null },
                 sidePanel = if (unity && isPkg && shaderOpen) shaderPanelContent else null,
-                simple = simpleMode
+                simple = simpleMode || (unity && split && tab != 1 && !project2d)
             )
         }
         // 12.3.0 beta 16: a 2D or 2.5D project has its own Scene tab; 3D projects keep theirs
         val is2d = remember(pkg) { isPkg && Scene2d.isProject(pkg) }
         if (is2d) Studio2dScene(
             pkg = pkg, pluginId = plugin.id, editable = editable && loaded, atlasOpen = atlasEditing,
-            onOpenAtlas = { atlasEditing = true }, onChange = { pkg = it }
+            onOpenAtlas = { atlasEditing = true }, onChange = { pkg = it },
+            narrow = split && tab != 1
         ) else if (isPkg) StudioSceneOrMaps(pkg, mapRequest, { mapRequest = null }, sceneTab) else sceneTab()
     }
     val tabBody: @Composable () -> Unit = {
@@ -654,13 +659,13 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     val playButtons: @Composable () -> Unit = {
         if (editable) {
             val playingNow = StudioRuntime.playing
-            if (dirty) GlassPill(tr("Save & Run"), color = GlassBlue, enabled = loaded) {
+            if (dirty) GlassPill(tr("Save & Run"), Modifier.height(32.dp), color = GlassBlue, enabled = loaded) {
                 saveAndRun()
                 val game = plugin.display != null
                 StudioRuntime.session = !game; StudioRuntime.playing = !game
             }
-            if (StudioRuntime.session) GlassPill(tr("Stop"), color = GlassRed, enabled = loaded) { ScriptHost.studioStop() }
-            GlassPill(tr(if (playingNow) "Pause" else "Play"), Modifier.widthIn(min = 92.dp), color = GlassGreen, enabled = loaded) {
+            if (StudioRuntime.session) GlassPill(tr("Stop"), Modifier.height(32.dp), color = GlassRed, enabled = loaded) { ScriptHost.studioStop() }
+            GlassPill(tr(if (playingNow) "Pause" else "Play"), Modifier.widthIn(min = 72.dp).height(32.dp), color = GlassGreen, enabled = loaded) {
                 if (!StudioRuntime.session) ScriptHost.studioPlay()
                 else if (playingNow) ScriptHost.studioPause()
                 else StudioRuntime.playing = true
@@ -668,22 +673,28 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
         }
     }
     val undoButton: @Composable () -> Unit = {
-        if (editable) GlassPill(tr("Undo"), enabled = history.isNotEmpty()) {
+        if (editable) GlassPill(tr("Undo"), Modifier.height(32.dp), enabled = history.isNotEmpty()) {
             if (history.isNotEmpty()) { tfv = TextFieldValue(history.removeAt(history.lastIndex)); lastPush = 0L }
         }
     }
     val usesAtlas by androidx.compose.runtime.produceState(false, pkg) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { Atlas.uses(pkg) }.getOrDefault(false) }
     }
-    val ribbonGroups: () -> List<Pair<String, List<RibbonItem>>> = {
+    val pageTabs: () -> List<RibbonItem> = {
         fun page(code: Int, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector) =
             RibbonItem(label, icon, tab == code) { allFiles = false; tab = code }
-        val main = buildList<RibbonItem> {
+        buildList<RibbonItem> {
             add(page(1, "Scene", Icons.Rounded.ViewInAr))
             add(page(0, "Code", Icons.Rounded.Code))
             if (isPkg) add(page(5, "Files", Icons.Rounded.Folder))
             add(page(2, "Log", Icons.Rounded.BugReport))
+            add(RibbonItem("Split", Icons.Rounded.VerticalSplit, split) {
+                split = !split
+                if (split && tab == 1) tab = 0
+            })
         }
+    }
+    val railGroups: () -> List<List<RibbonItem>> = {
         val build = mutableListOf<RibbonItem>()
         val look = mutableListOf<RibbonItem>()
         val audio = mutableListOf<RibbonItem>()
@@ -696,27 +707,27 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             audio.add(RibbonItem("Sound", Icons.Rounded.GraphicEq) { soundLab = true })
             audio.add(RibbonItem(if (voiceOpen > 0) "Voice ($voiceOpen)" else "Voice", Icons.Rounded.Mic) { voiceActing = true })
         }
-        val view = buildList<RibbonItem> {
-            if (!project2d) add(RibbonItem(if (advanced) "Simple" else "Advanced", Icons.Rounded.Dashboard, advanced) { chooseAdvanced(!advanced); tab = 1 })
-            add(RibbonItem(if (StudioTools.full(context)) "All tools" else "Compact", Icons.Rounded.Build, StudioTools.full(context)) {
-                StudioTools.choose(context, !StudioTools.full(context))
-            })
-            if (simpleMode) add(RibbonItem("Camera", Icons.Rounded.Videocam) { tab = 1; SimpleHud.cameraMenu = true })
-            add(RibbonItem(if (viewDistance < 0f) "Auto" else if (viewDistance == 0f) "All" else "${viewDistance.toInt()} m", Icons.Rounded.Visibility) {
+        fun expert(code: Int, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector) =
+            RibbonItem(label, icon, tab == code) { tab = code }
+        listOf(build, look, audio, listOf(expert(3, "Patch", Icons.Rounded.ContentPaste), expert(4, "Shell", Icons.Rounded.Terminal)))
+    }
+    val viewItems: () -> List<Pair<String, () -> Unit>> = {
+        buildList<Pair<String, () -> Unit>> {
+            if (!project2d) add((if (advanced) "Simple editor" else "Advanced editor") to { chooseAdvanced(!advanced); tab = 1 })
+            if (simpleMode) add("Camera" to { tab = 1; SimpleHud.cameraMenu = true })
+            if (simpleMode && SimpleHud.flicker != null) add("Flicker list" to { tab = 1; SimpleHud.flickerOpen = !SimpleHud.flickerOpen })
+            add((if (viewDistance < 0f) "Distance: Auto" else if (viewDistance == 0f) "Distance: all" else "Distance: ${viewDistance.toInt()} m") to {
                 val steps = floatArrayOf(-1f, 100f, 250f, 500f, 1000f, 0f)
                 viewDistance = steps[(steps.indexOfFirst { it == viewDistance } + 1) % steps.size]
                 GlTier.studioDistance = viewDistance
                 GlSupport.liveVersion++
             })
-            add(RibbonItem("Reset", Icons.Rounded.RestartAlt) { StudioRuntime.resetTick++ })
+            add("Reset scene" to { StudioRuntime.resetTick++; Unit })
             if (editable) {
-                add(RibbonItem("Step", Icons.Rounded.SkipNext) { StudioRuntime.stepTick++ })
-                add(RibbonItem("Versions", Icons.Rounded.History) { versionsOpen = true })
+                add("Step one frame" to { StudioRuntime.stepTick++; Unit })
+                add("Versions" to { versionsOpen = true })
             }
         }
-        val expert = listOf(page(3, "Patch", Icons.Rounded.ContentPaste), page(4, "Shell", Icons.Rounded.Terminal))
-        listOf("Pages" to main, "Build" to build, "Look" to look, "Audio" to audio, "View" to view, "Experts" to expert)
-            .filter { it.second.isNotEmpty() }
     }
     val tabIcon: (Int) -> androidx.compose.ui.graphics.vector.ImageVector = { code ->
         when (code) {
@@ -730,18 +741,28 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     }
     val unityTopBar: @Composable () -> Unit = {
         val ucs = MaterialTheme.colorScheme
-        Column {
-        Row(Modifier.fillMaxWidth().background(RibbonBack).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlassPill(uiL("Back", "Назад")) { requestClose() }
+        Row(
+            Modifier.fillMaxWidth().height(38.dp).background(RibbonBack).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            GlassPill(uiL("Back", "Назад"), Modifier.height(32.dp)) { requestClose() }
             undoButton()
-            Column(Modifier.weight(1f)) {
-                Text(tr(plugin.name), color = ucs.onSurface, fontSize = 15.sp, maxLines = 1)
-                Text(if (!editable) tr("read only") else if (dirty) tr("not saved") else tr("saved"), fontSize = 11.sp, color = if (dirty) ucs.tertiary else ucs.onSurfaceVariant, maxLines = 1)
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                pageTabs().forEach { StudioTab(it) }
+                Box {
+                    StudioTab(RibbonItem("View", Icons.Rounded.Visibility, viewMenu) { viewMenu = true })
+                    KitMenu(viewMenu, { viewMenu = false }) {
+                        viewItems().forEach { (name, go) ->
+                            androidx.compose.material3.DropdownMenuItem(text = { Text(name) }, onClick = { viewMenu = false; go() })
+                        }
+                    }
+                }
+                Text(
+                    tr(plugin.name) + (if (!editable) " (" + tr("read only") + ")" else if (dirty) " *" else ""),
+                    Modifier.padding(start = 8.dp), color = if (dirty) ucs.tertiary else ucs.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, softWrap = false
+                )
             }
-            SimpleHud.flicker?.let { if (simpleMode) GlassPill(it, color = GlassYellow, ink = GlassDark) { SimpleHud.flickerOpen = !SimpleHud.flickerOpen; tab = 1 } }
             playButtons()
-        }
-        StudioRibbon(ribbonGroups())
         }
     }
 
@@ -778,7 +799,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             // beta 56: the Studio sends the plugin's frame events itself while it is playing, and stops when it closes
             DisposableEffect(Unit) { onDispose { StudioRuntime.reset(); StudioShaders.clear(plugin.id); ShaderStatus.clear(plugin.id) } }
             // beta 58: the plugin's frames are sent only while the scene is on screen, so typing in the Code tab is not slowed by the game
-            SideEffect { StudioRuntime.sceneVisible = tab == 1 }
+            SideEffect { StudioRuntime.sceneVisible = tab == 1 || split }
             StudioFrameDriver()
             // beta 59: the game's screen is opened for the Studio while it is on screen, and closed when it leaves
             val studioOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -797,27 +818,44 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 bodyMedium = base.bodyMedium.copy(fontSize = 12.sp), bodySmall = base.bodySmall.copy(fontSize = 11.sp),
                 labelLarge = base.labelLarge.copy(fontSize = 12.sp)
             )
+            StudioCompact {
             MaterialTheme(colorScheme = if (project2d) StudioDark else StudioNewDark, shapes = if (project2d) StudioShapes else StudioNewShapes, typography = compactType) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                         // another tab than the scene (a jump to the code, say) always gets the full bar with its tabs
                         unityTopBar()
                         statusBlock(true)
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            if (!loaded) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                            else {
-                                // beta 58: the scene stays composed when another tab is open (only hidden), so its 3D view is not torn down and
-                                // built again at every switch; the other tabs cover it and take its touches
-                                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (tab == 1) 1f else 0f }) { sceneContent() }
-                                if (tab != 1) Box(
-                                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) {
-                                        awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
-                                    }
-                                ) { tabContent() }
+                        Row(Modifier.weight(1f).fillMaxWidth()) {
+                            StudioRail(railGroups())
+                            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                                if (!loaded) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                                else {
+                                    // Split: the scene on the left and the open page on the right, like a two pane file manager
+                                    val side = split && tab != 1
+                                    val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+                                    val total = maxWidth
+                                    // the scene stays composed when another page is open, so its 3D view is not built again at every switch
+                                    Box(Modifier.fillMaxHeight().fillMaxWidth(if (side) splitAt else 1f).graphicsLayer { alpha = if (tab == 1 || side) 1f else 0f }) { sceneContent() }
+                                    if (tab != 1) Box(
+                                        Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(if (side) 1f - splitAt else 1f)
+                                            .background(MaterialTheme.colorScheme.background).pointerInput(Unit) {
+                                                awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+                                            }
+                                    ) { tabContent() }
+                                    if (side) Box(
+                                        Modifier.padding(start = (total * splitAt - 8.dp).coerceAtLeast(0.dp)).width(16.dp).fillMaxHeight()
+                                            .draggable(
+                                                androidx.compose.foundation.gestures.rememberDraggableState { d -> splitAt = (splitAt + d / widthPx).coerceIn(0.3f, 0.7f) },
+                                                androidx.compose.foundation.gestures.Orientation.Horizontal
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) { Box(Modifier.width(3.dp).fillMaxHeight().background(Color(0xFF00A2FF))) }
+                                }
                             }
                         }
                     }
                 }
+            }
             }
         } else Surface(Modifier.fillMaxSize(), color = cs.surface) {
             Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {

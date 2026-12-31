@@ -704,6 +704,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
         onDismissRequest = { requestClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
+        StudioCompact {
         Surface(Modifier.fillMaxSize(), color = cs.surface) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 // ---- top bar
@@ -1898,6 +1899,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                 confirmButton = { TextButton(onClick = { confirmClose = false; onClose() }) { Text(uiL("Close", "Закрыть")) } },
                 dismissButton = { TextButton(onClick = { confirmClose = false }) { Text(uiL("Keep editing", "Продолжить")) } }
             )
+        }
         }
     }
 }

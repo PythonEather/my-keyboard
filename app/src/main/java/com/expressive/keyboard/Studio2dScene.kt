@@ -84,9 +84,12 @@ private fun tileColor(value: String): Color = when (value) {
     else -> colorOf(value)
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun Studio2dScene(
-    pkg: String, pluginId: String, editable: Boolean, atlasOpen: Boolean, onOpenAtlas: () -> Unit, onChange: (String) -> Unit
+    pkg: String, pluginId: String, editable: Boolean, atlasOpen: Boolean, onOpenAtlas: () -> Unit, onChange: (String) -> Unit,
+    /** beta 27: half the screen (split view): the side panels are left out */
+    narrow: Boolean = false
 ) {
     val cs = MaterialTheme.colorScheme
     var lastText by remember { mutableStateOf(runCatching { PluginPackage.read(pkg, Scene2d.PATH) }.getOrNull()) }
@@ -436,22 +439,9 @@ internal fun Studio2dScene(
     Box(Modifier.fillMaxSize().background(cs.surface)) {
         if (StudioRuntime.session) Studio2dPlay(pluginId)
         else Column(Modifier.fillMaxSize()) {
-            Row(Modifier.weight(1f).fillMaxWidth()) {
-                if (hierOpen && !fullView) Column(Modifier.width(150.dp).fillMaxHeight().background(cs.surface)) {
-                    StudioPanelTitle(tr("Hierarchy"))
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        for (o in map.objects) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Chip(if (o.visible) "Shown" else "Hidden", false) { change(map.put(o.copy(visible = !o.visible))) }
-                                Chip(o.id, selected == o.id, Modifier.weight(1f)) { selected = o.id; placeType = null }
-                            }
-                        }
-                    }
-                }
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Row(
-                        Modifier.fillMaxWidth().background(cs.surfaceContainerHigh).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    androidx.compose.foundation.layout.FlowRow(
+                        Modifier.fillMaxWidth().background(cs.surfaceContainerHigh).padding(horizontal = 4.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Chip(tr("Move"), tool == MOVE) { tool = MOVE; placeType = null }
                         Chip(tr("Rotate"), tool == ROTATE) { tool = ROTATE; placeType = null }
@@ -471,9 +461,22 @@ internal fun Studio2dScene(
                         Chip(tr("Project"), projOpen) { projOpen = !projOpen }
                         Chip(tr("Full view"), fullView) { fullView = !fullView }
                     }
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                if (hierOpen && !fullView && !narrow) Column(Modifier.width(132.dp).fillMaxHeight().background(cs.surface)) {
+                    StudioPanelTitle(tr("Hierarchy"))
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        for (o in map.objects) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Chip(if (o.visible) "Shown" else "Hidden", false) { change(map.put(o.copy(visible = !o.visible))) }
+                                Chip(o.id, selected == o.id, Modifier.weight(1f)) { selected = o.id; placeType = null }
+                            }
+                        }
+                    }
+                }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
                     mapView(Modifier.weight(1f).fillMaxWidth())
                 }
-                if (inspOpen && !fullView) Column(Modifier.width(230.dp).fillMaxHeight().background(cs.surface)) {
+                if (inspOpen && !fullView && !narrow) Column(Modifier.width(200.dp).fillMaxHeight().background(cs.surface)) {
                     StudioPanelTitle(tr("Inspector"))
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         val o = map.objects.firstOrNull { it.id == selected }

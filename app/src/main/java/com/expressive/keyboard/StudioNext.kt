@@ -48,13 +48,13 @@ internal fun Act(icon: ImageVector, label: String, main: Boolean = false, enable
     val fill = if (green) GlassGreen else if (main) GlassBlue else null
     val box = Modifier.clip(RoundedCornerShape(3.dp))
     if (LocalInDock.current) Column(
-        box.widthIn(min = 58.dp).height(50.dp).background(fill ?: Color.Transparent).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 8.dp),
+        box.widthIn(min = 52.dp).height(40.dp).background(fill ?: Color.Transparent).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
     ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = tint)
-        Text(label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+        Icon(icon, null, Modifier.size(18.dp), tint = tint)
+        Text(label, color = tint, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
     } else Row(
-        box.height(46.dp).background(fill ?: GlassDark).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 14.dp),
+        box.height(36.dp).background(fill ?: GlassDark).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(icon, null, Modifier.size(20.dp), tint = tint)
@@ -78,24 +78,26 @@ internal fun Acts(content: @Composable RowScope.() -> Unit) {
 
 @Composable
 internal fun Box1(value: String, hint: String, modifier: Modifier = Modifier, single: Boolean = true, onChange: (String) -> Unit) {
-    Box(modifier.clip(RoundedCornerShape(3.dp)).background(Card).padding(12.dp)) {
+    Box(modifier.clip(RoundedCornerShape(3.dp)).background(Card).padding(horizontal = 10.dp, vertical = 8.dp)) {
         if (value.isEmpty()) Text(hint, color = Dim, fontSize = 13.sp)
         BasicTextField(value, onChange, Modifier.fillMaxWidth(), singleLine = single, textStyle = Mono, cursorBrush = SolidColor(Accent))
     }
 }
 
 @Composable
-private fun NextPage(title: String, help: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().background(Back).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(help, color = Dim, fontSize = 12.sp, maxLines = 1)
+private fun NextPage(title: String, help: String, tools: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().background(Back).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(help, Modifier.weight(1f), color = Dim, fontSize = 11.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            tools()
         }
         content()
     }
 }
 
-internal fun newPagesOn(c: Context) = !StudioTools.full(c)
+// beta 27: every tool page opens with all its tools
+internal fun newPagesOn(@Suppress("UNUSED_PARAMETER") c: Context) = false
 
 internal val NextBack = Color(0xFF2E2E2E)
 internal val NextCard = Color(0xFF353535)
@@ -111,18 +113,17 @@ internal fun NextCodePage(tfv: TextFieldValue, editable: Boolean, error: SyntaxC
         val sel = tfv.selection
         onChange(TextFieldValue(tfv.text.replaceRange(sel.min, sel.max, s), TextRange(sel.min + s.length)))
     }
-    NextPage("Code", "The script that runs your game.") {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box1(find, "Find a word", Modifier.weight(1f)) { find = it }
-            Act(Icons.Rounded.Search, "Next", enabled = find.isNotEmpty()) {
-                var at = tfv.text.indexOf(find, tfv.selection.max, ignoreCase = true)
-                if (at < 0) at = tfv.text.indexOf(find, ignoreCase = true)
-                if (at >= 0) {
-                    onChange(tfv.copy(selection = TextRange(at, at + find.length)))
-                    onGoToLine(tfv.text.substring(0, at).count { it == '\n' } + 1)
-                }
+    NextPage("Code", "", tools = {
+        Box1(find, "Find a word", Modifier.width(220.dp)) { find = it }
+        Act(Icons.Rounded.Search, "Next", enabled = find.isNotEmpty()) {
+            var at = tfv.text.indexOf(find, tfv.selection.max, ignoreCase = true)
+            if (at < 0) at = tfv.text.indexOf(find, ignoreCase = true)
+            if (at >= 0) {
+                onChange(tfv.copy(selection = TextRange(at, at + find.length)))
+                onGoToLine(tfv.text.substring(0, at).count { it == '\n' } + 1)
             }
         }
+    }) {
         if (error != null) Act(Icons.Rounded.ErrorOutline, "Error on line ${error.line}. Tap to go there.") { if (error.line > 0) onGoToLine(error.line) }
         Row(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(Card).verticalScroll(scroll).padding(8.dp)) {
             Text(numbers, style = Mono.copy(color = Dim), modifier = Modifier.padding(end = 10.dp))
@@ -133,7 +134,7 @@ internal fun NextCodePage(tfv: TextFieldValue, editable: Boolean, error: SyntaxC
         if (editable) Acts {
             Act(Icons.Rounded.KeyboardTab, "Tab") { insert("  ") }
             listOf("{", "}", "(", ")", "=", "\"", "'", "[", "]", ".", ",", ":").forEach { k ->
-                Box(Modifier.size(44.dp).clip(RoundedCornerShape(3.dp)).background(Card).clickable { insert(k) }, contentAlignment = Alignment.Center) { Text(k, style = Mono) }
+                Box(Modifier.size(34.dp).clip(RoundedCornerShape(3.dp)).background(Card).clickable { insert(k) }, contentAlignment = Alignment.Center) { Text(k, style = Mono) }
             }
         }
     }
@@ -168,11 +169,13 @@ internal fun NextFilesPage(pkg: String, editable: Boolean, onChange: (String) ->
     }
     NextPage("Files", "Tap a file to open it. Use All file tools for pictures, maps and imports.") {
         var fresh by remember { mutableStateOf("") }
-        Box1(find, "Search files") { find = it }
-        if (editable) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box1(fresh, "New file, for example scripts/car.lua", Modifier.weight(1f)) { fresh = it }
-            Act(Icons.Rounded.Add, "Add", enabled = fresh.isNotBlank()) {
-                runCatching { PluginPackage.add(pkg, fresh.trim(), "") }.onSuccess { onChange(it); fresh = ""; note = "File added." }.onFailure { note = it.message }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box1(find, "Search files", Modifier.weight(1f)) { find = it }
+            if (editable) {
+                Box1(fresh, "New file, e.g. scripts/car.lua", Modifier.weight(1.4f)) { fresh = it }
+                Act(Icons.Rounded.Add, "Add", enabled = fresh.isNotBlank()) {
+                    runCatching { PluginPackage.add(pkg, fresh.trim(), "") }.onSuccess { onChange(it); fresh = ""; note = "File added." }.onFailure { note = it.message }
+                }
             }
         }
         note?.let { Text(it, color = Dim, fontSize = 13.sp) }
@@ -195,7 +198,7 @@ internal fun NextFilesPage(pkg: String, editable: Boolean, onChange: (String) ->
                             t != null -> { text = t; open = e.path }
                             else -> note = "This file cannot be opened as text."
                         }
-                    }.padding(12.dp),
+                    }.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Icon(icon, null, tint = Accent)

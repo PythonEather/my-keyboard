@@ -1747,7 +1747,7 @@ answers), and amounts of data are rounded. Nothing is shown or saved about what 
 
 ## Plugin Studio: edit a plugin inside the app
 
-The ribbon at the top of the PocketLight Studio opens every page. **All tools** (the default) shows the full tool screens; **Compact** shows the small ones.
+The top bar of the PocketLight Studio opens Scene, Code, Files and Log, and the rail on the left opens the tools. **Split** shows the scene beside the open page.
 
 Open **Settings → Plugins and mods**, expand one of your plugins and tap **Edit code**. Built-in plugins open read-only.
 A plugin installed from a `.zip` (Lua or QuickJS) opens for editing too, with a **Files** tab (see below).

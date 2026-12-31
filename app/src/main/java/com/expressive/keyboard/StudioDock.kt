@@ -96,8 +96,8 @@ internal fun StudioBigButton(icon: androidx.compose.ui.graphics.vector.ImageVect
 internal fun StudioPanelTitle(text: String) {
     val cs = MaterialTheme.colorScheme
     Text(
-        text, Modifier.fillMaxWidth().background(cs.primaryContainer).padding(horizontal = 14.dp, vertical = 10.dp),
-        fontSize = 15.sp, color = cs.onPrimaryContainer, maxLines = 1
+        text, Modifier.fillMaxWidth().background(cs.primaryContainer).padding(horizontal = 8.dp, vertical = 4.dp),
+        fontSize = 12.sp, color = cs.onPrimaryContainer, maxLines = 1
     )
 }
 

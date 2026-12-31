@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta27
+
+- **One slim top bar:** Back, Undo, page tabs, View and Play in one row. Tools moved to a rail on the left, with full names.
+- **Smaller Studio:** text, icons and buttons scale down to fit the screen, including the tool pages and the Mesh editor.
+- **Split view:** the Split tab shows the scene beside Code, Files or Log. Drag the blue line to resize.
+- **More room on pages:** Files shows its list again and Code has a taller editor, with search moved into the header.
+- **2D map:** the toolbar spans the top and wraps instead of cutting off, with slimmer side panels.
+- **The Compact switch is gone:** every tool page opens with all its tools.
+
 ## 12.3.0beta26
 
 - **Roblox Studio look:** flat grey panels, square corners and a blue selection across Plugin Studio.

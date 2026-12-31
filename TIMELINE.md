@@ -7,7 +7,8 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.3.0beta26 | 2026-12-31 | _not committed yet_ | |
+| 12.3.0beta27 | 2026-12-31 | _not committed yet_ | |
+| 12.3.0beta26 | 2026-12-31 | `dc8d0aa` | 12.3.0beta26: Roblox-style Studio |
 | 12.3.0beta25 | 2026-12-31 | `30f5c96` | 12.3.0beta25: one look for every Studio page |
 | 12.3.0beta24 | 2026-12-31 | `0a3c62a` | 12.3.0beta24: Studio editor overhaul |
 | 12.3.0beta23 | 2026-12-31 | `4e7434e` | 12.3.0beta23: simple 3D editor |
