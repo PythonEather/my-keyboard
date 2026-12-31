@@ -62,14 +62,18 @@ internal fun KitSoftBtn(onClick: () -> Unit, modifier: Modifier = Modifier, enab
 }
 
 @Composable
-internal fun KitChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+internal fun KitChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, leadingIcon: (@Composable () -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     val tint = if (!enabled) cs.outline else if (selected) cs.onPrimary else cs.onSurface
     Box(
         modifier.heightIn(min = 46.dp).clip(RoundedCornerShape(14.dp)).background(if (selected) cs.primary else cs.surfaceVariant)
             .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center
-    ) { CompositionLocalProvider(LocalContentColor provides tint) { label() } }
+    ) {
+        CompositionLocalProvider(LocalContentColor provides tint) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { leadingIcon?.invoke(); label() }
+        }
+    }
 }
 
 /** The title of a settings section: an icon, the name, and an arrow that opens or closes it. */
