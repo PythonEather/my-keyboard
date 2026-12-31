@@ -47,7 +47,7 @@ internal object McpAtlas {
             return "atlas/sheet.png, ${sheet.w}x${sheet.h}." + image(sheet.w, sheet.h, sheet.pixels)
         }
         val s = Atlas.load(stored, name) ?: throw McpError("E_NOT_FOUND", "No sprite '$name'.", "Call atlas_info.")
-        return "$name, ${s.size}x${s.size}." + image(s.size, s.size, s.composite())
+        return "$name, ${s.size}x${s.size}." + image(s.size, s.size, if (a.optBoolean("night")) AtlasExtras.nightPreview(s) else s.composite())
     }
 
     fun prerender(w: StudioWriter, a: JSONObject): String {
@@ -124,6 +124,7 @@ internal object McpAtlas {
                     "rect", "box" -> Atlas.rect(layer.pixels, n, x, y, x2, y2, op == "box", width, color(), mx, my)
                     "oval", "disc" -> Atlas.oval(layer.pixels, n, x, y, x2, y2, op == "disc", width, color(), mx, my)
                     "fill" -> Atlas.fill(layer.pixels, n, x, y, color(), mx, my)
+                    "light" -> AtlasExtras.light(layer.pixels, n, x, y, width, color(), mx, my)
                     "erase" -> Atlas.line(layer.pixels, n, x, y, x2, y2, width, 0, mx, my)
                     "clear" -> layer.pixels.fill(0)
                     "image" -> {
@@ -132,7 +133,7 @@ internal object McpAtlas {
                         val fitted = Atlas.fit(picture.pixels, picture.w, picture.h, n)
                         for (p in fitted.indices) layer.pixels[p] = Atlas.over(fitted[p], layer.pixels[p], 100)
                     }
-                    else -> bad("ops[$i]: unknown op '$op'.", "pixel, line, rect, box, oval, disc, fill, erase, clear or image.")
+                    else -> bad("ops[$i]: unknown op '$op'.", "pixel, line, rect, box, oval, disc, fill, light, erase, clear or image.")
                 }
             }
             val saved = try {
@@ -156,7 +157,44 @@ internal object McpAtlas {
             }
             w.save(id, stored, sheet.stored)
             val cells = sheet.order.mapIndexed { i, n -> if (n.isEmpty()) null else "${i + 1} = $n" }.filterNotNull().joinToString()
-            "Packed atlas/sheet.png. In Lua: atlas = 'atlas/sheet.png', cols = ${Atlas.COLS}, rows = ${sheet.rows}. Cells: $cells."
+            val anims = AtlasExtras.animationText(sheet.order)
+            val cut = if (sheet.clipped.isEmpty()) "" else " Cut off by the pivot: ${sheet.clipped.joinToString()}."
+            "Packed atlas/sheet.png. In Lua: atlas = 'atlas/sheet.png', cols = ${Atlas.COLS}, rows = ${sheet.rows}. Cells: $cells.$cut" +
+                if (anims.isEmpty()) "" else "\nAnimations:\n$anims"
+        }
+    }
+
+    fun make(w: StudioWriter, a: JSONObject): String {
+        writable(w)
+        return synchronized(w) {
+            val (id, before) = project(w, a)
+            val name = Atlas.cleanName(a.optString("name")) ?: bad("'name' must be 1 to 32 letters, digits, _ or -.", "For example tank_00.")
+            val kind = a.optString("kind")
+            if (kind != "building" && name !in Atlas.names(before)) throw McpError("E_NOT_FOUND", "No sprite '$name'.", "Call atlas_info.")
+            val made: Pair<String, List<String>> = try {
+                when (kind) {
+                    "frame" -> AtlasExtras.addFrame(before, name).let { it.first to listOf(it.second) }
+                    "night" -> AtlasExtras.nightCopy(before, name)
+                    "team" -> AtlasExtras.teamCopy(before, name, TextureMaker.parseColor(a.optString("color")) ?: bad("'color' must be like #RRGGBB.", "Nothing was saved."))
+                    "building" -> {
+                        val size = a.optInt("size", 128)
+                        if (size !in Atlas.SIZES) bad("'size' must be one of ${Atlas.SIZES}.", "128 suits a tower.")
+                        if (name == "sheet" || name in Atlas.names(before)) bad("'$name' is taken.", "Choose another name.")
+                        if (Atlas.names(before).size >= Atlas.MAX_SPRITES) bad("A project holds ${Atlas.MAX_SPRITES} sprites.", "Delete one with delete_file.")
+                        val wall = TextureMaker.parseColor(a.optString("color", "#8A93A6")) ?: bad("'color' must be like #RRGGBB.", "Nothing was saved.")
+                        val sprite = AtlasExtras.building(
+                            size, a.optInt("floors", 8).coerceIn(1, 30), wall, a.optInt("lit", 60).coerceIn(0, 100), a.optLong("seed", 1L)
+                        )
+                        PluginPackage.putBytes(before, Atlas.path(name), Atlas.encode(sprite).toByteArray(Charsets.UTF_8), replace = true) to listOf(name)
+                    }
+                    else -> bad("Unknown kind '$kind'.", "frame, night, team or building.")
+                }
+            } catch (e: IllegalArgumentException) {
+                bad("Not made: ${e.message}", "Nothing was changed.")
+            }
+            w.save(id, before, made.first)
+            val first = Atlas.load(made.first, made.second.first())!!
+            "Made ${made.second.joinToString()}. Call atlas_pack to put it into the sheet." + image(first.size, first.size, first.composite())
         }
     }
 
@@ -171,17 +209,24 @@ internal object McpAtlas {
         McpTool(
             "atlas_view", "Look at a sprite or the sprite sheet",
             "Returns a picture of one sprite, or of atlas/sheet.png when name is left out.",
-            """{"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"}},"required":["project"]}""",
-            "Call it after drawing to check the result. Small pictures are enlarged with hard pixel edges.",
+            """{"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"},"night":{"type":"boolean"}},"required":["project"]}""",
+            "Call it after drawing to check the result. Small pictures are enlarged with hard pixel edges. night shows one sprite as it looks after dark.",
             readOnly = true
         ) { a -> view(w, a) },
         McpTool(
             "atlas_draw", "Draw on a 2D sprite",
             "Makes or edits a sprite with layers: pixel, line, rect, box, oval, disc, fill, erase, clear and image operations, with mirroring and renaming. Needs the Write switch.",
             """{"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"},"size":{"type":"integer","enum":[32,64,128,256]},"layer":{"type":"string"},"opacity":{"type":"integer"},"visible":{"type":"boolean"},"mirror_lr":{"type":"boolean"},"mirror_ud":{"type":"boolean"},"rename_to":{"type":"string"},"ops":{"type":"array","items":{"type":"object","properties":{"op":{"type":"string"},"x":{"type":"integer"},"y":{"type":"integer"},"x2":{"type":"integer"},"y2":{"type":"integer"},"width":{"type":"integer"},"color":{"type":"string"},"path":{"type":"string"}},"required":["op"]}}},"required":["project","name"]}""",
-            "x goes right and y goes down from the top left pixel. rect and oval are outlines, box and disc are filled. A top view unit should face right, so mirror_ud gives both sides of a tank at once. image puts an 8-bit PNG of the project onto the layer.",
+            "x goes right and y goes down from the top left pixel. rect and oval are outlines, box and disc are filled. A top view unit should face right, so mirror_ud gives both sides of a tank at once. image puts an 8-bit PNG of the project onto the layer. light makes a glowing point, width is its radius; put it on a layer named glow.",
             readOnly = false
         ) { a -> draw(w, a) },
+        McpTool(
+            "atlas_make", "Make a frame, night sprite, team colour copy or building",
+            "Makes new sprites from the Atlas editor extras: the next animation frame, the night lights of a sprite, a team colour copy, or an isometric building with lit windows. Needs the Write switch.",
+            """{"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"},"kind":{"type":"string","enum":["frame","night","team","building"]},"color":{"type":"string"},"size":{"type":"integer","enum":[32,64,128,256]},"floors":{"type":"integer"},"lit":{"type":"integer"},"seed":{"type":"integer"}},"required":["project","name","kind"]}""",
+            "frame copies name as the next frame (walk becomes walk_00 and walk_01). team repaints the layers named team in color. night keeps only the layers named glow or light; draw it over the sprite with world:sprite and glow = true. building makes a new sprite called name; color is the wall, lit is the percent of lit windows.",
+            readOnly = false
+        ) { a -> make(w, a) },
         McpTool(
             "atlas_pack", "Pack the sprites into one sheet",
             "Puts every sprite into atlas/sheet.png, 8 cells in a row, and returns the cell numbers to use in kb.world2d. Needs the Write switch.",

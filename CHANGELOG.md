@@ -2,6 +2,16 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta19
+
+- **Animation:** **+ Frame** in the Atlas editor, onion skin, play with 1 to 30 fps. Pack sheet shows the `world:anim` line to copy.
+- **Pivot:** set the point a turret or wing turns around; Pack sheet centres it.
+- **Team colour:** paint a layer named `team`, pick a colour, tap **Team copy**.
+- **Night:** **Light** tool, **Night view**, and **Night sprite** for glowing windows in the game.
+- **Buildings:** **Building** makes an isometric tower with lit windows (1 to 30 floors).
+- **2D map:** brush size 1 to 9 and bucket fill when painting tiles.
+- **MCP:** new `atlas_make` tool, `light` draw op, night view in `atlas_view`.
+
 ## 12.3.0beta18
 
 - **Model editor on the GPU.** The view now draws the mesh, picked faces, sharp edges, edges and points straight from GPU buffers. Turning the camera no longer redraws faces on the CPU.

@@ -67,6 +67,10 @@ private const val BOX = 5
 private const val OVAL = 6
 private const val DISC = 7
 private const val PICK = 8
+private const val PIVOT = 9
+private const val LIGHT = 10
+
+private fun atlasBitmap(pixels: IntArray, size: Int) = Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888).asImageBitmap()
 
 @Composable
 internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String) -> Unit, onClose: () -> Unit) {
@@ -93,6 +97,30 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     var box by remember { mutableStateOf(IntSize(1, 1)) }
+
+    var onion by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(false) }
+    var fps by remember { mutableIntStateOf(8) }
+    var frameAt by remember { mutableIntStateOf(0) }
+    var nightView by remember { mutableStateOf(false) }
+    var building by remember { mutableStateOf(false) }
+    var floors by remember { mutableIntStateOf(8) }
+    var litPercent by remember { mutableIntStateOf(60) }
+    val group = remember(pkg, name) { AtlasExtras.frames(name, Atlas.names(pkg)) }
+    val playImages = remember(pkg, playing) {
+        if (!playing) emptyList() else group.mapNotNull { n -> Atlas.load(pkg, n)?.let { atlasBitmap(it.composite(), it.size) } }
+    }
+    val ghost = remember(pkg, name, onion) {
+        val at = group.indexOf(name)
+        if (!onion || group.size < 2 || at < 0) null
+        else Atlas.load(pkg, group[(at + group.size - 1) % group.size])?.let { atlasBitmap(it.composite(), it.size) }
+    }
+    LaunchedEffect(playing, fps) {
+        while (playing) {
+            kotlinx.coroutines.delay(1000L / fps)
+            frameAt++
+        }
+    }
 
     val undo = remember { ArrayList<Pair<Int, IntArray>>() }
     val redo = remember { ArrayList<Pair<Int, IntArray>>() }
@@ -126,12 +154,25 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
             BRUSH -> Atlas.line(px, n, previous.x, previous.y, b.x, b.y, width, ink, mirrorLR, mirrorUD)
             ERASER -> Atlas.line(px, n, previous.x, previous.y, b.x, b.y, width, 0, mirrorLR, mirrorUD)
             FILL -> Atlas.fill(px, n, b.x, b.y, ink, mirrorLR, mirrorUD)
+            LIGHT -> AtlasExtras.light(px, n, b.x, b.y, width * 2 + 1, ink, mirrorLR, mirrorUD)
             LINE -> Atlas.line(px, n, a.x, a.y, b.x, b.y, width, ink, mirrorLR, mirrorUD)
             RECT, BOX -> Atlas.rect(px, n, a.x, a.y, b.x, b.y, tool == BOX, width, ink, mirrorLR, mirrorUD)
             OVAL, DISC -> Atlas.oval(px, n, a.x, a.y, b.x, b.y, tool == DISC, width, ink, mirrorLR, mirrorUD)
         }
         layer.pixels = px
         changed()
+    }
+
+    /** Light points go on a glow layer: picks one, or makes it. False when the sprite has no room for it. */
+    fun glowLayer(): Boolean {
+        if (sprite.layers.getOrNull(active)?.let { AtlasExtras.isGlow(it) } == true) return true
+        val at = sprite.layers.indexOfLast { AtlasExtras.isGlow(it) }
+        if (at >= 0) { active = at; return true }
+        if (sprite.layers.size >= Atlas.MAX_LAYERS) { message = uiL("Free one layer for the lights.", "Освободите слой для света."); return false }
+        sprite.layers.add(AtlasLayer("glow", IntArray(sprite.size * sprite.size)))
+        active = sprite.layers.lastIndex
+        changed()
+        return true
     }
 
     // ---------------- the project
@@ -156,6 +197,7 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
         active = next.layers.lastIndex
         zoom = 1f
         pan = Offset.Zero
+        playing = false
         forget()
         rev++
     }
@@ -163,7 +205,54 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
     fun open(other: String) {
         if (saved() == null) return
         val next = Atlas.load(pkg, other)
-        if (next == null) message = uiL("Could not read $other.", "Не удалось прочитать $other.") else show(next, other)
+        if (next == null) { message = uiL("Could not read $other.", "Не удалось прочитать $other."); return }
+        // another frame of the same set keeps the zoom, so you can flip between frames
+        val same = AtlasExtras.base(other) == AtlasExtras.base(name) && next.size == sprite.size
+        val keepZoom = zoom
+        val keepPan = pan
+        show(next, other)
+        if (same) { zoom = keepZoom; pan = keepPan }
+    }
+
+    fun addFrame() {
+        if (name !in Atlas.names(pkg)) dirty = true
+        val project = saved() ?: return
+        runCatching { AtlasExtras.addFrame(project, name) }
+            .onSuccess { (next, made) ->
+                onChange(next)
+                Atlas.load(next, made)?.let {
+                    val keepZoom = zoom
+                    val keepPan = pan
+                    show(it, made)
+                    zoom = keepZoom
+                    pan = keepPan
+                }
+                ScriptHost.log(pluginId, "atlas: added frame $made")
+                message = uiL("Frame $made added. Change it, then Pack sheet.", "Кадр $made добавлен. Измените его и соберите лист.")
+            }
+            .onFailure { message = it.message ?: it.toString() }
+    }
+
+    fun makeCopies(make: (String) -> Pair<String, List<String>>) {
+        if (name !in Atlas.names(pkg)) dirty = true
+        val project = saved() ?: return
+        runCatching { make(project) }
+            .onSuccess { (next, made) ->
+                onChange(next)
+                ScriptHost.log(pluginId, "atlas: made ${made.joinToString()}")
+                message = uiL("Made ${made.joinToString()}. Tap Pack sheet.", "Готово: ${made.joinToString()}. Соберите лист.")
+            }
+            .onFailure { message = it.message ?: it.toString() }
+    }
+
+    fun makeBuilding() {
+        val project = saved() ?: return
+        val have = Atlas.names(project)
+        if (have.size >= Atlas.MAX_SPRITES) { message = uiL("64 sprites is the limit.", "Максимум 64 спрайта."); return }
+        val made = AtlasExtras.building(sprite.size, floors, ink and 0xFFFFFF, litPercent, System.nanoTime())
+        show(made, Atlas.freeName("tower", have))
+        active = 1
+        dirty = true
     }
 
     fun create(size: Int) {
@@ -208,7 +297,10 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                 onChange(it.stored)
                 ScriptHost.log(pluginId, "atlas: packed ${it.order.count { n -> n.isNotEmpty() }} sprites, cell ${it.cell}, rows ${it.rows}")
                 val cells = it.order.mapIndexed { i, n -> if (n.isEmpty()) null else "${i + 1}=$n" }.filterNotNull().joinToString()
-                message = "atlas/sheet.png  cols=8 rows=${it.rows}  $cells"
+                val anims = AtlasExtras.animationText(it.order)
+                val cut = if (it.clipped.isEmpty()) "" else uiL("  Cut off by the pivot: ", "  Обрезано из-за опоры: ") + it.clipped.joinToString()
+                if (anims.isNotEmpty()) ScriptHost.log(pluginId, "atlas: $anims")
+                message = "atlas/sheet.png  cols=8 rows=${it.rows}  $cells$cut" + if (anims.isEmpty()) "" else "\n$anims"
             }
             .onFailure { message = it.message ?: it.toString() }
     }
@@ -259,8 +351,8 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
     ) {
         Surface(Modifier.fillMaxSize(), color = A_BACK) {
             val tick = rev
-            val picture = remember(tick, sprite) {
-                Bitmap.createBitmap(sprite.composite(), sprite.size, sprite.size, Bitmap.Config.ARGB_8888).asImageBitmap()
+            val picture = remember(tick, sprite, nightView) {
+                atlasBitmap(if (nightView) AtlasExtras.nightPreview(sprite) else sprite.composite(), sprite.size)
             }
             Column(Modifier.fillMaxSize().systemBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(
@@ -280,6 +372,25 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                     AtlasBtn(uiL("3D → sprites", "3D → спрайты")) { from3d = saved() }
                     AtlasBtn("?") { help = true }
                 }
+                Row(
+                    Modifier.fillMaxWidth().background(A_PANEL).horizontalScroll(rememberScrollState()).padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AtlasText(uiL("Frames:", "Кадры:"))
+                    if (group.size > 1) for (n in group) AtlasBtn(n.takeLast(2), n == name) { if (n != name) open(n) }
+                    AtlasBtn(uiL("+ Frame", "+ Кадр")) { addFrame() }
+                    AtlasBtn(uiL("Onion", "Калька"), onion) { onion = !onion }
+                    AtlasBtn(if (playing) "■" else "▶", playing) {
+                        if (playing) { playing = false } else if (saved() != null) { frameAt = 0; playing = true }
+                    }
+                    AtlasBtn("−") { if (fps > 1) fps-- }
+                    AtlasText("$fps fps")
+                    AtlasBtn("+") { if (fps < 30) fps++ }
+                    AtlasBtn(uiL("Team copy", "Цвет команды")) { makeCopies { AtlasExtras.teamCopy(it, name, ink) } }
+                    AtlasBtn(uiL("Night view", "Ночной вид"), nightView) { nightView = !nightView }
+                    AtlasBtn(uiL("Night sprite", "Ночной спрайт")) { makeCopies { AtlasExtras.nightCopy(it, name) } }
+                    AtlasBtn(uiL("Building", "Здание")) { building = true }
+                }
                 Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     Column(
                         Modifier.width(92.dp).fillMaxHeight().background(A_PANEL).verticalScroll(rememberScrollState()).padding(4.dp),
@@ -287,7 +398,8 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                     ) {
                         val labels = listOf(
                             uiL("Brush", "Кисть"), uiL("Eraser", "Ластик"), uiL("Fill", "Заливка"), uiL("Line", "Линия"),
-                            uiL("Rect", "Рамка"), uiL("Box", "Блок"), uiL("Oval", "Овал"), uiL("Disc", "Круг"), uiL("Pick", "Пипетка")
+                            uiL("Rect", "Рамка"), uiL("Box", "Блок"), uiL("Oval", "Овал"), uiL("Disc", "Круг"), uiL("Pick", "Пипетка"),
+                            uiL("Pivot", "Опора"), uiL("Light", "Свет")
                         )
                         labels.forEachIndexed { i, label -> AtlasBtn(label, tool == i, Modifier.fillMaxWidth()) { tool = i } }
                         Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -317,7 +429,9 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                                         if (c ushr 24 != 0) { setInk(c or 0xFF000000.toInt()); tool = BRUSH }
                                     }
                                 }
-                                val drawing = !picking && active in sprite.layers.indices
+                                val pivoting = tool == PIVOT
+                                val drawing = !playing && !nightView && !picking && !pivoting &&
+                                    (tool != LIGHT || (inside && glowLayer())) && active in sprite.layers.indices
                                 val base = if (drawing) sprite.layers[active].pixels.copyOf() else IntArray(0)
                                 var painted = false
                                 var pinched = false
@@ -340,7 +454,7 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                                         pinched = true
                                         zoom = (zoom * event.calculateZoom()).coerceIn(0.5f, 16f)
                                         pan += event.calculatePan()
-                                    } else if (down == 1 && painted && !pinched && tool != FILL) {
+                                    } else if (down == 1 && painted && !pinched && tool != FILL && tool != LIGHT) {
                                         val now = cellOf(event.changes.first { it.pressed }.position)
                                         if (now != previous) {
                                             stroke(base, start, previous, now)
@@ -349,6 +463,13 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                                     }
                                     event.changes.forEach { it.consume() }
                                     if (down == 0) break
+                                }
+                                if (pivoting && !pinched && inside) {
+                                    val o = origin()
+                                    val c = cellSize()
+                                    sprite.pivotX = kotlin.math.round((first.position.x - o.x) / c).toInt().coerceIn(0, sprite.size)
+                                    sprite.pivotY = kotlin.math.round((first.position.y - o.y) / c).toInt().coerceIn(0, sprite.size)
+                                    changed()
                                 }
                                 if (painted) {
                                     undo.add(active to base)
@@ -363,14 +484,31 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                         val side = sprite.size * c
                         val block = side / 8f
                         for (y in 0 until 8) for (x in 0 until 8) {
-                            drawRect(if ((x + y) % 2 == 0) Color(0xFF9A9A9A) else Color(0xFF777777), o + Offset(x * block, y * block), Size(block, block))
+                            val even = (x + y) % 2 == 0
+                            val shade = if (nightView) { if (even) Color(0xFF151A2A) else Color(0xFF101422) } else if (even) Color(0xFF9A9A9A) else Color(0xFF777777)
+                            drawRect(shade, o + Offset(x * block, y * block), Size(block, block))
                         }
+                        val shown = if (playing && playImages.isNotEmpty()) playImages[frameAt % playImages.size] else picture
                         drawImage(
-                            picture,
+                            shown,
                             dstOffset = IntOffset(o.x.toInt(), o.y.toInt()),
                             dstSize = IntSize(side.toInt(), side.toInt()),
                             filterQuality = FilterQuality.None
                         )
+                        if (!playing) ghost?.let {
+                            drawImage(
+                                it,
+                                dstOffset = IntOffset(o.x.toInt(), o.y.toInt()),
+                                dstSize = IntSize(side.toInt(), side.toInt()),
+                                alpha = 0.35f,
+                                filterQuality = FilterQuality.None
+                            )
+                        }
+                        if (tool == PIVOT && tick >= 0) {
+                            val at = o + Offset(sprite.pivotX * c, sprite.pivotY * c)
+                            drawLine(Color.Red, at - Offset(14f, 0f), at + Offset(14f, 0f), 3f)
+                            drawLine(Color.Red, at - Offset(0f, 14f), at + Offset(0f, 14f), 3f)
+                        }
                         if (grid && c >= 8f) {
                             val faint = Color(0x30000000)
                             for (i in 0..sprite.size) {
@@ -453,6 +591,27 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                 message?.let { Box(Modifier.fillMaxWidth().background(A_PANEL).padding(horizontal = 6.dp, vertical = 2.dp)) { AtlasText(it, 2) } }
             }
         }
+        if (building) AlertDialog(
+            onDismissRequest = { building = false },
+            title = { Text(uiL("Make a building", "Построить здание")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AtlasText(uiL("Wall colour = your brush colour. Size = this sprite's size.", "Цвет стен = цвет кисти. Размер = размер спрайта."), 3)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AtlasText(uiL("Floors", "Этажи"))
+                        AtlasBtn("−") { if (floors > 1) floors-- }
+                        AtlasText("$floors")
+                        AtlasBtn("+") { if (floors < 30) floors++ }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AtlasText(uiL("Lit windows", "Горящие окна"))
+                        for (v in listOf(30, 60, 90)) AtlasBtn("$v%", litPercent == v) { litPercent = v }
+                    }
+                }
+            },
+            confirmButton = { AtlasBtn(uiL("Build", "Построить")) { building = false; makeBuilding() } },
+            dismissButton = { AtlasBtn(uiL("Close", "Закрыть")) { building = false } }
+        )
         if (help) AlertDialog(
             onDismissRequest = { help = false },
             confirmButton = { TextButton(onClick = { help = false }) { Text("OK") } },
@@ -477,6 +636,16 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                             "6. Нажми Собрать лист. Появятся номера клеток и rows.\n" +
                             "7. В 2D-проекте откройте вкладку сцены и перетащите спрайт из Проекта на карту. Или в Lua:\n\n"
                     ) +
+                        uiL(
+                            "Animate: + Frame copies the picture, change it, Onion shows the frame before, ▶ plays.\n" +
+                                "Turret or wing: tap Pivot, then tap the point it turns around.\n" +
+                                "Team colour: paint a layer named team, pick a colour, Team copy.\n" +
+                                "City: Building, then Night view. Night sprite makes the lights to draw with glow = true.\n\n",
+                            "Анимация: + Кадр копирует картинку, измените её, Калька показывает прошлый кадр, ▶ проигрывает.\n" +
+                                "Башня или крыло: Опора, затем тап по точке вращения.\n" +
+                                "Цвет команды: раскрасьте слой team, выберите цвет, Цвет команды.\n" +
+                                "Город: Здание, затем Ночной вид. Ночной спрайт даёт огни для glow = true.\n\n"
+                        ) +
                         "local world = kb.world2d.new({ atlas = \"atlas/sheet.png\", cols = 8, rows = 1 })\n" +
                         "local tank = world:unit({ x = 5.5, y = 5.5, sprite = 1, turn = true, size = 1 })\n" +
                         "world:sprite({ parent = tank, sprite = 2, size = 1 })",

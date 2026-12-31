@@ -57,6 +57,38 @@ internal data class Map2d(
         return if (tiles[key] == value) this else copy(tiles = tiles + (key to value))
     }
 
+    /** Paints a square of [brush] x [brush] tiles around (x, y). */
+    fun paintArea(x: Int, y: Int, brush: Int, value: String): Map2d {
+        var next = this
+        val from = -(brush - 1) / 2
+        for (j in from until from + brush) for (i in from until from + brush) next = next.paint(x + i, y + j, value)
+        return next
+    }
+
+    /** Bucket: every touching tile with the same paint as (x, y) gets [value]. */
+    fun fill(x: Int, y: Int, value: String): Map2d {
+        if (x !in 0 until width || y !in 0 until height) return this
+        val old = tiles["$x,$y"] ?: ""
+        if (old == value) return this
+        val next = LinkedHashMap(tiles)
+        val seen = BooleanArray(width * height)
+        val stack = ArrayList<Int>()
+        fun push(a: Int, b: Int) {
+            if (a !in 0 until width || b !in 0 until height || seen[b * width + a] || (tiles["$a,$b"] ?: "") != old) return
+            seen[b * width + a] = true
+            stack.add(b * width + a)
+        }
+        push(x, y)
+        while (stack.isNotEmpty()) {
+            val at = stack.removeAt(stack.lastIndex)
+            val a = at % width
+            val b = at / width
+            if (value.isEmpty()) next.remove("$a,$b") else next["$a,$b"] = value
+            push(a - 1, b); push(a + 1, b); push(a, b - 1); push(a, b + 1)
+        }
+        return copy(tiles = next)
+    }
+
     fun resized(newWidth: Int, newHeight: Int): Map2d {
         val nw = newWidth.coerceIn(4, 128)
         val nh = newHeight.coerceIn(4, 128)

@@ -126,6 +126,7 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `atlas_info` | List the 2D sprites of a project (read-only) |
 | `atlas_view` | Look at a sprite or the sprite sheet (read-only) |
 | `atlas_draw` | Draw on a 2D sprite (changes a project) |
+| `atlas_make` | Make a frame, night sprite, team colour copy or building (changes a project) |
 | `atlas_pack` | Pack the sprites into one sheet (changes a project) |
 | `atlas_prerender` | Pre-render a 3D model into sprites (changes a project) |
 | `scene2d_info` | Read a 2D or 2.5D scene (read-only) |
@@ -3795,7 +3796,7 @@ Arguments (JSON schema):
 
 Returns a picture of one sprite, or of atlas/sheet.png when name is left out.
 
-Call it after drawing to check the result. Small pictures are enlarged with hard pixel edges.
+Call it after drawing to check the result. Small pictures are enlarged with hard pixel edges. night shows one sprite as it looks after dark.
 
 Arguments (JSON schema):
 
@@ -3808,6 +3809,9 @@ Arguments (JSON schema):
     },
     "name": {
       "type": "string"
+    },
+    "night": {
+      "type": "boolean"
     }
   },
   "required": [
@@ -3820,7 +3824,7 @@ Arguments (JSON schema):
 
 Makes or edits a sprite with layers: pixel, line, rect, box, oval, disc, fill, erase, clear and image operations, with mirroring and renaming. Needs the Write switch.
 
-x goes right and y goes down from the top left pixel. rect and oval are outlines, box and disc are filled. A top view unit should face right, so mirror_ud gives both sides of a tank at once. image puts an 8-bit PNG of the project onto the layer.
+x goes right and y goes down from the top left pixel. rect and oval are outlines, box and disc are filled. A top view unit should face right, so mirror_ud gives both sides of a tank at once. image puts an 8-bit PNG of the project onto the layer. light makes a glowing point, width is its radius; put it on a layer named glow.
 
 Arguments (JSON schema):
 
@@ -3900,6 +3904,63 @@ Arguments (JSON schema):
   "required": [
     "project",
     "name"
+  ]
+}
+```
+
+### `atlas_make`
+
+Makes new sprites from the Atlas editor extras: the next animation frame, the night lights of a sprite, a team colour copy, or an isometric building with lit windows. Needs the Write switch.
+
+frame copies name as the next frame (walk becomes walk_00 and walk_01). team repaints the layers named team in color. night keeps only the layers named glow or light; draw it over the sprite with world:sprite and glow = true. building makes a new sprite called name; color is the wall, lit is the percent of lit windows.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "frame",
+        "night",
+        "team",
+        "building"
+      ]
+    },
+    "color": {
+      "type": "string"
+    },
+    "size": {
+      "type": "integer",
+      "enum": [
+        32,
+        64,
+        128,
+        256
+      ]
+    },
+    "floors": {
+      "type": "integer"
+    },
+    "lit": {
+      "type": "integer"
+    },
+    "seed": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "project",
+    "name",
+    "kind"
   ]
 }
 ```

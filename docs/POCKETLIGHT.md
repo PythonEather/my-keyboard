@@ -1157,3 +1157,17 @@ kb.scene(layer, { look = { saturation = 0.8, vignette = 0.3 } })
 - Lua: `world:unit({ sprite = cell_of_name_00, dirs = 8, turn = true })`. `kb.world2d.load` does this for you.
 - If the model faces the wrong way, change **Turn front**.
 - Log lines start with `atlas:`.
+
+## Atlas editor: animation, night, buildings (12.3.0 beta 19)
+
+- **Animation:** **+ Frame** in the Atlas editor, onion skin, play with 1 to 30 fps. Pack sheet shows the `world:anim` line to copy.
+- **Pivot:** set the point a turret or wing turns around; Pack sheet centres it.
+- **Team colour:** paint a layer named `team`, pick a colour, tap **Team copy**.
+- **Night:** **Light** tool, **Night view**, and **Night sprite** for glowing windows in the game.
+- **Buildings:** **Building** makes an isometric tower with lit windows (1 to 30 floors).
+- **2D map:** brush size 1 to 9 and bucket fill when painting tiles.
+- **MCP:** new `atlas_make` tool, `light` draw op, night view in `atlas_view`.
+- Frames are sprites `name_00`, `name_01`, ... and share the 64 sprite limit.
+- Night sprite: `world:sprite({ x = 5, y = 5, sprite = cell, size = 1, glow = true })` over the building.
+- The pivot moves the picture inside its cell; anything pushed outside is cut and Pack sheet names it.
+- **Not tested.** Not compiled, run or tried on a phone.

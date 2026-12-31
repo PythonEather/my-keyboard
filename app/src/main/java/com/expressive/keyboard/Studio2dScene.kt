@@ -91,6 +91,8 @@ internal fun Studio2dScene(
     var placeType by remember { mutableStateOf<String?>(null) }
     var placeSprite by remember { mutableStateOf("") }
     var paintValue by remember { mutableStateOf("road") }
+    var brushSize by remember { mutableIntStateOf(1) }
+    var bucket by remember { mutableStateOf(false) }
     var snap by remember { mutableStateOf(true) }
     var grid by remember { mutableStateOf(true) }
     var hierOpen by remember { mutableStateOf(true) }
@@ -268,7 +270,10 @@ internal fun Studio2dScene(
                                         var last = start
                                         fun brush(p: Offset) {
                                             val t = toTile(p)
-                                            map = map.paint(floor(t.x).toInt(), floor(t.y).toInt(), if (tool == ERASE) "" else paintValue)
+                                            val value = if (tool == ERASE) "" else paintValue
+                                            val tx = floor(t.x).toInt()
+                                            val ty = floor(t.y).toInt()
+                                            map = if (bucket && tool == PAINT) map.fill(tx, ty, value) else map.paintArea(tx, ty, brushSize, value)
                                         }
                                         while (true) {
                                             val event = awaitPointerEvent()
@@ -412,6 +417,10 @@ internal fun Studio2dScene(
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
                     Label(tr("Project") + " · " + if (painting) uiL("paint with:", "красить:") else uiL("add:", "добавить:"))
                     if (painting) {
+                        Chip("−", false) { if (brushSize > 1) brushSize-- }
+                        Label("$brushSize×$brushSize")
+                        Chip("+", false) { if (brushSize < 9) brushSize++ }
+                        Chip(uiL("Fill", "Заливка"), bucket) { bucket = !bucket }
                         for (value in PAINT_BASICS) Box(
                             Modifier.height(28.dp).background(tileColor(value), RoundedCornerShape(3.dp))
                                 .border(if (paintValue == value) 2.dp else 0.dp, if (paintValue == value) Color.White else Color.Transparent)

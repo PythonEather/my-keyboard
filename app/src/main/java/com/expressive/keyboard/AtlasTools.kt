@@ -22,7 +22,8 @@ import kotlin.math.min
 
 internal class AtlasLayer(var name: String, var pixels: IntArray, var visible: Boolean = true, var opacity: Int = 100)
 
-internal class AtlasSprite(val size: Int, val layers: MutableList<AtlasLayer>) {
+/** [pivotX], [pivotY] is the point a unit or a turret turns around; Pack puts it in the middle of the cell. */
+internal class AtlasSprite(val size: Int, val layers: MutableList<AtlasLayer>, var pivotX: Int = size / 2, var pivotY: Int = size / 2) {
     /** The visible layers, bottom first, blended into one picture (0xAARRGGBB). */
     fun composite(): IntArray {
         val out = IntArray(size * size)
@@ -34,7 +35,7 @@ internal class AtlasSprite(val size: Int, val layers: MutableList<AtlasLayer>) {
     }
 }
 
-internal class AtlasSheet(val stored: String, val order: List<String>, val rows: Int, val cell: Int)
+internal class AtlasSheet(val stored: String, val order: List<String>, val rows: Int, val cell: Int, val clipped: List<String> = emptyList())
 
 internal object Atlas {
     const val FOLDER = "atlas/"
@@ -109,7 +110,9 @@ internal object Atlas {
                     .put("data", Base64.getEncoder().encodeToString(out.toByteArray()))
             )
         }
-        return JSONObject().put("size", sprite.size).put("layers", layers).toString()
+        val json = JSONObject().put("size", sprite.size).put("layers", layers)
+        if (sprite.pivotX != sprite.size / 2 || sprite.pivotY != sprite.size / 2) json.put("pivot", JSONArray().put(sprite.pivotX).put(sprite.pivotY))
+        return json.toString()
     }
 
     fun decode(text: String): AtlasSprite? = runCatching {
@@ -134,7 +137,11 @@ internal object Atlas {
             val raw = ByteBuffer.wrap(bytes)
             layers.add(AtlasLayer(l.getString("name"), IntArray(size * size) { raw.getInt() }, l.optBoolean("visible", true), l.optInt("opacity", 100).coerceIn(0, 100)))
         }
-        AtlasSprite(size, layers)
+        val pivot = o.optJSONArray("pivot")
+        AtlasSprite(
+            size, layers, pivot?.optInt(0, size / 2)?.coerceIn(0, size) ?: (size / 2),
+            pivot?.optInt(1, size / 2)?.coerceIn(0, size) ?: (size / 2)
+        )
     }.getOrNull()
 
     fun load(stored: String, name: String): AtlasSprite? =
@@ -274,18 +281,29 @@ internal object Atlas {
         val rows = (order.size + COLS - 1) / COLS
         val w = COLS * cell
         val px = IntArray(w * rows * cell)
+        val clipped = ArrayList<String>()
         sprites.forEachIndexed { i, s ->
             if (s == null) return@forEachIndexed
             val picture = s.composite()
-            val left = (i % COLS) * cell + (cell - s.size) / 2
-            val top = (i / COLS) * cell + (cell - s.size) / 2
-            for (y in 0 until s.size) System.arraycopy(picture, y * s.size, px, (top + y) * w + left, s.size)
+            val cellX = (i % COLS) * cell
+            val cellY = (i / COLS) * cell
+            val left = cellX + (cell - s.size) / 2 + s.size / 2 - s.pivotX
+            val top = cellY + (cell - s.size) / 2 + s.size / 2 - s.pivotY
+            var lost = false
+            for (y in 0 until s.size) for (x in 0 until s.size) {
+                val p = picture[y * s.size + x]
+                if (p ushr 24 == 0) continue
+                val tx = left + x
+                val ty = top + y
+                if (tx >= cellX && tx < cellX + cell && ty >= cellY && ty < cellY + cell) px[ty * w + tx] = p else lost = true
+            }
+            if (lost) clipped.add(order[i])
         }
         val info = JSONObject().put("order", JSONArray(order)).put("cell", cell).put("cols", COLS).put("rows", rows)
         val next = PluginPackage.putAll(
             stored, listOf(SHEET_PNG to PngWriter.encode(w, rows * cell, px), SHEET_JSON to info.toString().toByteArray(Charsets.UTF_8))
         )
-        return AtlasSheet(next, order, rows, cell)
+        return AtlasSheet(next, order, rows, cell, clipped)
     }
 
     /** Renames a sprite and keeps its cell. */
