@@ -71,31 +71,46 @@ private val SIMPLE_SWATCHES = listOf(
     floatArrayOf(0.85f, 0.20f, 0.18f), floatArrayOf(0.95f, 0.75f, 0.20f), floatArrayOf(0.25f, 0.62f, 0.30f), floatArrayOf(0.20f, 0.45f, 0.85f)
 )
 
+private val SIMPLE_COLOR_NAMES = listOf("White", "Gray", "Black", "Brown", "Red", "Yellow", "Green", "Blue")
+
+/** One line of the object card: the name on the left, the value on a chip. */
+@Composable
+private fun SimpleProp(name: String, value: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(42.dp).clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, Modifier.weight(1f), fontSize = 14.sp, color = Color.White)
+        Box(Modifier.clip(RoundedCornerShape(8.dp)).background(GlassChip).padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Text(value, fontSize = 13.sp, color = Color.White, maxLines = 1)
+        }
+    }
+}
+
 /** The small card of the selected object: colour, size, copy, delete. */
 @Composable
-internal fun SimpleObjectCard(id: String, scale: FloatArray, onColor: (FloatArray) -> Unit, onResize: (Float) -> Unit, onCopy: () -> Unit, onDelete: () -> Unit) {
+internal fun SimpleObjectCard(id: String, scale: FloatArray, color: FloatArray?, onColor: (FloatArray) -> Unit, onResize: (Float) -> Unit, onCopy: () -> Unit, onDelete: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     // delete needs two taps: Undo does not bring a scene object back
     var armed by remember(id) { mutableStateOf(false) }
-    Text(tr("Color"), fontSize = 13.sp, color = cs.onSurfaceVariant)
-    SIMPLE_SWATCHES.chunked(4).forEach { row ->
+    var open by remember(id) { mutableStateOf("") }
+    val colorName = if (color == null) uiL("Default", "Обычный") else {
+        val near = SIMPLE_SWATCHES.indices.minByOrNull { i -> (0..2).sumOf { Math.abs(SIMPLE_SWATCHES[i][it] - color[it]).toDouble() } } ?: 0
+        tr(SIMPLE_COLOR_NAMES[near])
+    }
+    SimpleProp(tr("Color"), colorName) { open = if (open == "color") "" else "color" }
+    if (open == "color") SIMPLE_SWATCHES.chunked(4).forEach { row ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             row.forEach { c ->
-                Box(Modifier.size(44.dp).clip(CircleShape).background(Color(c[0], c[1], c[2])).border(1.dp, cs.outline, CircleShape).clickable { onColor(c) })
+                Box(Modifier.size(40.dp).clip(CircleShape).background(Color(c[0], c[1], c[2])).border(1.dp, cs.outline, CircleShape).clickable { onColor(c) })
             }
         }
     }
-    Text(uiL("Size", "Размер") + "  " + scale.take(3).joinToString(" × ") { SceneSource.fmt(it) }, fontSize = 13.sp, color = cs.onSurfaceVariant)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        SimpleChoice(uiL("Smaller", "Меньше"), Modifier.weight(1f), icon = Icons.Rounded.ZoomOut) { onResize(0.8f) }
-        SimpleChoice(uiL("Bigger", "Больше"), Modifier.weight(1f), icon = Icons.Rounded.ZoomIn) { onResize(1.25f) }
+    SimpleProp(uiL("Size", "Размер"), scale.take(3).joinToString(" × ") { SceneSource.fmt(it) }) { open = if (open == "size") "" else "size" }
+    if (open == "size") Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GlassPill(uiL("Smaller", "Меньше"), Modifier.weight(1f), GlassChip) { onResize(0.8f) }
+        GlassPill(uiL("Bigger", "Больше"), Modifier.weight(1f), GlassChip) { onResize(1.25f) }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        SimpleChoice(uiL("Copy", "Копия"), Modifier.weight(1f), icon = Icons.Rounded.ContentCopy) { onCopy() }
-        SimpleChoice(
-            if (armed) uiL("Tap again", "Ещё раз") else uiL("Delete", "Удалить"), Modifier.weight(1f),
-            icon = Icons.Rounded.Delete
-        ) { if (armed) onDelete() else armed = true }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GlassPill(uiL("Copy", "Копия"), Modifier.weight(1f), GlassChip) { onCopy() }
+        GlassPill(if (armed) uiL("Sure?", "Точно?") else uiL("Delete", "Удалить"), Modifier.weight(1f), GlassRed) { if (armed) onDelete() else armed = true }
     }
 }
 
@@ -119,7 +134,7 @@ private fun libraryIcon(key: String): ImageVector = when (key) {
 @Composable
 internal fun SimpleAddGrid(onPlace: (ObjectLibrary.Item) -> Unit) {
     val cs = MaterialTheme.colorScheme
-    ObjectLibrary.items.toList().chunked(3).forEach { row ->
+    ObjectLibrary.items.toList().chunked(2).forEach { row ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             row.forEach { item ->
                 val c = item.parts.first().color
@@ -131,7 +146,7 @@ internal fun SimpleAddGrid(onPlace: (ObjectLibrary.Item) -> Unit) {
                     Text(tr(item.label), fontSize = 12.sp, maxLines = 1)
                 }
             }
-            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            repeat(2 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }

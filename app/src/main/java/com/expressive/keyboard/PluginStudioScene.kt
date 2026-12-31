@@ -1088,7 +1088,7 @@ private fun SceneViewport(
                 }
             }
             if (real && !useSceneCamera && freeCam) {
-                Row(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = if (docked && simple) 72.dp else 12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = if (docked && simple) 90.dp else 12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StudioJoystick(onStick = { x, y -> stickX = x; stickY = y })
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         StudioHoldButton(up = true) { on -> stickUp = if (on) 1f else 0f }
@@ -1117,7 +1117,7 @@ private fun SceneViewport(
                 ) { Icon(Icons.Rounded.Close, tr("Deselect"), Modifier.size(20.dp), tint = Color.White) }
             }
             val f = frame
-            Text(
+            if (!(docked && simple)) Text(
                 (if (real && StudioRuntime.playing) tr("playing") else if (real && studioOwned) tr("edit mode") else if (isLive()) tr("live") else tr("not running: first state")) + " · " + shown.objects.size + " " + tr("objects") +
                     (if (!real && f != null && f.drawn >= 0 && f.triangles > 45_000) " · " + tr("thinned out for speed") else ""),
                 Modifier.align(Alignment.BottomEnd).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = if (docked && simple) 72.dp else 8.dp).background(Color(0x66000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
@@ -1125,13 +1125,13 @@ private fun SceneViewport(
             )
             // 12.2.0 beta 37: the flicker warning, small, at the top left; a tap shows a few of the pairs
             val fl = flicker
-            if (fl != null && fl.any) {
+            if (fl != null && fl.any && !(docked && simple && !SimpleHud.flickerOpen)) {
                 Column(
-                    Modifier.align(Alignment.TopStart).padding(start = 6.dp, end = 6.dp, bottom = 6.dp, top = if (docked && simple) 64.dp else 6.dp).background(Color(0xCC4A3200), RoundedCornerShape(6.dp))
+                    Modifier.align(Alignment.TopStart).padding(start = 6.dp, end = 6.dp, bottom = 6.dp, top = if (docked && simple) 72.dp else 6.dp).background(Color(0xCC4A3200), RoundedCornerShape(6.dp))
                         .clickable { flickOpen = !flickOpen }.padding(horizontal = 5.dp, vertical = 2.dp)
                 ) {
                     Text(if (docked && simple && !flickOpen && fl.objects > 0) "" + fl.objects + " flicker" else fl.badge(), color = Color(0xFFFFD27A), fontSize = 9.sp, lineHeight = 11.sp)
-                    if (flickOpen) Text(fl.detail(), color = Color.White, fontSize = 9.sp, lineHeight = 11.sp)
+                    if (flickOpen || (docked && simple)) Text(fl.detail(), color = Color.White, fontSize = 9.sp, lineHeight = 11.sp)
                 }
             }
         }
@@ -1246,6 +1246,9 @@ private fun SceneViewport(
         LaunchedEffect(panel) { if (panel != "add") brush = -1 }
         // picking an object shows its card (the Add panel stays, to place more and to paint terrain)
         LaunchedEffect(selected) { if (selected != null && panel != "add") panel = null }
+        val fl0 = flicker
+        SideEffect { SimpleHud.flicker = if (fl0 != null && fl0.any) (if (fl0.objects > 0) "! " + fl0.objects + " flicker" else "! flicker") else null }
+        DisposableEffect(Unit) { onDispose { SimpleHud.flicker = null; SimpleHud.flickerOpen = false; SimpleHud.cameraMenu = false } }
         val side = panel ?: if (selected != null) "object" else null
         fun toggle(name: String) { panel = if (panel == name) null else name }
         fun change(id: String, fields: Map<String, Any?>) = patch(mapOf("objects" to mapOf(id to fields)))
@@ -1277,53 +1280,50 @@ private fun SceneViewport(
             val message = problems.firstOrNull()?.let { "$it" } ?: note
             if (message != null) Text(
                 message,
-                Modifier.align(Alignment.TopCenter).padding(top = 100.dp, start = 8.dp, end = 8.dp).widthIn(max = 360.dp)
+                Modifier.align(Alignment.TopCenter).padding(top = 72.dp, start = 8.dp, end = 8.dp).widthIn(max = 360.dp)
                     .background(Color(0xE61D2026), RoundedCornerShape(10.dp)).clickable { note = null }.padding(horizontal = 12.dp, vertical = 6.dp),
                 color = Color.White, fontSize = 12.sp, maxLines = 2
             )
-            // the tool rail on the left
-            if (side == null) Column(
-                Modifier.align(Alignment.CenterStart).padding(start = 8.dp).clip(RoundedCornerShape(24.dp)).background(cs.surface).padding(6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                StudioBigButton(Icons.Rounded.OpenWith, tr("Move"), gizmoMode == StudioGizmo.MODE_MOVE) { gizmoMode = StudioGizmo.MODE_MOVE }
-                StudioBigButton(Icons.Rounded.RotateRight, tr("Rotate"), gizmoMode == StudioGizmo.MODE_ROTATE) { gizmoMode = StudioGizmo.MODE_ROTATE }
-                StudioBigButton(Icons.Rounded.OpenInFull, uiL("Size", "Размер"), gizmoMode == StudioGizmo.MODE_SCALE) { gizmoMode = StudioGizmo.MODE_SCALE }
-            }
-            Row(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(cs.surface).horizontalScroll(rememberScrollState()).padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (real) StudioBigButton(Icons.Rounded.Add, uiL("Add", "Добавить"), true) { toggle("add") }
-                StudioBigButton(Icons.Rounded.Layers, uiL("Objects", "Объекты"), panel == "objects") { toggle("objects") }
-                if (real) StudioBigButton(Icons.Rounded.Public, uiL("World", "Мир"), panel == "world") { toggle("world") }
-                Box {
-                    StudioBigButton(Icons.Rounded.Videocam, uiL("Camera", "Камера")) { cameraMenu = true }
-                    KitMenu(expanded = cameraMenu, onDismissRequest = { cameraMenu = false }) {
+            val cardWidth = if (side == "object" && more) 300.dp else 214.dp
+            // the camera choices, opened by the Camera button of the top bar
+            Box(Modifier.align(Alignment.TopEnd).padding(top = 64.dp, end = 150.dp)) {
+                KitMenu(expanded = SimpleHud.cameraMenu, onDismissRequest = { SimpleHud.cameraMenu = false }) {
                         DropdownMenuItem(text = { Text(tr("Orbit view")) }, onClick = {
-                            useSceneCamera = false; freeCam = false; stickX = 0f; stickY = 0f; stickUp = 0f; camTick++; cameraMenu = false
+                            useSceneCamera = false; freeCam = false; stickX = 0f; stickY = 0f; stickUp = 0f; camTick++; SimpleHud.cameraMenu = false
                         })
-                        if (real) DropdownMenuItem(text = { Text(tr("Free fly")) }, onClick = { useSceneCamera = false; freeCam = true; camTick++; cameraMenu = false })
+                        if (real) DropdownMenuItem(text = { Text(tr("Free fly")) }, onClick = { useSceneCamera = false; freeCam = true; camTick++; SimpleHud.cameraMenu = false })
                         if (real && freeCam && !useSceneCamera) {
                             DropdownMenuItem(text = { Text(uiL("Fly faster", "Лететь быстрее") + " (" + speedLevel + ")") }, onClick = { if (speedLevel < FLY_SPEEDS.size) speedLevel++ })
                             DropdownMenuItem(text = { Text(uiL("Fly slower", "Лететь медленнее")) }, onClick = { if (speedLevel > 1) speedLevel-- })
                         }
-                        DropdownMenuItem(text = { Text(tr("Plugin camera")) }, onClick = { useSceneCamera = true; camTick++; cameraMenu = false })
+                        DropdownMenuItem(text = { Text(tr("Plugin camera")) }, onClick = { useSceneCamera = true; camTick++; SimpleHud.cameraMenu = false })
                         DropdownMenuItem(text = { Text(tr("Frame all")) }, onClick = {
                             holder.orbit = ScenePreview.frameAll(shown, cache, holder.orbit ?: ScenePreview.OrbitCamera())
-                            useSceneCamera = false; camTick++; cameraMenu = false
+                            useSceneCamera = false; camTick++; SimpleHud.cameraMenu = false
                         })
                         if (layers.size > 1) layers.forEach { l ->
-                            DropdownMenuItem(text = { Text(l.id ?: "layer") }, onClick = { onPickLayer(l.id); cameraMenu = false })
+                            DropdownMenuItem(text = { Text(l.id ?: "layer") }, onClick = { onPickLayer(l.id); SimpleHud.cameraMenu = false })
                         }
                     }
-                }
-                if (canSaveScene) StudioBigButton(Icons.Rounded.Save, tr("Save scene")) { saveScene() }
             }
-            // the card floats, so opening it does not resize the 3D view
+            Row(
+                Modifier.align(if (side == null) Alignment.BottomCenter else Alignment.BottomStart)
+                    .padding(start = 12.dp, bottom = 12.dp, end = if (side == null) 12.dp else cardWidth + 24.dp)
+                    .clip(RoundedCornerShape(16.dp)).background(GlassDark).horizontalScroll(rememberScrollState()).padding(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                if (real) StudioBigButton(Icons.Rounded.Add, uiL("Add", "Добавить"), true) { toggle("add") }
+                StudioBigButton(Icons.Rounded.OpenWith, tr("Move"), active = gizmoMode == StudioGizmo.MODE_MOVE) { gizmoMode = StudioGizmo.MODE_MOVE }
+                StudioBigButton(Icons.Rounded.RotateRight, tr("Rotate"), active = gizmoMode == StudioGizmo.MODE_ROTATE) { gizmoMode = StudioGizmo.MODE_ROTATE }
+                StudioBigButton(Icons.Rounded.OpenInFull, uiL("Size", "Размер"), active = gizmoMode == StudioGizmo.MODE_SCALE) { gizmoMode = StudioGizmo.MODE_SCALE }
+                StudioBigButton(Icons.Rounded.Menu, uiL("Objects", "Объекты"), active = panel == "objects") { toggle("objects") }
+                if (real) StudioBigButton(Icons.Rounded.Public, uiL("World", "Мир"), active = panel == "world") { toggle("world") }
+                if (canSaveScene) StudioBigButton(Icons.Rounded.Save, uiL("Save", "Сохранить")) { saveScene() }
+            }
+            // the card floats on the right, so opening it does not resize the 3D view
             if (side != null) Column(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 62.dp).fillMaxWidth().fillMaxHeight(0.45f)
-                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(cs.surface).pointerInput(Unit) {}
+                Modifier.align(Alignment.TopEnd).padding(top = 68.dp, end = 12.dp, bottom = 12.dp).width(cardWidth).fillMaxHeight()
+                    .clip(RoundedCornerShape(16.dp)).background(GlassDark).pointerInput(Unit) {}
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -1351,7 +1351,7 @@ private fun SceneViewport(
                                 val o = selected?.let { shown.objects[it] }
                                 if (o != null) {
                                     SimpleObjectCard(
-                                        o.id, o.scale,
+                                        o.id, o.scale, o.material.color,
                                         onColor = { c -> change(o.id, mapOf("material" to mapOf("color" to c.toList()))) },
                                         onResize = { f ->
                                             val v = FloatArray(3) { o.scale[it] * f }
@@ -1361,9 +1361,7 @@ private fun SceneViewport(
                                         onCopy = { copyObject(o) },
                                         onDelete = { deleteObject(o.id) }
                                     )
-                                    KitSoftBtn(onClick = { more = !more }, modifier = Modifier.fillMaxWidth()) {
-                                        Text(if (more) uiL("Fewer settings", "Меньше настроек") else uiL("More settings", "Ещё настройки"))
-                                    }
+                                    GlassPill(if (more) uiL("Fewer settings", "Меньше настроек") else uiL("More settings", "Ещё настройки"), Modifier.fillMaxWidth(), GlassChip) { more = !more }
                                     if (more) propertiesUi()
                                 }
                             }
@@ -1380,33 +1378,36 @@ private fun SceneViewport(
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { explorerUi(true) }
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Acts {
-                        Act(Icons.Rounded.OpenWith, "Move", main = gizmoMode == StudioGizmo.MODE_MOVE) { gizmoMode = StudioGizmo.MODE_MOVE }
-                        Act(Icons.Rounded.RotateRight, "Rotate", main = gizmoMode == StudioGizmo.MODE_ROTATE) { gizmoMode = StudioGizmo.MODE_ROTATE }
-                        Act(Icons.Rounded.OpenInFull, "Scale", main = gizmoMode == StudioGizmo.MODE_SCALE) { gizmoMode = StudioGizmo.MODE_SCALE }
-                        Act(Icons.Rounded.Save, "Save scene") { saveScene() }
-                        Act(Icons.Rounded.Cached, "Orbit", main = !useSceneCamera && !freeCam) { useSceneCamera = false; freeCam = false; stickX = 0f; stickY = 0f; stickUp = 0f; camTick++ }
-                        if (real) Act(Icons.Rounded.Flight, "Fly", main = !useSceneCamera && freeCam) { useSceneCamera = false; freeCam = true; camTick++ }
-                        if (real && freeCam && !useSceneCamera) {
-                            Act(Icons.Rounded.Remove, "Slower") { if (speedLevel > 1) speedLevel-- }
-                            Act(Icons.Rounded.Add, "Faster $speedLevel") { if (speedLevel < FLY_SPEEDS.size) speedLevel++ }
-                        }
-                        Act(Icons.Rounded.Videocam, "Game camera", main = useSceneCamera) { useSceneCamera = true; camTick++ }
-                        Act(Icons.Rounded.CenterFocusStrong, "Frame all") {
-                            holder.orbit = ScenePreview.frameAll(shown, cache, holder.orbit ?: ScenePreview.OrbitCamera())
-                            useSceneCamera = false; camTick++
-                        }
-                        if (real) Act(Icons.Rounded.Palette, "Look", main = lookOpen) { lookOpen = !lookOpen }
-                        Act(Icons.Rounded.ControlCamera, "Handles", main = gizmosOn) { gizmosOn = !gizmosOn }
-                        Act(Icons.Rounded.GridOn, "Snap", main = snapOn) { snapOn = !snapOn }
-                        if (sceneFile != null) Act(Icons.Rounded.Close, "Close " + sceneFile.path.substringAfterLast('/')) { onCloseSceneFile() }
-                        if (layers.size > 1) layers.forEach { l -> Act(Icons.Rounded.Layers, l.id ?: "layer", main = l.id == layer.id) { onPickLayer(l.id) } }
-                        Act(Icons.Rounded.AccountTree, "Objects", main = hierOpen) { hierOpen = !hierOpen }
-                        Act(Icons.Rounded.Tune, "Settings", main = inspOpen) { inspOpen = !inspOpen }
-                        Act(Icons.Rounded.Folder, "Project", main = projOpen) { projOpen = !projOpen }
-                        Act(Icons.Rounded.Fullscreen, "Full view", main = fullView) { fullView = !fullView }
-                    }
                     Box(Modifier.weight(1f).fillMaxWidth()) { viewportUi(Modifier.fillMaxSize()) }
+                    var viewMenu by remember { mutableStateOf(false) }
+                    Box(Modifier.fillMaxWidth().padding(6.dp), contentAlignment = Alignment.Center) {
+                        Acts {
+                            Act(Icons.Rounded.OpenWith, "Move", main = gizmoMode == StudioGizmo.MODE_MOVE) { gizmoMode = StudioGizmo.MODE_MOVE }
+                            Act(Icons.Rounded.RotateRight, "Rotate", main = gizmoMode == StudioGizmo.MODE_ROTATE) { gizmoMode = StudioGizmo.MODE_ROTATE }
+                            Act(Icons.Rounded.OpenInFull, "Size", main = gizmoMode == StudioGizmo.MODE_SCALE) { gizmoMode = StudioGizmo.MODE_SCALE }
+                            Act(Icons.Rounded.Menu, "Objects", main = hierOpen) { hierOpen = !hierOpen }
+                            Act(Icons.Rounded.Tune, "Settings", main = inspOpen) { inspOpen = !inspOpen }
+                            Act(Icons.Rounded.Folder, "Project", main = projOpen) { projOpen = !projOpen }
+                            if (canSaveScene) Act(Icons.Rounded.Save, "Save") { saveScene() }
+                            Box {
+                                Act(Icons.Rounded.Videocam, "View") { viewMenu = true }
+                                KitMenu(expanded = viewMenu, onDismissRequest = { viewMenu = false }) {
+                                DropdownMenuItem(text = { Text((if (!useSceneCamera && !freeCam) "✓ " else "") + tr("Orbit")) }, onClick = { useSceneCamera = false; freeCam = false; stickX = 0f; stickY = 0f; stickUp = 0f; camTick++; viewMenu = false })
+                                if (real) DropdownMenuItem(text = { Text((if (!useSceneCamera && freeCam) "✓ " else "") + tr("Fly")) }, onClick = { useSceneCamera = false; freeCam = true; camTick++; viewMenu = false })
+                                if (real && freeCam && !useSceneCamera) DropdownMenuItem(text = { Text((if (false) "✓ " else "") + tr("Fly faster")) }, onClick = { if (speedLevel < FLY_SPEEDS.size) speedLevel++; viewMenu = false })
+                                if (real && freeCam && !useSceneCamera) DropdownMenuItem(text = { Text((if (false) "✓ " else "") + tr("Fly slower")) }, onClick = { if (speedLevel > 1) speedLevel--; viewMenu = false })
+                                DropdownMenuItem(text = { Text((if (useSceneCamera) "✓ " else "") + tr("Game camera")) }, onClick = { useSceneCamera = true; camTick++; viewMenu = false })
+                                DropdownMenuItem(text = { Text((if (false) "✓ " else "") + tr("Frame all")) }, onClick = { holder.orbit = ScenePreview.frameAll(shown, cache, holder.orbit ?: ScenePreview.OrbitCamera()); useSceneCamera = false; camTick++; viewMenu = false })
+                                if (real) DropdownMenuItem(text = { Text((if (lookOpen) "✓ " else "") + tr("Look")) }, onClick = { lookOpen = !lookOpen; viewMenu = false })
+                                DropdownMenuItem(text = { Text((if (gizmosOn) "✓ " else "") + tr("Handles")) }, onClick = { gizmosOn = !gizmosOn; viewMenu = false })
+                                DropdownMenuItem(text = { Text((if (snapOn) "✓ " else "") + tr("Snap")) }, onClick = { snapOn = !snapOn; viewMenu = false })
+                                DropdownMenuItem(text = { Text((if (fullView) "✓ " else "") + tr("Full view")) }, onClick = { fullView = !fullView; viewMenu = false })
+                                if (sceneFile != null) DropdownMenuItem(text = { Text((if (false) "✓ " else "") + tr("Close scene file")) }, onClick = { onCloseSceneFile(); viewMenu = false })
+                                if (layers.size > 1) layers.forEach { l -> DropdownMenuItem(text = { Text((if (l.id == layer.id) "✓ " else "") + (l.id ?: "layer")) }, onClick = { onPickLayer(l.id); viewMenu = false }) }
+                                }
+                            }
+                        }
+                    }
                 }
                 if (lookOpen && real && sidePanel == null) Column(Modifier.width(230.dp).fillMaxHeight().background(cs.surface)) {
                     StudioPanelTitle(tr("Look"))

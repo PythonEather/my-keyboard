@@ -32,9 +32,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // 12.3.0 beta 25: new Studio pages, written from scratch. Optional: the old pages stay one switch away.
-private val Back = Color(0xFF11151C)
-private val Card = Color(0xFF1C232F)
-private val Accent = Color(0xFF3B82F6)
+private val Back = Color(0xFF15171C)
+private val Card = Color(0xFF1E2027)
+private val Accent = Color(0xFF306FD6)
 private val Ink = Color(0xFFF2F5FA)
 private val Dim = Color(0xFF9AA6B8)
 private val Bad = Color(0xFFFF7A7A)
@@ -42,19 +42,39 @@ private val Mono = TextStyle(color = Ink, fontFamily = FontFamily.Monospace, fon
 
 @Composable
 internal fun Act(icon: ImageVector, label: String, main: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    Row(
-        Modifier.height(44.dp).clip(RoundedCornerShape(12.dp)).background(if (main) Accent else Card)
-            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 14.dp),
+    if (label == "Close") { GlassPill("Back", enabled = enabled, onClick = onClick); return }
+    val tint = if (enabled) Color.White else Color(0xFF6B7280)
+    val green = main && (label == "Save" || label.startsWith("Save ") || label == "Play")
+    val fill = if (green) GlassGreen else if (main) GlassBlue else null
+    val box = Modifier.clip(RoundedCornerShape(12.dp))
+    if (LocalInDock.current) Column(
+        box.widthIn(min = 58.dp).height(50.dp).background(fill ?: Color.Transparent).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
+    ) {
+        Icon(icon, null, Modifier.size(20.dp), tint = tint)
+        Text(label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+    } else Row(
+        box.height(46.dp).background(fill ?: GlassDark).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = if (enabled) Ink else Dim)
-        Text(label, color = if (enabled) Ink else Dim, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Icon(icon, null, Modifier.size(20.dp), tint = tint)
+        Text(label, color = tint, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
     }
 }
 
+/** The dock: one dark rounded bar that scrolls sideways. */
 @Composable
-internal fun Acts(content: @Composable RowScope.() -> Unit) =
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
+internal fun Acts(content: @Composable RowScope.() -> Unit) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.clip(RoundedCornerShape(16.dp)).background(GlassDark).horizontalScroll(rememberScrollState()).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically
+        ) {
+            val dock = this
+            CompositionLocalProvider(LocalInDock provides true) { dock.content() }
+        }
+    }
+}
 
 @Composable
 internal fun Box1(value: String, hint: String, modifier: Modifier = Modifier, single: Boolean = true, onChange: (String) -> Unit) {
@@ -67,18 +87,18 @@ internal fun Box1(value: String, hint: String, modifier: Modifier = Modifier, si
 @Composable
 private fun NextPage(title: String, help: String, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(Back).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column {
-            Text(title, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text(help, color = Dim, fontSize = 12.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(help, color = Dim, fontSize = 12.sp, maxLines = 1)
         }
         content()
     }
 }
 
-internal fun newPagesOn(c: Context) = c.getSharedPreferences("pocketlight_editor", Context.MODE_PRIVATE).getBoolean("newPages", false)
+internal fun newPagesOn(@Suppress("UNUSED_PARAMETER") c: Context) = true
 
-internal val NextBack = Color(0xFF11151C)
-internal val NextCard = Color(0xFF1C232F)
+internal val NextBack = Color(0xFF15171C)
+internal val NextCard = Color(0xFF1E2027)
 
 private fun clip(c: Context) = c.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 private fun put(c: Context, t: String) = clip(c).setPrimaryClip(ClipData.newPlainText("studio", t))
@@ -120,7 +140,7 @@ internal fun NextCodePage(tfv: TextFieldValue, editable: Boolean, error: SyntaxC
 }
 
 @Composable
-internal fun NextFilesPage(pkg: String, editable: Boolean, onChange: (String) -> Unit, onOpenMain: () -> Unit, onOpenScene: (String) -> Unit, onZip: () -> Unit) {
+internal fun NextFilesPage(pkg: String, editable: Boolean, onChange: (String) -> Unit, onOpenMain: () -> Unit, onOpenScene: (String) -> Unit, onZip: () -> Unit, onMore: () -> Unit) {
     var open by remember { mutableStateOf<String?>(null) }
     var text by remember { mutableStateOf("") }
     var note by remember { mutableStateOf<String?>(null) }
@@ -129,6 +149,8 @@ internal fun NextFilesPage(pkg: String, editable: Boolean, onChange: (String) ->
     val path = open
     if (path != null) {
         NextPage(path.substringAfterLast('/'), path) {
+            note?.let { Text(it, color = Dim, fontSize = 13.sp) }
+            Box(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Box1(text, "Empty file", Modifier.fillMaxWidth(), single = false) { text = it } }
             Acts {
                 Act(Icons.Rounded.ArrowBack, "Back") { open = null; note = null }
                 var sure by remember { mutableStateOf(false) }
@@ -141,12 +163,10 @@ internal fun NextFilesPage(pkg: String, editable: Boolean, onChange: (String) ->
                         .onFailure { note = it.message }
                 }
             }
-            note?.let { Text(it, color = Dim, fontSize = 13.sp) }
-            Box(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Box1(text, "Empty file", Modifier.fillMaxWidth(), single = false) { text = it } }
         }
         return
     }
-    NextPage("Files", "Tap a file to open it. Use the old pages to add or delete files.") {
+    NextPage("Files", "Tap a file to open it. Use All file tools for pictures, maps and imports.") {
         var fresh by remember { mutableStateOf("") }
         Box1(find, "Search files") { find = it }
         if (editable) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -186,7 +206,10 @@ internal fun NextFilesPage(pkg: String, editable: Boolean, onChange: (String) ->
                 }
             }
         }
-        Act(Icons.Rounded.Archive, "Build zip", main = true, onClick = onZip)
+        Acts {
+            Act(Icons.Rounded.Archive, "Build zip", main = true, onClick = onZip)
+            Act(Icons.Rounded.Apps, "All file tools", onClick = onMore)
+        }
     }
 }
 
@@ -196,11 +219,6 @@ internal fun NextLogPage(plugin: KeyboardPlugin, source: String, onJump: (Int) -
     var errorsOnly by remember { mutableStateOf(false) }
     val lines = ScriptHost.logs[plugin.id].orEmpty().filter { !errorsOnly || it.level >= 3 }.takeLast(200)
     NextPage("Log", "What your game says. Tap a line with a number to see the code.") {
-        Acts {
-            Act(Icons.Rounded.FilterList, if (errorsOnly) "Show all" else "Errors only") { errorsOnly = !errorsOnly }
-            Act(Icons.Rounded.ContentCopy, "Copy report", main = true) { put(context, buildPluginReport(context, plugin, source)) }
-            Act(Icons.Rounded.DeleteSweep, "Clear") { ScriptHost.clearLog(plugin.id) }
-        }
         if (lines.isEmpty()) Text("Nothing here yet.", color = Dim)
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(lines) { l ->
@@ -210,6 +228,11 @@ internal fun NextLogPage(plugin: KeyboardPlugin, source: String, onJump: (Int) -
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Card).clickable(enabled = n != null) { onJump(n!!) }.padding(10.dp)
                 )
             }
+        }
+        Acts {
+            Act(Icons.Rounded.FilterList, if (errorsOnly) "Show all" else "Errors only") { errorsOnly = !errorsOnly }
+            Act(Icons.Rounded.ContentCopy, "Copy report", main = true) { put(context, buildPluginReport(context, plugin, source)) }
+            Act(Icons.Rounded.DeleteSweep, "Clear") { ScriptHost.clearLog(plugin.id) }
         }
     }
 }
@@ -225,13 +248,13 @@ internal fun NextPatchPage(editable: Boolean, current: String, onApplied: (Strin
             .onFailure { note = it.message }
     }
     NextPage("Patch", "Step 1: paste the change from your AI. Step 2: apply it.") {
+        note?.let { Text(it, color = Ink, fontSize = 13.sp) }
+        Box(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Box1(patch, "The patch text shows here", Modifier.fillMaxWidth(), single = false) { patch = it } }
         Acts {
             Act(Icons.Rounded.ContentPaste, "Paste", main = patch.isEmpty()) { patch = clip(context).primaryClip?.getItemAt(0)?.coerceToText(context)?.toString() ?: ""; note = null }
             Act(Icons.Rounded.Check, "Apply", enabled = editable && patch.isNotBlank()) { run(false) }
             Act(Icons.Rounded.PlayArrow, "Apply and run", main = patch.isNotEmpty(), enabled = editable && patch.isNotBlank()) { run(true) }
         }
-        note?.let { Text(it, color = Ink, fontSize = 13.sp) }
-        Box(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Box1(patch, "The patch text shows here", Modifier.fillMaxWidth(), single = false) { patch = it } }
     }
 }
 
@@ -255,15 +278,15 @@ internal fun NextShellPage() {
         }
     }
     NextPage("Shell", "For experts. You do not need this to make a game.") {
-        Acts {
-            Act(Icons.Rounded.List, "List files") { run("ls") }
-            Act(Icons.Rounded.Folder, "Where am I") { run("pwd") }
-            Act(Icons.Rounded.DeleteSweep, "Clear") { out = "" }
-        }
         Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).verticalScroll(rememberScrollState()).padding(10.dp)) { Text(out, style = Mono) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box1(input, "Type a command", Modifier.weight(1f)) { input = it }
             Act(Icons.Rounded.Send, "Run", main = true, enabled = !busy) { run(input) }
+        }
+        Acts {
+            Act(Icons.Rounded.List, "List files") { run("ls") }
+            Act(Icons.Rounded.Folder, "Where am I") { run("pwd") }
+            Act(Icons.Rounded.DeleteSweep, "Clear") { out = "" }
         }
     }
 }
@@ -276,17 +299,3 @@ internal fun NextSlider(label: String, value: Float, range: ClosedFloatingPointR
     }
 }
 
-/** The switch on top of every page, and the list of editors. */
-@Composable
-internal fun NextBar(on: Boolean, onToggle: (Boolean) -> Unit, tools: List<Triple<String, ImageVector, () -> Unit>>) {
-    var open by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().background(Back).padding(horizontal = 12.dp, vertical = 6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("New pages (test)", color = Ink, fontSize = 13.sp)
-            Switch(on, onToggle)
-            Spacer(Modifier.weight(1f))
-            if (on) Act(Icons.Rounded.Apps, "Tools") { open = !open }
-        }
-        if (on && open) Acts { tools.forEach { (name, icon, go) -> Act(icon, name) { open = false; go() } } }
-    }
-}

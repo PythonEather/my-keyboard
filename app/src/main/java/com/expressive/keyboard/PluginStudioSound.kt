@@ -271,26 +271,14 @@ internal fun SoundLabDialog(pkg: String, pluginId: String, onChange: (String) ->
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
         // 12.3.0 beta 25: the new Sound screen, made for a phone held upright; on with "New pages"
-        if (context.getSharedPreferences("pocketlight_editor", Context.MODE_PRIVATE).getBoolean("newPages", false)) {
+        if (newPagesOn(context)) {
             var mine by remember { mutableStateOf(false) }
             var more by remember { mutableStateOf(false) }
             val done = { generate(params) }
-            Column(Modifier.fillMaxSize().background(Color(0xFF11151C)).systemBarsPadding().imePadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Act(Icons.Rounded.Close, "Close") { onClose() }
-                    Text("Sound", Modifier.weight(1f), color = Color.White, fontSize = 20.sp)
-                    Act(Icons.Rounded.Save, "Save", main = true) { save() }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Act(Icons.Rounded.AutoAwesome, "Make", main = !editMode && !drawMode) { editMode = false; drawMode = false }
-                    Act(Icons.Rounded.Gesture, "Draw", main = drawMode) {
-                        editMode = false; drawMode = true
-                        if (params.type != "custom") generate(SoundLab.preset("custom").copy(volume = params.volume))
-                    }
-                    Act(Icons.Rounded.ContentCut, "Cut", main = editMode) { editMode = true; drawMode = false }
-                }
+            Column(Modifier.fillMaxSize().background(Color(0xFF15171C)).systemBarsPadding().imePadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassTop("Sound", onClose) { GlassPill("Save", color = GlassGreen) { save() } }
                 Canvas(
-                    Modifier.fillMaxWidth().height(if (drawMode) 180.dp else 100.dp).background(Color(0xFF1C232F), RoundedCornerShape(12.dp))
+                    Modifier.fillMaxWidth().height(if (drawMode) 130.dp else 70.dp).background(Color(0xFF1E2027), RoundedCornerShape(12.dp))
                         .pointerInput(drawMode) { if (drawMode) detectTapGestures { o -> paint(o, size.width.toFloat(), size.height.toFloat(), true); endStroke() } }
                         .pointerInput(drawMode) {
                             if (drawMode) detectDragGestures(
@@ -322,13 +310,8 @@ internal fun SoundLabDialog(pkg: String, pluginId: String, onChange: (String) ->
                             bottom = size.height - top
                         }
                         val inside = !editMode || (c.toFloat() / columns in start..end)
-                        drawLine(if (inside) Color(0xFF3B82F6) else Color(0xFF59616E), Offset(x, top), Offset(x, bottom), strokeWidth = 3f)
+                        drawLine(if (inside) Color(0xFF306FD6) else Color(0xFF59616E), Offset(x, top), Offset(x, bottom), strokeWidth = 3f)
                     }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Act(Icons.Rounded.PlayArrow, "Play", main = true) { play(sound) }
-                    Act(Icons.Rounded.Stop, "Stop") { stop() }
-                    Act(Icons.Rounded.LibraryMusic, "My sounds", main = mine) { mine = !mine }
                 }
                 if (message.isNotEmpty()) Text(message, color = Color(0xFF9AA6B8), fontSize = 13.sp)
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -381,6 +364,17 @@ internal fun SoundLabDialog(pkg: String, pluginId: String, onChange: (String) ->
                     }
                     Text("Name", color = Color.White, fontSize = 13.sp)
                     Box1(name, "Type a name", Modifier.fillMaxWidth()) { name = it.take(40) }
+                }
+                Acts {
+                    Act(Icons.Rounded.AutoAwesome, "Make", main = !editMode && !drawMode) { editMode = false; drawMode = false }
+                    Act(Icons.Rounded.Gesture, "Draw", main = drawMode) {
+                        editMode = false; drawMode = true
+                        if (params.type != "custom") generate(SoundLab.preset("custom").copy(volume = params.volume))
+                    }
+                    Act(Icons.Rounded.ContentCut, "Cut", main = editMode) { editMode = true; drawMode = false }
+                    Act(Icons.Rounded.PlayArrow, "Play", main = true) { play(sound) }
+                    Act(Icons.Rounded.Stop, "Stop") { stop() }
+                    Act(Icons.Rounded.LibraryMusic, "My sounds", main = mine) { mine = !mine }
                 }
             }
             return@Dialog

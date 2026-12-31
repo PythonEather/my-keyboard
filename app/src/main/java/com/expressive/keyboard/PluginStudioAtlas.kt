@@ -465,16 +465,17 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
             }
             if (newPagesOn(context)) Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().background(NextBack).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 var panel by remember { mutableIntStateOf(0) }
-                Acts {
-                    Act(Icons.Rounded.Close, "Close") { close() }
-                    Act(Icons.Rounded.Save, "Save", main = true) { saved() }
-                    Act(Icons.Rounded.Undo, "Undo") { step(undo, redo) }
-                    Act(Icons.Rounded.Redo, "Redo") { step(redo, undo) }
-                    Act(Icons.Rounded.CenterFocusStrong, "Fit") { zoom = 1f; pan = Offset.Zero }
-                    Act(Icons.Rounded.Help, "Help") { help = true }
+                GlassTop("Sprites", { close() }) {
+                    GlassPill("Undo") { step(undo, redo) }
+                    GlassPill("Redo") { step(redo, undo) }
+                    GlassPill("Fit") { zoom = 1f; pan = Offset.Zero }
+                    GlassPill("Help") { help = true }
+                    GlassPill("Save", color = GlassGreen) { saved() }
                 }
                 Text(name + (if (dirty) " (not saved)" else "") + ". One finger draws, two fingers move.", color = Color.White, fontSize = 12.sp)
-                board(Modifier.weight(1f).fillMaxWidth())
+            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                board(Modifier.weight(1f).fillMaxHeight())
+                Column(Modifier.width(320.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 message?.let { Text(it, color = Color(0xFF9AA6B8), fontSize = 12.sp, maxLines = 3) }
                 Acts {
                     val icons = listOf(Icons.Rounded.Brush, Icons.Rounded.AutoFixNormal, Icons.Rounded.FormatColorFill, Icons.Rounded.HorizontalRule, Icons.Rounded.CropSquare, Icons.Rounded.Square, Icons.Rounded.RadioButtonUnchecked, Icons.Rounded.Circle, Icons.Rounded.Colorize, Icons.Rounded.CenterFocusWeak, Icons.Rounded.Lightbulb)
@@ -545,6 +546,8 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                         }
                     }
                 }
+                }
+            }
             }
             else Column(Modifier.fillMaxSize().systemBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(

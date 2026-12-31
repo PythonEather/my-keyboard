@@ -21,8 +21,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 // 12.3.0 beta 25: one button and one page hint for all the Studio editors
-internal val KitAccent = Color(0xFF3B82F6)
-internal val KitButtonColor = Color(0xFF2C3442)
+internal val KitAccent = Color(0xFF306FD6)
+internal val KitButtonColor = Color(0xFF2B2E37)
 
 @Composable
 internal fun KitButton(text: String, modifier: Modifier = Modifier, selected: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
@@ -53,12 +53,12 @@ internal fun KitHint(tab: Int) {
 
 @Composable
 internal fun KitBtn(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
-    Button(onClick = onClick, modifier = modifier.heightIn(min = 50.dp), enabled = enabled, shape = RoundedCornerShape(16.dp), content = content)
+    Button(onClick = onClick, modifier = modifier.heightIn(min = 50.dp), enabled = enabled, shape = RoundedCornerShape(12.dp), content = content)
 }
 
 @Composable
 internal fun KitSoftBtn(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
-    FilledTonalButton(onClick = onClick, modifier = modifier.heightIn(min = 50.dp), enabled = enabled, shape = RoundedCornerShape(16.dp), content = content)
+    FilledTonalButton(onClick = onClick, modifier = modifier.heightIn(min = 50.dp), enabled = enabled, shape = RoundedCornerShape(12.dp), content = content)
 }
 
 @Composable
@@ -66,7 +66,7 @@ internal fun KitChip(selected: Boolean, onClick: () -> Unit, label: @Composable 
     val cs = MaterialTheme.colorScheme
     val tint = if (!enabled) cs.outline else if (selected) cs.onPrimary else cs.onSurface
     Box(
-        modifier.heightIn(min = 46.dp).clip(RoundedCornerShape(14.dp)).background(if (selected) cs.primary else cs.surfaceVariant)
+        modifier.heightIn(min = 46.dp).clip(RoundedCornerShape(12.dp)).background(if (selected) cs.primary else cs.surfaceVariant)
             .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -97,7 +97,7 @@ internal fun KitDialog(
 ) {
     Dialog(onDismissRequest = onDismissRequest) {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xFF1C232F)).padding(20.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xFF1E2027)).padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             CompositionLocalProvider(LocalContentColor provides Color.White) {

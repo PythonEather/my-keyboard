@@ -261,16 +261,16 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
         if (newPagesOn(context)) {
             var step by remember { mutableIntStateOf(0) }
             Column(Modifier.fillMaxSize().background(NextBack).systemBarsPadding().imePadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Acts {
-                    Act(Icons.Rounded.Close, "Close") { onClose() }
+                GlassTop("Textures", onClose)
+                val tabs: @Composable () -> Unit = { Acts {
                     Act(Icons.Rounded.Image, "Pictures", main = step == 0) { step = 0 }
                     Act(Icons.Rounded.Palette, "New colour", main = step == 1) { step = 1 }
                     Act(Icons.Rounded.Brush, "Paint", main = step == 2) { step = 2 }
-                }
+                } }
                 if (step == 2) {
                     val bmp = remember(rev, paintSize) { Bitmap.createBitmap(canvas.pixels, canvas.width, canvas.height, Bitmap.Config.ARGB_8888).asImageBitmap() }
                     Box(
-                        Modifier.fillMaxWidth().aspectRatio(1f).background(Color.Gray).onSizeChanged { boxSize = it }
+                        Modifier.height(170.dp).aspectRatio(1f, true).align(Alignment.CenterHorizontally).background(Color.Gray).onSizeChanged { boxSize = it }
                             .pointerInput(tool, brush, ink, paintSize) {
                                 detectDragGestures(
                                     onDragStart = { o -> if (tool == 0) { pushUndo(); val c = cellOf(o); canvas.dot(c[0], c[1], brush, ink); last = c; rev++ } },
@@ -284,7 +284,7 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
                             }
                     ) { Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.None) }
                 } else {
-                    Image(view, null, Modifier.fillMaxWidth().height(190.dp), contentScale = ContentScale.Fit)
+                    Image(view, null, Modifier.fillMaxWidth().height(110.dp), contentScale = ContentScale.Fit)
                 }
                 message?.let { Text(it, color = Color(0xFF9AA6B8), fontSize = 13.sp) }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -330,6 +330,7 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
                         Box1(makeName, "Name", Modifier.fillMaxWidth()) { makeName = it }
                     }
                 }
+                tabs()
             }
             return@Dialog
         }

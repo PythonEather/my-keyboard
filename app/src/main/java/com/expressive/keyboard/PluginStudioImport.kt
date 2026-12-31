@@ -77,10 +77,7 @@ internal fun ImportModelDialog(pkg: String, pluginId: String, onApply: (stored: 
     ) {
         if (newPagesOn(context)) {
             Column(Modifier.fillMaxSize().background(NextBack).systemBarsPadding().imePadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Acts {
-                    Act(Icons.Rounded.Close, "Close") { onClose() }
-                    Text("Import a 3D model", color = Color.White, fontSize = 20.sp)
-                }
+                GlassTop("Import a 3D model", onClose)
                 Text("Step 1: choose every file of the model. Step 2: check it. Step 3: import.", color = Color(0xFF9AA6B8), fontSize = 13.sp)
                 Act(Icons.Rounded.FileOpen, "1. Choose files", main = plan == null, enabled = !busy) { picker.launch(arrayOf("*/*")) }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())

@@ -366,7 +366,9 @@ internal fun Studio2dScene(
                 Act(Icons.Rounded.Brush, "Sprites") { onOpenAtlas() }
                 Act(Icons.Rounded.Save, "Save", main = true) { write(map); message = "Saved. Tap Save and Run to apply it." }
             }
-            mapView(Modifier.weight(1f).fillMaxWidth())
+            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                mapView(Modifier.weight(1f).fillMaxHeight())
+                Column(Modifier.width(320.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val o = map.objects.firstOrNull { it.id == selected }
             if (sheet == "add") {
                 Acts { for (type in Scene2d.TYPES + "tile") Act(Icons.Rounded.AddBox, type, main = placeType == type) { placeType = type } }
@@ -423,6 +425,8 @@ internal fun Studio2dScene(
                 Act(Icons.Rounded.AutoFixNormal, "Erase", main = tool == ERASE) { tool = ERASE; placeType = null; sheet = "" }
                 Act(Icons.Rounded.ViewInAr, if (map.iso) "2.5D" else "2D") { cam = null; change(map.copy(iso = !map.iso)) }
                 Act(Icons.Rounded.GridOn, "Grid", main = grid) { grid = !grid }
+            }
+                }
             }
         }
         DisposableEffect(Unit) { onDispose { ScriptHost.studio2dView = null } }

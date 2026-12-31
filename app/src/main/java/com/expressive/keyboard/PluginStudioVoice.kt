@@ -253,10 +253,7 @@ internal fun VoiceActingDialog(project: String, onKeep: suspend (String, ByteArr
     ) {
         if (newPagesOn(context)) {
             Column(Modifier.fillMaxSize().background(NextBack).systemBarsPadding().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Acts {
-                    Act(Icons.Rounded.Close, "Close") { cancelTake(); onClose() }
-                    Text("Voice  " + all.count { it.status == VoiceDirector.Status.KEPT } + " of " + all.size + " kept", color = Color.White, fontSize = 18.sp)
-                }
+                GlassTop("Voice  " + all.count { it.status == VoiceDirector.Status.KEPT } + " of " + all.size + " kept", { cancelTake(); onClose() })
                 Column(Modifier.weight(1f).fillMaxWidth().background(NextCard, RoundedCornerShape(18.dp)).verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (line == null) Text(if (all.isEmpty()) "No line yet. Ask your AI to send one with voice_line." else "All lines are done.", color = Color.White, fontSize = 22.sp)
                     else {
@@ -270,9 +267,9 @@ internal fun VoiceActingDialog(project: String, onKeep: suspend (String, ByteArr
                 if (message.isNotEmpty()) Text(message, color = Color(0xFFFF7A7A), fontSize = 13.sp)
                 if (line != null && line.status == VoiceDirector.Status.WAITING) {
                     val lineId by rememberUpdatedState(line.id)
-                    if (recording) VoiceWave(levels, V_RED, Modifier.fillMaxWidth().height(56.dp))
+                    if (recording) VoiceWave(levels, V_RED, Modifier.fillMaxWidth().height(32.dp))
                     Box(
-                        Modifier.size(104.dp).clip(RoundedCornerShape(52.dp)).background(V_RED).pointerInput(Unit) {
+                        Modifier.size(72.dp).clip(RoundedCornerShape(36.dp)).background(V_RED).pointerInput(Unit) {
                             detectTapGestures(onPress = {
                                 if (recording && latched) finish()
                                 else if (!recording) {
@@ -286,7 +283,7 @@ internal fun VoiceActingDialog(project: String, onKeep: suspend (String, ByteArr
                             })
                         },
                         contentAlignment = Alignment.Center
-                    ) { Icon(if (recording) Icons.Rounded.Stop else Icons.Rounded.Mic, "Record", Modifier.size(48.dp), tint = Color.White) }
+                    ) { Icon(if (recording) Icons.Rounded.Stop else Icons.Rounded.Mic, "Record", Modifier.size(34.dp), tint = Color.White) }
                     Text(if (recording) "Tap or let go to stop" else "Hold and speak", color = Color.White, fontSize = 15.sp)
                     if (recording) Act(Icons.Rounded.Delete, "Cancel") { cancelTake() }
                     else Act(Icons.Rounded.SkipNext, "Skip line") { VoiceDirector.skip(line.id) }

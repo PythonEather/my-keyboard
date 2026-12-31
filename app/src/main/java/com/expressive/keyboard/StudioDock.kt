@@ -78,16 +78,16 @@ internal fun StudioDockTab(label: String, selected: Boolean, onClick: () -> Unit
 
 /** 12.3.0 beta 23: a button of the simple editor: an icon with its name under it, big enough for a finger. */
 @Composable
-internal fun StudioBigButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, selected: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    val tint = if (!enabled) cs.outline else if (selected) cs.onPrimary else cs.onSurface
+internal fun StudioBigButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, selected: Boolean = false, enabled: Boolean = true, active: Boolean = false, onClick: () -> Unit) {
+    val tint = if (enabled) Color.White else Color.Gray
     Column(
-        Modifier.widthIn(min = 56.dp).height(46.dp).clip(RoundedCornerShape(8.dp)).background(if (selected) cs.primary else cs.surfaceVariant)
+        Modifier.widthIn(min = 62.dp).height(54.dp).clip(RoundedCornerShape(12.dp))
+            .background(if (selected) GlassBlue else if (active) GlassOn else Color.Transparent)
             .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
     ) {
         Icon(icon, null, Modifier.size(20.dp), tint = tint)
-        Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false, color = tint)
+        Text(label, fontSize = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false, color = tint)
     }
 }
 

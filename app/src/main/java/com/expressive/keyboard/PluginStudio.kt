@@ -265,6 +265,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
         tfv = v
     }
 
+    var menuOpen by remember { mutableStateOf(false) }
     // unity: the docked, Unity-style editor of PocketLight (beta 55); it opens on the Scene
     var tab by remember { mutableIntStateOf(if (unity) 1 else 0) }
     var sceneSelect by remember { mutableStateOf<String?>(null) }
@@ -604,30 +605,19 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             )
         }
     }
-    var newPages by remember { mutableStateOf(editorPrefs.getBoolean("newPages", false)) }
+    var allFiles by remember { mutableStateOf(false) }
     val tabContent: @Composable () -> Unit = {
         Column(Modifier.fillMaxSize()) {
-            if (loaded && tab != 1) NextBar(
-                newPages, { newPages = it; editorPrefs.edit().putBoolean("newPages", it).apply() },
-                listOf(
-                    Triple("Mesh", Icons.Rounded.ViewInAr, { meshEditing = true }),
-                    Triple("Shader", Icons.Rounded.AutoAwesome, { shaderOpen = true; tab = 1 }),
-                    Triple("Texture", Icons.Rounded.Texture, { texturing = true }),
-                    Triple("Sprites", Icons.Rounded.GridOn, { atlasEditing = true }),
-                    Triple("Sound", Icons.Rounded.MusicNote, { soundLab = true }),
-                    Triple("Voice", Icons.Rounded.Mic, { voiceActing = true }),
-                    Triple("Import", Icons.Rounded.FileUpload, { importingModel = true })
-                )
-            )
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (!loaded || tab == 1 || !newPages || (tab == 0 && tooBig)) Column(Modifier.fillMaxSize()) {
+                if (!loaded || tab == 1 || (tab == 0 && tooBig) || (tab == 5 && allFiles)) Column(Modifier.fillMaxSize()) {
+                    if (tab == 5 && allFiles) GlassPill("Back to simple list", Modifier.padding(8.dp)) { allFiles = false }
                     if (loaded && tab != 1) KitHint(tab)
                     Box(Modifier.weight(1f).fillMaxWidth()) { tabBody() }
                 } else when (tab) {
                     0 -> NextCodePage(tfv, editable, syntax, { edit(it) }, { jumpToLine(it) }, vScroll)
                     5 -> NextFilesPage(pkg, editable, { pkg = it }, { tab = 0 }, { openSceneFile(it) }, {
                         zipLauncher.launch(id.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "plugin" } + ".zip")
-                    })
+                    }, { allFiles = true })
                     2 -> NextLogPage(plugin, tfv.text, { jumpToLine(it) })
                     3 -> NextPatchPage(editable, tfv.text, { text, run ->
                         history += tfv.text
@@ -661,42 +651,71 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             { it.message ?: it.toString() }
         )
     }
+    // Play, Pause and Stop, the same in both top bars. With unsaved code the green button saves and runs first.
+    val playButtons: @Composable () -> Unit = {
+        if (editable) {
+            val playingNow = StudioRuntime.playing
+            if (dirty) GlassPill(tr("Save & Run"), color = GlassBlue, enabled = loaded) {
+                saveAndRun()
+                val game = plugin.display != null
+                StudioRuntime.session = !game; StudioRuntime.playing = !game
+            }
+            if (StudioRuntime.session) GlassPill(tr("Stop"), color = GlassRed, enabled = loaded) { ScriptHost.studioStop() }
+            GlassPill(tr(if (playingNow) "Pause" else "Play"), Modifier.widthIn(min = 92.dp), color = GlassGreen, enabled = loaded) {
+                if (!StudioRuntime.session) ScriptHost.studioPlay()
+                else if (playingNow) ScriptHost.studioPause()
+                else StudioRuntime.playing = true
+            }
+        }
+    }
+    val undoButton: @Composable () -> Unit = {
+        if (editable) GlassPill(tr("Undo"), enabled = history.isNotEmpty()) {
+            if (history.isNotEmpty()) { tfv = TextFieldValue(history.removeAt(history.lastIndex)); lastPush = 0L }
+        }
+    }
     val simpleTopBar: @Composable () -> Unit = {
-        val ucs = MaterialTheme.colorScheme
-        Row(
-            Modifier.fillMaxWidth().padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            IconButton(onClick = { requestClose() }, modifier = Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(ucs.surface)) { Icon(Icons.Rounded.Close, tr("Close"), Modifier.size(22.dp)) }
-            Column(Modifier.widthIn(max = 180.dp).clip(RoundedCornerShape(12.dp)).background(ucs.surface).padding(horizontal = 10.dp, vertical = 6.dp)) {
-                Text(tr(plugin.name), color = ucs.onSurface, fontSize = 14.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text(
-                    if (!editable) tr("read only") else if (dirty) tr("not saved") else tr("saved"),
-                    fontSize = 11.sp, color = if (dirty) ucs.tertiary else ucs.onSurfaceVariant, maxLines = 1
-                )
-            }
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassPill(uiL("Back", "Назад")) { requestClose() }
+            undoButton()
+            SimpleHud.flicker?.let { GlassPill(it, color = GlassYellow, ink = GlassDark) { SimpleHud.flickerOpen = !SimpleHud.flickerOpen } }
             Spacer(Modifier.weight(1f))
-            if (editable) {
-                StudioBigButton(Icons.AutoMirrored.Rounded.Undo, tr("Undo"), enabled = history.isNotEmpty()) {
-                    if (history.isNotEmpty()) { tfv = TextFieldValue(history.removeAt(history.lastIndex)); lastPush = 0L }
-                }
-                StudioBigButton(Icons.Rounded.Replay, tr("Save & Run"), enabled = loaded) {
-                    saveAndRun()
-                    val game = plugin.display != null
-                    StudioRuntime.session = !game; StudioRuntime.playing = !game
-                }
-                val playingNow = StudioRuntime.playing
-                StudioBigButton(
-                    if (playingNow) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    tr(if (playingNow) "Pause" else "Play"), selected = true, enabled = loaded
-                ) {
-                    if (!StudioRuntime.session) ScriptHost.studioPlay()
-                    else if (playingNow) ScriptHost.studioPause()
-                    else StudioRuntime.playing = true
-                }
-                if (StudioRuntime.session) StudioBigButton(Icons.Rounded.Stop, tr("Stop"), enabled = loaded) { ScriptHost.studioStop() }
+            GlassPill(uiL("Camera", "Камера")) { SimpleHud.cameraMenu = true }
+            GlassPill(uiL("Advanced", "Ещё")) { chooseAdvanced(true); menuOpen = true }
+            playButtons()
+        }
+    }
+    val usesAtlas by androidx.compose.runtime.produceState(false, pkg) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { Atlas.uses(pkg) }.getOrDefault(false) }
+    }
+    val menuTiles: () -> List<Pair<String, () -> Unit>> = {
+        buildList<Pair<String, () -> Unit>> {
+            if (!project2d) add("Simple editor" to { chooseAdvanced(false); tab = 1 })
+            add("Scene" to { tab = 1 })
+            add("Code" to { tab = 0 })
+            if (isPkg) add("Files" to { allFiles = false; tab = 5 })
+            add("Log" to { tab = 2 })
+            if (isPkg && editable && loaded) {
+                add("Sound" to { soundLab = true })
+                add((if (voiceOpen > 0) "Voice ($voiceOpen)" else "Voice") to { voiceActing = true })
+                add("Textures" to { texturing = true })
+                if (usesAtlas || project2d) add("Sprites" to { atlasEditing = true })
+                add("Import model" to { importingModel = true })
+                add("Mesh" to { meshEditing = true })
+                add("Shader" to { shaderOpen = !shaderOpen; tab = 1 })
             }
-            StudioBigButton(Icons.Rounded.Tune, uiL("Advanced", "Ещё")) { chooseAdvanced(true) }
+            if (editable) {
+                add("Versions" to { versionsOpen = true })
+                add("Step one frame" to { StudioRuntime.stepTick++; Unit })
+            }
+            add((if (viewDistance < 0f) "View: Auto" else if (viewDistance == 0f) "View: all" else "View: ${viewDistance.toInt()} m") to {
+                val steps = floatArrayOf(-1f, 100f, 250f, 500f, 1000f, 0f)
+                viewDistance = steps[(steps.indexOfFirst { it == viewDistance } + 1) % steps.size]
+                GlTier.studioDistance = viewDistance
+                GlSupport.liveVersion++
+            })
+            add("Reset scene" to { StudioRuntime.resetTick++; Unit })
+            add("Patch (experts)" to { tab = 3 })
+            add("Shell (experts)" to { tab = 4 })
         }
     }
     val tabIcon: (Int) -> androidx.compose.ui.graphics.vector.ImageVector = { code ->
@@ -711,60 +730,15 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     }
     val unityTopBar: @Composable () -> Unit = {
         val ucs = MaterialTheme.colorScheme
-        val usesAtlas by androidx.compose.runtime.produceState(false, pkg) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { Atlas.uses(pkg) }.getOrDefault(false) }
-        }
-        Column(Modifier.fillMaxWidth().background(ucs.surfaceContainerHigh).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Acts {
-                Act(Icons.Rounded.Close, "Close") { requestClose() }
-                Column {
-                    Text(tr(plugin.name), color = ucs.onSurface, fontSize = 15.sp, maxLines = 1)
-                    Text(if (!editable) tr("read only") else if (dirty) tr("not saved") else tr("saved"), fontSize = 11.sp, color = if (dirty) ucs.tertiary else ucs.onSurfaceVariant)
-                }
-                if (editable) {
-                    Act(Icons.Rounded.Replay, "Save and Run", enabled = loaded) {
-                        saveAndRun()
-                        val game = plugin.display != null
-                        StudioRuntime.session = !game; StudioRuntime.playing = !game
-                    }
-                    val playingNow = StudioRuntime.playing
-                    Act(if (playingNow) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playingNow) "Pause" else "Play", main = true, enabled = loaded) {
-                        if (!StudioRuntime.session) ScriptHost.studioPlay()
-                        else if (playingNow) ScriptHost.studioPause()
-                        else StudioRuntime.playing = true
-                    }
-                    Act(Icons.Rounded.Stop, "Stop", enabled = loaded && StudioRuntime.session) { ScriptHost.studioStop() }
-                    Act(Icons.Rounded.SkipNext, "Step", enabled = loaded && !playingNow) { StudioRuntime.stepTick++ }
-                    Act(Icons.Rounded.Undo, "Undo", enabled = history.isNotEmpty()) {
-                        if (history.isNotEmpty()) { tfv = TextFieldValue(history.removeAt(history.lastIndex)); lastPush = 0L }
-                    }
-                    Act(Icons.Rounded.History, "Versions") { versionsOpen = true }
-                }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassPill(uiL("Back", "Назад")) { requestClose() }
+            undoButton()
+            Column(Modifier.weight(1f)) {
+                Text(tr(plugin.name), color = ucs.onSurface, fontSize = 15.sp, maxLines = 1)
+                Text(if (!editable) tr("read only") else if (dirty) tr("not saved") else tr("saved"), fontSize = 11.sp, color = if (dirty) ucs.tertiary else ucs.onSurfaceVariant, maxLines = 1)
             }
-            Acts {
-                if (!project2d) Act(Icons.Rounded.TouchApp, "Simple mode") { chooseAdvanced(false); tab = 1 }
-                if (isPkg && editable) {
-                    Act(Icons.Rounded.MusicNote, "Sound", enabled = loaded) { soundLab = true }
-                    Act(Icons.Rounded.Mic, if (voiceOpen > 0) "Voice ($voiceOpen)" else "Voice", enabled = loaded) { voiceActing = true }
-                    Act(Icons.Rounded.Texture, "Textures", enabled = loaded) { texturing = true }
-                    if (usesAtlas) Act(Icons.Rounded.GridOn, "Sprites", enabled = loaded) { atlasEditing = true }
-                    Act(Icons.Rounded.FileUpload, "Import model", enabled = loaded) { importingModel = true }
-                    Act(Icons.Rounded.Edit, "Mesh", enabled = loaded) { meshEditing = true }
-                    Act(Icons.Rounded.AutoAwesome, "Shader", main = shaderOpen, enabled = loaded) { shaderOpen = !shaderOpen; if (shaderOpen) tab = 1 }
-                }
-                Act(Icons.Rounded.Visibility, if (viewDistance < 0f) "View: Auto" else if (viewDistance == 0f) "View: all" else "View: ${viewDistance.toInt()} m") {
-                    val steps = floatArrayOf(-1f, 100f, 250f, 500f, 1000f, 0f)
-                    viewDistance = steps[(steps.indexOfFirst { it == viewDistance } + 1) % steps.size]
-                    GlTier.studioDistance = viewDistance
-                    GlSupport.liveVersion++
-                }
-                Act(Icons.Rounded.Refresh, "Reset scene", enabled = loaded) { StudioRuntime.resetTick++ }
-            }
-            Acts {
-                (if (isPkg) listOf(1, 5, 0, 2, 3, 4) else listOf(1, 0, 2, 3, 4)).forEach { code ->
-                    Act(tabIcon(code), tabNames[code].orEmpty(), main = tab == code) { tab = code }
-                }
-            }
+            GlassPill("Menu") { menuOpen = true }
+            playButtons()
         }
     }
 
@@ -772,6 +746,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
         onDismissRequest = { requestClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
+        MaterialTheme(colorScheme = StudioNewDark, shapes = StudioNewShapes) {
         if (texturing) TexturesDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { texturing = false })
         if (atlasEditing) AtlasEditorDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { atlasEditing = false })
         if (soundLab) SoundLabDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { soundLab = false })
@@ -793,6 +768,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             },
             onClose = { importingModel = false }
         )
+        }
         if (unity) {
             // beta 80: PocketLight's landscape Studio is full screen
             HideSystemBarsInDialog()
@@ -831,7 +807,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                                 // built again at every switch; the other tabs cover it and take its touches
                                 // a project with maps has a strip of tabs above the scene, which the floating bar must not cover
                                 val hasMaps = remember(pkg) { isPkg && runCatching { PluginPackage.list(pkg).any { WorldFiles.isMapPath(it.path) } }.getOrDefault(false) }
-                                Box(Modifier.fillMaxSize().padding(top = if (simpleMode && hasMaps) 60.dp else 0.dp).graphicsLayer { alpha = if (tab == 1) 1f else 0f }) { sceneContent() }
+                                Box(Modifier.fillMaxSize().padding(top = if (simpleMode && hasMaps) 72.dp else 0.dp).graphicsLayer { alpha = if (tab == 1) 1f else 0f }) { sceneContent() }
                                 if (tab != 1) Box(
                                     Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) {
                                         awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
@@ -841,6 +817,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                             if (simpleMode && tab == 1) simpleTopBar()
                         }
                     }
+                    if (menuOpen) GlassMenu("Menu", menuTiles()) { menuOpen = false }
                 }
             }
         } else Surface(Modifier.fillMaxSize(), color = cs.surface) {
