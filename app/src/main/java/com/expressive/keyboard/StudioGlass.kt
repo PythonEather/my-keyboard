@@ -19,10 +19,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 // 12.3.0 beta 25: one look for every Studio page: floating dark buttons, a dock at the bottom, one green main button.
-internal val GlassDark = Color(0xFF1E2027)
-internal val GlassChip = Color(0xFF2B2E37)
-internal val GlassOn = Color(0xFF3B3F4A)
-internal val GlassBlue = Color(0xFF306FD6)
+internal val GlassDark = Color(0xFF353535)
+internal val GlassChip = Color(0xFF404040)
+internal val GlassOn = Color(0xFF4C4C4C)
+internal val GlassBlue = Color(0xFF0074BD)
 internal val GlassGreen = Color(0xFF217A46)
 internal val GlassRed = Color(0xFFA8323A)
 internal val GlassYellow = Color(0xFFF2C14E)
@@ -40,7 +40,7 @@ internal object SimpleHud {
 @Composable
 internal fun GlassPill(text: String, modifier: Modifier = Modifier, color: Color = GlassDark, ink: Color = Color.White, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
-        modifier.height(46.dp).clip(RoundedCornerShape(12.dp)).background(color).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp),
+        modifier.height(46.dp).clip(RoundedCornerShape(3.dp)).background(color).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(text, color = if (enabled) ink else ink.copy(alpha = 0.4f), fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)

@@ -216,7 +216,7 @@ internal fun StudioSceneTab(
                     Box(Modifier.weight(1f).fillMaxHeight().background(cs.surface)) { sidePanel() }
                 }
             } else if (layer == null) {
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp).padding(top = if (simple) 56.dp else 0.dp)) {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp)) {
                     NoSceneForImport(plugin.id)
                     if (sceneFile != null) {
                         Text(sceneFile.path, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
@@ -1127,7 +1127,7 @@ private fun SceneViewport(
             val fl = flicker
             if (fl != null && fl.any && !(docked && simple && !SimpleHud.flickerOpen)) {
                 Column(
-                    Modifier.align(Alignment.TopStart).padding(start = 6.dp, end = 6.dp, bottom = 6.dp, top = if (docked && simple) 72.dp else 6.dp).background(Color(0xCC4A3200), RoundedCornerShape(6.dp))
+                    Modifier.align(Alignment.TopStart).padding(start = 6.dp, end = 6.dp, bottom = 6.dp, top = 6.dp).background(Color(0xCC4A3200), RoundedCornerShape(6.dp))
                         .clickable { flickOpen = !flickOpen }.padding(horizontal = 5.dp, vertical = 2.dp)
                 ) {
                     Text(if (docked && simple && !flickOpen && fl.objects > 0) "" + fl.objects + " flicker" else fl.badge(), color = Color(0xFFFFD27A), fontSize = 9.sp, lineHeight = 11.sp)
@@ -1196,7 +1196,7 @@ private fun SceneViewport(
     val explorerUi: @Composable (Boolean) -> Unit = { compact ->
         // ---- explorer: the objects, lights and camera of the scene
         if (!compact) Text(tr("Explorer"), style = MaterialTheme.typography.titleSmall)
-        Column(if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHigh)) {
+        Column(if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(cs.surfaceContainerHigh)) {
             ExplorerHeader(tr("Objects") + " (" + shown.objects.size + ")")
             shown.objects.values.take(80).forEach { o ->
                 Row(
@@ -1241,7 +1241,7 @@ private fun SceneViewport(
         // ---- 12.3.0 beta 24: the simple editor: the scene fills the screen, everything else floats over it
         var panel by remember { mutableStateOf<String?>(null) }
         var cameraMenu by remember { mutableStateOf(false) }
-        var more by remember(selected) { mutableStateOf(false) }
+        var more by remember(selected) { mutableStateOf(true) }
         // the terrain brush is switched on in the Add panel only, so it never stays on where it cannot be switched off
         LaunchedEffect(panel) { if (panel != "add") brush = -1 }
         // picking an object shows its card (the Add panel stays, to place more and to paint terrain)
@@ -1280,13 +1280,13 @@ private fun SceneViewport(
             val message = problems.firstOrNull()?.let { "$it" } ?: note
             if (message != null) Text(
                 message,
-                Modifier.align(Alignment.TopCenter).padding(top = 72.dp, start = 8.dp, end = 8.dp).widthIn(max = 360.dp)
-                    .background(Color(0xE61D2026), RoundedCornerShape(10.dp)).clickable { note = null }.padding(horizontal = 12.dp, vertical = 6.dp),
+                Modifier.align(Alignment.TopCenter).padding(top = 8.dp, start = 8.dp, end = 8.dp).widthIn(max = 360.dp)
+                    .background(Color(0xE61D2026), RoundedCornerShape(3.dp)).clickable { note = null }.padding(horizontal = 12.dp, vertical = 6.dp),
                 color = Color.White, fontSize = 12.sp, maxLines = 2
             )
             val cardWidth = if (side == "object" && more) 300.dp else 214.dp
             // the camera choices, opened by the Camera button of the top bar
-            Box(Modifier.align(Alignment.TopEnd).padding(top = 64.dp, end = 150.dp)) {
+            Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 150.dp)) {
                 KitMenu(expanded = SimpleHud.cameraMenu, onDismissRequest = { SimpleHud.cameraMenu = false }) {
                         DropdownMenuItem(text = { Text(tr("Orbit view")) }, onClick = {
                             useSceneCamera = false; freeCam = false; stickX = 0f; stickY = 0f; stickUp = 0f; camTick++; SimpleHud.cameraMenu = false
@@ -1309,7 +1309,7 @@ private fun SceneViewport(
             Row(
                 Modifier.align(if (side == null) Alignment.BottomCenter else Alignment.BottomStart)
                     .padding(start = 12.dp, bottom = 12.dp, end = if (side == null) 12.dp else cardWidth + 24.dp)
-                    .clip(RoundedCornerShape(16.dp)).background(GlassDark).horizontalScroll(rememberScrollState()).padding(5.dp),
+                    .clip(RoundedCornerShape(3.dp)).background(GlassDark).horizontalScroll(rememberScrollState()).padding(5.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 if (real) StudioBigButton(Icons.Rounded.Add, uiL("Add", "Добавить"), true) { toggle("add") }
@@ -1322,8 +1322,8 @@ private fun SceneViewport(
             }
             // the card floats on the right, so opening it does not resize the 3D view
             if (side != null) Column(
-                Modifier.align(Alignment.TopEnd).padding(top = 68.dp, end = 12.dp, bottom = 12.dp).width(cardWidth).fillMaxHeight()
-                    .clip(RoundedCornerShape(16.dp)).background(GlassDark).pointerInput(Unit) {}
+                Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 12.dp, bottom = 12.dp).width(cardWidth).fillMaxHeight()
+                    .clip(RoundedCornerShape(3.dp)).background(GlassDark).pointerInput(Unit) {}
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -1483,7 +1483,7 @@ private fun LookSlider(label: String, value: Float, range: ClosedFloatingPointRa
 private fun EnvironmentPanel(fog: SceneFog?, render: SceneRender, onChange: (SceneFog?, SceneRender) -> Unit) {
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(true) }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         KitSection(tr("Sky and fog"), Icons.Rounded.Cloud, open) { open = !open }
         if (open) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1531,7 +1531,7 @@ private fun EnvironmentPanel(fog: SceneFog?, render: SceneRender, onChange: (Sce
 private fun ObjectLibraryPanel(startOpen: Boolean = false, onPlace: (ObjectLibrary.Item) -> Unit) {
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(startOpen) }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         KitSection(tr("Object library"), Icons.Rounded.Category, open) { open = !open }
         if (open) {
             Text(tr("Tap one to put it where the camera looks. Made of basic shapes, so nothing to load."), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
@@ -1551,7 +1551,7 @@ private fun TerrainPanel(
     onImport: (ByteArray, String, Float, Int, Float, Boolean) -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    var open by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(true) }
     var shape by remember { mutableIntStateOf(Terrain.SHAPE_HILLS) }
     var size by remember { mutableFloatStateOf(64f) }
     var res by remember { mutableIntStateOf(65) }
@@ -1578,7 +1578,7 @@ private fun TerrainPanel(
             onImport(bytes, name, size, res, height, stretch)
         }
     }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         KitSection(tr("Terrain"), Icons.Rounded.Landscape, open) { open = !open }
         if (open) {
             if (!canCreate) Text(tr("A terrain is kept with a scene file: open one first (Save scene makes one)."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
@@ -1645,7 +1645,7 @@ private fun ObjectCostPanel(selected: String?, onPick: (String) -> Unit) {
     val rows = remember(tick, on) { if (on) ObjectProfile.rows(8) else emptyList() }
     val mine = remember(tick, selected, on) { if (on && selected != null) ObjectProfile.costOf(selected) else null }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh).padding(12.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(cs.surfaceContainerHigh).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1708,7 +1708,7 @@ private fun PropertiesPanel(
     fun setVec(field: String, v: FloatArray) = onPatch(mapOf("objects" to mapOf(id to mapOf(field to v.toList()))))
     fun writeVec(field: String, v: FloatArray) { if (updateCode && editable) onWrite(SceneSource.setVec3(source, id, field, v, lua)) }
 
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(id, style = MaterialTheme.typography.titleMedium, maxLines = 1)
@@ -1867,7 +1867,7 @@ private fun FlatPreview(items: List<OverlayItem>) {
     val measurer = rememberTextMeasurer(cacheSize = 64)
     val path = remember { Path() }
     Text(tr("2D overlay (top-left 360 × 240 dp of the keyboard)"), style = MaterialTheme.typography.titleSmall)
-    Canvas(Modifier.fillMaxWidth().aspectRatio(360f / 240f).clip(RoundedCornerShape(14.dp)).background(Color(0xFF14171C)).border(1.dp, cs.outlineVariant, RoundedCornerShape(14.dp))) {
+    Canvas(Modifier.fillMaxWidth().aspectRatio(360f / 240f).clip(RoundedCornerShape(3.dp)).background(Color(0xFF14171C)).border(1.dp, cs.outlineVariant, RoundedCornerShape(3.dp))) {
         val s = size.width / (360f * density)
         scale(s, s, pivot = Offset.Zero) { drawOverlayItems(items, measurer, path) }
     }
@@ -1882,7 +1882,7 @@ private fun ExplorerExtras(plugin: KeyboardPlugin, shaderLayers: List<OverlayIte
     val counts = remember(flat) { flat.groupingBy { it::class.simpleName ?: "item" }.eachCount() }
     if (shaderLayers.isEmpty() && counts.isEmpty() && buttons.isEmpty() && panels.isEmpty()) return
     Text(tr("Everything else the plugin made"), style = MaterialTheme.typography.titleSmall)
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHigh)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(cs.surfaceContainerHigh)) {
         if (shaderLayers.isNotEmpty()) {
             ExplorerHeader(tr("GL shader layers") + " (" + shaderLayers.size + ")")
             shaderLayers.forEach { g ->

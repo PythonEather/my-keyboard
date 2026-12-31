@@ -21,13 +21,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 // 12.3.0 beta 25: one button and one page hint for all the Studio editors
-internal val KitAccent = Color(0xFF306FD6)
-internal val KitButtonColor = Color(0xFF2B2E37)
+internal val KitAccent = Color(0xFF0074BD)
+internal val KitButtonColor = Color(0xFF404040)
 
 @Composable
 internal fun KitButton(text: String, modifier: Modifier = Modifier, selected: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
-        modifier.height(38.dp).clip(RoundedCornerShape(10.dp))
+        modifier.height(38.dp).clip(RoundedCornerShape(3.dp))
             .background(if (selected) KitAccent else KitButtonColor)
             .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
@@ -45,20 +45,20 @@ internal fun KitHint(tab: Int) {
         5 -> "Files" to "Every picture, sound and map in your project."
         else -> "Shell" to "Type commands. You do not need this to make a game."
     }
-    Column(Modifier.fillMaxWidth().background(Color(0xFF1B212B)).padding(horizontal = 14.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().background(Color(0xFF262626)).padding(horizontal = 14.dp, vertical = 8.dp)) {
         Text(title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        Text(help, color = Color(0xFFAAB4C4), fontSize = 12.sp)
+        Text(help, color = Color(0xFFBDBDBD), fontSize = 12.sp)
     }
 }
 
 @Composable
 internal fun KitBtn(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
-    Button(onClick = onClick, modifier = modifier.heightIn(min = 50.dp), enabled = enabled, shape = RoundedCornerShape(12.dp), content = content)
+    Button(onClick = onClick, modifier = modifier.heightIn(min = 50.dp), enabled = enabled, shape = RoundedCornerShape(3.dp), content = content)
 }
 
 @Composable
 internal fun KitSoftBtn(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
-    FilledTonalButton(onClick = onClick, modifier = modifier.heightIn(min = 50.dp), enabled = enabled, shape = RoundedCornerShape(12.dp), content = content)
+    FilledTonalButton(onClick = onClick, modifier = modifier.heightIn(min = 50.dp), enabled = enabled, shape = RoundedCornerShape(3.dp), content = content)
 }
 
 @Composable
@@ -66,7 +66,7 @@ internal fun KitChip(selected: Boolean, onClick: () -> Unit, label: @Composable 
     val cs = MaterialTheme.colorScheme
     val tint = if (!enabled) cs.outline else if (selected) cs.onPrimary else cs.onSurface
     Box(
-        modifier.heightIn(min = 46.dp).clip(RoundedCornerShape(12.dp)).background(if (selected) cs.primary else cs.surfaceVariant)
+        modifier.heightIn(min = 46.dp).clip(RoundedCornerShape(3.dp)).background(if (selected) cs.primary else cs.surfaceVariant)
             .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -81,7 +81,7 @@ internal fun KitChip(selected: Boolean, onClick: () -> Unit, label: @Composable 
 internal fun KitSection(title: String, icon: ImageVector, open: Boolean, onToggle: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onToggle), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(3.dp)).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(22.dp), tint = cs.onPrimaryContainer)
         }
         Text(title, Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
@@ -97,7 +97,7 @@ internal fun KitDialog(
 ) {
     Dialog(onDismissRequest = onDismissRequest) {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xFF1E2027)).padding(20.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(Color(0xFF353535)).padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             CompositionLocalProvider(LocalContentColor provides Color.White) {
@@ -114,7 +114,7 @@ internal fun KitDialog(
 /** The Studio's drop-down menu: the same list with large rounded corners. */
 @Composable
 internal fun KitMenu(expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    MaterialTheme(shapes = MaterialTheme.shapes.copy(extraSmall = RoundedCornerShape(18.dp))) {
+    MaterialTheme(shapes = MaterialTheme.shapes.copy(extraSmall = RoundedCornerShape(3.dp))) {
         androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest, modifier = modifier, content = content)
     }
 }

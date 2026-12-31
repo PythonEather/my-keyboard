@@ -88,12 +88,12 @@ internal fun MaterialStrip(
     if (newPagesOn(androidx.compose.ui.platform.LocalContext.current)) {
         Column(modifier.width(170.dp).background(NextBack).verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Materials", color = Color.White, fontSize = 16.sp)
-            if (listing == null) Text(parsed?.second ?: "Open a scene file from Files first.", color = Color(0xFF9AA6B8), fontSize = 12.sp)
+            if (listing == null) Text(parsed?.second ?: "Open a scene file from Files first.", color = Color(0xFFBDBDBD), fontSize = 12.sp)
             else {
-                Text("1. Pick a thing", color = Color(0xFF9AA6B8), fontSize = 12.sp)
+                Text("1. Pick a thing", color = Color(0xFFBDBDBD), fontSize = 12.sp)
                 for (m in listing.slots) Act(Icons.Rounded.Palette, m.name, main = t == "s:" + m.name) { pickedSlot = m.name; target = "s:" + m.name; pickShader(m.shader) }
                 for (o in listing.objects) Act(Icons.Rounded.ViewInAr, o.id, main = t == "o:" + o.id) { pickedObj = o.id; target = "o:" + o.id; pickShader(o.shader) }
-                Text("2. Change it", color = Color(0xFF9AA6B8), fontSize = 12.sp)
+                Text("2. Change it", color = Color(0xFFBDBDBD), fontSize = 12.sp)
                 Act(Icons.Rounded.AutoAwesome, "Use shader", main = canApply, enabled = canApply) {
                     val sh = openShader ?: return@Act
                     val tt = t ?: return@Act

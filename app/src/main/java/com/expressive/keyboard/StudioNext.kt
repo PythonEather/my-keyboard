@@ -32,11 +32,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // 12.3.0 beta 25: new Studio pages, written from scratch. Optional: the old pages stay one switch away.
-private val Back = Color(0xFF15171C)
-private val Card = Color(0xFF1E2027)
-private val Accent = Color(0xFF306FD6)
+private val Back = Color(0xFF2E2E2E)
+private val Card = Color(0xFF353535)
+private val Accent = Color(0xFF0074BD)
 private val Ink = Color(0xFFF2F5FA)
-private val Dim = Color(0xFF9AA6B8)
+private val Dim = Color(0xFFBDBDBD)
 private val Bad = Color(0xFFFF7A7A)
 private val Mono = TextStyle(color = Ink, fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp)
 
@@ -46,7 +46,7 @@ internal fun Act(icon: ImageVector, label: String, main: Boolean = false, enable
     val tint = if (enabled) Color.White else Color(0xFF6B7280)
     val green = main && (label == "Save" || label.startsWith("Save ") || label == "Play")
     val fill = if (green) GlassGreen else if (main) GlassBlue else null
-    val box = Modifier.clip(RoundedCornerShape(12.dp))
+    val box = Modifier.clip(RoundedCornerShape(3.dp))
     if (LocalInDock.current) Column(
         box.widthIn(min = 58.dp).height(50.dp).background(fill ?: Color.Transparent).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
@@ -67,7 +67,7 @@ internal fun Act(icon: ImageVector, label: String, main: Boolean = false, enable
 internal fun Acts(content: @Composable RowScope.() -> Unit) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(
-            Modifier.clip(RoundedCornerShape(16.dp)).background(GlassDark).horizontalScroll(rememberScrollState()).padding(4.dp),
+            Modifier.clip(RoundedCornerShape(3.dp)).background(GlassDark).horizontalScroll(rememberScrollState()).padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically
         ) {
             val dock = this
@@ -78,7 +78,7 @@ internal fun Acts(content: @Composable RowScope.() -> Unit) {
 
 @Composable
 internal fun Box1(value: String, hint: String, modifier: Modifier = Modifier, single: Boolean = true, onChange: (String) -> Unit) {
-    Box(modifier.clip(RoundedCornerShape(12.dp)).background(Card).padding(12.dp)) {
+    Box(modifier.clip(RoundedCornerShape(3.dp)).background(Card).padding(12.dp)) {
         if (value.isEmpty()) Text(hint, color = Dim, fontSize = 13.sp)
         BasicTextField(value, onChange, Modifier.fillMaxWidth(), singleLine = single, textStyle = Mono, cursorBrush = SolidColor(Accent))
     }
@@ -95,10 +95,10 @@ private fun NextPage(title: String, help: String, content: @Composable ColumnSco
     }
 }
 
-internal fun newPagesOn(@Suppress("UNUSED_PARAMETER") c: Context) = true
+internal fun newPagesOn(c: Context) = !StudioTools.full(c)
 
-internal val NextBack = Color(0xFF15171C)
-internal val NextCard = Color(0xFF1E2027)
+internal val NextBack = Color(0xFF2E2E2E)
+internal val NextCard = Color(0xFF353535)
 
 private fun clip(c: Context) = c.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 private fun put(c: Context, t: String) = clip(c).setPrimaryClip(ClipData.newPlainText("studio", t))
@@ -124,7 +124,7 @@ internal fun NextCodePage(tfv: TextFieldValue, editable: Boolean, error: SyntaxC
             }
         }
         if (error != null) Act(Icons.Rounded.ErrorOutline, "Error on line ${error.line}. Tap to go there.") { if (error.line > 0) onGoToLine(error.line) }
-        Row(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).verticalScroll(scroll).padding(8.dp)) {
+        Row(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(Card).verticalScroll(scroll).padding(8.dp)) {
             Text(numbers, style = Mono.copy(color = Dim), modifier = Modifier.padding(end = 10.dp))
             Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                 BasicTextField(tfv, onChange, Modifier.defaultMinSize(minWidth = 300.dp, minHeight = 300.dp), readOnly = !editable, textStyle = Mono, cursorBrush = SolidColor(Accent))
@@ -133,7 +133,7 @@ internal fun NextCodePage(tfv: TextFieldValue, editable: Boolean, error: SyntaxC
         if (editable) Acts {
             Act(Icons.Rounded.KeyboardTab, "Tab") { insert("  ") }
             listOf("{", "}", "(", ")", "=", "\"", "'", "[", "]", ".", ",", ":").forEach { k ->
-                Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Card).clickable { insert(k) }, contentAlignment = Alignment.Center) { Text(k, style = Mono) }
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(3.dp)).background(Card).clickable { insert(k) }, contentAlignment = Alignment.Center) { Text(k, style = Mono) }
             }
         }
     }
@@ -187,7 +187,7 @@ internal fun NextFilesPage(pkg: String, editable: Boolean, onChange: (String) ->
                     else -> Icons.Rounded.Description
                 }
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).clickable {
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(Card).clickable {
                         val t = runCatching { PluginPackage.read(pkg, e.path) }.getOrNull()
                         when {
                             e.path.startsWith("scenes/") && ext == "json" -> onOpenScene(e.path)
@@ -225,7 +225,7 @@ internal fun NextLogPage(plugin: KeyboardPlugin, source: String, onJump: (Int) -
                 val n = errorLine(l.text)
                 Text(
                     l.text, style = Mono.copy(color = if (l.level >= 3) Bad else Ink),
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Card).clickable(enabled = n != null) { onJump(n!!) }.padding(10.dp)
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(Card).clickable(enabled = n != null) { onJump(n!!) }.padding(10.dp)
                 )
             }
         }
@@ -278,7 +278,7 @@ internal fun NextShellPage() {
         }
     }
     NextPage("Shell", "For experts. You do not need this to make a game.") {
-        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).verticalScroll(rememberScrollState()).padding(10.dp)) { Text(out, style = Mono) }
+        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(Card).verticalScroll(rememberScrollState()).padding(10.dp)) { Text(out, style = Mono) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box1(input, "Type a command", Modifier.weight(1f)) { input = it }
             Act(Icons.Rounded.Send, "Run", main = true, enabled = !busy) { run(input) }

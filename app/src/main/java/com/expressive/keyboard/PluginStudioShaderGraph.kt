@@ -109,13 +109,13 @@ internal fun ShaderGraphPane(
 
     if (newPagesOn(androidx.compose.ui.platform.LocalContext.current)) {
         Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Add a block, then choose what goes into each part.", color = Color(0xFF9AA6B8), fontSize = 13.sp)
+            Text("Add a block, then choose what goes into each part.", color = Color(0xFFBDBDBD), fontSize = 13.sp)
             if (editable) Acts {
                 for (kind in ShaderGraph.KINDS.filter { it != "output" }) Act(Icons.Rounded.Add, ShaderGraph.title(kind)) { edit { g -> ShaderGraph.addNode(g, kind, 20f, 20f) } }
             }
             note?.let { Text(it, color = Color(0xFFFF7A7A), fontSize = 13.sp) }
             for (n in graph.nodes) key(n.id) {
-                Column(Modifier.fillMaxWidth().background(NextCard, RoundedCornerShape(16.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth().background(NextCard, RoundedCornerShape(3.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(ShaderGraph.title(n.kind) + "  #" + n.id, color = Color.White, fontSize = 16.sp)
                     for (row in rowsOf(n.kind).filter { !it.isOutput }) {
                         val input = row.input

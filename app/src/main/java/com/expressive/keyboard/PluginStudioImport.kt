@@ -75,10 +75,11 @@ internal fun ImportModelDialog(pkg: String, pluginId: String, onApply: (stored: 
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
+        StudioToolsFrame {
         if (newPagesOn(context)) {
             Column(Modifier.fillMaxSize().background(NextBack).systemBarsPadding().imePadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 GlassTop("Import a 3D model", onClose)
-                Text("Step 1: choose every file of the model. Step 2: check it. Step 3: import.", color = Color(0xFF9AA6B8), fontSize = 13.sp)
+                Text("Step 1: choose every file of the model. Step 2: check it. Step 3: import.", color = Color(0xFFBDBDBD), fontSize = 13.sp)
                 Act(Icons.Rounded.FileOpen, "1. Choose files", main = plan == null, enabled = !busy) { picker.launch(arrayOf("*/*")) }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = Color(0xFFFF7A7A), fontSize = 13.sp) }
@@ -87,7 +88,7 @@ internal fun ImportModelDialog(pkg: String, pluginId: String, onApply: (stored: 
                     if (p != null) {
                         for (r in p.refused) Text(r, color = Color(0xFFFF7A7A), fontSize = 13.sp)
                         for (f in p.files) Text(f.path + "  " + ModelReport.sizeText(f.bytes.size) + (if (f.replaces) "  (replaces)" else ""), color = Color.White, fontSize = 13.sp)
-                        for (r in p.reports) for (t in r.lines()) Text(t, color = Color(0xFF9AA6B8), fontSize = 12.sp)
+                        for (r in p.reports) for (t in r.lines()) Text(t, color = Color(0xFFBDBDBD), fontSize = 12.sp)
                         Box1(license, "Licence, for example CC0", Modifier.fillMaxWidth()) { license = it }
                         Box1(author, "Author", Modifier.fillMaxWidth()) { author = it }
                         Box1(source, "Link where it came from", Modifier.fillMaxWidth()) { source = it }
@@ -183,6 +184,7 @@ internal fun ImportModelDialog(pkg: String, pluginId: String, onApply: (stored: 
                     }
                 }
             }
+        }
         }
     }
 }

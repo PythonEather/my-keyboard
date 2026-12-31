@@ -22,20 +22,20 @@ import androidx.compose.ui.unit.sp
 // 12.3.0 beta 24: the new look of the 3D editor and the parts of its simple mode. No animations of its own.
 
 internal val StudioNewDark = darkColorScheme(
-    primary = Color(0xFF2F6FD6), onPrimary = Color.White,
-    primaryContainer = Color(0xFF254F96), onPrimaryContainer = Color.White,
-    secondaryContainer = Color(0xFF353B46), onSecondaryContainer = Color.White,
-    tertiary = Color(0xFFF2C14E), background = Color(0xFF15171C), onBackground = Color(0xFFF1F3F6),
-    surface = Color(0xFF1D2026), onSurface = Color(0xFFF1F3F6),
-    surfaceVariant = Color(0xFF2B2F37), onSurfaceVariant = Color(0xFFB9C0CB),
-    surfaceContainerLowest = Color(0xFF121418), surfaceContainerLow = Color(0xFF1A1D22),
-    surfaceContainer = Color(0xFF1D2026), surfaceContainerHigh = Color(0xFF242830),
-    surfaceContainerHighest = Color(0xFF2B2F37), outline = Color(0xFF6B7280), outlineVariant = Color(0xFF353B46)
+    primary = Color(0xFF0074BD), onPrimary = Color.White,
+    primaryContainer = Color(0xFF0B5394), onPrimaryContainer = Color.White,
+    secondaryContainer = Color(0xFF454545), onSecondaryContainer = Color.White,
+    tertiary = Color(0xFFF2C14E), background = Color(0xFF2E2E2E), onBackground = Color(0xFFF1F3F6),
+    surface = Color(0xFF353535), onSurface = Color(0xFFF1F3F6),
+    surfaceVariant = Color(0xFF404040), onSurfaceVariant = Color(0xFFC4C4C4),
+    surfaceContainerLowest = Color(0xFF222222), surfaceContainerLow = Color(0xFF2A2A2A),
+    surfaceContainer = Color(0xFF353535), surfaceContainerHigh = Color(0xFF3A3A3A),
+    surfaceContainerHighest = Color(0xFF404040), outline = Color(0xFF6B7280), outlineVariant = Color(0xFF454545)
 )
 
 internal val StudioNewShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp), extraLarge = RoundedCornerShape(16.dp)
+    extraSmall = RoundedCornerShape(3.dp), small = RoundedCornerShape(3.dp), medium = RoundedCornerShape(3.dp),
+    large = RoundedCornerShape(3.dp), extraLarge = RoundedCornerShape(3.dp)
 )
 
 /** The grid lines of the map templates (gx-32, gz28 and so on). */
@@ -45,7 +45,7 @@ private val GRID_ID = Regex("^g[xz]-?\\d+$")
 private fun SimpleChoice(label: String, modifier: Modifier = Modifier, selected: Boolean = false, swatch: Color? = null, icon: ImageVector? = null, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(
-        modifier.height(48.dp).clip(RoundedCornerShape(10.dp)).background(if (selected) cs.primary else cs.surfaceVariant)
+        modifier.height(48.dp).clip(RoundedCornerShape(3.dp)).background(if (selected) cs.primary else cs.surfaceVariant)
             .clickable(onClick = onClick).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
     ) {
@@ -78,7 +78,7 @@ private val SIMPLE_COLOR_NAMES = listOf("White", "Gray", "Black", "Brown", "Red"
 private fun SimpleProp(name: String, value: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(42.dp).clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
         Text(name, Modifier.weight(1f), fontSize = 14.sp, color = Color.White)
-        Box(Modifier.clip(RoundedCornerShape(8.dp)).background(GlassChip).padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Box(Modifier.clip(RoundedCornerShape(3.dp)).background(GlassChip).padding(horizontal = 10.dp, vertical = 6.dp)) {
             Text(value, fontSize = 13.sp, color = Color.White, maxLines = 1)
         }
     }
@@ -139,7 +139,7 @@ internal fun SimpleAddGrid(onPlace: (ObjectLibrary.Item) -> Unit) {
             row.forEach { item ->
                 val c = item.parts.first().color
                 Column(
-                    Modifier.weight(1f).height(78.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceVariant).clickable { onPlace(item) },
+                    Modifier.weight(1f).height(78.dp).clip(RoundedCornerShape(3.dp)).background(cs.surfaceVariant).clickable { onPlace(item) },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
                 ) {
                     Icon(libraryIcon(item.key), null, Modifier.size(34.dp), tint = Color(c[0], c[1], c[2]))
@@ -155,7 +155,7 @@ internal fun SimpleAddGrid(onPlace: (ObjectLibrary.Item) -> Unit) {
 private fun SimpleObjectRow(name: String, color: Color, visible: Boolean, selected: Boolean, onPick: () -> Unit, onEye: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(10.dp)).background(if (selected) cs.primaryContainer else cs.surfaceVariant)
+        Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(3.dp)).background(if (selected) cs.primaryContainer else cs.surfaceVariant)
             .clickable(onClick = onPick).padding(start = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {

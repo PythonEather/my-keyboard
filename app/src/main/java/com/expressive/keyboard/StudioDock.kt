@@ -30,9 +30,9 @@ import androidx.compose.ui.unit.sp
 
 /** The dark colours of the docked editor: the greys of the Unity editor with a blue selection. */
 internal val StudioDark = darkColorScheme(
-    primary = Color(0xFF4C7EBF),
+    primary = Color(0xFF0074BD),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFF3E5F96),
+    primaryContainer = Color(0xFF0B5394),
     onPrimaryContainer = Color(0xFFFFFFFF),
     secondary = Color(0xFFA8A8A8),
     onSecondary = Color(0xFF000000),
@@ -65,7 +65,7 @@ internal val StudioShapes = androidx.compose.material3.Shapes(
 internal fun StudioDockTab(label: String, selected: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Box(
-        Modifier.clip(RoundedCornerShape(14.dp)).background(if (selected) cs.primary else cs.surfaceVariant)
+        Modifier.clip(RoundedCornerShape(3.dp)).background(if (selected) cs.primary else cs.surfaceVariant)
             .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -81,7 +81,7 @@ internal fun StudioDockTab(label: String, selected: Boolean, onClick: () -> Unit
 internal fun StudioBigButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, selected: Boolean = false, enabled: Boolean = true, active: Boolean = false, onClick: () -> Unit) {
     val tint = if (enabled) Color.White else Color.Gray
     Column(
-        Modifier.widthIn(min = 62.dp).height(54.dp).clip(RoundedCornerShape(12.dp))
+        Modifier.widthIn(min = 62.dp).height(54.dp).clip(RoundedCornerShape(3.dp))
             .background(if (selected) GlassBlue else if (active) GlassOn else Color.Transparent)
             .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
@@ -146,7 +146,7 @@ internal fun StudioProjectPanel(
                                 .padding(horizontal = 2.dp, vertical = 2.dp),
                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
                         ) {
-                            Box(Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(if (kind == StudioFileKind.OTHER) cs.surfaceVariant else cs.primaryContainer), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(34.dp).clip(RoundedCornerShape(3.dp)).background(if (kind == StudioFileKind.OTHER) cs.surfaceVariant else cs.primaryContainer), contentAlignment = Alignment.Center) {
                                 Icon(
                                     when (kind) {
                                         StudioFileKind.MODEL -> Icons.Rounded.ViewInAr

@@ -53,7 +53,7 @@ import kotlin.math.min
 
 private val A_BACK = Color(0xFF1E1E1E)
 private val A_PANEL = Color(0xFF383838)
-private val A_PICK = Color(0xFF3E78C2)
+private val A_PICK = Color(0xFF0074BD)
 private val A_TEXT = Color(0xFFD8D8D8)
 private val A_SWATCHES = listOf(
     0xFF000000, 0xFF20242A, 0xFF6B6F76, 0xFFFFFFFF, 0xFF3E4A24, 0xFF556B2F, 0xFF8A9A5B, 0xFFC2B280,
@@ -463,6 +463,7 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                         if (mirrorLR) drawLine(A_PICK, o + Offset(side / 2f, 0f), o + Offset(side / 2f, side), 2f)
                     }
             }
+            StudioToolsFrame {
             if (newPagesOn(context)) Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().background(NextBack).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 var panel by remember { mutableIntStateOf(0) }
                 GlassTop("Sprites", { close() }) {
@@ -476,7 +477,7 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 board(Modifier.weight(1f).fillMaxHeight())
                 Column(Modifier.width(320.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                message?.let { Text(it, color = Color(0xFF9AA6B8), fontSize = 12.sp, maxLines = 3) }
+                message?.let { Text(it, color = Color(0xFFBDBDBD), fontSize = 12.sp, maxLines = 3) }
                 Acts {
                     val icons = listOf(Icons.Rounded.Brush, Icons.Rounded.AutoFixNormal, Icons.Rounded.FormatColorFill, Icons.Rounded.HorizontalRule, Icons.Rounded.CropSquare, Icons.Rounded.Square, Icons.Rounded.RadioButtonUnchecked, Icons.Rounded.Circle, Icons.Rounded.Colorize, Icons.Rounded.CenterFocusWeak, Icons.Rounded.Lightbulb)
                     val labels = listOf("Brush", "Eraser", "Fill", "Line", "Frame", "Box", "Ring", "Disc", "Pick", "Pivot", "Light")
@@ -682,11 +683,12 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                 }
                 message?.let { Box(Modifier.fillMaxWidth().background(A_PANEL).padding(horizontal = 6.dp, vertical = 2.dp)) { AtlasText(it, 2) } }
             }
+            }
         }
         if (building && newPagesOn(context)) Dialog(onDismissRequest = { building = false }) {
-            Column(Modifier.background(NextBack, RoundedCornerShape(20.dp)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.background(NextBack, RoundedCornerShape(3.dp)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Make a building", color = Color.White, fontSize = 20.sp)
-                Text("The walls take your brush colour.", color = Color(0xFF9AA6B8), fontSize = 13.sp)
+                Text("The walls take your brush colour.", color = Color(0xFFBDBDBD), fontSize = 13.sp)
                 NextSlider("Floors: $floors", floors.toFloat(), 1f..30f) { floors = it.toInt() }
                 NextSlider("Windows lit: $litPercent%", litPercent.toFloat(), 0f..100f) { litPercent = it.toInt() }
                 Acts {
@@ -800,7 +802,7 @@ private fun PreRenderDialog(start: String, onDismiss: () -> Unit, onDone: (Strin
 
     if (newPagesOn(context)) {
         Dialog(onDismissRequest = { if (!busy) onDismiss() }) {
-            Column(Modifier.background(NextBack, RoundedCornerShape(20.dp)).padding(18.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.background(NextBack, RoundedCornerShape(3.dp)).padding(18.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Turn a 3D model into sprites", color = Color.White, fontSize = 18.sp)
                 Act(Icons.Rounded.FileOpen, "Import a .glb or .obj") { pick.launch(arrayOf("*/*")) }
                 for (m in models) Act(Icons.Rounded.ViewInAr, m.removePrefix("models/"), main = m == model) { model = m }

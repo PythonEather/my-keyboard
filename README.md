@@ -42,7 +42,7 @@ The app is available in English, Russian and Spanish.
 A low-poly 3D game engine inside the keyboard. Make and play games on your phone, no computer needed.
 
 - 17 templates, including Village, Castle, Racing and Pirate island
-- Landscape Studio with terrain, sky, fog and a Play button
+- Landscape Studio with a ribbon, terrain, sky, fog and a Play button
 - Model editor, shader editor, Sound Lab and voice recording
 - Cars, tanks, joints, animation and bots that find their way
 - Optional AI assistant access (MCP), off by default

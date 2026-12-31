@@ -137,7 +137,7 @@ internal fun StudioFilesTab(
                 }) { Text(uiL("Remove pack", "Удалить пакет")) }
             }
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHigh)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(cs.surfaceContainerHigh)) {
             entries.forEach { e ->
                 val list = problems[e.path].orEmpty()
                 Row(
@@ -438,7 +438,7 @@ private fun MapViewport(pkg: String, b: MapBuilt) {
     val capH = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.6f).dp
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
     Box(
-        Modifier.heightIn(max = capH).aspectRatio(MAP_VIEW_W.toFloat() / MAP_VIEW_H).clip(RoundedCornerShape(14.dp)).background(Color(0xFF20242B))
+        Modifier.heightIn(max = capH).aspectRatio(MAP_VIEW_W.toFloat() / MAP_VIEW_H).clip(RoundedCornerShape(3.dp)).background(Color(0xFF20242B))
             .onSizeChanged { viewSize = it }
             .pointerInput(b, useMapCamera) {
                 detectTransformGestures { _, pan, zoom, _ ->

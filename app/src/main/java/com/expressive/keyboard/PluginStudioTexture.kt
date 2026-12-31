@@ -258,6 +258,7 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
+        StudioToolsFrame {
         if (newPagesOn(context)) {
             var step by remember { mutableIntStateOf(0) }
             Column(Modifier.fillMaxSize().background(NextBack).systemBarsPadding().imePadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -286,7 +287,7 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
                 } else {
                     Image(view, null, Modifier.fillMaxWidth().height(110.dp), contentScale = ContentScale.Fit)
                 }
-                message?.let { Text(it, color = Color(0xFF9AA6B8), fontSize = 13.sp) }
+                message?.let { Text(it, color = Color(0xFFBDBDBD), fontSize = 13.sp) }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (step == 0) {
                         Act(Icons.Rounded.AddPhotoAlternate, "Add from phone", main = true, enabled = !busy) { picker.launch(arrayOf("image/*")) }
@@ -302,7 +303,7 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
                         }
                         NextSlider("Shine", smooth, 0f..1f) { smooth = it }
                         report?.let { r ->
-                            for (t in r.lines()) Text(t, color = Color(0xFF9AA6B8), fontSize = 12.sp)
+                            for (t in r.lines()) Text(t, color = Color(0xFFBDBDBD), fontSize = 12.sp)
                             Acts { for (side in listOf(1024, 512, 256, 128).filter { it < max(r.width, r.height) }) Act(Icons.Rounded.PhotoSizeSelectSmall, "Copy at $side", enabled = !busy) { resize(side) } }
                         }
                     } else if (step == 1) {
@@ -332,7 +333,7 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
                 }
                 tabs()
             }
-            return@Dialog
+            return@StudioToolsFrame
         }
         Column(Modifier.fillMaxSize().background(U_BACK).systemBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(Modifier.fillMaxWidth().height(38.dp).background(U_PANEL).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -473,12 +474,13 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
             }
             message?.let { Box(Modifier.fillMaxWidth().background(U_PANEL).padding(horizontal = 6.dp)) { UText(it, U_TEXT, 2) } }
         }
+        }
     }
 }
 
 private val U_BACK = Color(0xFF1E1E1E)
 private val U_PANEL = Color(0xFF383838)
-private val U_PICK = Color(0xFF3E78C2)
+private val U_PICK = Color(0xFF0074BD)
 private val U_TEXT = Color(0xFFD8D8D8)
 private val U_DIM = Color(0xFFA8A8A8)
 

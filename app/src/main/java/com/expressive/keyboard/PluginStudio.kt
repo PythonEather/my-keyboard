@@ -265,7 +265,6 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
         tfv = v
     }
 
-    var menuOpen by remember { mutableStateOf(false) }
     // unity: the docked, Unity-style editor of PocketLight (beta 55); it opens on the Scene
     var tab by remember { mutableIntStateOf(if (unity) 1 else 0) }
     var sceneSelect by remember { mutableStateOf<String?>(null) }
@@ -489,7 +488,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
         if (banner != null) {
             val n = errorLine(banner)
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.errorContainer)
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.errorContainer)
                     .clickable { if (n != null) jumpToLine(n) else tab = 2 }.padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -673,50 +672,51 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             if (history.isNotEmpty()) { tfv = TextFieldValue(history.removeAt(history.lastIndex)); lastPush = 0L }
         }
     }
-    val simpleTopBar: @Composable () -> Unit = {
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlassPill(uiL("Back", "Назад")) { requestClose() }
-            undoButton()
-            SimpleHud.flicker?.let { GlassPill(it, color = GlassYellow, ink = GlassDark) { SimpleHud.flickerOpen = !SimpleHud.flickerOpen } }
-            Spacer(Modifier.weight(1f))
-            GlassPill(uiL("Camera", "Камера")) { SimpleHud.cameraMenu = true }
-            GlassPill(uiL("Advanced", "Ещё")) { chooseAdvanced(true); menuOpen = true }
-            playButtons()
-        }
-    }
     val usesAtlas by androidx.compose.runtime.produceState(false, pkg) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { Atlas.uses(pkg) }.getOrDefault(false) }
     }
-    val menuTiles: () -> List<Pair<String, () -> Unit>> = {
-        buildList<Pair<String, () -> Unit>> {
-            if (!project2d) add("Simple editor" to { chooseAdvanced(false); tab = 1 })
-            add("Scene" to { tab = 1 })
-            add("Code" to { tab = 0 })
-            if (isPkg) add("Files" to { allFiles = false; tab = 5 })
-            add("Log" to { tab = 2 })
-            if (isPkg && editable && loaded) {
-                add("Sound" to { soundLab = true })
-                add((if (voiceOpen > 0) "Voice ($voiceOpen)" else "Voice") to { voiceActing = true })
-                add("Textures" to { texturing = true })
-                if (usesAtlas || project2d) add("Sprites" to { atlasEditing = true })
-                add("Import model" to { importingModel = true })
-                add("Mesh" to { meshEditing = true })
-                add("Shader" to { shaderOpen = !shaderOpen; tab = 1 })
-            }
-            if (editable) {
-                add("Versions" to { versionsOpen = true })
-                add("Step one frame" to { StudioRuntime.stepTick++; Unit })
-            }
-            add((if (viewDistance < 0f) "View: Auto" else if (viewDistance == 0f) "View: all" else "View: ${viewDistance.toInt()} m") to {
+    val ribbonGroups: () -> List<Pair<String, List<RibbonItem>>> = {
+        fun page(code: Int, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector) =
+            RibbonItem(label, icon, tab == code) { allFiles = false; tab = code }
+        val main = buildList<RibbonItem> {
+            add(page(1, "Scene", Icons.Rounded.ViewInAr))
+            add(page(0, "Code", Icons.Rounded.Code))
+            if (isPkg) add(page(5, "Files", Icons.Rounded.Folder))
+            add(page(2, "Log", Icons.Rounded.BugReport))
+        }
+        val build = mutableListOf<RibbonItem>()
+        val look = mutableListOf<RibbonItem>()
+        val audio = mutableListOf<RibbonItem>()
+        if (isPkg && editable && loaded) {
+            build.add(RibbonItem("Mesh", Icons.Rounded.Category) { meshEditing = true })
+            build.add(RibbonItem("Import", Icons.Rounded.FileOpen) { importingModel = true })
+            if (usesAtlas || project2d) build.add(RibbonItem("Sprites", Icons.Rounded.GridOn) { atlasEditing = true })
+            look.add(RibbonItem("Textures", Icons.Rounded.Image) { texturing = true })
+            look.add(RibbonItem("Shader", Icons.Rounded.AutoAwesome, shaderOpen) { shaderOpen = !shaderOpen; tab = 1 })
+            audio.add(RibbonItem("Sound", Icons.Rounded.GraphicEq) { soundLab = true })
+            audio.add(RibbonItem(if (voiceOpen > 0) "Voice ($voiceOpen)" else "Voice", Icons.Rounded.Mic) { voiceActing = true })
+        }
+        val view = buildList<RibbonItem> {
+            if (!project2d) add(RibbonItem(if (advanced) "Simple" else "Advanced", Icons.Rounded.Dashboard, advanced) { chooseAdvanced(!advanced); tab = 1 })
+            add(RibbonItem(if (StudioTools.full(context)) "All tools" else "Compact", Icons.Rounded.Build, StudioTools.full(context)) {
+                StudioTools.choose(context, !StudioTools.full(context))
+            })
+            if (simpleMode) add(RibbonItem("Camera", Icons.Rounded.Videocam) { tab = 1; SimpleHud.cameraMenu = true })
+            add(RibbonItem(if (viewDistance < 0f) "Auto" else if (viewDistance == 0f) "All" else "${viewDistance.toInt()} m", Icons.Rounded.Visibility) {
                 val steps = floatArrayOf(-1f, 100f, 250f, 500f, 1000f, 0f)
                 viewDistance = steps[(steps.indexOfFirst { it == viewDistance } + 1) % steps.size]
                 GlTier.studioDistance = viewDistance
                 GlSupport.liveVersion++
             })
-            add("Reset scene" to { StudioRuntime.resetTick++; Unit })
-            add("Patch (experts)" to { tab = 3 })
-            add("Shell (experts)" to { tab = 4 })
+            add(RibbonItem("Reset", Icons.Rounded.RestartAlt) { StudioRuntime.resetTick++ })
+            if (editable) {
+                add(RibbonItem("Step", Icons.Rounded.SkipNext) { StudioRuntime.stepTick++ })
+                add(RibbonItem("Versions", Icons.Rounded.History) { versionsOpen = true })
+            }
         }
+        val expert = listOf(page(3, "Patch", Icons.Rounded.ContentPaste), page(4, "Shell", Icons.Rounded.Terminal))
+        listOf("Pages" to main, "Build" to build, "Look" to look, "Audio" to audio, "View" to view, "Experts" to expert)
+            .filter { it.second.isNotEmpty() }
     }
     val tabIcon: (Int) -> androidx.compose.ui.graphics.vector.ImageVector = { code ->
         when (code) {
@@ -730,15 +730,18 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     }
     val unityTopBar: @Composable () -> Unit = {
         val ucs = MaterialTheme.colorScheme
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column {
+        Row(Modifier.fillMaxWidth().background(RibbonBack).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GlassPill(uiL("Back", "Назад")) { requestClose() }
             undoButton()
             Column(Modifier.weight(1f)) {
                 Text(tr(plugin.name), color = ucs.onSurface, fontSize = 15.sp, maxLines = 1)
                 Text(if (!editable) tr("read only") else if (dirty) tr("not saved") else tr("saved"), fontSize = 11.sp, color = if (dirty) ucs.tertiary else ucs.onSurfaceVariant, maxLines = 1)
             }
-            GlassPill("Menu") { menuOpen = true }
+            SimpleHud.flicker?.let { if (simpleMode) GlassPill(it, color = GlassYellow, ink = GlassDark) { SimpleHud.flickerOpen = !SimpleHud.flickerOpen; tab = 1 } }
             playButtons()
+        }
+        StudioRibbon(ribbonGroups())
         }
     }
 
@@ -798,26 +801,22 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                         // another tab than the scene (a jump to the code, say) always gets the full bar with its tabs
-                        if (!(simpleMode && tab == 1)) unityTopBar()
+                        unityTopBar()
                         statusBlock(true)
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             if (!loaded) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                             else {
                                 // beta 58: the scene stays composed when another tab is open (only hidden), so its 3D view is not torn down and
                                 // built again at every switch; the other tabs cover it and take its touches
-                                // a project with maps has a strip of tabs above the scene, which the floating bar must not cover
-                                val hasMaps = remember(pkg) { isPkg && runCatching { PluginPackage.list(pkg).any { WorldFiles.isMapPath(it.path) } }.getOrDefault(false) }
-                                Box(Modifier.fillMaxSize().padding(top = if (simpleMode && hasMaps) 72.dp else 0.dp).graphicsLayer { alpha = if (tab == 1) 1f else 0f }) { sceneContent() }
+                                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (tab == 1) 1f else 0f }) { sceneContent() }
                                 if (tab != 1) Box(
                                     Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) {
                                         awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
                                     }
                                 ) { tabContent() }
                             }
-                            if (simpleMode && tab == 1) simpleTopBar()
                         }
                     }
-                    if (menuOpen) GlassMenu("Menu", menuTiles()) { menuOpen = false }
                 }
             }
         } else Surface(Modifier.fillMaxSize(), color = cs.surface) {
@@ -874,7 +873,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                     if (lineTxt.isNotEmpty()) {
                         Text(
                             lineTxt, fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 2,
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(cs.surfaceContainerHighest).padding(8.dp)
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(cs.surfaceContainerHighest).padding(8.dp)
                         )
                     }
                     if (prob.opened > 0) Text(tr("The block that starts on line {0} is not closed.", prob.opened), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
@@ -982,7 +981,7 @@ private fun StudioCodeTab(
         if (editable && !tooBig) {
             if (syntax != null) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp).clip(RoundedCornerShape(10.dp))
+                    Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp).clip(RoundedCornerShape(3.dp))
                         .background(cs.errorContainer).clickable { if (syntax.line > 0) onGoToLine(syntax.line) }.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1072,7 +1071,7 @@ private fun StudioLogTab(plugin: KeyboardPlugin, source: String, onJump: (Int) -
             OutlinedButton(onClick = { ScriptHost.clearLog(id) }) { Text(tr("Clear")) }
         }
         if (diag != null) {
-            Text(diag, style = mono, color = cs.onSurfaceVariant, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHighest).padding(10.dp))
+            Text(diag, style = mono, color = cs.onSurfaceVariant, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(cs.surfaceContainerHighest).padding(10.dp))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((lv, name) in listOf(0 to "All", 2 to "Warnings", 3 to "Errors")) {
@@ -1120,9 +1119,9 @@ private fun StudioPatchTab(editable: Boolean, current: String, onApplied: (Strin
         )
         Text(
             "@@ find\nvar speed = 4;\n@@ replace\nvar speed = 6;\n@@ end",
-            style = mono.copy(color = cs.onSurfaceVariant), modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHighest).padding(10.dp)
+            style = mono.copy(color = cs.onSurfaceVariant), modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(cs.surfaceContainerHighest).padding(10.dp)
         )
-        Box(Modifier.fillMaxWidth().heightIn(min = 160.dp).clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHigh).padding(10.dp)) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 160.dp).clip(RoundedCornerShape(3.dp)).background(cs.surfaceContainerHigh).padding(10.dp)) {
             BasicTextField(value = patch, onValueChange = { patch = it; message = null }, textStyle = mono, cursorBrush = SolidColor(cs.primary), modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp))
             if (patch.isEmpty()) Text(tr("Patch text"), style = mono, color = cs.outline)
         }
@@ -1218,7 +1217,7 @@ private fun StudioShellTab(plugin: KeyboardPlugin, source: String, onUndo: () ->
                 AssistChip(onClick = { runCommand(c) }, label = { Text(c, fontFamily = FontFamily.Monospace) })
             }
         }
-        SelectionContainer(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHighest)) {
+        SelectionContainer(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(cs.surfaceContainerHighest)) {
             Column(Modifier.fillMaxSize().verticalScroll(listScroll).padding(10.dp)) {
                 out.forEach { l ->
                     Text(
@@ -1230,7 +1229,7 @@ private fun StudioShellTab(plugin: KeyboardPlugin, source: String, onUndo: () ->
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(prompt, style = mono, color = cs.primary)
-            Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(cs.surfaceContainerHigh).padding(horizontal = 10.dp, vertical = 10.dp)) {
+            Box(Modifier.weight(1f).clip(RoundedCornerShape(3.dp)).background(cs.surfaceContainerHigh).padding(horizontal = 10.dp, vertical = 10.dp)) {
                 BasicTextField(
                     value = input, onValueChange = { input = it.replace("\n", "") },
                     textStyle = mono.copy(color = cs.onSurface), cursorBrush = SolidColor(cs.primary), singleLine = true,

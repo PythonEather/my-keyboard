@@ -260,7 +260,7 @@ internal fun ShaderEditorPanel(
                     color = if (bad) Color(0xFFFF7A7A) else Color.White, fontSize = 13.sp
                 )
                 writeError?.let { Text(it, color = Color(0xFFFF7A7A), fontSize = 12.sp) }
-                for (p in shownProblems.take(3)) Text((if (p.line != null) "Line ${p.line}: " else "") + p.text, color = Color(0xFF9AA6B8), fontSize = 12.sp,
+                for (p in shownProblems.take(3)) Text((if (p.line != null) "Line ${p.line}: " else "") + p.text, color = Color(0xFFBDBDBD), fontSize = 12.sp,
                     modifier = Modifier.clickable { p.line?.let { if (graph != null) view = 1; goTo(it) } })
                 val g = graph
                 if (g != null) Acts {
@@ -268,7 +268,7 @@ internal fun ShaderEditorPanel(
                     Act(Icons.Rounded.Code, "Code", main = view == 1) { view = 1 }
                 }
                 if (g != null && view == 0) ShaderGraphPane(graph = g, editable = editable, onGraph = { setGraph(it) }, modifier = Modifier.weight(1f))
-                else Box(Modifier.weight(1f).fillMaxWidth().background(NextCard, RoundedCornerShape(12.dp)).verticalScroll(vScroll).padding(10.dp)) {
+                else Box(Modifier.weight(1f).fillMaxWidth().background(NextCard, RoundedCornerShape(3.dp)).verticalScroll(vScroll).padding(10.dp)) {
                     BasicTextField(tfv, { if (editable && g == null) tfv = it }, Modifier.fillMaxWidth(), readOnly = !editable || g != null, textStyle = mono.copy(color = Color.White), cursorBrush = SolidColor(KitAccent))
                 }
             }

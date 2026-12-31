@@ -89,7 +89,7 @@ private fun peaksOf(s: Sound?, bars: Int): FloatArray {
 @Composable
 private fun VoiceButton(label: String, icon: ImageVector?, filled: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
-        modifier.height(40.dp).clip(RoundedCornerShape(20.dp))
+        modifier.height(40.dp).clip(RoundedCornerShape(3.dp))
             .background(if (filled) V_RED else V_CARD)
             .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
@@ -251,17 +251,18 @@ internal fun VoiceActingDialog(project: String, onKeep: suspend (String, ByteArr
         onDismissRequest = { cancelTake(); onClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
+        StudioToolsFrame {
         if (newPagesOn(context)) {
             Column(Modifier.fillMaxSize().background(NextBack).systemBarsPadding().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 GlassTop("Voice  " + all.count { it.status == VoiceDirector.Status.KEPT } + " of " + all.size + " kept", { cancelTake(); onClose() })
-                Column(Modifier.weight(1f).fillMaxWidth().background(NextCard, RoundedCornerShape(18.dp)).verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f).fillMaxWidth().background(NextCard, RoundedCornerShape(3.dp)).verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (line == null) Text(if (all.isEmpty()) "No line yet. Ask your AI to send one with voice_line." else "All lines are done.", color = Color.White, fontSize = 22.sp)
                     else {
-                        Text("Say this:", color = Color(0xFF9AA6B8), fontSize = 13.sp)
+                        Text("Say this:", color = Color(0xFFBDBDBD), fontSize = 13.sp)
                         Text(line.text, color = Color.White, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold)
                         if (line.note.isNotEmpty()) Text("How: " + line.note, color = Color.White, fontSize = 16.sp)
                         if (line.feedback.isNotEmpty()) Text("AI said: " + line.feedback, color = Color.White, fontSize = 16.sp)
-                        if (line.status == VoiceDirector.Status.DRAFT) Text(levelAdvice(line.stats?.level ?: ""), color = Color(0xFF9AA6B8), fontSize = 14.sp)
+                        if (line.status == VoiceDirector.Status.DRAFT) Text(levelAdvice(line.stats?.level ?: ""), color = Color(0xFFBDBDBD), fontSize = 14.sp)
                     }
                 }
                 if (message.isNotEmpty()) Text(message, color = Color(0xFFFF7A7A), fontSize = 13.sp)
@@ -296,7 +297,7 @@ internal fun VoiceActingDialog(project: String, onKeep: suspend (String, ByteArr
                     }
                 }
             }
-            return@Dialog
+            return@StudioToolsFrame
         }
         Column(
             Modifier.fillMaxSize().background(V_BG).systemBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
@@ -306,7 +307,7 @@ internal fun VoiceActingDialog(project: String, onKeep: suspend (String, ByteArr
             val kept = all.count { it.status == VoiceDirector.Status.KEPT }
             Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
-                    Modifier.size(32.dp).clip(RoundedCornerShape(16.dp)).background(V_CARD).clickable { cancelTake(); onClose() },
+                    Modifier.size(32.dp).clip(RoundedCornerShape(3.dp)).background(V_CARD).clickable { cancelTake(); onClose() },
                     contentAlignment = Alignment.Center
                 ) { Icon(Icons.Rounded.Close, uiL("Close", "Закрыть"), Modifier.size(18.dp), tint = V_TEXT) }
                 Text(uiL("Voice Acting", "Озвучка"), color = V_TEXT, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -321,14 +322,14 @@ internal fun VoiceActingDialog(project: String, onKeep: suspend (String, ByteArr
                 }
                 Text(
                     chip, color = V_TEXT, fontSize = 12.sp, maxLines = 1,
-                    modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(V_CARD).padding(horizontal = 12.dp, vertical = 6.dp)
+                    modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(V_CARD).padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
 
             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 // left: the line and the notes
                 Column(
-                    Modifier.weight(1.1f).fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(V_CARD).verticalScroll(rememberScrollState()).padding(16.dp),
+                    Modifier.weight(1.1f).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(V_CARD).verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (line == null) {
@@ -476,6 +477,7 @@ internal fun VoiceActingDialog(project: String, onKeep: suspend (String, ByteArr
                     if (message.isNotEmpty()) Text(message, color = V_RED, fontSize = 13.sp, textAlign = TextAlign.Center)
                 }
             }
+        }
         }
     }
 }

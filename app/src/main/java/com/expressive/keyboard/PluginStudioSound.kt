@@ -49,7 +49,7 @@ import kotlin.math.min
 private val S_BACK = Color(0xFF232323)
 private val S_PANEL = Color(0xFF383838)
 private val S_VIEW = Color(0xFF282828)
-private val S_PICK = Color(0xFF3E5F96)
+private val S_PICK = Color(0xFF0B5394)
 private val S_TEXT = Color(0xFFD8D8D8)
 private val S_WAVE = Color(0xFFF2A33A)
 
@@ -270,15 +270,16 @@ internal fun SoundLabDialog(pkg: String, pluginId: String, onChange: (String) ->
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
+        StudioToolsFrame {
         // 12.3.0 beta 25: the new Sound screen, made for a phone held upright; on with "New pages"
         if (newPagesOn(context)) {
             var mine by remember { mutableStateOf(false) }
-            var more by remember { mutableStateOf(false) }
+            var more by remember { mutableStateOf(true) }
             val done = { generate(params) }
-            Column(Modifier.fillMaxSize().background(Color(0xFF15171C)).systemBarsPadding().imePadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxSize().background(Color(0xFF2E2E2E)).systemBarsPadding().imePadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 GlassTop("Sound", onClose) { GlassPill("Save", color = GlassGreen) { save() } }
                 Canvas(
-                    Modifier.fillMaxWidth().height(if (drawMode) 130.dp else 70.dp).background(Color(0xFF1E2027), RoundedCornerShape(12.dp))
+                    Modifier.fillMaxWidth().height(if (drawMode) 130.dp else 70.dp).background(Color(0xFF353535), RoundedCornerShape(3.dp))
                         .pointerInput(drawMode) { if (drawMode) detectTapGestures { o -> paint(o, size.width.toFloat(), size.height.toFloat(), true); endStroke() } }
                         .pointerInput(drawMode) {
                             if (drawMode) detectDragGestures(
@@ -310,10 +311,10 @@ internal fun SoundLabDialog(pkg: String, pluginId: String, onChange: (String) ->
                             bottom = size.height - top
                         }
                         val inside = !editMode || (c.toFloat() / columns in start..end)
-                        drawLine(if (inside) Color(0xFF306FD6) else Color(0xFF59616E), Offset(x, top), Offset(x, bottom), strokeWidth = 3f)
+                        drawLine(if (inside) Color(0xFF0074BD) else Color(0xFF59616E), Offset(x, top), Offset(x, bottom), strokeWidth = 3f)
                     }
                 }
-                if (message.isNotEmpty()) Text(message, color = Color(0xFF9AA6B8), fontSize = 13.sp)
+                if (message.isNotEmpty()) Text(message, color = Color(0xFFBDBDBD), fontSize = 13.sp)
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (mine) {
                         Act(Icons.Rounded.FileOpen, "Import from phone") { importer.launch(arrayOf("audio/*")) }
@@ -377,7 +378,7 @@ internal fun SoundLabDialog(pkg: String, pluginId: String, onChange: (String) ->
                     Act(Icons.Rounded.LibraryMusic, "My sounds", main = mine) { mine = !mine }
                 }
             }
-            return@Dialog
+            return@StudioToolsFrame
         }
         Column(Modifier.fillMaxSize().background(S_BACK).systemBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(
@@ -524,6 +525,7 @@ internal fun SoundLabDialog(pkg: String, pluginId: String, onChange: (String) ->
                 }
             }
             SText(message, Modifier.fillMaxWidth().background(S_PANEL).padding(horizontal = 8.dp, vertical = 4.dp))
+        }
         }
     }
 }

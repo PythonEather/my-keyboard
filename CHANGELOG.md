@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta26
+
+- **Roblox Studio look:** flat grey panels, square corners and a blue selection across Plugin Studio.
+- **Ribbon instead of the Menu page:** Scene, Code, Files, Log, Mesh, Import, Sprites, Textures, Shader, Sound, Voice, Patch and Shell are buttons at the top.
+- **All tools is back and on by default:** Sound, Textures, Voice, Sprites, Import, Shader, materials and 2D maps open with their full screens again (SFX maker, shader nodes, surface sliders, ground height tools). Switch to **Compact** for the small screens.
+- **Settings start open:** object settings, Terrain and the Sound "more" controls are shown without an extra tap.
+
 ## 12.3.0beta25
 
 - **One new look on every Studio page:** large rounded dark buttons, a bottom dock and a green Play button.
