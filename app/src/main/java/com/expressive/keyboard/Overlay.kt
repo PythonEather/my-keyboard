@@ -204,7 +204,9 @@ sealed interface OverlayItem {
         /** Back-face culling for the layer's mesh: triangles that face away from the camera are not shaded (counter-clockwise = front). */
         val cull: Boolean = false,
         /** Name of a tile set (kb.glTile): the layer draws every tile of the set, each its own mesh, instead of `mesh`. */
-        val tiles: String? = null
+        val tiles: String? = null,
+        /** 12.3.0 beta 31: ignore the Studio's orbit camera (the floating Game window). */
+        val gameCamera: Boolean = false
     ) : OverlayItem {
         val liveKey: String? get() = id?.let { GlSupport.liveKey(pluginId, it) }
     }

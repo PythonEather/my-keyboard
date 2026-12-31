@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta31
+
+- **Play while you edit:** press Play and the game runs in a floating Game window over the scene, with its own camera and touch controls. Drag it, resize it, or hide it.
+- **Blender-style mesh editor (landscape):** tool strip on the left, Vertex / Edge / Face on top, Outliner on the right.
+
 ## 12.3.0beta30
 
 - **AI tools work during Test:** play, screenshot and log tools now work on your real project id while you test the AI version.

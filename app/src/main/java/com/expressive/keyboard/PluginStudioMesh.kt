@@ -1,5 +1,7 @@
 package com.expressive.keyboard
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.heightIn
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -754,7 +756,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                     val wide = maxWidth > maxHeight
 
                     val viewport: @Composable (Modifier) -> Unit = { mod ->
-                        Box(mod.background(Color(0xFF262A31))) {
+                        Box(mod.background(Color(0xFF3D3D3D))) {
                             val creaseMap = remember(state.mesh, edgeLines, tab) { if (edgeLines && tab == 0 && state.mesh.faces.size <= BIG_MESH_FACES) MeshLook.creases(state.mesh) else null }
                             val gridColor = Color(0x33FFFFFF)
                             // the bottom layer: the reference picture, the floor grid and the axes (the GPU picture lies over it)
@@ -1769,10 +1771,51 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                         }
                     }
 
+                    // 12.3.0 beta 31: Blender's layout in landscape: tool strip left, select mode on top, outliner and properties right
+                    val any = state.sel.isNotEmpty()
                     if (wide) {
                         Row(Modifier.fillMaxSize()) {
-                            viewport(Modifier.weight(1f).fillMaxHeight())
-                            tools(Modifier.width(250.dp).fillMaxHeight())
+                            if (tab == 0) Column(
+                                Modifier.width(84.dp).fillMaxHeight().background(Color(0xFF2B2B2B)).verticalScroll(rememberScrollState()).padding(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                val w = Modifier.fillMaxWidth()
+                                MeshBtn(uiL("Move", "Двиг."), w, selected = gizmoMode == MeshGizmo.MOVE) { gizmoMode = MeshGizmo.MOVE }
+                                MeshBtn(uiL("Scale", "Разм."), w, selected = gizmoMode == MeshGizmo.SCALE) { gizmoMode = MeshGizmo.SCALE }
+                                MeshBtn(uiL("Extrude", "Выдавить"), w, enabled = any) { change { MeshOps.extrude(it, step) } }
+                                MeshBtn(uiL("Inset", "Врезка"), w, enabled = any) { change { MeshOps.inset(it, step, 0f) } }
+                                MeshBtn(uiL("Bevel", "Фаска"), w, enabled = any || edgeSel.isNotEmpty()) {
+                                    bevelEdges(if (edgeSel.isNotEmpty()) edgeSel.toList() else MeshPoints.sharp(state.mesh, state.sel, 35f))
+                                }
+                                MeshBtn(uiL("Loop cut", "Петля"), w, enabled = edgeSel.size == 1) { loopCut(edgeSel.first()) }
+                                MeshBtn(uiL("Delete", "Удалить"), w, enabled = any) { change { MeshOps.delete(it) } }
+                            }
+                            Column(Modifier.weight(1f).fillMaxHeight()) {
+                                if (tab == 0) Row(
+                                    Modifier.fillMaxWidth().background(Color(0xFF2B2B2B)).padding(horizontal = 4.dp, vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    MeshBtn(uiL("Vertex", "Точки"), Modifier.weight(1f), selected = pickMode == 1) { pickMode = 1 }
+                                    MeshBtn(uiL("Edge", "Рёбра"), Modifier.weight(1f), selected = pickMode == 2) { pickMode = 2 }
+                                    MeshBtn(uiL("Face", "Грани"), Modifier.weight(1f), selected = pickMode == 0) { pickMode = 0 }
+                                }
+                                viewport(Modifier.weight(1f).fillMaxWidth())
+                            }
+                            Column(Modifier.width(250.dp).fillMaxHeight()) {
+                                if (tab == 0 && state.mesh.parts.isNotEmpty()) Column(
+                                    Modifier.fillMaxWidth().heightIn(max = 96.dp).background(Color(0xFF282828)).verticalScroll(rememberScrollState()).padding(8.dp)
+                                ) {
+                                    Text(uiL("Outliner", "Структура"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                    state.mesh.parts.forEachIndexed { i, p ->
+                                        Text(
+                                            (if (i == activePart) "■ " else "□ ") + p.name,
+                                            Modifier.fillMaxWidth().clickable { activePart = i }.padding(vertical = 3.dp),
+                                            fontSize = 12.sp, color = if (i == activePart) Color(0xFFFF9D2E) else Color.White
+                                        )
+                                    }
+                                }
+                                tools(Modifier.weight(1f).fillMaxWidth())
+                            }
                         }
                     } else {
                         Column(Modifier.fillMaxSize()) {

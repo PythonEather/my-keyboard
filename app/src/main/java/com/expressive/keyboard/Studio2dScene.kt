@@ -607,7 +607,7 @@ internal fun Studio2dScene(
 
 /** Play: the running game drawn in the Scene view, with its touches, as the game screen shows it. */
 @Composable
-private fun Studio2dPlay(pluginId: String) {
+internal fun Studio2dPlay(pluginId: String, gameCamera: Boolean = false) {
     val tick = ScriptHost.studioTick
     val shown = ScriptHost.overlayItems
     val items = remember(tick, shown, pluginId) { ScriptHost.backgroundOf(pluginId) + ScriptHost.overlayOf(pluginId) }
@@ -635,7 +635,7 @@ private fun Studio2dPlay(pluginId: String) {
             }
         }
     ) {
-        GlItems(items)
+        GlItems(if (gameCamera) items.map { if (it is OverlayItem.Gl) it.copy(gameCamera = true) else it } else items)
         Canvas(Modifier.matchParentSize()) { drawOverlayItems(items, measurer, path) }
         if (items.isEmpty()) Text(
             uiL("Nothing is running yet. Tap Stop, tap Save & Run, then Play.", "Пока ничего не запущено. Стоп, Сохранить и запустить, затем Играть."),

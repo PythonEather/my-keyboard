@@ -1277,6 +1277,7 @@ private fun SceneViewport(
         }
         Box(Modifier.fillMaxSize()) {
             viewportUi(Modifier.fillMaxSize())
+            if (real && StudioRuntime.session) StudioGameWindow(plugin.id)
             val message = problems.firstOrNull()?.let { "$it" } ?: note
             if (message != null) Text(
                 message,
@@ -1378,7 +1379,10 @@ private fun SceneViewport(
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { explorerUi(true) }
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Box(Modifier.weight(1f).fillMaxWidth()) { viewportUi(Modifier.fillMaxSize()) }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        viewportUi(Modifier.fillMaxSize())
+                        if (real && StudioRuntime.session) StudioGameWindow(plugin.id)
+                    }
                     var viewMenu by remember { mutableStateOf(false) }
                     Box(Modifier.fillMaxWidth().padding(6.dp), contentAlignment = Alignment.Center) {
                         Acts {
