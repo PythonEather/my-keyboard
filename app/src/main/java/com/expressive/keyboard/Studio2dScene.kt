@@ -229,7 +229,7 @@ internal fun Studio2dScene(
                             Modifier.fillMaxSize().clipToBounds()
                                 .onSizeChanged {
                                     view = it
-                                    ScriptHost.studio2dView = floatArrayOf(it.width / density, it.height / density)
+                                    if (!StudioRuntime.session) ScriptHost.studio2dView = floatArrayOf(it.width / density, it.height / density)
                                 }
                                 .onGloballyPositioned { viewAt = it.positionInRoot() }
                                 .pointerInput(Unit) {
@@ -359,7 +359,7 @@ internal fun Studio2dScene(
                         )
                     }
     }
-    if (newPagesOn(androidx.compose.ui.platform.LocalContext.current) && !StudioRuntime.session) {
+    if (newPagesOn(androidx.compose.ui.platform.LocalContext.current)) {
         var sheet by remember { mutableStateOf("") }
         Column(Modifier.fillMaxSize().background(NextBack).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Acts {
@@ -437,8 +437,7 @@ internal fun Studio2dScene(
     }
 
     Box(Modifier.fillMaxSize().background(cs.surface)) {
-        if (StudioRuntime.session) Studio2dPlay(pluginId)
-        else Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
                     androidx.compose.foundation.layout.FlowRow(
                         Modifier.fillMaxWidth().background(cs.surfaceContainerHigh).padding(horizontal = 4.dp, vertical = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)

@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta32
+
+- **Resize the Game window:** drag the corner under the picture to any size.
+- **Game window in 2D and 2.5D:** Play keeps the map editor open and runs the game in the same window. Map edits reach the running game after Save and Run.
+
 ## 12.3.0beta31
 
 - **Play while you edit:** press Play and the game runs in a floating Game window over the scene, with its own camera and touch controls. Drag it, resize it, or hide it.

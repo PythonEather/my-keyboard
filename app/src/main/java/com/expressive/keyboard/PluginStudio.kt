@@ -573,11 +573,14 @@ internal fun PluginStudioDialog(
         }
         // 12.3.0 beta 16: a 2D or 2.5D project has its own Scene tab; 3D projects keep theirs
         val is2d = remember(pkg) { isPkg && Scene2d.isProject(pkg) }
-        if (is2d) Studio2dScene(
-            pkg = pkg, pluginId = plugin.id, editable = editable && loaded, atlasOpen = atlasEditing,
-            onOpenAtlas = { atlasEditing = true }, onChange = { pkg = it },
-            narrow = split && tab != 1
-        ) else if (isPkg) StudioSceneOrMaps(pkg, mapRequest, { mapRequest = null }, sceneTab) else sceneTab()
+        if (is2d) Box(Modifier.fillMaxSize()) {
+            Studio2dScene(
+                pkg = pkg, pluginId = plugin.id, editable = editable && loaded, atlasOpen = atlasEditing,
+                onOpenAtlas = { atlasEditing = true }, onChange = { pkg = it },
+                narrow = split && tab != 1
+            )
+            if (StudioRuntime.session) StudioGameWindow(plugin.id)
+        } else if (isPkg) StudioSceneOrMaps(pkg, mapRequest, { mapRequest = null }, sceneTab) else sceneTab()
     }
     val tabBody: @Composable () -> Unit = {
         when {
