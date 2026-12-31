@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta20
+
+- **Finger map editor, ground:** **Raise**, **Lower**, **Level**, **Smooth** and **Hill**, height 1 to 6. A drop of 2 or more is a cliff.
+- **Shapes:** **Brush**, **Fill**, **Box**, **Road line** and **Pick**, for paint and for ground.
+- **Eraser:** removes paint, or flattens the ground while a ground tool is chosen.
+- The editor shows heights as shading, cliff lines and numbers. **Save & Run** shows them in the game.
+- **MCP:** `scene2d_edit` can set ground `level`.
+
 ## 12.3.0beta19
 
 - **Animation:** **+ Frame** in the Atlas editor, onion skin, play with 1 to 30 fps. Pack sheet shows the `world:anim` line to copy.

@@ -2195,6 +2195,10 @@ end
                 end
             end
         end
+        for key, level in pairs(s.levels or {}) do
+            local x, y = string.match(key, "^(%d+),(%d+)$")
+            if x then world:setLevel(tonumber(x), tonumber(y), level) end
+        end
         local objects = {}
         for _, d in ipairs(s.objects or {}) do
             if d.visible ~= false then

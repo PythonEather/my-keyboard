@@ -1171,3 +1171,13 @@ kb.scene(layer, { look = { saturation = 0.8, vignette = 0.3 } })
 - Night sprite: `world:sprite({ x = 5, y = 5, sprite = cell, size = 1, glow = true })` over the building.
 - The pivot moves the picture inside its cell; anything pushed outside is cut and Pack sheet names it.
 - **Not tested.** Not compiled, run or tried on a phone.
+
+## 2D map editor: ground and shapes (12.3.0 beta 20)
+
+- **Finger map editor, ground:** **Raise**, **Lower**, **Level**, **Smooth** and **Hill**, height 1 to 6. A drop of 2 or more is a cliff.
+- **Shapes:** **Brush**, **Fill**, **Box**, **Road line** and **Pick**, for paint and for ground.
+- **Eraser:** removes paint, or flattens the ground while a ground tool is chosen.
+- The editor shows heights as shading, cliff lines and numbers. **Save & Run** shows them in the game.
+- **MCP:** `scene2d_edit` can set ground `level`.
+- `scenes2d/main.json` has `levels` ("x,y" to 1..6); `kb.world2d.load` applies them.
+- **Not tested.** Not compiled, run or tried on a phone.

@@ -18,7 +18,7 @@ internal object McpScene2d {
         val m = Scene2d.load(stored) ?: return "No readable ${Scene2d.PATH} yet. scene2d_edit makes it."
         val paints = m.tiles.values.groupingBy { it }.eachCount().entries.joinToString { "${it.key} x${it.value}" }
         val head = "${Scene2d.PATH}: ${if (m.iso) "iso (2.5D)" else "top (2D)"}, ${m.width}x${m.height} tiles of ${m.tile}, ground ${m.ground}" +
-            (if (m.ambient.isEmpty()) "" else ", night ${m.ambient}") + ". Painted tiles: ${paints.ifEmpty { "none" }}. Objects: ${m.objects.size}."
+            (if (m.ambient.isEmpty()) "" else ", night ${m.ambient}") + ". Painted tiles: ${paints.ifEmpty { "none" }}. Objects: ${m.objects.size}. Raised tiles: ${m.levels.size}."
         val rows = m.objects.take(200).joinToString("\n") { o ->
             val extra = when (o.type) {
                 "building" -> "w ${o.w} h ${o.h} tall ${o.tall} color ${o.color}"
@@ -52,7 +52,12 @@ internal object McpScene2d {
                     val x2 = p.optInt("x2", x).coerceIn(0, 127)
                     val y2 = p.optInt("y2", y).coerceIn(0, 127)
                     val value = p.optString("value").take(40)
-                    for (ty in minOf(y, y2)..maxOf(y, y2)) for (tx in minOf(x, x2)..maxOf(x, x2)) m = m.paint(tx, ty, value)
+                    val hasValue = p.has("value")
+                    if (!hasValue && !p.has("level")) bad("paint[$i] needs value or level.", "Nothing was changed.")
+                    if (value in Scene2d.TERRAIN) bad("paint[$i]: set heights with level.", "For example { x: 2, y: 2, x2: 8, y2: 6, level: 2 }.")
+                    val cells = m.box(x, y, x2, y2)
+                    if (hasValue) m = m.apply(cells, value, 0)
+                    if (p.has("level")) m = m.apply(cells, Scene2d.LEVEL, p.optInt("level").coerceIn(0, Scene2d.MAX_LEVEL))
                 }
             }
             val remove = a.optJSONArray("delete")
@@ -82,9 +87,9 @@ internal object McpScene2d {
         ) { a -> info(w, a) },
         McpTool(
             "scene2d_edit", "Edit a 2D or 2.5D scene",
-            "Adds, changes and deletes units, sprites, buildings and lights, paints tiles and sets the map. Needs the Write switch.",
-            """{"type":"object","properties":{"project":{"type":"string"},"mode":{"type":"string","enum":["top","iso"]},"width":{"type":"integer"},"height":{"type":"integer"},"ground":{"type":"string"},"ambient":{"type":"string"},"paint":{"type":"array","items":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"x2":{"type":"integer"},"y2":{"type":"integer"},"value":{"type":"string"}},"required":["x","y","value"]}},"objects":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"type":{"type":"string","enum":["unit","sprite","building","light"]},"x":{"type":"number"},"y":{"type":"number"},"sprite":{"type":"string"},"color":{"type":"string"},"size":{"type":"number"},"angle":{"type":"number"},"w":{"type":"integer"},"h":{"type":"integer"},"tall":{"type":"number"},"speed":{"type":"number"},"radius":{"type":"number"},"strength":{"type":"number"},"visible":{"type":"boolean"}}}},"delete":{"type":"array","items":{"type":"string"}}},"required":["project"]}""",
-            "Positions are tiles. An object with an id that exists is changed, only in the fields you send. A tile value is a colour like #RRGGBB, road, water or an atlas sprite name; an empty value removes the paint. sprite is the name of an Atlas sprite and shows after atlas_pack. ambient is a colour that darkens the map for night.",
+            "Adds, changes and deletes units, sprites, buildings and lights, paints tiles, raises ground and sets the map. Needs the Write switch.",
+            """{"type":"object","properties":{"project":{"type":"string"},"mode":{"type":"string","enum":["top","iso"]},"width":{"type":"integer"},"height":{"type":"integer"},"ground":{"type":"string"},"ambient":{"type":"string"},"paint":{"type":"array","items":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"x2":{"type":"integer"},"y2":{"type":"integer"},"value":{"type":"string"},"level":{"type":"integer"}},"required":["x","y"]}},"objects":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"type":{"type":"string","enum":["unit","sprite","building","light"]},"x":{"type":"number"},"y":{"type":"number"},"sprite":{"type":"string"},"color":{"type":"string"},"size":{"type":"number"},"angle":{"type":"number"},"w":{"type":"integer"},"h":{"type":"integer"},"tall":{"type":"number"},"speed":{"type":"number"},"radius":{"type":"number"},"strength":{"type":"number"},"visible":{"type":"boolean"}}}},"delete":{"type":"array","items":{"type":"string"}}},"required":["project"]}""",
+            "Positions are tiles. An object with an id that exists is changed, only in the fields you send. A tile value is a colour like #RRGGBB, road, water or an atlas sprite name; an empty value removes the paint. sprite is the name of an Atlas sprite and shows after atlas_pack. ambient is a colour that darkens the map for night. level (0 to 6) sets the ground height of a paint rectangle; 2 or more above a neighbour is a cliff units cannot climb.",
             readOnly = false
         ) { a -> edit(w, a) }
     )

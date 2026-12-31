@@ -4075,9 +4075,9 @@ Arguments (JSON schema):
 
 ### `scene2d_edit`
 
-Adds, changes and deletes units, sprites, buildings and lights, paints tiles and sets the map. Needs the Write switch.
+Adds, changes and deletes units, sprites, buildings and lights, paints tiles, raises ground and sets the map. Needs the Write switch.
 
-Positions are tiles. An object with an id that exists is changed, only in the fields you send. A tile value is a colour like #RRGGBB, road, water or an atlas sprite name; an empty value removes the paint. sprite is the name of an Atlas sprite and shows after atlas_pack. ambient is a colour that darkens the map for night.
+Positions are tiles. An object with an id that exists is changed, only in the fields you send. A tile value is a colour like #RRGGBB, road, water or an atlas sprite name; an empty value removes the paint. sprite is the name of an Atlas sprite and shows after atlas_pack. ambient is a colour that darkens the map for night. level (0 to 6) sets the ground height of a paint rectangle; 2 or more above a neighbour is a cliff units cannot climb.
 
 Arguments (JSON schema):
 
@@ -4126,12 +4126,14 @@ Arguments (JSON schema):
           },
           "value": {
             "type": "string"
+          },
+          "level": {
+            "type": "integer"
           }
         },
         "required": [
           "x",
-          "y",
-          "value"
+          "y"
         ]
       }
     },

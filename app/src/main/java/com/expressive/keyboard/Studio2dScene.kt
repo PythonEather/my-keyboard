@@ -53,6 +53,7 @@ import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import androidx.compose.ui.graphics.nativeCanvas
 import kotlin.math.roundToInt
 
 /*
@@ -65,6 +66,11 @@ private const val ROTATE = 1
 private const val SCALE = 2
 private const val PAINT = 3
 private const val ERASE = 4
+private const val BY_BRUSH = 0
+private const val BY_FILL = 1
+private const val BY_BOX = 2
+private const val BY_LINE = 3
+private const val BY_PICK = 4
 private val PAINT_BASICS = listOf("road", "water", "#4C8C3F", "#8A9A5B", "#C2B280", "#6B6F76", "#6D4C41", "#FFFFFF")
 
 private fun colorOf(text: String, fallback: Color = Color(0xFF888888)): Color =
@@ -92,7 +98,8 @@ internal fun Studio2dScene(
     var placeSprite by remember { mutableStateOf("") }
     var paintValue by remember { mutableStateOf("road") }
     var brushSize by remember { mutableIntStateOf(1) }
-    var bucket by remember { mutableStateOf(false) }
+    var shape by remember { mutableIntStateOf(BY_BRUSH) }
+    var high by remember { mutableIntStateOf(2) }
     var snap by remember { mutableStateOf(true) }
     var grid by remember { mutableStateOf(true) }
     var hierOpen by remember { mutableStateOf(true) }
@@ -194,7 +201,10 @@ internal fun Studio2dScene(
         val type = placeType ?: return
         if (type == "tile") {
             val t = toTile(at)
-            change(map.paint(floor(t.x).toInt(), floor(t.y).toInt(), placeSprite.ifEmpty { paintValue }))
+            val tx = floor(t.x).toInt()
+            val ty = floor(t.y).toInt()
+            val value = placeSprite.ifEmpty { paintValue }
+            change(if (value == Scene2d.HILL) map.hill(tx, ty, brushSize, high) else map.apply(map.square(tx, ty, 1), value, high))
             return
         }
         if (map.objects.size >= Scene2d.MAX_OBJECTS) { message = uiL("1000 objects is the limit.", "Максимум 1000 объектов."); return }
@@ -268,12 +278,34 @@ internal fun Studio2dScene(
                                         var moved = false
                                         var pinched = false
                                         var last = start
+                                        val done = HashSet<Int>()
+                                        val terrain = paintValue in Scene2d.TERRAIN
+                                        // the eraser takes paint away, or flattens when a terrain tool is chosen
+                                        val value = if (tool != ERASE) paintValue else if (terrain) Scene2d.LEVEL else ""
+                                        val target2 = if (tool == ERASE) 0 else high
+                                        val fromX = floor(startTile.x).toInt()
+                                        val fromY = floor(startTile.y).toInt()
                                         fun brush(p: Offset) {
                                             val t = toTile(p)
-                                            val value = if (tool == ERASE) "" else paintValue
                                             val tx = floor(t.x).toInt()
                                             val ty = floor(t.y).toInt()
-                                            map = if (bucket && tool == PAINT) map.fill(tx, ty, value) else map.paintArea(tx, ty, brushSize, value)
+                                            if (shape == BY_PICK && tool == PAINT) {
+                                                if (terrain) high = before.level(tx, ty).coerceAtLeast(1)
+                                                else before.tiles["$tx,$ty"]?.let { paintValue = it }
+                                                return
+                                            }
+                                            map = when {
+                                                shape == BY_BOX -> before.apply(before.box(fromX, fromY, tx, ty), if (value == Scene2d.HILL) Scene2d.RAISE else value, target2)
+                                                shape == BY_LINE -> before.apply(before.line(fromX, fromY, tx, ty, brushSize), if (value == Scene2d.HILL) Scene2d.RAISE else value, target2)
+                                                value == Scene2d.HILL -> map.hill(tx, ty, brushSize, high)
+                                                shape == BY_FILL -> if (done.isNotEmpty()) map else {
+                                                    val cells = map.region(tx, ty, terrain)
+                                                    done.addAll(cells)
+                                                    map.apply(cells, value, target2)
+                                                }
+                                                // one stroke changes a tile once, so Raise does not shoot up under a resting finger
+                                                else -> map.apply(map.square(tx, ty, brushSize).filter { done.add(it) }, value, target2)
+                                            }
                                         }
                                         while (true) {
                                             val event = awaitPointerEvent()
@@ -335,6 +367,7 @@ internal fun Studio2dScene(
                                             else if (painting) { brush(start) }
                                             else selected = hit(start)?.id
                                         }
+                                        if (painting && shape == BY_PICK) shape = BY_BRUSH
                                         if (map != before) {
                                             // a drag or a paint stroke is one undo step ("place" has already made its own)
                                             if (placeType == null || moved) {
@@ -413,14 +446,26 @@ internal fun Studio2dScene(
                 }
             }
             if (projOpen && !fullView) Column(Modifier.fillMaxWidth().background(cs.surfaceContainer).padding(4.dp)) {
-                val painting = tool == PAINT && placeType == null
+                val painting = (tool == PAINT || tool == ERASE) && placeType == null
+                if (painting) Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val shapes = listOf(uiL("Brush", "Кисть"), uiL("Fill", "Заливка"), uiL("Box", "Блок"), uiL("Road line", "Линия"), uiL("Pick", "Пипетка"))
+                    shapes.forEachIndexed { i, label -> Chip(label, shape == i) { shape = i } }
+                    Label(uiL("Ground:", "Земля:"))
+                    val names = listOf(uiL("▲ Raise", "▲ Выше"), uiL("▼ Lower", "▼ Ниже"), uiL("= Level", "= Уровень"), uiL("≈ Smooth", "≈ Сгладить"), uiL("⛰ Hill", "⛰ Холм"))
+                    Scene2d.TERRAIN.forEachIndexed { i, value -> Chip(names[i], paintValue == value) { paintValue = value } }
+                    Chip("−", false) { if (high > 1) high-- }
+                    Label(uiL("height $high", "высота $high"))
+                    Chip("+", false) { if (high < Scene2d.MAX_LEVEL) high++ }
+                }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
                     Label(tr("Project") + " · " + if (painting) uiL("paint with:", "красить:") else uiL("add:", "добавить:"))
                     if (painting) {
                         Chip("−", false) { if (brushSize > 1) brushSize-- }
                         Label("$brushSize×$brushSize")
                         Chip("+", false) { if (brushSize < 9) brushSize++ }
-                        Chip(uiL("Fill", "Заливка"), bucket) { bucket = !bucket }
                         for (value in PAINT_BASICS) Box(
                             Modifier.height(28.dp).background(tileColor(value), RoundedCornerShape(3.dp))
                                 .border(if (paintValue == value) 2.dp else 0.dp, if (paintValue == value) Color.White else Color.Transparent)
@@ -547,6 +592,35 @@ private fun DrawScope.drawMap(
         val picture = pictures[value]
         if (picture != null) laid(picture, a, b - a, d - a)
         else quad(path, a, b, at(x + 1f, y + 1f), d, tileColor(value))
+    }
+    // heights: lighter the higher, a line where the ground drops (thick brown for a cliff), the number when zoomed in
+    val number = android.graphics.Paint().apply {
+        color = android.graphics.Color.WHITE
+        textSize = map.tile * zoom * 0.4f
+        textAlign = android.graphics.Paint.Align.CENTER
+        isAntiAlias = true
+    }
+    for ((key, level) in map.levels) {
+        val x = key.substringBefore(',').toInt()
+        val y = key.substringAfter(',').toInt()
+        val a = at(x.toFloat(), y.toFloat())
+        if (a.x < -margin || a.y < -margin || a.x > size.width + margin || a.y > size.height + margin) continue
+        val b = at(x + 1f, y.toFloat())
+        val c = at(x + 1f, y + 1f)
+        val d = at(x.toFloat(), y + 1f)
+        quad(path, a, b, c, d, Color.White.copy(alpha = 0.07f * level))
+        fun edge(nx: Int, ny: Int, from: Offset, to: Offset) {
+            val drop = level - map.level(nx, ny)
+            if (drop > 0) drawLine(if (drop >= 2) Color(0xFF4A2E1F) else Color(0x99000000), from, to, if (drop >= 2) 6f else 2f)
+        }
+        edge(x, y - 1, a, b)
+        edge(x + 1, y, b, c)
+        edge(x, y + 1, d, c)
+        edge(x - 1, y, a, d)
+        if (map.tile * zoom >= 28f) {
+            val middle = at(x + 0.5f, y + 0.5f)
+            drawContext.canvas.nativeCanvas.drawText("$level", middle.x, middle.y + number.textSize * 0.35f, number)
+        }
     }
     if (grid) {
         val faint = Color(0x35000000)
