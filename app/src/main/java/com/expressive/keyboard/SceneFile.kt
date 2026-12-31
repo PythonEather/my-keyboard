@@ -183,6 +183,9 @@ object SceneFile {
         if (r.look != SceneLook()) m["look"] = r.look.toValue()
     }
 
+    /** 12.3.0 beta 24: the fields of one object, for Copy in the editor. */
+    internal fun fieldsOf(o: SceneObject): Map<String, Any?> = obj(o, emptyMap()).filterKeys { it != "id" }
+
     private fun obj(o: SceneObject, slots: Map<String, SceneMaterial>): Map<String, Any?> {
         val m = LinkedHashMap<String, Any?>()
         m["id"] = o.id

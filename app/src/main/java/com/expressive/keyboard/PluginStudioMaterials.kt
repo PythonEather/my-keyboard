@@ -1,5 +1,8 @@
 package com.expressive.keyboard
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -82,6 +85,46 @@ internal fun MaterialStrip(
     val canApply = editable && listing != null && t != null && openShader != null
     val canRemove = editable && listing != null && t != null
 
+    if (newPagesOn(androidx.compose.ui.platform.LocalContext.current)) {
+        Column(modifier.width(170.dp).background(NextBack).verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Materials", color = Color.White, fontSize = 16.sp)
+            if (listing == null) Text(parsed?.second ?: "Open a scene file from Files first.", color = Color(0xFF9AA6B8), fontSize = 12.sp)
+            else {
+                Text("1. Pick a thing", color = Color(0xFF9AA6B8), fontSize = 12.sp)
+                for (m in listing.slots) Act(Icons.Rounded.Palette, m.name, main = t == "s:" + m.name) { pickedSlot = m.name; target = "s:" + m.name; pickShader(m.shader) }
+                for (o in listing.objects) Act(Icons.Rounded.ViewInAr, o.id, main = t == "o:" + o.id) { pickedObj = o.id; target = "o:" + o.id; pickShader(o.shader) }
+                Text("2. Change it", color = Color(0xFF9AA6B8), fontSize = 12.sp)
+                Act(Icons.Rounded.AutoAwesome, "Use shader", main = canApply, enabled = canApply) {
+                    val sh = openShader ?: return@Act
+                    val tt = t ?: return@Act
+                    change { p, x -> if (tt.startsWith("s:")) MaterialList.useOnSlot(p, x, tt.substring(2), sh) else MaterialList.useOnObject(p, x, tt.substring(2), sh) }
+                }
+                Act(Icons.Rounded.Block, "No shader", enabled = canRemove) {
+                    val tt = t ?: return@Act
+                    change { p, x -> if (tt.startsWith("s:")) MaterialList.useOnSlot(p, x, tt.substring(2), null) else MaterialList.useOnObject(p, x, tt.substring(2), null) }
+                }
+                Act(Icons.Rounded.Add, "New material", enabled = editable && openShader != null) {
+                    val sh = openShader ?: return@Act
+                    change { p, x -> val r = MaterialList.newSlot(p, x, sh); pickedSlot = r.first; target = "s:" + r.first; r.second }
+                }
+                Act(Icons.Rounded.Download, "Put in slot", enabled = editable && pickedObj != null && pickedSlot != null) {
+                    val o = pickedObj ?: return@Act
+                    val m = pickedSlot ?: return@Act
+                    change { p, x -> MaterialList.giveToSlot(p, x, o, m) }
+                }
+                for ((field, label) in listOf("normalMap" to "Bump picture", "envMap" to "Mirror picture")) Box {
+                    Act(Icons.Rounded.Image, label, enabled = canRemove) { menuField = field }
+                    PictureMenu(menuField == field, pictureFiles, onDismiss = { menuField = null }) { pic ->
+                        val tt = t ?: return@PictureMenu
+                        change { p, x -> if (tt.startsWith("s:")) MaterialList.pictureOnSlot(p, x, tt.substring(2), field, pic) else MaterialList.pictureOnObject(p, x, tt.substring(2), field, pic) }
+                    }
+                }
+                note?.let { Text(it, color = Color.White, fontSize = 12.sp) }
+            }
+        }
+        return
+    }
+
     Column(modifier.width(STRIP_W).background(cs.surfaceContainerLow)) {
         Text(
             uiL("Materials", "Материалы"), Modifier.fillMaxWidth().background(cs.surfaceContainerHigh).padding(horizontal = 8.dp, vertical = 5.dp),
@@ -89,7 +132,7 @@ internal fun MaterialStrip(
         )
         if (sceneFile == null || listing == null) {
             Text(
-                parsed?.second?.let { "⚠ $it" } ?: uiL(
+                parsed?.second ?: uiL(
                     "No scene file is open. Open one in the Files tab: this list shows its materials and objects.",
                     "Файл сцены не открыт. Откройте его во вкладке Files: здесь будут его материалы и объекты."
                 ),
@@ -120,7 +163,7 @@ internal fun MaterialStrip(
             }
         }
         Text(
-            note ?: (if (t == null) uiL("Tap a slot or an object.", "Выберите слот или объект.") else "→ $targetName"),
+            note ?: (if (t == null) uiL("Tap a slot or an object.", "Выберите слот или объект.") else "$targetName"),
             Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall,
             color = cs.onSurfaceVariant, maxLines = 3
         )
@@ -198,7 +241,7 @@ private fun StripButton(label: String, enabled: Boolean, modifier: Modifier, onC
 /** 12.2.0 beta 75: the list of the project's pictures under the Normal map / Env map buttons. [onPick] gets the file, or "" for none. */
 @Composable
 private fun PictureMenu(open: Boolean, files: List<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
+    KitMenu(expanded = open, onDismissRequest = onDismiss) {
         DropdownMenuItem(text = { Text(uiL("none", "нет"), fontSize = 12.sp) }, onClick = { onDismiss(); onPick("") })
         if (files.isEmpty()) {
             DropdownMenuItem(text = { Text(uiL("no pictures in the project", "в проекте нет картинок"), fontSize = 12.sp) }, enabled = false, onClick = {})

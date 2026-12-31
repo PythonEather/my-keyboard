@@ -251,6 +251,56 @@ internal fun VoiceActingDialog(project: String, onKeep: suspend (String, ByteArr
         onDismissRequest = { cancelTake(); onClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
+        if (newPagesOn(context)) {
+            Column(Modifier.fillMaxSize().background(NextBack).systemBarsPadding().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Acts {
+                    Act(Icons.Rounded.Close, "Close") { cancelTake(); onClose() }
+                    Text("Voice  " + all.count { it.status == VoiceDirector.Status.KEPT } + " of " + all.size + " kept", color = Color.White, fontSize = 18.sp)
+                }
+                Column(Modifier.weight(1f).fillMaxWidth().background(NextCard, RoundedCornerShape(18.dp)).verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (line == null) Text(if (all.isEmpty()) "No line yet. Ask your AI to send one with voice_line." else "All lines are done.", color = Color.White, fontSize = 22.sp)
+                    else {
+                        Text("Say this:", color = Color(0xFF9AA6B8), fontSize = 13.sp)
+                        Text(line.text, color = Color.White, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold)
+                        if (line.note.isNotEmpty()) Text("How: " + line.note, color = Color.White, fontSize = 16.sp)
+                        if (line.feedback.isNotEmpty()) Text("AI said: " + line.feedback, color = Color.White, fontSize = 16.sp)
+                        if (line.status == VoiceDirector.Status.DRAFT) Text(levelAdvice(line.stats?.level ?: ""), color = Color(0xFF9AA6B8), fontSize = 14.sp)
+                    }
+                }
+                if (message.isNotEmpty()) Text(message, color = Color(0xFFFF7A7A), fontSize = 13.sp)
+                if (line != null && line.status == VoiceDirector.Status.WAITING) {
+                    val lineId by rememberUpdatedState(line.id)
+                    if (recording) VoiceWave(levels, V_RED, Modifier.fillMaxWidth().height(56.dp))
+                    Box(
+                        Modifier.size(104.dp).clip(RoundedCornerShape(52.dp)).background(V_RED).pointerInput(Unit) {
+                            detectTapGestures(onPress = {
+                                if (recording && latched) finish()
+                                else if (!recording) {
+                                    begin(lineId)
+                                    if (recording) {
+                                        val t0 = SystemClock.uptimeMillis()
+                                        tryAwaitRelease()
+                                        if (recording && !latched) { if (SystemClock.uptimeMillis() - t0 < 350L) latched = true else finish() }
+                                    }
+                                }
+                            })
+                        },
+                        contentAlignment = Alignment.Center
+                    ) { Icon(if (recording) Icons.Rounded.Stop else Icons.Rounded.Mic, "Record", Modifier.size(48.dp), tint = Color.White) }
+                    Text(if (recording) "Tap or let go to stop" else "Hold and speak", color = Color.White, fontSize = 15.sp)
+                    if (recording) Act(Icons.Rounded.Delete, "Cancel") { cancelTake() }
+                    else Act(Icons.Rounded.SkipNext, "Skip line") { VoiceDirector.skip(line.id) }
+                } else if (line != null) {
+                    val draft = VoiceDirector.draft(line.id)
+                    Acts {
+                        Act(if (playing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, if (playing) "Stop" else "Listen", enabled = draft != null) { if (playing) stopPlayer() else if (draft != null) play(draft) }
+                        Act(Icons.Rounded.Replay, "Again", enabled = !saving) { stopPlayer(); VoiceDirector.retake(line.id) }
+                        Act(Icons.Rounded.Check, "Keep", main = true, enabled = draft != null && !saving) { keep(line) }
+                    }
+                }
+            }
+            return@Dialog
+        }
         Column(
             Modifier.fillMaxSize().background(V_BG).systemBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)

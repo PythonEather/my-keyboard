@@ -259,18 +259,7 @@ private fun decodeReference(ctx: Context, uri: Uri): ImageBitmap? = runCatching 
 
 @Composable
 private fun MeshBtn(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, selected: Boolean = false, onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Box(
-        modifier.height(34.dp).clip(RoundedCornerShape(4.dp))
-            .background(if (selected) cs.primary else cs.surfaceVariant)
-            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 6.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text, fontSize = 12.sp, maxLines = 1,
-            color = if (selected) cs.onPrimary else if (enabled) cs.onSurface else cs.onSurface.copy(alpha = 0.38f)
-        )
-    }
+    KitButton(text, modifier, selected, enabled, onClick)
 }
 
 @Composable

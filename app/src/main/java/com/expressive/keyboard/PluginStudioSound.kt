@@ -19,6 +19,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -57,11 +59,7 @@ private fun SText(text: String, modifier: Modifier = Modifier, color: Color = S_
 
 @Composable
 private fun SBtn(text: String, selected: Boolean = false, onClick: () -> Unit) {
-    Box(
-        Modifier.height(28.dp).background(if (selected) S_PICK else Color(0xFF505050), RoundedCornerShape(3.dp))
-            .clickable(onClick = onClick).padding(horizontal = 8.dp),
-        contentAlignment = Alignment.Center
-    ) { SText(text, color = Color.White) }
+    KitButton(text, selected = selected, onClick = onClick)
 }
 
 @Composable
@@ -272,12 +270,127 @@ internal fun SoundLabDialog(pkg: String, pluginId: String, onChange: (String) ->
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
+        // 12.3.0 beta 25: the new Sound screen, made for a phone held upright; on with "New pages"
+        if (context.getSharedPreferences("pocketlight_editor", Context.MODE_PRIVATE).getBoolean("newPages", false)) {
+            var mine by remember { mutableStateOf(false) }
+            var more by remember { mutableStateOf(false) }
+            val done = { generate(params) }
+            Column(Modifier.fillMaxSize().background(Color(0xFF11151C)).systemBarsPadding().imePadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Act(Icons.Rounded.Close, "Close") { onClose() }
+                    Text("Sound", Modifier.weight(1f), color = Color.White, fontSize = 20.sp)
+                    Act(Icons.Rounded.Save, "Save", main = true) { save() }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Act(Icons.Rounded.AutoAwesome, "Make", main = !editMode && !drawMode) { editMode = false; drawMode = false }
+                    Act(Icons.Rounded.Gesture, "Draw", main = drawMode) {
+                        editMode = false; drawMode = true
+                        if (params.type != "custom") generate(SoundLab.preset("custom").copy(volume = params.volume))
+                    }
+                    Act(Icons.Rounded.ContentCut, "Cut", main = editMode) { editMode = true; drawMode = false }
+                }
+                Canvas(
+                    Modifier.fillMaxWidth().height(if (drawMode) 180.dp else 100.dp).background(Color(0xFF1C232F), RoundedCornerShape(12.dp))
+                        .pointerInput(drawMode) { if (drawMode) detectTapGestures { o -> paint(o, size.width.toFloat(), size.height.toFloat(), true); endStroke() } }
+                        .pointerInput(drawMode) {
+                            if (drawMode) detectDragGestures(
+                                onDragStart = { o -> paint(o, size.width.toFloat(), size.height.toFloat(), true) },
+                                onDrag = { c, _ -> c.consume(); paint(c.position, size.width.toFloat(), size.height.toFloat(), false) },
+                                onDragEnd = { endStroke() },
+                                onDragCancel = { endStroke() }
+                            )
+                        }
+                ) {
+                    // Draw shows one cycle of the wave, the other two show the whole sound
+                    val wave = params.wave ?: SoundLab.shape("sine")
+                    val d = sound.data
+                    val columns = max(1, (size.width / 4f).toInt())
+                    for (c in 0 until columns) {
+                        val x = c * 4f + 2f
+                        var top: Float
+                        var bottom: Float
+                        if (drawMode) {
+                            val v = wave[(c * wave.size / columns).coerceIn(0, wave.size - 1)]
+                            top = (1f - v) / 2f * size.height
+                            bottom = size.height / 2f
+                        } else {
+                            var m = 0f
+                            var i = (c.toLong() * d.size / columns).toInt()
+                            val to = ((c + 1L) * d.size / columns).toInt()
+                            while (i < to) { m = max(m, abs(d[i])); i += 4 }
+                            top = size.height / 2f - max(1f, m * size.height / 2f)
+                            bottom = size.height - top
+                        }
+                        val inside = !editMode || (c.toFloat() / columns in start..end)
+                        drawLine(if (inside) Color(0xFF3B82F6) else Color(0xFF59616E), Offset(x, top), Offset(x, bottom), strokeWidth = 3f)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Act(Icons.Rounded.PlayArrow, "Play", main = true) { play(sound) }
+                    Act(Icons.Rounded.Stop, "Stop") { stop() }
+                    Act(Icons.Rounded.LibraryMusic, "My sounds", main = mine) { mine = !mine }
+                }
+                if (message.isNotEmpty()) Text(message, color = Color(0xFF9AA6B8), fontSize = 13.sp)
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (mine) {
+                        Act(Icons.Rounded.FileOpen, "Import from phone") { importer.launch(arrayOf("audio/*")) }
+                        Act(Icons.Rounded.FileDownload, "Export to phone") { exporter.launch("${name.ifBlank { "sound" }}.wav") }
+                        for (e in sounds) Act(Icons.Rounded.MusicNote, e.path.substringAfterLast('/'), main = e.path == opened) {
+                            val bytes = PluginPackage.bytes(pkg, e.path)
+                            if (bytes == null) message = "This big file is kept on disk. Use Import to open a copy."
+                            else { load(e.path, e.path.substringAfterLast('/')) { decodeBytes(context, bytes) }; mine = false }
+                        }
+                    } else if (editMode) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Act(Icons.Rounded.ContentCut, "Trim") { change("trim") }
+                            Act(Icons.Rounded.TrendingUp, "Fade in") { change("fade_in") }
+                            Act(Icons.Rounded.TrendingDown, "Fade out") { change("fade_out") }
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Act(Icons.Rounded.SwapHoriz, "Reverse") { change("reverse") }
+                            Act(Icons.Rounded.GraphicEq, "Echo") { change("echo") }
+                            Act(Icons.Rounded.VolumeUp, "Make loud") { change("normalize") }
+                            Act(Icons.Rounded.Undo, "Undo") {
+                                history.lastOrNull()?.let { sound = it.first; recipe = it.second; it.second?.let { v -> params = v }; history = history.dropLast(1) }
+                            }
+                        }
+                        NextSlider("Cut from", start, 0f..1f) { start = it.coerceAtMost(end - 0.01f) }
+                        NextSlider("Cut to", end, 0f..1f) { end = it.coerceAtLeast(start + 0.01f) }
+                        NextSlider("Speed", speed, 0.5f..2f) { speed = it }
+                        Act(Icons.Rounded.Speed, "Apply speed") { change("speed", speed) }
+                        NextSlider("Volume", volume, 0f..2f) { volume = it }
+                        Act(Icons.Rounded.VolumeUp, "Apply volume") { change("volume", volume) }
+                    } else {
+                        if (!drawMode) SoundLab.TYPES.chunked(3).forEach { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (t in row) Act(Icons.Rounded.MusicNote, t.replaceFirstChar { it.uppercase() }, main = params.type == t) { generate(SoundLab.preset(t)) }
+                            }
+                        } else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (shape in SoundLab.SHAPES) Act(Icons.Rounded.GraphicEq, shape.replaceFirstChar { it.uppercase() }) { reshape(SoundLab.shape(shape)) }
+                        }
+                        Act(Icons.Rounded.Casino, "Surprise me") { generate(SoundLab.random(params.type).copy(wave = params.wave, sweep = params.sweep)) }
+                        NextSlider("Length", params.length, 0.02f..3f, done) { params = params.copy(length = it) }
+                        NextSlider("Pitch (low to high)", params.pitch, 0f..1f, done) { params = params.copy(pitch = it) }
+                        NextSlider("Volume", params.volume, 0f..1f, done) { params = params.copy(volume = it) }
+                        Act(Icons.Rounded.Tune, if (more) "Less" else "More") { more = !more }
+                        if (more) {
+                            NextSlider("Punch", params.punch, 0f..1f, done) { params = params.copy(punch = it) }
+                            NextSlider("Noise", params.noise, 0f..(if (params.type == "whoosh") SoundLab.WHOOSH_NOISE_MAX else SoundLab.NOISE_MAX), done) { params = params.copy(noise = it) }
+                            NextSlider("Fade", params.decay, 0f..1f, done) { params = params.copy(decay = it) }
+                        }
+                    }
+                    Text("Name", color = Color.White, fontSize = 13.sp)
+                    Box1(name, "Type a name", Modifier.fillMaxWidth()) { name = it.take(40) }
+                }
+            }
+            return@Dialog
+        }
         Column(Modifier.fillMaxSize().background(S_BACK).systemBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(
                 Modifier.fillMaxWidth().height(38.dp).background(S_PANEL).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically
             ) {
-                SBtn("✕") { onClose() }
+                SBtn("Close") { onClose() }
                 SText("Sound Lab")
                 SBtn(uiL("SFX maker", "Эффекты"), !editMode && !drawMode) { editMode = false; drawMode = false }
                 SBtn(uiL("Draw wave", "Рисовать волну"), drawMode) {
@@ -287,8 +400,8 @@ internal fun SoundLabDialog(pkg: String, pluginId: String, onChange: (String) ->
                 }
                 SBtn(uiL("Edit wave", "Правка"), editMode) { editMode = true; drawMode = false }
                 Spacer(Modifier.width(8.dp))
-                SBtn("▶ " + uiL("Play", "Играть"), true) { play(sound) }
-                SBtn("■ " + uiL("Stop", "Стоп")) { stop() }
+                SBtn(uiL("Play", "Играть"), true) { play(sound) }
+                SBtn(uiL("Stop", "Стоп")) { stop() }
                 SBtn(uiL("Loop", "Повтор"), loop) { loop = !loop; player?.isLooping = loop }
                 SBtn(uiL("Import", "Импорт")) { importer.launch(arrayOf("audio/*")) }
                 SBtn(uiL("Export WAV", "Экспорт WAV")) { exporter.launch("${name.ifBlank { "sound" }}.wav") }

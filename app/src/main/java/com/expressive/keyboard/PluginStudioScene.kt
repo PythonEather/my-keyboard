@@ -216,12 +216,12 @@ internal fun StudioSceneTab(
                     Box(Modifier.weight(1f).fillMaxHeight().background(cs.surface)) { sidePanel() }
                 }
             } else if (layer == null) {
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp).padding(top = if (simple) 56.dp else 0.dp)) {
                     NoSceneForImport(plugin.id)
                     if (sceneFile != null) {
                         Text(sceneFile.path, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
-                        fileProblems.forEach { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
-                        TextButton(onClick = onCloseSceneFile) { Text(tr("Close the scene file")) }
+                        fileProblems.forEach { Text("$it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
+                        KitSoftBtn(onClick = onCloseSceneFile) { Text(tr("Close the scene file")) }
                     } else Text(
                         tr("No 3D scene is running for this plugin. A scene appears when the plugin sends kb.overlay([...]) with a gl element that has scene: { … }. Turn the plugin on and open the keyboard once, then come back."),
                         style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant
@@ -247,8 +247,8 @@ internal fun StudioSceneTab(
             NoSceneForImport(plugin.id)
             if (sceneFile != null) {
                 Text(sceneFile.path, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
-                fileProblems.forEach { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
-                TextButton(onClick = onCloseSceneFile) { Text(tr("Close the scene file")) }
+                fileProblems.forEach { Text("$it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
+                KitSoftBtn(onClick = onCloseSceneFile) { Text(tr("Close the scene file")) }
             } else Text(
                 tr("No 3D scene is running for this plugin. A scene appears when the plugin sends kb.overlay([...]) with a gl element that has scene: { … }. Turn the plugin on and open the keyboard once, then come back."),
                 style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant
@@ -841,15 +841,13 @@ private fun SceneViewport(
         if (layers.size > 1) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 layers.forEach { l ->
-                    FilterChip(selected = l.id == layer.id, onClick = { onPickLayer(l.id) }, label = { Text(l.id ?: "layer") })
+                    KitChip(selected = l.id == layer.id, onClick = { onPickLayer(l.id) }, label = { Text(l.id ?: "layer") })
                 }
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(selected = !useSceneCamera, onClick = { useSceneCamera = false; camTick++ }, label = { Text(tr("Orbit view")) },
-                leadingIcon = { Icon(Icons.Rounded.ViewInAr, null, Modifier.size(16.dp)) })
-            FilterChip(selected = useSceneCamera, onClick = { useSceneCamera = true; camTick++ }, label = { Text(tr("Plugin camera")) },
-                leadingIcon = { Icon(Icons.Rounded.Videocam, null, Modifier.size(16.dp)) })
+            KitChip(selected = !useSceneCamera, onClick = { useSceneCamera = false; camTick++ }, label = { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Icon(Icons.Rounded.ViewInAr, null, Modifier.size(16.dp)); Text(tr("Orbit view")) } })
+            KitChip(selected = useSceneCamera, onClick = { useSceneCamera = true; camTick++ }, label = { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Icon(Icons.Rounded.Videocam, null, Modifier.size(16.dp)); Text(tr("Plugin camera")) } })
             Spacer(Modifier.weight(1f))
             IconButton(onClick = {
                 holder.orbit = ScenePreview.frameAll(shown, cache, holder.orbit ?: ScenePreview.OrbitCamera())
@@ -1090,7 +1088,7 @@ private fun SceneViewport(
                 }
             }
             if (real && !useSceneCamera && freeCam) {
-                Row(Modifier.align(Alignment.BottomStart).padding(12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = if (docked && simple) 72.dp else 12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StudioJoystick(onStick = { x, y -> stickX = x; stickY = y })
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         StudioHoldButton(up = true) { on -> stickUp = if (on) 1f else 0f }
@@ -1111,7 +1109,7 @@ private fun SceneViewport(
                 ) { Text(dragging62.first.substringAfterLast('/'), color = Color.White, fontSize = 12.sp, maxLines = 1) }
             }
             // the X: lets go of the selected object
-            if (selected != null) {
+            if (selected != null && !(docked && simple)) {
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(10.dp).size(36.dp).clip(CircleShape).background(Color(0x99000000))
                         .clickable { selected = null; note = null },
@@ -1122,17 +1120,17 @@ private fun SceneViewport(
             Text(
                 (if (real && StudioRuntime.playing) tr("playing") else if (real && studioOwned) tr("edit mode") else if (isLive()) tr("live") else tr("not running: first state")) + " · " + shown.objects.size + " " + tr("objects") +
                     (if (!real && f != null && f.drawn >= 0 && f.triangles > 45_000) " · " + tr("thinned out for speed") else ""),
-                Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color(0x66000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                Modifier.align(Alignment.BottomEnd).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = if (docked && simple) 72.dp else 8.dp).background(Color(0x66000000), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                 color = Color.White, style = MaterialTheme.typography.labelSmall
             )
             // 12.2.0 beta 37: the flicker warning, small, at the top left; a tap shows a few of the pairs
             val fl = flicker
             if (fl != null && fl.any) {
                 Column(
-                    Modifier.align(Alignment.TopStart).padding(6.dp).background(Color(0xCC4A3200), RoundedCornerShape(6.dp))
+                    Modifier.align(Alignment.TopStart).padding(start = 6.dp, end = 6.dp, bottom = 6.dp, top = if (docked && simple) 64.dp else 6.dp).background(Color(0xCC4A3200), RoundedCornerShape(6.dp))
                         .clickable { flickOpen = !flickOpen }.padding(horizontal = 5.dp, vertical = 2.dp)
                 ) {
-                    Text(fl.badge(), color = Color(0xFFFFD27A), fontSize = 9.sp, lineHeight = 11.sp)
+                    Text(if (docked && simple && !flickOpen && fl.objects > 0) "" + fl.objects + " flicker" else fl.badge(), color = Color(0xFFFFD27A), fontSize = 9.sp, lineHeight = 11.sp)
                     if (flickOpen) Text(fl.detail(), color = Color.White, fontSize = 9.sp, lineHeight = 11.sp)
                 }
             }
@@ -1240,63 +1238,94 @@ private fun SceneViewport(
     }
     val problems = remember(tick, frame) { cache.problemList() }
     if (docked && simple) {
-        // ---- 12.3.0 beta 23: the simple editor
+        // ---- 12.3.0 beta 24: the simple editor: the scene fills the screen, everything else floats over it
         var panel by remember { mutableStateOf<String?>(null) }
         var cameraMenu by remember { mutableStateOf(false) }
+        var more by remember(selected) { mutableStateOf(false) }
         // the terrain brush is switched on in the Add panel only, so it never stays on where it cannot be switched off
         LaunchedEffect(panel) { if (panel != "add") brush = -1 }
-        // picking an object shows its settings (the Add panel stays, to place more and to paint terrain)
+        // picking an object shows its card (the Add panel stays, to place more and to paint terrain)
         LaunchedEffect(selected) { if (selected != null && panel != "add") panel = null }
         val side = panel ?: if (selected != null) "object" else null
         fun toggle(name: String) { panel = if (panel == name) null else name }
-        Row(Modifier.fillMaxSize()) {
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    viewportUi(Modifier.fillMaxSize())
-                    val message = problems.firstOrNull()?.let { "⚠ $it" } ?: note
-                    if (message != null) Text(
-                        message,
-                        Modifier.align(Alignment.TopCenter).padding(top = 48.dp, start = 8.dp, end = 8.dp)
-                            .background(Color(0xCC000000), RoundedCornerShape(6.dp)).clickable { note = null }.padding(horizontal = 8.dp, vertical = 4.dp),
-                        color = Color.White, fontSize = 11.sp, maxLines = 2
-                    )
-                }
-                Row(
-                    Modifier.fillMaxWidth().background(cs.surface).horizontalScroll(rememberScrollState()).padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
-                ) {
-                    if (real) StudioBigButton(Icons.Rounded.Add, uiL("Add", "Добавить"), panel == "add") { toggle("add") }
-                    StudioBigButton(Icons.Rounded.OpenWith, tr("Move"), gizmoMode == StudioGizmo.MODE_MOVE) { gizmoMode = StudioGizmo.MODE_MOVE }
-                    StudioBigButton(Icons.Rounded.RotateRight, tr("Rotate"), gizmoMode == StudioGizmo.MODE_ROTATE) { gizmoMode = StudioGizmo.MODE_ROTATE }
-                    StudioBigButton(Icons.Rounded.OpenInFull, uiL("Size", "Размер"), gizmoMode == StudioGizmo.MODE_SCALE) { gizmoMode = StudioGizmo.MODE_SCALE }
-                    StudioBigButton(Icons.Rounded.Layers, uiL("Objects", "Объекты"), panel == "objects") { toggle("objects") }
-                    if (real) StudioBigButton(Icons.Rounded.Public, uiL("World", "Мир"), panel == "world") { toggle("world") }
-                    Box {
-                        StudioBigButton(Icons.Rounded.Videocam, uiL("Camera", "Камера")) { cameraMenu = true }
-                        DropdownMenu(expanded = cameraMenu, onDismissRequest = { cameraMenu = false }) {
-                            DropdownMenuItem(text = { Text(tr("Orbit view")) }, onClick = {
-                                useSceneCamera = false; freeCam = false; stickX = 0f; stickY = 0f; stickUp = 0f; camTick++; cameraMenu = false
-                            })
-                            if (real) DropdownMenuItem(text = { Text(tr("Free fly")) }, onClick = { useSceneCamera = false; freeCam = true; camTick++; cameraMenu = false })
-                            if (real && freeCam && !useSceneCamera) {
-                                DropdownMenuItem(text = { Text(uiL("Fly faster", "Лететь быстрее") + " (" + speedLevel + ")") }, onClick = { if (speedLevel < FLY_SPEEDS.size) speedLevel++ })
-                                DropdownMenuItem(text = { Text(uiL("Fly slower", "Лететь медленнее")) }, onClick = { if (speedLevel > 1) speedLevel-- })
-                            }
-                            DropdownMenuItem(text = { Text(tr("Plugin camera")) }, onClick = { useSceneCamera = true; camTick++; cameraMenu = false })
-                            DropdownMenuItem(text = { Text(tr("Frame all")) }, onClick = {
-                                holder.orbit = ScenePreview.frameAll(shown, cache, holder.orbit ?: ScenePreview.OrbitCamera())
-                                useSceneCamera = false; camTick++; cameraMenu = false
-                            })
-                            if (layers.size > 1) layers.forEach { l ->
-                                DropdownMenuItem(text = { Text(l.id ?: "layer") }, onClick = { onPickLayer(l.id); cameraMenu = false })
-                            }
+        fun change(id: String, fields: Map<String, Any?>) = patch(mapOf("objects" to mapOf(id to fields)))
+        fun copyObject(o: SceneObject) {
+            val stem = o.id.replace(Regex("_\\d+$"), "")
+            var n = 2
+            while (shownNow.objects.containsKey(stem + "_" + n) || SceneSource.lineOf(sourceNow, stem + "_" + n, lua) != null) n++
+            val id = stem + "_" + n
+            val box = ScenePreview.objectBox(o, cache)
+            val fields = LinkedHashMap<String, Any?>(SceneFile.fieldsOf(o))
+            fields["pos"] = listOf(o.pos[0] + (box[3] - box[0]) + 0.25f, o.pos[1], o.pos[2])
+            change(id, fields)
+            selected = id
+            note = if (sceneFile != null) uiL("Copied. Save scene keeps it.", "Скопировано. «Сохранить сцену» сохранит.")
+                   else uiL("Copied (live only). Save scene keeps it in a scene file.", "Скопировано (только сейчас). «Сохранить сцену» запишет в файл.")
+        }
+        fun deleteObject(id: String) {
+            if (sceneKeep?.mapIds?.contains(id) == true) {
+                note = uiL("This object comes from the map file, so delete it there.", "Этот объект из файла карты, удалите его там.")
+                return
+            }
+            patch(mapOf("objects" to mapOf(id to null)))
+            selected = null
+            note = if (sceneFile != null) uiL("Deleted. Save scene keeps it.", "Удалено. «Сохранить сцену» сохранит.")
+                   else uiL("Deleted (live only). Save scene keeps it in a scene file.", "Удалено (только сейчас). «Сохранить сцену» запишет в файл.")
+        }
+        Box(Modifier.fillMaxSize()) {
+            viewportUi(Modifier.fillMaxSize())
+            val message = problems.firstOrNull()?.let { "$it" } ?: note
+            if (message != null) Text(
+                message,
+                Modifier.align(Alignment.TopCenter).padding(top = 100.dp, start = 8.dp, end = 8.dp).widthIn(max = 360.dp)
+                    .background(Color(0xE61D2026), RoundedCornerShape(10.dp)).clickable { note = null }.padding(horizontal = 12.dp, vertical = 6.dp),
+                color = Color.White, fontSize = 12.sp, maxLines = 2
+            )
+            // the tool rail on the left
+            if (side == null) Column(
+                Modifier.align(Alignment.CenterStart).padding(start = 8.dp).clip(RoundedCornerShape(24.dp)).background(cs.surface).padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StudioBigButton(Icons.Rounded.OpenWith, tr("Move"), gizmoMode == StudioGizmo.MODE_MOVE) { gizmoMode = StudioGizmo.MODE_MOVE }
+                StudioBigButton(Icons.Rounded.RotateRight, tr("Rotate"), gizmoMode == StudioGizmo.MODE_ROTATE) { gizmoMode = StudioGizmo.MODE_ROTATE }
+                StudioBigButton(Icons.Rounded.OpenInFull, uiL("Size", "Размер"), gizmoMode == StudioGizmo.MODE_SCALE) { gizmoMode = StudioGizmo.MODE_SCALE }
+            }
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(cs.surface).horizontalScroll(rememberScrollState()).padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (real) StudioBigButton(Icons.Rounded.Add, uiL("Add", "Добавить"), true) { toggle("add") }
+                StudioBigButton(Icons.Rounded.Layers, uiL("Objects", "Объекты"), panel == "objects") { toggle("objects") }
+                if (real) StudioBigButton(Icons.Rounded.Public, uiL("World", "Мир"), panel == "world") { toggle("world") }
+                Box {
+                    StudioBigButton(Icons.Rounded.Videocam, uiL("Camera", "Камера")) { cameraMenu = true }
+                    KitMenu(expanded = cameraMenu, onDismissRequest = { cameraMenu = false }) {
+                        DropdownMenuItem(text = { Text(tr("Orbit view")) }, onClick = {
+                            useSceneCamera = false; freeCam = false; stickX = 0f; stickY = 0f; stickUp = 0f; camTick++; cameraMenu = false
+                        })
+                        if (real) DropdownMenuItem(text = { Text(tr("Free fly")) }, onClick = { useSceneCamera = false; freeCam = true; camTick++; cameraMenu = false })
+                        if (real && freeCam && !useSceneCamera) {
+                            DropdownMenuItem(text = { Text(uiL("Fly faster", "Лететь быстрее") + " (" + speedLevel + ")") }, onClick = { if (speedLevel < FLY_SPEEDS.size) speedLevel++ })
+                            DropdownMenuItem(text = { Text(uiL("Fly slower", "Лететь медленнее")) }, onClick = { if (speedLevel > 1) speedLevel-- })
+                        }
+                        DropdownMenuItem(text = { Text(tr("Plugin camera")) }, onClick = { useSceneCamera = true; camTick++; cameraMenu = false })
+                        DropdownMenuItem(text = { Text(tr("Frame all")) }, onClick = {
+                            holder.orbit = ScenePreview.frameAll(shown, cache, holder.orbit ?: ScenePreview.OrbitCamera())
+                            useSceneCamera = false; camTick++; cameraMenu = false
+                        })
+                        if (layers.size > 1) layers.forEach { l ->
+                            DropdownMenuItem(text = { Text(l.id ?: "layer") }, onClick = { onPickLayer(l.id); cameraMenu = false })
                         }
                     }
-                    if (sceneFile != null) StudioBigButton(Icons.Rounded.Save, tr("Save scene")) { saveScene() }
                 }
+                if (canSaveScene) StudioBigButton(Icons.Rounded.Save, tr("Save scene")) { saveScene() }
             }
-            if (side != null) Column(Modifier.width(240.dp).fillMaxHeight().background(cs.surface)) {
-                Row(Modifier.fillMaxWidth().background(cs.surfaceContainerHigh), verticalAlignment = Alignment.CenterVertically) {
+            // the card floats, so opening it does not resize the 3D view
+            if (side != null) Column(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 62.dp).fillMaxWidth().fillMaxHeight(0.45f)
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(cs.surface).pointerInput(Unit) {}
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         when (side) {
                             "add" -> uiL("Add", "Добавить")
@@ -1304,22 +1333,40 @@ private fun SceneViewport(
                             "world" -> uiL("World", "Мир")
                             else -> selected ?: ""
                         },
-                        Modifier.weight(1f).padding(horizontal = 10.dp), fontSize = 14.sp, maxLines = 1
+                        Modifier.weight(1f).padding(horizontal = 12.dp), fontSize = 16.sp, maxLines = 1
                     )
-                    IconButton(onClick = { if (side == "object") selected = null; panel = null }, modifier = Modifier.size(40.dp)) {
+                    IconButton(onClick = { if (side == "object") selected = null; panel = null }) {
                         Icon(Icons.Rounded.Close, tr("Close"), Modifier.size(20.dp))
                     }
                 }
                 key(side) {
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         when (side) {
-                            "add" -> { ObjectLibraryPanel(startOpen = true) { placeLibrary(it) }; terrainUi() }
-                            "objects" -> explorerUi(true)
-                            "world" -> {
-                                EnvironmentPanel(shown.fog, shown.render) { f, r -> setEnvironment(f, r) }
-                                LookPanel(shown.render.look) { setEnvironment(shown.fog, shown.render.copy(look = it)) }
+                            "add" -> { SimpleAddGrid { placeLibrary(it) }; terrainUi() }
+                            "objects" -> SimpleObjects(shown.objects.values.toList(), selected, { selected = it; panel = null; note = null }) { ids, visible ->
+                                patch(mapOf("objects" to ids.associateWith { mapOf("visible" to visible) }))
                             }
-                            else -> propertiesUi()
+                            "world" -> SimpleWorld(shown.fog, shown.render) { f, r -> setEnvironment(f, r) }
+                            else -> {
+                                val o = selected?.let { shown.objects[it] }
+                                if (o != null) {
+                                    SimpleObjectCard(
+                                        o.id, o.scale,
+                                        onColor = { c -> change(o.id, mapOf("material" to mapOf("color" to c.toList()))) },
+                                        onResize = { f ->
+                                            val v = FloatArray(3) { o.scale[it] * f }
+                                            change(o.id, mapOf("scale" to v.toList()))
+                                            finishDrag(o.id, "scale", v)
+                                        },
+                                        onCopy = { copyObject(o) },
+                                        onDelete = { deleteObject(o.id) }
+                                    )
+                                    KitSoftBtn(onClick = { more = !more }, modifier = Modifier.fillMaxWidth()) {
+                                        Text(if (more) uiL("Fewer settings", "Меньше настроек") else uiL("More settings", "Ещё настройки"))
+                                    }
+                                    if (more) propertiesUi()
+                                }
+                            }
                         }
                     }
                 }
@@ -1333,41 +1380,31 @@ private fun SceneViewport(
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { explorerUi(true) }
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Row(
-                        Modifier.fillMaxWidth().background(cs.surfaceContainerHigh).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        StudioDockTab(tr("Orbit view"), !useSceneCamera && !freeCam) {
-                            useSceneCamera = false; freeCam = false; stickX = 0f; stickY = 0f; stickUp = 0f; camTick++
-                        }
-                        if (real) StudioDockTab(tr("Free fly"), !useSceneCamera && freeCam) { useSceneCamera = false; freeCam = true; camTick++ }
+                    Acts {
+                        Act(Icons.Rounded.OpenWith, "Move", main = gizmoMode == StudioGizmo.MODE_MOVE) { gizmoMode = StudioGizmo.MODE_MOVE }
+                        Act(Icons.Rounded.RotateRight, "Rotate", main = gizmoMode == StudioGizmo.MODE_ROTATE) { gizmoMode = StudioGizmo.MODE_ROTATE }
+                        Act(Icons.Rounded.OpenInFull, "Scale", main = gizmoMode == StudioGizmo.MODE_SCALE) { gizmoMode = StudioGizmo.MODE_SCALE }
+                        Act(Icons.Rounded.Save, "Save scene") { saveScene() }
+                        Act(Icons.Rounded.Cached, "Orbit", main = !useSceneCamera && !freeCam) { useSceneCamera = false; freeCam = false; stickX = 0f; stickY = 0f; stickUp = 0f; camTick++ }
+                        if (real) Act(Icons.Rounded.Flight, "Fly", main = !useSceneCamera && freeCam) { useSceneCamera = false; freeCam = true; camTick++ }
                         if (real && freeCam && !useSceneCamera) {
-                            StudioDockTab("−", false) { if (speedLevel > 1) speedLevel-- }
-                            Text(tr("Speed {0}", speedLevel), style = MaterialTheme.typography.labelSmall, color = cs.onSurface)
-                            StudioDockTab("+", false) { if (speedLevel < FLY_SPEEDS.size) speedLevel++ }
+                            Act(Icons.Rounded.Remove, "Slower") { if (speedLevel > 1) speedLevel-- }
+                            Act(Icons.Rounded.Add, "Faster $speedLevel") { if (speedLevel < FLY_SPEEDS.size) speedLevel++ }
                         }
-                        StudioDockTab(tr("Plugin camera"), useSceneCamera) { useSceneCamera = true; camTick++ }
-                        IconButton(onClick = {
+                        Act(Icons.Rounded.Videocam, "Game camera", main = useSceneCamera) { useSceneCamera = true; camTick++ }
+                        Act(Icons.Rounded.CenterFocusStrong, "Frame all") {
                             holder.orbit = ScenePreview.frameAll(shown, cache, holder.orbit ?: ScenePreview.OrbitCamera())
                             useSceneCamera = false; camTick++
-                        }, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.CenterFocusStrong, tr("Frame all"), Modifier.size(18.dp)) }
-                        StudioDockTab(tr("Move"), gizmoMode == StudioGizmo.MODE_MOVE) { gizmoMode = StudioGizmo.MODE_MOVE }
-                        StudioDockTab(tr("Rotate"), gizmoMode == StudioGizmo.MODE_ROTATE) { gizmoMode = StudioGizmo.MODE_ROTATE }
-                        StudioDockTab(tr("Scale"), gizmoMode == StudioGizmo.MODE_SCALE) { gizmoMode = StudioGizmo.MODE_SCALE }
-                        if (real) StudioDockTab(tr("Look"), lookOpen) { lookOpen = !lookOpen }
-                        StudioDockTab(tr("Gizmos"), gizmosOn) { gizmosOn = !gizmosOn }
-                        StudioDockTab(tr("Snap to grid"), snapOn) { snapOn = !snapOn }
-                        StudioDockTab(tr("Save scene"), false) { saveScene() }
-                        if (sceneFile != null) {
-                            Text(sceneFile.path, style = MaterialTheme.typography.labelSmall, color = cs.tertiary, maxLines = 1)
-                            StudioDockTab(tr("Close file"), false) { onCloseSceneFile() }
                         }
-                        if (layers.size > 1) layers.forEach { l -> StudioDockTab(l.id ?: "layer", l.id == layer.id) { onPickLayer(l.id) } }
-                        Spacer(Modifier.width(12.dp))
-                        StudioDockTab(tr("Hierarchy"), hierOpen) { hierOpen = !hierOpen }
-                        StudioDockTab(tr("Inspector"), inspOpen) { inspOpen = !inspOpen }
-                        StudioDockTab(tr("Project"), projOpen) { projOpen = !projOpen }
-                        StudioDockTab(tr("Full view"), fullView) { fullView = !fullView }
+                        if (real) Act(Icons.Rounded.Palette, "Look", main = lookOpen) { lookOpen = !lookOpen }
+                        Act(Icons.Rounded.ControlCamera, "Handles", main = gizmosOn) { gizmosOn = !gizmosOn }
+                        Act(Icons.Rounded.GridOn, "Snap", main = snapOn) { snapOn = !snapOn }
+                        if (sceneFile != null) Act(Icons.Rounded.Close, "Close " + sceneFile.path.substringAfterLast('/')) { onCloseSceneFile() }
+                        if (layers.size > 1) layers.forEach { l -> Act(Icons.Rounded.Layers, l.id ?: "layer", main = l.id == layer.id) { onPickLayer(l.id) } }
+                        Act(Icons.Rounded.AccountTree, "Objects", main = hierOpen) { hierOpen = !hierOpen }
+                        Act(Icons.Rounded.Tune, "Settings", main = inspOpen) { inspOpen = !inspOpen }
+                        Act(Icons.Rounded.Folder, "Project", main = projOpen) { projOpen = !projOpen }
+                        Act(Icons.Rounded.Fullscreen, "Full view", main = fullView) { fullView = !fullView }
                     }
                     Box(Modifier.weight(1f).fillMaxWidth()) { viewportUi(Modifier.fillMaxSize()) }
                 }
@@ -1381,7 +1418,7 @@ private fun SceneViewport(
                     StudioPanelTitle(tr("Inspector"))
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         inspectorUi()
-                        problems.forEach { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
+                        problems.forEach { Text("$it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
                     }
                 }
                 // 12.2.0 beta 12: the shader editor, as wide as the scene
@@ -1399,7 +1436,7 @@ private fun SceneViewport(
         cameraUi()
         viewportUi(Modifier.fillMaxWidth().aspectRatio(VIEW_W.toFloat() / VIEW_H))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = snapOn, onClick = { snapOn = !snapOn }, label = { Text(tr("Snap to grid")) })
+            KitChip(selected = snapOn, onClick = { snapOn = !snapOn }, label = { Text(tr("Snap to grid")) })
             Text(
                 tr("Select an object, then drag an arrow to move it along one axis or the white square to slide it over the floor. The code is updated when you let go."),
                 Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
@@ -1409,7 +1446,7 @@ private fun SceneViewport(
             tr("Drag to turn, pinch to zoom, tap an object to select it. Pictures and shaders are not drawn here; this is a quick look at shapes, places and colours."),
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
         )
-        problems.forEach { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
+        problems.forEach { Text("$it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
         inspectorUi()
         explorerUi(false)
     }
@@ -1419,9 +1456,9 @@ private fun SceneViewport(
 @Composable
 private fun LookPanel(look: SceneLook, onChange: (SceneLook) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        FilterChip(selected = look.neutral, onClick = { onChange(SceneLook()) }, label = { Text(tr("Clean")) })
-        FilterChip(selected = look.preset == SceneLook.WAR_FILM.preset, onClick = { onChange(SceneLook.WAR_FILM) }, label = { Text(tr("War Film")) })
-        FilterChip(selected = look.preset == SceneLook.LEGACY_SUNSET.preset, onClick = { onChange(SceneLook.LEGACY_SUNSET) }, label = { Text(tr("Legacy Sunset")) })
+        KitChip(selected = look.neutral, onClick = { onChange(SceneLook()) }, label = { Text(tr("Clean")) })
+        KitChip(selected = look.preset == SceneLook.WAR_FILM.preset, onClick = { onChange(SceneLook.WAR_FILM) }, label = { Text(tr("War Film")) })
+        KitChip(selected = look.preset == SceneLook.LEGACY_SUNSET.preset, onClick = { onChange(SceneLook.LEGACY_SUNSET) }, label = { Text(tr("Legacy Sunset")) })
     }
     LookSlider(tr("Brightness"), look.brightness, -0.3f..0.3f) { onChange(look.copy(preset = "", brightness = it)) }
     LookSlider(tr("Contrast"), look.contrast, 0.5f..1.5f) { onChange(look.copy(preset = "", contrast = it)) }
@@ -1446,10 +1483,7 @@ private fun EnvironmentPanel(fog: SceneFog?, render: SceneRender, onChange: (Sce
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(true) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
-            Text(tr("Sky and fog"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            Text(if (open) "−" else "+", style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant)
-        }
+        KitSection(tr("Sky and fog"), Icons.Rounded.Cloud, open) { open = !open }
         if (open) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("Fog"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -1464,7 +1498,7 @@ private fun EnvironmentPanel(fog: SceneFog?, render: SceneRender, onChange: (Sce
                 val levels = listOf(0.008f to "Light", 0.02f to "Medium", 0.05f to "Thick")
                 val nearest = levels.minByOrNull { Math.abs(it.first - fog.density) }?.first
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    levels.forEach { (v, n) -> FilterChip(selected = nearest == v, onClick = { onChange(SceneFog(fog.color, v), render) }, label = { Text(tr(n)) }) }
+                    levels.forEach { (v, n) -> KitChip(selected = nearest == v, onClick = { onChange(SceneFog(fog.color, v), render) }, label = { Text(tr(n)) }) }
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1474,7 +1508,7 @@ private fun EnvironmentPanel(fog: SceneFog?, render: SceneRender, onChange: (Sce
             if (render.skybox) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SkyPresets.all.forEach { p ->
-                        FilterChip(
+                        KitChip(
                             selected = render.skyTop == p.top && render.skyHorizon == p.horizon,
                             onClick = {
                                 // the fog takes the colour of the horizon, so the land melts into the sky
@@ -1497,14 +1531,11 @@ private fun ObjectLibraryPanel(startOpen: Boolean = false, onPlace: (ObjectLibra
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(startOpen) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
-            Text(tr("Object library"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            Text(if (open) "−" else "+", style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant)
-        }
+        KitSection(tr("Object library"), Icons.Rounded.Category, open) { open = !open }
         if (open) {
             Text(tr("Tap one to put it where the camera looks. Made of basic shapes, so nothing to load."), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ObjectLibrary.items.forEach { item -> AssistChip(onClick = { onPlace(item) }, label = { Text(tr(item.label)) }) }
+                ObjectLibrary.items.forEach { item -> KitChip(selected = false, onClick = { onPlace(item) }, label = { Text(tr(item.label)) }) }
             }
         }
     }
@@ -1547,41 +1578,38 @@ private fun TerrainPanel(
         }
     }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
-            Text(tr("Terrain"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            Text(if (open) "−" else "+", style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant)
-        }
+        KitSection(tr("Terrain"), Icons.Rounded.Landscape, open) { open = !open }
         if (open) {
             if (!canCreate) Text(tr("A terrain is kept with a scene file: open one first (Save scene makes one)."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             Text(tr("Shape"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(Terrain.SHAPE_HILLS to "Hills", Terrain.SHAPE_FLAT to "Flat", Terrain.SHAPE_ISLAND to "Island", Terrain.SHAPE_VALLEY to "Valley").forEach { (k, n) ->
-                    FilterChip(selected = shape == k, onClick = { shape = k }, label = { Text(tr(n)) })
+                    KitChip(selected = shape == k, onClick = { shape = k }, label = { Text(tr(n)) })
                 }
             }
             Text(tr("Size (metres)"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(32f, 64f, 128f, 256f).forEach { v -> FilterChip(selected = size == v, onClick = { size = v }, label = { Text(v.toInt().toString()) }) }
+                listOf(32f, 64f, 128f, 256f).forEach { v -> KitChip(selected = size == v, onClick = { size = v }, label = { Text(v.toInt().toString()) }) }
             }
             Text(tr("Detail"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(33 to "Low", 65 to "Medium", 129 to "High").forEach { (v, n) -> FilterChip(selected = res == v, onClick = { res = v }, label = { Text(tr(n)) }) }
+                listOf(33 to "Low", 65 to "Medium", 129 to "High").forEach { (v, n) -> KitChip(selected = res == v, onClick = { res = v }, label = { Text(tr(n)) }) }
             }
             Text(tr("Highest point (metres)"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(4f, 10f, 25f, 60f).forEach { v -> FilterChip(selected = height == v, onClick = { height = v }, label = { Text(v.toInt().toString()) }) }
+                listOf(4f, 10f, 25f, 60f).forEach { v -> KitChip(selected = height == v, onClick = { height = v }, label = { Text(v.toInt().toString()) }) }
             }
-            FilterChip(selected = stretch, onClick = { stretch = !stretch }, label = { Text(tr("One picture over all")) })
+            KitChip(selected = stretch, onClick = { stretch = !stretch }, label = { Text(tr("One picture over all")) })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onCreate(shape, size, res, height, stretch) }, enabled = canCreate) { Text(tr("Make terrain")) }
-                OutlinedButton(onClick = { picker.launch(arrayOf("image/*")) }, enabled = canCreate) { Text(tr("Import height map")) }
+                KitBtn(onClick = { onCreate(shape, size, res, height, stretch) }, enabled = canCreate) { Text(tr("Make terrain")) }
+                KitSoftBtn(onClick = { picker.launch(arrayOf("image/*")) }, enabled = canCreate) { Text(tr("Import height map")) }
             }
             Text(tr("A height map is a grey picture: black is the ground level, white is the highest point above. Size, detail and highest point are read from the chips above."), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
             Text(tr("Brush"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             if (!selectedIsTerrain) Text(tr("Select a terrain in the scene to paint it."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(-1 to "Off", Terrain.BRUSH_RAISE to "Raise", Terrain.BRUSH_LOWER to "Lower", Terrain.BRUSH_SMOOTH to "Smooth", Terrain.BRUSH_FLATTEN to "Flatten").forEach { (k, n) ->
-                    FilterChip(selected = brush == k, onClick = { onBrush(k) }, enabled = k < 0 || selectedIsTerrain, label = { Text(tr(n)) })
+                    KitChip(selected = brush == k, onClick = { onBrush(k) }, enabled = k < 0 || selectedIsTerrain, label = { Text(tr(n)) })
                 }
             }
             if (brush >= 0) {
@@ -1685,7 +1713,7 @@ private fun PropertiesPanel(
                 Text(id, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 Text(obj.model, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
-            FilledTonalButton(onClick = onGoToLine) {
+            KitSoftBtn(onClick = onGoToLine) {
                 Icon(Icons.Rounded.Code, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(tr("Go to code"))
             }
         }
@@ -1713,7 +1741,7 @@ private fun PropertiesPanel(
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val playing = obj.anim.cur?.clip
                 for (name in clips) {
-                    FilterChip(
+                    KitChip(
                         selected = name == playing,
                         onClick = { onPatch(mapOf("objects" to mapOf(id to mapOf("anim" to (if (name == playing) null else name))))) },
                         label = { Text(name, maxLines = 1) }
@@ -1729,7 +1757,7 @@ private fun PropertiesPanel(
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
             )
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (f in animFiles) AssistChip(onClick = { onAddAnim(f) }, label = { Text(f.substringAfterLast('/'), maxLines = 1) })
+                for (f in animFiles) KitChip(selected = false, onClick = { onAddAnim(f) }, label = { Text(f.substringAfterLast('/'), maxLines = 1) })
             }
         }
         // colour
@@ -1752,9 +1780,9 @@ private fun PropertiesPanel(
         Text(tr("Picture"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
         val tex = obj.material.texture
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(selected = tex == null, onClick = { onTexture(null) }, label = { Text(tr("model's own")) })
-            FilterChip(selected = tex == "", onClick = { onTexture("") }, label = { Text(tr("none")) })
-            for (pic in pictures) FilterChip(selected = tex == pic, onClick = { onTexture(pic) }, label = { Text(pic.substringAfterLast('/'), maxLines = 1) })
+            KitChip(selected = tex == null, onClick = { onTexture(null) }, label = { Text(tr("model's own")) })
+            KitChip(selected = tex == "", onClick = { onTexture("") }, label = { Text(tr("none")) })
+            for (pic in pictures) KitChip(selected = tex == pic, onClick = { onTexture(pic) }, label = { Text(pic.substringAfterLast('/'), maxLines = 1) })
         }
         if (pictures.isEmpty()) Text(tr("No pictures in the project yet. The Textures button of the Files tab adds or makes one."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         Text(tr("Material slot"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
@@ -1762,12 +1790,12 @@ private fun PropertiesPanel(
             Text(tr("A slot is a named material kept in a scene file. Open a scene file first (Save scene makes one)."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         } else {
             if (slotNames.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (n in slotNames) FilterChip(selected = obj.material.slot == n, onClick = { onUseSlot(n) }, label = { Text(n, maxLines = 1) })
+                for (n in slotNames) KitChip(selected = obj.material.slot == n, onClick = { onUseSlot(n) }, label = { Text(n, maxLines = 1) })
             }
             var slotName by remember(id) { mutableStateOf(obj.material.slot ?: "") }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(slotName, { slotName = it }, Modifier.weight(1f), singleLine = true, label = { Text(tr("Slot name (for example brick)")) })
-                FilledTonalButton(onClick = { onMakeSlot(slotName) }) { Text(tr("Save as slot")) }
+                KitSoftBtn(onClick = { onMakeSlot(slotName) }) { Text(tr("Save as slot")) }
             }
             Text(tr("Save as slot keeps this object's picture and colour under that name. An existing slot of the same name changes, and every object that uses it with it."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
@@ -1780,7 +1808,7 @@ private fun PropertiesPanel(
                 Switch(checked = updateCode, onCheckedChange = onUpdateCode)
             }
             if (!updateCode) {
-                OutlinedButton(onClick = {
+                KitSoftBtn(onClick = {
                     var out = source
                     var last: SceneSource.Edit? = null
                     for ((f, v) in listOf("pos" to obj.pos, "rot" to obj.rot, "scale" to obj.scale)) {

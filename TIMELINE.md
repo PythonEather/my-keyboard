@@ -7,7 +7,8 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.3.0beta23 | 2026-12-31 | _not committed yet_ | |
+| 12.3.0beta24 | 2026-12-31 | `eed1cf8` | 12.3.0beta24: Studio editor overhaul |
+| 12.3.0beta23 | 2026-12-31 | `4e7434e` | 12.3.0beta23: simple 3D editor |
 | 12.3.0beta22 | 2026-12-31 | `5073da4` | 12.3.0beta22: fix world2d fog and minimap crash |
 | 12.3.0beta21 | 2026-12-31 | `805f829` | 12.3.0beta21: big maps, fog, minimap |
 | 12.3.0beta20 | 2026-12-31 | `39a8cdc` | 12.3.0beta20: map editor ground tools |

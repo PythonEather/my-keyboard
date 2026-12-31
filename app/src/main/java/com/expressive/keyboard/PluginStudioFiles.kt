@@ -97,19 +97,19 @@ internal fun StudioFilesTab(
         )
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (editable) {
-                if (showImport) FilledTonalButton(onClick = { importing = true }) { Icon(Icons.Rounded.ViewInAr, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(uiL("Import model", "Импорт модели")) }
-                if (showTextures) FilledTonalButton(onClick = { texturing = true }) { Icon(Icons.Rounded.Image, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(uiL("Textures", "Текстуры")) }
-                if (showSounds) FilledTonalButton(onClick = { soundLab = true }) { Text(uiL("Sound Lab", "Звуки")) }
-                FilledTonalButton(onClick = { adding = NewKind.MAP }) { Icon(Icons.Rounded.Map, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("New map")) }
-                FilledTonalButton(onClick = { adding = NewKind.ENTITY }) { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("New entity")) }
-                FilledTonalButton(onClick = { adding = NewKind.FILE }) { Icon(Icons.Rounded.Description, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("New file")) }
+                if (showImport) KitSoftBtn(onClick = { importing = true }) { Icon(Icons.Rounded.ViewInAr, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(uiL("Import model", "Импорт модели")) }
+                if (showTextures) KitSoftBtn(onClick = { texturing = true }) { Icon(Icons.Rounded.Image, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(uiL("Textures", "Текстуры")) }
+                if (showSounds) KitSoftBtn(onClick = { soundLab = true }) { Text(uiL("Sound Lab", "Звуки")) }
+                KitSoftBtn(onClick = { adding = NewKind.MAP }) { Icon(Icons.Rounded.Map, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("New map")) }
+                KitSoftBtn(onClick = { adding = NewKind.ENTITY }) { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("New entity")) }
+                KitSoftBtn(onClick = { adding = NewKind.FILE }) { Icon(Icons.Rounded.Description, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("New file")) }
             }
-            OutlinedButton(onClick = onBuildZip) { Icon(Icons.Rounded.Archive, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("Build .zip")) }
+            KitSoftBtn(onClick = onBuildZip) { Icon(Icons.Rounded.Archive, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("Build .zip")) }
         }
         // 12.1.0 beta 50: packs the models of the installed plugin (what a game start reads), not unsaved Studio edits
         if (plugin.files.keys.any { PackStore.isModel(it) }) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilledTonalButton(enabled = !packing, onClick = {
+                KitSoftBtn(enabled = !packing, onClick = {
                     packing = true
                     val app = context.applicationContext
                     scope.launch {
@@ -131,7 +131,7 @@ internal fun StudioFilesTab(
                         Toast.makeText(app, msg, Toast.LENGTH_LONG).show()
                     }
                 }) { Text(uiL("Pack models", "Упаковать модели")) }
-                OutlinedButton(enabled = !packing, onClick = {
+                KitSoftBtn(enabled = !packing, onClick = {
                     PackStore.file(context.applicationContext.filesDir, plugin.id).delete()
                     Toast.makeText(context, uiL("Pack removed", "Пакет удалён"), Toast.LENGTH_SHORT).show()
                 }) { Text(uiL("Remove pack", "Удалить пакет")) }
@@ -165,7 +165,7 @@ internal fun StudioFilesTab(
                             PluginPackage.Kind.BINARY -> tr("not text")
                         }
                         Text(
-                            kindText + (if (e.big) "" else " · " + (e.bytes / 1024 + 1) + " KB") + (if (list.isNotEmpty()) " · ⚠ " + list.size else ""),
+                            kindText + (if (e.big) "" else " · " + (e.bytes / 1024 + 1) + " KB") + (if (list.isNotEmpty()) " · " + list.size else ""),
                             style = MaterialTheme.typography.labelSmall, color = if (list.isNotEmpty()) cs.error else cs.onSurfaceVariant
                         )
                     }
@@ -185,7 +185,7 @@ internal fun StudioFilesTab(
             }
         }
         problems.entries.take(4).forEach { (path, list) ->
-            list.take(3).forEach { Text("⚠ $path: $it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
+            list.take(3).forEach { Text("$path: $it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
         }
         Text(
             tr("Changes stay in the Studio until you press Update plugin. Build .zip saves the whole plugin as a .zip you can share or import again."),
@@ -242,19 +242,19 @@ internal fun StudioFilesTab(
         )
     }
     removing?.let { path ->
-        AlertDialog(
+        KitDialog(
             onDismissRequest = { removing = null },
             title = { Text(tr("Remove the file?")) },
             text = { Text(path) },
             confirmButton = {
-                TextButton(onClick = {
+                KitSoftBtn(onClick = {
                     runCatching { PluginPackage.remove(pkg, path) }
                         .onSuccess { onChange(it) }
                         .onFailure { Toast.makeText(context, it.message ?: "", Toast.LENGTH_LONG).show() }
                     removing = null
                 }) { Text(tr("Remove"), color = cs.error) }
             },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text(tr("Cancel")) } }
+            dismissButton = { KitSoftBtn(onClick = { removing = null }) { Text(tr("Cancel")) } }
         )
     }
 }
@@ -278,14 +278,14 @@ private fun FileEditDialog(path: String, pkg: String, editable: Boolean, onSave:
                     IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, tr("Close")) }
                     Text(path, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace), maxLines = 1)
                     if (editable && !tooBig) {
-                        Button(onClick = {
+                        KitBtn(onClick = {
                             runCatching { onSave(tfv.text) }.onFailure { error = it.message ?: it.toString() }
                         }) { Text(tr("Done")) }
                         Spacer(Modifier.width(4.dp))
                     }
                 }
                 error?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = cs.error, style = MaterialTheme.typography.bodySmall) }
-                check.take(3).forEach { Text("⚠ $it", Modifier.padding(horizontal = 16.dp, vertical = 2.dp), color = cs.error, style = MaterialTheme.typography.bodySmall) }
+                check.take(3).forEach { Text("$it", Modifier.padding(horizontal = 16.dp, vertical = 2.dp), color = cs.error, style = MaterialTheme.typography.bodySmall) }
                 if (tooBig) {
                     Text(
                         tr("This file is {0} characters: too long for the phone editor. Change it in Termux or on a computer and import the .zip again.", initial.length),
@@ -306,7 +306,7 @@ private fun FileEditDialog(path: String, pkg: String, editable: Boolean, onSave:
 private fun AddFileDialog(kind: NewKind, onAdd: (String) -> Unit, onClose: () -> Unit) {
     var name by remember(kind) { mutableStateOf("") }
     var error by remember(kind) { mutableStateOf<String?>(null) }
-    AlertDialog(
+    KitDialog(
         onDismissRequest = onClose,
         title = { Text(when (kind) { NewKind.MAP -> tr("New map"); NewKind.ENTITY -> tr("New entity"); NewKind.FILE -> tr("New file") }) },
         text = {
@@ -322,9 +322,9 @@ private fun AddFileDialog(kind: NewKind, onAdd: (String) -> Unit, onClose: () ->
             }
         },
         confirmButton = {
-            TextButton(onClick = { runCatching { onAdd(name.trim()) }.onFailure { error = it.message ?: it.toString() } }, enabled = name.isNotBlank()) { Text(tr("Add")) }
+            KitSoftBtn(onClick = { runCatching { onAdd(name.trim()) }.onFailure { error = it.message ?: it.toString() } }, enabled = name.isNotBlank()) { Text(tr("Add")) }
         },
-        dismissButton = { TextButton(onClick = onClose) { Text(tr("Cancel")) } }
+        dismissButton = { KitSoftBtn(onClick = onClose) { Text(tr("Cancel")) } }
     )
 }
 
@@ -385,7 +385,7 @@ private fun StudioMapPreview(pkg: String, path: String) {
         val r = built
         when {
             r == null -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            r.isFailure -> Text("⚠ " + (r.exceptionOrNull()?.message ?: ""), color = cs.error)
+            r.isFailure -> Text("" + (r.exceptionOrNull()?.message ?: ""), color = cs.error)
             else -> {
                 val b = r.getOrThrow()
                 MapViewport(pkg, b)
@@ -393,7 +393,7 @@ private fun StudioMapPreview(pkg: String, path: String) {
                     path + " · " + b.total + " " + tr("objects"),
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = cs.onSurfaceVariant
                 )
-                b.notes.take(8).forEach { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
+                b.notes.take(8).forEach { Text("$it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
             }
         }
     }
@@ -425,8 +425,8 @@ private fun MapViewport(pkg: String, b: MapBuilt) {
     }
 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        FilterChip(selected = !useMapCamera, onClick = { useMapCamera = false; camTick++ }, label = { Text(tr("Orbit view")) }, leadingIcon = { Icon(Icons.Rounded.ViewInAr, null, Modifier.size(16.dp)) })
-        FilterChip(selected = useMapCamera, onClick = { useMapCamera = true; camTick++ }, label = { Text(tr("Map camera")) }, leadingIcon = { Icon(Icons.Rounded.Videocam, null, Modifier.size(16.dp)) })
+        KitChip(selected = !useMapCamera, onClick = { useMapCamera = false; camTick++ }, label = { Text(tr("Orbit view")) }, leadingIcon = { Icon(Icons.Rounded.ViewInAr, null, Modifier.size(16.dp)) })
+        KitChip(selected = useMapCamera, onClick = { useMapCamera = true; camTick++ }, label = { Text(tr("Map camera")) }, leadingIcon = { Icon(Icons.Rounded.Videocam, null, Modifier.size(16.dp)) })
         Spacer(Modifier.weight(1f))
         IconButton(onClick = {
             holder.orbit = ScenePreview.frameAll(state, cache, holder.orbit ?: ScenePreview.OrbitCamera())
@@ -480,5 +480,5 @@ private fun MapViewport(pkg: String, b: MapBuilt) {
         )
     }
     val problems = remember(frame) { cache.problemList() }
-    problems.forEach { Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
+    problems.forEach { Text("$it", style = MaterialTheme.typography.bodySmall, color = cs.error) }
 }

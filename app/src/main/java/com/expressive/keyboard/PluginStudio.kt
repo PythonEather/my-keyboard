@@ -499,10 +499,10 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 )
             }
         } else if (!compact && runAt > 0L && ScriptHost.stoppedMods[id] == null) {
-            Text("✓ " + tr("Running the saved version"), Modifier.padding(horizontal = 16.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            Text(tr("Running the saved version"), Modifier.padding(horizontal = 16.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
         ScriptHost.stoppedMods[id]?.let {
-            Text("⏸ " + it, Modifier.padding(horizontal = 16.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Text(it, Modifier.padding(horizontal = 16.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
     }
     // 12.2.0 beta 12: the shader editor, shown on the right of the docked scene while the Shader button is on
@@ -560,7 +560,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             onOpenAtlas = { atlasEditing = true }, onChange = { pkg = it }
         ) else if (isPkg) StudioSceneOrMaps(pkg, mapRequest, { mapRequest = null }, sceneTab) else sceneTab()
     }
-    val tabContent: @Composable () -> Unit = {
+    val tabBody: @Composable () -> Unit = {
         when {
             !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             tab == 0 -> StudioCodeTab(
@@ -604,6 +604,41 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             )
         }
     }
+    var newPages by remember { mutableStateOf(editorPrefs.getBoolean("newPages", false)) }
+    val tabContent: @Composable () -> Unit = {
+        Column(Modifier.fillMaxSize()) {
+            if (loaded && tab != 1) NextBar(
+                newPages, { newPages = it; editorPrefs.edit().putBoolean("newPages", it).apply() },
+                listOf(
+                    Triple("Mesh", Icons.Rounded.ViewInAr, { meshEditing = true }),
+                    Triple("Shader", Icons.Rounded.AutoAwesome, { shaderOpen = true; tab = 1 }),
+                    Triple("Texture", Icons.Rounded.Texture, { texturing = true }),
+                    Triple("Sprites", Icons.Rounded.GridOn, { atlasEditing = true }),
+                    Triple("Sound", Icons.Rounded.MusicNote, { soundLab = true }),
+                    Triple("Voice", Icons.Rounded.Mic, { voiceActing = true }),
+                    Triple("Import", Icons.Rounded.FileUpload, { importingModel = true })
+                )
+            )
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (!loaded || tab == 1 || !newPages || (tab == 0 && tooBig)) Column(Modifier.fillMaxSize()) {
+                    if (loaded && tab != 1) KitHint(tab)
+                    Box(Modifier.weight(1f).fillMaxWidth()) { tabBody() }
+                } else when (tab) {
+                    0 -> NextCodePage(tfv, editable, syntax, { edit(it) }, { jumpToLine(it) }, vScroll)
+                    5 -> NextFilesPage(pkg, editable, { pkg = it }, { tab = 0 }, { openSceneFile(it) }, {
+                        zipLauncher.launch(id.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "plugin" } + ".zip")
+                    })
+                    2 -> NextLogPage(plugin, tfv.text, { jumpToLine(it) })
+                    3 -> NextPatchPage(editable, tfv.text, { text, run ->
+                        history += tfv.text
+                        tfv = TextFieldValue(text)
+                        if (run) saveAndRun(text) else tab = 0
+                    })
+                    else -> NextShellPage()
+                }
+            }
+        }
+    }
     // 12.2.0 beta 65: a voice take that was kept goes into the installed project at once (so sound_info and kb.playAudio see it) and into the open
     // package, without saving anything else that is waiting in the Studio. Returns null when it worked, or the reason it did not.
     suspend fun keepVoice(path: String, wav: ByteArray): String? {
@@ -629,17 +664,18 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     val simpleTopBar: @Composable () -> Unit = {
         val ucs = MaterialTheme.colorScheme
         Row(
-            Modifier.fillMaxWidth().height(52.dp).background(ucs.surfaceContainerHigh).padding(horizontal = 4.dp),
+            Modifier.fillMaxWidth().padding(8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            IconButton(onClick = { requestClose() }, modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.Close, tr("Close"), Modifier.size(22.dp)) }
-            Column(Modifier.weight(1f)) {
-                Text(tr(plugin.name), fontSize = 14.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            IconButton(onClick = { requestClose() }, modifier = Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(ucs.surface)) { Icon(Icons.Rounded.Close, tr("Close"), Modifier.size(22.dp)) }
+            Column(Modifier.widthIn(max = 180.dp).clip(RoundedCornerShape(12.dp)).background(ucs.surface).padding(horizontal = 10.dp, vertical = 6.dp)) {
+                Text(tr(plugin.name), color = ucs.onSurface, fontSize = 14.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Text(
                     if (!editable) tr("read only") else if (dirty) tr("not saved") else tr("saved"),
                     fontSize = 11.sp, color = if (dirty) ucs.tertiary else ucs.onSurfaceVariant, maxLines = 1
                 )
             }
+            Spacer(Modifier.weight(1f))
             if (editable) {
                 StudioBigButton(Icons.AutoMirrored.Rounded.Undo, tr("Undo"), enabled = history.isNotEmpty()) {
                     if (history.isNotEmpty()) { tfv = TextFieldValue(history.removeAt(history.lastIndex)); lastPush = 0L }
@@ -663,154 +699,71 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             StudioBigButton(Icons.Rounded.Tune, uiL("Advanced", "Ещё")) { chooseAdvanced(true) }
         }
     }
+    val tabIcon: (Int) -> androidx.compose.ui.graphics.vector.ImageVector = { code ->
+        when (code) {
+            0 -> Icons.Rounded.Code
+            1 -> Icons.Rounded.ViewInAr
+            2 -> Icons.Rounded.BugReport
+            3 -> Icons.Rounded.ContentPaste
+            5 -> Icons.Rounded.Folder
+            else -> Icons.Rounded.Terminal
+        }
+    }
     val unityTopBar: @Composable () -> Unit = {
         val ucs = MaterialTheme.colorScheme
-        Row(
-            Modifier.fillMaxWidth().height(40.dp).background(ucs.surfaceContainerHigh).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            IconButton(onClick = { requestClose() }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, tr("Close"), Modifier.size(20.dp)) }
-            if (!project2d) StudioDockTab(uiL("Simple", "Простой"), false) { chooseAdvanced(false); tab = 1 }
-            Column(Modifier.weight(1f)) {
-                Text(tr(plugin.name), fontSize = 14.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text(
-                    (if (!editable) tr("read only") else if (dirty) tr("not saved") else tr("saved")) + " · " + (if (lua) "Lua" else "JavaScript") + (if (isPkg) " · " + tr("package") else ""),
-                    fontSize = 11.sp, color = if (dirty) ucs.tertiary else ucs.onSurfaceVariant, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                )
-            }
-            if (editable) {
-                IconButton(onClick = {
-                    if (history.isNotEmpty()) { tfv = TextFieldValue(history.removeAt(history.lastIndex)); lastPush = 0L }
-                }, enabled = history.isNotEmpty(), modifier = Modifier.size(36.dp)) { Icon(Icons.AutoMirrored.Rounded.Undo, tr("Undo"), Modifier.size(20.dp)) }
-                // beta 56: Save & Run saves, reloads and starts the plugin; play / pause sends or stops its frame events; step sends one
-                IconButton(onClick = {
-                    saveAndRun()
-                    // beta 60: a game comes back in edit mode, Unity style; Play starts it. Other plugins still start at once.
-                    val game = plugin.display != null
-                    StudioRuntime.session = !game; StudioRuntime.playing = !game
-                }, enabled = loaded, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Rounded.Replay, tr("Save & Run"), Modifier.size(20.dp))
+        val usesAtlas by androidx.compose.runtime.produceState(false, pkg) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { Atlas.uses(pkg) }.getOrDefault(false) }
+        }
+        Column(Modifier.fillMaxWidth().background(ucs.surfaceContainerHigh).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Acts {
+                Act(Icons.Rounded.Close, "Close") { requestClose() }
+                Column {
+                    Text(tr(plugin.name), color = ucs.onSurface, fontSize = 15.sp, maxLines = 1)
+                    Text(if (!editable) tr("read only") else if (dirty) tr("not saved") else tr("saved"), fontSize = 11.sp, color = if (dirty) ucs.tertiary else ucs.onSurfaceVariant)
                 }
-                val playingNow = StudioRuntime.playing
-                Box(
-                    Modifier.height(30.dp).width(48.dp).clip(RoundedCornerShape(15.dp))
-                        .background(if (playingNow) ucs.primary else ucs.surfaceVariant).clickable(enabled = loaded) {
-                            if (!StudioRuntime.session) ScriptHost.studioPlay()
-                            else if (playingNow) ScriptHost.studioPause()
-                            else StudioRuntime.playing = true
-                        },
-                    contentAlignment = Alignment.Center
-                ) { Icon(if (playingNow) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, tr(if (playingNow) "Pause" else "Play"), Modifier.size(22.dp), tint = if (playingNow) ucs.onPrimary else ucs.onSurface) }
-                // beta 60: Stop ends the play session and puts the game back in edit mode
-                IconButton(onClick = { ScriptHost.studioStop() }, enabled = loaded && StudioRuntime.session, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Rounded.Stop, tr("Stop"), Modifier.size(20.dp))
+                if (editable) {
+                    Act(Icons.Rounded.Replay, "Save and Run", enabled = loaded) {
+                        saveAndRun()
+                        val game = plugin.display != null
+                        StudioRuntime.session = !game; StudioRuntime.playing = !game
+                    }
+                    val playingNow = StudioRuntime.playing
+                    Act(if (playingNow) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playingNow) "Pause" else "Play", main = true, enabled = loaded) {
+                        if (!StudioRuntime.session) ScriptHost.studioPlay()
+                        else if (playingNow) ScriptHost.studioPause()
+                        else StudioRuntime.playing = true
+                    }
+                    Act(Icons.Rounded.Stop, "Stop", enabled = loaded && StudioRuntime.session) { ScriptHost.studioStop() }
+                    Act(Icons.Rounded.SkipNext, "Step", enabled = loaded && !playingNow) { StudioRuntime.stepTick++ }
+                    Act(Icons.Rounded.Undo, "Undo", enabled = history.isNotEmpty()) {
+                        if (history.isNotEmpty()) { tfv = TextFieldValue(history.removeAt(history.lastIndex)); lastPush = 0L }
+                    }
+                    Act(Icons.Rounded.History, "Versions") { versionsOpen = true }
                 }
-                IconButton(onClick = { StudioRuntime.stepTick++ }, enabled = loaded && !playingNow, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Rounded.SkipNext, tr("Step one frame"), Modifier.size(20.dp))
+            }
+            Acts {
+                if (!project2d) Act(Icons.Rounded.TouchApp, "Simple mode") { chooseAdvanced(false); tab = 1 }
+                if (isPkg && editable) {
+                    Act(Icons.Rounded.MusicNote, "Sound", enabled = loaded) { soundLab = true }
+                    Act(Icons.Rounded.Mic, if (voiceOpen > 0) "Voice ($voiceOpen)" else "Voice", enabled = loaded) { voiceActing = true }
+                    Act(Icons.Rounded.Texture, "Textures", enabled = loaded) { texturing = true }
+                    if (usesAtlas) Act(Icons.Rounded.GridOn, "Sprites", enabled = loaded) { atlasEditing = true }
+                    Act(Icons.Rounded.FileUpload, "Import model", enabled = loaded) { importingModel = true }
+                    Act(Icons.Rounded.Edit, "Mesh", enabled = loaded) { meshEditing = true }
+                    Act(Icons.Rounded.AutoAwesome, "Shader", main = shaderOpen, enabled = loaded) { shaderOpen = !shaderOpen; if (shaderOpen) tab = 1 }
                 }
-                IconButton(onClick = { versionsOpen = true }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.History, tr("Versions"), Modifier.size(20.dp)) }
+                Act(Icons.Rounded.Visibility, if (viewDistance < 0f) "View: Auto" else if (viewDistance == 0f) "View: all" else "View: ${viewDistance.toInt()} m") {
+                    val steps = floatArrayOf(-1f, 100f, 250f, 500f, 1000f, 0f)
+                    viewDistance = steps[(steps.indexOfFirst { it == viewDistance } + 1) % steps.size]
+                    GlTier.studioDistance = viewDistance
+                    GlSupport.liveVersion++
+                }
+                Act(Icons.Rounded.Refresh, "Reset scene", enabled = loaded) { StudioRuntime.resetTick++ }
             }
-            // 12.2.0 beta 22: Sound comes first and keeps its label; on narrower screens the other tools show their icon only, so all of them fit
-            val compactTools = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 1100
-            if (isPkg && editable) Row(
-                Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(ucs.surfaceVariant).clickable(enabled = loaded) { soundLab = true }.padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(Icons.Rounded.MusicNote, null, Modifier.size(16.dp))
-                Text(uiL("Sound", "Звук"), fontSize = 12.sp, maxLines = 1)
-            }
-            // 12.2.0 beta 65: Voice sits next to Sound and keeps its label on every screen; the red number is how many lines wait for the user
-            if (isPkg && editable) Row(
-                Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(ucs.surfaceVariant).clickable(enabled = loaded) { voiceActing = true }.padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(Icons.Rounded.Mic, null, Modifier.size(16.dp))
-                Text(uiL("Voice", "Голос"), fontSize = 12.sp, maxLines = 1)
-                if (voiceOpen > 0) Text(
-                    voiceOpen.toString(), fontSize = 10.sp, color = Color.White, maxLines = 1,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFFC53A26)).padding(horizontal = 5.dp)
-                )
-            }
-            // Textures sits in the toolbar, where it is easy to find
-            if (isPkg && editable) Row(
-                Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(ucs.surfaceVariant).clickable(enabled = loaded) { texturing = true }.padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(Icons.Rounded.Image, uiL("Textures", "Текстуры"), Modifier.size(16.dp))
-                if (!compactTools) Text(uiL("Textures", "Текстуры"), fontSize = 12.sp, maxLines = 1)
-            }
-            // 12.3.0 beta 16: Atlas is for 2D and 2.5D, so a 3D-only project does not show it
-            val usesAtlas by androidx.compose.runtime.produceState(false, pkg) {
-                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { Atlas.uses(pkg) }.getOrDefault(false) }
-            }
-            if (isPkg && editable && usesAtlas) Row(
-                Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(ucs.surfaceVariant).clickable(enabled = loaded) { atlasEditing = true }.padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(uiL("Atlas", "Атлас"), fontSize = 12.sp, maxLines = 1)
-            }
-            // beta 10: Import model sits in the toolbar too
-            if (isPkg && editable) Row(
-                Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(ucs.surfaceVariant).clickable(enabled = loaded) { importingModel = true }.padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(Icons.Rounded.ViewInAr, uiL("Import model", "Импорт модели"), Modifier.size(16.dp))
-                if (!compactTools) Text(uiL("Import model", "Импорт модели"), fontSize = 12.sp, maxLines = 1)
-            }
-            // 12.2.0 beta 16: Mesh opens the mesh editor, where a model is made from shapes
-            if (isPkg && editable) Row(
-                Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(ucs.surfaceVariant).clickable(enabled = loaded) { meshEditing = true }.padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(Icons.Rounded.Edit, uiL("Mesh", "Сетка"), Modifier.size(16.dp))
-                if (!compactTools) Text(uiL("Mesh", "Сетка"), fontSize = 12.sp, maxLines = 1)
-            }
-            // 12.2.0 beta 12: Shader opens the shader editor beside the scene
-            if (isPkg && editable) Row(
-                Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(if (shaderOpen) ucs.primary else ucs.surfaceVariant)
-                    .clickable(enabled = loaded) { shaderOpen = !shaderOpen; if (shaderOpen) tab = 1 }.padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(Icons.Rounded.Code, uiL("Shader", "Шейдер"), Modifier.size(16.dp), tint = if (shaderOpen) ucs.onPrimary else ucs.onSurface)
-                if (!compactTools) Text(uiL("Shader", "Шейдер"), fontSize = 12.sp, maxLines = 1, color = if (shaderOpen) ucs.onPrimary else ucs.onSurface)
-            }
-            // 12.2.0 beta 66: View distance sits in the toolbar. Each tap goes to the next one: Auto (the quality tier decides), 100, 250, 500, 1000 m, no limit
-            val distSet = viewDistance >= 0f
-            Row(
-                Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(if (distSet) ucs.primary else ucs.surfaceVariant)
-                    .clickable {
-                        val steps = floatArrayOf(-1f, 100f, 250f, 500f, 1000f, 0f)
-                        val at = steps.indexOfFirst { it == viewDistance }
-                        viewDistance = steps[(at + 1) % steps.size]
-                        GlTier.studioDistance = viewDistance
-                        GlSupport.liveVersion++
-                    }.padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(Icons.Rounded.Visibility, uiL("View distance", "Дальность"), Modifier.size(16.dp), tint = if (distSet) ucs.onPrimary else ucs.onSurface)
-                Text(
-                    when {
-                        viewDistance < 0f -> uiL("View: Auto", "Вид: авто")
-                        viewDistance == 0f -> uiL("View: no limit", "Вид: без лимита")
-                        else -> uiL("View: ${viewDistance.toInt()} m", "Вид: ${viewDistance.toInt()} м")
-                    },
-                    fontSize = 12.sp, maxLines = 1, color = if (distSet) ucs.onPrimary else ucs.onSurface
-                )
-            }
-            // 12.2.0 beta 66: Reset scene puts the scene back to its first state (a game that was played leaves its progress in it, and the Studio shows that)
-            Row(
-                Modifier.height(30.dp).clip(RoundedCornerShape(3.dp)).background(ucs.surfaceVariant)
-                    .clickable(enabled = loaded) { StudioRuntime.resetTick++ }.padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(Icons.Rounded.Refresh, uiL("Reset scene", "Сбросить сцену"), Modifier.size(16.dp))
-                if (!compactTools) Text(uiL("Reset scene", "Сбросить сцену"), fontSize = 12.sp, maxLines = 1)
-            }
-            Spacer(Modifier.width(6.dp))
-            val dockCodes = if (isPkg) listOf(1, 5, 0, 2, 3, 4) else listOf(1, 0, 2, 3, 4)
-            Row(Modifier.widthIn(max = 330.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                dockCodes.forEach { code -> StudioDockTab(tabNames[code].orEmpty(), tab == code) { tab = code } }
+            Acts {
+                (if (isPkg) listOf(1, 5, 0, 2, 3, 4) else listOf(1, 0, 2, 3, 4)).forEach { code ->
+                    Act(tabIcon(code), tabNames[code].orEmpty(), main = tab == code) { tab = code }
+                }
             }
         }
     }
@@ -865,70 +818,51 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 bodyMedium = base.bodyMedium.copy(fontSize = 12.sp), bodySmall = base.bodySmall.copy(fontSize = 11.sp),
                 labelLarge = base.labelLarge.copy(fontSize = 12.sp)
             )
-            MaterialTheme(colorScheme = StudioDark, shapes = StudioShapes, typography = compactType) {
+            MaterialTheme(colorScheme = if (project2d) StudioDark else StudioNewDark, shapes = if (project2d) StudioShapes else StudioNewShapes, typography = compactType) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                         // another tab than the scene (a jump to the code, say) always gets the full bar with its tabs
-                        if (simpleMode && tab == 1) simpleTopBar() else unityTopBar()
+                        if (!(simpleMode && tab == 1)) unityTopBar()
                         statusBlock(true)
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             if (!loaded) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                             else {
                                 // beta 58: the scene stays composed when another tab is open (only hidden), so its 3D view is not torn down and
                                 // built again at every switch; the other tabs cover it and take its touches
-                                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (tab == 1) 1f else 0f }) { sceneContent() }
+                                // a project with maps has a strip of tabs above the scene, which the floating bar must not cover
+                                val hasMaps = remember(pkg) { isPkg && runCatching { PluginPackage.list(pkg).any { WorldFiles.isMapPath(it.path) } }.getOrDefault(false) }
+                                Box(Modifier.fillMaxSize().padding(top = if (simpleMode && hasMaps) 60.dp else 0.dp).graphicsLayer { alpha = if (tab == 1) 1f else 0f }) { sceneContent() }
                                 if (tab != 1) Box(
                                     Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) {
                                         awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
                                     }
                                 ) { tabContent() }
                             }
+                            if (simpleMode && tab == 1) simpleTopBar()
                         }
                     }
                 }
             }
         } else Surface(Modifier.fillMaxSize(), color = cs.surface) {
             Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-                // ---------- top bar
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = { requestClose() }) { Icon(Icons.Rounded.Close, tr("Close")) }
-                    Column(Modifier.weight(1f)) {
-                        Text(tr(plugin.name), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        Text(
-                            (if (!editable) tr("read only") else if (dirty) tr("not saved") else tr("saved")) + " · " + (if (lua) "Lua" else "JavaScript") + (if (isPkg) " · " + tr("package") else "") + " · " + tfv.text.count { it == '\n' }.plus(1) + " " + tr("lines"),
-                            style = MaterialTheme.typography.bodySmall, color = if (dirty) cs.tertiary else cs.onSurfaceVariant,
-                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                        )
+                Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Acts {
+                        Act(Icons.Rounded.Close, "Close") { requestClose() }
+                        Column {
+                            Text(tr(plugin.name), color = cs.onSurface, fontSize = 16.sp, maxLines = 1)
+                            Text(if (!editable) tr("read only") else if (dirty) tr("not saved") else tr("saved"), fontSize = 11.sp, color = cs.onSurfaceVariant)
+                        }
+                        if (editable) {
+                            Act(Icons.Rounded.PlayArrow, if (isPkg) "Update plugin" else "Save and Run", main = true, enabled = loaded) { saveAndRun() }
+                            Act(Icons.Rounded.Undo, "Undo", enabled = history.isNotEmpty()) {
+                                if (history.isNotEmpty()) { tfv = TextFieldValue(history.removeAt(history.lastIndex)); lastPush = 0L }
+                            }
+                            Act(Icons.Rounded.History, "Versions") { versionsOpen = true }
+                        }
                     }
-                    if (editable) {
-                        IconButton(onClick = {
-                            if (history.isNotEmpty()) { tfv = TextFieldValue(history.removeAt(history.lastIndex)); lastPush = 0L }
-                        }, enabled = history.isNotEmpty()) { Icon(Icons.AutoMirrored.Rounded.Undo, tr("Undo")) }
-                        IconButton(onClick = { versionsOpen = true }) { Icon(Icons.Rounded.History, tr("Versions")) }
-                    }
-                }
-                // the main button has its own row: next to the icons it squeezed the title into a narrow column
-                if (editable) {
-                    Button(
-                        onClick = { saveAndRun() }, enabled = loaded,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (isPkg) tr("Update plugin") else tr("Save & Run"), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    }
+                    Acts { tabCodes.forEach { code -> Act(tabIcon(code), tabNames[code].orEmpty(), main = tab == code) { tab = code } } }
                 }
                 statusBlock(false)
-                // ---------- tabs
-                // scrollable: six equal tabs broke the words ("Cod/e") on a narrow screen or with a large font
-                ScrollableTabRow(selectedTabIndex = tabCodes.indexOf(tab).coerceAtLeast(0), edgePadding = 0.dp) {
-                    tabCodes.forEach { code ->
-                        Tab(selected = tab == code, onClick = { tab = code }, text = { Text(tabNames[code].orEmpty(), maxLines = 1, softWrap = false) })
-                    }
-                }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     tabContent()
                 }
@@ -937,15 +871,15 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     }
 
     if (confirmClose) {
-        AlertDialog(
+        KitDialog(
             onDismissRequest = { confirmClose = false },
             title = { Text(tr("Close without saving?")) },
             text = { Text(tr("The changes in the editor are not saved.")) },
-            confirmButton = { TextButton(onClick = { confirmClose = false; saveAndRun(closeAfter = true) }) { Text(tr("Save & Run")) } },
+            confirmButton = { KitSoftBtn(onClick = { confirmClose = false; saveAndRun(closeAfter = true) }) { Text(tr("Save & Run")) } },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { confirmClose = false }) { Text(tr("Keep editing")) }
-                    TextButton(onClick = { confirmClose = false; onClose() }) { Text(tr("Discard"), color = cs.error) }
+                    KitSoftBtn(onClick = { confirmClose = false }) { Text(tr("Keep editing")) }
+                    KitSoftBtn(onClick = { confirmClose = false; onClose() }) { Text(tr("Discard"), color = cs.error) }
                 }
             }
         )
@@ -953,7 +887,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     // beta 66: Save & Run found a mistake in the code
     syntaxPopup?.let { prob ->
         val lineTxt = remember(prob, tfv.text) { SyntaxCheck.lineText(tfv.text, prob.line) }
-        AlertDialog(
+        KitDialog(
             onDismissRequest = { syntaxPopup = null },
             icon = { Icon(Icons.Rounded.ErrorOutline, null, tint = cs.error) },
             title = { Text(tr("The code has a syntax error")) },
@@ -971,10 +905,10 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 }
             },
             confirmButton = {
-                TextButton(onClick = { syntaxPopup = null; if (prob.line > 0) jumpToLine(prob.line) else tab = 0 }) { Text(if (prob.line > 0) tr("Go to line") else tr("Close")) }
+                KitSoftBtn(onClick = { syntaxPopup = null; if (prob.line > 0) jumpToLine(prob.line) else tab = 0 }) { Text(if (prob.line > 0) tr("Go to line") else tr("Close")) }
             },
             dismissButton = {
-                TextButton(onClick = { syntaxPopup = null; saveAndRun(force = true) }) { Text(tr("Save anyway")) }
+                KitSoftBtn(onClick = { syntaxPopup = null; saveAndRun(force = true) }) { Text(tr("Save anyway")) }
             }
         )
     }
@@ -982,7 +916,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     if (versionsOpen) {
         val list = remember(versionsOpen, saved) { snaps.list(id) }
         val fmt = remember { java.text.SimpleDateFormat("d MMM HH:mm:ss", java.util.Locale.getDefault()) }
-        AlertDialog(
+        KitDialog(
             onDismissRequest = { versionsOpen = false },
             title = { Text(tr("Saved versions")) },
             text = {
@@ -1003,7 +937,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                     Text(tr("Tap a version to restore it and run it. The current text is kept as a version too."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
             },
-            confirmButton = { TextButton(onClick = { versionsOpen = false }) { Text(tr("Close")) } }
+            confirmButton = { KitSoftBtn(onClick = { versionsOpen = false }) { Text(tr("Close")) } }
         )
     }
 }
@@ -1109,7 +1043,7 @@ private fun StudioCodeTab(
         if (editable) {
             // keys a phone keyboard hides behind other layers
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf("⇥" to "  ", "{" to "{", "}" to "}", "(" to "(", ")" to ")", "[" to "[", "]" to "]", ";" to ";", "=" to "=", "\"" to "\"", "'" to "'", ":" to ":", "." to ".", "," to ",", "<" to "<", ">" to ">", "/" to "/", "\\" to "\\", "_" to "_", "+" to "+", "-" to "-", "*" to "*", "!" to "!", "&" to "&", "|" to "|", "#" to "#", "\$" to "\$").forEach { (label, ins) ->
+                listOf("Tab" to "  ", "{" to "{", "}" to "}", "(" to "(", ")" to ")", "[" to "[", "]" to "]", ";" to ";", "=" to "=", "\"" to "\"", "'" to "'", ":" to ":", "." to ".", "," to ",", "<" to "<", ">" to ">", "/" to "/", "\\" to "\\", "_" to "_", "+" to "+", "-" to "-", "*" to "*", "!" to "!", "&" to "&", "|" to "|", "#" to "#", "\$" to "\$").forEach { (label, ins) ->
                     FilledTonalButton(
                         onClick = {
                             val s = tfv.selection

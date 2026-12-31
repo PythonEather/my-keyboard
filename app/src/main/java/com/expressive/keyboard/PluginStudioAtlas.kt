@@ -1,5 +1,7 @@
 package com.expressive.keyboard
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import kotlinx.coroutines.launch
 import android.graphics.Bitmap
 import android.net.Uri
@@ -354,69 +356,10 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
             val picture = remember(tick, sprite, nightView) {
                 atlasBitmap(if (nightView) AtlasExtras.nightPreview(sprite) else sprite.composite(), sprite.size)
             }
-            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().background(A_PANEL).horizontalScroll(rememberScrollState()).padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AtlasBtn("✕") { close() }
-                    AtlasText(uiL("Atlas editor", "Редактор атласа") + " · $name" + (if (dirty) " *" else ""))
-                    AtlasField(nameText, 110) { nameText = it }
-                    AtlasBtn(uiL("Rename", "Переименовать")) { rename() }
-                    AtlasText(uiL("New:", "Новый:"))
-                    for (s in Atlas.SIZES) AtlasBtn("$s") { create(s) }
-                    AtlasBtn(uiL("Save", "Сохранить")) { saved() }
-                    AtlasBtn(uiL("Import PNG", "Импорт PNG")) { importPng.launch(arrayOf("image/png", "image/jpeg", "image/webp")) }
-                    AtlasBtn(uiL("Export PNG", "Экспорт PNG")) { exportPng.launch("$name.png") }
-                    AtlasBtn(uiL("Pack sheet", "Собрать лист")) { pack() }
-                    AtlasBtn(uiL("3D → sprites", "3D → спрайты")) { from3d = saved() }
-                    AtlasBtn("?") { help = true }
-                }
-                Row(
-                    Modifier.fillMaxWidth().background(A_PANEL).horizontalScroll(rememberScrollState()).padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AtlasText(uiL("Frames:", "Кадры:"))
-                    if (group.size > 1) for (n in group) AtlasBtn(n.takeLast(2), n == name) { if (n != name) open(n) }
-                    AtlasBtn(uiL("+ Frame", "+ Кадр")) { addFrame() }
-                    AtlasBtn(uiL("Onion", "Калька"), onion) { onion = !onion }
-                    AtlasBtn(if (playing) "■" else "▶", playing) {
-                        if (playing) { playing = false } else if (saved() != null) { frameAt = 0; playing = true }
-                    }
-                    AtlasBtn("−") { if (fps > 1) fps-- }
-                    AtlasText("$fps fps")
-                    AtlasBtn("+") { if (fps < 30) fps++ }
-                    AtlasBtn(uiL("Team copy", "Цвет команды")) { makeCopies { AtlasExtras.teamCopy(it, name, ink) } }
-                    AtlasBtn(uiL("Night view", "Ночной вид"), nightView) { nightView = !nightView }
-                    AtlasBtn(uiL("Night sprite", "Ночной спрайт")) { makeCopies { AtlasExtras.nightCopy(it, name) } }
-                    AtlasBtn(uiL("Building", "Здание")) { building = true }
-                }
-                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Column(
-                        Modifier.width(92.dp).fillMaxHeight().background(A_PANEL).verticalScroll(rememberScrollState()).padding(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        val labels = listOf(
-                            uiL("Brush", "Кисть"), uiL("Eraser", "Ластик"), uiL("Fill", "Заливка"), uiL("Line", "Линия"),
-                            uiL("Rect", "Рамка"), uiL("Box", "Блок"), uiL("Oval", "Овал"), uiL("Disc", "Круг"), uiL("Pick", "Пипетка"),
-                            uiL("Pivot", "Опора"), uiL("Light", "Свет")
-                        )
-                        labels.forEachIndexed { i, label -> AtlasBtn(label, tool == i, Modifier.fillMaxWidth()) { tool = i } }
-                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AtlasBtn("−") { if (width > 1) width-- }
-                            AtlasText("$width")
-                            AtlasBtn("+") { if (width < 32) width++ }
-                        }
-                        AtlasBtn("⇅ " + uiL("Mirror", "Зеркало"), mirrorUD, Modifier.fillMaxWidth()) { mirrorUD = !mirrorUD }
-                        AtlasBtn("⇆ " + uiL("Mirror", "Зеркало"), mirrorLR, Modifier.fillMaxWidth()) { mirrorLR = !mirrorLR }
-                        AtlasBtn(uiL("Grid", "Сетка"), grid, Modifier.fillMaxWidth()) { grid = !grid }
-                        AtlasBtn(uiL("Undo", "Отмена"), false, Modifier.fillMaxWidth()) { step(undo, redo) }
-                        AtlasBtn(uiL("Redo", "Повтор"), false, Modifier.fillMaxWidth()) { step(redo, undo) }
-                        AtlasBtn(uiL("Fit", "Вписать"), false, Modifier.fillMaxWidth()) { zoom = 1f; pan = Offset.Zero }
-                    }
-
-                    Canvas(
-                        Modifier.weight(1f).fillMaxHeight().clipToBounds().onSizeChanged { box = it }.pointerInput(Unit) {
+            val board: @Composable (Modifier) -> Unit = { m ->
+                val tick = rev
+                Canvas(
+                        m.clipToBounds().onSizeChanged { box = it }.pointerInput(Unit) {
                             awaitEachGesture {
                                 val first = awaitFirstDown()
                                 val start = cellOf(first.position)
@@ -519,6 +462,152 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                         if (mirrorUD) drawLine(A_PICK, o + Offset(0f, side / 2f), o + Offset(side, side / 2f), 2f)
                         if (mirrorLR) drawLine(A_PICK, o + Offset(side / 2f, 0f), o + Offset(side / 2f, side), 2f)
                     }
+            }
+            if (newPagesOn(context)) Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().background(NextBack).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                var panel by remember { mutableIntStateOf(0) }
+                Acts {
+                    Act(Icons.Rounded.Close, "Close") { close() }
+                    Act(Icons.Rounded.Save, "Save", main = true) { saved() }
+                    Act(Icons.Rounded.Undo, "Undo") { step(undo, redo) }
+                    Act(Icons.Rounded.Redo, "Redo") { step(redo, undo) }
+                    Act(Icons.Rounded.CenterFocusStrong, "Fit") { zoom = 1f; pan = Offset.Zero }
+                    Act(Icons.Rounded.Help, "Help") { help = true }
+                }
+                Text(name + (if (dirty) " (not saved)" else "") + ". One finger draws, two fingers move.", color = Color.White, fontSize = 12.sp)
+                board(Modifier.weight(1f).fillMaxWidth())
+                message?.let { Text(it, color = Color(0xFF9AA6B8), fontSize = 12.sp, maxLines = 3) }
+                Acts {
+                    val icons = listOf(Icons.Rounded.Brush, Icons.Rounded.AutoFixNormal, Icons.Rounded.FormatColorFill, Icons.Rounded.HorizontalRule, Icons.Rounded.CropSquare, Icons.Rounded.Square, Icons.Rounded.RadioButtonUnchecked, Icons.Rounded.Circle, Icons.Rounded.Colorize, Icons.Rounded.CenterFocusWeak, Icons.Rounded.Lightbulb)
+                    val labels = listOf("Brush", "Eraser", "Fill", "Line", "Frame", "Box", "Ring", "Disc", "Pick", "Pivot", "Light")
+                    labels.forEachIndexed { i, label -> Act(icons[i], label, main = tool == i) { tool = i } }
+                }
+                Acts { for (c in A_SWATCHES) Box(Modifier.size(38.dp).background(Color(c)).border(3.dp, if (ink == c) Color.White else NextBack).clickable { setInk(c) }) }
+                Acts {
+                    listOf("Draw", "Layers", "Frames", "Sprites", "More").forEachIndexed { i, label -> Act(Icons.Rounded.ExpandMore, label, main = panel == i) { panel = i } }
+                }
+                Column(Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    when (panel) {
+                        0 -> Acts {
+                            Act(Icons.Rounded.Remove, "Thinner") { if (width > 1) width-- }
+                            Act(Icons.Rounded.Add, "Thicker ($width)") { if (width < 32) width++ }
+                            Act(Icons.Rounded.SwapVert, "Mirror up/down", main = mirrorUD) { mirrorUD = !mirrorUD }
+                            Act(Icons.Rounded.SwapHoriz, "Mirror left/right", main = mirrorLR) { mirrorLR = !mirrorLR }
+                            Act(Icons.Rounded.GridOn, "Grid", main = grid) { grid = !grid }
+                        }
+                        1 -> {
+                            for (i in sprite.layers.indices.reversed()) {
+                                val layer = sprite.layers[i]
+                                Acts {
+                                    Act(if (layer.visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, if (layer.visible) "Shown" else "Hidden") { layer.visible = !layer.visible; changed() }
+                                    Act(Icons.Rounded.Layers, layer.name, main = active == i && rev >= 0) { active = i; rev++ }
+                                }
+                            }
+                            Acts {
+                                Act(Icons.Rounded.Add, "Add layer", enabled = sprite.layers.size < Atlas.MAX_LAYERS) {
+                                    sprite.layers.add(AtlasLayer(Atlas.freeName("layer", sprite.layers.map { it.name }), IntArray(sprite.size * sprite.size)))
+                                    active = sprite.layers.lastIndex; forget(); changed()
+                                }
+                                Act(Icons.Rounded.Delete, "Delete layer", enabled = sprite.layers.size > 1) {
+                                    if (sprite.layers.size > 1) { sprite.layers.removeAt(active); active = active.coerceAtMost(sprite.layers.lastIndex); forget(); changed() }
+                                }
+                            }
+                        }
+                        2 -> {
+                            Acts {
+                                if (group.size > 1) for (n in group) Act(Icons.Rounded.Image, n.takeLast(2), main = n == name) { if (n != name) open(n) }
+                                Act(Icons.Rounded.Add, "Add frame") { addFrame() }
+                            }
+                            Acts {
+                                Act(if (playing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, if (playing) "Stop" else "Play") { if (playing) playing = false else if (saved() != null) { frameAt = 0; playing = true } }
+                                Act(Icons.Rounded.Remove, "Slower") { if (fps > 1) fps-- }
+                                Act(Icons.Rounded.Add, "Faster ($fps)") { if (fps < 30) fps++ }
+                                Act(Icons.Rounded.Flip, "Onion", main = onion) { onion = !onion }
+                            }
+                        }
+                        3 -> {
+                            Acts { for (n in names) Act(Icons.Rounded.Image, n, main = n == name) { if (n != name) open(n) } }
+                            Box1(nameText, "Name", Modifier.fillMaxWidth()) { nameText = it }
+                            Acts { for (size in Atlas.SIZES) Act(Icons.Rounded.Add, "New $size") { create(size) } }
+                            Acts {
+                                Act(Icons.Rounded.Edit, "Rename") { rename() }
+                                Act(Icons.Rounded.Delete, "Delete sprite") { delete() }
+                            }
+                        }
+                        else -> Acts {
+                            Act(Icons.Rounded.GridView, "Pack sheet", main = true) { pack() }
+                            Act(Icons.Rounded.FileOpen, "Import PNG") { importPng.launch(arrayOf("image/png", "image/jpeg", "image/webp")) }
+                            Act(Icons.Rounded.FileDownload, "Export PNG") { exportPng.launch("$name.png") }
+                            Act(Icons.Rounded.ViewInAr, "3D to sprites") { from3d = saved() }
+                            Act(Icons.Rounded.Apartment, "Building") { building = true }
+                            Act(Icons.Rounded.Group, "Team copy") { makeCopies { AtlasExtras.teamCopy(it, name, ink) } }
+                            Act(Icons.Rounded.DarkMode, "Night view", main = nightView) { nightView = !nightView }
+                            Act(Icons.Rounded.NightsStay, "Night sprite") { makeCopies { AtlasExtras.nightCopy(it, name) } }
+                        }
+                    }
+                }
+            }
+            else Column(Modifier.fillMaxSize().systemBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().background(A_PANEL).horizontalScroll(rememberScrollState()).padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AtlasBtn("Close") { close() }
+                    AtlasText(uiL("Atlas editor", "Редактор атласа") + " · $name" + (if (dirty) " *" else ""))
+                    AtlasField(nameText, 110) { nameText = it }
+                    AtlasBtn(uiL("Rename", "Переименовать")) { rename() }
+                    AtlasText(uiL("New:", "Новый:"))
+                    for (s in Atlas.SIZES) AtlasBtn("$s") { create(s) }
+                    AtlasBtn(uiL("Save", "Сохранить")) { saved() }
+                    AtlasBtn(uiL("Import PNG", "Импорт PNG")) { importPng.launch(arrayOf("image/png", "image/jpeg", "image/webp")) }
+                    AtlasBtn(uiL("Export PNG", "Экспорт PNG")) { exportPng.launch("$name.png") }
+                    AtlasBtn(uiL("Pack sheet", "Собрать лист")) { pack() }
+                    AtlasBtn(uiL("3D to sprites", "3D в спрайты")) { from3d = saved() }
+                    AtlasBtn("?") { help = true }
+                }
+                Row(
+                    Modifier.fillMaxWidth().background(A_PANEL).horizontalScroll(rememberScrollState()).padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AtlasText(uiL("Frames:", "Кадры:"))
+                    if (group.size > 1) for (n in group) AtlasBtn(n.takeLast(2), n == name) { if (n != name) open(n) }
+                    AtlasBtn(uiL("+ Frame", "+ Кадр")) { addFrame() }
+                    AtlasBtn(uiL("Onion", "Калька"), onion) { onion = !onion }
+                    AtlasBtn(if (playing) "Stop" else "Play", playing) {
+                        if (playing) { playing = false } else if (saved() != null) { frameAt = 0; playing = true }
+                    }
+                    AtlasBtn("−") { if (fps > 1) fps-- }
+                    AtlasText("$fps fps")
+                    AtlasBtn("+") { if (fps < 30) fps++ }
+                    AtlasBtn(uiL("Team copy", "Цвет команды")) { makeCopies { AtlasExtras.teamCopy(it, name, ink) } }
+                    AtlasBtn(uiL("Night view", "Ночной вид"), nightView) { nightView = !nightView }
+                    AtlasBtn(uiL("Night sprite", "Ночной спрайт")) { makeCopies { AtlasExtras.nightCopy(it, name) } }
+                    AtlasBtn(uiL("Building", "Здание")) { building = true }
+                }
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        Modifier.width(92.dp).fillMaxHeight().background(A_PANEL).verticalScroll(rememberScrollState()).padding(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        val labels = listOf(
+                            uiL("Brush", "Кисть"), uiL("Eraser", "Ластик"), uiL("Fill", "Заливка"), uiL("Line", "Линия"),
+                            uiL("Rect", "Рамка"), uiL("Box", "Блок"), uiL("Oval", "Овал"), uiL("Disc", "Круг"), uiL("Pick", "Пипетка"),
+                            uiL("Pivot", "Опора"), uiL("Light", "Свет")
+                        )
+                        labels.forEachIndexed { i, label -> AtlasBtn(label, tool == i, Modifier.fillMaxWidth()) { tool = i } }
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AtlasBtn("−") { if (width > 1) width-- }
+                            AtlasText("$width")
+                            AtlasBtn("+") { if (width < 32) width++ }
+                        }
+                        AtlasBtn(uiL("Mirror up/down", "Зеркало вверх/вниз"), mirrorUD, Modifier.fillMaxWidth()) { mirrorUD = !mirrorUD }
+                        AtlasBtn(uiL("Mirror left/right", "Зеркало влево/вправо"), mirrorLR, Modifier.fillMaxWidth()) { mirrorLR = !mirrorLR }
+                        AtlasBtn(uiL("Grid", "Сетка"), grid, Modifier.fillMaxWidth()) { grid = !grid }
+                        AtlasBtn(uiL("Undo", "Отмена"), false, Modifier.fillMaxWidth()) { step(undo, redo) }
+                        AtlasBtn(uiL("Redo", "Повтор"), false, Modifier.fillMaxWidth()) { step(redo, undo) }
+                        AtlasBtn(uiL("Fit", "Вписать"), false, Modifier.fillMaxWidth()) { zoom = 1f; pan = Offset.Zero }
+                    }
+
+                    board(Modifier.weight(1f).fillMaxHeight())
 
                     Column(
                         Modifier.width(190.dp).fillMaxHeight().background(A_PANEL).verticalScroll(rememberScrollState()).padding(6.dp),
@@ -536,7 +625,7 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                         for (i in sprite.layers.indices.reversed()) {
                             val layer = sprite.layers[i]
                             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                AtlasBtn(if (layer.visible) "●" else "○") { layer.visible = !layer.visible; changed() }
+                                AtlasBtn(if (layer.visible) "Shown" else "Hidden") { layer.visible = !layer.visible; changed() }
                                 AtlasBtn(layer.name, active == i, Modifier.weight(1f)) { active = i }
                             }
                         }
@@ -550,7 +639,7 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                                     changed()
                                 }
                             }
-                            AtlasBtn("🗑") {
+                            AtlasBtn("Delete") {
                                 if (sprite.layers.size > 1) {
                                     sprite.layers.removeAt(active)
                                     active = active.coerceAtMost(sprite.layers.lastIndex)
@@ -558,7 +647,7 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                                     changed()
                                 }
                             }
-                            AtlasBtn("↑") {
+                            AtlasBtn("Up") {
                                 if (active < sprite.layers.lastIndex) {
                                     sprite.layers.add(active + 1, sprite.layers.removeAt(active))
                                     active++
@@ -566,7 +655,7 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                                     changed()
                                 }
                             }
-                            AtlasBtn("↓") {
+                            AtlasBtn("Down") {
                                 if (active > 0) {
                                     sprite.layers.add(active - 1, sprite.layers.removeAt(active))
                                     active--
@@ -591,7 +680,19 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                 message?.let { Box(Modifier.fillMaxWidth().background(A_PANEL).padding(horizontal = 6.dp, vertical = 2.dp)) { AtlasText(it, 2) } }
             }
         }
-        if (building) AlertDialog(
+        if (building && newPagesOn(context)) Dialog(onDismissRequest = { building = false }) {
+            Column(Modifier.background(NextBack, RoundedCornerShape(20.dp)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Make a building", color = Color.White, fontSize = 20.sp)
+                Text("The walls take your brush colour.", color = Color(0xFF9AA6B8), fontSize = 13.sp)
+                NextSlider("Floors: $floors", floors.toFloat(), 1f..30f) { floors = it.toInt() }
+                NextSlider("Windows lit: $litPercent%", litPercent.toFloat(), 0f..100f) { litPercent = it.toInt() }
+                Acts {
+                    Act(Icons.Rounded.Close, "Cancel") { building = false }
+                    Act(Icons.Rounded.Apartment, "Build", main = true) { building = false; makeBuilding() }
+                }
+            }
+        }
+        if (building && !newPagesOn(context)) AlertDialog(
             onDismissRequest = { building = false },
             title = { Text(uiL("Make a building", "Построить здание")) },
             text = {
@@ -612,36 +713,36 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
             confirmButton = { AtlasBtn(uiL("Build", "Построить")) { building = false; makeBuilding() } },
             dismissButton = { AtlasBtn(uiL("Close", "Закрыть")) { building = false } }
         )
-        if (help) AlertDialog(
+        if (help) KitDialog(
             onDismissRequest = { help = false },
-            confirmButton = { TextButton(onClick = { help = false }) { Text("OK") } },
+            confirmButton = { KitSoftBtn(onClick = { help = false }) { Text("OK") } },
             title = { Text(uiL("Make your first tank", "Твой первый танк")) },
             text = {
                 Text(
                     uiL(
                         "One finger draws, two fingers move and zoom. The tank faces RIGHT.\n\n" +
                             "1. Type tank_hull, tap New 64.\n" +
-                            "2. Turn on ⇅ Mirror, so you draw only one side.\n" +
+                            "2. Turn on Mirror, so you draw only one side.\n" +
                             "3. Layer body: Box in dark colour for a track, then a green Box for the hull.\n" +
-                            "4. Turn ⇅ Mirror off. Layer shadow: a dark Box a little lower and to the left of the hull.\n" +
-                            "5. Type tank_turret, tap New 64, turn ⇅ Mirror on. Draw a Disc in the middle and a thick Line to the right for the gun.\n" +
+                            "4. Turn Mirror off. Layer shadow: a dark Box a little lower and to the left of the hull.\n" +
+                            "5. Type tank_turret, tap New 64, turn Mirror on. Draw a Disc in the middle and a thick Line to the right for the gun.\n" +
                             "6. Tap Pack sheet. It shows the cell numbers and rows.\n" +
                             "7. In a 2D project, open the Scene tab and drag the sprite from Project onto the map. Or in Lua:\n\n",
                         "Один палец рисует, два двигают и приближают. Танк смотрит ВПРАВО.\n\n" +
                             "1. Напиши tank_hull, нажми Новый 64.\n" +
-                            "2. Включи ⇅ Зеркало: рисуешь только одну сторону.\n" +
+                            "2. Включи Зеркало: рисуешь только одну сторону.\n" +
                             "3. Слой body: тёмный Блок для гусеницы, потом зелёный Блок для корпуса.\n" +
-                            "4. Выключи ⇅ Зеркало. Слой shadow: тёмный Блок чуть ниже и левее корпуса.\n" +
-                            "5. Напиши tank_turret, нажми Новый 64, включи ⇅ Зеркало. Круг в центре и толстая Линия вправо — пушка.\n" +
+                            "4. Выключи Зеркало. Слой shadow: тёмный Блок чуть ниже и левее корпуса.\n" +
+                            "5. Напиши tank_turret, нажми Новый 64, включи Зеркало. Круг в центре и толстая Линия вправо — пушка.\n" +
                             "6. Нажми Собрать лист. Появятся номера клеток и rows.\n" +
                             "7. В 2D-проекте откройте вкладку сцены и перетащите спрайт из Проекта на карту. Или в Lua:\n\n"
                     ) +
                         uiL(
-                            "Animate: + Frame copies the picture, change it, Onion shows the frame before, ▶ plays.\n" +
+                            "Animate: + Frame copies the picture, change it, Onion shows the frame before, Play runs them.\n" +
                                 "Turret or wing: tap Pivot, then tap the point it turns around.\n" +
                                 "Team colour: paint a layer named team, pick a colour, Team copy.\n" +
                                 "City: Building, then Night view. Night sprite makes the lights to draw with glow = true.\n\n",
-                            "Анимация: + Кадр копирует картинку, измените её, Калька показывает прошлый кадр, ▶ проигрывает.\n" +
+                            "Анимация: + Кадр копирует картинку, измените её, Калька показывает прошлый кадр, Play проигрывает.\n" +
                                 "Башня или крыло: Опора, затем тап по точке вращения.\n" +
                                 "Цвет команды: раскрасьте слой team, выберите цвет, Цвет команды.\n" +
                                 "Город: Здание, затем Ночной вид. Ночной спрайт даёт огни для glow = true.\n\n"
@@ -694,7 +795,47 @@ private fun PreRenderDialog(start: String, onDismiss: () -> Unit, onDone: (Strin
         }
     }
 
-    androidx.compose.material3.AlertDialog(
+    if (newPagesOn(context)) {
+        Dialog(onDismissRequest = { if (!busy) onDismiss() }) {
+            Column(Modifier.background(NextBack, RoundedCornerShape(20.dp)).padding(18.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Turn a 3D model into sprites", color = Color.White, fontSize = 18.sp)
+                Act(Icons.Rounded.FileOpen, "Import a .glb or .obj") { pick.launch(arrayOf("*/*")) }
+                for (m in models) Act(Icons.Rounded.ViewInAr, m.removePrefix("models/"), main = m == model) { model = m }
+                Box1(name, "Name", Modifier.fillMaxWidth()) { name = it }
+                Text("Directions", color = Color.White, fontSize = 13.sp)
+                Acts { for (v in PreRender.DIRECTIONS) Act(Icons.Rounded.Explore, "$v", main = v == directions) { directions = v } }
+                Text("Size", color = Color.White, fontSize = 13.sp)
+                Acts { for (v in Atlas.SIZES) Act(Icons.Rounded.GridOn, "$v", main = v == size) { size = v } }
+                Text("Camera", color = Color.White, fontSize = 13.sp)
+                Acts { for (v in PreRender.VIEWS) Act(Icons.Rounded.Videocam, v, main = v == view) { view = v } }
+                Text("Turn the front", color = Color.White, fontSize = 13.sp)
+                Acts { for (v in listOf(0, 90, 180, 270)) Act(Icons.Rounded.RotateRight, "$v", main = v == front) { front = v } }
+                error?.let { Text(it, color = Color(0xFFFF7A7A), fontSize = 13.sp) }
+                Acts {
+                    Act(Icons.Rounded.Close, "Cancel", enabled = !busy) { onDismiss() }
+                    Act(Icons.Rounded.PlayArrow, if (busy) "Rendering..." else "Render", main = true) {
+                if (!busy && model.isNotEmpty()) {
+                    busy = true
+                    error = null
+                    scope.launch {
+                        val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching {
+                                val frames = PreRender.render(context.cacheDir, project, model, directions, size, view, front)
+                                PreRender.intoAtlas(project, name.trim(), frames, size)
+                            }
+                        }
+                        busy = false
+                        result.onSuccess { onDone(it, name.trim() + "_00") }.onFailure { error = it.message ?: it.toString() }
+                    }
+                }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    KitDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { androidx.compose.material3.Text(uiL("3D model → sprites", "3D-модель → спрайты")) },
         text = {
@@ -737,10 +878,7 @@ private fun AtlasText(text: String, lines: Int = 1) =
 
 @Composable
 private fun AtlasBtn(text: String, selected: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(
-        modifier.height(28.dp).background(if (selected) A_PICK else Color(0xFF585858), RoundedCornerShape(3.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp),
-        contentAlignment = Alignment.Center
-    ) { AtlasText(text) }
+    KitButton(text, modifier, selected, onClick = onClick)
 }
 
 @Composable

@@ -1,5 +1,6 @@
 package com.expressive.keyboard
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -240,6 +241,41 @@ internal fun ShaderEditorPanel(
         scope.launch { vScroll.animateScrollTo(((line - 1) * lineHeightPx - 2 * lineHeightPx).toInt().coerceAtLeast(0)) }
     }
 
+    if (newPagesOn(androidx.compose.ui.platform.LocalContext.current)) {
+        Column(Modifier.fillMaxSize().background(NextBack).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Acts {
+                Act(Icons.Rounded.Close, "Close") { onClose() }
+                if (editable) Act(Icons.Rounded.Add, "New shader", main = file == null) { newGraph() }
+                Act(Icons.Rounded.Save, "Save", enabled = editable && file != null && saved != null) { flush() }
+                if (onToggleMaterials != null) Act(Icons.Rounded.Palette, "Materials", main = materialsShown) { onToggleMaterials() }
+            }
+            Acts { for (f in shaderFiles) Act(Icons.Rounded.AutoAwesome, f.substringAfterLast('/'), main = f == file) {
+                if (f != file) { if (file != null && editable && saved != null && (tfv.text != saved || graphDirty)) flush(); path = f }
+            } }
+            if (file == null) Text("A shader changes how an object looks. Tap New shader to start.", color = Color.White, fontSize = 15.sp)
+            else {
+                val bad = check != null && !check.ok || compiled != null && !compiled.ok
+                Text(
+                    if (bad) "There is an error. The scene keeps the last good shader." else if (waiting) "Typing..." else if (compiled?.ok == true) "Working on this phone." else "Put this shader on an object to see it.",
+                    color = if (bad) Color(0xFFFF7A7A) else Color.White, fontSize = 13.sp
+                )
+                writeError?.let { Text(it, color = Color(0xFFFF7A7A), fontSize = 12.sp) }
+                for (p in shownProblems.take(3)) Text((if (p.line != null) "Line ${p.line}: " else "") + p.text, color = Color(0xFF9AA6B8), fontSize = 12.sp,
+                    modifier = Modifier.clickable { p.line?.let { if (graph != null) view = 1; goTo(it) } })
+                val g = graph
+                if (g != null) Acts {
+                    Act(Icons.Rounded.AccountTree, "Blocks", main = view == 0) { view = 0 }
+                    Act(Icons.Rounded.Code, "Code", main = view == 1) { view = 1 }
+                }
+                if (g != null && view == 0) ShaderGraphPane(graph = g, editable = editable, onGraph = { setGraph(it) }, modifier = Modifier.weight(1f))
+                else Box(Modifier.weight(1f).fillMaxWidth().background(NextCard, RoundedCornerShape(12.dp)).verticalScroll(vScroll).padding(10.dp)) {
+                    BasicTextField(tfv, { if (editable && g == null) tfv = it }, Modifier.fillMaxWidth(), readOnly = !editable || g != null, textStyle = mono.copy(color = Color.White), cursorBrush = SolidColor(KitAccent))
+                }
+            }
+        }
+        return
+    }
+
     Column(Modifier.fillMaxSize().background(cs.surface)) {
         // ---- the title bar: the files of the project that are shaders, and the buttons
         Row(
@@ -322,10 +358,10 @@ internal fun ShaderEditorPanel(
                 style = MaterialTheme.typography.labelSmall, color = if (dirtyNow) cs.tertiary else cs.outline, maxLines = 1
             )
         }
-        writeError?.let { Text("⚠ $it", Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.labelSmall, color = cs.error) }
+        writeError?.let { Text("$it", Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.labelSmall, color = cs.error) }
         graphError?.let {
             Text(
-                "⚠ " + uiL("The graph file ${graphPath ?: ""} cannot be used, so this shader is edited as code: ", "Файл графа ${graphPath ?: ""} не подходит, поэтому шейдер правится как код: ") + it,
+                "" + uiL("The graph file ${graphPath ?: ""} cannot be used, so this shader is edited as code: ", "Файл графа ${graphPath ?: ""} не подходит, поэтому шейдер правится как код: ") + it,
                 Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.labelSmall, color = cs.error
             )
         }
@@ -364,7 +400,7 @@ internal fun ShaderEditorPanel(
         // ---- the keys a phone keyboard hides
         if (codeEditable) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                listOf("⇥" to "  ", "{" to "{", "}" to "}", "(" to "(", ")" to ")", ";" to ";", "=" to "=", "." to ".", "," to ",", "+" to "+", "-" to "-", "*" to "*", "/" to "/", "vec3" to "vec3(", "vec4" to "vec4(", "float" to "float ", "time" to "time").forEach { (label, ins) ->
+                listOf("Tab" to "  ", "{" to "{", "}" to "}", "(" to "(", ")" to ")", ";" to ";", "=" to "=", "." to ".", "," to ",", "+" to "+", "-" to "-", "*" to "*", "/" to "/", "vec3" to "vec3(", "vec4" to "vec4(", "float" to "float ", "time" to "time").forEach { (label, ins) ->
                     Box(
                         Modifier.height(30.dp).widthIn(min = 32.dp).clip(RoundedCornerShape(4.dp)).background(cs.surfaceVariant).clickable {
                             val s = tfv.selection
