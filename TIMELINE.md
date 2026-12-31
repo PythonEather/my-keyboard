@@ -7,7 +7,18 @@ so run `bash tools/timeline.sh` after raising `versionName` in `app/build.gradle
 <!-- timeline:start -->
 | Version | Date | Commit | Commit message |
 |---|---|---|---|
-| 12.3.0beta11 | 2026-12-30 | _not committed yet_ | |
+| 12.3.0beta22 | 2026-12-31 | _not committed yet_ | |
+| 12.3.0beta21 | 2026-12-31 | `805f829` | 12.3.0beta21: big maps, fog, minimap |
+| 12.3.0beta20 | 2026-12-31 | `39a8cdc` | 12.3.0beta20: map editor ground tools |
+| 12.3.0beta19 | 2026-12-31 | `7ec9115` | 12.3.0beta19: Atlas animation, buildings, map brush |
+| 12.3.0beta18 | 2026-12-31 | `2398c8d` | 12.3.0beta18: model editor on the GPU |
+| 12.3.0beta17 | 2026-12-31 | `c930a55` | 12.3.0beta17: 3D pre-render and 2D scenes |
+| 12.3.0beta16 | 2026-12-30 | `c93c016` | 12.3.0beta16: Atlas editor core for kb.world2d |
+| 12.3.0beta15 | 2026-12-30 | `9096e84` | 12.3.0beta15: kb.world2d physics, fix terrain chunk flicker |
+| 12.3.0beta14 | 2026-12-30 | `bd2bfbe` | 12.3.0beta14: kb.world2d terrain: hills, cliffs, water, roads |
+| 12.3.0beta13 | 2026-12-30 | `37d4679` | 12.3.0beta13: kb.world2d depth: relief, shadows, lights, glow, lines, text |
+| 12.3.0beta12 | 2026-12-30 | `ee66790` | 12.3.0beta12: kb.world2d sprites, turning, tint, see-through, picture sheets |
+| 12.3.0beta11 | 2026-12-30 | `47dcf17` | 12.3.0beta11: march orders in the app |
 | 12.3.0beta10 | 2026-12-30 | `006b2c9` | 12.3.0beta10: Lua games in own process |
 | 12.3.0beta9 | 2026-12-30 | `6945473` | 12.3.0beta9: fix profiler blame, faster 2D paths |
 | 12.3.0beta8 | 2026-12-30 | `2b977a8` | 12.3.0beta8: smoother 2D units |

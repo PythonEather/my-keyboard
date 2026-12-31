@@ -287,6 +287,21 @@ class World2dCore(val width: Int, val height: Int) {
                     val loop = int() != 0
                     anims[id] = Anim(fps, loop, IntArray(int()) { int() })
                 }
+                FOG -> {
+                    val on = int() != 0
+                    val count = int()
+                    sources = DoubleArray(count * 3) { next() }
+                    if (!on) fog = ByteArray(0) else if (fog.size != width * height) fog = ByteArray(width * height)
+                    fogOn = on
+                    fogWait = 0.0
+                }
+                MINI -> {
+                    miniSize = next()
+                    miniX = next()
+                    miniY = next()
+                    miniN = int()
+                    mini = IntArray(miniN * miniN) { int() }
+                }
                 else -> throw IllegalArgumentException("world2d: unknown record $kind")
             }
             dirty = true

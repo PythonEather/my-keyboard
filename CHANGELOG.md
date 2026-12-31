@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta22
+
+- **Black screen fix:** 2D games that used `world:fog` or `world:minimap` stopped with `unknown record 15` or `16`. The app now reads both.
+
 ## 12.3.0beta21
 
 - **Big maps:** up to 4096 x 4096 tiles, in the game and in the map editor. How big you can go depends on the phone.
