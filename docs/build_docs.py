@@ -36,7 +36,9 @@ HOME = '''<h1>PocketLight documentation</h1>
 <h2 id="2d">2D and 2.5D (coming in 12.3, in beta now)</h2>
 <ul><li>2D top-down and 2.5D isometric scenes with tiles and terrain.</li>
 <li>An Atlas editor for sprites and animation, including 3D models turned into sprites.</li>
-<li>kb.world2d with physics, and a Game window that runs while the editor stays open.</li></ul>
+<li>kb.world2d with physics, and a floating, resizable Game window that runs while the editor stays open.</li>
+<li>Maps up to 4096 x 4096 tiles (how big depends on the phone), fog of war, a minimap and height tools.</li></ul>
+<p><img src="../img/scene25d.webp" alt="2.5D isometric map editor"></p>
 ''' + TOOLS + REQ + '<h2 id="manuals">Manuals</h2><ul>' + ''.join(f'<li><a href="{k}.html">{t}</a></li>' for k, t, _ in PAGES) + '</ul>'
 
 def link(m):
@@ -63,8 +65,9 @@ for key, (title, body) in bodies.items():
     nav = ''.join(f'<a href="{k}.html"{" class=on" if k == key else ""}>{t}</a>' for k, (t, _) in bodies.items())
     toc = ''.join(f'<a href="#{i}">{t}</a>' for i, t in re.findall(r'<h2 id="([^"]+)">(.*?)</h2>', body, re.S))
     (OUT / f'{key}.html').write_text(f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} · PocketLight docs</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>{title} · PocketLight docs</title>
 <meta name="description" content="PocketLight docs: a game engine inside an Android keyboard. {title}, Studio, 3D mesh editor, Lua and JavaScript scripting, phone requirements.">
+<link rel="canonical" href="https://pythoneather.github.io/my-keyboard/pocketlight/{"" if key=="index" else key+".html"}">
 <link rel="stylesheet" href="docs.css"></head><body>
 <header><a href="../">Expressive Keyboard Pro</a><a href="index.html">PocketLight docs</a></header>
 <div class="wrap"><aside><details id="menu" open><summary>Menu</summary>
@@ -78,14 +81,14 @@ if(innerWidth<800)document.getElementById('menu').open=false;
 q.oninput=()=>{const s=q.value.trim().toLowerCase();h.textContent='';if(!s)return;
 for(const[t,u,p]of I.filter(x=>x[0].toLowerCase().includes(s)).slice(0,30)){const a=document.createElement('a');a.href=u;a.textContent=t+' · '+p;h.append(a)}};
 ''')
-(OUT / 'docs.css').write_text(''':root{color-scheme:light dark;--bg:#fbf7f3;--s:#f3e8df;--ink:#2b1d14;--p:#a3511f}
-@media(prefers-color-scheme:dark){:root{--bg:#18120e;--s:#2a201a;--ink:#f1e4da;--p:#ffb784}}
+(OUT / 'docs.css').write_text(''':root{color-scheme:light dark;--bg:#faeaec;--s:#fff7f6;--ink:#241a1b;--p:#8f4954}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1215;--s:#2b1d21;--ink:#f8e6e9;--p:#ffb1bd}}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif}a{color:var(--p)}
 header{display:flex;gap:16px;flex-wrap:wrap;padding:12px 16px;background:var(--s)}
 .wrap{display:flex;gap:24px;max-width:1200px;margin:auto;padding:16px}aside{width:240px;flex:none}
 aside nav a,#hits a{display:block;padding:3px 0;text-decoration:none}a.on{font-weight:700}
 input{width:100%;box-sizing:border-box;padding:8px;border-radius:10px;border:1px solid var(--p);background:var(--bg);color:var(--ink)}
-main{min-width:0;flex:1;overflow-wrap:anywhere}pre{background:var(--s);padding:12px;border-radius:10px;overflow-x:auto}
+main img{max-width:100%;height:auto;border-radius:16px}main{min-width:0;flex:1;overflow-wrap:anywhere}pre{background:var(--s);padding:12px;border-radius:10px;overflow-x:auto}
 code{font-size:.9em}.scroll{overflow-x:auto}table{border-collapse:collapse}td,th{border:1px solid var(--s);padding:6px 10px;text-align:left;vertical-align:top;overflow-wrap:normal}
 @media(max-width:800px){.wrap{display:block}aside{width:auto;margin-bottom:16px}}
 ''')
