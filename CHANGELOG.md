@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta23
+
+- **Simple 3D editor:** the Studio now opens with the scene, one toolbar (**Add, Move, Rotate, Size, Objects, World, Camera**) and one side panel at a time. Every button has its name.
+- **Advanced:** the old layout with all panels, tabs and tools is one tap away, and **Simple** brings you back. Your choice is remembered.
+- 2D and 2.5D projects are not changed. No new animations.
+
 ## 12.3.0beta22
 
 - **Black screen fix:** 2D games that used `world:fog` or `world:minimap` stopped with `unknown record 15` or `16`. The app now reads both.

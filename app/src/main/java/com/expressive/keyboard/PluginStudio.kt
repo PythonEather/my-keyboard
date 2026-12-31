@@ -299,6 +299,17 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     var meshEditing by remember { mutableStateOf(false) }
     // 12.2.0 beta 12: the shader editor beside the scene (the Shader button of the docked top bar)
     var shaderOpen by remember { mutableStateOf(false) }
+    // 12.3.0 beta 23: the docked Studio opens in the simple editor; Advanced shows every panel and tool, and the choice is remembered.
+    // 2D and 2.5D projects have their own editor and are not changed.
+    val editorPrefs = remember { context.getSharedPreferences("pocketlight_editor", android.content.Context.MODE_PRIVATE) }
+    var advanced by remember { mutableStateOf(editorPrefs.getBoolean("advanced", false)) }
+    val project2d = remember(pkg) { isPkg && Scene2d.isProject(pkg) }
+    val simpleMode = unity && !advanced && !project2d
+    fun chooseAdvanced(on: Boolean) {
+        advanced = on
+        if (!on) shaderOpen = false
+        editorPrefs.edit().putBoolean("advanced", on).apply()
+    }
     // beta 10: a model that was imported but not taken by a scene does not wait for the next time the Studio opens
     DisposableEffect(plugin.id) { onDispose { StudioAddModels.clear(plugin.id) } }
     val vScroll = rememberScrollState()
@@ -538,7 +549,8 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 onCloseSceneFile = { sceneFilePath = null; StudioMapEdits.clear(id) },
                 canSaveScene = isPkg && editable,
                 projectText = { p -> if (isPkg) runCatching { PluginPackage.read(pkg, p) }.getOrNull() else null },
-                sidePanel = if (unity && isPkg && shaderOpen) shaderPanelContent else null
+                sidePanel = if (unity && isPkg && shaderOpen) shaderPanelContent else null,
+                simple = simpleMode
             )
         }
         // 12.3.0 beta 16: a 2D or 2.5D project has its own Scene tab; 3D projects keep theirs
@@ -614,6 +626,43 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             { it.message ?: it.toString() }
         )
     }
+    val simpleTopBar: @Composable () -> Unit = {
+        val ucs = MaterialTheme.colorScheme
+        Row(
+            Modifier.fillMaxWidth().height(52.dp).background(ucs.surfaceContainerHigh).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            IconButton(onClick = { requestClose() }, modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.Close, tr("Close"), Modifier.size(22.dp)) }
+            Column(Modifier.weight(1f)) {
+                Text(tr(plugin.name), fontSize = 14.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(
+                    if (!editable) tr("read only") else if (dirty) tr("not saved") else tr("saved"),
+                    fontSize = 11.sp, color = if (dirty) ucs.tertiary else ucs.onSurfaceVariant, maxLines = 1
+                )
+            }
+            if (editable) {
+                StudioBigButton(Icons.AutoMirrored.Rounded.Undo, tr("Undo"), enabled = history.isNotEmpty()) {
+                    if (history.isNotEmpty()) { tfv = TextFieldValue(history.removeAt(history.lastIndex)); lastPush = 0L }
+                }
+                StudioBigButton(Icons.Rounded.Replay, tr("Save & Run"), enabled = loaded) {
+                    saveAndRun()
+                    val game = plugin.display != null
+                    StudioRuntime.session = !game; StudioRuntime.playing = !game
+                }
+                val playingNow = StudioRuntime.playing
+                StudioBigButton(
+                    if (playingNow) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    tr(if (playingNow) "Pause" else "Play"), selected = true, enabled = loaded
+                ) {
+                    if (!StudioRuntime.session) ScriptHost.studioPlay()
+                    else if (playingNow) ScriptHost.studioPause()
+                    else StudioRuntime.playing = true
+                }
+                if (StudioRuntime.session) StudioBigButton(Icons.Rounded.Stop, tr("Stop"), enabled = loaded) { ScriptHost.studioStop() }
+            }
+            StudioBigButton(Icons.Rounded.Tune, uiL("Advanced", "Ещё")) { chooseAdvanced(true) }
+        }
+    }
     val unityTopBar: @Composable () -> Unit = {
         val ucs = MaterialTheme.colorScheme
         Row(
@@ -621,6 +670,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             IconButton(onClick = { requestClose() }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, tr("Close"), Modifier.size(20.dp)) }
+            if (!project2d) StudioDockTab(uiL("Simple", "Простой"), false) { chooseAdvanced(false); tab = 1 }
             Column(Modifier.weight(1f)) {
                 Text(tr(plugin.name), fontSize = 14.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Text(
@@ -818,7 +868,8 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             MaterialTheme(colorScheme = StudioDark, shapes = StudioShapes, typography = compactType) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-                        unityTopBar()
+                        // another tab than the scene (a jump to the code, say) always gets the full bar with its tabs
+                        if (simpleMode && tab == 1) simpleTopBar() else unityTopBar()
                         statusBlock(true)
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             if (!loaded) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }

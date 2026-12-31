@@ -162,7 +162,9 @@ internal fun StudioSceneTab(
     /** beta 68: the text of a file of the project as it is now in the Studio, or null. */
     projectText: (String) -> String? = { null },
     /** 12.2.0 beta 12: a panel on the right of the docked scene (the shader editor). The Hierarchy, Inspector and Project panels give way to it. */
-    sidePanel: (@Composable () -> Unit)? = null
+    sidePanel: (@Composable () -> Unit)? = null,
+    /** 12.3.0 beta 23: the simple editor: the scene, one toolbar and one side panel at a time. */
+    simple: Boolean = false
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -234,7 +236,7 @@ internal fun StudioSceneTab(
                     docked = true, projectFiles = projectFiles, onOpenFile = onOpenFile,
                     sceneFile = sceneFile, onSceneFileText = onSceneFileText, onSaveSceneFile = onSaveSceneFile,
                     onCloseSceneFile = onCloseSceneFile, canSaveScene = canSaveScene, projectText = projectText,
-                    sidePanel = sidePanel
+                    sidePanel = sidePanel, simple = simple
                 )
             }
         }
@@ -301,7 +303,8 @@ private fun SceneViewport(
     docked: Boolean = false, projectFiles: List<String> = emptyList(), onOpenFile: (String) -> Unit = {},
     sceneFile: StudioSceneFile? = null, onSceneFileText: (String) -> Unit = {}, onSaveSceneFile: (String, String) -> String = { _, _ -> "" },
     onCloseSceneFile: () -> Unit = {}, canSaveScene: Boolean = true, projectText: (String) -> String? = { null },
-    sidePanel: (@Composable () -> Unit)? = null
+    sidePanel: (@Composable () -> Unit)? = null,
+    simple: Boolean = false
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -1135,7 +1138,7 @@ private fun SceneViewport(
             }
         }
     }
-    val inspectorUi: @Composable () -> Unit = {
+    val propertiesUi: @Composable () -> Unit = {
         // ---- properties of the selected object
         val sel = selected?.let { shown.objects[it] }
         // animation files this model could take clips from: the plugin's other .glb / .gltf files
@@ -1172,17 +1175,23 @@ private fun SceneViewport(
         } else {
             Text(tr("Nothing selected."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
+    }
+    val terrainUi: @Composable () -> Unit = {
+        val selTerrain = selected?.let { shown.objects[it] }?.let { terrainPathOf(it) } != null
+        TerrainPanel(
+            canCreate = sceneFile != null, selectedIsTerrain = selTerrain, brush = brush, onBrush = { brush = it; if (it >= 0) note = null },
+            radius = brushRadius, onRadius = { brushRadius = it }, strength = brushStrength, onStrength = { brushStrength = it },
+            onCreate = { shape, size, res, height, stretch -> createTerrain(shape, size, res, height, stretch) },
+            onImport = { bytes, name, size, res, height, stretch -> importTerrain(bytes, name, size, res, height, stretch) }
+        )
+    }
+    val inspectorUi: @Composable () -> Unit = {
+        propertiesUi()
         // beta 66: what the objects cost the renderer (needs the real renderer, so the docked editor only)
         if (real) {
-            val selTerrain = selected?.let { shown.objects[it] }?.let { terrainPathOf(it) } != null
             EnvironmentPanel(shown.fog, shown.render) { f, r -> setEnvironment(f, r) }
             ObjectLibraryPanel { placeLibrary(it) }
-            TerrainPanel(
-                canCreate = sceneFile != null, selectedIsTerrain = selTerrain, brush = brush, onBrush = { brush = it; if (it >= 0) note = null },
-                radius = brushRadius, onRadius = { brushRadius = it }, strength = brushStrength, onStrength = { brushStrength = it },
-                onCreate = { shape, size, res, height, stretch -> createTerrain(shape, size, res, height, stretch) },
-                onImport = { bytes, name, size, res, height, stretch -> importTerrain(bytes, name, size, res, height, stretch) }
-            )
+            terrainUi()
             ObjectCostPanel(selected) { selected = it; note = null }
         }
     }
@@ -1230,7 +1239,93 @@ private fun SceneViewport(
         }
     }
     val problems = remember(tick, frame) { cache.problemList() }
-    if (docked) {
+    if (docked && simple) {
+        // ---- 12.3.0 beta 23: the simple editor
+        var panel by remember { mutableStateOf<String?>(null) }
+        var cameraMenu by remember { mutableStateOf(false) }
+        // the terrain brush is switched on in the Add panel only, so it never stays on where it cannot be switched off
+        LaunchedEffect(panel) { if (panel != "add") brush = -1 }
+        // picking an object shows its settings (the Add panel stays, to place more and to paint terrain)
+        LaunchedEffect(selected) { if (selected != null && panel != "add") panel = null }
+        val side = panel ?: if (selected != null) "object" else null
+        fun toggle(name: String) { panel = if (panel == name) null else name }
+        Row(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    viewportUi(Modifier.fillMaxSize())
+                    val message = problems.firstOrNull()?.let { "⚠ $it" } ?: note
+                    if (message != null) Text(
+                        message,
+                        Modifier.align(Alignment.TopCenter).padding(top = 48.dp, start = 8.dp, end = 8.dp)
+                            .background(Color(0xCC000000), RoundedCornerShape(6.dp)).clickable { note = null }.padding(horizontal = 8.dp, vertical = 4.dp),
+                        color = Color.White, fontSize = 11.sp, maxLines = 2
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth().background(cs.surface).horizontalScroll(rememberScrollState()).padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+                ) {
+                    if (real) StudioBigButton(Icons.Rounded.Add, uiL("Add", "Добавить"), panel == "add") { toggle("add") }
+                    StudioBigButton(Icons.Rounded.OpenWith, tr("Move"), gizmoMode == StudioGizmo.MODE_MOVE) { gizmoMode = StudioGizmo.MODE_MOVE }
+                    StudioBigButton(Icons.Rounded.RotateRight, tr("Rotate"), gizmoMode == StudioGizmo.MODE_ROTATE) { gizmoMode = StudioGizmo.MODE_ROTATE }
+                    StudioBigButton(Icons.Rounded.OpenInFull, uiL("Size", "Размер"), gizmoMode == StudioGizmo.MODE_SCALE) { gizmoMode = StudioGizmo.MODE_SCALE }
+                    StudioBigButton(Icons.Rounded.Layers, uiL("Objects", "Объекты"), panel == "objects") { toggle("objects") }
+                    if (real) StudioBigButton(Icons.Rounded.Public, uiL("World", "Мир"), panel == "world") { toggle("world") }
+                    Box {
+                        StudioBigButton(Icons.Rounded.Videocam, uiL("Camera", "Камера")) { cameraMenu = true }
+                        DropdownMenu(expanded = cameraMenu, onDismissRequest = { cameraMenu = false }) {
+                            DropdownMenuItem(text = { Text(tr("Orbit view")) }, onClick = {
+                                useSceneCamera = false; freeCam = false; stickX = 0f; stickY = 0f; stickUp = 0f; camTick++; cameraMenu = false
+                            })
+                            if (real) DropdownMenuItem(text = { Text(tr("Free fly")) }, onClick = { useSceneCamera = false; freeCam = true; camTick++; cameraMenu = false })
+                            if (real && freeCam && !useSceneCamera) {
+                                DropdownMenuItem(text = { Text(uiL("Fly faster", "Лететь быстрее") + " (" + speedLevel + ")") }, onClick = { if (speedLevel < FLY_SPEEDS.size) speedLevel++ })
+                                DropdownMenuItem(text = { Text(uiL("Fly slower", "Лететь медленнее")) }, onClick = { if (speedLevel > 1) speedLevel-- })
+                            }
+                            DropdownMenuItem(text = { Text(tr("Plugin camera")) }, onClick = { useSceneCamera = true; camTick++; cameraMenu = false })
+                            DropdownMenuItem(text = { Text(tr("Frame all")) }, onClick = {
+                                holder.orbit = ScenePreview.frameAll(shown, cache, holder.orbit ?: ScenePreview.OrbitCamera())
+                                useSceneCamera = false; camTick++; cameraMenu = false
+                            })
+                            if (layers.size > 1) layers.forEach { l ->
+                                DropdownMenuItem(text = { Text(l.id ?: "layer") }, onClick = { onPickLayer(l.id); cameraMenu = false })
+                            }
+                        }
+                    }
+                    if (sceneFile != null) StudioBigButton(Icons.Rounded.Save, tr("Save scene")) { saveScene() }
+                }
+            }
+            if (side != null) Column(Modifier.width(240.dp).fillMaxHeight().background(cs.surface)) {
+                Row(Modifier.fillMaxWidth().background(cs.surfaceContainerHigh), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when (side) {
+                            "add" -> uiL("Add", "Добавить")
+                            "objects" -> uiL("Objects", "Объекты")
+                            "world" -> uiL("World", "Мир")
+                            else -> selected ?: ""
+                        },
+                        Modifier.weight(1f).padding(horizontal = 10.dp), fontSize = 14.sp, maxLines = 1
+                    )
+                    IconButton(onClick = { if (side == "object") selected = null; panel = null }, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Rounded.Close, tr("Close"), Modifier.size(20.dp))
+                    }
+                }
+                key(side) {
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        when (side) {
+                            "add" -> { ObjectLibraryPanel(startOpen = true) { placeLibrary(it) }; terrainUi() }
+                            "objects" -> explorerUi(true)
+                            "world" -> {
+                                EnvironmentPanel(shown.fog, shown.render) { f, r -> setEnvironment(f, r) }
+                                LookPanel(shown.render.look) { setEnvironment(shown.fog, shown.render.copy(look = it)) }
+                            }
+                            else -> propertiesUi()
+                        }
+                    }
+                }
+            }
+        }
+    } else if (docked) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 if (hierOpen && !fullView && sidePanel == null) Column(Modifier.width(150.dp).fillMaxHeight().background(cs.surface)) {
@@ -1398,9 +1493,9 @@ private fun EnvironmentPanel(fog: SceneFog?, render: SceneRender, onChange: (Sce
 
 /** beta 66: the object library: tap a thing to put it in the scene where the camera looks. */
 @Composable
-private fun ObjectLibraryPanel(onPlace: (ObjectLibrary.Item) -> Unit) {
+private fun ObjectLibraryPanel(startOpen: Boolean = false, onPlace: (ObjectLibrary.Item) -> Unit) {
     val cs = MaterialTheme.colorScheme
-    var open by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(startOpen) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Object library"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
