@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta29
+
+- **Test AI changes in one tap:** when an AI has a workspace copy of your project, the Studio shows Test, Merge and Discard. Test opens the AI version and plays it. Nothing to import.
+- **Live view while testing:** new AI changes come into the test on their own, and the game restarts with them.
+- **Merge popup:** when the AI asks to merge, the Studio asks you right there.
+- **Files page taps fixed:** tapping a row no longer does nothing when your finger moves a little.
+- **Opens on your game:** a project with its own game code opens on the last scene the game made, not on the scene file.
+
 ## 12.3.0beta28
 
 - **Files open now:** tap a file in the Project panel and it opens beside the scene, in its own tab. Text is kept as you type; save the project to store it.

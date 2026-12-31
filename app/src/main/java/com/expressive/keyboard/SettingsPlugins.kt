@@ -161,6 +161,7 @@ internal fun PluginsPage(settings: KeyboardSettings) {
     var studioFromStart by remember { mutableStateOf(false) }
     var studioScene by remember { mutableStateOf<String?>(null) }
     var studioLandscape by remember { mutableStateOf(false) }
+    var studioTestOf by remember { mutableStateOf<String?>(null) }
     var pendingNetwork by remember { mutableStateOf<KeyboardPlugin?>(null) }
     // 12.2.0 beta 108: Plugin Studio is gone. Lua projects open in PocketLight, QuickJS mods in PocketKey
     val openEditor: (KeyboardPlugin) -> Unit = { p ->
@@ -396,11 +397,25 @@ internal fun PluginsPage(settings: KeyboardSettings) {
     if (introOpen || startOpen || (studioLandscape && studioId != null)) LandscapeWhileOpen()
     studioId?.let { sid ->
         plugins.firstOrNull { it.id == sid }?.let { sp ->
-            PluginStudioDialog(sp, unity = studioLandscape, startScene = studioScene, onClose = {
-                studioId = null; studioLandscape = false; studioScene = null
-                // a project opened from the start screen goes back to it
-                if (studioFromStart) { studioFromStart = false; startOpen = true }
-            })
+            // a new Studio for each project, so nothing of the real one leaks into its test copy
+            androidx.compose.runtime.key(sp.id) {
+                PluginStudioDialog(
+                    sp, unity = studioLandscape, startScene = if (studioTestOf == null) studioScene else null,
+                    testOf = studioTestOf,
+                    onTest = { testId -> studioTestOf = sp.id; studioId = testId },
+                    onClose = {
+                        val real = studioTestOf
+                        if (real != null) {
+                            studioTestOf = null; studioId = real
+                            GuardDesk.removeTest(context, real)
+                        } else {
+                            studioId = null; studioLandscape = false; studioScene = null
+                            // a project opened from the start screen goes back to it
+                            if (studioFromStart) { studioFromStart = false; startOpen = true }
+                        }
+                    }
+                )
+            }
         }
     }
 

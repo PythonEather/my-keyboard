@@ -102,6 +102,9 @@ class Workspaces(private val root: File) {
     /** Bytes of the workspace copy, 0 when there is none. */
     fun size(id: String): Long = work(id).length()
 
+    /** When the workspace copy was last written, 0 when there is none. */
+    fun stamp(id: String): Long = work(id).lastModified()
+
     fun text(id: String): String? = work(id).let { if (it.exists()) it.readText() else null }
 
     fun open(id: String, current: String) {

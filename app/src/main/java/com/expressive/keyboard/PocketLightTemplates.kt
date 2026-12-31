@@ -269,6 +269,14 @@ object PocketLightTemplates {
     /** The scene file a project made from [t] opens on, or null when the template has none. */
     fun startScene(t: Template): String? = if (sceneText(t) != null) MAIN_SCENE else null
 
+    /** True while the main script is still the starter, which only shows the scene file. Comments are not compared. */
+    fun isStarterScript(script: String): Boolean {
+        fun bare(s: String) = s.lines().map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("--") && !it.startsWith("//") }.joinToString("\n")
+        val now = bare(script)
+        return now == bare(luaScript("")) || now == bare(jsScript(""))
+    }
+
     private fun b64(text: String): String = java.util.Base64.getEncoder().encodeToString(text.toByteArray(Charsets.UTF_8))
 
     // ------------------------------------------------------------------------------------------------ your templates

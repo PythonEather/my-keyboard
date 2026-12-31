@@ -196,7 +196,11 @@ private class ConsoleLine(val text: String, val kind: Int) // 0 output, 1 comman
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, startScene: String? = null, onClose: () -> Unit) {
+internal fun PluginStudioDialog(
+    plugin: KeyboardPlugin, unity: Boolean = false, startScene: String? = null,
+    /** The real project's id when this Studio shows its AI test copy. */
+    testOf: String? = null, onTest: (String) -> Unit = {}, onClose: () -> Unit
+) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -476,7 +480,12 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     LaunchedEffect(loaded, startScene) {
         if (loaded && !startSceneDone && startScene != null && isPkg && sceneFilePath == null) {
             startSceneDone = true
-            if (runCatching { PluginPackage.list(pkg).any { it.path == startScene } }.getOrDefault(false)) openSceneFile(startScene)
+            if (runCatching { PluginPackage.list(pkg).any { it.path == startScene } }.getOrDefault(false)) {
+                // the game's own scene wins over the file, unless the code only shows the file or the game never made a scene
+                val hasScene = ScriptHost.lastScenesOf(plugin.id).isNotEmpty() ||
+                    StudioSceneCache.load(context.applicationContext, plugin.id).isNotEmpty()
+                if (!hasScene || PocketLightTemplates.isStarterScript(tfv.text)) openSceneFile(startScene)
+            }
         }
     }
     fun openProjectFile(path: String) {
@@ -824,6 +833,10 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             // beta 58: the plugin's frames are sent only while the scene is on screen, so typing in the Code tab is not slowed by the game
             SideEffect { StudioRuntime.sceneVisible = tab == 1 || split }
             StudioFrameDriver()
+            // a test copy starts playing by itself
+            LaunchedEffect(loaded) {
+                if (testOf != null && loaded) { kotlinx.coroutines.delay(900); ScriptHost.studioPlay() }
+            }
             // beta 59: the game's screen is opened for the Studio while it is on screen, and closed when it leaves
             val studioOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
             LaunchedEffect(plugin.id, studioOwner) {
@@ -848,6 +861,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                         // another tab than the scene (a jump to the code, say) always gets the full bar with its tabs
                         unityTopBar()
                         statusBlock(true)
+                        StudioAiBar(testOf ?: id, testOf != null, dirty, pkgSaved.hashCode(), onTest, onClose)
                         Row(Modifier.weight(1f).fillMaxWidth()) {
                             StudioRail(railGroups())
                             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
@@ -861,9 +875,10 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                                     Box(Modifier.fillMaxHeight().fillMaxWidth(if (side) splitAt else 1f).graphicsLayer { alpha = if (tab == 1 || side) 1f else 0f }) { sceneContent() }
                                     if (tab != 1) Box(
                                         Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(if (side) 1f - splitAt else 1f)
-                                            .background(MaterialTheme.colorScheme.background).pointerInput(Unit) {
-                                                awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
-                                            }
+                                            .background(MaterialTheme.colorScheme.background)
+                                            // blocks touches from the scene behind without eating them: consuming them here
+                                            // cancelled the taps of the page's own rows whenever the finger moved a little
+                                            .pointerInput(Unit) {}
                                     ) { tabContent() }
                                     if (side) Box(
                                         Modifier.padding(start = (total * splitAt - 8.dp).coerceAtLeast(0.dp)).width(16.dp).fillMaxHeight()

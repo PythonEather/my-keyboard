@@ -27,21 +27,57 @@ internal object GuardDesk {
         StudioExternal.bump(id)
     }
 
+    /** The workspace version each test copy was last made from. */
+    val testStamps = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    private fun syntaxProblem(next: String): String? {
+        if (!NativeSyntax.available()) return null
+        for (entry in PluginPackage.list(next)) {
+            val lua = entry.path.endsWith(".lua")
+            if (!lua && !entry.path.endsWith(".js")) continue
+            val source = PluginPackage.read(next, entry.path) ?: continue
+            val problem = SyntaxCheck.check(source, lua)
+            if (problem != null) return "Syntax error in " + entry.path + ": " + problem
+        }
+        return null
+    }
+
+    /** Makes or updates the test copy, switched on, for the Studio to play. Null when done, else why not. */
+    fun testRun(c: Context, id: String): String? {
+        val app = c.applicationContext
+        val spaces = workspaces(app)
+        val stamp = spaces.stamp(id)
+        val next = spaces.text(id) ?: return "There is nothing to test."
+        testStamps[id] = stamp
+        return runCatching {
+            // a half-written file must not replace a test that runs
+            syntaxProblem(next) ?: run {
+                putTest(app, id, next, null)
+                null
+            }
+        }.getOrElse { it.message ?: it.javaClass.simpleName }
+    }
+
+    private fun putTest(app: Context, id: String, next: String, startOn: Boolean?): KeyboardPlugin {
+        val testId = TestCopy.idOf(id)
+        val text = TestCopy.of(next, id)
+        val plugin = PluginParser.parse(text, false)
+        // large files such as music are kept outside the project text
+        val media = PluginParser.mediaDir(app, id)
+        val testMedia = PluginParser.mediaDir(app, testId)
+        testMedia.deleteRecursively()
+        if (media.isDirectory) media.copyRecursively(testMedia, overwrite = true)
+        PluginRepository.importText(app, text, startOn = startOn).getOrThrow()
+        StudioExternal.bump(testId)
+        return plugin
+    }
+
     /** Installs the workspace as a separate project, switched off. The real game is not touched. */
     fun testCopy(c: Context, id: String): String {
         val app = c.applicationContext
         val next = workspaces(app).text(id) ?: return "There is nothing to test."
-        val testId = TestCopy.idOf(id)
         return runCatching {
-            val text = TestCopy.of(next, id)
-            val plugin = PluginParser.parse(text, false)
-            // large files such as music are kept outside the project text
-            val media = PluginParser.mediaDir(app, id)
-            val testMedia = PluginParser.mediaDir(app, testId)
-            testMedia.deleteRecursively()
-            if (media.isDirectory) media.copyRecursively(testMedia, overwrite = true)
-            PluginRepository.importText(app, text, startOn = false).getOrThrow()
-            StudioExternal.bump(testId)
+            val plugin = putTest(app, id, next, false)
             "Open PocketLight, open \"" + plugin.name + "\" and press Play."
         }.getOrElse { "No test copy: " + (it.message ?: it.javaClass.simpleName) }
     }
@@ -60,15 +96,7 @@ internal object GuardDesk {
         return runCatching {
             val plugin = PluginParser.parse(next, false)
             if (plugin.id != id) return "Not merged. The id in plugin.json was changed from " + id + " to " + plugin.id + "."
-            if (NativeSyntax.available()) {
-                for (entry in PluginPackage.list(next)) {
-                    val lua = entry.path.endsWith(".lua")
-                    if (!lua && !entry.path.endsWith(".js")) continue
-                    val source = PluginPackage.read(next, entry.path) ?: continue
-                    val problem = SyntaxCheck.check(source, lua)
-                    if (problem != null) return "Not merged. Syntax error in " + entry.path + ": " + problem
-                }
-            }
+            syntaxProblem(next)?.let { return "Not merged. " + it }
             val guard = guard(app)
             guard.keep(id, now)
             guard.setUnproven(id, plugin.script.orEmpty())
