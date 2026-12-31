@@ -1,0 +1,321 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Rendering · PocketLight docs</title>
+<meta name="description" content="PocketLight docs: a game engine inside an Android keyboard. Rendering, Studio, Lua and JavaScript scripting, phone requirements.">
+<link rel="stylesheet" href="docs.css"></head><body>
+<header><a href="../">Expressive Keyboard Pro</a><a href="index.html">PocketLight docs</a></header>
+<div class="wrap"><aside><details id="menu" open><summary>Menu</summary>
+<input id="q" type="search" placeholder="Search headings" aria-label="Search headings"><div id="hits"></div>
+<nav><a href="index.html">Overview</a><a href="engine.html">Engine manual</a><a href="api.html">Scripting API</a><a href="rendering.html" class=on>Rendering</a><a href="mcp.html">AI tools (MCP)</a></nav><p>On this page</p><nav><a href="#1-the-short-version">1. The short version</a><a href="#2-who-does-what">2. Who does what</a><a href="#3-the-frame-loop">3. The frame loop</a><a href="#4-inside-one-frame-of-a-layer">4. Inside one frame of a layer</a><a href="#5-inside-the-3d-scene-draw">5. Inside the 3D scene draw</a><a href="#6-the-camera">6. The camera</a><a href="#7-models">7. Models</a><a href="#8-materials">8. Materials</a><a href="#9-lighting-exactly">9. Lighting, exactly</a><a href="#10-shadows">10. Shadows</a><a href="#11-sky">11. Sky</a><a href="#12-visibility-and-culling">12. Visibility and culling</a><a href="#13-instancing-and-draw-calls">13. Instancing and draw calls</a><a href="#14-skeletons-and-animation">14. Skeletons and animation</a><a href="#15-particles">15. Particles</a><a href="#16-material-shader-files">16. Material shader files</a><a href="#17-staying-fast-the-three-governors">17. Staying fast: the three governors</a><a href="#18-making-a-game-run-well-on-a-cheap-phone">18. Making a game run well on a cheap phone</a><a href="#19-physics-and-the-picture">19. Physics and the picture</a><a href="#20-when-something-looks-wrong">20. When something looks wrong</a><a href="#21-testing-over-mcp">21. Testing over MCP</a></nav></details></aside>
+<main><h1 id="how-pocketlight-renders-the-engine-wiki">How PocketLight renders: the engine wiki</h1>
+<p>For people and AI assistants who write games. It was written by reading the engine source at 12.2.0 beta 27. Where it disagrees with an older text, the source wins. It describes behaviour, not a promise of speed: nothing here was measured on a phone while writing it.</p>
+<p>The API (every field and function) is in the <code>plugins</code> manual. The file formats are in the <code>pocketlight</code> manual. This manual says what happens inside.</p>
+<h2 id="1-the-short-version">1. The short version</h2>
+<ul>
+<li>The engine is small and written for cheap phones. It is a forward renderer on OpenGL ES 2.0, with an OpenGL ES 3.0 path for instancing.</li>
+<li>A game screen is a <code>gl</code> layer. It can hold a fragment shader (a background, a raycaster, a raymarcher), a <code>scene</code> (the 3D engine), or both.</li>
+<li>Lighting is per pixel Blinn-Phong: ambient, up to 8 lights, one sun shadow, fog.</li>
+<li>Physics is Jolt Physics (<code>kb.physics</code>). It is not part of the renderer; it moves scene objects through ordinary <code>kb.scene</code> patches.</li>
+<li>World: right-handed, +Y up, a camera with yaw 0 and pitch 0 looks toward -Z, angles in degrees, matrices column-major.</li>
+</ul>
+<h3 id="what-it-does-not-do">What it does NOT do</h3>
+<p>Do not plan a game around any of these:</p>
+<ul>
+<li>No normal maps, roughness or metalness maps, and no physically based shading.</li>
+<li>No bloom, depth of field, motion blur or any other post effect for the 3D scene.</li>
+<li>No shadows from point lights. Only the first sun light casts a shadow.</li>
+<li>No morph targets (blend shapes), no Draco or meshopt compressed models.</li>
+<li>No occlusion culling (only view culling, draw distance and near-first sorting).</li>
+<li>No automatic level of detail and no automatic map streaming.</li>
+<li>No gamma correction, tone mapping or HDR: colours are used as written and clip at 1.</li>
+<li>No additive blending for particles.</li>
+</ul>
+<h2 id="2-who-does-what">2. Who does what</h2>
+<p>Three parts take part in a frame:</p>
+<ol type="1">
+<li><strong>The mod's script</strong> (Lua or JavaScript). It never calls OpenGL for the 3D engine. It describes a scene once with <code>kb.overlay</code> and then sends small patches with <code>kb.scene</code>.</li>
+<li><strong>The scene store.</strong> It holds the live state of every scene, one per plugin and layer id. A patch changes the state; it does not draw.</li>
+<li><strong>The GL thread</strong> of the layer. It takes a snapshot of the state and draws it. The same snapshot is reused until a patch arrives.</li>
+</ol>
+<p>So a <code>kb.scene</code> call is cheap compared with rebuilding the overlay, and calling it more often than frames are drawn is wasted work.</p>
+<p>A new <code>kb.overlay</code> starts the scene again from its description: everything patched before is lost. Call <code>kb.overlay</code> once, then patch.</p>
+<p>The classes, if you are reading the source: <code>GlLayer.kt</code> (GL view, thread, frame loop), <code>Scene3dState.kt</code> (scene and patches), <code>Scene3dHost.kt</code> (live scenes), <code>Scene3dRenderer.kt</code> (drawing), <code>Scene3dShaders.kt</code> (GLSL), <code>Scene3dModels.kt</code> (loaders), <code>Scene3dSkin.kt</code> (bones), <code>AnimMachine.kt</code> (state machines), <code>Scene3dInstancing.kt</code>, <code>Scene3dShadow.kt</code>, <code>Scene3dEffects.kt</code> (options, sun matrix, culling), <code>GlQuality.kt</code> and <code>GlTiers.kt</code> (governors).</p>
+<h2 id="3-the-frame-loop">3. The frame loop</h2>
+<p>The GL thread of a layer repeats:</p>
+<ol type="1">
+<li>If the layer is paused, has no size or is not prepared: sleep about 30 ms.</li>
+<li>Decide whether anything changed. A frame is drawn when the layer just woke, its size changed, live data arrived, the shader is animated, the scene is moving, or tiles are pending. Otherwise the last picture stays on screen and the thread sleeps about 16 ms. <strong>A still scene costs nothing.</strong></li>
+<li>Draw.</li>
+<li>Govern: adjust resolution and quality tier from the frame cost and the heat.</li>
+<li>Pace: wait for the display vsync at which the next frame is due.</li>
+</ol>
+<p>Every 3D layer asks for 60 fps, whatever <code>fps</code> the plugin set. Heat and the quality tier can lower that ceiling. The plugin's <code>fps</code> (30 when it sets none) is still used as the <strong>budget</strong> the governors judge a frame against: a game with <code>fps: 30</code> is stepped down only when frames take close to 33 ms.</p>
+<p>"Moving" means something changes by itself: a playing or fading skeleton clip, particles, or a material shader that reads the time. Moving a camera or an object with <code>kb.scene</code> causes a redraw through the patch.</p>
+<h2 id="4-inside-one-frame-of-a-layer">4. Inside one frame of a layer</h2>
+<ol type="1">
+<li>A framebuffer is chosen: the screen, or a smaller buffer when resolution is scaled or the frame is turned to landscape.</li>
+<li>It is cleared with the layer's <code>clear</code> colour.</li>
+<li>The scene snapshot is read and the camera is computed.</li>
+<li>The layer's own <code>frag</code> runs (full screen). A scene layer without <code>frag</code> draws nothing here.</li>
+<li>The layer's own mesh, if any, is drawn.</li>
+<li>The 3D scene is drawn into the <strong>same</strong> colour and depth buffer.</li>
+<li>A scaled frame is stretched to the screen in a last pass.</li>
+</ol>
+<p>Because of step 6, a raymarcher or raycaster that writes <code>gl_FragDepth</code> shares depth with the 3D objects. The <code>plugins</code> manual has the uniforms and the depth formula.</p>
+<h2 id="5-inside-the-3d-scene-draw">5. Inside the 3D scene draw</h2>
+<p>In this order:</p>
+<ol type="1">
+<li><strong>Sync.</strong> Models the scene lists are loaded; models it no longer lists are removed from the GPU.</li>
+<li><strong>Collect.</strong> Every visible object is turned into surfaces (one per model part, that is per material). Hidden objects, objects beyond the draw distance and, with culling, objects outside the view are dropped. Particles are added here as objects.</li>
+<li><strong>Sort.</strong> See-through surfaces are sorted far to near. With culling, solid surfaces are sorted near to far.</li>
+<li><strong>Group</strong> surfaces for instancing.</li>
+<li><strong>Shadow pass</strong> (only with <code>shadows</code> and a sun).</li>
+<li><strong>Sky</strong> (only with <code>skybox</code>).</li>
+<li><strong>Uniforms</strong>: camera, ambient, fog, lights, sky and ground colours, shadow matrix.</li>
+<li><strong>Mirror floor</strong> (only when an object has <code>material.mirror</code>): everything above the floor is drawn upside down, then the floor is blended over it.</li>
+<li><strong>Solid surfaces</strong>: instanced groups first, then the single ones.</li>
+<li><strong>See-through surfaces</strong>, far to near, blended, without writing depth.</li>
+</ol>
+<p>A surface is see-through when its final alpha is below 1 (object colour times material). Sorting is per object, so two large see-through objects that cross each other can be drawn in the wrong order. Leaves and fences should use <code>alphaCut</code> instead of alpha blending.</p>
+<p>With <code>depth: false</code> there is no depth test, no shadow and no mirror, and surfaces simply paint over each other.</p>
+<h2 id="6-the-camera">6. The camera</h2>
+<ul>
+<li><code>pos</code>, <code>yaw</code>, <code>pitch</code> (-89.9 to 89.9), <code>roll</code>, <code>fov</code> (vertical, default 60), <code>near</code> (0.05), <code>far</code> (200).</li>
+<li><code>target</code> makes the camera look at a point and overrides <code>yaw</code> and <code>pitch</code>.</li>
+<li>Positive yaw turns left.</li>
+</ul>
+<p>Depth precision is limited on cheap GPUs. If far surfaces flicker against each other, raise <code>near</code> (0.2 to 0.5 is fine for most games) and keep <code>far</code> no larger than needed.</p>
+<p>In the Studio, the docked scene view uses its own orbit camera and ignores the plugin's camera. Play uses the game's camera.</p>
+<h2 id="7-models">7. Models</h2>
+<ul>
+<li>Files: <code>.obj</code> with <code>.mtl</code>, <code>.glb</code>, <code>.gltf</code> with <code>.bin</code> and pictures. Built-in shapes: <code>cube</code>, <code>plane</code>, <code>sphere</code>, <code>cylinder</code>, <code>quad</code>.</li>
+<li>No fixed number of models per scene (the plugin's memory budget is the limit, see <code>docs/POCKETLIGHT.md</code>); 600,000 vertices and 16 MB per file. A cheap phone needs far less.</li>
+<li>A loaded model is a list of parts, one per material, with positions, normals and texture coordinates. (0,0) is the bottom-left of the picture.</li>
+<li><code>rotate</code>, <code>center</code>, <code>fit</code> and <code>scale</code> are applied once when the model is loaded.</li>
+<li>Terrain files (<code>terrain/&lt;n&gt;.json</code>) are models too: a height grid of one colour, centred on the origin.</li>
+</ul>
+<p>One part is at least one draw call. A model with 20 materials costs about 20 times the draw calls of a model with one. Merge materials in the modelling tool.</p>
+<p><strong>Model order and lower detail (12.2.0 beta 61).</strong> When a model goes onto the GPU, every part passes through meshoptimizer once (on the copy for the GPU: the file, the <code>.plpack</code> and the model editor are not changed):</p>
+<ul>
+<li>The triangles are put in the order the GPU's vertex cache likes, and the vertices in the order they are first used. The picture is the same; the GPU runs the vertex shader fewer times and reads memory in order. A see-through part is left as it is, because the order of its triangles is part of how it looks. The model editor's own view is not reordered. Always on since 12.2.0 beta 63 (the Diagnostics switch is gone).</li>
+<li>A part of 200 to 60,000 triangles gets up to two copies with fewer triangles (aiming for about half, then about a fifth, and never more than 85% of the level before; a copy that would save less than 15% is not made). A copy uses the vertex buffer of the full part and adds only its own index buffer. The simplifier may move the shape by 2% (level 1) and 6% (level 2) of the part's size, and keeps normals and texture coordinates in mind. Always on since 12.2.0 beta 63 (the Diagnostics switch is gone); a scene can still turn it off with <code>lod: false</code>.</li>
+<li>Every frame, an object whose model has copies is drawn from level 1 when a ball round its box covers less than 16% of the screen height, and from level 2 below 7%. It leaves a level again only when it covers 25% more than where it came in, so an object on the border does not flicker. The size comes from the camera's field of view, so zooming in (a scope) brings the full detail back. Orthographic cameras always draw the full model. Parts without a copy at a level are drawn as the level before.</li>
+<li><code>lod: false</code> in the scene options keeps a scene at full detail. <code>kb.scene({ lod = false })</code> works at any time; the copies stay on the GPU. <code>kb.supports("sceneLod")</code> tells a plugin the app has it.</li>
+<li>Instancing still works: objects at the same level share a call, different levels are different groups.</li>
+<li>It costs time when a model is loaded (a model of a few thousand triangles: a few milliseconds; not measured on a phone yet), nothing per frame except a distance calculation for each object that has copies. It cannot lower the cost of script code: if the script side is the bottleneck, <code>read_perf</code> will say so and this will not change the frame time.</li>
+</ul>
+<p>An object's rotation <code>[x, y, z]</code> is applied as Y, then X, then Z (yaw, pitch, roll).</p>
+<h2 id="8-materials">8. Materials</h2>
+<p>An object's <code>material</code> overrides what the model file says: <code>color</code>, <code>emissive</code>, <code>specular</code> (0 to 4), <code>shininess</code> (1 to 512), <code>texture</code>, <code>unlit</code>, <code>doubleSided</code>, <code>alphaCut</code>, <code>reflect</code> (0 to 1), <code>mirror</code> (0 to 1), <code>shader</code>.</p>
+<ul>
+<li><code>unlit</code>: colour times picture, no lights. Fog and emission still apply. It is the cheapest way to draw.</li>
+<li><code>reflect</code>: mixes in the sky and ground colours, stronger at grazing angles. It is not a real reflection.</li>
+<li><code>mirror</code>: a real upside-down second drawing of the scene above one flat floor. It roughly doubles the solid draw work.</li>
+<li>Named material slots (<code>materials</code> in a scene file) let many objects share one definition.</li>
+</ul>
+<h2 id="9-lighting-exactly">9. Lighting, exactly</h2>
+<p>For each pixel of a lit surface:</p>
+<pre><code>base    = colour x picture            (the pixel is discarded when base.a &lt; alphaCut)
+base    = shade(...)                  (only with a material shader file; it runs just before the alpha test)
+light   = ambient
+light  += mix(ground, sky, normal.y * 0.5 + 0.5)          with gi
+light  *= 1 - aoStrength * (1 - clamp((height - aoGround) / aoHeight, 0, 1))   with ao
+for each light:
+    light += colour * max(dot(normal, L), 0) * attenuation
+    spec  += colour * pow(max(dot(normal, halfway), 0), shininess) * specular * attenuation
+colour  = base x light + spec
+colour  = reflection mix, then + emissive
+colour  = fog mix</code></pre>
+<ul>
+<li>A back face flips its normal, so double-sided surfaces light correctly.</li>
+<li>Sun: <code>dir</code> is the way the rays travel. No distance fall-off.</li>
+<li>Point light with <code>range</code> r: attenuation is <code>(1 - d^2/r^2)^2</code>, zero at r.</li>
+<li>Point light with <code>range</code> 0: <code>1 / (1 + d^2)</code>. It becomes dark very quickly; set a range.</li>
+<li>Fog: the amount left of the surface colour is <code>exp(-(density x distance)^2)</code>. This is squared exponential: almost nothing happens near the camera and it closes in quickly further out. A density of 0.02 leaves about 85% at 20 units and 37% at 50.</li>
+<li><code>ao</code> is by <strong>height only</strong>. It darkens ambient light near a ground height; it does not know about corners.</li>
+</ul>
+<p>At most 8 lights are read. The quality tier can cut that to 4 or 2, and the lights are taken <strong>in the order of the list</strong>: put the sun and the important lights first. Every light costs every pixel, even when it is far away.</p>
+<p>Most of the lighting maths runs in 16 bit precision; positions, distances, the shadow lookup and fog distance stay in full precision.</p>
+<h2 id="10-shadows">10. Shadows</h2>
+<ul>
+<li>Only the first directional light casts them. <code>shadows: true</code> or <code>{ strength (0.65), size (1024, 256 to 2048), area (20), baked, center }</code>.</li>
+<li>The sun's view is a square box of half size <code>area</code>, placed in front of the camera. Outside it nothing is shadowed.</li>
+<li>A smaller <code>area</code> gives sharper shadows for the same <code>size</code>.</li>
+<li>The box moves in whole texels, so edges do not crawl while the camera moves.</li>
+<li>Normal quality reads 9 points per pixel (soft edge); Low and Medium tiers read 1 (hard edge). The tier's choice is built into the shader when the 3D program is made, so it applies the next time the game screen opens.</li>
+<li><code>baked: true</code> with <code>center</code> draws the shadow picture once and reuses it. It is redrawn when solid objects move; skeleton animation alone does not update it.</li>
+<li>With shadows on, objects outside the view are still collected so they can cast a shadow into it.</li>
+<li>Thin or floating gaps near contact points come from the offset that prevents striped self-shadows.</li>
+</ul>
+<h2 id="11-sky">11. Sky</h2>
+<p><code>skybox: true</code>, a preset name (<code>day</code>, <code>sunset</code>, <code>night</code>, <code>overcast</code>) or <code>{ preset, top, horizon, bottom, sun }</code>. It is a gradient with the glow of the first directional light. It does not light anything by itself; use <code>ambient</code> or <code>gi</code> to match it, and a fog colour close to the horizon colour.</p>
+<h2 id="12-visibility-and-culling">12. Visibility and culling</h2>
+<ul>
+<li><code>culling: true</code> drops objects whose bounding box is wholly outside the view, and draws solid surfaces near to far so hidden pixels are skipped.</li>
+<li><code>drawDistance</code> drops objects further than that, measured to the nearest edge of the object's box, so a big ground plane is not lost. Dropped objects cast no shadow.</li>
+<li>The Low tier has its own draw distance of 100. A scene's own value is cut to it.</li>
+<li>Skinned models get a wider culling box, because limbs leave the resting box.</li>
+<li>Far objects draw from lower-detail copies of their models (<code>lod</code>, 12.2.0 beta 61, see section 7). Culling and the draw distance are checked first.</li>
+</ul>
+<p>There is no occlusion culling: a house behind a wall is still sent to the GPU. Hide far rooms yourself with <code>visible</code>.</p>
+<h2 id="13-instancing-and-draw-calls">13. Instancing and draw calls</h2>
+<p>On OpenGL ES 3.0, surfaces that share a model part and its settings (texture, unlit, double sided, alpha cut, reflect) are drawn with <strong>one</strong> call. Colour, emission, specular, shininess and position may differ.</p>
+<ul>
+<li>A group needs at least 3 surfaces. There is no limit on the number of groups.</li>
+<li>Never grouped: skinned parts, mirror floors, surfaces with a material shader.</li>
+<li>No fixed number of objects, with or without instancing. The plugin's memory budget is the limit.</li>
+<li>Solid surfaces are sorted by material (shader file, picture, model part, flags) and then near to far, so the GPU changes its state less often. Always on since 12.2.0 beta 63.</li>
+<li>On OpenGL ES 3.0 the four numbers of a group (picture yes or no, unlit, alpha cut, reflection) are written once a frame into one uniform buffer and bound per group. If the phone refuses the buffer, the four plain uniform calls are used. Always on since 12.2.0 beta 63. <code>read_perf</code> and the diagnostic report say which one is in use.</li>
+</ul>
+<p>To go fast: reuse a few models many times, share textures, keep materials few. 500 crates of one model are cheap; 500 different models cost far more memory and load time and 500 different textures are expensive.</p>
+<h2 id="14-skeletons-and-animation">14. Skeletons and animation</h2>
+<ul>
+<li>A <code>.glb</code> / <code>.gltf</code> with a skin moves its vertices on the GPU: up to 4 bones per vertex.</li>
+<li>Up to 64 bones per skin. A phone with little vertex uniform space holds fewer; then the model is drawn in its rest pose and the Script log says so.</li>
+<li>Up to 64 clips per file, up to 16 extra animation files per model.</li>
+<li><code>anim</code> plays a clip with cross-fades; <code>pose</code> turns single bones on top.</li>
+<li><code>anim = { machine = ... }</code> is a state machine: define it once, then send only numbers (<code>params</code>, <code>trigger</code>). Limits: 4 layers, 16 states and 64 transitions per layer, 8 clips in a blend state, 16 parameters.</li>
+<li>The bones of each animated object are computed on the CPU each frame, then applied on the GPU. A crowd of skinned characters costs CPU time and one draw call each.</li>
+</ul>
+<h2 id="15-particles">15. Particles</h2>
+<p>3D particles are camera-facing squares drawn through the instanced path, see-through, without depth writes and without additive blending. They cast no shadows, are not saved in scene files and are not in the Studio's CPU preview.</p>
+<p>Per tier: High 16 emitters, 256 each, 800 in a scene; Medium 128 each, 400, 80% of the rate; Low 64 each, 160, half the rate. If they cost more than about 2 ms of processor time, the spawn rate is thinned automatically.</p>
+<p>The expensive part is pixels, not count: one smoke puff covering the screen costs more than a hundred sparks.</p>
+<h2 id="16-material-shader-files">16. Material shader files</h2>
+<p>A material may name a shader: <code>material: { shader: "shaders/pulse.frag" }</code>. The file (<code>.frag</code> or <code>.glsl</code>, at most 16,000 characters) holds this function, with no <code>main</code> and no <code>#version</code>:</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode glsl"><code class="sourceCode glsl"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="dt">vec4</span> <span class="fu">shade</span><span class="op">(</span><span class="dt">vec4</span> base<span class="op">,</span> <span class="dt">vec3</span> world<span class="op">,</span> <span class="dt">vec3</span> normal<span class="op">,</span> <span class="dt">vec2</span> uv<span class="op">,</span> <span class="dt">float</span> time<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">float</span> wave <span class="op">=</span> <span class="fl">0.5</span> <span class="op">+</span> <span class="fl">0.5</span> <span class="op">*</span> <span class="bu">sin</span><span class="op">(</span>world<span class="op">.</span><span class="fu">x</span> <span class="op">*</span> <span class="fl">2.0</span> <span class="op">+</span> time <span class="op">*</span> <span class="fl">3.0</span><span class="op">);</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">return</span> <span class="dt">vec4</span><span class="op">(</span>base<span class="op">.</span><span class="fu">rgb</span> <span class="op">*</span> <span class="op">(</span><span class="fl">0.7</span> <span class="op">+</span> <span class="fl">0.3</span> <span class="op">*</span> wave<span class="op">),</span> base<span class="op">.</span><span class="fu">a</span><span class="op">);</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>It returns the colour that is then lit. Lights, shadow, reflection, emission and fog stay the engine's.</p>
+<ul>
+<li>The code must be GLSL ES 1.00.</li>
+<li><code>time</code> is in seconds and starts again every hour. A shader that reads it makes the scene draw every frame.</li>
+<li>If a new version does not compile, the last one that did stays in use; with none, the built-in shader is used. The Script log says why.</li>
+<li>Such a surface is never instanced.</li>
+<li>Loops, <code>pow</code>, <code>sin</code>, noise and picture reads in a shader that covers much of the screen are what makes a cheap phone slow.</li>
+</ul>
+<h2 id="17-staying-fast-the-three-governors">17. Staying fast: the three governors</h2>
+<p>All work by themselves. A game cannot fight them and should not try.</p>
+<p><strong>Resolution.</strong> Each layer has a ladder of resolution steps (each step about 0.85 of the one before; 0.93 with smooth scaling). Ten frames in a row over 90% of the budget: one step down. A long stretch (150 frames or more) under half the budget: one step up. The step is remembered for the next start.</p>
+<p><strong>Quality tier.</strong> Chosen at start from the phone's memory (2 GB or less: Low; up to about 3.5 GB: Medium; else High) unless fixed in Settings. In auto it moves down after about 300 slow frames with the resolution already at its lowest, and up after about 1800 easy frames at full resolution.</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>Tier</th>
+<th>Lights</th>
+<th>Max resolution</th>
+<th>Max fps</th>
+<th>Draw distance</th>
+<th>Sun shadow</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Low</td>
+<td>2</td>
+<td>0.7</td>
+<td>30</td>
+<td>100</td>
+<td>1 read</td>
+</tr>
+<tr class="even">
+<td>Medium</td>
+<td>4</td>
+<td>1.0</td>
+<td>60</td>
+<td>none</td>
+<td>1 read</td>
+</tr>
+<tr class="odd">
+<td>High</td>
+<td>8</td>
+<td>1.0</td>
+<td>60</td>
+<td>none</td>
+<td>9 reads</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Heat</strong> (Android 10+): moderate caps 30 fps and 0.85 resolution, severe 20 fps and 0.7, critical 12 fps and 0.5.</p>
+<p><strong>Scene <code>autoQuality: true</code></strong> is separate and only touches shadows: after sustained late frames, half size shadows, then none.</p>
+<p><code>kb.quality()</code> returns the tier in force (<code>"low"</code>, <code>"medium"</code>, <code>"high"</code>).</p>
+<h2 id="18-making-a-game-run-well-on-a-cheap-phone">18. Making a game run well on a cheap phone</h2>
+<p>In rough order of effect:</p>
+<ol type="1">
+<li>Fill rate. Fewer lights, small see-through areas, a cheap or no background shader.</li>
+<li>Draw calls. Few materials per model, few different models, shared textures.</li>
+<li><code>culling: true</code> and a <code>drawDistance</code> hidden by fog.</li>
+<li>Shadows off, or small <code>size</code>, small <code>area</code>, or <code>baked</code>.</li>
+<li>Small textures. 512 by 512 is plenty for most surfaces.</li>
+<li>Send <code>kb.scene</code> patches only for what changed, at most once per frame, in one patch and not in many.</li>
+<li>Move physics objects with <code>bind</code>, so the engine sends one patch for all of them.</li>
+<li>Spread heavy script work with <code>kb.slice</code>; a long script call delays everything else on the script side.</li>
+</ol>
+<p>Measure, do not guess: the performance line (Diagnostics) shows fps, frame time, resolution factor, heat, scene time, draw calls and script time.</p>
+<h2 id="19-physics-and-the-picture">19. Physics and the picture</h2>
+<p><code>kb.physics</code> runs Jolt on fixed 1/60 s steps (at most 5 per <code>step</code> call). It knows nothing about the scene. <code>bind = { layer, object }</code> ties a body to a scene object; after each step the engine sends one patch with the new positions.</p>
+<p>Collision shapes are separate from what you see. Make walls and floors with <code>addBoxes</code> or <code>addMesh</code>; give <code>addBody</code> only to things that move. The Studio preview does not run physics.</p>
+<h2 id="20-when-something-looks-wrong">20. When something looks wrong</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>You see</th>
+<th>Likely reason</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Nothing at all</td>
+<td>Camera inside or behind the object; <code>near</code>/<code>far</code> wrong; model failed to load (read the log)</td>
+</tr>
+<tr class="even">
+<td>Black model</td>
+<td>No light reaches it: add <code>ambient</code> or a sun</td>
+</tr>
+<tr class="odd">
+<td>Model lies on its side</td>
+<td>The file is Z-up: <code>rotate: [-90, 0, 0]</code> on the model</td>
+</tr>
+<tr class="even">
+<td>Model too big or tiny</td>
+<td>Use <code>fit</code></td>
+</tr>
+<tr class="odd">
+<td>Objects missing after the 256th</td>
+<td>Phone without OpenGL ES 3.0, or instancing off</td>
+</tr>
+<tr class="even">
+<td>Character stands rigid</td>
+<td>Too many bones for this phone, or a wrong clip name (read the log)</td>
+</tr>
+<tr class="odd">
+<td>Lights missing on one phone</td>
+<td>Quality tier cut the light count; order lights by importance</td>
+</tr>
+<tr class="even">
+<td>Blurry picture</td>
+<td>The resolution governor stepped down: the frames are too slow</td>
+</tr>
+<tr class="odd">
+<td>Changes vanish</td>
+<td>Something called <code>kb.overlay</code> again</td>
+</tr>
+<tr class="even">
+<td>Surfaces flicker</td>
+<td>Two faces in the same place, or <code>near</code> too small for the distance</td>
+</tr>
+<tr class="odd">
+<td>Shadows stop at a line</td>
+<td>Outside the shadow <code>area</code></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="21-testing-over-mcp">21. Testing over MCP</h2>
+<ul>
+<li><code>play_project</code> then <code>read_log</code>. In a background run nothing is drawn, so no picture, frame time or GPU behaviour is tested.</li>
+<li><code>check_shader</code>, <code>check_particles</code>, <code>check_anim</code>, <code>check_syntax</code> test files without a screen.</li>
+<li><code>scene_objects</code> reads a scene <strong>file</strong>, not the running game.</li>
+<li>A shader that passes the text check can still fail on the phone's compiler: <code>shader_status</code> says what happened.</li>
+<li>Only the person holding the phone can say how it looks and how fast it is. Say what you have not seen.</li>
+</ul>
+</main></div><script src="search.js"></script></body></html>
