@@ -66,7 +66,7 @@ private fun <T> SimpleGrid(items: List<T>, cell: @Composable (T, Modifier) -> Un
     }
 }
 
-private val SWATCHES = listOf(
+private val SIMPLE_SWATCHES = listOf(
     floatArrayOf(0.95f, 0.95f, 0.95f), floatArrayOf(0.45f, 0.47f, 0.50f), floatArrayOf(0.12f, 0.12f, 0.14f), floatArrayOf(0.55f, 0.36f, 0.20f),
     floatArrayOf(0.85f, 0.20f, 0.18f), floatArrayOf(0.95f, 0.75f, 0.20f), floatArrayOf(0.25f, 0.62f, 0.30f), floatArrayOf(0.20f, 0.45f, 0.85f)
 )
@@ -78,7 +78,7 @@ internal fun SimpleObjectCard(id: String, scale: FloatArray, onColor: (FloatArra
     // delete needs two taps: Undo does not bring a scene object back
     var armed by remember(id) { mutableStateOf(false) }
     Text(tr("Color"), fontSize = 13.sp, color = cs.onSurfaceVariant)
-    SWATCHES.chunked(4).forEach { row ->
+    SIMPLE_SWATCHES.chunked(4).forEach { row ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             row.forEach { c ->
                 Box(Modifier.size(44.dp).clip(CircleShape).background(Color(c[0], c[1], c[2])).border(1.dp, cs.outline, CircleShape).clickable { onColor(c) })
