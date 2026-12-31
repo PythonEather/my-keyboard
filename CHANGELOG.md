@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta28
+
+- **Files open now:** tap a file in the Project panel and it opens beside the scene, in its own tab. Text is kept as you type; save the project to store it.
+- **Picture viewer:** zoom, move, actual size, 3×3 tiling and the alpha channel.
+- **Faster 3D model viewer:** models are now drawn by the graphics chip, so turning them is much smoother.
+
 ## 12.3.0beta27
 
 - **One slim top bar:** Back, Undo, page tabs, View and Play in one row. Tools moved to a rail on the left, with full names.

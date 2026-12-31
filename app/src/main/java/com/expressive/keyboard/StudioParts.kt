@@ -44,7 +44,7 @@ object StudioFileKind {
             SceneFile.isScenePath(path) -> SCENE
             Terrain.isTerrainPath(path) -> MODEL
             p.endsWith(".glb") || p.endsWith(".gltf") || p.endsWith(".obj") -> MODEL
-            p.endsWith(".png") || p.endsWith(".jpg") || p.endsWith(".jpeg") || p.endsWith(".webp") -> PICTURE
+            p.endsWith(".png") || p.endsWith(".jpg") || p.endsWith(".jpeg") || p.endsWith(".webp") || p.endsWith(".gif") || p.endsWith(".bmp") -> PICTURE
             p.endsWith(".lua") || p.endsWith(".js") -> SCRIPT
             else -> OTHER
         }

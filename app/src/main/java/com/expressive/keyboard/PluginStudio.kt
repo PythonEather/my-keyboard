@@ -269,6 +269,9 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
     // unity: the docked, Unity-style editor of PocketLight (beta 55); it opens on the Scene
     var tab by remember { mutableIntStateOf(if (unity) 1 else 0) }
     var split by remember { mutableStateOf(false) }
+    // the files opened from the Project panel (page 10), and the one on screen
+    var openPaths by remember(id) { mutableStateOf(emptyList<String>()) }
+    var openPath by remember(id) { mutableStateOf<String?>(null) }
     var splitAt by remember { mutableFloatStateOf(0.5f) }
     var viewMenu by remember { mutableStateOf(false) }
     var sceneSelect by remember { mutableStateOf<String?>(null) }
@@ -477,12 +480,14 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
         }
     }
     fun openProjectFile(path: String) {
-        when (StudioFileKind.of(path)) {
-            StudioFileKind.SCENE -> openSceneFile(path)
-            StudioFileKind.MAP -> { mapRequest = path; tab = 1 }
-            StudioFileKind.SCRIPT -> if (path == runCatching { PluginPackage.mainPath(pkg) }.getOrNull()) tab = 0 else tab = 5
-            else -> tab = 5
-        }
+        val kind = StudioFileKind.of(path)
+        if (kind == StudioFileKind.SCENE) { openSceneFile(path); return }
+        // a map also shows its preview in the scene, beside its text
+        if (kind == StudioFileKind.MAP) mapRequest = path
+        if (path !in openPaths) openPaths = openPaths + path
+        openPath = path
+        split = true
+        tab = 10
     }
 
     val statusBlock: @Composable (Boolean) -> Unit = { compact ->
@@ -621,7 +626,24 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                     0 -> NextCodePage(tfv, editable, syntax, { edit(it) }, { jumpToLine(it) }, vScroll)
                     5 -> NextFilesPage(pkg, editable, { pkg = it }, { tab = 0 }, { openSceneFile(it) }, {
                         zipLauncher.launch(id.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "plugin" } + ".zip")
-                    }, { allFiles = true })
+                    }, { allFiles = true }, { openProjectFile(it) })
+                    10 -> StudioOpenPage(
+                        pkg, editable, openPaths, openPath,
+                        onPick = { openPath = it },
+                        onCloseFile = { p ->
+                            val at = openPaths.indexOf(p)
+                            val left = openPaths - p
+                            openPaths = left
+                            if (openPath == p) openPath = left.getOrNull(at.coerceAtMost(left.lastIndex))
+                            if (left.isEmpty()) { split = false; tab = 1 }
+                        },
+                        onChange = { pkg = it },
+                        mainEditor = {
+                            if (tooBig) PartEditor(tfv.text, editable) { edit(TextFieldValue(it)) }
+                            // Find scrolls here instead of leaving for the Code page
+                            else NextCodePage(tfv, editable, syntax, { edit(it) }, { n -> scope.launch { vScroll.animateScrollTo(((n - 4).coerceAtLeast(0) * lineHeightPx).toInt()) } }, vScroll)
+                        }
+                    )
                     2 -> NextLogPage(plugin, tfv.text, { jumpToLine(it) })
                     3 -> NextPatchPage(editable, tfv.text, { text, run ->
                         history += tfv.text
@@ -688,6 +710,7 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
             add(page(0, "Code", Icons.Rounded.Code))
             if (isPkg) add(page(5, "Files", Icons.Rounded.Folder))
             add(page(2, "Log", Icons.Rounded.BugReport))
+            if (openPaths.isNotEmpty()) add(page(10, "Open", Icons.Rounded.Description))
             add(RibbonItem("Split", Icons.Rounded.VerticalSplit, split) {
                 split = !split
                 if (split && tab == 1) tab = 0

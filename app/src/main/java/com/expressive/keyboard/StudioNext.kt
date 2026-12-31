@@ -141,7 +141,7 @@ internal fun NextCodePage(tfv: TextFieldValue, editable: Boolean, error: SyntaxC
 }
 
 @Composable
-internal fun NextFilesPage(pkg: String, editable: Boolean, onChange: (String) -> Unit, onOpenMain: () -> Unit, onOpenScene: (String) -> Unit, onZip: () -> Unit, onMore: () -> Unit) {
+internal fun NextFilesPage(pkg: String, editable: Boolean, onChange: (String) -> Unit, onOpenMain: () -> Unit, onOpenScene: (String) -> Unit, onZip: () -> Unit, onMore: () -> Unit, onView: (String) -> Unit) {
     var open by remember { mutableStateOf<String?>(null) }
     var text by remember { mutableStateOf("") }
     var note by remember { mutableStateOf<String?>(null) }
@@ -193,6 +193,7 @@ internal fun NextFilesPage(pkg: String, editable: Boolean, onChange: (String) ->
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(Card).clickable {
                         val t = runCatching { PluginPackage.read(pkg, e.path) }.getOrNull()
                         when {
+                            StudioFileKind.of(e.path).let { it == StudioFileKind.MODEL || it == StudioFileKind.PICTURE } -> onView(e.path)
                             e.path.startsWith("scenes/") && ext == "json" -> onOpenScene(e.path)
                             ext == "lua" || ext == "js" -> if (e.path.startsWith("main.")) onOpenMain() else if (t != null) { text = t; open = e.path }
                             t != null -> { text = t; open = e.path }
