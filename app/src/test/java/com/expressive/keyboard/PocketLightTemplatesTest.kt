@@ -27,7 +27,7 @@ class PocketLightTemplatesTest {
 
     @Test fun theBuiltInSetHasTheRobloxStyleMaps() {
         val want = listOf(
-            "baseplate", "flat_terrain", "village", "castle", "suburban", "racing", "pirate_island", "western", "city", "obby",
+            "scene2d_top", "scene2d_iso", "baseplate", "flat_terrain", "village", "castle", "suburban", "racing", "pirate_island", "western", "city", "obby",
             "starting_place", "capture_the_flag", "arena", "combat", "room", "empty_map", "starter_game"
         )
         assertEquals(want, PocketLightTemplates.BUILT_IN.map { it.id })

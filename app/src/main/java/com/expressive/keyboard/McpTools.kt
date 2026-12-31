@@ -92,7 +92,7 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
         mcpFlickerTools() +
         mcpScreenTools() +
         mcpPhysicsTools() +
-        (writer?.let { mcpWriteTools(host, it, play, mods) + McpTextureMapTools.tools(it) + McpGuard.tools(it) + McpAtlas.tools(it) } ?: emptyList()) +
+        (writer?.let { mcpWriteTools(host, it, play, mods) + McpTextureMapTools.tools(it) + McpGuard.tools(it) + McpAtlas.tools(it) + McpScene2d.tools(it) } ?: emptyList()) +
         mcpTeamTools() +
         (themes?.let { mcpThemeTools(it) } ?: emptyList())
 

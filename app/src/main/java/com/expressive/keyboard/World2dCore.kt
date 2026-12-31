@@ -42,6 +42,7 @@ class World2dCore(val width: Int, val height: Int) {
         var angle = 0.0
         var angled = false
         var turn = false
+        var dirs = 0
         var tr = 1f
         var tg = 1f
         var tb = 1f
@@ -156,7 +157,7 @@ class World2dCore(val width: Int, val height: Int) {
                     u.t = 0.0; u.frame = u.sprite; u.moving = false; u.left = false
                     u.field = null; u.asked = false; u.path = null; u.at = 0
                     u.spotX = Double.NaN; u.spotY = Double.NaN
-                    u.angle = 0.0; u.angled = false; u.turn = false
+                    u.angle = 0.0; u.angled = false; u.turn = false; u.dirs = 0
                     u.tr = 1f; u.tg = 1f; u.tb = 1f; u.alpha = 1f; u.sheet = 1
                     u.lift = 0.0; u.bar = -1.0
                 }
@@ -168,7 +169,9 @@ class World2dCore(val width: Int, val height: Int) {
                     u.tr = next().toFloat(); u.tg = next().toFloat(); u.tb = next().toFloat()
                     u.alpha = next().toFloat().coerceIn(0f, 1f)
                     u.sheet = int().coerceIn(1, MAX_SHEETS)
-                    u.turn = int() != 0
+                    val turning = int()
+                    u.turn = turning != 0
+                    u.dirs = if (turning > 1) turning else 0
                     u.lift = next()
                     u.bar = next()
                 }
@@ -574,8 +577,8 @@ class World2dCore(val width: Int, val height: Int) {
                 val sx = px + v.sunx * far
                 val sy = ground + v.suny * far - (if (v.iso) s * 0.5 else 0.0)
                 if (u.frame > 0 && sheetReady(v, u.sheet)) {
-                    val rotates = u.turn || u.angled
-                    picture(v, sx, sy, s, s, shadowZ, u.frame, u.sheet, u.left && !rotates, 0f, 0f, 0f, if (rotates) u.angle else 0.0, 0.38f * u.alpha, true)
+                    val rotates = u.dirs == 0 && (u.turn || u.angled)
+                    picture(v, sx, sy, s, s, shadowZ, facing(u), u.sheet, u.dirs == 0 && u.left && !rotates, 0f, 0f, 0f, if (rotates) u.angle else 0.0, 0.38f * u.alpha, true)
                 } else {
                     sprite(sx - s * 0.4, sy - s * 0.4, s * 0.8, s * 0.8, shadowZ, 0f, 0f, 0f, 2f, alpha = 0.38f * u.alpha, soft = true)
                 }
@@ -592,8 +595,8 @@ class World2dCore(val width: Int, val height: Int) {
                 if (f > 0.0) sprite(bx, by, bw * f, bh, -0.94, red, green, if (f > 0.5) 0.42f else 0.2f, 0f, unlit = true)
             }
             if (u.frame > 0 && sheetReady(v, u.sheet)) {
-                val rotates = u.turn || u.angled
-                picture(v, px, top + s * 0.5, s, s, z, u.frame, u.sheet, u.left && !rotates, u.tr, u.tg, u.tb, if (rotates) u.angle else 0.0, u.alpha, soft)
+                val rotates = u.dirs == 0 && (u.turn || u.angled)
+                picture(v, px, top + s * 0.5, s, s, z, facing(u), u.sheet, u.dirs == 0 && u.left && !rotates, u.tr, u.tg, u.tb, if (rotates) u.angle else 0.0, u.alpha, soft)
             } else {
                 if (u.moving) top -= Math.abs(Math.sin(u.t * 12)) * s * 0.12
                 sprite(px - s * 0.4, top + s * 0.1, s * 0.8, s * 0.8, z, u.r, u.g, u.b, 2f, alpha = u.alpha, soft = soft)
@@ -703,6 +706,10 @@ class World2dCore(val width: Int, val height: Int) {
         }
         return out
     }
+
+    /** The cell to draw: a unit with directional frames takes the one nearest its angle (frame 0 faces right, clockwise). */
+    private fun facing(u: Walker): Int =
+        if (u.dirs == 0) u.frame else u.frame + Math.floorMod(Math.round(u.angle / (2.0 * Math.PI / u.dirs)).toInt(), u.dirs)
 
     private fun publishSoft(): Sprites {
         // far to near: a larger z is farther away. The index in the low bits keeps the order of equal depths.

@@ -32,6 +32,17 @@ object PocketLightTemplates {
     )
 
     val BUILT_IN: List<Template> = listOf(
+        // 12.3.0 beta 16: the 2D and 2.5D projects (see Scene2d)
+        Template(
+            "scene2d_top", "2D top-down", "2D вид сверху",
+            "A kb.world2d map with a Scene tab and the Atlas editor.", "Карта kb.world2d с вкладкой сцены и редактором атласа.",
+            Group.GAME, Look(0xFF2F4F6F.toInt(), 0xFF5A86A8.toInt(), 0xFF4C8C3F.toInt(), grid = true, pad = false, walls = false)
+        ),
+        Template(
+            "scene2d_iso", "2.5D isometric", "2.5D изометрия",
+            "An isometric kb.world2d map with a Scene tab and the Atlas editor.", "Изометрическая карта kb.world2d со сценой и атласом.",
+            Group.GAME, Look(0xFF3A2F5F.toInt(), 0xFF8A6FA8.toInt(), 0xFF3F7A45.toInt(), grid = true, pad = false, walls = false)
+        ),
         Template(
             "baseplate", "Baseplate", "Базовая плита",
             "A flat grey grid with a spawn pad. The usual place to start.", "Плоская серая сетка с площадкой появления. Обычное начало.",
@@ -195,6 +206,7 @@ object PocketLightTemplates {
             )
         )
         "empty_map" -> scene("Empty map", camera(f(0, 3, 8), f(0, 0, 0)), f(0.35, 0.35, 0.38), listOf(sun()), null, emptyList())
+        "scene2d_top", "scene2d_iso" -> null
         else -> PocketLightMaps.sceneText(t.id)
     }
 
@@ -236,6 +248,7 @@ object PocketLightTemplates {
      * README; the game template is the classic starter.
      */
     fun newProject(t: Template, id: String, name: String, lua: Boolean): String {
+        if (t.id == "scene2d_top" || t.id == "scene2d_iso") return Scene2d.newProject(id, name, t.id == "scene2d_iso")
         val scene = sceneText(t) ?: return PluginPackage.newPlugin(id, name, lua)
         val o = LinkedHashMap<String, Any?>()
         o["id"] = id

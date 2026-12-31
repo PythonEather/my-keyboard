@@ -1177,7 +1177,7 @@ end
 -- units: a unit looks like a table. The app walks and draws it, so what the app needs goes there in one call per update.
 local UNIT, REMOVE, SET, COLOR, PATH, FOLLOW, FIELD, ANIM = 2, 3, 4, 5, 6, 7, 8, 9
 local LOOK, PROP, PROP_GONE, SHEET = 10, 11, 12, 13
-local LOOKS = { angle = true, tint = true, alpha = true, sheet = true, turn = true, lift = true, bar = true }
+local LOOKS = { angle = true, tint = true, alpha = true, sheet = true, turn = true, dirs = true, lift = true, bar = true }
 local NUMBER = { x = 1, y = 2, speed = 3, size = 4, sprite = 6, idle = 7, walk = 8, selected = 9 }
 local LIVE = { x = 1, y = 2, moving = 3, left = 4 }   -- changed by the app, read back when asked for
 
@@ -1220,7 +1220,7 @@ end
 local function pushLook(w, s, d)
     local angle, c = tonumber(d.angle), tintOf(d.tint)
     w:push(LOOK, s, angle or 0, angle and 1 or 0, c[1], c[2], c[3], tonumber(d.alpha) or 1,
-        math.floor(tonumber(d.sheet) or 1), d.turn and 1 or 0, tonumber(d.lift) or 0, tonumber(d.bar) or -1)
+        math.floor(tonumber(d.sheet) or 1), d.dirs or (d.turn and 1 or 0), tonumber(d.lift) or 0, tonumber(d.bar) or -1)
 end
 
 local UnitMT = {
@@ -1277,13 +1277,13 @@ function W2:unit(o)
     o = o or {}
     local d = { speed = o.speed or 3, size = o.size or 0.8, color = o.color or "#E53935",
         sprite = o.sprite, idle = o.idle, walk = o.walk, selected = false,
-        angle = o.angle, tint = o.tint, alpha = o.alpha, sheet = o.sheet, turn = o.turn, lift = o.lift, bar = o.bar }
+        angle = o.angle, tint = o.tint, alpha = o.alpha, sheet = o.sheet, turn = o.turn, dirs = o.dirs, lift = o.lift, bar = o.bar }
     local s = table.remove(self.freeSlots)
     if not s then s = self.slotCount; self.slotCount = s + 1 end
     local u = setmetatable({ _w = self, _s = s, _d = d, team = o.team, data = o.data }, UnitMT)
     local x, y, c = o.x or 0.5, o.y or 0.5, rgb(d.color)
     self:push(UNIT, s, x, y, d.speed, d.size, c[1], c[2], c[3], d.sprite or 0, self:animId(d.idle), self:animId(d.walk), 0)
-    if d.angle or d.tint or d.alpha or d.sheet or d.turn or d.lift or d.bar then pushLook(self, s, d) end
+    if d.angle or d.tint or d.alpha or d.sheet or d.turn or d.dirs or d.lift or d.bar then pushLook(self, s, d) end
     local pos, a = self.pos, s * 4
     pos[a + 1], pos[a + 2], pos[a + 3], pos[a + 4] = x, y, 0, 0
     self.slots[s] = u
@@ -2160,4 +2160,66 @@ end
         if not make then make = assert(load(source, "=world2d"))() end
         return make(options)
     end }
+    -- 12.3.0 beta 16: shows a scene made in Plugin Studio. Returns the world and its objects by name.
+    kb.world2d.load = function(path, options)
+        path = path or "scenes2d/main.json"
+        local text = kb.asset(path)
+        if not text then error("world2d.load: the mod has no file " .. path) end
+        local s = kb.json.decode(text)
+        local cells, rows = {}, 1
+        local info, picture = kb.asset("atlas/sheet.json"), kb.asset("atlas/sheet.png")
+        if info and picture then
+            local sheet = kb.json.decode(info)
+            rows = sheet.rows or 1
+            for i, name in ipairs(sheet.order or {}) do
+                if name ~= "" then cells[name] = i end
+            end
+        else
+            picture = nil
+        end
+        local o = { width = s.width, height = s.height, tile = s.tile, mode = s.mode, grass = s.ground }
+        if picture then o.atlas, o.cols, o.rows = picture, 8, rows end
+        for k, v in pairs(options or {}) do o[k] = v end
+        local world = kb.world2d.new(o)
+        local ground = s.ground or "#4C8C3F"
+        world:fill(function() return ground end)
+        for key, value in pairs(s.tiles or {}) do
+            local x, y = string.match(key, "^(%d+),(%d+)$")
+            if x then
+                x, y = tonumber(x), tonumber(y)
+                if value == "road" or value == "water" or string.sub(value, 1, 1) == "#" then
+                    world:setTile(x, y, value)
+                    if value == "water" then world:block(x, y, true) end
+                else
+                    world:setTile(x, y, cells[value] or ground)
+                end
+            end
+        end
+        local objects = {}
+        for _, d in ipairs(s.objects or {}) do
+            if d.visible ~= false then
+                local cell = cells[d.sprite]
+                if d.type == "unit" then
+                    -- pre-rendered frames name_00, name_01, ... in neighbouring cells turn with the unit
+                    local base = string.match(d.sprite or "", "^(.*)_00$") or d.sprite or ""
+                    local first, dirs = cells[base .. "_00"], 0
+                    while first and cells[string.format("%s_%02d", base, dirs)] == first + dirs do dirs = dirs + 1 end
+                    if dirs == 4 or dirs == 8 or dirs == 16 or dirs == 32 then cell = first else dirs = nil end
+                    objects[d.id] = world:unit({ x = d.x, y = d.y, sprite = cell, color = d.color, size = d.size,
+                        angle = d.angle, speed = d.speed, turn = true, dirs = dirs })
+                elseif d.type == "sprite" then
+                    objects[d.id] = world:sprite({ x = d.x, y = d.y, sprite = cell, color = d.color, size = d.size,
+                        angle = d.angle, shape = not cell and "rect" or nil })
+                elseif d.type == "building" then
+                    objects[d.id] = world:building({ x = d.x, y = d.y, w = d.w, h = d.h, tall = d.tall, color = d.color, sprite = cell })
+                    if not objects[d.id] then kb.log("world2d.load: no room for " .. tostring(d.id)) end
+                elseif d.type == "light" then
+                    objects[d.id] = world:light({ x = d.x, y = d.y, radius = d.radius, strength = d.strength, color = d.color })
+                end
+            end
+        end
+        if s.ambient and s.ambient ~= "" then world:ambient(s.ambient) end
+        kb.log("world2d.load: " .. path .. " loaded")
+        return world, objects
+    end
 end

@@ -1136,3 +1136,24 @@ kb.scene(layer, { look = { saturation = 0.8, vignette = 0.3 } })
 - Log lines start with `atlas:`.
 - See-through pixels below half strength do not show on units; use a sprite with `soft = true` for those.
 - **Not tested.** Not compiled, run or tried on a phone before release.
+
+## 2D and 2.5D scenes (12.3.0 beta 17)
+
+- New: **2D and 2.5D scenes**. In PocketLight's start screen (Games) pick **2D top-down** or **2.5D isometric**. The Scene tab has Hierarchy, Inspector and Project panels, move, rotate, scale, tile painting, atlas sprites by tap or drag, and Play in the same view.
+- The map is `scenes2d/main.json`; a game shows it with `kb.world2d.load`.
+- MCP: `scene2d_info`, `scene2d_edit`.
+- Scene edits are written into the project at once; **Save & Run** applies them to the game.
+- `local world, objects = kb.world2d.load("scenes2d/main.json", options)`: `objects[id]` is the unit, sprite, building or light with that name; `options` overrides `kb.world2d.new` fields. Lua only.
+- Sprites are referred to by their atlas name and appear in the game after **Pack sheet**.
+- The editor's picture of buildings and iso sprites is close to the game's, not pixel for pixel.
+- Log lines start with `scene2d:` and `world2d.load:`.
+
+## 3D pre-render (12.3.0 beta 17)
+
+- New: **3D pre-render**. In the Atlas editor tap **3D → sprites**, pick a model (.glb, .obj or a mesh of the project), and the GPU draws it from 4, 8, 16 or 32 headings, top view or isometric.
+- Units made from these frames turn by changing frame.
+- MCP: `atlas_prerender`.
+- Frames are sprites `name_00`, `name_01`, ... in neighbouring cells; frame 0 faces right, headings go clockwise.
+- Lua: `world:unit({ sprite = cell_of_name_00, dirs = 8, turn = true })`. `kb.world2d.load` does this for you.
+- If the model faces the wrong way, change **Turn front**.
+- Log lines start with `atlas:`.

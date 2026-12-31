@@ -50,6 +50,29 @@ internal object McpAtlas {
         return "$name, ${s.size}x${s.size}." + image(s.size, s.size, s.composite())
     }
 
+    fun prerender(w: StudioWriter, a: JSONObject): String {
+        writable(w)
+        val cache = ScriptHost.cacheFolder() ?: throw McpError("E_FAILED", "The app is not ready.", "Open the keyboard once and try again.")
+        return synchronized(w) {
+            val (id, before) = project(w, a)
+            val directions = a.optInt("directions", 8)
+            val size = a.optInt("size", 64)
+            val name = a.optString("name").trim()
+            val next = try {
+                val frames = PreRender.render(cache, before, a.optString("model"), directions, size, a.optString("view", "top"), a.optInt("front", 0))
+                PreRender.intoAtlas(before, name, frames, size)
+            } catch (e: IllegalArgumentException) {
+                bad(e.message ?: "Bad arguments.", "Models in this project: " + PreRender.models(before).joinToString().ifEmpty { "none" })
+            } catch (e: IllegalStateException) {
+                throw McpError("E_FAILED", e.message ?: "The render failed.", "Check the model with model_info.")
+            }
+            w.save(id, before, next)
+            val first = Atlas.load(next, name + "_00")!!
+            "Rendered $directions frames ${name}_00.. and packed the sheet. ${name}_00 is cell ${Atlas.packed(next).indexOf(name + "_00") + 1}." +
+                image(first.size, first.size, first.composite())
+        }
+    }
+
     fun draw(w: StudioWriter, a: JSONObject): String {
         writable(w)
         return synchronized(w) {
@@ -165,6 +188,13 @@ internal object McpAtlas {
             """{"type":"object","properties":{"project":{"type":"string"}},"required":["project"]}""",
             "A sprite keeps its cell number when others are added, renamed or deleted. Use the rows number from the answer in kb.world2d.new.",
             readOnly = false
-        ) { a -> pack(w, a) }
+        ) { a -> pack(w, a) },
+        McpTool(
+            "atlas_prerender", "Pre-render a 3D model into sprites",
+            "Draws a model of the project on the phone GPU from 4, 8, 16 or 32 headings into sprites name_00, name_01 and packs the sheet. Needs the Write switch.",
+            """{"type":"object","properties":{"project":{"type":"string"},"model":{"type":"string"},"name":{"type":"string"},"directions":{"type":"integer","enum":[4,8,16,32]},"size":{"type":"integer","enum":[32,64,128,256]},"view":{"type":"string","enum":["top","iso"]},"front":{"type":"integer","enum":[0,90,180,270]}},"required":["project","model","name"]}""",
+            "model is a .glb, .gltf, .obj or .mesh.json under models/. view iso suits 2.5D. Frame 0 faces right, headings go clockwise. If the model faces the wrong way, change front. In kb.world2d give a unit sprite = the cell of name_00 and dirs = the number of headings.",
+            readOnly = false
+        ) { a -> prerender(w, a) }
     )
 }

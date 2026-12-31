@@ -541,7 +541,12 @@ internal fun PluginStudioDialog(plugin: KeyboardPlugin, unity: Boolean = false, 
                 sidePanel = if (unity && isPkg && shaderOpen) shaderPanelContent else null
             )
         }
-        if (isPkg) StudioSceneOrMaps(pkg, mapRequest, { mapRequest = null }, sceneTab) else sceneTab()
+        // 12.3.0 beta 16: a 2D or 2.5D project has its own Scene tab; 3D projects keep theirs
+        val is2d = remember(pkg) { isPkg && Scene2d.isProject(pkg) }
+        if (is2d) Studio2dScene(
+            pkg = pkg, pluginId = plugin.id, editable = editable && loaded, atlasOpen = atlasEditing,
+            onOpenAtlas = { atlasEditing = true }, onChange = { pkg = it }
+        ) else if (isPkg) StudioSceneOrMaps(pkg, mapRequest, { mapRequest = null }, sceneTab) else sceneTab()
     }
     val tabContent: @Composable () -> Unit = {
         when {

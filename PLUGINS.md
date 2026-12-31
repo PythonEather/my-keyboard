@@ -1893,6 +1893,8 @@ Buildings need flat ground without a road. Iso building occlusion is off while t
 
 From 12.3.0 beta 16 the Studio has an Atlas editor that draws these pictures and packs them into `atlas/sheet.png` (8 columns).
 
+A map made in the Studio's 2D Scene tab is shown with `local world, objects = kb.world2d.load("scenes2d/main.json")`.
+
 Check `kb.supports("world2dSprites")`. Example: [`world2d_sprites.lua`](app/src/main/assets/examples/world2d_sprites.lua).
 
 Units also take, at creation or later:

@@ -127,6 +127,9 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `atlas_view` | Look at a sprite or the sprite sheet (read-only) |
 | `atlas_draw` | Draw on a 2D sprite (changes a project) |
 | `atlas_pack` | Pack the sprites into one sheet (changes a project) |
+| `atlas_prerender` | Pre-render a 3D model into sprites (changes a project) |
+| `scene2d_info` | Read a 2D or 2.5D scene (read-only) |
+| `scene2d_edit` | Edit a 2D or 2.5D scene (changes a project) |
 | `team_board` | Team board (read-only) |
 | `post_note` | Post a note (read-only) |
 | `read_notes` | Read notes (read-only) |
@@ -3915,6 +3918,226 @@ Arguments (JSON schema):
   "properties": {
     "project": {
       "type": "string"
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `atlas_prerender`
+
+Draws a model of the project on the phone GPU from 4, 8, 16 or 32 headings into sprites name_00, name_01 and packs the sheet. Needs the Write switch.
+
+model is a .glb, .gltf, .obj or .mesh.json under models/. view iso suits 2.5D. Frame 0 faces right, headings go clockwise. If the model faces the wrong way, change front. In kb.world2d give a unit sprite = the cell of name_00 and dirs = the number of headings.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "directions": {
+      "type": "integer",
+      "enum": [
+        4,
+        8,
+        16,
+        32
+      ]
+    },
+    "size": {
+      "type": "integer",
+      "enum": [
+        32,
+        64,
+        128,
+        256
+      ]
+    },
+    "view": {
+      "type": "string",
+      "enum": [
+        "top",
+        "iso"
+      ]
+    },
+    "front": {
+      "type": "integer",
+      "enum": [
+        0,
+        90,
+        180,
+        270
+      ]
+    }
+  },
+  "required": [
+    "project",
+    "model",
+    "name"
+  ]
+}
+```
+
+### `scene2d_info`
+
+Lists the map settings, painted tiles and objects of scenes2d/main.json.
+
+Call it before editing, so you use the ids that are there.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `scene2d_edit`
+
+Adds, changes and deletes units, sprites, buildings and lights, paints tiles and sets the map. Needs the Write switch.
+
+Positions are tiles. An object with an id that exists is changed, only in the fields you send. A tile value is a colour like #RRGGBB, road, water or an atlas sprite name; an empty value removes the paint. sprite is the name of an Atlas sprite and shows after atlas_pack. ambient is a colour that darkens the map for night.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "top",
+        "iso"
+      ]
+    },
+    "width": {
+      "type": "integer"
+    },
+    "height": {
+      "type": "integer"
+    },
+    "ground": {
+      "type": "string"
+    },
+    "ambient": {
+      "type": "string"
+    },
+    "paint": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "integer"
+          },
+          "y": {
+            "type": "integer"
+          },
+          "x2": {
+            "type": "integer"
+          },
+          "y2": {
+            "type": "integer"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "value"
+        ]
+      }
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "unit",
+              "sprite",
+              "building",
+              "light"
+            ]
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "sprite": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "size": {
+            "type": "number"
+          },
+          "angle": {
+            "type": "number"
+          },
+          "w": {
+            "type": "integer"
+          },
+          "h": {
+            "type": "integer"
+          },
+          "tall": {
+            "type": "number"
+          },
+          "speed": {
+            "type": "number"
+          },
+          "radius": {
+            "type": "number"
+          },
+          "strength": {
+            "type": "number"
+          },
+          "visible": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "delete": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     }
   },
   "required": [

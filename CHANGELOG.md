@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta17
+
+- New: **3D pre-render**. In the Atlas editor tap **3D → sprites**, pick a model (.glb, .obj or a mesh of the project), and the GPU draws it from 4, 8, 16 or 32 headings, top view or isometric.
+- Units made from these frames turn by changing frame.
+- MCP: `atlas_prerender`.
+- New: **2D and 2.5D scenes**. In PocketLight's start screen (Games) pick **2D top-down** or **2.5D isometric**. The Scene tab has Hierarchy, Inspector and Project panels, move, rotate, scale, tile painting, atlas sprites by tap or drag, and Play in the same view.
+- The map is `scenes2d/main.json`; a game shows it with `kb.world2d.load`.
+- MCP: `scene2d_info`, `scene2d_edit`.
+
 ## 12.3.0beta16
 
 - New: the **Atlas editor** for 2D and 2.5D projects (`kb.world2d`), in the Studio toolbar. Layers, brush, shapes, fill, mirror, zoom, naming, PNG import and export, and a built-in "Make your first tank" guide.

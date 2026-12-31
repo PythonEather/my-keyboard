@@ -1,5 +1,6 @@
 package com.expressive.keyboard
 
+import kotlinx.coroutines.launch
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -80,6 +81,7 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
     var message by remember { mutableStateOf<String?>(null) }
     var help by remember { mutableStateOf(names.isEmpty()) }
     var closeFailed by remember { mutableStateOf(false) }
+    var from3d by remember { mutableStateOf<String?>(null) }
 
     var tool by remember { mutableIntStateOf(BRUSH) }
     var width by remember { mutableIntStateOf(1) }
@@ -240,6 +242,17 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
         else { closeFailed = true; message = (message ?: "") + uiL(" — close again to leave without saving.", " — закройте ещё раз, чтобы выйти без сохранения.") }
     }
 
+    from3d?.let { project ->
+        PreRenderDialog(project, { from3d = null }) { next, first ->
+            onChange(next)
+            dirty = false
+            Atlas.load(next, first)?.let { show(it, first) }
+            ScriptHost.log(pluginId, "atlas: pre-rendered $first")
+            message = uiL("Rendered and packed. Save the project to keep it.", "Готово. Сохраните проект.")
+            from3d = null
+        }
+    }
+
     Dialog(
         onDismissRequest = { close() },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false)
@@ -264,6 +277,7 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                     AtlasBtn(uiL("Import PNG", "Импорт PNG")) { importPng.launch(arrayOf("image/png", "image/jpeg", "image/webp")) }
                     AtlasBtn(uiL("Export PNG", "Экспорт PNG")) { exportPng.launch("$name.png") }
                     AtlasBtn(uiL("Pack sheet", "Собрать лист")) { pack() }
+                    AtlasBtn(uiL("3D → sprites", "3D → спрайты")) { from3d = saved() }
                     AtlasBtn("?") { help = true }
                 }
                 Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -453,7 +467,7 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                             "4. Turn ⇅ Mirror off. Layer shadow: a dark Box a little lower and to the left of the hull.\n" +
                             "5. Type tank_turret, tap New 64, turn ⇅ Mirror on. Draw a Disc in the middle and a thick Line to the right for the gun.\n" +
                             "6. Tap Pack sheet. It shows the cell numbers and rows.\n" +
-                            "7. In your Lua:\n\n",
+                            "7. In a 2D project, open the Scene tab and drag the sprite from Project onto the map. Or in Lua:\n\n",
                         "Один палец рисует, два двигают и приближают. Танк смотрит ВПРАВО.\n\n" +
                             "1. Напиши tank_hull, нажми Новый 64.\n" +
                             "2. Включи ⇅ Зеркало: рисуешь только одну сторону.\n" +
@@ -461,7 +475,7 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
                             "4. Выключи ⇅ Зеркало. Слой shadow: тёмный Блок чуть ниже и левее корпуса.\n" +
                             "5. Напиши tank_turret, нажми Новый 64, включи ⇅ Зеркало. Круг в центре и толстая Линия вправо — пушка.\n" +
                             "6. Нажми Собрать лист. Появятся номера клеток и rows.\n" +
-                            "7. В Lua:\n\n"
+                            "7. В 2D-проекте откройте вкладку сцены и перетащите спрайт из Проекта на карту. Или в Lua:\n\n"
                     ) +
                         "local world = kb.world2d.new({ atlas = \"atlas/sheet.png\", cols = 8, rows = 1 })\n" +
                         "local tank = world:unit({ x = 5.5, y = 5.5, sprite = 1, turn = true, size = 1 })\n" +
@@ -471,6 +485,81 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
             }
         )
     }
+}
+
+@Composable
+private fun PreRenderDialog(start: String, onDismiss: () -> Unit, onDone: (String, String) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var project by remember { mutableStateOf(start) }
+    val models = remember(project) { PreRender.models(project) }
+    var model by remember { mutableStateOf(PreRender.models(start).firstOrNull() ?: "") }
+    var name by remember { mutableStateOf("unit") }
+    var directions by remember { mutableIntStateOf(8) }
+    var size by remember { mutableIntStateOf(64) }
+    var view by remember { mutableStateOf("top") }
+    var front by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val resolver = context.contentResolver
+            val file = resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "model.glb"
+            val ext = file.substringAfterLast('.', "").lowercase()
+            require(ext == "glb" || ext == "obj") { uiL("Pick a .glb or .obj file", "Выберите .glb или .obj") }
+            val bytes = requireNotNull(resolver.openInputStream(uri)?.use { it.readBytes() })
+            val path = "models/" + file.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9_-]"), "_").take(32) + "." + ext
+            project = PluginPackage.putBytes(project, path, bytes, replace = true)
+            model = path
+        }.onFailure { error = it.message ?: it.toString() }
+    }
+
+    @Composable
+    fun <T> Choices(label: String, all: List<T>, now: T, set: (T) -> Unit) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            AtlasText(label)
+            for (v in all) AtlasBtn("$v", v == now) { set(v) }
+        }
+    }
+
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { androidx.compose.material3.Text(uiL("3D model → sprites", "3D-модель → спрайты")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AtlasBtn(uiL("Import .glb / .obj", "Импорт .glb / .obj")) { pick.launch(arrayOf("*/*")) }
+                for (m in models) AtlasBtn(m.removePrefix("models/"), m == model) { model = m }
+                AtlasField(name, 160) { name = it }
+                Choices(uiL("Headings", "Направления"), PreRender.DIRECTIONS, directions) { directions = it }
+                Choices(uiL("Size", "Размер"), Atlas.SIZES, size) { size = it }
+                Choices(uiL("View", "Вид"), PreRender.VIEWS, view) { view = it }
+                Choices(uiL("Turn front", "Поворот"), listOf(0, 90, 180, 270), front) { front = it }
+                error?.let { AtlasText(it, 4) }
+            }
+        },
+        confirmButton = {
+            AtlasBtn(if (busy) uiL("Rendering…", "Рендер…") else uiL("Render", "Рендер")) {
+                if (!busy && model.isNotEmpty()) {
+                    busy = true
+                    error = null
+                    scope.launch {
+                        val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching {
+                                val frames = PreRender.render(context.cacheDir, project, model, directions, size, view, front)
+                                PreRender.intoAtlas(project, name.trim(), frames, size)
+                            }
+                        }
+                        busy = false
+                        result.onSuccess { onDone(it, name.trim() + "_00") }.onFailure { error = it.message ?: it.toString() }
+                    }
+                }
+            }
+        },
+        dismissButton = { AtlasBtn(uiL("Close", "Закрыть")) { if (!busy) onDismiss() } }
+    )
 }
 
 @Composable

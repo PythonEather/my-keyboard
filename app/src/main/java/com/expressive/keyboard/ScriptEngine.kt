@@ -232,6 +232,9 @@ object ScriptHost {
     private var mods: Map<String, Mod> = emptyMap()
     private var appContext: Context? = null
 
+    /** 12.3.0 beta 17: the cache folder for GPU work outside the keyboard screen. */
+    internal fun cacheFolder(): java.io.File? = appContext?.cacheDir
+
     @Volatile var bridge: ScriptBridge? = null
 
     var buttons by mutableStateOf<List<ScriptButton>>(emptyList())
@@ -1106,6 +1109,8 @@ object ScriptHost {
     @Volatile private var studioPlugin: String? = null
     private var studioTried: Mod? = null
     private var studioOpened: Mod? = null
+    /** 12.3.0 beta 16: the size (dp) of the Studio's 2D view; the game it plays takes it for the screen size. */
+    @Volatile var studio2dView: FloatArray? = null
     private var studioKeptOverlay: List<OverlayItem> = emptyList()
     private var studioKeptBackground: List<OverlayItem> = emptyList()
     private var studioFrameNow = false
@@ -2654,6 +2659,8 @@ object ScriptHost {
         }
 
         def(kb, "keyboardSize") { _ ->
+            val view = studio2dView
+            if (view != null && m === studioOpened) return@def mapOf("width" to view[0], "height" to view[1])
             // beta 25: while the game screen has not laid out yet, the size it will have; later its own canvas (see GameActivity), never the hidden keyboard window
             val ex = if ((screenInActivity || GameProc.isGame) && !GameHost.layerReady) GameHost.expected else null
             if (ex != null) mapOf("width" to ex[0], "height" to ex[1])
