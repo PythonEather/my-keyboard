@@ -41,6 +41,12 @@ interface StudioPlayer {
     /** Presses Stop (back to edit mode). */
     fun stop()
 
+    /** True when the running session is one a test copy started by itself, so play_project may start it again. */
+    fun restartable(): Boolean = false
+
+    /** What to add to play_project's answer about the project on screen. */
+    fun note(project: String): String = ""
+
     /** 12.2.0 beta 28: true when the user switched on "Play in the background" on the MCP page. */
     fun backgroundOn(): Boolean = false
 
@@ -114,6 +120,7 @@ class McpPlay(private val p: StudioPlayer) {
                 "Tap the Scene tab on the phone and call play_project again."
             )
         }
+        if (run == null && p.session() != 0 && p.restartable()) p.stop()
         if (p.session() != 0) {
             val mine = run
             if (mine != null) {
@@ -131,7 +138,7 @@ class McpPlay(private val p: StudioPlayer) {
         return "Playing $project" + (if (background) " in the background (no Studio needed)" else "") + " for up to $seconds s. It stops by itself; stop_project ends it sooner. " +
             "Read what happened with read_log (lines that start with \"mcp:\" mark the start and the end of the run), " +
             "and read the log again after a few seconds to see the game move." +
-            (if (background) " Nothing is drawn in the background: have the script kb.log what you want to check, then read_log." else "")
+            (if (background) " Nothing is drawn in the background: have the script kb.log what you want to check, then read_log." else p.note(project))
     }
 
     private fun timeUp(session: Int, seconds: Int) {

@@ -1181,3 +1181,7 @@ kb.scene(layer, { look = { saturation = 0.8, vignette = 0.3 } })
 - **MCP:** `scene2d_edit` can set ground `level`.
 - `scenes2d/main.json` has `levels` ("x,y" to 1..6); `kb.world2d.load` applies them.
 - **Not tested.** Not compiled, run or tried on a phone.
+
+## Testing an AI version (12.3.0 beta 30)
+
+While Test is open in the Studio, the MCP tools play_project, game_screenshot and read_log work on the test copy under the real project id. play_project may restart the run that Test started by itself, never one you started with Play. Not tested on a phone yet.

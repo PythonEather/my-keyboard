@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta30
+
+- **AI tools work during Test:** play, screenshot and log tools now work on your real project id while you test the AI version.
+
 ## 12.3.0beta29
 
 - **Test AI changes in one tap:** when an AI has a workspace copy of your project, the Studio shows Test, Merge and Discard. Test opens the AI version and plays it. Nothing to import.

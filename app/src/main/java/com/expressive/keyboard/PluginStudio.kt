@@ -835,7 +835,10 @@ internal fun PluginStudioDialog(
             StudioFrameDriver()
             // a test copy starts playing by itself
             LaunchedEffect(loaded) {
-                if (testOf != null && loaded) { kotlinx.coroutines.delay(900); ScriptHost.studioPlay() }
+                if (testOf != null && loaded) {
+                    kotlinx.coroutines.delay(900)
+                    if (!StudioRuntime.session) { ScriptHost.studioPlay(); StudioRuntime.autoSession = StudioRuntime.sessionId }
+                }
             }
             // beta 59: the game's screen is opened for the Studio while it is on screen, and closed when it leaves
             val studioOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current

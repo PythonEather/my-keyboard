@@ -64,7 +64,10 @@ internal class AndroidStudioCommands(private val app: Context) : StudioCommands 
 
     override fun log(project: String): List<String>? {
         if (find(project) == null) return null
-        return ScriptHost.exportLog(project).split("\n")
+        val lines = ScriptHost.exportLog(project).split("\n")
+        // while the Studio tests the AI version, its lines come last (read_log shows the newest)
+        val test = TestCopy.idOf(project)
+        return if (ScriptHost.studioProject() == test) lines + ScriptHost.exportLog(test).split("\n") else lines
     }
 
     override fun saves(project: String): Map<String, String>? {
@@ -115,7 +118,12 @@ internal class AndroidStudioPlayer : StudioPlayer {
         }
     }
 
-    override fun openProject(): String? = if (ScriptHost.headlessProject() != null) null else ScriptHost.studioProject()
+    override fun openProject(): String? = if (ScriptHost.headlessProject() != null) null else ScriptHost.studioProject()?.let { TestCopy.realOf(it) }
+    private fun testOpen(): Boolean = ScriptHost.studioProject()?.let { TestCopy.isOne(it) } == true
+    override fun restartable(): Boolean = testOpen() && StudioRuntime.session && StudioRuntime.sessionId == StudioRuntime.autoSession
+    override fun note(project: String): String = if (testOpen()) {
+        " The user has Test open, so the Studio runs your workspace version. A change you write reaches it after about 3 seconds."
+    } else ""
     override fun backgroundOn(): Boolean = McpRuntime.backgroundPlay
     override fun playHeadless(project: String): Int {
         var problem: String? = null

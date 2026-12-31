@@ -19,7 +19,7 @@ internal object McpGuard {
             "workspace_status", "AI workspace of a project",
             "Says whether the project has a workspace, whether the installed project changed since, which requests wait for the user and which helper scripts are kept.",
             """{"type":"object","properties":{"project":{"type":"string"}},"required":["project"]}""",
-            "Call it before you change a project. Your changes go into a workspace copy. play_project and the game itself run the installed version until the user presses Merge.",
+            "Call it before you change a project. Your changes go into a workspace copy. play_project and the game itself run the installed version until the user presses Merge. While the user has Test open on your version, play_project, game_screenshot and read_log with this project id work on that version.",
             readOnly = true
         ) { a ->
             val (id, now) = project(a)

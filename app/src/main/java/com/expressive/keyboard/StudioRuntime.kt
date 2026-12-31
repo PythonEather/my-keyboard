@@ -51,6 +51,8 @@ internal object StudioRuntime {
 
     /** 12.1.0 beta 78: raised by every new Play, so MCP can tell a run it started from one the user started (it never ends the user's). */
     @Volatile var sessionId = 0
+    /** The session a test copy started by itself (see PluginStudio.kt); an AI may start that one again. */
+    @Volatile var autoSession = -1
     var stepTick by mutableIntStateOf(0)
 
     /** 12.2.0 beta 66: goes up when Reset scene is tapped on the toolbar; the Scene tab then puts the scene back to its first state. */

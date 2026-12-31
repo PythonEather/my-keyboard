@@ -258,6 +258,9 @@ object TestCopy {
 
     fun idOf(id: String): String = id.take(64 - SUFFIX.length) + SUFFIX
 
+    /** The project a test copy was made from; any other id as it is. */
+    fun realOf(id: String): String = id.removeSuffix(SUFFIX)
+
     fun of(stored: String, id: String): String {
         val o = JSONObject(stored.removePrefix("\uFEFF").trim())
         return o.put("id", idOf(id)).put("name", o.optString("name", id) + " (test)").toString()

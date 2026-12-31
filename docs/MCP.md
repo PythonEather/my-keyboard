@@ -3624,7 +3624,7 @@ Arguments (JSON schema):
 
 Says whether the project has a workspace, whether the installed project changed since, which requests wait for the user and which helper scripts are kept.
 
-Call it before you change a project. Your changes go into a workspace copy. play_project and the game itself run the installed version until the user presses Merge.
+Call it before you change a project. Your changes go into a workspace copy. play_project and the game itself run the installed version until the user presses Merge. While the user has Test open on your version, play_project, game_screenshot and read_log with this project id work on that version.
 
 Arguments (JSON schema):
 

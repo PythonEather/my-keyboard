@@ -1726,7 +1726,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         }
 
         gpuTimer.end()   // the swap is the hand-over to the screen, not drawing, so the GPU timer stops before it
-        if (ScreenGrab.wantNow(pluginOf())) grabScreen(surfW, surfH)   // 12.2.0 beta 84: a screenshot for an AI (MCP game_screenshot), read before the swap
+        if (ScreenGrab.wantNow(TestCopy.realOf(pluginOf()))) grabScreen(surfW, surfH)   // 12.2.0 beta 84: a screenshot for an AI (MCP game_screenshot), read before the swap
         val tSwap = System.nanoTime()
         val swapped = EGL14.eglSwapBuffers(display, surface)
         recSwapNs = System.nanoTime() - tSwap   // 12.2.0 beta 30: a swap that waits means the GPU is behind (PerfRecorder)
