@@ -336,8 +336,7 @@ internal class MeshTex(val sig: Int, val uv: List<FloatArray>, val size: Int, va
         }
 
         /** The face under the screen point and the place in the picture that it shows there, or null. [ortho] is the camera's flag. */
-        fun hit(mesh: EditMesh, tex: MeshTex, view: MeshView, ortho: Boolean, px: Float, py: Float): Hit? {
-            val faces = MeshScene.visible(mesh, view)
+        fun hit(mesh: EditMesh, tex: MeshTex, view: MeshView, ortho: Boolean, px: Float, py: Float, faces: List<ProjFace> = MeshScene.visible(mesh, view)): Hit? {
             val tmp = FloatArray(3)
             for (k in faces.indices.reversed()) {
                 val pf = faces[k]

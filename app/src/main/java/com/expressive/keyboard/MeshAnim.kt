@@ -226,6 +226,25 @@ internal object MeshAnim {
         return EditMesh(newPos.toFloatArray(), faces, mesh.parts)
     }
 
+    /** 12.3.0 beta 18: what [pose] does to each part, as three rows of four numbers, so the GPU can move the points itself. */
+    fun partRows(mesh: EditMesh, clip: MeshClip, t: Float): Array<FloatArray> {
+        val n = mesh.parts.size
+        val world = arrayOfNulls<Aff>(n)
+        fun worldOf(i: Int, depth: Int): Aff {
+            world[i]?.let { return it }
+            val p = mesh.parts[i]
+            val own = local(p, sample(clip.trackOf(p.name), t))
+            val par = p.parent
+            val w = if (par in 0 until n && depth < n) worldOf(par, depth + 1).after(own) else own
+            world[i] = w
+            return w
+        }
+        return Array(n) { i ->
+            val w = worldOf(i, 0)
+            floatArrayOf(w.m[0], w.m[1], w.m[2], w.s[0], w.m[3], w.m[4], w.m[5], w.s[1], w.m[6], w.m[7], w.m[8], w.s[2])
+        }
+    }
+
     // ------------------------------------------------------------------------------------------------ the file
 
     private fun round4(v: Float): Double = Math.round(v * 10000.0) / 10000.0

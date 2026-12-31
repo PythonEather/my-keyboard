@@ -357,28 +357,28 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
     // the lit picture is made again when the mesh, the camera, the size of the view or the light changes; a newer change drops an older one
     // that has not started (one thread, and a cancelled job never runs)
     // the mesh as it is shown: in the Animate tab it stands in the pose the clip has at the time (twenty poses a second at the most)
-    val gpuShown = lit && gpu && gpuProblem == null
+    val gpuShown = gpu && gpuProblem == null
     val animClip = if (tab == 1) clips.getOrNull(clipIdx) else null
-    val shownTime = (animTime * 20f).roundToInt() / 20f
+    // the GPU view poses in the shader, so it follows the clock exactly; the CPU picture keeps to twenty poses a second
+    val shownTime = if (gpuShown && gpuReady) animTime else (animTime * 20f).roundToInt() / 20f
     // 12.2.0 beta 39: with bones the pose is the skin of the bones (the keys of parts are not used, as in the .glb)
     val rigNow = extras.activeRig
-    val shownWeights = remember(state.mesh, rigNow) { rigNow?.weights(state.mesh) }
-    val shown = remember(state.mesh, animClip, shownTime, rigNow, shownWeights) {
-        if (animClip == null) state.mesh
+    val posing = animClip != null // the bone weights are only needed while a clip is shown
+    val shownWeights = remember(state.mesh, rigNow, posing) { if (posing) rigNow?.weights(state.mesh) else null }
+    val shown = remember(state.mesh, animClip, shownTime, rigNow, shownWeights, gpuShown && gpuReady) {
+        if (animClip == null || (gpuShown && gpuReady)) state.mesh
         else if (rigNow != null && shownWeights != null) rigNow.pose(state.mesh, animClip, shownTime, shownWeights)
         else MeshAnim.pose(state.mesh, animClip, shownTime)
     }
     // 12.2.0 beta 38: the Lit view draws the mesh with the modifiers of its parts applied (then the pose of the clip); picking and the lines stay on the plain faces
     val bakedBase = remember(state.mesh) { try { MeshMods.bake(state.mesh) } catch (e: IllegalArgumentException) { state.mesh } }
     val bakedNow by rememberUpdatedState(bakedBase) // for the touch handlers, which live longer than one composition
-    val bakedWeights = remember(bakedBase, rigNow) { rigNow?.weights(bakedBase) }
-    val litMesh = remember(bakedBase, animClip, shownTime, rigNow, bakedWeights) {
-        if (animClip == null) bakedBase
+    val bakedWeights = remember(bakedBase, rigNow, posing) { if (posing) rigNow?.weights(bakedBase) else null }
+    val litMesh = remember(bakedBase, animClip, shownTime, rigNow, bakedWeights, gpuShown) {
+        if (animClip == null || gpuShown) bakedBase
         else if (rigNow != null && bakedWeights != null) rigNow.pose(bakedBase, animClip, shownTime, bakedWeights)
         else MeshAnim.pose(bakedBase, animClip, shownTime)
     }
-    // the GPU view gets the painted picture (the bones are posed above, so they stay out of the .glb it loads)
-    val gpuExtras = remember(extras.tex) { if (extras.tex == null) MeshExtras.NONE else MeshExtras(extras.tex, null) }
     LaunchedEffect(litMesh, cam, viewPx, lit, sunLight, gpuShown) {
         if (!lit || gpuShown || viewPx.width < 8 || viewPx.height < 8) return@LaunchedEffect
         val sz = MeshLit.sizeFor(viewPx.width, viewPx.height)
@@ -803,9 +803,22 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                 line(0f, 0f, 0f, 0f, 0f, 1.5f, Color(0xFF5080E0), 2f)
                             }
                             if (gpuShown) {
+                                val surfaceMesh = if (lit) bakedBase else state.mesh
+                                val surfaceWeights = if (lit) bakedWeights else shownWeights
+                                val glPoints = remember(state.mesh, state.sel, tab, pickMode) { if (tab == 0 && pickMode == 1) candidatePoints(state.mesh, state.sel) else null }
+                                val glEdges = remember(state.mesh, state.sel, tab, pickMode) { if (tab == 0 && pickMode == 2) candidateEdges(state.mesh, state.sel) else null }
+                                val glScene = remember(surfaceMesh, surfaceWeights, state.mesh, shownWeights, extras.tex, state.sel, creaseMap, glPoints, ptSel, glEdges, edgeSel) {
+                                    MeshGlScene(surfaceMesh, surfaceWeights, state.mesh, shownWeights, extras.tex, state.sel, creaseMap, glPoints, ptSel, glEdges, edgeSel)
+                                }
+                                val glPose = remember(state.mesh, animClip, shownTime, rigNow) {
+                                    if (animClip == null) MeshGlPose.REST
+                                    else if (rigNow != null) MeshGlPose(if (rigNow.bones.isEmpty() || animClip.tracks.none { it.part.startsWith(MeshRig.TRACK) }) null else rigNow.skinMatrices(animClip, shownTime), null)
+                                    else MeshGlPose(null, MeshAnim.partRows(state.mesh, animClip, shownTime))
+                                }
                                 MeshGlLayer(
-                                    Modifier.fillMaxSize(), litMesh, cam, if (sunLight) MeshLit.SUN else MeshLit.CAMERA, gpuShadow,
-                                    onHost = { gpuHost = it }, onProblem = { gpuProblem = it }, extras = gpuExtras
+                                    Modifier.fillMaxSize(), glScene, glPose, cam,
+                                    if (!lit) MeshGlHost.FLAT else if (sunLight) MeshLit.SUN else MeshLit.CAMERA, gpuShadow && lit,
+                                    onHost = { gpuHost = it }, onProblem = { gpuProblem = it }
                                 )
                             }
                             Canvas(
@@ -860,7 +873,8 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                             if (tab != 2 || !paintMode) return@awaitEachGesture
                                             val tex0 = extras.tex ?: return@awaitEachGesture
                                             if (!tex0.fits(bakedNow)) return@awaitEachGesture
-                                            val first = MeshTex.hit(bakedNow, tex0, MeshView(cam, size.width.toFloat(), size.height.toFloat()), cam.ortho, down.position.x, down.position.y) ?: return@awaitEachGesture
+                                            val strokeFaces = MeshScene.visible(bakedNow, MeshView(cam, size.width.toFloat(), size.height.toFloat()))
+                                            val first = MeshTex.hit(bakedNow, tex0, MeshView(cam, size.width.toFloat(), size.height.toFloat()), cam.ortho, down.position.x, down.position.y, strokeFaces) ?: return@awaitEachGesture
                                             down.consume()
                                             val work = tex0.pixels.copyOf()
                                             var lastU = first.u
@@ -874,7 +888,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                                                 ch.consume()
                                                 if (!ch.pressed) break
-                                                val h = MeshTex.hit(bakedNow, tex0, MeshView(cam, size.width.toFloat(), size.height.toFloat()), cam.ortho, ch.position.x, ch.position.y)
+                                                val h = MeshTex.hit(bakedNow, tex0, MeshView(cam, size.width.toFloat(), size.height.toFloat()), cam.ortho, ch.position.x, ch.position.y, strokeFaces)
                                                 if (h == null) { lastFace = -1; continue }
                                                 if (h.face == lastFace) MeshTex.stroke(work, tex0.size, lastU, lastV, h.u, h.v, brushPx, color)
                                                 else MeshTex.stroke(work, tex0.size, h.u, h.v, h.u, h.v, brushPx, color)
@@ -964,8 +978,9 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                     )
                                 }
                                 // 12.2.0 beta 40: when the engine's picture is up, a big mesh projects only the picked faces for their outline
-                                val outlineOnly = mesh.faces.size > BIG_MESH_FACES && (litNow != null || (gpuShown && gpuReady))
-                                for (pf in MeshScene.visible(mesh, view, if (outlineOnly) sel.take(BIG_MESH_FACES) else null)) {
+                                val gpuDraws = gpuShown && gpuReady // then faces, picked faces, lines and points are the GPU's work
+                                val outlineOnly = mesh.faces.size > BIG_MESH_FACES && litNow != null
+                                for (pf in if (gpuDraws) emptyList() else MeshScene.visible(mesh, view, if (outlineOnly) sel.take(BIG_MESH_FACES) else null)) {
                                     val base = mesh.faces[pf.index].color
                                     val fill = Color(
                                         ((base shr 16 and 255) * pf.light).toInt().coerceIn(0, 255),
@@ -1022,7 +1037,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                     }
                                 }
                                 // the points or edges that a tap can pick (Pick: Points or Edges), the picked ones bigger and orange
-                                if (tab == 0 && pickMode == 1) {
+                                if (!gpuDraws && tab == 0 && pickMode == 1) {
                                     val picked = ptSel
                                     for (v in candidatePoints(mesh, sel)) {
                                         if (view.project(mesh.pos[v * 3], mesh.pos[v * 3 + 1], mesh.pos[v * 3 + 2], tmp)) {
@@ -1030,7 +1045,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                             else drawCircle(Color(0xCCFFFFFF), 4f, Offset(tmp[0], tmp[1]))
                                         }
                                     }
-                                } else if (tab == 0 && pickMode == 2) {
+                                } else if (!gpuDraws && tab == 0 && pickMode == 2) {
                                     val picked = edgeSel
                                     for (e in candidateEdges(mesh, sel)) {
                                         val pa = MeshPoints.edgeA(e)
@@ -1331,7 +1346,7 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                     MeshBtn(uiL("Undo stroke", "Отмена мазка"), Modifier.weight(1f), enabled = paintUndoCount > 0) { undoPaint() }
                                 }
                                 MeshLabel(uiL("A part with a camo modifier keeps its camo and is not painted. Painting is not part of Undo above; use Undo stroke.", "Деталь с камуфляжем остаётся с камуфляжем и не красится. Рисунок не входит в общую отмену; есть Отмена мазка."))
-                                if (!gpuShown || !gpuReady) MeshLabel(uiL("The painted picture shows in the GPU view (Model tab, Look). Without it the view shows the old face colours; the picture panel always shows the picture.", "Рисунок виден в GPU-виде (вкладка Модель, Вид). Без него в окне старые цвета граней; панель картинки всегда показывает рисунок."))
+                                if (!lit || !gpuShown || !gpuReady) MeshLabel(uiL("The painted picture shows in the GPU view (Model tab, Look). Without it the view shows the old face colours; the picture panel always shows the picture.", "Рисунок виден в GPU-виде (вкладка Модель, Вид). Без него в окне старые цвета граней; панель картинки всегда показывает рисунок."))
                                 return@paintTools
                     }
 
@@ -1442,10 +1457,10 @@ internal fun MeshEditorDialog(pkg: String, pluginId: String, onSaved: (stored: S
                                 MeshBtn(uiL("Camera light", "Свет камеры"), Modifier.weight(1f), enabled = lit, selected = !sunLight) { sunLight = false }
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                MeshBtn(uiL("GPU view", "GPU-вид"), Modifier.weight(1f), enabled = lit, selected = gpu) { gpu = !gpu; gpuProblem = null }
+                                MeshBtn(uiL("GPU view", "GPU-вид"), Modifier.weight(1f), selected = gpu) { gpu = !gpu; gpuProblem = null }
                                 MeshBtn(uiL("Shadow", "Тень"), Modifier.weight(1f), enabled = lit && gpu && sunLight, selected = gpuShadow) { gpuShadow = !gpuShadow }
                             }
-                            if (gpuShown && gpuReady) MeshLabel(uiL("Drawn by the GPU, with the sun's shadow.", "Рисует GPU, с тенью от солнца."))
+                            if (lit && gpuShown && gpuReady) MeshLabel(uiL("Drawn by the GPU, with the sun's shadow.", "Рисует GPU, с тенью от солнца."))
                             gpuProblem?.let { MeshLabel(uiL("The GPU view could not be used ($it). The CPU picture is shown.", "GPU-вид не удалось использовать ($it). Показана картинка с процессора.")) }
                             litNote?.let { MeshLabel(uiL("The lit view could not be made: $it", "Вид со светом не получился: $it")) }
                             MeshLabel(uiL("Reference picture (a drawing to trace; shown in the flat views)", "Картинка-образец (рисунок для обводки; видна в плоских видах)"))

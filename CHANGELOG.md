@@ -2,6 +2,17 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta18
+
+- **Model editor on the GPU.** The view now draws the mesh, picked faces, sharp edges, edges and points straight from GPU buffers. Turning the camera no longer redraws faces on the CPU.
+- **Dragging** only rewrites point positions on the GPU. The model file is no longer rebuilt on every move.
+- **Animation:** parts and bones are moved by the GPU. Playing a clip uploads nothing and follows the screen's frames instead of 20 poses a second.
+- **Painting** uploads only the changed patch of the picture. No more PNG encoding on every finger move.
+- **Lit off** is drawn by the GPU too.
+- **Fix:** painted and camouflaged models should no longer turn black in the GPU view and in 3D pre-render.
+- **3D pre-render** shrinks frames on the GPU.
+- The shadow is redrawn only when the shape, pose or light changes.
+
 ## 12.3.0beta17
 
 - New: **3D pre-render**. In the Atlas editor tap **3D → sprites**, pick a model (.glb, .obj or a mesh of the project), and the GPU draws it from 4, 8, 16 or 32 headings, top view or isometric.
