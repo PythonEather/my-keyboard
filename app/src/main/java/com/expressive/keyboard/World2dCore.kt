@@ -51,6 +51,8 @@ class World2dCore(val width: Int, val height: Int) {
         /** 12.3.0 beta 13: height above the ground in tiles, and the bar above the unit (0..1, below 0: none) */
         var lift = 0.0
         var bar = -1.0
+        /** how far it sees in fog, in tiles; 0: it is hidden where nobody sees */
+        var sight = 0.0
     }
 
     /** A free picture (kb.world2d sprite). [parent] is a unit slot or -1; then x and y are an offset from that unit. */
@@ -116,6 +118,43 @@ class World2dCore(val width: Int, val height: Int) {
     private var softCount = 0
     private val softPool = arrayOfNulls<Sprites>(POOL)
     private val props = ArrayList<Prop>()
+
+    private var fogOn = false
+    /** per cell: 0 never seen, 1 seen before, 2 in sight now */
+    private var fog = ByteArray(0)
+    /** things that stand still and see: x, y, radius */
+    private var sources = DoubleArray(0)
+    private var fogWait = 0.0
+    private var miniSize = 0.0
+    private var miniX = 0.0
+    private var miniY = 0.0
+    private var miniN = 0
+    private var mini = IntArray(0)
+
+    fun fogAt(x: Int, y: Int): Int =
+        if (!fogOn) 2 else if (x < 0 || y < 0 || x >= width || y >= height) 0 else fog[y * width + x].toInt()
+
+    private fun hidden(u: Walker) = fogOn && u.sight <= 0.0 && fogAt(u.x.toInt(), u.y.toInt()) != 2
+
+    private fun see(x: Double, y: Double, r: Double) {
+        if (r <= 0.0) return
+        for (cy in maxOf(0, (y - r).toInt())..minOf(height - 1, (y + r).toInt())) {
+            val dy = cy + 0.5 - y
+            val half = r * r - dy * dy
+            if (half < 0) continue
+            val s = Math.sqrt(half)
+            val a = maxOf(0, Math.ceil(x - s - 0.5).toInt())
+            val b = minOf(width - 1, Math.floor(x + s - 0.5).toInt())
+            if (a <= b) fog.fill(2.toByte(), cy * width + a, cy * width + b + 1)
+        }
+    }
+
+    private fun look() {
+        for (i in fog.indices) if (fog[i] > 1) fog[i] = 1
+        for (u in walkers) if (u.alive) see(u.x, u.y, u.sight)
+        var i = 0
+        while (i + 2 < sources.size) { see(sources[i], sources[i + 1], sources[i + 2]); i += 3 }
+    }
     private val sheetCols = IntArray(MAX_SHEETS + 1)
     private val sheetRows = IntArray(MAX_SHEETS + 1)
 
@@ -215,6 +254,7 @@ class World2dCore(val width: Int, val height: Int) {
                         7 -> u.idle = v.toInt()
                         8 -> u.walk = v.toInt()
                         9 -> u.selected = v != 0.0
+                        30 -> u.sight = v
                     }
                 }
                 COLOR -> {
@@ -426,6 +466,10 @@ class World2dCore(val width: Int, val height: Int) {
             val frame = frameOf(u)
             if (frame != u.frame) { u.frame = frame; dirty = true }
         }
+        if (fogOn) {
+            fogWait -= dt
+            if (fogWait <= 0.0) { fogWait = 0.2; look(); dirty = true }
+        }
         val sprites = if (dirty || redraw) draw(view) else null
         dirty = false
         val soft = if (sprites != null && softCount > 0) publishSoft() else null
@@ -553,7 +597,7 @@ class World2dCore(val width: Int, val height: Int) {
         val halfw = v.vw * 0.5 / v.zoom + t * 2
         val halfh = v.vh * 0.5 / v.zoom + t * 2
         for (u in walkers) {
-            if (!u.alive || u.alpha <= 0f) continue
+            if (!u.alive || u.alpha <= 0f || hidden(u)) continue
             val px = screenX(v, u.x, u.y)
             val hill = groundAt(u.x, u.y)
             val ground = screenY(v, u.x, u.y) - hill * t
@@ -611,13 +655,14 @@ class World2dCore(val width: Int, val height: Int) {
             val hill: Double
             if (p.parent >= 0) {
                 val u = walkers.getOrNull(p.parent)
-                if (u == null || !u.alive) continue
+                if (u == null || !u.alive || hidden(u)) continue
                 lifted = u.lift + p.lift
                 hill = groundAt(u.x, u.y)
                 px = screenX(v, u.x, u.y) + screenX(v, p.x, p.y)
                 py = screenY(v, u.x, u.y) + screenY(v, p.x, p.y) - (if (v.iso) u.size * t * 0.5 else 0.0) - (lifted + hill) * t
                 z = depthOf(v, u.x, u.y) - 0.001
             } else {
+                if (p.flags and TOP == 0 && fogAt(p.x.toInt(), p.y.toInt()) != 2) continue
                 lifted = p.lift
                 hill = groundAt(p.x, p.y)
                 px = screenX(v, p.x, p.y)
@@ -653,6 +698,8 @@ class World2dCore(val width: Int, val height: Int) {
                 sprite(px - w * 0.5, py - h * 0.5, w, h, z, p.r, p.g, p.b, kind, angle = p.angle, alpha = p.alpha, soft = soft, add = glow, unlit = glow)
             }
         }
+        if (fogOn) drawFog(v)
+        if (miniSize > 0.0 && miniN > 0) drawMini(v)
         val box = v.box
         if (box != null) {
             var ax = (box[0] - v.vw * 0.5) / v.zoom + v.camx
@@ -669,6 +716,94 @@ class World2dCore(val width: Int, val height: Int) {
         }
         if (count == softCount) sprite(0.0, 0.0, 0.001, 0.0, 0.0, 1f, 1f, 1f, 0f)   // an empty mesh is refused
         return publish()
+    }
+
+    /** Dark tiles over what is not in sight: black where never seen, half dark where seen before. */
+    private fun drawFog(v: View) {
+        val t = v.tile
+        val halfw = v.vw * 0.5 / v.zoom + t * 2
+        val halfh = v.vh * 0.5 / v.zoom + t * 2
+        var minX = width.toDouble(); var minY = height.toDouble(); var maxX = 0.0; var maxY = 0.0
+        for (c in 0 until 4) {
+            val px = v.camx + if (c % 2 == 0) -halfw else halfw
+            val py = v.camy + if (c / 2 == 0) -halfh else halfh
+            val tx = if (v.iso) (px / t + py * 2 / t) * 0.5 else px / t
+            val ty = if (v.iso) (py * 2 / t - px / t) * 0.5 else py / t
+            minX = minOf(minX, tx); maxX = maxOf(maxX, tx); minY = minOf(minY, ty); maxY = maxOf(maxY, ty)
+        }
+        val x0 = maxOf(0, minX.toInt())
+        val x1 = minOf(width - 1, maxX.toInt() + 3)
+        for (cy in maxOf(0, minY.toInt())..minOf(height - 1, maxY.toInt() + 3)) {
+            var cx = x0
+            while (cx <= x1) {
+                val state = fog[cy * width + cx].toInt()
+                if (state == 2) { cx++; continue }
+                val soft = state == 1
+                val alpha = if (soft) 0.5f else 1f
+                val up = groundAt(cx + 0.5, cy + 0.5) * t
+                var end = cx + 1
+                if (v.iso) {
+                    val px = screenX(v, cx + 0.5, cy + 0.5)
+                    val py = screenY(v, cx + 0.5, cy + 0.5) - up
+                    val pad = if (soft) 0.0 else 1.0
+                    if (Math.abs(px - v.camx) < halfw + t && Math.abs(py - v.camy) < halfh + t) {
+                        sprite(px - t - pad, py - t * 0.5 - pad * 0.5, t * 2 + pad * 2, t + pad, -0.92, 0f, 0f, 0f, 6f, alpha = alpha, soft = soft, unlit = true)
+                    }
+                } else {
+                    while (raised == 0 && end <= x1 && fog[cy * width + end].toInt() == state) end++
+                    sprite(cx * t, cy * t - up, (end - cx) * t, t, -0.92, 0f, 0f, 0f, 0f, alpha = alpha, soft = soft, unlit = true)
+                }
+                cx = end
+            }
+        }
+    }
+
+    /** A small top-down map in a corner of the screen: ground, units and where the camera is. */
+    private fun drawMini(v: View) {
+        val k = miniSize / maxOf(width, height)
+        val mw = width * k
+        val mh = height * k
+        fun box(x: Double, y: Double, w: Double, h: Double, z: Double, r: Float, g: Float, b: Float) = sprite(
+            (x - v.vw * 0.5) / v.zoom + v.camx, (y - v.vh * 0.5) / v.zoom + v.camy, w / v.zoom, h / v.zoom, z, r, g, b, 0f, unlit = true,
+        )
+        fun channel(c: Int, shift: Int) = ((c shr shift) and 255) / 255f
+        fun paint(x: Double, y: Double, w: Double, h: Double, z: Double, c: Int) = box(x, y, w, h, z, channel(c, 16), channel(c, 8), channel(c, 0))
+        fun shade(i: Int, j: Int): Int {
+            val c = mini[j * miniN + i]
+            return when (fogAt((i * 2 + 1) * width / (miniN * 2), (j * 2 + 1) * height / (miniN * 2))) {
+                0 -> 0
+                1 -> (c shr 1) and 0x7F7F7F
+                else -> c
+            }
+        }
+        box(miniX - 2, miniY - 2, mw + 4, mh + 4, -0.96, 0.05f, 0.05f, 0.07f)
+        for (j in 0 until miniN) {
+            var i = 0
+            while (i < miniN) {
+                val c = shade(i, j)
+                var end = i + 1
+                while (end < miniN && shade(end, j) == c) end++
+                paint(miniX + i * mw / miniN, miniY + j * mh / miniN, (end - i) * mw / miniN, mh / miniN, -0.962, c)
+                i = end
+            }
+        }
+        for (u in walkers) {
+            if (!u.alive || hidden(u)) continue
+            box(miniX + u.x * k - 1.5, miniY + u.y * k - 1.5, 3.0, 3.0, -0.964, u.r, u.g, u.b)
+        }
+        val t = v.tile
+        val cx = if (v.iso) (v.camx / t + v.camy * 2 / t) * 0.5 else v.camx / t
+        val cy = if (v.iso) (v.camy * 2 / t - v.camx / t) * 0.5 else v.camy / t
+        val hw = v.vw * 0.5 / v.zoom / t
+        val hh = v.vh * 0.5 / v.zoom / t
+        val ax = miniX + (cx - hw).coerceIn(0.0, width.toDouble()) * k
+        val bx = miniX + (cx + hw).coerceIn(0.0, width.toDouble()) * k
+        val ay = miniY + (cy - hh).coerceIn(0.0, height.toDouble()) * k
+        val by = miniY + (cy + hh).coerceIn(0.0, height.toDouble()) * k
+        box(ax, ay, bx - ax + 1, 1.0, -0.966, 1f, 1f, 1f)
+        box(ax, by, bx - ax + 1, 1.0, -0.966, 1f, 1f, 1f)
+        box(ax, ay, 1.0, by - ay + 1, -0.966, 1f, 1f, 1f)
+        box(bx, ay, 1.0, by - ay + 1, -0.966, 1f, 1f, 1f)
     }
 
     private fun bufferFor(into: Array<Sprites?>, used: Int): Sprites {
@@ -736,6 +871,8 @@ class World2dCore(val width: Int, val height: Int) {
         private const val SHADOW = 64
         private const val SHADOW_Z = 0.94
         private const val TERRAIN = 14
+        private const val FOG = 15
+        private const val MINI = 16
         const val STEP = 0.4
         const val ROAD_SPEED = 1.5
         private const val LOOK = 10

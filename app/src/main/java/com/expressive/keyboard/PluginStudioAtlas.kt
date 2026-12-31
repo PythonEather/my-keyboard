@@ -248,7 +248,7 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
     fun makeBuilding() {
         val project = saved() ?: return
         val have = Atlas.names(project)
-        if (have.size >= Atlas.MAX_SPRITES) { message = uiL("64 sprites is the limit.", "Максимум 64 спрайта."); return }
+        if (have.size >= Atlas.MAX_SPRITES) { message = uiL("${Atlas.MAX_SPRITES} sprites is the limit.", "Максимум спрайтов: ${Atlas.MAX_SPRITES}."); return }
         val made = AtlasExtras.building(sprite.size, floors, ink and 0xFFFFFF, litPercent, System.nanoTime())
         show(made, Atlas.freeName("tower", have))
         active = 1
@@ -258,7 +258,7 @@ internal fun AtlasEditorDialog(pkg: String, pluginId: String, onChange: (String)
     fun create(size: Int) {
         val project = saved() ?: return
         val have = Atlas.names(project)
-        if (have.size >= Atlas.MAX_SPRITES) { message = uiL("64 sprites is the limit.", "Максимум 64 спрайта."); return }
+        if (have.size >= Atlas.MAX_SPRITES) { message = uiL("${Atlas.MAX_SPRITES} sprites is the limit.", "Максимум спрайтов: ${Atlas.MAX_SPRITES}."); return }
         val wanted = Atlas.cleanName(nameText)?.takeIf { it != "sheet" } ?: "sprite"
         show(Atlas.blank(size), Atlas.freeName(wanted, have))
         dirty = true

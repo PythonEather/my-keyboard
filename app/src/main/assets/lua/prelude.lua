@@ -527,9 +527,12 @@ local W2 = {}
 W2.__index = W2
 
 local CHUNK = 16
+local KEEP = 160     -- chunk meshes of one kind held on the GPU at most
+local BUCKET = 8     -- tiles on a side of one cell of the unit lookup
 local CELL = 1
 -- 12.3.0 beta 14: terrain. STEP is the height of one level in tiles (the same number as in World2dCore)
 local TERRAIN, STEP, MAX_LEVEL = 14, 0.4, 6
+local FOG, MINI = 15, 16
 
 local VERT = [[
 #version 300 es
@@ -652,7 +655,9 @@ vec4 picture() {
 }
 void main() {
   vec4 c = vCol;
-  if (vKind > 4.5) {
+  if (vKind > 5.5) {
+    if (abs(vUv.x - 0.5) + abs(vUv.y - 0.5) > 0.5) discard;
+  } else if (vKind > 4.5) {
     int col = int(min(vUv.x * 5.0, 4.0));
     int row = int(min(vUv.y * 7.0, 6.0));
     int bits = int(row < 4 ? vBits.x : vBits.y);
@@ -798,7 +803,7 @@ function W2:centerOn(tx, ty)
     self:camera(px, py)
 end
 
-function W2:resize(w, h) self.vw, self.vh, self.moved = w, h, true end
+function W2:resize(w, h) self.vw, self.vh, self.moved, self.miniStale = w, h, true, true end
 
 -- light: the whole world is lit by ambient plus the 8 lights nearest the camera
 function W2:isLit()
@@ -908,7 +913,10 @@ function W2:refresh(x, y)
 end
 
 function W2:redraw(x, y)
-    if self:inside(x, y) then self.dirtyChunks[(y // CHUNK) * self.across + x // CHUNK] = true end
+    if self:inside(x, y) then
+        self.dirtyChunks[(y // CHUNK) * self.across + x // CHUNK] = true
+        self.miniStale = true
+    end
 end
 
 -- road, water or level of a cell changed: its neighbours look different too
@@ -1085,7 +1093,7 @@ end
 
 function W2:drawCell(b, x, y)
     local cell = y * self.width + x
-    local value = self.ground[cell] or "#3B7A3B"
+    local value = self.ground[cell] or self.base or "#3B7A3B"
     local level = self.levels[cell] or 0
     local base = value == "road" and (self.under[cell] or self.grass) or value
     if base == "water" then
@@ -1153,25 +1161,69 @@ function W2:buildChunk(index)
 end
 
 -- the chunk nearest to the camera goes first
-function W2:nearest(set)
-    if next(set) == nil then return nil end   -- nothing to build: the usual case
-    local best, bestd
-    local tx, ty = self:unproject(self.camx, self.camy)
-    for index in pairs(set) do
-        local dx = (index % self.across + 0.5) * CHUNK - tx
-        local dy = (index // self.across + 0.5) * CHUNK - ty
-        local d = dx * dx + dy * dy
-        if not bestd or d < bestd then best, bestd = index, d end
+
+-- the chunks the screen can show, with a margin in tiles: first and last column and row
+function W2:chunkRange(margin)
+    local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+    for c = 0, 3 do
+        local tx, ty = self:unproject(((c % 2) - 0.5) * self.vw / self.zoom + self.camx, ((c // 2) - 0.5) * self.vh / self.zoom + self.camy)
+        x0, y0, x1, y1 = math.min(x0, tx), math.min(y0, ty), math.max(x1, tx), math.max(y1, ty)
     end
-    return best
+    local down = (self.height + CHUNK - 1) // CHUNK
+    return math.max(0, math.floor(x0 - margin) // CHUNK), math.max(0, math.floor(y0 - margin) // CHUNK),
+        math.min(self.across - 1, math.floor(x1 + margin) // CHUNK), math.min(down - 1, math.floor(y1 + margin) // CHUNK)
 end
 
-function W2:nextChunk()
-    local best = self:nearest(self.dirtyChunks)
-    if best then
-        self.dirtyChunks[best] = nil
-        self:buildChunk(best)
+-- builds what is missing or changed near the screen, nearest first; when too much is held, the farthest off screen goes
+function W2:stream(set, dirty, want, margin, build, drop)
+    local a0, b0, a1, b1 = self:chunkRange(margin)
+    local tx, ty = self:unproject(self.camx, self.camy)
+    local function far(i)
+        local dx = (i % self.across + 0.5) * CHUNK - tx
+        local dy = (i // self.across + 0.5) * CHUNK - ty
+        return dx * dx + dy * dy
     end
+    local t0 = kb.clock()
+    repeat
+        local best, bestd
+        for cy = b0, b1 do
+            for cx = a0, a1 do
+                local i = cy * self.across + cx
+                if (not want or want[i]) and (dirty[i] or not set.at[i]) then
+                    local d = far(i)
+                    if not bestd or d < bestd then best, bestd = i, d end
+                end
+            end
+        end
+        if not best then return end
+        if not set.at[best] then
+            if set.n >= KEEP then
+                local old, oldd
+                for i in pairs(set.at) do
+                    local cx, cy = i % self.across, i // self.across
+                    if cx < a0 or cx > a1 or cy < b0 or cy > b1 then
+                        local d = far(i)
+                        if not oldd or d > oldd then old, oldd = i, d end
+                    end
+                end
+                if not old then return end
+                set.at[old], set.n = nil, set.n - 1
+                drop(self, old)
+            end
+            set.at[best], set.n = true, set.n + 1
+        end
+        dirty[best] = nil
+        build(self, best)
+    until kb.clock() - t0 >= 2
+end
+
+function W2:dropChunk(index)
+    kb.glTile(self.layer, "c" .. (index % self.across) .. "_" .. (index // self.across), nil)
+end
+
+function W2:dropTall(index)
+    kb.glTile(self.layer, "b" .. index, nil)
+    kb.glTile(self.layer, "bs" .. index, nil)
 end
 
 -- units: a unit looks like a table. The app walks and draws it, so what the app needs goes there in one call per update.
@@ -1288,7 +1340,9 @@ function W2:unit(o)
     pos[a + 1], pos[a + 2], pos[a + 3], pos[a + 4] = x, y, 0, 0
     self.slots[s] = u
     self.units[#self.units + 1] = u
-    self.dirty = true
+    d.sight = o.sight
+    if self.fogOn then self:pushSight(u) end
+    self.dirty, self.hashStamp = true, nil
     return u
 end
 
@@ -1561,7 +1615,7 @@ function W2:paths()
         if u.goal and not u.dead then
             local at = kb.world2dPositions(self.layer, rawget(u, "_s"))   -- one unit only, not all of them
             local goal = u.goal
-            local path = self.grid:find(at[1], at[2], goal[1], goal[2], { radius = 3 })
+            local path = self.grid:find(at[1], at[2], goal[1], goal[2], { radius = 3, maxNodes = clamp(self.width * self.height, 20000, 400000) })
             u.path = path
             rawset(u, "step", 2)
             rawset(u, "goal", nil)
@@ -1655,8 +1709,10 @@ function W2:building(o)
     for cy = y, y + h - 1 do
         for cx = x, x + w - 1 do self:block(cx, cy, true) end
     end
-    local b = { x = x, y = y, w = w, h = h, color = o.color or "#B0855A", tall = o.tall or self.tile, sprite = o.sprite, sheet = o.sheet, data = o.data }
+    local b = { x = x, y = y, w = w, h = h, color = o.color or "#B0855A", tall = o.tall or self.tile, sprite = o.sprite, sheet = o.sheet, data = o.data, team = o.team, sight = o.sight }
     self.buildings[#self.buildings + 1] = b
+    self.miniStale = true
+    if self.fogOn then self:pushSources() end
     b.chunk = (y // CHUNK) * self.across + x // CHUNK
     local cell = self.cells[b.chunk] or {}
     self.cells[b.chunk] = cell
@@ -1677,6 +1733,8 @@ function W2:removeBuilding(building)
                 if cell[j] == b then table.remove(cell, j) end
             end
             self.dirtyBuildings[b.chunk], self.cullDirty = true, true
+            self.miniStale = true
+            if self.fogOn then self:pushSources() end
             return true
         end
     end
@@ -1889,7 +1947,7 @@ function W2:touch(e)
     elseif e.type == "down" then
         if not self.fingers[id] then self.count = self.count + 1 end
         self.fingers[id] = { x = e.x, y = e.y, sx = e.x, sy = e.y, t = kb.clock() }
-        if self.count == 1 then self.gesture = "tap"
+        if self.count == 1 then self.gesture = self:miniTap(e.x, e.y) and "mini" or "tap"
         else self.gesture, self.box, self.dirty = "pinch", nil, true end
     elseif e.type == "move" then
         local f = self.fingers[id]
@@ -1916,6 +1974,7 @@ function W2:touch(e)
         elseif self.gesture == "box" then
             self.box, self.dirty = { f.sx, f.sy, e.x, e.y }, true
         end
+        if self.gesture == "mini" then self:miniTap(e.x, e.y) end
         f.x, f.y = e.x, e.y
     elseif e.type == "up" then
         if not self.fingers[id] then return end
@@ -1926,6 +1985,7 @@ function W2:touch(e)
         end
         local gesture, box = self.gesture, self.box
         self.gesture, self.box, self.dirty = nil, nil, true
+        if gesture == "mini" then return "minimap" end
         if gesture == "box" and box and (math.abs(box[3] - box[1]) > 10 or math.abs(box[4] - box[2]) > 10) then
             return "select", self:selectRect(box[1], box[2], box[3], box[4])
         end
@@ -2081,15 +2141,10 @@ function W2:update(dt)
     self:effects(dt)
     if self.wetCount > 0 then self.relight = true end   -- the waves move
     self:paths()
-    self:nextChunk()
+    self:stream(self.built, self.dirtyChunks, nil, 4 + self.top, W2.buildChunk, W2.dropChunk)
     if self.cullDirty then self:cull() end
-    local t0 = kb.clock()
-    repeat
-        local index = self:nearest(self.dirtyBuildings)
-        if not index then break end
-        self.dirtyBuildings[index] = nil
-        self:drawBuildingChunk(index)
-    until kb.clock() - t0 >= 2
+    self:stream(self.builtTall, self.dirtyBuildings, self.cells, CHUNK, W2.drawBuildingChunk, W2.dropTall)
+    if self.mini and self.miniStale and kb.clock() - self.miniAt >= 500 then self:pushMini() end
     if self.relight and not self.moved then
         self.relight = false
         kb.glUniforms(self.layer, self:uniforms())
@@ -2108,9 +2163,139 @@ function W2:setMode(mode)
     local tx, ty = self:unproject(self.camx, self.camy)
     self.mode = mode == "iso" and "iso" or "top"
     self:centerOn(tx, ty)
-    for i = 0, self.chunks - 1 do self.dirtyChunks[i] = true end
-    for index in pairs(self.cells) do self.dirtyBuildings[index] = true end
+    for i in pairs(self.built.at) do self:dropChunk(i) end
+    for i in pairs(self.builtTall.at) do self:dropTall(i) end
+    self.built, self.builtTall = { at = {}, n = 0 }, { at = {}, n = 0 }
     self.cullDirty, self.dirty = true, true
+end
+
+-- units within r tiles of (x, y). want: nil for all, a team, or function(unit). Also returns the nearest and how far it is.
+function W2:unitsIn(x, y, r, want)
+    if self.hashStamp ~= self.stamp then
+        local hash = {}
+        for _, u in ipairs(self.units) do
+            local k = (math.floor(u.y) // BUCKET) * 4096 + math.floor(u.x) // BUCKET
+            local list = hash[k]
+            if list then list[#list + 1] = u else hash[k] = { u } end
+        end
+        self.hash, self.hashStamp = hash, self.stamp
+    end
+    local found, nearest, near = {}, nil, nil
+    local test = type(want) == "function"
+    for by = math.max(0, math.floor(y - r) // BUCKET), math.min((self.height - 1) // BUCKET, math.floor(y + r) // BUCKET) do
+        for bx = math.max(0, math.floor(x - r) // BUCKET), math.min((self.width - 1) // BUCKET, math.floor(x + r) // BUCKET) do
+            for _, u in ipairs(self.hash[by * 4096 + bx] or {}) do
+                if not u.dead and (want == nil or (test and want(u)) or (not test and u.team == want)) then
+                    local d = (u.x - x) ^ 2 + (u.y - y) ^ 2
+                    if d <= r * r then
+                        found[#found + 1] = u
+                        if not near or d < near then nearest, near = u, d end
+                    end
+                end
+            end
+        end
+    end
+    return found, nearest, near and math.sqrt(near)
+end
+
+function W2:pushSight(u)
+    local mine = self.fogTeam == nil or u.team == self.fogTeam
+    self:push(SET, rawget(u, "_s"), 30, mine and (rawget(u, "_d").sight or self.fogSight) or 0)
+end
+
+function W2:pushSources()
+    local list = {}
+    local function add(x, y, r) list[#list + 1], list[#list + 2], list[#list + 3] = x, y, r end
+    for _, b in ipairs(self.buildings) do
+        if self.fogTeam == nil or b.team == self.fogTeam then add(b.x + b.w * 0.5, b.y + b.h * 0.5, b.sight or self.fogSight) end
+    end
+    for _, p in ipairs(self.reveals) do add(p[1], p[2], p[3]) end
+    self:push(FOG, 1, #list // 3)
+    for i = 1, #list do self:push(list[i]) end
+    self.dirty = true
+end
+
+-- fog of war: world:fog({ team = "blue", sight = 6 }), world:fog(false)
+function W2:fog(o)
+    if o == false then
+        self.fogOn, self.dirty = false, true
+        self:push(FOG, 0, 0)
+        return
+    end
+    o = type(o) == "table" and o or {}
+    self.fogOn, self.fogTeam, self.fogSight = true, o.team or self.team, o.sight or 6
+    self:pushSources()
+    for _, u in ipairs(self.units) do self:pushSight(u) end
+end
+
+function W2:setSight(u, r)
+    rawget(u, "_d").sight = r
+    if self.fogOn then self:pushSight(u) end
+end
+
+function W2:reveal(x, y, r)
+    self.reveals[#self.reveals + 1] = { x, y, r }
+    if self.fogOn then self:pushSources() end
+end
+
+-- 2: in sight now, 1: seen before, 0: never seen
+function W2:visible(x, y)
+    if not self.fogOn then return 2 end
+    self:flush()
+    return kb.world2dFog(self.layer, math.floor(x), math.floor(y))
+end
+
+function W2:miniRect()
+    local m = self.mini
+    local k = m.size / math.max(self.width, self.height)
+    local w = self.width * k
+    return m.x or self.vw - w - 8, m.y, w, self.height * k, k
+end
+
+function W2:pushMini()
+    local x, y = self:miniRect()
+    local n, colors = 40, {}
+    local function packed(value)
+        local c = rgb(value)
+        return math.floor(c[1] * 255) * 65536 + math.floor(c[2] * 255) * 256 + math.floor(c[3] * 255)
+    end
+    for j = 0, n - 1 do
+        for i = 0, n - 1 do
+            local cell = (j * 2 + 1) * self.height // (n * 2) * self.width + (i * 2 + 1) * self.width // (n * 2)
+            local v = self.ground[cell] or self.base or "#3B7A3B"
+            local c = 0x6A8F4E
+            if v == "water" then c = 0x2F6FB0 elseif v == "road" then c = 0x6B6B70 elseif type(v) == "string" then c = packed(v) end
+            colors[j * n + i + 1] = c
+        end
+    end
+    for _, b in ipairs(self.buildings) do
+        local i = math.min(n - 1, math.floor((b.x + b.w * 0.5) * n / self.width))
+        local j = math.min(n - 1, math.floor((b.y + b.h * 0.5) * n / self.height))
+        colors[j * n + i + 1] = packed(b.color)
+    end
+    self:push(MINI, self.mini.size, x, y, n)
+    for i = 1, n * n do self:push(colors[i]) end
+    self.miniStale, self.miniAt, self.dirty = false, kb.clock(), true
+end
+
+-- world:minimap({ size = 96, x = nil, y = 8 }), world:minimap(false). Tap or drag on it to move the camera.
+function W2:minimap(o)
+    if o == false then
+        self.mini, self.dirty = nil, true
+        self:push(MINI, 0, 0, 0, 0)
+        return
+    end
+    o = o or {}
+    self.mini = { size = o.size or 96, x = o.x, y = o.y or 8 }
+    self:pushMini()
+end
+
+function W2:miniTap(sx, sy)
+    if not self.mini then return false end
+    local x, y, w, h, k = self:miniRect()
+    if sx < x or sy < y or sx > x + w or sy > y + h then return false end
+    self:centerOn((sx - x) / k, (sy - y) / k)
+    return true
 end
 
 function W2:destroy()
@@ -2123,7 +2308,7 @@ end
 return function(o)
     o = o or {}
     local size = kb.keyboardSize()
-    local width, height = clamp(math.floor(o.width or 64), 1, 256), clamp(math.floor(o.height or 64), 1, 256)
+    local width, height = clamp(math.floor(o.width or 64), 1, 4096), clamp(math.floor(o.height or 64), 1, 4096)
     local self = setmetatable({
         width = width, height = height, tile = o.tile or 32, mode = o.mode == "iso" and "iso" or "top",
         layer = o.layer or "world2d", collide = o.collide == true, atlas = o.atlas, cols = o.cols or 8, rows = o.rows or 8, team = o.team,
@@ -2141,12 +2326,12 @@ return function(o)
         levels = {}, top = 0, hard = {}, under = {}, wet = {}, wetCount = 0, grass = o.grass or "#4C8C3F",
     }, W2)
     if self.relief then kb.log(string.format("world2d: relief on, sun %.2f %.2f", self.sun.x, self.sun.y)) end
-    self.grid = kb.path.grid({ width = width, height = height, cell = 1, x = 0, z = 0 })
     self.across = (width + CHUNK - 1) // CHUNK
     self.chunks = self.across * ((height + CHUNK - 1) // CHUNK)
-    for i = 0, self.chunks - 1 do self.dirtyChunks[i] = true end
+    self.built, self.builtTall, self.reveals = { at = {}, n = 0 }, { at = {}, n = 0 }, {}
     kb.glTileClear(self.layer)
-    kb.world2dNew(self.layer, width, height)
+    kb.world2dNew(self.layer, width, height)   -- first: it says no when the phone cannot hold the map
+    self.grid = kb.path.grid({ width = width, height = height, cell = 1, x = 0, z = 0 })
     for i = 1, math.min(#self.sheets, 3) do
         self:push(SHEET, i + 1, self.sheets[i].cols or 8, self.sheets[i].rows or 8)
     end
@@ -2182,7 +2367,7 @@ end
         for k, v in pairs(options or {}) do o[k] = v end
         local world = kb.world2d.new(o)
         local ground = s.ground or "#4C8C3F"
-        world:fill(function() return ground end)
+        world.base = ground   -- unpainted tiles take no memory
         for key, value in pairs(s.tiles or {}) do
             local x, y = string.match(key, "^(%d+),(%d+)$")
             if x then

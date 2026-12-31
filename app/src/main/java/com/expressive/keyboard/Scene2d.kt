@@ -154,8 +154,8 @@ internal data class Map2d(
     }
 
     fun resized(newWidth: Int, newHeight: Int): Map2d {
-        val nw = newWidth.coerceIn(4, 128)
-        val nh = newHeight.coerceIn(4, 128)
+        val nw = newWidth.coerceIn(4, 4096)
+        val nh = newHeight.coerceIn(4, 4096)
         fun inside(k: String) = k.substringBefore(',').toInt() < nw && k.substringAfter(',').toInt() < nh
         val next = copy(width = nw, height = nh, tiles = tiles.filterKeys { inside(it) }, levels = levels.filterKeys { inside(it) })
         return next.copy(objects = objects.map { next.clean(it) })
@@ -206,8 +206,8 @@ internal object Scene2d {
         val j = JSONObject(text)
         require(j.optString("format") == "kb-scene2d")
         var map = Map2d(
-            iso = j.optString("mode") == "iso", width = j.optInt("width", 32).coerceIn(4, 128),
-            height = j.optInt("height", 24).coerceIn(4, 128), tile = j.optInt("tile", 32).coerceIn(8, 128),
+            iso = j.optString("mode") == "iso", width = j.optInt("width", 32).coerceIn(4, 4096),
+            height = j.optInt("height", 24).coerceIn(4, 4096), tile = j.optInt("tile", 32).coerceIn(8, 128),
             ground = j.optString("ground", "#4C8C3F"), ambient = j.optString("ambient", "")
         )
         val tiles = LinkedHashMap<String, String>()

@@ -1822,7 +1822,7 @@ Positions are in **tiles**, counted from 0: tile `(0, 0)` is the first one, its 
 
 | Option | Meaning |
 |---|---|
-| `width`, `height` | Map size in tiles, 1 to 256 (64) |
+| `width`, `height` | Map size in tiles, 1 to 4096 (64) |
 | `tile` | Tile size in dp at zoom 1 (32) |
 | `mode` | `"top"` or `"iso"` |
 | `atlas`, `cols`, `rows` | A picture of the plugin cut into equal cells (8 x 8). Cell 1 is the top left, counting along the rows |
@@ -1845,6 +1845,18 @@ Positions are in **tiles**, counted from 0: tile `(0, 0)` is the first one, its 
 | `world:order(x, y, units)` | Walk to a tile; the group spreads over free tiles. Paths are searched a few per update |
 | `world:building({ x, y, w, h, tall, color, sprite, data })`, `canPlace(x, y, w, h)`, `removeBuilding(b)` | Buildings block their tiles. `building` returns `nil` when the place is taken |
 | `world:centerOn(x, y)`, `camera(px, py, zoom)`, `toTile(sx, sy)`, `toScreen(x, y)`, `resize(w, h)`, `setMode(mode)`, `destroy()` | Camera (`camera` takes world pixels) and cleanup |
+
+### Fog of war, minimap, units in range (12.3.0 beta 21)
+
+Check `kb.supports("world2dBig")`. Maps may be up to 4096 x 4096 tiles; the phone's memory is the real limit.
+
+| Call | What it does |
+|---|---|
+| `world:fog({ team = "blue", sight = 6 })`, `world:fog(false)` | Fog of war. Units and buildings of `team` see; other units are hidden where nobody sees. Call again after changing a unit's team |
+| `world:setSight(unit, tiles)`, `world:reveal(x, y, r)` | How far one unit sees (also `sight` at creation); an area that always stays in sight |
+| `world:visible(x, y)` | `2` in sight, `1` seen before, `0` never seen |
+| `world:minimap({ size = 96, x, y })`, `world:minimap(false)` | Top-down map in a corner (top right by default). `world:touch` returns `"minimap"` when it was used |
+| `world:unitsIn(x, y, r, want)` | Units within `r` tiles (`want`: a team or `function(unit)`). Returns the list, the nearest and its distance |
 
 ### Sprites, turning, tint and see-through (12.3.0 beta 12)
 

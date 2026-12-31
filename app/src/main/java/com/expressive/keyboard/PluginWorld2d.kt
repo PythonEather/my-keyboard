@@ -20,11 +20,28 @@ internal object PluginWorld2d {
 
     private fun world(key: String) = worlds[key] ?: throw IllegalStateException("world2d: this world was destroyed")
 
+    const val MAX_SIDE = 4096
+
+    /** Fails with a message the script log shows, instead of running the whole keyboard out of memory. */
+    fun room(bytes: Long, what: String) {
+        val rt = Runtime.getRuntime()
+        fun free() = rt.maxMemory() - (rt.totalMemory() - rt.freeMemory()) - 32L * 1024 * 1024
+        if (bytes > free()) System.gc()
+        require(bytes <= free()) { "world2d: not enough memory on this phone for $what (needs about ${bytes shr 20} MB)" }
+    }
+
+    @Synchronized
+    fun fogAt(pluginId: String, layer: String, x: Int, y: Int): Double = world(key(pluginId, layer)).fogAt(x, y).toDouble()
+
     @Synchronized
     fun create(pluginId: String, layer: String, width: Int, height: Int) {
         val k = key(pluginId, layer)
         require(k in worlds || worlds.keys.count { it.startsWith("$pluginId/") } < MAX_WORLDS) { "world2d: at most $MAX_WORLDS worlds at once" }
-        worlds[k] = World2dCore(width.coerceIn(1, 256), height.coerceIn(1, 256))
+        val w = width.coerceIn(1, MAX_SIDE)
+        val h = height.coerceIn(1, MAX_SIDE)
+        worlds.remove(k)
+        room(w.toLong() * h * 40, "a ${w}x$h map")
+        worlds[k] = World2dCore(w, h)
     }
 
     @Synchronized
@@ -37,7 +54,9 @@ internal object PluginWorld2d {
     @Synchronized
     fun order(pluginId: String, layer: String, tx: Double, ty: Double, flowFrom: Int, fieldId: Int, slots: Any?): DoubleArray {
         val n = numbers(slots)
-        return world(key(pluginId, layer)).order(tx, ty, flowFrom, fieldId, IntArray(n.size) { n[it].toInt() })
+        val core = world(key(pluginId, layer))
+        room(core.width.toLong() * core.height * 16, "a path on a ${core.width}x${core.height} map")
+        return core.order(tx, ty, flowFrom, fieldId, IntArray(n.size) { n[it].toInt() })
     }
 
     /** p: dt, redraw, camx, camy, zoom, vw, vh, tile, iso, cols, rows, atlas, the selection box x1, y1, x2, y2, relief, sunx, suny, 1 when there is a box. */

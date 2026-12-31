@@ -2,6 +2,14 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta21
+
+- **Big maps:** up to 4096 x 4096 tiles, in the game and in the map editor. How big you can go depends on the phone.
+- **Fog of war:** `world:fog`, `world:reveal`, `world:setSight` and `world:visible`.
+- **Minimap:** `world:minimap`. Tap or drag on it to move the camera.
+- **Units in range:** `world:unitsIn(x, y, r, team)`.
+- **Atlas:** up to 128 sprites.
+
 ## 12.3.0beta20
 
 - **Finger map editor, ground:** **Raise**, **Lower**, **Level**, **Smooth** and **Hill**, height 1 to 6. A drop of 2 or more is a cliff.

@@ -2445,6 +2445,7 @@ object ScriptHost {
         def(kb, "world2dStep") { a -> PluginWorld2d.step(id, str(a, 0), fromJs(a.getOrNull(1))) }
         def(kb, "world2dOrder") { a -> PluginWorld2d.order(id, str(a, 0), num(a, 1, 0.0), num(a, 2, 0.0), num(a, 3, 0.0).toInt(), num(a, 4, 0.0).toInt(), fromJs(a.getOrNull(5))) }
         def(kb, "world2dPositions") { a -> PluginWorld2d.positions(id, str(a, 0), num(a, 1, -1.0).toInt()) }
+        def(kb, "world2dFog") { a -> PluginWorld2d.fogAt(id, str(a, 0), num(a, 1, 0.0).toInt(), num(a, 2, 0.0).toInt()) }
         def(kb, "world2dFree") { a -> PluginWorld2d.free(id, str(a, 0)); true }
         def(kb, "glTileView") { a ->
             val setId = TileSets.cleanId(str(a, 0)) ?: return@def false
@@ -2590,7 +2591,7 @@ object ScriptHost {
                 "dynamicShadow" -> true
                 "bench" -> true
                 "packedLists" -> m.plugin.scriptEngine == PluginScriptEngine.QUICKJS && BetaPrefs.qjsPacked
-                "luaMath", "luaSlice", "pathfinding", "world2d", "world2dSprites", "world2dDepth", "world2dTerrain", "world2dPhysics" -> m.plugin.scriptEngine == PluginScriptEngine.LUA   // luaSlice (12.1.0 beta 20): kb.clock, kb.slice, kb.pause, kb.over, kb.budgetLeft
+                "luaMath", "luaSlice", "pathfinding", "world2d", "world2dSprites", "world2dDepth", "world2dTerrain", "world2dPhysics", "world2dBig" -> m.plugin.scriptEngine == PluginScriptEngine.LUA   // luaSlice (12.1.0 beta 20): kb.clock, kb.slice, kb.pause, kb.over, kb.budgetLeft
                 "luaNativeJson" -> m.plugin.scriptEngine == PluginScriptEngine.LUA && BetaPrefs.luaNativeJson
                 "luaNoise" -> m.plugin.scriptEngine == PluginScriptEngine.LUA && BetaPrefs.nativeNoise
                 "noiseGrid" -> BetaPrefs.nativeNoise
@@ -3085,11 +3086,11 @@ object ScriptHost {
             fun n(k: String, d: Double) = (o[k] as? Number)?.toDouble()?.takeIf { it.isFinite() } ?: d
             val w = n("width", 0.0).toInt()
             val h = n("height", 0.0).toInt()
-            require(w in 1..512 && h in 1..512) { "path: width and height must be 1 to 512 cells" }
+            require(w in 1..PluginWorld2d.MAX_SIDE && h in 1..PluginWorld2d.MAX_SIDE) { "path: width and height must be 1 to ${PluginWorld2d.MAX_SIDE} cells" }
             val cell = n("cell", 1.0).toFloat()
             require(cell > 0f) { "path: cell must be above 0" }
             require(m.pathGrids.size < 8) { "path: at most 8 grids at once, free one with grid:free()" }
-            require(m.pathGrids.values.sumOf { it.width * it.height } + w * h <= 600_000) { "path: the grids together may have at most 600000 cells" }
+            PluginWorld2d.room(w.toLong() * h * 24, "a ${w}x$h path grid")
             val diagonal = o["diagonal"] != false
             val id = m.nextPath++
             m.pathGrids[id] = PathGrid(w, h, cell, n("x", 0.0).toFloat(), n("z", 0.0).toFloat(), diagonal)

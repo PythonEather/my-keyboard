@@ -397,8 +397,8 @@ internal fun Studio2dScene(
                         val o = map.objects.firstOrNull { it.id == selected }
                         if (o == null) {
                             Label(tr("Nothing selected."))
-                            NumberLine(uiL("Width", "Ширина"), map.width.toFloat(), 4f) { change(map.resized(it.toInt(), map.height)) }
-                            NumberLine(uiL("Height", "Высота"), map.height.toFloat(), 4f) { change(map.resized(map.width, it.toInt())) }
+                            NumberLine(uiL("Width", "Ширина"), map.width.toFloat(), sizeStep(map.width)) { change(map.resized(it.toInt(), map.height)) }
+                            NumberLine(uiL("Height", "Высота"), map.height.toFloat(), sizeStep(map.height)) { change(map.resized(map.width, it.toInt())) }
                             NumberLine(uiL("Tile", "Клетка"), map.tile.toFloat(), 8f) { cam = null; change(map.copy(tile = it.toInt().coerceIn(8, 128))) }
                             TextLine(uiL("Ground", "Земля"), map.ground) { if (TextureMaker.parseColor(it) != null) change(map.copy(ground = it)) }
                             TextLine(uiL("Night colour (empty = day)", "Цвет ночи (пусто = день)"), map.ambient) {
@@ -704,6 +704,9 @@ private fun Chip(text: String, on: Boolean, modifier: Modifier = Modifier, onCli
         contentAlignment = Alignment.Center
     ) { Text(text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (on) cs.onPrimary else cs.onSurface) }
 }
+
+/** Bigger maps change in bigger steps. */
+private fun sizeStep(n: Int): Float = if (n >= 1024) 512f else if (n >= 256) 128f else if (n >= 64) 32f else 4f
 
 @Composable
 private fun NumberLine(label: String, value: Float, step: Float, onSet: (Float) -> Unit) {

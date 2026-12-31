@@ -43,7 +43,7 @@ internal object Atlas {
     const val SHEET_PNG = "atlas/sheet.png"
     const val SHEET_JSON = "atlas/sheet.json"
     const val COLS = 8
-    const val MAX_SPRITES = 64
+    const val MAX_SPRITES = 128
     const val MAX_LAYERS = 8
     val SIZES = listOf(32, 64, 128, 256)
 
