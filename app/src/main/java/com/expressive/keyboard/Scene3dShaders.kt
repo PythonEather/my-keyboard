@@ -99,6 +99,42 @@ void main() {
 }
 """
 
+    /**
+     * 12.3.0 beta 48: how much of a surface stays clear of the fog (1 = no fog). Shared with the particles.
+     * uFogP: fog mode (0 exp2, 1 exp, 2 linear), linear start, 1 / (end - start), tonemap. uFogH: height fog amount, its base, its fall-off,
+     * exposure minus 1. All zero is the old exp2 fog.
+     */
+    const val FOG_FN = """
+uniform vec4 uFogP;
+uniform vec4 uFogH;
+float kbFogKeep(float density, vec3 eye, vec3 world) {
+  float dist = length(eye - world);
+  float t = density * dist;
+  float keep;
+  if (uFogP.x < 0.5) keep = exp(-t * t);
+  else if (uFogP.x < 1.5) keep = exp(-t);
+  else keep = 1.0 - step(0.0000001, density) * clamp((dist - uFogP.y) * uFogP.z, 0.0, 1.0);
+  if (uFogH.x > 0.0) {
+    // exponential height fog added up along the line from the eye to the surface
+    float dy = (world.y - eye.y) * uFogH.z;
+    float atEye = exp(clamp((uFogH.y - eye.y) * uFogH.z, -20.0, 20.0));
+    float ray = abs(dy) > 0.01 ? (1.0 - exp(clamp(-dy, -20.0, 20.0))) / dy : 1.0;
+    keep *= exp(-min(uFogH.x * dist * atEye * ray, 20.0));
+  }
+  return keep;
+}
+"""
+
+    /** 12.3.0 beta 48: exposure, then the tonemap of uFogP.w (0 off, 1 soft, 2 film). */
+    private const val TONE_FN = """
+vec3 kbTone(vec3 c) {
+  c *= 1.0 + uFogH.w;
+  if (uFogP.w < 0.5) return c;
+  if (uFogP.w < 1.5) return c * (1.0 + c * 0.25) / (1.0 + c);
+  return clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+}
+"""
+
     const val FRAG = """
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -131,6 +167,7 @@ uniform float uReflect;
 uniform sampler2D uShadowMap;
 uniform vec4 uShadow; // strength, texel, light index (-1: off); the offset is used by the vertex shader (uShadowOff)
 uniform vec3 uAo; // strength, ground height, fade height
+$FOG_FN$TONE_FN
 float sunShadow(vec3 N) {
   // beta 94: the coordinate comes from the vertex shader (N is kept so a shader file that calls sunShadow(N) still compiles)
   vec3 p = gl_FrontFacing ? vShadowP : vShadowP - 2.0 * vShadowD;
@@ -213,8 +250,8 @@ void main() {
     col = mix(col, env, uReflect * (0.35 + 0.65 * edge));
   }
   col += uEmissive;
-  float camDist = length(uCamPos - vWorld);
-  float fogK = exp(-uFog.a * uFog.a * camDist * camDist);
+  if (uUnlit < 0.5) col = kbTone(col);
+  float fogK = kbFogKeep(uFog.a, uCamPos, vWorld);
   col = mix(uFog.rgb, col, fogK);
   gl_FragColor = vec4(col * base.a, base.a);
 }
@@ -298,8 +335,8 @@ void main() {
   }
   mediump vec3 em = uEmissive;
   col += em;
-  float camDist = length(uCamPos - vWorld);
-  float fogK = exp(-uFog.a * uFog.a * camDist * camDist);
+  if (uUnlit < 0.5) col = kbTone(col);
+  float fogK = kbFogKeep(uFog.a, uCamPos, vWorld);
   mediump float fk = fogK;
   mediump vec3 fogRgb = uFog.rgb;
   col = mix(fogRgb, col, fk);

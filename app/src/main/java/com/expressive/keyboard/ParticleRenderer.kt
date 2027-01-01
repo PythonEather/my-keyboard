@@ -32,6 +32,8 @@ internal class ParticleRenderer {
     private var uViewProj = -1
     private var uCamPos = -1
     private var uFogD = -1
+    private var uFogP = -1
+    private var uFogH = -1
     private var uFogCol = -1
     private var uAdd = -1
     private var uTex = -1
@@ -56,9 +58,9 @@ internal class ParticleRenderer {
     /**
      * Draws the first [n] particles of [d]. Call it with the default vertex array bound (no part's array), after the see-through objects.
      * It switches back-face culling off and leaves it off (the caller knows), and puts back the texture unit, the texture and the buffers it touched.
-     * [fogColor] may be null (no fog).
+     * [fog] may be null (no fog).
      */
-    fun draw(d: ParticleDraw, n: Int, frame: SceneFrame, fogColor: FloatArray?, fogDensity: Float, depthBuffer: Boolean): Int {
+    fun draw(d: ParticleDraw, n: Int, frame: SceneFrame, fog: SceneFog?, depthBuffer: Boolean): Int {
         lastQuads = 0
         if (n <= 0 || failed) return 0
         if (prog == 0 && !build()) return 0
@@ -92,7 +94,10 @@ internal class ParticleRenderer {
         GLES20.glUseProgram(prog)
         GLES20.glUniformMatrix4fv(uViewProj, 1, false, frame.viewProj, 0)
         GLES20.glUniform3f(uCamPos, cam[0], cam[1], cam[2])
-        GLES20.glUniform1f(uFogD, fogDensity)
+        GLES20.glUniform1f(uFogD, fog?.density ?: 0f)
+        GLES20.glUniform4f(uFogP, fog?.mode?.toFloat() ?: 0f, fog?.start ?: 0f, if (fog != null) 1f / (fog.end - fog.start).coerceAtLeast(0.1f) else 0f, 0f)
+        GLES20.glUniform4f(uFogH, fog?.height ?: 0f, fog?.heightBase ?: 0f, fog?.heightFalloff ?: 0f, 0f)
+        val fogColor = fog?.color
         if (fogColor != null) GLES20.glUniform3f(uFogCol, fogColor[0], fogColor[1], fogColor[2]) else GLES20.glUniform3f(uFogCol, 0f, 0f, 0f)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
         GLES20.glUniform1i(uTex, 0)
@@ -264,6 +269,8 @@ internal class ParticleRenderer {
         uViewProj = GLES20.glGetUniformLocation(p, "uViewProj")
         uCamPos = GLES20.glGetUniformLocation(p, "uCamPos")
         uFogD = GLES20.glGetUniformLocation(p, "uFogD")
+        uFogP = GLES20.glGetUniformLocation(p, "uFogP")
+        uFogH = GLES20.glGetUniformLocation(p, "uFogH")
         uFogCol = GLES20.glGetUniformLocation(p, "uFogCol")
         uAdd = GLES20.glGetUniformLocation(p, "uAdd")
         uTex = GLES20.glGetUniformLocation(p, "uTex")
@@ -292,14 +299,14 @@ attribute vec4 aColor;
 uniform mat4 uViewProj;
 uniform vec3 uCamPos;
 uniform float uFogD;
+${Scene3dShaders.FOG_FN}
 varying vec2 vUv;
 varying vec4 vColor;
 varying float vFog;
 void main() {
   vUv = aUv;
   vColor = aColor;
-  vec3 d = uCamPos - aPos;
-  vFog = exp(-uFogD * uFogD * dot(d, d));
+  vFog = kbFogKeep(uFogD, uCamPos, aPos);
   gl_Position = uViewProj * vec4(aPos, 1.0);
 }
 """

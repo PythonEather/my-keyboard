@@ -208,7 +208,7 @@ internal fun SimpleWorld(fog: SceneFog?, render: SceneRender, onChange: (SceneFo
             selected = render.skybox && render.skyTop == p.top && render.skyHorizon == p.horizon,
             swatch = Color(p.horizon[0], p.horizon[1], p.horizon[2])
         ) {
-            val f = fog?.let { SceneFog(floatArrayOf(p.fog[0], p.fog[1], p.fog[2]), it.density) }
+            val f = fog?.copy(color = floatArrayOf(p.fog[0], p.fog[1], p.fog[2]))
             onChange(f, render.copy(skybox = true, skyTop = p.top, skyHorizon = p.horizon, skyBottom = p.bottom))
         }
     }
@@ -218,10 +218,11 @@ internal fun SimpleWorld(fog: SceneFog?, render: SceneRender, onChange: (SceneFo
         SimpleChoice(tr(name), m, selected = if (density == 0f) fog == null else nearest == density) {
             if (density == 0f) onChange(null, render) else {
                 val c = fog?.color ?: (if (render.skybox) render.skyHorizon else listOf(0.72f, 0.80f, 0.88f)).let { floatArrayOf(it[0], it[1], it[2]) }
-                onChange(SceneFog(c, density), render)
+                onChange(fog?.copy(density = density, mode = SceneFog.EXP2) ?: SceneFog(c, density), render)
             }
         }
     }
+    if (fog != null) FogOptions(fog) { onChange(it, render) }
     Text(tr("Look"), fontSize = 13.sp, color = cs.onSurfaceVariant)
     SimpleChoice(tr("Clean"), Modifier.fillMaxWidth(), selected = render.look.neutral) { onChange(fog, render.copy(look = SceneLook())) }
     SimpleChoice(tr("War Film"), Modifier.fillMaxWidth(), selected = render.look.preset == SceneLook.WAR_FILM.preset) { onChange(fog, render.copy(look = SceneLook.WAR_FILM)) }

@@ -25,6 +25,8 @@ internal class Locs(p: Int, depthOnly: Boolean) {
     val uCamPos = if (depthOnly) -1 else u("uCamPos")
     val uAmbient = if (depthOnly) -1 else u("uAmbient")
     val uFog = if (depthOnly) -1 else u("uFog")
+    val uFogP = if (depthOnly) -1 else u("uFogP")
+    val uFogH = if (depthOnly) -1 else u("uFogH")
     val uLightPos = if (depthOnly) -1 else u("uLightPos")
     val uLightCol = if (depthOnly) -1 else u("uLightCol")
     val uLightCount = if (depthOnly) -1 else u("uLightCount")
@@ -1556,7 +1558,7 @@ internal class Scene3dRenderer(
         GLES20.glUniform3fv(cur.uCamPos, 1, frame.pos, 0)
         GLES20.glUniform3fv(cur.uAmbient, 1, state.ambient, 0)
         val fog = state.fog
-        GLES20.glUniform4f(cur.uFog, fog?.color?.get(0) ?: 0f, fog?.color?.get(1) ?: 0f, fog?.color?.get(2) ?: 0f, fog?.density ?: 0f)
+        setFog(cur, fog, fx)
         val n = lightsInUse
         val lp = lightPos
         val lc = lightCol
@@ -1678,7 +1680,7 @@ internal class Scene3dRenderer(
             dsIbo = -1
             dsLocs = null
             val fogOf = state.fog
-            particleRenderer.draw(particleDraw, particleCount, frame, fogOf?.color, fogOf?.density ?: 0f, depthBuffer)
+            particleRenderer.draw(particleDraw, particleCount, frame, fogOf, depthBuffer)
             culling = false
             val why = particleRenderer.error
             if (why != null && why != particleError) {
@@ -3131,6 +3133,13 @@ internal class Scene3dRenderer(
         return c
     }
 
+    /** 12.3.0 beta 48: fog, height fog, tonemap and exposure of one program. */
+    private fun setFog(l: Locs, fog: SceneFog?, fx: SceneRender) {
+        GLES20.glUniform4f(l.uFog, fog?.color?.get(0) ?: 0f, fog?.color?.get(1) ?: 0f, fog?.color?.get(2) ?: 0f, fog?.density ?: 0f)
+        GLES20.glUniform4f(l.uFogP, fog?.mode?.toFloat() ?: 0f, fog?.start ?: 0f, if (fog != null) 1f / (fog.end - fog.start).coerceAtLeast(0.1f) else 0f, fx.tonemap.toFloat())
+        GLES20.glUniform4f(l.uFogH, fog?.height ?: 0f, fog?.heightBase ?: 0f, fog?.heightFalloff ?: 0f, fx.exposure - 1f)
+    }
+
     /** The scene-wide numbers of a program of the main pass (the same ones the plain program gets, with the shadow and ambient occlusion state as the solid objects are drawn). */
     private fun setSceneUniforms(l: Locs, state: SceneState, frame: SceneFrame, fx: SceneRender, n: Int, sunMat: FloatArray?, sun: Int, shadowSize: Int, aoOn: Boolean = true) {
         GLES20.glUniform1i(l.uTex, 1)
@@ -3138,7 +3147,7 @@ internal class Scene3dRenderer(
         GLES20.glUniform3fv(l.uCamPos, 1, frame.pos, 0)
         GLES20.glUniform3fv(l.uAmbient, 1, state.ambient, 0)
         val fog = state.fog
-        GLES20.glUniform4f(l.uFog, fog?.color?.get(0) ?: 0f, fog?.color?.get(1) ?: 0f, fog?.color?.get(2) ?: 0f, fog?.density ?: 0f)
+        setFog(l, fog, fx)
         GLES20.glUniform4fv(l.uLightPos, Scene3dShaders.MAX_LIGHTS, lightPos, 0)
         GLES20.glUniform4fv(l.uLightCol, Scene3dShaders.MAX_LIGHTS, lightCol, 0)
         GLES20.glUniform1f(l.uLightCount, n.toFloat())

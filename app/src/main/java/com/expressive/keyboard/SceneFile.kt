@@ -101,7 +101,7 @@ object SceneFile {
         m["camera"] = camera(state.camera)
         m["ambient"] = state.ambient.take(3)
         val fog = state.fog
-        if (fog != null) m["fog"] = linkedMapOf<String, Any?>("color" to fog.color.take(3), "density" to fog.density)
+        if (fog != null) m["fog"] = fog.toMap()
         if (state.lights.isNotEmpty()) m["lights"] = state.lights.map { light(it) }
         render(state.render, m)
         m["objects"] = written
@@ -178,6 +178,8 @@ object SceneFile {
         if (r.cullingSet) m["culling"] = r.culling
         if (r.drawDistance > 0f) m["drawDistance"] = r.drawDistance
         if (r.motionBlur > 0f) m["motionBlur"] = r.motionBlur
+        if (r.tonemap > 0) m["tonemap"] = r.tonemapName
+        if (r.exposure != 1f) m["exposure"] = r.exposure
         if (r.quality.isNotEmpty()) m["quality"] = r.quality
         if (r.bloom > 0) m["bloom"] = linkedMapOf<String, Any?>("level" to r.bloom, "strength" to r.bloomStrength, "threshold" to r.bloomThreshold)
         else if (r.quality.isNotEmpty()) m["bloom"] = false

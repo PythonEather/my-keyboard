@@ -686,7 +686,7 @@ private fun SceneViewport(
             val ao: Any = if (render.ao) mapOf("strength" to render.aoStrength, "ground" to render.aoGround, "height" to render.aoHeight) else false
             val bloom: Any = if (render.bloom > 0) mapOf("level" to render.bloom, "strength" to render.bloomStrength, "threshold" to render.bloomThreshold) else false
             patch(mapOf(
-                "fog" to fog?.let { mapOf("color" to it.color.toList(), "density" to it.density) }, "skybox" to skybox, "look" to render.look.toValue(),
+                "fog" to fog?.toMap(), "tonemap" to render.tonemapName, "exposure" to render.exposure, "skybox" to skybox, "look" to render.look.toValue(),
                 "quality" to render.quality, "shadows" to shadows, "gi" to gi, "ao" to ao, "bloom" to bloom,
                 "drawDistance" to render.drawDistance, "motionBlur" to render.motionBlur, "lod" to render.lod, "autoQuality" to render.autoQuality
             ))
@@ -1774,6 +1774,27 @@ private fun ShineSliders(material: SceneMaterial, set: (String, Float) -> Unit) 
     LookSlider(uiL("Mirror (flat floor or water)", "Зеркало (плоский пол или вода)"), material.mirror ?: 0f, 0f..1f) { set("mirror", it) }
 }
 
+/** 12.3.0 beta 48: the kind of distance fog, and fog that lies low. */
+@Composable
+internal fun FogOptions(fog: SceneFog, onChange: (SceneFog) -> Unit) {
+    WorldTitle(uiL("Fog type", "Тип тумана"))
+    WorldChoices(listOf(SceneFog.LINEAR to "Linear", SceneFog.EXP to "Exp", SceneFog.EXP2 to "Exp2"), fog.mode) {
+        onChange(fog.copy(mode = it, density = if (fog.density > 0f) fog.density else 0.02f))
+    }
+    if (fog.mode == SceneFog.LINEAR) {
+        LookSlider(uiL("Fog starts at", "Туман начинается с"), fog.start, 0f..200f) { onChange(fog.copy(start = it, end = maxOf(fog.end, it + 1f))) }
+        LookSlider(uiL("Fog is full at", "Туман полный на"), fog.end, 1f..400f) { onChange(fog.copy(end = maxOf(it, fog.start + 1f))) }
+    }
+    WorldEffect(uiL("Height fog", "Туман по высоте"), uiL("Fog that lies low in valleys.", "Туман, лежащий в низинах."), fog.height > 0f) {
+        onChange(fog.copy(height = if (it) 0.05f else 0f))
+    }
+    if (fog.height > 0f) {
+        LookSlider(uiL("Height fog amount", "Густота тумана по высоте"), fog.height, 0.01f..0.5f) { onChange(fog.copy(height = it)) }
+        LookSlider(uiL("Ground level", "Уровень земли"), fog.heightBase, -20f..50f) { onChange(fog.copy(heightBase = it)) }
+        LookSlider(uiL("Thins out upwards", "Редеет с высотой"), fog.heightFalloff, 0.02f..1f) { onChange(fog.copy(heightFalloff = it)) }
+    }
+}
+
 /** Every graphics effect of the scene as a button or slider. */
 @Composable
 internal fun WorldGraphics(render: SceneRender, onChange: (SceneRender) -> Unit) {
@@ -1799,6 +1820,10 @@ internal fun WorldGraphics(render: SceneRender, onChange: (SceneRender) -> Unit)
 
     WorldTitle(uiL("Motion blur (costs some speed)", "Размытие в движении (немного медленнее)"))
     WorldChoices(listOf(0f to uiL("Off", "Выкл"), 0.3f to uiL("Light", "Лёгкое"), 0.55f to uiL("Strong", "Сильное")), render.motionBlur) { onChange(render.copy(motionBlur = it)) }
+
+    WorldTitle(uiL("Tonemapping", "Тональная компрессия"))
+    WorldChoices(listOf(0 to uiL("Off", "Выкл"), 1 to uiL("Soft", "Мягкая"), 2 to uiL("Film", "Кино")), render.tonemap) { onChange(render.copy(tonemap = it)) }
+    LookSlider(uiL("Exposure", "Экспозиция"), render.exposure, 0.25f..4f) { onChange(render.copy(exposure = it)) }
 
     WorldTitle(uiL("Draw distance", "Дальность прорисовки"))
     WorldChoices(listOf(0f to uiL("All", "Всё"), 100f to "100", 300f to "300", 1000f to "1000"), render.drawDistance) { onChange(render.copy(drawDistance = it)) }
@@ -1831,8 +1856,9 @@ private fun EnvironmentPanel(fog: SceneFog?, render: SceneRender, onChange: (Sce
                 val levels = listOf(0.008f to "Light", 0.02f to "Medium", 0.05f to "Thick")
                 val nearest = levels.minByOrNull { Math.abs(it.first - fog.density) }?.first
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    levels.forEach { (v, n) -> KitChip(selected = nearest == v, onClick = { onChange(SceneFog(fog.color, v), render) }, label = { Text(tr(n)) }) }
+                    levels.forEach { (v, n) -> KitChip(selected = nearest == v, onClick = { onChange(fog.copy(density = v, mode = SceneFog.EXP2), render) }, label = { Text(tr(n)) }) }
                 }
+                FogOptions(fog) { onChange(it, render) }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("Sky"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -1845,7 +1871,7 @@ private fun EnvironmentPanel(fog: SceneFog?, render: SceneRender, onChange: (Sce
                             selected = render.skyTop == p.top && render.skyHorizon == p.horizon,
                             onClick = {
                                 // the fog takes the colour of the horizon, so the land melts into the sky
-                                val f = fog?.let { SceneFog(floatArrayOf(p.fog[0], p.fog[1], p.fog[2]), it.density) }
+                                val f = fog?.copy(color = floatArrayOf(p.fog[0], p.fog[1], p.fog[2]))
                                 onChange(f, render.copy(skybox = true, skyTop = p.top, skyHorizon = p.horizon, skyBottom = p.bottom))
                             },
                             label = { Text(tr(p.name.replaceFirstChar { it.uppercase() })) }

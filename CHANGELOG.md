@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta48
+
+- **Fog:** Linear, Exp and Exp2 types, plus height fog, in the World panel.
+- **Tonemapping:** Off, Soft or Film, with an exposure slider. Off unless you turn it on.
+
 ## 12.3.0beta47
 
 - **Motion blur:** Off, Light or Strong in the World panel. It is off unless you turn it on.

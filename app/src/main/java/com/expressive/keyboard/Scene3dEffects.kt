@@ -31,8 +31,14 @@ data class SceneRender(
     /** 12.3.0 beta 1: the colour grade over the whole scene. */
     val look: SceneLook = SceneLook(),
     /** 12.3.0 beta 47: 0 = off, up to 0.8: how much of the last frame stays on the next one. */
-    val motionBlur: Float = 0f
+    val motionBlur: Float = 0f,
+    /** 12.3.0 beta 48: 0 = off, 1 = soft (Reinhard), 2 = film (ACES). Done in the object shader, no extra pass. */
+    val tonemap: Int = 0,
+    /** 12.3.0 beta 48: how bright lit objects are, 1 = as before. */
+    val exposure: Float = 1f
 ) {
+    val tonemapName: String get() = when (tonemap) { 1 -> "reinhard"; 2 -> "aces"; else -> "off" }
+
     /** A negative texel tells the shader to read the shadow picture once; only medium and high ask for the soft edge. */
     fun shadowTexel(size: Int): Float = (if (quality == "medium" || quality == "high") 1f else -1f) / size
 
@@ -114,6 +120,8 @@ data class SceneRender(
         if (m.containsKey("drawDistance")) r = r.copy(drawDistance = SceneValues.num(m["drawDistance"], 0f).coerceIn(0f, 100000f))
         if (m.containsKey("lod")) r = r.copy(lod = m["lod"] != false)
         if (m.containsKey("motionBlur")) r = r.copy(motionBlur = SceneValues.num(m["motionBlur"], 0f).coerceIn(0f, 0.8f))
+        if (m.containsKey("tonemap")) r = r.copy(tonemap = when ((m["tonemap"] as? String)?.lowercase()) { "reinhard" -> 1; "aces" -> 2; else -> 0 })
+        if (m.containsKey("exposure")) r = r.copy(exposure = SceneValues.num(m["exposure"], 1f).coerceIn(0.25f, 4f))
         if (m.containsKey("look")) r = r.copy(look = SceneLook.from(m["look"], r.look))
         return r
     }

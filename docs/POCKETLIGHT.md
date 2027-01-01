@@ -70,7 +70,7 @@ A scene is a description of a 3D world drawn by the built-in engine. A plugin gi
 | `camera` | `pos`, `yaw`, `pitch`, `roll`, `fov`, `near`, `far`, `target` | `fov` 5 to 170 (default 60), `pitch` -89.9 to 89.9, `near` 0.05, `far` 200. `target` makes `yaw` and `pitch` ignored |
 | `ambient` | A colour | Default `#333333` |
 | `lights` | `{ type: "sun", dir, color, intensity }` or `{ type: "point", pos, color, intensity, range }` | Up to 8 lights. `range` 0 fades with distance squared |
-| `fog` | `{ color, density }` | Exponential. `null` means none |
+| `fog` | `{ color, density, mode, start, end, height, heightBase, heightFalloff }` | `mode`: `exp2` (default), `exp` or `linear`. `null` means none |
 | `objects` | `{ id, model, pos, rot, scale, visible, material, anim, pose }` | Up to 4096 (256 on a phone without OpenGL ES 3.0). No `id` means `o0`, `o1` and so on |
 
 Model sources: a built-in shape (`cube`, `plane`, `sphere`, `cylinder`, `quad`), or a file of the plugin: `.obj` (with its `.mtl`) or `.glb` / `.gltf` (with its `.bin` and pictures).
@@ -241,6 +241,10 @@ The keyboard keeps one **quality tier** for every 3D layer: Low, Medium or High.
 
 - A scene field `skybox` draws a sky behind everything: `"skybox": true`, `"skybox": "sunset"` (presets `day`, `sunset`, `night`, `overcast`), or `"skybox": { "preset": "day", "top": "#336", "horizon": "#cde", "bottom": "#554", "sun": true }`. It is a gradient from `bottom` (below the horizon) through `horizon` to `top`; with `sun` (default true) the glow of the first `directional` light is drawn where the sun is. `false` turns it off. It can be changed with `kb.scene` patches. It is a gradient and not a picture: a six-picture cubemap is not built yet.
 - Fog stays what it was (`fog: { color, density }`, `null` for none). For fog that melts into the sky use the preset's horizon colour as the fog colour.
+- **12.3.0 beta 48, fog types:** `mode: "linear"` fades from `start` to `end` (world units; `density: 0` switches distance fog off). `exp` and `exp2` use `density`.
+- **Height fog:** `height` (0 = off) is how thick the fog is at `heightBase`; `heightFalloff` is how fast it thins out upwards. It works with or without distance fog. The sky itself is not fogged.
+- **Tonemapping:** scene options `tonemap: "off" | "reinhard" | "aces"` and `exposure` (0.25 to 4, default 1). Done in the object shader with no extra pass. The sky, particles and `unlit` objects are not changed.
+- All of it is in the Studio's World panel: **Fog type**, **Height fog**, **Tonemapping**, **Exposure**.
 - The Studio's **Sky and fog** panel (docked editor) switches fog and sky on and off, sets how thick the fog is and picks a sky preset (the fog takes the horizon colour). The Baseplate and Flat terrain templates start with a day sky.
 
 ## 5d. The object library and the Cost panel (new, 12.1.0 beta 66)

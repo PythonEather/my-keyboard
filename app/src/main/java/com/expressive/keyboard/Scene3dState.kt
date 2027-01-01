@@ -254,7 +254,30 @@ class SceneObject(
     }
 }
 
-class SceneFog(val color: FloatArray, val density: Float)
+/**
+ * Distance fog and height fog. [mode] is how distance fog grows: [EXP2] (the old one), [EXP] or [LINEAR] (from [start] to [end]).
+ * [height] above 0 adds fog that lies low: thickest at [heightBase], thinner upwards by [heightFalloff].
+ */
+data class SceneFog(
+    val color: FloatArray, val density: Float,
+    val mode: Int = EXP2, val start: Float = 10f, val end: Float = 60f,
+    val height: Float = 0f, val heightBase: Float = 0f, val heightFalloff: Float = 0.2f
+) {
+    /** What a scene file or a patch writes. Keys at their old meaning are left out. */
+    fun toMap(): LinkedHashMap<String, Any?> {
+        val m = linkedMapOf<String, Any?>("color" to color.take(3), "density" to density)
+        if (mode == EXP) m["mode"] = "exp"
+        if (mode == LINEAR) { m["mode"] = "linear"; m["start"] = start; m["end"] = end }
+        if (height > 0f) { m["height"] = height; m["heightBase"] = heightBase; m["heightFalloff"] = heightFalloff }
+        return m
+    }
+
+    companion object {
+        const val EXP2 = 0
+        const val EXP = 1
+        const val LINEAR = 2
+    }
+}
 
 class SceneModelSpec(
     val src: String, val rotate: FloatArray?, val center: String, val fit: Float, val scale: Float,
@@ -547,9 +570,21 @@ object SceneParser {
     fun fog(v: Any?): SceneFog? {
         val m = v as? Map<*, *> ?: return null
         val d = SceneValues.num(m["density"], 0.05f).coerceIn(0f, 10f)
-        if (d <= 0f) return null
+        val height = SceneValues.num(m["height"], 0f).coerceIn(0f, 10f)
+        if (d <= 0f && height <= 0f) return null
         val c = SceneValues.color(m["color"], floatArrayOf(0f, 0f, 0f, 1f))
-        return SceneFog(floatArrayOf(c[0], c[1], c[2]), d)
+        val mode = when ((m["mode"] as? String)?.lowercase()) {
+            "exp" -> SceneFog.EXP
+            "linear" -> SceneFog.LINEAR
+            else -> SceneFog.EXP2
+        }
+        val start = SceneValues.num(m["start"], 10f).coerceIn(0f, 100000f)
+        val end = SceneValues.num(m["end"], 60f).coerceIn(start + 0.1f, 200000f)
+        return SceneFog(
+            floatArrayOf(c[0], c[1], c[2]), d, mode, start, end, height,
+            SceneValues.num(m["heightBase"], 0f).coerceIn(-100000f, 100000f),
+            SceneValues.num(m["heightFalloff"], 0.2f).coerceIn(0.001f, 10f)
+        )
     }
 
     fun lights(v: Any?): List<SceneLight> = (v as? List<*>)?.mapNotNull { SceneLight.parse(it) }?.take(MAX_LIGHTS) ?: emptyList()
