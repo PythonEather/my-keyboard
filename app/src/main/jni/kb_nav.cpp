@@ -53,6 +53,10 @@ struct Nav {
     std::mutex mu;  // guards the geometry, the navmesh, the query object and err
     std::vector<float> verts;  // x y z
     std::vector<int> tris;     // three per triangle
+    std::vector<float> blockers;  // 10 per solid box (addBlockers)
+    std::vector<float> areas;     // addAreas records
+    std::vector<float> links;     // 9 per link (addLinks)
+    float costs[8] = {1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f};
     dtNavMesh* mesh = nullptr;
     dtNavMeshQuery* query = nullptr;
     std::string err;
@@ -199,12 +203,87 @@ bool clear(Nav& n) {
     if (n.state.load() == kBaking) return false;
     std::vector<float>().swap(n.verts);
     std::vector<int>().swap(n.tris);
+    std::vector<float>().swap(n.blockers);
+    std::vector<float>().swap(n.areas);
+    std::vector<float>().swap(n.links);
     return true;
+}
+
+int addBlockers(Nav& n, const float* d, int count) {
+    if (!d || count < 1) return -1;
+    std::lock_guard<std::mutex> lk(n.mu);
+    if (n.state.load() == kBaking) return -2;
+    if (static_cast<long long>(n.blockers.size() / 10) + count > Limits::kMaxBoxes) return -3;
+    for (int i = 0; i < count * 10; i++) if (!fin(d[i])) return -1;
+    n.blockers.insert(n.blockers.end(), d, d + static_cast<size_t>(count) * 10);
+    return 0;
+}
+
+int addAreas(Nav& n, const float* d, int len) {
+    if (!d || len < 8 || len > 100000) return -1;
+    for (int i = 0; i < len; i++) if (!fin(d[i])) return -1;
+    for (int i = 0; i < len;) {
+        if (i + 2 > len) return -1;
+        const int area = static_cast<int>(d[i]), nc = static_cast<int>(d[i + 1]);
+        if (!(area == 0 || (area >= 2 && area <= 4)) || nc < 3 || nc > 16 || i + 2 + nc * 2 > len) return -1;
+        i += 2 + nc * 2;
+    }
+    std::lock_guard<std::mutex> lk(n.mu);
+    if (n.state.load() == kBaking) return -2;
+    n.areas.insert(n.areas.end(), d, d + len);
+    return 0;
+}
+
+int addLinks(Nav& n, const float* d, int count) {
+    if (!d || count < 1 || count > 1024) return -1;
+    for (int i = 0; i < count * 9; i++) if (!fin(d[i])) return -1;
+    for (int i = 0; i < count; i++) {
+        const float r = d[i * 9 + 6];
+        const int area = static_cast<int>(d[i * 9 + 7]);
+        if (r <= 0.f || r > 50.f || area < 5 || area > 7) return -1;
+    }
+    std::lock_guard<std::mutex> lk(n.mu);
+    if (n.state.load() == kBaking) return -2;
+    if (n.links.size() / 9 + static_cast<size_t>(count) > 1024) return -3;
+    n.links.insert(n.links.end(), d, d + static_cast<size_t>(count) * 9);
+    return 0;
+}
+
+void setCosts(Nav& n, const float* c, int count) {
+    if (!c) return;
+    std::lock_guard<std::mutex> lk(n.mu);
+    for (int i = 1; i < 8 && i < count; i++) n.costs[i] = clampF(c[i], 0.1f, 100.f, 1.f);
 }
 
 // ---------------------------------------------------------------- baking
 
 namespace {
+
+// Marks the drawn zones of one kind (blocked, or the costly ones) over every height.
+void markZones(const Nav& n, rcContext* cx, rcCompactHeightfield& chf, bool blocked) {
+    for (size_t i = 0; i + 2 <= n.areas.size();) {
+        const int area = static_cast<int>(n.areas[i]), nc = static_cast<int>(n.areas[i + 1]);
+        if (nc < 3 || nc > 16 || i + 2 + nc * 2 > n.areas.size()) return;
+        if (blocked == (area == 0)) {
+            float poly[48];
+            for (int k = 0; k < nc; k++) {
+                poly[k * 3] = n.areas[i + 2 + k * 2];
+                poly[k * 3 + 1] = 0.f;
+                poly[k * 3 + 2] = n.areas[i + 3 + k * 2];
+            }
+            rcMarkConvexPolyArea(cx, poly, nc, chf.bmin[1] - 1.f, chf.bmax[1] + 1.f,
+                                 area == 0 ? static_cast<unsigned char>(RC_NULL_AREA) : static_cast<unsigned char>(area), chf);
+        }
+        i += 2 + nc * 2;
+    }
+}
+
+// The area costs, scaled so the cheapest is 1 (Detour's search guess expects no cost below 1).
+void applyCosts(const float* costs, dtQueryFilter& f) {
+    float lo = costs[1];
+    for (int i = 2; i < 8; i++) lo = std::min(lo, costs[i]);
+    for (int i = 1; i < 8; i++) f.setAreaCost(i, costs[i] / lo);
+}
 
 // Everything one tile build allocates; freed when it goes out of scope.
 struct TileBuild {
@@ -287,10 +366,25 @@ bool buildTile(const Nav& n, rcContext& ctx, int tx, int ty, const float* bmin, 
     }
     rcFreeHeightField(b.solid);
     b.solid = nullptr;
+    // solid boxes are marked before the erosion, so the agent radius is kept around them too
+    for (size_t i = 0; i + 10 <= n.blockers.size(); i += 10) {
+        const float* q = &n.blockers[i];
+        const float lo = q[8] - c.height, hi = q[9] - c.climb;
+        if (hi < lo) continue;
+        float poly[12];
+        for (int k = 0; k < 4; k++) {
+            poly[k * 3] = q[k * 2];
+            poly[k * 3 + 1] = 0.f;
+            poly[k * 3 + 2] = q[k * 2 + 1];
+        }
+        rcMarkConvexPolyArea(cx, poly, 4, lo, hi, RC_NULL_AREA, *b.chf);
+    }
+    markZones(n, cx, *b.chf, true);
     if (!rcErodeWalkableArea(cx, cfg.walkableRadius, *b.chf)) {
         err = "could not erode the walkable area";
         return false;
     }
+    markZones(n, cx, *b.chf, false);
     if (!rcBuildDistanceField(cx, *b.chf)) {
         err = "could not build the distance field";
         return false;
@@ -350,6 +444,29 @@ bool buildTile(const Nav& n, rcContext& ctx, int tx, int ty, const float* bmin, 
     p.cs = cfg.cs;
     p.ch = cfg.ch;
     p.buildBvTree = true;
+    // Detour keeps only the links that start inside this tile
+    const int nl = static_cast<int>(n.links.size() / 9);
+    std::vector<float> ov(static_cast<size_t>(nl) * 6), orad(static_cast<size_t>(nl));
+    std::vector<unsigned short> ofl(static_cast<size_t>(nl), 1);
+    std::vector<unsigned char> oar(static_cast<size_t>(nl)), odir(static_cast<size_t>(nl));
+    std::vector<unsigned int> oid(static_cast<size_t>(nl));
+    for (int i = 0; i < nl; i++) {
+        const float* l = &n.links[static_cast<size_t>(i) * 9];
+        for (int k = 0; k < 6; k++) ov[static_cast<size_t>(i) * 6 + k] = l[k];
+        orad[i] = l[6];
+        oar[i] = static_cast<unsigned char>(l[7]);
+        odir[i] = l[8] != 0.f ? DT_OFFMESH_CON_BIDIR : 0;
+        oid[i] = static_cast<unsigned int>(i + 1);
+    }
+    if (nl > 0) {
+        p.offMeshConVerts = ov.data();
+        p.offMeshConRad = orad.data();
+        p.offMeshConFlags = ofl.data();
+        p.offMeshConAreas = oar.data();
+        p.offMeshConDir = odir.data();
+        p.offMeshConUserID = oid.data();
+        p.offMeshConCount = nl;
+    }
     if (!dtCreateNavMeshData(&p, data, dataSize)) {
         err = "could not make the navmesh data of a tile";
         return false;
@@ -466,6 +583,23 @@ bool buildAll(Nav& n, dtNavMesh** out, std::string& err) {
     return true;
 }
 
+void countMesh(Nav& n) {
+    int tiles = 0, polys = 0;
+    long bytes = 0;
+    const dtNavMesh* mesh = n.mesh;
+    for (int i = 0; mesh && i < mesh->getMaxTiles(); i++) {
+        const dtMeshTile* t = mesh->getTile(i);
+        if (t && t->header) {
+            tiles++;
+            polys += t->header->polyCount;
+            bytes += t->dataSize;
+        }
+    }
+    n.meshTiles = tiles;
+    n.meshPolys = polys;
+    n.meshBytes = bytes;
+}
+
 void bakeJob(Ref r) {
     Nav& n = *r;
     const auto t0 = std::chrono::steady_clock::now();
@@ -498,19 +632,7 @@ void bakeJob(Ref r) {
     if (n.mesh) dtFreeNavMesh(n.mesh);
     n.mesh = mesh;
     n.query = q;
-    int tiles = 0, polys = 0;
-    long bytes = 0;
-    for (int i = 0; i < mesh->getMaxTiles(); i++) {
-        const dtMeshTile* t = static_cast<const dtNavMesh*>(mesh)->getTile(i);
-        if (t && t->header) {
-            tiles++;
-            polys += t->header->polyCount;
-            bytes += t->dataSize;
-        }
-    }
-    n.meshTiles = tiles;
-    n.meshPolys = polys;
-    n.meshBytes = bytes;
+    countMesh(n);
     n.bakeMs = ms;
     n.err.clear();
     n.state = kReady;
@@ -575,6 +697,239 @@ std::string error(Nav& n) {
     return n.err;
 }
 
+// ---------------------------------------------------------------- saving
+
+namespace {
+
+struct SaveHead {
+    char magic[4];
+    int version;
+    dtNavMeshParams params;
+    int maxNodes;
+    int tiles;
+};
+
+// A saved file may come from somebody else's plugin: every count and index of a tile is checked before Detour reads it.
+bool tileOk(const unsigned char* data, int size) {
+    if (size < static_cast<int>(sizeof(dtMeshHeader))) return false;
+    dtMeshHeader h;
+    std::memcpy(&h, data, sizeof(h));
+    if (h.magic != DT_NAVMESH_MAGIC || h.version != DT_NAVMESH_VERSION) return false;
+    const int big = 1 << 20;
+    const int counts[] = {h.polyCount, h.vertCount, h.maxLinkCount, h.detailMeshCount, h.detailVertCount, h.detailTriCount, h.bvNodeCount};
+    for (int v : counts) if (v < 0 || v > big) return false;
+    const int cons = h.offMeshConCount;
+    if (h.maxLinkCount < 1 || cons < 0 || cons > 1024 || cons > h.polyCount || h.offMeshBase != h.polyCount - cons ||
+        h.detailMeshCount != h.offMeshBase) return false;
+    const long long sizes[] = {
+        dtAlign4(sizeof(dtMeshHeader)),
+        dtAlign4(static_cast<int>(sizeof(float)) * 3 * h.vertCount),
+        dtAlign4(static_cast<int>(sizeof(dtPoly)) * h.polyCount),
+        dtAlign4(static_cast<int>(sizeof(dtLink)) * h.maxLinkCount),
+        dtAlign4(static_cast<int>(sizeof(dtPolyDetail)) * h.detailMeshCount),
+        dtAlign4(static_cast<int>(sizeof(float)) * 3 * h.detailVertCount),
+        dtAlign4(4 * h.detailTriCount),
+        dtAlign4(static_cast<int>(sizeof(dtBVNode)) * h.bvNodeCount),
+        dtAlign4(static_cast<int>(sizeof(dtOffMeshConnection)) * cons),
+    };
+    long long want = 0;
+    for (long long v : sizes) want += v;
+    if (want != size) return false;
+    const unsigned char* at = data + sizes[0] + sizes[1];
+    const dtPoly* polys = reinterpret_cast<const dtPoly*>(at);
+    at += sizes[2] + sizes[3];
+    const dtPolyDetail* details = reinterpret_cast<const dtPolyDetail*>(at);
+    at += sizes[4] + sizes[5];
+    const unsigned char* tris = at;
+    at += sizes[6];
+    const dtBVNode* nodes = reinterpret_cast<const dtBVNode*>(at);
+    at += sizes[7];
+    const dtOffMeshConnection* links = reinterpret_cast<const dtOffMeshConnection*>(at);
+    for (int i = 0; i < cons; i++)
+        if (links[i].poly < h.offMeshBase || links[i].poly >= h.polyCount) return false;
+    for (int i = h.offMeshBase; i < h.polyCount; i++) {
+        const dtPoly& p = polys[i];
+        if (p.vertCount != 2 || p.getType() != DT_POLYTYPE_OFFMESH_CONNECTION) return false;
+        if (p.verts[0] >= h.vertCount || p.verts[1] >= h.vertCount) return false;
+    }
+    for (int i = 0; i < h.offMeshBase; i++) {
+        const dtPoly& p = polys[i];
+        if (p.vertCount < 3 || p.vertCount > DT_VERTS_PER_POLYGON || p.getType() != DT_POLYTYPE_GROUND) return false;
+        for (int j = 0; j < p.vertCount; j++) {
+            if (p.verts[j] >= h.vertCount) return false;
+            if (!(p.neis[j] & DT_EXT_LINK) && p.neis[j] > h.polyCount) return false;
+        }
+        const dtPolyDetail& d = details[i];
+        if (static_cast<long long>(d.vertBase) + d.vertCount > h.detailVertCount) return false;
+        if (static_cast<long long>(d.triBase) + d.triCount > h.detailTriCount) return false;
+        for (unsigned int t = d.triBase; t < d.triBase + d.triCount; t++)
+            for (int k = 0; k < 3; k++)
+                if (tris[t * 4 + k] >= p.vertCount + d.vertCount) return false;
+    }
+    for (int i = 0; i < h.bvNodeCount; i++) {
+        const int v = nodes[i].i;
+        if (v >= 0 ? v >= h.offMeshBase : static_cast<long long>(i) - v > h.bvNodeCount) return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+std::vector<unsigned char> save(Nav& n) {
+    std::vector<unsigned char> out;
+    std::lock_guard<std::mutex> lk(n.mu);
+    if (!n.mesh) return out;
+    const dtNavMesh* mesh = n.mesh;
+    SaveHead head;
+    std::memset(&head, 0, sizeof(head));
+    std::memcpy(head.magic, "KBNV", 4);
+    head.version = 1;
+    head.params = *mesh->getParams();
+    head.maxNodes = n.cfg.maxNodes;
+    head.tiles = n.meshTiles;
+    const unsigned char* hp = reinterpret_cast<const unsigned char*>(&head);
+    out.insert(out.end(), hp, hp + sizeof(head));
+    for (int i = 0; i < mesh->getMaxTiles(); i++) {
+        const dtMeshTile* t = mesh->getTile(i);
+        if (!t || !t->header || t->dataSize <= 0) continue;
+        const int size = t->dataSize;
+        const unsigned char* sp = reinterpret_cast<const unsigned char*>(&size);
+        out.insert(out.end(), sp, sp + sizeof(size));
+        out.insert(out.end(), t->data, t->data + size);
+    }
+    return out;
+}
+
+int load(Nav& n, const unsigned char* data, size_t len) {
+    SaveHead head;
+    if (!data || len < sizeof(head)) return -1;
+    std::memcpy(&head, data, sizeof(head));
+    const dtNavMeshParams& p = head.params;
+    if (std::memcmp(head.magic, "KBNV", 4) != 0 || head.version != 1) return -1;
+    if (!fin3(p.orig) || !fin(p.tileWidth) || !fin(p.tileHeight) || p.tileWidth <= 0.f || p.tileHeight <= 0.f) return -1;
+    if (p.maxTiles < 1 || p.maxTiles > Limits::kMaxTiles || p.maxPolys < 1 || p.maxPolys > (1 << 22)) return -1;
+    if (head.tiles < 1 || head.tiles > p.maxTiles) return -1;
+    std::lock_guard<std::mutex> lk(n.mu);
+    if (n.state.load() == kBaking) return -2;
+    dtNavMesh* mesh = dtAllocNavMesh();
+    if (!mesh || dtStatusFailed(mesh->init(&p))) {
+        if (mesh) dtFreeNavMesh(mesh);
+        return -1;
+    }
+    size_t at = sizeof(head);
+    for (int i = 0; i < head.tiles; i++) {
+        int size = 0;
+        if (len - at < sizeof(size)) { dtFreeNavMesh(mesh); return -1; }
+        std::memcpy(&size, data + at, sizeof(size));
+        at += sizeof(size);
+        if (size <= 0 || static_cast<size_t>(size) > len - at) { dtFreeNavMesh(mesh); return -1; }
+        unsigned char* tile = static_cast<unsigned char*>(dtAlloc(size, DT_ALLOC_PERM));
+        if (!tile) { dtFreeNavMesh(mesh); return -1; }
+        std::memcpy(tile, data + at, static_cast<size_t>(size));
+        at += static_cast<size_t>(size);
+        if (!tileOk(tile, size) || dtStatusFailed(mesh->addTile(tile, size, DT_TILE_FREE_DATA, 0, nullptr))) {
+            dtFree(tile);
+            dtFreeNavMesh(mesh);
+            return -1;
+        }
+    }
+    const int nodes = clampTo(head.maxNodes, 256, 65535);
+    dtNavMeshQuery* q = dtAllocNavMeshQuery();
+    if (!q || dtStatusFailed(q->init(mesh, nodes))) {
+        if (q) dtFreeNavMeshQuery(q);
+        dtFreeNavMesh(mesh);
+        return -1;
+    }
+    if (n.query) dtFreeNavMeshQuery(n.query);
+    if (n.mesh) dtFreeNavMesh(n.mesh);
+    n.mesh = mesh;
+    n.query = q;
+    n.cfg.maxNodes = nodes;
+    countMesh(n);
+    n.err.clear();
+    n.state = kReady;
+    return 0;
+}
+
+int rebake(Nav& n, float minx, float minz, float maxx, float maxz) {
+    if (!fin(minx) || !fin(minz) || !fin(maxx) || !fin(maxz) || maxx < minx || maxz < minz) return -1;
+    std::lock_guard<std::mutex> lk(n.mu);
+    if (n.state.load() == kBaking) return -2;
+    const int nv = static_cast<int>(n.verts.size() / 3);
+    if (!n.mesh || nv < 3 || n.tris.size() < 3) return -1;
+    const Config& c = n.cfg;
+    const dtNavMeshParams params = *n.mesh->getParams();
+    const int ts = clampTo(static_cast<int>(std::lround(params.tileWidth / c.cell)), 16, 256);
+    const float tcs = ts * c.cell;
+    if (std::fabs(tcs - params.tileWidth) > 0.01f) return -1;  // the settings changed since the bake
+    float bmin[3], bmax[3];
+    rcCalcBounds(n.verts.data(), nv, bmin, bmax);
+    bmin[1] -= 0.5f;
+    bmax[1] += c.height + 0.5f;
+    bmin[0] = params.orig[0];
+    bmin[2] = params.orig[2];
+    const float bw = (static_cast<int>(std::ceil(c.radius / c.cell)) + 3) * c.cell;
+    const int x0 = std::max(0, static_cast<int>(std::floor((minx - bw - bmin[0]) / tcs)));
+    const int x1 = static_cast<int>(std::floor((maxx + bw - bmin[0]) / tcs));
+    const int z0 = std::max(0, static_cast<int>(std::floor((minz - bw - bmin[2]) / tcs)));
+    const int z1 = static_cast<int>(std::floor((maxz + bw - bmin[2]) / tcs));
+    if (x1 < x0 || z1 < z0) return 0;
+    if (static_cast<long long>(x1 - x0 + 1) * (z1 - z0 + 1) > 64) return -4;
+    rcContext ctx(false);
+    std::string err;
+    int done = 0;
+    for (int ty = z0; ty <= z1; ty++) {
+        for (int tx = x0; tx <= x1; tx++) {
+            const float lx = bmin[0] + tx * tcs - bw, hx = bmin[0] + (tx + 1) * tcs + bw;
+            const float lz = bmin[2] + ty * tcs - bw, hz = bmin[2] + (ty + 1) * tcs + bw;
+            std::vector<int> list;
+            for (size_t t = 0; t + 3 <= n.tris.size(); t += 3) {
+                const float* a = &n.verts[static_cast<size_t>(n.tris[t]) * 3];
+                const float* b = &n.verts[static_cast<size_t>(n.tris[t + 1]) * 3];
+                const float* d = &n.verts[static_cast<size_t>(n.tris[t + 2]) * 3];
+                if (std::max(a[0], std::max(b[0], d[0])) < lx || std::min(a[0], std::min(b[0], d[0])) > hx) continue;
+                if (std::max(a[2], std::max(b[2], d[2])) < lz || std::min(a[2], std::min(b[2], d[2])) > hz) continue;
+                list.insert(list.end(), n.tris.begin() + t, n.tris.begin() + t + 3);
+            }
+            unsigned char* data = nullptr;
+            int size = 0;
+            if (!list.empty() && !buildTile(n, ctx, tx, ty, bmin, bmax, ts, list, &data, &size, err)) {
+                countMesh(n);
+                return -3;
+            }
+            const dtTileRef old = n.mesh->getTileRefAt(tx, ty, 0);
+            if (old) n.mesh->removeTile(old, nullptr, nullptr);
+            if (data && dtStatusFailed(n.mesh->addTile(data, size, DT_TILE_FREE_DATA, 0, nullptr))) {
+                dtFree(data);
+                countMesh(n);
+                return -3;
+            }
+            done++;
+        }
+    }
+    countMesh(n);
+    return done;
+}
+
+void polygons(Nav& n, std::vector<float>& out) {
+    std::lock_guard<std::mutex> lk(n.mu);
+    const dtNavMesh* mesh = n.mesh;
+    for (int i = 0; mesh && i < mesh->getMaxTiles(); i++) {
+        const dtMeshTile* t = mesh->getTile(i);
+        if (!t || !t->header) continue;
+        for (int k = 0; k < t->header->polyCount && out.size() < 600000; k++) {
+            const dtPoly& poly = t->polys[k];
+            if (poly.getType() != DT_POLYTYPE_GROUND) continue;
+            out.push_back(static_cast<float>(poly.vertCount));
+            out.push_back(static_cast<float>(poly.getArea()));
+            for (int v = 0; v < poly.vertCount; v++) {
+                const float* q = &t->verts[poly.verts[v] * 3];
+                out.insert(out.end(), q, q + 3);
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------- queries
 
 namespace {
@@ -588,7 +943,7 @@ float segLen(const float* a, const float* b) {
 
 }  // namespace
 
-int find(Nav& n, const float* start, const float* goal, const float* ext, int maxPoints, float* points, int* count, float* length) {
+int find(Nav& n, const float* start, const float* goal, const float* ext, int maxPoints, float* points, int* count, float* length, unsigned char* kinds) {
     *count = 0;
     *length = 0.f;
     if (!fin3(start) || !fin3(goal) || !extentsOk(ext) || !points || maxPoints < 2) return kBadArg;
@@ -596,6 +951,7 @@ int find(Nav& n, const float* start, const float* goal, const float* ext, int ma
     std::lock_guard<std::mutex> lk(n.mu);
     if (!n.mesh || !n.query) return kNotReady;
     dtQueryFilter filter;
+    applyCosts(n.costs, filter);
     dtPolyRef sref = 0, eref = 0;
     float sp[3] = {0, 0, 0}, ep[3] = {0, 0, 0};
     n.query->findNearestPoly(start, ext, &filter, &sref, sp);
@@ -621,6 +977,11 @@ int find(Nav& n, const float* start, const float* goal, const float* ext, int ma
     float len = 0.f;
     for (int i = 0; i < ns; i++) {
         std::memcpy(points + i * 3, &straight[static_cast<size_t>(i) * 3], 3 * sizeof(float));
+        if (kinds) {
+            unsigned char area = 0;
+            if (flags[static_cast<size_t>(i)] & DT_STRAIGHTPATH_OFFMESH_CONNECTION) n.mesh->getPolyArea(refs[static_cast<size_t>(i)], &area);
+            kinds[i] = area;
+        }
         if (i > 0) len += segLen(points + (i - 1) * 3, points + i * 3);
     }
     *count = ns;
@@ -633,6 +994,7 @@ bool nearest(Nav& n, const float* pos, const float* ext, float* out) {
     std::lock_guard<std::mutex> lk(n.mu);
     if (!n.mesh || !n.query) return false;
     dtQueryFilter filter;
+    applyCosts(n.costs, filter);
     dtPolyRef ref = 0;
     float pt[3] = {0, 0, 0};
     n.query->findNearestPoly(pos, ext, &filter, &ref, pt);
@@ -646,6 +1008,7 @@ bool randomPoint(Nav& n, const float* pos, float radius, const float* ext, float
     std::lock_guard<std::mutex> lk(n.mu);
     if (!n.mesh || !n.query) return false;
     dtQueryFilter filter;
+    applyCosts(n.costs, filter);
     dtPolyRef ref = 0;
     float pt[3] = {0, 0, 0};
     if (radius <= 0.f || !std::isfinite(radius)) {
@@ -680,6 +1043,7 @@ int walk(Nav& n, const float* start, const float* goal, const float* ext, float*
     std::lock_guard<std::mutex> lk(n.mu);
     if (!n.mesh || !n.query) return kNotReady;
     dtQueryFilter filter;
+    applyCosts(n.costs, filter);
     dtPolyRef sref = 0;
     float sp[3] = {0, 0, 0};
     n.query->findNearestPoly(start, ext, &filter, &sref, sp);

@@ -387,6 +387,23 @@ end
 
 Limits: 4 navmeshes per mod, 3 million vertices and 3 million triangles per navmesh, 20000 boxes per call, 512 points per path. A search is small next to a frame, but search when the target moved, not on every frame, and for many bots let a few of them search each frame. A big map wants a bigger `cell`. Check `kb.supports("nav")`.
 
+### Studio navigation, saved bakes, links and zones (12.3.0 beta 43)
+
+Open **Nav** in the Studio's top bar. It shows a top-down map of a saved scene file. **Bake** builds a soldier and a tank navmesh and saves them in `nav/<scene>.json`, apart from the drawings. Draw blocked, mud, water and road zones, jump, ladder and door links, and waypoints. Give objects a role (auto, ground, block, ignore). Mark moving units **ignore**. Bake again after you move things.
+
+```lua
+local nav = kb.nav.load("nav/main.json", "soldier")      -- ready at once, no bake at start
+local r = kb.nav.find(nav, { 0, 0, 0 }, { 10, 0, 8 })
+for _, l in ipairs(r.links or {}) do end                  -- l.kind ("jump", "ladder", "door"), l.from, l.to
+kb.terrainDig("terrain/hills.json", 4, 4, 2, 1)
+kb.nav.rebake(nav, 4, 4, 3)                               -- only the tiles the circle touches
+local graph, ids = kb.path.load("nav/main.json")          -- the waypoints from the Path tool (Lua)
+```
+
+- `kb.nav.points(path)` gives `{ points, links }` of the waypoints; the link numbers start at 1.
+- `rebake` also works on a navmesh your code built with `addMesh`. It runs on the script thread, so call it after a dig, not every frame.
+- A terrain placed with a `rot` is baked unturned. Check `kb.supports("navBake")`.
+
 ## Terrain noise (`kb.fnl`, Lua and JavaScript, 12.2.0 beta 74)
 
 Noise for terrain, caves, clouds and textures, by [FastNoiseLite](https://github.com/Auburn/FastNoiseLite) (MIT): OpenSimplex2, OpenSimplex2S, Cellular (Voronoi), Perlin, value and cubic value noise, with fractals (fBm, ridged, ping-pong) and domain warp. It is plain Java inside the app, so nothing is loaded and `kb.supports("fnl")` is `true`. `kb.noise` and `kb.noiseGrid` stay as they are; `kb.fnl` makes other numbers than they do, not the same ones.

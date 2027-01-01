@@ -13,7 +13,7 @@ MCP (Model Context Protocol) lets an AI assistant call tools on your phone. Pock
 - A wrong token gets 401. After 10 wrong tokens in a minute every request gets 429 for the rest of the minute.
 - Tools that change a project work only while **Write** is on (MCP page, off by default). The public link goes through the PocketLight relay.
 - Team slots: the user can make up to 4 slots on the MCP page (A to D). Each slot has its own link, `/<slot token>/mcp`, and its own token. The first call on a slot is a request that the user accepts or rejects. A slot holds permissions: **scripts**, **scenes**, **assets** and **play**, and each permission belongs to one slot at a time. A slot sees only the tools its permissions allow, a refused call answers `E_DENIED`, and the slot's name goes on its notes, tasks and file locks. The main link is not a slot and keeps full access. The team tools (`team_board`, `post_note`, `read_notes`, `add_task`, `claim_task`, `set_task`) change only the team board, never a project, and need no Write switch.
-- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity, terrain), `edit_object`, `add_object`, `make_terrain`, `import_heightmap`, `edit_terrain`, `reset_dug_terrain` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `mesh_edit`, `make_texture`, `generate_texture`, `stamp_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound`, `voice_line`, `voice_feedback`, `voice_clear` and `import_texture`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod`, `restore_mod` and `export_apk`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.
+- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity, terrain), `edit_object`, `add_object`, `make_terrain`, `import_heightmap`, `edit_terrain`, `reset_dug_terrain`, `nav_setup`, `nav_draw`, `nav_bake` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `mesh_edit`, `make_texture`, `generate_texture`, `stamp_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound`, `voice_line`, `voice_feedback`, `voice_clear` and `import_texture`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod`, `restore_mod` and `export_apk`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.
 
 Test from Termux:
 
@@ -51,6 +51,10 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `set_camera_25d` | Set a 2.5D camera (changes a project) |
 | `place_tile_map` | Place a tile map (changes a project) |
 | `scene_pick` | Test tap picking (read-only) |
+| `nav_info` | Read the navigation setup (read-only) |
+| `nav_setup` | Set up navigation (changes a project) |
+| `nav_draw` | Draw navigation zones, links and paths (changes a project) |
+| `nav_bake` | Bake the navmesh (changes a project) |
 | `set_controls` | set controls (changes a project) |
 | `audio_kit` | Positional audio reference (read-only) |
 | `path_kit` | Pathfinding reference (read-only) |
@@ -893,6 +897,292 @@ Arguments (JSON schema):
       "type": "string"
     }
   }
+}
+```
+
+### `set_camera_25d`
+
+Sets the fixed 2.5D corner view of a scene file. x, y, z is the point looked at and size the width of the level. Needs the Write switch.
+
+Call it once after the level is built.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "x": {
+      "type": "number"
+    },
+    "y": {
+      "type": "number"
+    },
+    "z": {
+      "type": "number"
+    },
+    "size": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "project",
+    "path"
+  ]
+}
+```
+
+### `place_tile_map`
+
+Adds an 8 by 8 tile map of 3D blocks to a scene file. rows is 8 texts of 8 letters: g grass, p path, w water, W wall, h hill. Needs the Write switch.
+
+Each tile is 2 units wide; the map is centred on the origin.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "project",
+    "path",
+    "rows"
+  ]
+}
+```
+
+### `scene_pick`
+
+Says which object of a scene file is under the point x, y of a view of width by height, seen by the file's camera.
+
+The same test as kb.scenePick in a game.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "x": {
+      "type": "number"
+    },
+    "y": {
+      "type": "number"
+    },
+    "width": {
+      "type": "integer"
+    },
+    "height": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "project",
+    "path"
+  ]
+}
+```
+
+### `nav_info`
+
+Shows the navmesh settings, bake state, zones, links, waypoints and object roles of a scene file.
+
+path is the scene file, such as scenes/main.json. The drawings and bakes are kept in nav/<scene>.json.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project",
+    "path"
+  ]
+}
+```
+
+### `nav_setup`
+
+Sets the agent size of soldier or tank bakes, the path costs of mud, water and road, and the role of objects. Needs the Write switch.
+
+roles is {"object id": "auto" | "ground" | "block" | "ignore"}. Mark moving units ignore, or they block the ground where they stand.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "unit": {
+      "type": "string"
+    },
+    "radius": {
+      "type": "number"
+    },
+    "height": {
+      "type": "number"
+    },
+    "climb": {
+      "type": "number"
+    },
+    "slope": {
+      "type": "number"
+    },
+    "cell": {
+      "type": "number"
+    },
+    "mud": {
+      "type": "number"
+    },
+    "water": {
+      "type": "number"
+    },
+    "road": {
+      "type": "number"
+    },
+    "roles": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "project",
+    "path"
+  ]
+}
+```
+
+### `nav_draw`
+
+Adds or removes a blocked or costly zone, a jump, ladder or door link, or a waypoint. Needs the Write switch.
+
+action is add_zone (kind block, mud, water or road; points), add_link (kind jump, ladder or door; from, to), add_point (at, optional join), join (index, join) or remove (kind zone, link or point; index).
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "action": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "points": {
+      "type": "array",
+      "items": {
+        "type": "array"
+      }
+    },
+    "from": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "to": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "two_way": {
+      "type": "boolean"
+    },
+    "at": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "join": {
+      "type": "integer"
+    },
+    "index": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "project",
+    "path",
+    "action"
+  ]
+}
+```
+
+### `nav_bake`
+
+Bakes the soldier and tank navmeshes of a scene file on the phone and saves them with the project. Needs the Write switch.
+
+A game loads a bake with kb.nav.load("nav/main.json", "soldier") and does not bake at start. The answer gives polygons, bake time and memory.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "unit": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project",
+    "path"
+  ]
 }
 ```
 

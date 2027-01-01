@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta43
+
+- **Nav page (Studio top bar):** a top-down map of a scene. Bake soldier and tank navmeshes on the phone and save them with the project, so the game does not bake at start.
+- **Draw on the map:** blocked, mud, water and road zones, jump, ladder and door links, and patrol waypoints. Objects can be ground, block or ignore.
+- **Show in 3D scene:** the walkable polygons drawn over the 3D view.
+- **Lua and JavaScript:** `kb.nav.load`, `kb.nav.rebake` (only the tiles around a dug hole) and `kb.nav.points`; `kb.nav.find` now says where the path uses a link. Lua also gets `kb.path.load`.
+- **MCP:** `nav_info`, `nav_setup`, `nav_draw` and `nav_bake`.
+- **Fixed:** Textures → Create no longer crashes.
+
 ## 12.3.0beta42
 
 - **Digging while the game runs:** `kb.terrainDig`, `kb.terrainFill` and `kb.terrainReset`. Holes are saved and come back after a restart.

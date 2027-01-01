@@ -418,7 +418,7 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
             }
 
             val project: @Composable () -> Unit = {
-                Column(Modifier.fillMaxWidth().height(116.dp).background(U_PANEL)) {
+                Column(Modifier.fillMaxWidth().height(if (tab == 1) 156.dp else 116.dp).background(U_PANEL)) {
                     Row(Modifier.fillMaxWidth().padding(3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         UBtn(uiL("Project", "Проект"), tab == 0) { tab = 0 }
                         UBtn(uiL("Create", "Создать"), tab == 1) { tab = 1 }
@@ -449,7 +449,7 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
                                     UBtn(if (vertical) "Down" else "Right", false) { vertical = !vertical }
                                     UBtn(uiL("Gradient", "Градиент"), false) { generate(true) }
                                 }
-                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                                     UText(uiL("Generate", "Создать"))
                                     UBtn(uiL("Variant $seed", "Вариант $seed"), false) { seed++ }
                                     for (preset in TextureGen.PRESETS) UBtn(preset.replace('_', ' '), false, !busy) { generatePreset(preset) }

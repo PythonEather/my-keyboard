@@ -1068,6 +1068,27 @@ private fun SceneViewport(
                     }
                 }
             } else bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Low) }
+            // 12.3.0 beta 43: the baked navmesh drawn over the 3D view ("Show in 3D scene" on the Nav page)
+            val navPolys = StudioNavOverlay.polys?.takeIf { StudioNavOverlay.pluginId == plugin.id }
+            if (navPolys != null) Canvas(Modifier.fillMaxSize()) {
+                @Suppress("UNUSED_VARIABLE") val redraw = camTick + tick + dragging
+                val fr = SceneFrame.of(cameraNow(), vw.toFloat() / vh)
+                val k = size.width / vw
+                var i = 0
+                var drawn = 0
+                while (i + 1 < navPolys.size && drawn < 3000) {
+                    val n = navPolys[i].toInt()
+                    if (n < 3 || i + 2 + n * 3 > navPolys.size) break
+                    val pts = (0 until n).map { c -> StudioGizmo.project(fr, vw, vh, floatArrayOf(navPolys[i + 2 + c * 3], navPolys[i + 3 + c * 3] + 0.05f, navPolys[i + 4 + c * 3])) }
+                    for (c in 0 until n) {
+                        val a = pts[c] ?: continue
+                        val b = pts[(c + 1) % n] ?: continue
+                        drawLine(Color(0xFF40E080), Offset(a[0] * k, a[1] * k), Offset(b[0] * k, b[1] * k), strokeWidth = 1.dp.toPx())
+                    }
+                    i += 2 + n * 3
+                    drawn++
+                }
+            }
             val handlesOf = selected?.let { world.objects[it] }?.takeIf { it.visible && gizmosOn }
             if (handlesOf != null) {
                 Canvas(Modifier.fillMaxSize()) {

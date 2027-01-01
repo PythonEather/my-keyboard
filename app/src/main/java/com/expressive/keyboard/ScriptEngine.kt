@@ -2510,7 +2510,6 @@ object ScriptHost {
         }
         // physics (Jolt): kb.physics.create / addBody / addCharacter / step ..., see PLUGINS.md "Physics". The library is loaded on the first call.
         // navigation meshes (Recast + Detour): kb.nav.create / addMesh / addBoxes / bake / find ..., see POCKETLIGHT.md "Navigation meshes". The library is loaded on the first call.
-        kb["nav"] = PluginNav.api(id)
         // lightmap baker: kb.bake.create / addSurface / addBoxes / addLight / run / status / texture ..., see POCKETLIGHT.md "Lightmap baker". The library is loaded on the first call.
         kb["bake"] = PluginBake.api(id, BakeIo(
             write = { name, bytes -> val f = modFile(ctx, m, name); checkQuota(ctx, m, bytes.size, f); f.writeBytes(bytes) },
@@ -2555,6 +2554,12 @@ object ScriptHost {
                 Terrain.parse(path, text, problems) ?: throw IllegalArgumentException("$fn: " + (problems.firstOrNull() ?: "\"$path\" is not a terrain file"))
             }
         }
+        // 12.3.0 beta 43: kb.nav.load and rebake read the scene, its models and the terrain as it is now (dug holes included)
+        kb["nav"] = PluginNav.api(
+            id, { p -> pluginText(ctx, m, p) },
+            { p -> fileBase64(ctx, m, p)?.let { b -> runCatching { android.util.Base64.decode(b.substringAfter("base64,", b), android.util.Base64.DEFAULT) }.getOrNull() } },
+            { p -> runCatching { terrain("nav", p) }.getOrNull() }
+        )
         // where the terrain object stands: { pos = {x, y, z}, scale = {x, y, z} or one number }, as in the scene
         fun placeOf(v: Any?): Pair<FloatArray, FloatArray> {
             val o = fromJs(v) as? Map<*, *>
@@ -2628,7 +2633,7 @@ object ScriptHost {
         def(kb, "supports") { a ->
             when (str(a, 0)) {
                 "shader", "postEffect" -> ModShaders.supported
-                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "terrainNormal", "terrainDig", "qualityTiers", "uiKit", "positionalAudio", "saveData", "animMachine", "particles3d", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "sceneLod", "screenOrientation" -> true
+                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "terrainNormal", "terrainDig", "navBake", "qualityTiers", "uiKit", "positionalAudio", "saveData", "animMachine", "particles3d", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "sceneLod", "screenOrientation" -> true
                 "labelBlur" -> android.os.Build.VERSION.SDK_INT >= 31
                 "particles", "keyEffects", "pointer" -> true
                 "sensors" -> ModSensors.available(ctx)

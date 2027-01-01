@@ -359,6 +359,14 @@ do
             end,
             graph = function() return setmetatable({ id = graphNew() }, Graph) end
         }
+        -- the waypoints drawn in the Studio (Nav > Path tool): local graph, ids = kb.path.load("nav/level.json")
+        kb.path.load = function(file)
+            local data = kb.nav.points(file)
+            local graph, ids = kb.path.graph(), {}
+            for i, p in ipairs(data.points) do ids[i] = graph:node(p[1], p[2], p[3]) end
+            for _, l in ipairs(data.links) do graph:link(ids[l[1]], ids[l[2]]) end
+            return graph, ids
+        end
     end
 end
 

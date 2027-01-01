@@ -28,6 +28,14 @@ internal object NavNative {
     @JvmStatic external fun randomPoint(h: Long, input: FloatArray, out: FloatArray): Boolean
     @JvmStatic external fun walk(h: Long, input: FloatArray, out: FloatArray): Int
     @JvmStatic external fun stats(h: Long, out: IntArray)
+    @JvmStatic external fun addBlockers(h: Long, data: FloatArray, count: Int): Int
+    @JvmStatic external fun save(h: Long): ByteArray?
+    @JvmStatic external fun load(h: Long, data: ByteArray): Int
+    @JvmStatic external fun polygons(h: Long): FloatArray?
+    @JvmStatic external fun addAreas(h: Long, data: FloatArray): Int
+    @JvmStatic external fun addLinks(h: Long, data: FloatArray, count: Int): Int
+    @JvmStatic external fun setCosts(h: Long, costs: FloatArray)
+    @JvmStatic external fun rebake(h: Long, minx: Float, minz: Float, maxx: Float, maxz: Float): Int
 }
 
 internal class NavWorld(val owner: String, val handle: Long) {
@@ -37,6 +45,8 @@ internal class NavWorld(val owner: String, val handle: Long) {
     var findLogged = 0
     var findFailLogged = 0
     var findSlowLogged = 0
+    /** Set by kb.nav.load: puts the scene as it is now (with dug terrain) back into the navmesh, before a rebake. */
+    var refill: (() -> Unit)? = null
 }
 
 /**
@@ -87,7 +97,10 @@ internal object PluginNav {
     }
 
     /** The `kb.nav` table of one mod. */
-    fun api(pluginId: String): LinkedHashMap<String, Any?> {
+    fun api(
+        pluginId: String, readText: (String) -> String? = { null }, readBytes: (String) -> ByteArray? = { null },
+        terrain: (String) -> Terrain.Data? = { null }
+    ): LinkedHashMap<String, Any?> {
         val p = LinkedHashMap<String, Any?>()
         fun def(name: String, body: (Array<Any?>) -> Any?) {
             p[name] = ScriptBinding(name) { a ->
@@ -96,6 +109,53 @@ internal object PluginNav {
             }
         }
         def("create") { a -> create(pluginId, opts(a, 0)) }
+        // a bake made in the Studio: load("nav/level.json", "soldier") gives a navmesh that is ready at once
+        def("load") { a ->
+            val path = WorldFiles.cleanPath(a.getOrNull(0) as? String ?: "") ?: throw IllegalArgumentException("nav.load(path, unit): path is a nav file such as nav/level.json")
+            val name = a.getOrNull(1) as? String ?: "soldier"
+            val file = NavBake.parse(readText(path)) ?: throw IllegalArgumentException("nav.load: the mod has no navigation file \"$path\"")
+            val unit = file.units[name]?.takeIf { it.baked } ?: throw IllegalStateException("nav.load: \"$path\" has no bake for \"$name\": press Bake in the Studio")
+            if (navs.values.count { it.owner == pluginId } >= MAX_PER_MOD) throw IllegalStateException("nav: at most $MAX_PER_MOD navmeshes per mod, free one with kb.nav.destroy")
+            val h = NavBake.open(unit)
+            if (h == 0L) throw IllegalStateException("nav.load: the saved bake in \"$path\" cannot be read, bake it again")
+            val id = nextId++
+            val w = NavWorld(pluginId, h)
+            NavNative.setCosts(h, file.costs())
+            if (file.scene.isNotEmpty()) w.refill = {
+                val geo = NavBake.sceneGeometry(file.scene, file.roles, unit.climb, readText, readBytes, terrain)
+                NavNative.clear(h)
+                NavBake.fill(h, geo, file, unit)
+            }
+            navs[id] = w
+            ScriptHost.log(pluginId, "nav: loaded $path ($name), ${unit.polygons} polygons" + if (unit.stale) " (the bake is older than the drawings: bake again)" else "")
+            id
+        }
+        // after a dig: rebake(nav, x, z, radius) builds again only the tiles that touch the circle; returns how many
+        def("rebake") { a ->
+            val w = nav(pluginId, a) ?: return@def 0
+            val x = f(a.getOrNull(1), Float.NaN); val z = f(a.getOrNull(2), Float.NaN); val r = f(a.getOrNull(3), 1f).coerceIn(0f, 100f)
+            if (!x.isFinite() || !z.isFinite()) throw IllegalArgumentException("nav.rebake(nav, x, z, radius): x and z are numbers")
+            val t0 = System.nanoTime()
+            w.refill?.invoke()
+            val n = NavNative.rebake(w.handle, x - r, z - r, x + r, z + r)
+            when {
+                n == -1 -> throw IllegalStateException("nav.rebake: no navmesh or no geometry yet (load or bake first)")
+                n == -2 -> throw IllegalStateException("nav.rebake: a bake is running")
+                n == -3 -> throw IllegalStateException("nav.rebake: a tile could not be built")
+                n == -4 -> throw IllegalStateException("nav.rebake: the circle is too big, rebake a smaller one")
+            }
+            ScriptHost.log(pluginId, "nav: rebaked $n tiles in ${(System.nanoTime() - t0) / 1_000_000} ms")
+            n
+        }
+        // the waypoints drawn with the Studio's Path tool: { points = {{x, y, z}, ...}, links = {{a, b}, ...} }, numbers from 1
+        def("points") { a ->
+            val path = WorldFiles.cleanPath(a.getOrNull(0) as? String ?: "") ?: throw IllegalArgumentException("nav.points(path): path is a nav file such as nav/level.json")
+            val file = NavBake.parse(readText(path)) ?: throw IllegalArgumentException("nav.points: the mod has no navigation file \"$path\"")
+            val out = LinkedHashMap<String, Any?>()
+            out["points"] = file.points.map { listOf(it[0], it[1], it[2]) }
+            out["links"] = file.joins.map { listOf(it[0] + 1, it[1] + 1) }
+            out
+        }
         def("destroy") { a ->
             val w = nav(pluginId, a) ?: return@def false
             w.alive = false
@@ -184,7 +244,7 @@ internal object PluginNav {
             val maxPts = ((o["maxPoints"] as? Number)?.toInt() ?: 64).coerceIn(2, 512)
             val input = floatArrayOf(s[0], s[1], s[2], g[0], g[1], g[2], ext[0], ext[1], ext[2])
             val pts = FloatArray(maxPts * 3)
-            val info = FloatArray(2)
+            val info = FloatArray(2 + maxPts)
             val t0 = System.nanoTime()
             val rc = NavNative.find(w.handle, input, maxPts, pts, info)
             val ms = (System.nanoTime() - t0) / 1_000_000.0
@@ -195,6 +255,13 @@ internal object PluginNav {
                 for (i in 0 until count) list.add(listOf(pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2]))
                 val out = LinkedHashMap<String, Any?>()
                 out["points"] = list
+                // where the path goes over a drawn link (jump, ladder, door)
+                val over = ArrayList<Any?>()
+                for (i in 0 until count - 1) {
+                    val area = info[2 + i].toInt()
+                    if (area >= 5) over.add(mapOf("kind" to NavBake.linkName(area), "from" to list[i], "to" to list[i + 1]))
+                }
+                out["links"] = over
                 out["length"] = info[1].toDouble()
                 out["reached"] = rc == 0
                 out["ms"] = ms

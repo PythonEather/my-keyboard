@@ -71,6 +71,70 @@ FN(jint, addBoxes)(JNIEnv* e, jclass, jlong h, jfloatArray data, jint count) {
     return kbn::addBoxes(*n, d.data(), count);
 }
 
+FN(jint, addBlockers)(JNIEnv* e, jclass, jlong h, jfloatArray data, jint count) {
+    kbn::Nav* n = N(h);
+    if (!n || count < 1 || count > kbn::Limits::kMaxBoxes) return -1;
+    std::vector<float> d;
+    if (!floats(e, data, count * 10, d)) return -1;
+    return kbn::addBlockers(*n, d.data(), count);
+}
+
+FN(jint, addAreas)(JNIEnv* e, jclass, jlong h, jfloatArray data) {
+    kbn::Nav* n = N(h);
+    if (!n || !data) return -1;
+    const int len = e->GetArrayLength(data);
+    std::vector<float> d;
+    if (len > 100000 || !floats(e, data, len, d)) return -1;
+    return kbn::addAreas(*n, d.data(), len);
+}
+
+FN(jint, addLinks)(JNIEnv* e, jclass, jlong h, jfloatArray data, jint count) {
+    kbn::Nav* n = N(h);
+    std::vector<float> d;
+    if (!n || count < 1 || count > 1024 || !floats(e, data, count * 9, d)) return -1;
+    return kbn::addLinks(*n, d.data(), count);
+}
+
+FN(void, setCosts)(JNIEnv* e, jclass, jlong h, jfloatArray data) {
+    kbn::Nav* n = N(h);
+    std::vector<float> d;
+    if (n && floats(e, data, 8, d)) kbn::setCosts(*n, d.data(), 8);
+}
+
+FN(jint, rebake)(JNIEnv*, jclass, jlong h, jfloat minx, jfloat minz, jfloat maxx, jfloat maxz) {
+    kbn::Nav* n = N(h);
+    return n ? kbn::rebake(*n, minx, minz, maxx, maxz) : -1;
+}
+
+FN(jbyteArray, save)(JNIEnv* e, jclass, jlong h) {
+    kbn::Nav* n = N(h);
+    if (!n) return nullptr;
+    const std::vector<unsigned char> v = kbn::save(*n);
+    if (v.empty()) return nullptr;
+    jbyteArray out = e->NewByteArray(static_cast<jsize>(v.size()));
+    if (out) e->SetByteArrayRegion(out, 0, static_cast<jsize>(v.size()), reinterpret_cast<const jbyte*>(v.data()));
+    return out;
+}
+
+FN(jint, load)(JNIEnv* e, jclass, jlong h, jbyteArray data) {
+    kbn::Nav* n = N(h);
+    if (!n || !data) return -1;
+    const jsize len = e->GetArrayLength(data);
+    std::vector<unsigned char> v(static_cast<size_t>(len));
+    e->GetByteArrayRegion(data, 0, len, reinterpret_cast<jbyte*>(v.data()));
+    return kbn::load(*n, v.data(), v.size());
+}
+
+FN(jfloatArray, polygons)(JNIEnv* e, jclass, jlong h) {
+    kbn::Nav* n = N(h);
+    if (!n) return nullptr;
+    std::vector<float> v;
+    kbn::polygons(*n, v);
+    jfloatArray out = e->NewFloatArray(static_cast<jsize>(v.size()));
+    if (out && !v.empty()) e->SetFloatArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());
+    return out;
+}
+
 FN(jboolean, clear)(JNIEnv*, jclass, jlong h) {
     kbn::Nav* n = N(h);
     return (n && kbn::clear(*n)) ? JNI_TRUE : JNI_FALSE;
@@ -109,11 +173,16 @@ FN(jint, find)(JNIEnv* e, jclass, jlong h, jfloatArray in, jint maxPts, jfloatAr
     std::vector<float> p(static_cast<size_t>(maxPts) * 3);
     int count = 0;
     float length = 0.f;
-    const int rc = kbn::find(*n, &v[0], &v[3], &v[6], maxPts, p.data(), &count, &length);
+    std::vector<unsigned char> kinds(static_cast<size_t>(maxPts), 0);
+    const int rc = kbn::find(*n, &v[0], &v[3], &v[6], maxPts, p.data(), &count, &length, kinds.data());
     if (rc == kbn::kOk || rc == kbn::kPartial) {
         e->SetFloatArrayRegion(pts, 0, count * 3, p.data());
         const float meta[2] = {static_cast<float>(count), length};
         e->SetFloatArrayRegion(info, 0, 2, meta);
+        if (e->GetArrayLength(info) >= 2 + count) {
+            const std::vector<float> k(kinds.begin(), kinds.begin() + count);
+            if (count > 0) e->SetFloatArrayRegion(info, 2, count, k.data());
+        }
     }
     return rc;
 }

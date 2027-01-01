@@ -285,6 +285,7 @@ internal fun PluginStudioDialog(
     var versionsOpen by remember { mutableStateOf(false) }
     var texturing by remember { mutableStateOf(false) }
     var handTools by remember { mutableStateOf(false) }
+    var navEditing by remember { mutableStateOf(false) }
     // 12.3.0 beta 16: the Atlas editor, shown only for 2D projects
     var atlasEditing by remember { mutableStateOf(false) }
     // 12.2.0 beta 22: the Sound Lab
@@ -786,6 +787,8 @@ internal fun PluginStudioDialog(
             undoButton()
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 pageTabs().forEach { StudioTab(it) }
+                // 12.3.0 beta 43: navigation drawing and baking, in the top bar
+                if (isPkg && editable && loaded) StudioTab(RibbonItem("Nav", Icons.Rounded.Route, navEditing) { navEditing = true })
                 Box {
                     StudioTab(RibbonItem("View", Icons.Rounded.Visibility, viewMenu) { viewMenu = true })
                     KitMenu(viewMenu, { viewMenu = false }) {
@@ -808,6 +811,7 @@ internal fun PluginStudioDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
         MaterialTheme(colorScheme = StudioNewDark, shapes = StudioNewShapes) {
+        if (navEditing) NavDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { navEditing = false })
         if (handTools) HandToolsDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { handTools = false })
         if (texturing) TexturesDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { texturing = false })
         if (atlasEditing) AtlasEditorDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { atlasEditing = false })
@@ -919,6 +923,7 @@ internal fun PluginStudioDialog(
                                 if (history.isNotEmpty()) { tfv = TextFieldValue(history.removeAt(history.lastIndex)); lastPush = 0L }
                             }
                             Act(Icons.Rounded.History, "Versions") { versionsOpen = true }
+                            if (isPkg && loaded) Act(Icons.Rounded.Route, "Nav") { navEditing = true }
                         }
                     }
                     Acts { tabCodes.forEach { code -> Act(tabIcon(code), tabNames[code].orEmpty(), main = tab == code) { tab = code } } }
