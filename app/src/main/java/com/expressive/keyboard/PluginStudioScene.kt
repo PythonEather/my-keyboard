@@ -28,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -322,6 +324,13 @@ private fun SceneViewport(
     var camTick by remember(layerKey) { mutableIntStateOf(0) }
     var animTick by remember(layerKey) { mutableIntStateOf(0) }
     var selected by remember(layerKey) { mutableStateOf<String?>(null) }
+    // 12.3.0 beta 45: Select mode (several objects at once)
+    var multiOn by remember(layerKey) { mutableStateOf(false) }
+    var boxOn by remember(layerKey) { mutableStateOf(false) }
+    var marked by remember(layerKey) { mutableStateOf(emptySet<String>()) }
+    var boxFrom by remember(layerKey) { mutableStateOf<Offset?>(null) }
+    var boxTo by remember(layerKey) { mutableStateOf<Offset?>(null) }
+    val groupUndo = remember(layerKey) { mutableStateListOf<Map<String, Any?>>() }
     var useSceneCamera by remember(layerKey) { mutableStateOf(false) }
     var frame by remember(layerKey) { mutableStateOf<ScenePreview.Frame?>(null) }
     var bitmap by remember(layerKey) { mutableStateOf<ImageBitmap?>(null) }
@@ -476,6 +485,8 @@ private fun SceneViewport(
         if (k != null) GlSupport.resetScene(k, currentSpec)
         holder.snap = null
         selected = null
+        marked = emptySet()
+        groupUndo.clear()
         refresh()
     }
 
@@ -835,6 +846,80 @@ private fun SceneViewport(
     }
 
     /** The object under a finger on the real picture: a ray from the camera through the point against the boxes of the visible objects. */
+    // ---- 12.3.0 beta 45: Select mode
+    /** How far the object reaches from its own position along +X, +Y, +Z: the handles start there. */
+    fun clearOf(o: SceneObject): FloatArray {
+        val b = ScenePreview.objectBox(o, cache)
+        return FloatArray(3) { maxOf(0f, b[3 + it] - o.pos[it]) }
+    }
+
+    fun toggleMulti() {
+        if (multiOn) { multiOn = false; boxOn = false; marked = emptySet(); boxFrom = null; boxTo = null }
+        else { multiOn = true; marked = listOfNotNull(selected).toSet() }
+    }
+
+    /** A tap on an object (in the picture or the list): picks it, or in Select mode adds and removes it. */
+    fun tapped(id: String?) {
+        note = null
+        if (!multiOn) { selected = id; return }
+        if (id == null) return
+        marked = if (id in marked) marked - id else marked + id
+        selected = if (id in marked) id else marked.lastOrNull()
+    }
+
+    /** The marked objects that do not hang on another marked one: moving these moves them all. */
+    fun rootsOf(ids: Set<String>): List<String> = ids.filter { x ->
+        var up = shownNow.objects[x]?.parent
+        var hops = 0
+        while (up != null && up !in ids && hops++ < 64) up = shownNow.objects[up]?.parent
+        shownNow.objects.containsKey(x) && (up == null || up !in ids)
+    }
+
+    /** Everything visible whose middle is inside the dragged rectangle (view pixels). The ground is left out. */
+    fun selectBox(a: Offset, b: Offset) {
+        val vs = viewSizeNow
+        if (vs.width <= 1 || vs.height <= 1) return
+        val w = vwNow
+        val h = vhNow
+        val fr = SceneFrame.of(cameraNow(), w.toFloat() / h)
+        val xs = minOf(a.x, b.x) * w / vs.width..maxOf(a.x, b.x) * w / vs.width
+        val ys = minOf(a.y, b.y) * h / vs.height..maxOf(a.y, b.y) * h / vs.height
+        val found = worldNow.objects.values.filter { o ->
+            if (!o.visible || terrainPathOf(o) != null) return@filter false
+            val box = ScenePreview.objectBox(o, cache)
+            val p = StudioGizmo.project(fr, w, h, floatArrayOf((box[0] + box[3]) / 2f, (box[1] + box[4]) / 2f, (box[2] + box[5]) / 2f))
+            p != null && p[0] in xs && p[1] in ys
+        }.map { it.id }
+        marked = marked + found
+        selected = marked.lastOrNull()
+    }
+
+    fun deleteMarked() {
+        val locked = sceneKeep?.mapIds
+        val gone = marked.filter { shownNow.objects.containsKey(it) && locked?.contains(it) != true }.toSet()
+        if (gone.isEmpty()) { note = uiL("Nothing to delete here. Map file objects are deleted in the map file.", "Удалять нечего. Объекты карты удаляются в файле карты."); return }
+        val back = LinkedHashMap<String, Any?>()
+        val changes = LinkedHashMap<String, Any?>()
+        for (id in gone) { back[id] = LinkedHashMap(SceneFile.fieldsOf(shownNow.objects.getValue(id))); changes[id] = null }
+        for (child in shownNow.objects.values) {
+            val up = child.parent ?: continue
+            if (up !in gone || child.id in gone) continue
+            back[child.id] = mapOf("parent" to up, "pos" to child.pos.toList(), "rot" to child.rot.toList(), "scale" to child.scale.toList())
+            changes[child.id] = SceneParents.reparent(shownNow.objects, child, null)
+        }
+        patch(mapOf("objects" to changes))
+        groupUndo.add(back)
+        marked = emptySet()
+        selected = null
+        note = uiL("Deleted ${gone.size}. Undo is on the Select bar; Save scene keeps it.", "Удалено: ${gone.size}. «Отменить» на панели выбора; «Сохранить сцену» сохранит.")
+    }
+
+    fun undoGroup() {
+        if (groupUndo.isEmpty()) return
+        patch(mapOf("objects" to groupUndo.removeAt(groupUndo.lastIndex)))
+        note = uiL("Brought back.", "Возвращено.")
+    }
+
     fun pickReal(x: Float, y: Float): String? {
         val w = vwNow
         val h = vhNow
@@ -927,12 +1012,32 @@ private fun SceneViewport(
                 }
                 .pointerInput(layerKey) {
                     detectTapGestures { off ->
-                        if (real) { selected = pickReal(off.x, off.y); note = null; return@detectTapGestures }
+                        if (real) { tapped(pickReal(off.x, off.y)); return@detectTapGestures }
                         val f = frame ?: return@detectTapGestures
                         val x = (off.x / viewSize.width * f.w).toInt()
                         val y = (off.y / viewSize.height * f.h).toInt()
-                        selected = f.pick(x, y)
-                        note = null
+                        tapped(f.pick(x, y))
+                    }
+                }
+                // 12.3.0 beta 45, Box select: one finger draws a rectangle; two fingers are left to the camera
+                .pointerInput(layerKey) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (!multiOn || !boxOn || brushNow >= 0 || down.isConsumed) return@awaitEachGesture
+                        var end = down.position
+                        var drawing = false
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            if (ev.changes.count { it.pressed } > 1) { boxFrom = null; boxTo = null; return@awaitEachGesture }
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!ch.pressed) break
+                            end = ch.position
+                            if (!drawing && (end - down.position).getDistance() > viewConfiguration.touchSlop) drawing = true
+                            if (drawing) { ch.consume(); boxFrom = down.position; boxTo = end }
+                        }
+                        boxFrom = null
+                        boxTo = null
+                        if (drawing) selectBox(down.position, end)
                     }
                 }
                 // the move handles: a finger that goes down on an arrow of the selected object drags the object. This is the inner
@@ -957,9 +1062,9 @@ private fun SceneViewport(
                         val mode = modeNow
                         val axes = StudioGizmo.localAxes(obj.rot)
                         val handle = when (mode) {
-                            StudioGizmo.MODE_ROTATE -> StudioGizmo.hitRing(StudioGizmo.ringLayout(fr, w, h, obj.pos, obj.rot), fromX, fromY)
-                            StudioGizmo.MODE_SCALE -> StudioGizmo.hit(StudioGizmo.layout(fr, w, h, obj.pos, axes = axes), fromX, fromY)
-                            else -> StudioGizmo.hit(StudioGizmo.layout(fr, w, h, obj.pos), fromX, fromY)
+                            StudioGizmo.MODE_ROTATE -> StudioGizmo.hitRing(StudioGizmo.ringLayout(fr, w, h, obj.pos, obj.rot, minRadius = clearOf(obj).max()), fromX, fromY)
+                            StudioGizmo.MODE_SCALE -> StudioGizmo.hit(StudioGizmo.layout(fr, w, h, obj.pos, axes = axes, clear = clearOf(obj)), fromX, fromY)
+                            else -> StudioGizmo.hit(StudioGizmo.layout(fr, w, h, obj.pos, clear = clearOf(obj)), fromX, fromY)
                         }
                         if (handle == StudioGizmo.NONE) return@awaitEachGesture
                         down.consume()
@@ -972,6 +1077,11 @@ private fun SceneViewport(
                         var stored = start
                         val extent = ScenePreview.bounds(worldNow, cache)?.let { b -> max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])) } ?: 10f
                         val step = if (!snapNow) 0f else when (mode) { StudioGizmo.MODE_ROTATE -> 15f; StudioGizmo.MODE_SCALE -> 0.1f; else -> StudioGizmo.niceStep(extent) }
+                        // 12.3.0 beta 45: moving one marked object moves all of them
+                        val group = if (mode == StudioGizmo.MODE_MOVE && multiOn && id in marked && marked.size > 1) rootsOf(marked) else emptyList()
+                        val groupFrom = group.mapNotNull { r -> worldNow.objects[r]?.pos?.let { r to it.copyOf() } }.toMap()
+                        val groupBefore: Map<String, Any?> = group.mapNotNull { r -> shownNow.objects[r]?.pos?.let { r to mapOf("pos" to it.toList()) } }.toMap()
+                        val groupNow = LinkedHashMap<String, FloatArray>()
                         dragging = handle
                         try {
                             while (true) {
@@ -988,14 +1098,35 @@ private fun SceneViewport(
                                 }
                                 if (np != null && !np.contentEquals(last)) {
                                     last = np
-                                    stored = SceneParents.toLocal(shownNow.objects, parentId, field, np)
-                                    patch(mapOf("objects" to mapOf(id to mapOf(field to stored.toList()))))
+                                    if (group.isEmpty()) {
+                                        stored = SceneParents.toLocal(shownNow.objects, parentId, field, np)
+                                        patch(mapOf("objects" to mapOf(id to mapOf(field to stored.toList()))))
+                                    } else {
+                                        val changes = LinkedHashMap<String, Any?>()
+                                        for ((r, p) in groupFrom) {
+                                            val to = floatArrayOf(p[0] + np[0] - origin[0], p[1] + np[1] - origin[1], p[2] + np[2] - origin[2])
+                                            val local = SceneParents.toLocal(shownNow.objects, shownNow.objects[r]?.parent, "pos", to)
+                                            groupNow[r] = local
+                                            changes[r] = mapOf("pos" to local.toList())
+                                        }
+                                        patch(mapOf("objects" to changes))
+                                    }
                                 }
                             }
                         } finally {
                             dragging = StudioGizmo.NONE
                         }
-                        if (!last.contentEquals(start)) finishDrag(id, field, stored)
+                        if (!last.contentEquals(start)) {
+                            if (group.isEmpty()) finishDrag(id, field, stored) else {
+                                groupUndo.add(groupBefore)
+                                var out = sourceNow
+                                var written: SceneSource.Edit? = null
+                                if (updateCodeNow && editableNow) for ((r, v) in groupNow) SceneSource.setVec3(out, r, "pos", v, lua)?.let { out = it.source; written = it }
+                                val edit = written
+                                if (edit != null) reportWrite(SceneSource.Edit(out, edit.line), id)
+                                else note = uiL("Moved ${group.size}. Save scene keeps it.", "Перемещено: ${group.size}. «Сохранить сцену» сохранит.")
+                            }
+                        }
                     }
                 }
                 // beta 66: the terrain brush. It sees the touch before the move handles and the camera; a touch that misses the terrain is left to them.
@@ -1089,6 +1220,41 @@ private fun SceneViewport(
                     drawn++
                 }
             }
+            if (multiOn) {
+                Canvas(Modifier.fillMaxSize()) {
+                    @Suppress("UNUSED_VARIABLE") val redraw = camTick + tick
+                    val fr = SceneFrame.of(cameraNow(), vw.toFloat() / vh)
+                    val k = size.width / vw
+                    for (m in marked.take(300)) {
+                        val o = world.objects[m] ?: continue
+                        val corners = StudioGizmo.boxCorners(ScenePreview.objectBox(o, cache)).map { StudioGizmo.project(fr, vw, vh, it) }
+                        for (e in StudioGizmo.BOX_EDGES) {
+                            val a = corners[e[0]] ?: continue
+                            val b = corners[e[1]] ?: continue
+                            drawLine(Color(0xFF3DA5F4), Offset(a[0] * k, a[1] * k), Offset(b[0] * k, b[1] * k), strokeWidth = 1.dp.toPx())
+                        }
+                    }
+                    val from = boxFrom
+                    val to = boxTo
+                    if (from != null && to != null) {
+                        val corner = Offset(minOf(from.x, to.x), minOf(from.y, to.y))
+                        val area = Size(maxOf(from.x, to.x) - corner.x, maxOf(from.y, to.y) - corner.y)
+                        drawRect(Color(0x333DA5F4), corner, area)
+                        drawRect(Color(0xFF3DA5F4), corner, area, style = Stroke(1.5.dp.toPx()))
+                    }
+                }
+                Row(
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = if (docked && simple) 90.dp else 8.dp).clip(RoundedCornerShape(3.dp))
+                        .background(Color(0xE61D2026)).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("${marked.size} " + uiL("selected", "выбрано"), color = Color.White, fontSize = 12.sp)
+                    KitChip(selected = boxOn, onClick = { boxOn = !boxOn }, label = { Text(uiL("Box", "Рамка")) })
+                    KitChip(selected = false, enabled = marked.isNotEmpty(), onClick = { deleteMarked() }, label = { Text(uiL("Delete", "Удалить")) })
+                    KitChip(selected = false, enabled = groupUndo.isNotEmpty(), onClick = { undoGroup() }, label = { Text(uiL("Undo", "Отменить")) })
+                    KitChip(selected = false, onClick = { toggleMulti() }, label = { Text(uiL("Done", "Готово")) })
+                }
+            }
             val handlesOf = selected?.let { world.objects[it] }?.takeIf { it.visible && gizmosOn }
             if (handlesOf != null) {
                 Canvas(Modifier.fillMaxSize()) {
@@ -1098,7 +1264,7 @@ private fun SceneViewport(
                     val shade = Color(0xAA000000)
                     if (gizmoMode == StudioGizmo.MODE_ROTATE) {
                         // beta 61: three rings, one for each Euler angle
-                        val rl = StudioGizmo.ringLayout(frame, vw, vh, handlesOf.pos, handlesOf.rot)
+                        val rl = StudioGizmo.ringLayout(frame, vw, vh, handlesOf.pos, handlesOf.rot, minRadius = clearOf(handlesOf).max())
                         for (a in 0 until 3) {
                             val on = dragging == a
                             val pts = rl.rings[a]
@@ -1116,29 +1282,26 @@ private fun SceneViewport(
                         return@Canvas
                     }
                     val scaleMode = gizmoMode == StudioGizmo.MODE_SCALE
-                    val lay = if (scaleMode) StudioGizmo.layout(frame, vw, vh, handlesOf.pos, axes = StudioGizmo.localAxes(handlesOf.rot))
-                              else StudioGizmo.layout(frame, vw, vh, handlesOf.pos)
+                    val lay = if (scaleMode) StudioGizmo.layout(frame, vw, vh, handlesOf.pos, axes = StudioGizmo.localAxes(handlesOf.rot), clear = clearOf(handlesOf))
+                              else StudioGizmo.layout(frame, vw, vh, handlesOf.pos, clear = clearOf(handlesOf))
                     val c = lay.centre ?: return@Canvas
                     val cc = Offset(c[0] * k, c[1] * k)
                     for (a in 0 until 3) {
                         val t = lay.tips[a] ?: continue
                         val tp = Offset(t[0] * k, t[1] * k)
+                        val bp = lay.bases[a]?.let { Offset(it[0] * k, it[1] * k) } ?: cc
                         val on = dragging == a
-                        drawLine(shade, cc, tp, strokeWidth = (if (on) 7.dp else 5.dp).toPx(), cap = StrokeCap.Round)
-                        drawLine(AXIS_COLORS[a], cc, tp, strokeWidth = (if (on) 4.dp else 3.dp).toPx(), cap = StrokeCap.Round)
+                        // thin and see-through; while one is held the others fade
+                        val tint = AXIS_COLORS[a].copy(alpha = if (on) 1f else if (dragging == StudioGizmo.NONE) 0.85f else 0.25f)
+                        drawLine(tint, bp, tp, strokeWidth = (if (on) 3.dp else 2.dp).toPx(), cap = StrokeCap.Round)
                         if (scaleMode) {
-                            // a square at the end of the arrow, like Unity's scale handle
-                            val hs = (if (on) 9.dp else 7.dp).toPx()
-                            drawRect(shade, Offset(tp.x - hs - 1.5f, tp.y - hs - 1.5f), Size(2f * hs + 3f, 2f * hs + 3f))
-                            drawRect(AXIS_COLORS[a], Offset(tp.x - hs, tp.y - hs), Size(2f * hs, 2f * hs))
-                        } else {
-                            drawCircle(shade, (if (on) 11.dp else 9.dp).toPx(), tp)
-                            drawCircle(AXIS_COLORS[a], (if (on) 9.dp else 7.dp).toPx(), tp)
-                        }
+                            val hs = (if (on) 7.dp else 5.dp).toPx()
+                            drawRect(tint, Offset(tp.x - hs, tp.y - hs), Size(2f * hs, 2f * hs))
+                        } else drawCircle(tint, (if (on) 8.dp else 6.dp).toPx(), tp)
                     }
-                    val sq = (if (dragging == StudioGizmo.FLOOR) 11.dp else 9.dp).toPx()
-                    drawRect(shade, Offset(cc.x - sq - 1.5f, cc.y - sq - 1.5f), Size(2f * sq + 3f, 2f * sq + 3f))
-                    drawRect(Color.White, Offset(cc.x - sq, cc.y - sq), Size(2f * sq, 2f * sq))
+                    // the middle (slide over the floor) is only an outline, so the object shows through
+                    val sq = (if (dragging == StudioGizmo.FLOOR) 9.dp else 6.dp).toPx()
+                    drawRect(Color.White.copy(alpha = 0.8f), Offset(cc.x - sq, cc.y - sq), Size(2f * sq, 2f * sq), style = Stroke(1.5.dp.toPx()))
                 }
             }
             if (real && !useSceneCamera && freeCam) {
@@ -1282,7 +1445,7 @@ private fun SceneViewport(
             rows.take(80).forEach { row ->
                 val o = row.o
                 Row(
-                    Modifier.fillMaxWidth().clickable { selected = o.id; note = null }.background(if (o.id == selected) cs.primaryContainer else Color.Transparent).padding(start = (12 + 12 * minOf(row.depth, 6)).dp, end = 12.dp, top = if (compact) 6.dp else 9.dp, bottom = if (compact) 6.dp else 9.dp),
+                    Modifier.fillMaxWidth().clickable { tapped(o.id) }.background(if (o.id == selected || o.id in marked) cs.primaryContainer else Color.Transparent).padding(start = (12 + 12 * minOf(row.depth, 6)).dp, end = 12.dp, top = if (compact) 6.dp else 9.dp, bottom = if (compact) 6.dp else 9.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val c = o.material.color
@@ -1328,7 +1491,7 @@ private fun SceneViewport(
         // the terrain brush is switched on in the Add panel only, so it never stays on where it cannot be switched off
         LaunchedEffect(panel) { if (panel != "add") brush = -1 }
         // picking an object shows its card (the Add panel stays, to place more and to paint terrain)
-        LaunchedEffect(selected) { if (selected != null && panel != "add") panel = null }
+        LaunchedEffect(selected) { if (selected != null && panel != "add" && !multiOn) panel = null }
         val fl0 = flicker
         SideEffect { SimpleHud.flicker = if (fl0 != null && fl0.any) (if (fl0.objects > 0) "! " + fl0.objects + " flicker" else "! flicker") else null }
         DisposableEffect(Unit) { onDispose { SimpleHud.flicker = null; SimpleHud.flickerOpen = false; SimpleHud.cameraMenu = false } }
@@ -1404,6 +1567,7 @@ private fun SceneViewport(
                 StudioBigButton(Icons.Rounded.OpenWith, tr("Move"), active = gizmoMode == StudioGizmo.MODE_MOVE) { gizmoMode = StudioGizmo.MODE_MOVE }
                 StudioBigButton(Icons.Rounded.RotateRight, tr("Rotate"), active = gizmoMode == StudioGizmo.MODE_ROTATE) { gizmoMode = StudioGizmo.MODE_ROTATE }
                 StudioBigButton(Icons.Rounded.OpenInFull, uiL("Size", "Размер"), active = gizmoMode == StudioGizmo.MODE_SCALE) { gizmoMode = StudioGizmo.MODE_SCALE }
+                StudioBigButton(Icons.Rounded.SelectAll, uiL("Select", "Выбрать"), active = multiOn) { toggleMulti() }
                 StudioBigButton(Icons.Rounded.Menu, uiL("Objects", "Объекты"), active = panel == "objects") { toggle("objects") }
                 if (real) StudioBigButton(Icons.Rounded.Public, uiL("World", "Мир"), active = panel == "world") { toggle("world") }
                 if (canSaveScene) StudioBigButton(Icons.Rounded.Save, uiL("Save", "Сохранить")) { saveScene() }
@@ -1431,7 +1595,7 @@ private fun SceneViewport(
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         when (side) {
                             "add" -> { SimpleAddGrid { placeLibrary(it) }; terrainUi() }
-                            "objects" -> SimpleObjects(shown.objects.values.toList(), selected, { selected = it; panel = null; note = null }) { ids, visible ->
+                            "objects" -> SimpleObjects(shown.objects.values.toList(), selected, { tapped(it); if (!multiOn) panel = null }) { ids, visible ->
                                 patch(mapOf("objects" to ids.associateWith { mapOf("visible" to visible) }))
                             }
                             "world" -> SimpleWorld(shown.fog, shown.render) { f, r -> setEnvironment(f, r) }
@@ -1477,6 +1641,7 @@ private fun SceneViewport(
                             Act(Icons.Rounded.OpenWith, "Move", main = gizmoMode == StudioGizmo.MODE_MOVE) { gizmoMode = StudioGizmo.MODE_MOVE }
                             Act(Icons.Rounded.RotateRight, "Rotate", main = gizmoMode == StudioGizmo.MODE_ROTATE) { gizmoMode = StudioGizmo.MODE_ROTATE }
                             Act(Icons.Rounded.OpenInFull, "Size", main = gizmoMode == StudioGizmo.MODE_SCALE) { gizmoMode = StudioGizmo.MODE_SCALE }
+                            Act(Icons.Rounded.SelectAll, "Select", main = multiOn) { toggleMulti() }
                             Act(Icons.Rounded.Menu, "Objects", main = hierOpen) { hierOpen = !hierOpen }
                             Act(Icons.Rounded.Tune, "Settings", main = inspOpen) { inspOpen = !inspOpen }
                             Act(Icons.Rounded.Folder, "Project", main = projOpen) { projOpen = !projOpen }

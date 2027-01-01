@@ -28,7 +28,7 @@ object StudioGizmo {
     const val MODE_SCALE = 2
 
     /** Where the handles are on the picture. [centre] and the [tips] are pixels; a tip is null when it is behind the camera. */
-    class Layout(val centre: FloatArray?, val tips: Array<FloatArray?>, val worldLength: Float)
+    class Layout(val centre: FloatArray?, val tips: Array<FloatArray?>, val worldLength: Float, val bases: Array<FloatArray?>)
 
     private val AXES = arrayOf(floatArrayOf(1f, 0f, 0f), floatArrayOf(0f, 1f, 0f), floatArrayOf(0f, 0f, 1f))
 
@@ -57,7 +57,7 @@ object StudioGizmo {
     }
 
     /** The handles of an object at [origin]: arrows about [armPx] pixels long, whatever the distance. */
-    fun layout(frame: SceneFrame, w: Int, h: Int, origin: FloatArray, armPx: Float = 52f, axes: Array<FloatArray> = AXES): Layout {
+    fun layout(frame: SceneFrame, w: Int, h: Int, origin: FloatArray, armPx: Float = 52f, axes: Array<FloatArray> = AXES, clear: FloatArray? = null): Layout {
         val dx = origin[0] - frame.pos[0]
         val dy = origin[1] - frame.pos[1]
         val dz = origin[2] - frame.pos[2]
@@ -66,10 +66,12 @@ object StudioGizmo {
         val perPixel = 2f * frame.params[0] * depth / h
         val len = max(1e-4f, armPx * perPixel)
         val centre = project(frame, w, h, origin)
-        val tips = Array(3) { a ->
-            project(frame, w, h, floatArrayOf(origin[0] + axes[a][0] * len, origin[1] + axes[a][1] * len, origin[2] + axes[a][2] * len))
-        }
-        return Layout(centre, tips, len)
+        // 12.3.0 beta 45: an arrow starts where the object ends (at most 110 px out), so it does not cover what it moves
+        fun gap(a: Int) = min(clear?.get(a) ?: 0f, 110f * perPixel)
+        fun along(a: Int, d: Float) = project(frame, w, h, floatArrayOf(origin[0] + axes[a][0] * d, origin[1] + axes[a][1] * d, origin[2] + axes[a][2] * d))
+        val bases = Array(3) { a -> along(a, gap(a)) }
+        val tips = Array(3) { a -> along(a, gap(a) + len) }
+        return Layout(centre, tips, len, bases)
     }
 
     private fun distToSegment(px: Float, py: Float, a: FloatArray, b: FloatArray): Float {
@@ -91,7 +93,7 @@ object StudioGizmo {
         var bestD = reachPx
         for (a in 0 until 3) {
             val tip = layout.tips[a] ?: continue
-            val d = distToSegment(px, py, c, tip)
+            val d = distToSegment(px, py, layout.bases[a] ?: c, tip)
             if (d <= bestD) { bestD = d; best = a }
         }
         return best
@@ -228,8 +230,9 @@ object StudioGizmo {
     /** The three rotation rings as pixel polylines (a point is null when it is behind the camera). */
     class RingLayout(val rings: Array<Array<FloatArray?>>, val worldRadius: Float)
 
-    fun ringLayout(frame: SceneFrame, w: Int, h: Int, origin: FloatArray, rotDeg: FloatArray, armPx: Float = 64f): RingLayout {
-        val radius = layout(frame, w, h, origin, armPx).worldLength
+    fun ringLayout(frame: SceneFrame, w: Int, h: Int, origin: FloatArray, rotDeg: FloatArray, armPx: Float = 64f, minRadius: Float = 0f): RingLayout {
+        val len = layout(frame, w, h, origin, armPx).worldLength
+        val radius = max(len, min(minRadius, len * 2.2f))
         val axes = ringAxes(rotDeg)
         val rings = Array(3) { a ->
             val (u, v) = planeBasis(axes[a])

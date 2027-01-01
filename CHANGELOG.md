@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta45
+
+- **Slimmer handles:** the move and size arrows start outside the object, the rings grow around it, and the ones you are not holding fade.
+- **Select mode:** a Select button in the Studio toolbar. Tap objects to add or remove them, or turn on Box and drag a rectangle.
+- **Together:** drag one selected object to move them all, or delete them all, with Undo on the Select bar.
+- **MCP:** `move_objects` and `remove_objects`.
+
 ## 12.3.0beta44
 
 - **Fixed:** the Nav page freezing on scenes with thousands of objects.

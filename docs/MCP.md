@@ -13,7 +13,7 @@ MCP (Model Context Protocol) lets an AI assistant call tools on your phone. Pock
 - A wrong token gets 401. After 10 wrong tokens in a minute every request gets 429 for the rest of the minute.
 - Tools that change a project work only while **Write** is on (MCP page, off by default). The public link goes through the PocketLight relay.
 - Team slots: the user can make up to 4 slots on the MCP page (A to D). Each slot has its own link, `/<slot token>/mcp`, and its own token. The first call on a slot is a request that the user accepts or rejects. A slot holds permissions: **scripts**, **scenes**, **assets** and **play**, and each permission belongs to one slot at a time. A slot sees only the tools its permissions allow, a refused call answers `E_DENIED`, and the slot's name goes on its notes, tasks and file locks. The main link is not a slot and keeps full access. The team tools (`team_board`, `post_note`, `read_notes`, `add_task`, `claim_task`, `set_task`) change only the team board, never a project, and need no Write switch.
-- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity, terrain), `edit_object`, `add_object`, `make_terrain`, `import_heightmap`, `edit_terrain`, `reset_dug_terrain`, `nav_setup`, `nav_draw`, `nav_bake` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `mesh_edit`, `make_texture`, `generate_texture`, `stamp_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound`, `voice_line`, `voice_feedback`, `voice_clear` and `import_texture`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod`, `restore_mod` and `export_apk`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.
+- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity, terrain), `edit_object`, `add_object`, `move_objects`, `remove_objects`, `make_terrain`, `import_heightmap`, `edit_terrain`, `reset_dug_terrain`, `nav_setup`, `nav_draw`, `nav_bake` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `mesh_edit`, `make_texture`, `generate_texture`, `stamp_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound`, `voice_line`, `voice_feedback`, `voice_clear` and `import_texture`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod`, `restore_mod` and `export_apk`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.
 
 Test from Termux:
 
@@ -109,6 +109,8 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `unlock_file` | unlock file (changes a project) |
 | `file_locks` | file locks (changes a project) |
 | `edit_object` | edit object (changes a project) |
+| `move_objects` | move objects (changes a project) |
+| `remove_objects` | remove objects (changes a project) |
 | `add_object` | add object (changes a project) |
 | `set_enabled` | set enabled (changes a project) |
 | `undo` | undo (changes a project) |
@@ -3445,6 +3447,71 @@ Arguments (JSON schema):
     },
     "parent": {
       "type": "string"
+    },
+    "agent": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `move_objects`
+
+Moves several objects of a scene file by the same offset. An object attached to another listed one moves with it; for an attached object whose parent is not listed the offset is in the parent's space. Needs the Write switch on the phone.
+
+Moves several objects of a scene file by the same offset. An object attached to another listed one moves with it; for an attached object whose parent is not listed the offset is in the parent's space.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "ids": {
+      "type": "array"
+    },
+    "by": {
+      "type": "array"
+    },
+    "agent": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project"
+  ]
+}
+```
+
+### `remove_objects`
+
+Deletes several objects from a scene file at once. Objects attached to them must be in the list too. The undo tool brings them back. Needs the Write switch on the phone.
+
+Deletes several objects from a scene file at once. Objects attached to them must be in the list too. The undo tool brings them back.
+
+Arguments (JSON schema):
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "ids": {
+      "type": "array"
     },
     "agent": {
       "type": "string"

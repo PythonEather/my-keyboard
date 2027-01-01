@@ -262,6 +262,34 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
                 }
             }
         },
+        tool("move_objects", "Moves several objects of a scene file by the same offset. An object attached to another listed one moves with it; for an attached object whose parent is not listed the offset is in the parent's space.", """$file,"ids":{"type":"array"},"by":{"type":"array"},"agent":{"type":"string"}""") { a, p, s ->
+            scene(a, p, s) { list ->
+                val ids = a.optJSONArray("ids")?.let { j -> (0 until j.length()).map { j.optString(it) }.toSet() }.orEmpty()
+                val by = a.optJSONArray("by")
+                if (ids.isEmpty() || by == null || by.length() != 3) fail("Send \"ids\" and \"by\": [x, y, z].", "Use ids from scene_objects.")
+                val all = ids.map { find(list, it) ?: fail("\"$it\" is not in this scene file.", "It may come from the map or an entity: edit that file.") }
+                for (o in all) {
+                    var up = o.optString("parent")
+                    var hops = 0
+                    while (up.isNotEmpty() && up !in ids && hops++ < 64) up = find(list, up)?.optString("parent").orEmpty()
+                    if (up.isNotEmpty() && up in ids) continue
+                    val pos = o.optJSONArray("pos")
+                    o.put("pos", org.json.JSONArray(List(3) { (pos?.optDouble(it, 0.0) ?: 0.0) + by.optDouble(it, 0.0) }))
+                }
+            }
+        },
+        tool("remove_objects", "Deletes several objects from a scene file at once. Objects attached to them must be in the list too. The undo tool brings them back.", """$file,"ids":{"type":"array"},"agent":{"type":"string"}""") { a, p, s ->
+            scene(a, p, s) { list ->
+                val ids = a.optJSONArray("ids")?.let { j -> (0 until j.length()).map { j.optString(it) }.toSet() }.orEmpty()
+                if (ids.isEmpty()) fail("Missing \"ids\".", "Use ids from scene_objects.")
+                for (id in ids) if (find(list, id) == null) fail("\"$id\" is not in this scene file.", "It may come from the map or an entity: edit that file.")
+                for (i in 0 until list.length()) {
+                    val o = list.optJSONObject(i) ?: continue
+                    if (o.optString("parent") in ids && o.optString("id") !in ids) fail("\"${o.optString("id")}\" is attached to an object you are deleting.", "Add it to ids, or detach it with edit_object first.")
+                }
+                for (i in list.length() - 1 downTo 0) if (list.optJSONObject(i)?.optString("id") in ids) list.remove(i)
+            }
+        },
         tool("add_object", "Adds an object to a scene file. Copy the fields of an existing object (id, model, pos). model \"sprite\" is a flat picture that faces the camera (material.texture; pos is its feet).", """$file,"object":{"type":"object"},"agent":{"type":"string"}""") { a, p, s ->
             scene(a, p, s) { list ->
                 val o = a.optJSONObject("object") ?: fail("Missing \"object\".", "Send an object with an id.")
