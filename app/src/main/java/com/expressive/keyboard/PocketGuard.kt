@@ -283,6 +283,7 @@ internal class WorkspaceWriter(private val real: StudioWriter, private val space
     }
     override fun undo(project: String): Boolean = spaces.undo(project)
     override fun setEnabled(project: String, on: Boolean) = real.setEnabled(project, on)
+    override fun exportApk(project: String, name: String?, appId: String?, version: String?): String = real.exportApk(project, name, appId, version)
     override fun notice(project: String, text: String) = real.notice(project, text)
 }
 

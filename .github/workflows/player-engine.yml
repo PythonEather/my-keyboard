@@ -1,0 +1,41 @@
+name: Build player engine
+
+# The blank player APK that game builds pack their game.zip into (tools/player/pack.py). It lives alone on the
+# branch "player-engine", replaced every time, so it never shows up as a keyboard release.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['app/**', 'tools/player/**', '.github/workflows/player-engine.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: player-engine
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Android setup
+        uses: ./.github/actions/android-setup
+
+      - name: Build the blank player
+        run: ./gradlew assembleRelease --stacktrace -Pplayer
+
+      - name: Publish to the player-engine branch
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          mkdir /tmp/engine
+          cp app/build/outputs/apk/release/*.apk /tmp/engine/player.apk
+          cp tools/player/pack.py signing/ci-debug.keystore /tmp/engine/
+          cd /tmp/engine
+          git init -q -b player-engine
+          git add .
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "player engine from $GITHUB_SHA"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" player-engine

@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 12.3.0 beta 37: tools/player/pack.py puts a game's icon in this slot of the prebuilt player APK, so shrinking must keep it -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@mipmap/ic_player_slot" />

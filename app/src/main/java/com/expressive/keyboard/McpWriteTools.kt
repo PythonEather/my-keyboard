@@ -24,6 +24,9 @@ interface StudioWriter {
     fun save(project: String, old: String, new: String)
     fun undo(project: String): Boolean
     fun setEnabled(project: String, on: Boolean)
+    /** 12.3.0 beta 37: saves the APK export of a project to the phone and says where. */
+    fun exportApk(project: String, name: String?, appId: String?, version: String?): String =
+        throw UnsupportedOperationException("Export is not available here.")
 }
 
 fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay(NoStudioPlayer), mods: PocketKeyMods = NoPocketKeyMods): List<McpTool> {
@@ -260,6 +263,12 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
         },
         tool("undo", "Restores the version from before the last change (also a change saved in the Studio).", file) { _, p, _ ->
             if (w.undo(p)) "Restored the previous version of $p." else "Nothing to undo for $p."
+        },
+        tool("export_apk", "Saves <project>-apk.zip to the phone's Downloads, the files GitHub needs to build the game as its own app. name, app_id and version are optional and remembered.", """"name":{"type":"string"},"app_id":{"type":"string"},"version":{"type":"string"}""") { a, p, _ ->
+            fun opt(k: String) = a.optString(k).trim().takeIf { it.isNotEmpty() }
+            val where = runCatching { w.exportApk(p, opt("name"), opt("app_id"), opt("version")) }
+                .getOrElse { fail(it.message ?: "Could not export.", "It must be your own full-screen Lua game.") }
+            "Saved $where. Unpack it into the game's GitHub repository, push, then run Build game APK."
         }
     ) + mcpPlayTools(w, play) + McpPocketKey.tools(host, w, mods)
 }

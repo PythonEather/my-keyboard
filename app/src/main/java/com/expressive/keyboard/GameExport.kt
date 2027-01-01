@@ -9,7 +9,7 @@ import java.util.zip.ZipOutputStream
 
 /**
  * 12.3.0 beta 35: "Export for APK". A .zip to unpack into an empty private GitHub repository: the game (game.zip) and a workflow that
- * builds it as a standalone app with the engine of this fork.
+ * packs it into the prebuilt player APK of this fork (12.3.0 beta 37: nothing is compiled).
  */
 internal object GameExport {
     private val LEFT_OUT = Regex("(^|/)(notes|tools)/")
@@ -82,55 +82,35 @@ internal object GameExport {
         |  build:
         |    runs-on: ubuntu-latest
         |    steps:
-        |      - name: Get the engine
-        |        uses: actions/checkout@v4
-        |        with:
-        |          repository: PythonEather/my-keyboard
+        |      - uses: actions/checkout@v4
         |
-        |      - name: Get the game
-        |        uses: actions/checkout@v4
-        |        with:
-        |          path: _game
+        |      - name: Get the prebuilt engine
+        |        run: git clone -q --depth 1 --branch player-engine https://github.com/PythonEather/my-keyboard.git _engine
         |
-        |      - name: Android setup
-        |        uses: ./.github/actions/android-setup
-        |
-        |      - name: Put the game in
-        |        run: |
-        |          mkdir -p app/src/main/assets/player
-        |          cp _game/game.zip app/src/main/assets/player/game.zip
-        |          if [ -f _game/icon.png ]; then
-        |            mkdir -p app/src/main/res/mipmap-xxxhdpi
-        |            cp _game/icon.png app/src/main/res/mipmap-xxxhdpi/ic_player.png
-        |          fi
-        |
-        |      - name: Signing key
+        |      - name: Pack and sign the APK
         |        env:
         |          KEY: ${D}{{ secrets.GAME_KEY_BASE64 }}
         |          PASS: ${D}{{ secrets.GAME_KEY_PASSWORD }}
         |        run: |
-        |          if [ -z "${D}KEY" ]; then
+        |          STORE=_engine/ci-debug.keystore
+        |          ALIAS=androiddebugkey
+        |          if [ -n "${D}KEY" ]; then
+        |            echo "${D}KEY" | base64 -d > game.keystore
+        |            STORE=game.keystore
+        |            ALIAS=game
+        |          else
         |            echo "::warning::No GAME_KEY_BASE64 secret, so this APK is signed with the PUBLIC test key. Do not share it."
-        |            exit 0
+        |            export PASS=android
         |          fi
-        |          echo "${D}KEY" | base64 -d > game.keystore
-        |          keytool -list -keystore game.keystore -storepass "${D}PASS" -alias game > /dev/null
-        |          printf '\nRELEASE_STORE_FILE=game.keystore\nRELEASE_STORE_PASSWORD=%s\nRELEASE_KEY_ALIAS=game\nRELEASE_KEY_PASSWORD=%s\n' "${D}PASS" "${D}PASS" >> local.properties
-        |
-        |      - name: Build APK
-        |        run: >
-        |          ./gradlew assembleRelease --stacktrace -Pplayer
-        |          "-PplayerName=${appName(spec.name)}"
-        |          -PplayerId=${spec.appId}
-        |          -PplayerVersion=${cleanVersion(spec.version)}
-        |          -PplayerCode=${spec.code}
-        |          -Pabi=${spec.abi}
+        |          python3 _engine/pack.py --engine _engine/player.apk --game game.zip --out out/game.apk \
+        |            --keystore "${D}STORE" --alias "${D}ALIAS" "--name=${appName(spec.name)}" --id ${spec.appId} \
+        |            --version=${cleanVersion(spec.version)} --code ${spec.code} --abi ${spec.abi}${if (spec.icon != null) " --icon icon.png" else ""}
         |
         |      - name: Upload APK
         |        uses: actions/upload-artifact@v4
         |        with:
         |          name: game-apk
-        |          path: app/build/outputs/apk/release/*.apk
+        |          path: out/game.apk
         |          if-no-files-found: error
         |""".trimMargin()
 }

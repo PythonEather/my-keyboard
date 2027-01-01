@@ -193,7 +193,7 @@ class McpDispatcher(private val toolbox: McpToolbox, private val console: McpCon
 
     companion object {
         /** Tools that name a project but do not write it again. */
-        private val NO_REWRITE = setOf("lock_file", "play_project", "set_enabled", "request_merge", "request_restore", "workspace_tool_save")
+        private val NO_REWRITE = setOf("lock_file", "play_project", "set_enabled", "request_merge", "request_restore", "workspace_tool_save", "export_apk")
 
         /** Newest first. The server answers with the client's version when it is in this list, else with the first. */
         val SUPPORTED = listOf("2025-06-18", "2025-03-26", "2024-11-05")

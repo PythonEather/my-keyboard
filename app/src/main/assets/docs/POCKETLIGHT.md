@@ -1119,3 +1119,7 @@ MCP changes go to a workspace copy (`ai_workspace/<project>`), shared by the AI 
 kb.scene(layer, { look = "warFilm" })
 kb.scene(layer, { look = { saturation = 0.8, vignette = 0.3 } })
 ```
+
+## Build a game as an APK (12.3.0 beta 37)
+
+A full-screen Lua game (`display` and the `screen` permission) can be its own app. On the project's page tap **Export**, then **APK build**, and set the name, package ID, version and icon. Unpack the `-apk.zip` into a GitHub repository, push, and run **Build game APK**. The engine is already built, so the workflow only packs and signs the game. For your own signing key add the repository secrets `GAME_KEY_BASE64` and `GAME_KEY_PASSWORD` (key alias `game`). Over MCP the tool `export_apk` saves the same `.zip` to Downloads.

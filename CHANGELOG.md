@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta37
+
+- **Faster game builds:** an exported game is packed into a ready-made player instead of compiling the engine again. Export the game again to get the new build files.
+- **MCP:** the new tool `export_apk` saves a game's APK export to Downloads.
+
 ## 12.3.0beta36
 
 - **True landscape in player builds:** a landscape game now turns the real screen, from the load screen on.

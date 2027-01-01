@@ -76,7 +76,7 @@ object McpTeam {
     private val SCRIPT_NAMES = setOf("set_controls", "write_mod", "edit_mod")
     private val SCENE_NAMES = setOf("scene2d_edit", "edit_object", "add_object", "set_object_texture", "set_object_shader", "set_material_slot", "make_terrain", "import_heightmap", "edit_terrain", "set_material_maps")
     private val ASSET_NAMES = setOf("atlas_draw", "atlas_make", "atlas_pack", "atlas_prerender", "import_model", "mesh_edit", "make_texture", "generate_texture", "stamp_texture", "write_shader_graph", "write_starter_shader", "make_sfx", "edit_sound", "remix_sound", "import_sound", "voice_line", "voice_feedback", "voice_clear", "import_texture", "fetch_texture", "write_theme", "edit_theme", "apply_theme")
-    private val PLAY_NAMES = setOf("set_enabled", "undo", "play_project", "stop_project", "run_mod", "restore_mod")
+    private val PLAY_NAMES = setOf("set_enabled", "undo", "play_project", "stop_project", "run_mod", "restore_mod", "export_apk")
 
     private class Slot(val id: String, var name: String, var token: String) {
         val perms = LinkedHashSet<String>()

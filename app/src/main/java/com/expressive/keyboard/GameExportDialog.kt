@@ -1,9 +1,13 @@
 package com.expressive.keyboard
 
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,8 +40,8 @@ internal fun GameExportDialogs(p: KeyboardPlugin, show: Boolean, onClose: () -> 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // remembered per project: a changed package ID would install as a second app
-    val prefs = remember { context.getSharedPreferences("apk_export", Context.MODE_PRIVATE) }
-    val iconFile = remember(p.id) { File(context.filesDir, "apk_icon_" + p.id.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".png") }
+    val prefs = remember { ApkExport.prefs(context) }
+    val iconFile = remember(p.id) { ApkExport.iconFile(context, p.id) }
     var apk by remember(p.id) { mutableStateOf(false) }
     var name by remember(p.id) { mutableStateOf(prefs.getString(p.id + ".name", null) ?: p.name) }
     var appId by remember(p.id) { mutableStateOf(prefs.getString(p.id + ".id", null) ?: GameExport.appId(p.name, p.id)) }
@@ -56,17 +61,9 @@ internal fun GameExportDialogs(p: KeyboardPlugin, show: Boolean, onClose: () -> 
             var typing = false
             val r = withContext(Dispatchers.IO) {
                 runCatching {
-                    val stored = PluginRepository.exportSource(context, p)?.second ?: error("the plugin file could not be read")
-                    typing = GameExport.usesTyping(stored)
-                    val z = PluginPackage.toZip(stored) { mark -> PluginParser.mediaFile(context, p.id, mark)?.readBytes() }
-                    require(z.missing.isEmpty()) { "missing files: " + z.missing.joinToString(", ") }
-                    val spec = GameExport.Spec(
-                        name, appId, version,
-                        (System.currentTimeMillis() / 60000L).toInt(),   // always higher than the build before
-                        android.os.Build.SUPPORTED_ABIS[0],
-                        iconFile.takeIf { it.exists() }?.readBytes()
-                    )
-                    context.contentResolver.openOutputStream(uri, "wt")?.use { GameExport.write(z.bytes, spec, it) } ?: error("cannot open file")
+                    val bytes = ByteArrayOutputStream()
+                    typing = ApkExport.zip(context, p, name, appId, version, bytes)
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes.toByteArray()) } ?: error("cannot open file")
                 }
             }
             val msg = r.fold(
@@ -113,13 +110,72 @@ internal fun GameExportDialogs(p: KeyboardPlugin, show: Boolean, onClose: () -> 
             },
             confirmButton = {
                 TextButton(enabled = GameExport.validId(appId), onClick = {
-                    prefs.edit().putString(p.id + ".name", name).putString(p.id + ".id", appId).putString(p.id + ".version", version).apply()
+                    ApkExport.remember(context, p.id, name, appId, version)
                     close()
-                    saver.launch(p.id.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "game" } + "-apk.zip")
+                    saver.launch(ApkExport.fileName(p.id))
                 }) { Text(uiL("Export", "Экспорт")) }
             },
             dismissButton = { TextButton(onClick = close) { Text(tr("Cancel")) } }
         )
+    }
+}
+
+/** 12.3.0 beta 37: the APK export itself, shared by the Export dialog and the MCP tool export_apk. */
+internal object ApkExport {
+    fun prefs(context: Context) = context.getSharedPreferences("apk_export", Context.MODE_PRIVATE)
+    private fun safe(id: String) = id.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "game" }
+    fun iconFile(context: Context, id: String) = File(context.filesDir, "apk_icon_" + safe(id) + ".png")
+    fun fileName(id: String) = safe(id) + "-apk.zip"
+
+    fun remember(context: Context, id: String, name: String, appId: String, version: String) {
+        prefs(context).edit().putString("$id.name", name).putString("$id.id", appId).putString("$id.version", version).apply()
+    }
+
+    /** Writes the .zip to [out]. True when the game calls typing functions, which do nothing in an APK. */
+    fun zip(context: Context, p: KeyboardPlugin, name: String, appId: String, version: String, out: OutputStream): Boolean {
+        val stored = PluginRepository.exportSource(context, p)?.second ?: error("the plugin file could not be read")
+        val z = PluginPackage.toZip(stored) { mark -> PluginParser.mediaFile(context, p.id, mark)?.readBytes() }
+        require(z.missing.isEmpty()) { "missing files: " + z.missing.joinToString(", ") }
+        val spec = GameExport.Spec(
+            name, appId, version,
+            (System.currentTimeMillis() / 60000L).toInt(),   // always higher than the build before
+            android.os.Build.SUPPORTED_ABIS[0],
+            iconFile(context, p.id).takeIf { it.exists() }?.readBytes()
+        )
+        GameExport.write(z.bytes, spec, out)
+        return GameExport.usesTyping(stored)
+    }
+
+    /** For MCP: the .zip goes to the phone's Downloads. A null setting keeps the remembered one. Returns where it is. */
+    fun toDownloads(context: Context, project: String, name: String?, appId: String?, version: String?): String {
+        val p = PluginRepository.plugins.firstOrNull { it.id == project && !it.builtIn } ?: error("no project of yours with this id")
+        GameExport.problem(p)?.let { error(it) }
+        val saved = prefs(context)
+        val n = name ?: saved.getString("$project.name", null) ?: p.name
+        val i = appId ?: saved.getString("$project.id", null) ?: GameExport.appId(p.name, p.id)
+        val v = version ?: saved.getString("$project.version", null) ?: p.version
+        require(GameExport.validId(i)) { "bad package ID: $i" }
+        val bytes = ByteArrayOutputStream()
+        zip(context, p, n, i, v, bytes)
+        remember(context, project, n, i, v)
+        val file = fileName(project)
+        if (Build.VERSION.SDK_INT < 29) {
+            val to = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), file)
+            to.writeBytes(bytes.toByteArray())
+            return to.absolutePath
+        }
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, file)
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+        }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("could not create the file")
+        resolver.openOutputStream(uri)?.use { it.write(bytes.toByteArray()) } ?: error("cannot open file")
+        // Android renames a second file of the same name, so ask what it is called
+        val real = resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        return "Download/" + (real ?: file)
     }
 }
 

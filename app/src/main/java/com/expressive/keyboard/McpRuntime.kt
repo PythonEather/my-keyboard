@@ -106,6 +106,8 @@ internal class AndroidStudioWriter(private val app: Context) : StudioWriter {
         return true
     }
     override fun setEnabled(project: String, on: Boolean) { PluginRepository.setEnabled(app, project, on) }
+    override fun exportApk(project: String, name: String?, appId: String?, version: String?): String =
+        ApkExport.toDownloads(app, project, name, appId, version)
 }
 
 /** 12.1.0 beta 78: presses Play and Stop in the docked Studio for the play_project and stop_project tools (see McpPlayTools.kt). */
