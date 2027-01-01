@@ -1194,3 +1194,11 @@ feet are, and it turns to face the camera while staying upright. Models in front
 ### Tap picking (`kb.scenePick`, 12.3.0 beta 41)
 
 `kb.scenePick(sceneId, x, y, width, height)` gives the id of the nearest object under the point, or nil. x and y are measured from the top left of the scene view, width and height are its size. Each object counts as an unrotated box of its scale.
+
+## Simple shadows, contact shading, scroll and MatCap (12.3.0 beta 50)
+
+- Scene options, also buttons and sliders in the World panel: `dropShadows` (`off`, `blob`, `flat`), `dropShadowStrength` (0 to 1), `shadowFloor` (height of the floor for `flat`), `contactShading` (0 to 1).
+- `blob` puts a soft round shadow under each object within 60 units of the camera (128 at most). `flat` draws each object again, squashed onto the floor along the sun; it needs a directional light and a flat floor, and costs one draw call per surface. Ground, floors and objects wider than 20 units cast neither.
+- `contactShading` works for the four objects nearest the camera and shows on lit surfaces (it darkens ambient light only).
+- Material fields, also under the selected object: `scroll` (`[u, v]` pictures per second), `matcap` (true: the object's picture is read as a MatCap and drawn unlit), `dropShadow` (false: no simple shadow). Objects with `scroll` or `matcap` are not instanced or merged.
+- Not tested: not compiled or run by the author.

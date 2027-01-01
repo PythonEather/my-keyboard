@@ -47,8 +47,16 @@ data class SceneRender(
     /** 12.3.0 beta 49: the fog takes the horizon colour of the sky (only with a sky). */
     val fogSky: Boolean = false,
     /** 12.3.0 beta 49: hour of the day, 0 to 24; below 0 = off. Tints sun, ambient and sky, and moves the first sun light. */
-    val timeOfDay: Float = -1f
+    val timeOfDay: Float = -1f,
+    /** 12.3.0 beta 50: simple shadows: 0 = off, 1 = blob (soft round), 2 = flat (the object's shape on a flat floor). */
+    val dropShadow: Int = 0,
+    val dropShadowStrength: Float = 0.5f,
+    /** 12.3.0 beta 50: the height of the floor the flat shadows lie on. */
+    val shadowFloor: Float = 0f,
+    /** 12.3.0 beta 50: darkening near the four closest objects, 0 = off. */
+    val contact: Float = 0f
 ) {
+    val dropShadowName: String get() = when (dropShadow) { 1 -> "blob"; 2 -> "flat"; else -> "off" }
     val lightingName: String get() = when (lighting) { 1 -> "lambert"; 2 -> "halfLambert"; else -> "blinn" }
     val shadowFilterName: String get() = when (shadowFilter) { 1 -> "hard"; 2 -> "dither4"; 3 -> "soft9"; else -> "auto" }
     val tonemapName: String get() = when (tonemap) { 1 -> "reinhard"; 2 -> "aces"; else -> "off" }
@@ -148,6 +156,10 @@ data class SceneRender(
             val h = SceneValues.num(m["timeOfDay"], -1f)
             r = r.copy(timeOfDay = if (h < 0f) -1f else h % 24f)
         }
+        if (m.containsKey("dropShadows")) r = r.copy(dropShadow = when ((m["dropShadows"] as? String)?.lowercase()) { "blob" -> 1; "flat" -> 2; else -> 0 })
+        if (m.containsKey("dropShadowStrength")) r = r.copy(dropShadowStrength = SceneValues.num(m["dropShadowStrength"], 0.5f).coerceIn(0f, 1f))
+        if (m.containsKey("shadowFloor")) r = r.copy(shadowFloor = SceneValues.num(m["shadowFloor"], 0f).coerceIn(-1000f, 1000f))
+        if (m.containsKey("contactShading")) r = r.copy(contact = SceneValues.num(m["contactShading"], 0f).coerceIn(0f, 1f))
         if (m.containsKey("look")) r = r.copy(look = SceneLook.from(m["look"], r.look))
         return r
     }

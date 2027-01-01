@@ -186,6 +186,10 @@ object SceneFile {
         if (r.fogSun > 0f) m["fogSun"] = r.fogSun
         if (r.fogSky) m["fogSky"] = true
         if (r.timeOfDay >= 0f) m["timeOfDay"] = r.timeOfDay
+        if (r.dropShadow > 0) m["dropShadows"] = r.dropShadowName
+        if (r.dropShadowStrength != 0.5f) m["dropShadowStrength"] = r.dropShadowStrength
+        if (r.shadowFloor != 0f) m["shadowFloor"] = r.shadowFloor
+        if (r.contact > 0f) m["contactShading"] = r.contact
         if (r.quality.isNotEmpty()) m["quality"] = r.quality
         if (r.bloom > 0) m["bloom"] = linkedMapOf<String, Any?>("level" to r.bloom, "strength" to r.bloomStrength, "threshold" to r.bloomThreshold)
         else if (r.quality.isNotEmpty()) m["bloom"] = false
@@ -229,6 +233,9 @@ object SceneFile {
         x.doubleSided?.let { m["doubleSided"] = it }
         x.alphaCut?.let { m["alphaCut"] = it }
         x.reflect?.let { m["reflect"] = it }
+        x.scroll?.let { m["scroll"] = listOf(it[0], it[1]) }
+        x.matcap?.let { m["matcap"] = it }
+        x.dropShadow?.let { m["dropShadow"] = it }
         x.mirror?.let { m["mirror"] = it }
         x.shader?.let { m["shader"] = it }
         x.normalMap?.let { m["normalMap"] = it }

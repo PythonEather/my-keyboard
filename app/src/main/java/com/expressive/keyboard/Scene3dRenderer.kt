@@ -28,6 +28,11 @@ internal class Locs(p: Int, depthOnly: Boolean) {
     val uFogP = if (depthOnly) -1 else u("uFogP")
     val uFogH = if (depthOnly) -1 else u("uFogH")
     val uFx = if (depthOnly) -1 else u("uFx")
+    val uUvOff = if (depthOnly) -1 else u("uUvOff")
+    val uMatcap = if (depthOnly) -1 else u("uMatcap")
+    val uOccA = if (depthOnly) -1 else u("uOccA")
+    val uOccTop = if (depthOnly) -1 else u("uOccTop")
+    val uOccN = if (depthOnly) -1 else u("uOccN")
     val uSunDir = if (depthOnly) -1 else u("uSunDir")
     val uSunCol = if (depthOnly) -1 else u("uSunCol")
     val uLightPos = if (depthOnly) -1 else u("uLightPos")
@@ -77,6 +82,13 @@ private val WHITE = floatArrayOf(1f, 1f, 1f, 1f)
 private val NO_EMISSIVE = floatArrayOf(0f, 0f, 0f)
 /** 12.2.0 beta 94: a prop that covers less than this share of the screen height (about 5 pixels on a 1600 pixel screen) is left out when lower-detail copies are on. */
 private const val TINY_SHARE = 0.003f
+
+/** 12.3.0 beta 50: the most blob shadows in one frame, and how far from the camera they are drawn. */
+private const val MAX_BLOBS = 128
+private const val BLOB_DISTANCE = 60f
+/** 12.3.0 beta 50: the colour of a flat shadow; a picture with an alpha cut keeps its shape. */
+private const val FLAT_SHADOW_FRAG = "precision mediump float;\nvarying vec2 vUv;\nuniform float uHasTex;\nuniform float uAlphaCut;\nuniform sampler2D uTex;\nuniform float uShade;\n" +
+    "void main() {\n  if (uAlphaCut > 0.0 && uHasTex > 0.5 && texture2D(uTex, vUv).a < uAlphaCut) discard;\n  gl_FragColor = vec4(0.0, 0.0, 0.0, uShade);\n}\n"
 
 internal class Scene3dRenderer(
     /** Bytes of a file of the plugin (a model, its .mtl, its pictures), or null. */
@@ -167,6 +179,10 @@ internal class Scene3dRenderer(
     ) {
         /** Rewrite step 2: the lane this surface is drawn in (null: not looked up yet). */
         @JvmField var lane: Lane? = null
+        /** 12.3.0 beta 50: picture scroll per second, and whether the picture is a MatCap. Such a surface is drawn on its own. */
+        @JvmField var scrollU = 0f
+        @JvmField var scrollV = 0f
+        @JvmField var matcap = false
         /** 12.1.0 beta 66: the id of the scene object this surface belongs to (for the Studio's per-object cost). */
         @JvmField var owner: String? = null
         /** 12.2.0 beta 11: the shader file of the object's material (null: the built-in shader). 12.2.0 beta 75: a solid surface joins an instanced group when the file has an instanced program; a see-through one is drawn on its own. */
@@ -440,6 +456,9 @@ internal class Scene3dRenderer(
         lookPass.release()
         blurPass.release()
         particleRenderer.release()
+        blobShadows.release()
+        if (flatProgram != 0) GLES20.glDeleteProgram(flatProgram)
+        flatProgram = 0; flatFailed = false; flatLocs = Locs.NONE
         particleError = null
         bakedKey = 0
         if (skyProg != 0) GLES20.glDeleteProgram(skyProg)
@@ -532,7 +551,7 @@ internal class Scene3dRenderer(
     /** The glued version, unless this object's material needs the model's own pieces and texture coordinates. */
     private fun modelFor(gpu: GpuModel, ov: SceneMaterial): GpuModel {
         val c = gpu.combined ?: return gpu
-        if (ov.texture != null || ov.shader != null || !ov.normalMap.isNullOrEmpty() || !ov.envMap.isNullOrEmpty() ||
+        if (ov.texture != null || ov.shader != null || ov.matcap == true || ov.scroll != null || !ov.normalMap.isNullOrEmpty() || !ov.envMap.isNullOrEmpty() ||
             !ov.ormMap.isNullOrEmpty() || !ov.emissiveMap.isNullOrEmpty()) return gpu
         val colour = ov.color
         return if (colour != null && colour[3] < 0.999f) gpu else c
@@ -1466,6 +1485,9 @@ internal class Scene3dRenderer(
             for (k in 0 until 3) focus[k] = if (fx.shadowBaked) fx.shadowCenter[k] else frame.pos[k] + frame.forward[k] * fx.shadowArea * 0.6f
             SceneEffects.sunMatrix(day?.sunDir ?: state.lights[sun].vector, focus, fx.shadowArea, shadowSize)
         } else null
+        // 12.3.0 beta 50: switching flat shadows changes what may be merged
+        val flat = fx.dropShadow == 2 && depthBuffer
+        if (flat != flatShadows) { flatShadows = flat; dropClusters() }
         val tCollect = System.nanoTime()
         particleCount = 0
         val moving = if (BetaPrefs.sceneFast) collectFast(spec, state, frame, depthBuffer, now, sun, cap, sunBox) else collectLegacy(spec, state, frame, now, cap)
@@ -1476,6 +1498,7 @@ internal class Scene3dRenderer(
         frameObjects = opaque.size + translucent.size
         MeshOptimizeStats.frame(frameLod1, frameLod2)
         if (opaque.isEmpty() && translucent.isEmpty() && particleCount == 0) return moving
+        gatherGrounding(state, fx, frame, depthBuffer)
         sortFarToNear(translucent)
         // near things first: the pixels behind them are then skipped (moved up from the main pass in alpha 17: the instances are packed in this order)
         // 12.2.0 beta 60 (always, since beta 63): grouped by material first and near to far inside a material
@@ -1673,6 +1696,22 @@ internal class Scene3dRenderer(
                 GLES20.glUseProgram(program)
             }
         }
+        if (depthBuffer && ((fx.dropShadow == 1 && blobCount > 0) || fx.dropShadow == 2)) {
+            endCut()
+            unbindVao()
+            if (fx.dropShadow == 1) blobShadows.draw(frame.viewProj, blobs, blobCount, fx.dropShadowStrength)
+            else {
+                val light = day?.sunDir ?: state.lights.firstOrNull { it.directional }?.vector
+                if (light != null) drawFlatShadows(light, frame, fx)
+            }
+            culling = false
+            GLES20.glDisable(GLES20.GL_CULL_FACE)
+            GLES20.glUseProgram(program)
+            cur = mainLocs
+            resetDrawCache()
+            dsVbo = -1
+            dsIbo = -1
+        }
         if (translucent.isNotEmpty()) {
             // after the solid objects, far to near, blended over them; they do not write depth, so they cannot hide each other wrongly
             GLES20.glEnable(GLES20.GL_BLEND)
@@ -1819,12 +1858,15 @@ internal class Scene3dRenderer(
                 val s = Surface(
                     p, model, normal, color, emissive,
                     ov.specular ?: m?.specular ?: 0.2f, ov.shininess ?: m?.shininess ?: 32f, tex,
-                    ov.unlit ?: gpu.sprite, ov.doubleSided ?: m?.doubleSided ?: false, ov.alphaCut ?: m?.alphaCut ?: if (gpu.sprite) SceneSprites.ALPHA_CUT else 0f,
+                    ov.unlit ?: (gpu.sprite || ov.matcap == true), ov.doubleSided ?: m?.doubleSided ?: false, ov.alphaCut ?: m?.alphaCut ?: if (gpu.sprite) SceneSprites.ALPHA_CUT else 0f,
                     color[3] < 0.999f || m?.translucent == true, dist,
                     if (p.skinned) rows else null, ov.reflect ?: 0f, seen, ov.mirror ?: 0f
                 )
                 s.owner = o.id
                 s.shader = ov.shader
+                s.scrollU = ov.scroll?.get(0) ?: 0f
+                s.scrollV = ov.scroll?.get(1) ?: 0f
+                s.matcap = ov.matcap == true
                 s.normalMap = ov.normalMap?.takeIf { it.isNotEmpty() }
                 s.envMap = ov.envMap?.takeIf { it.isNotEmpty() }
                 s.ormMap = ov.ormMap?.takeIf { it.isNotEmpty() }
@@ -1976,13 +2018,16 @@ internal class Scene3dRenderer(
                     val isTranslucent = color[3] < 0.999f || m?.translucent == true
                     val spec1 = ov.specular ?: m?.specular ?: 0.2f
                     val shine = ov.shininess ?: m?.shininess ?: 32f
-                    val unlit = ov.unlit ?: gpu.sprite
+                    val unlit = ov.unlit ?: (gpu.sprite || ov.matcap == true)
                     val twoSided = ov.doubleSided ?: m?.doubleSided ?: false
                     val cut = ov.alphaCut ?: m?.alphaCut ?: if (gpu.sprite) SceneSprites.ALPHA_CUT else 0f
                     val s = if (particle) surfaceFor(used++, p, model, normal, color, emissive, spec1, shine, tex, unlit, twoSided, cut, isTranslucent, dist, null, ov.reflect ?: 0f, seen, ov.mirror ?: 0f)
                     else Surface(p, model, normal, color, emissive, spec1, shine, tex, unlit, twoSided, cut, isTranslucent, dist, null, ov.reflect ?: 0f, seen, ov.mirror ?: 0f)
                     s.owner = o.id
                     s.shader = ov.shader
+                    s.scrollU = ov.scroll?.get(0) ?: 0f
+                    s.scrollV = ov.scroll?.get(1) ?: 0f
+                    s.matcap = ov.matcap == true
                     s.normalMap = ov.normalMap?.takeIf { it.isNotEmpty() }
                     s.envMap = ov.envMap?.takeIf { it.isNotEmpty() }
                     s.ormMap = ov.ormMap?.takeIf { it.isNotEmpty() }
@@ -2029,6 +2074,9 @@ internal class Scene3dRenderer(
             s.owner = c.ids[0]
             s.inSun = inSun
             s.shader = null
+            s.scrollU = 0f
+            s.scrollV = 0f
+            s.matcap = false
             s.normalMap = null
             s.envMap = null
             s.ormMap = null
@@ -2103,6 +2151,9 @@ internal class Scene3dRenderer(
         h = mix(h, m.doubleSided?.hashCode() ?: -1)
         h = mix(h, m.alphaCut ?: -1f)
         h = mix(h, m.reflect ?: -1f)
+        h = mix(h, m.matcap?.hashCode() ?: -1)
+        h = mix(h, m.scroll?.contentHashCode() ?: -1)
+        h = mix(h, m.dropShadow?.hashCode() ?: -1)
         return mix(h, m.mirror ?: -1f)
     }
 
@@ -2128,6 +2179,13 @@ internal class Scene3dRenderer(
     private fun mergeable(o: SceneObject, gpu: GpuModel): Boolean {
         val ov = o.material
         if (gpu.sprite || gpu.skeleton != null || ov.shader != null || (ov.mirror ?: 0f) > 0f || gpu.parts.isEmpty()) return false
+        if (ov.matcap == true || ov.scroll != null) return false
+        // 12.3.0 beta 50: with flat shadows, things that cast none stay out of the merged buffers, so a merged floor never casts onto itself
+        if (flatShadows) {
+            if (ov.dropShadow == false) return false
+            val b = gpu.bounds
+            if (SceneGrounding.isFlat((b[3] - b[0]) * o.scale[0], (b[4] - b[1]) * o.scale[1], (b[5] - b[2]) * o.scale[2])) return false
+        }
         return gpu.parts.all { it.cpuVerts != null && mergeKey(o, it) != null }
     }
 
@@ -2876,7 +2934,7 @@ internal class Scene3dRenderer(
         groupCount = 0
         for (s in opaque) {
             s.inGroup = false
-            if (s.part.skinned || s.mirror > 0f) continue
+            if (s.part.skinned || s.mirror > 0f || s.matcap || s.scrollU != 0f || s.scrollV != 0f) continue
             // 12.2.0 beta 75: a surface with a shader file joins a group when the file has an instanced program that built; if not, it is drawn on its own as before
             // 12.2.0 beta 94: a surface with an alpha cut needs the instanced program that has the alpha test; without it, it is drawn on its own
             val cutS = s.alphaCut > 0f
@@ -2950,7 +3008,7 @@ internal class Scene3dRenderer(
         var step: InstGroup? = null
         for (s in translucent) {
             if (!s.seen) continue
-            if (s.part.skinned || s.mirror > 0f || s.shader != null || s.alphaCut > 0f) {
+            if (s.part.skinned || s.mirror > 0f || s.shader != null || s.alphaCut > 0f || s.matcap || s.scrollU != 0f || s.scrollV != 0f) {
                 if (step != null && step.plain) { step.items.add(s); continue }
                 step = nextTransStep(count++, s).also { it.plain = true }
                 step.items.add(s)
@@ -3145,6 +3203,124 @@ internal class Scene3dRenderer(
         return c
     }
 
+    // ------------------------------------------------------------------ 12.3.0 beta 50: simple shadows and contact shading
+
+    private var flatShadows = false
+    private val blobShadows = SceneBlobShadows()
+    private val blobs = FloatArray(MAX_BLOBS * 4)
+    private var blobCount = 0
+    private val occA = FloatArray(16)
+    private val occTop = FloatArray(4)
+    private val occDist = FloatArray(4)
+    private var occCount = 0
+    private val foot = FloatArray(7)
+    private val noCast = HashSet<String>()
+    private var dsUvU = 0f
+    private var dsUvV = 0f
+    private var dsMatcap = 0f
+    private var flatProgram = 0
+    private var flatFailed = false
+    private var flatLocs = Locs.NONE
+    private var uFlatShade = -1
+    private val flatMat = FloatArray(16)
+    private val flatModel = FloatArray(16)
+
+    /** One walk over the visible objects: blob places, the four nearest occluders and who casts no flat shadow. Nothing when all are off. */
+    private fun gatherGrounding(state: SceneState, fx: SceneRender, frame: SceneFrame, depthBuffer: Boolean) {
+        blobCount = 0
+        occCount = 0
+        noCast.clear()
+        val wantBlobs = depthBuffer && fx.dropShadow == 1
+        val wantFlat = depthBuffer && fx.dropShadow == 2
+        val wantContact = fx.contact > 0f
+        if (!wantBlobs && !wantFlat && !wantContact) return
+        val list: Collection<SceneObject> = state.shown?.visible() ?: state.objects.values
+        val cam = frame.pos
+        for (o in list) {
+            if (!o.visible) continue
+            val gpu = models[o.model] ?: continue
+            SceneGrounding.footprint(gpu.bounds, o.pos, if (gpu.sprite) 0f else o.rot[1], o.scale, foot)
+            val x = foot[0]
+            val y0 = foot[1]
+            val z = foot[2]
+            val r = foot[3]
+            val y1 = foot[4]
+            val height = y1 - y0
+            val off = SceneGrounding.isFlat(foot[5], height, foot[6])
+            val casts = !off && o.material.dropShadow != false
+            if (wantFlat && (!casts || y1 < fx.shadowFloor)) noCast.add(o.id)
+            if (off) continue
+            val dx = x - cam[0]
+            val dz = z - cam[2]
+            val dist = dx * dx + dz * dz
+            if (wantBlobs && casts && blobCount < MAX_BLOBS && dist < BLOB_DISTANCE * BLOB_DISTANCE) {
+                val i = blobCount * 4
+                blobs[i] = x; blobs[i + 1] = y0 + 0.02f; blobs[i + 2] = z; blobs[i + 3] = r * 1.15f
+                blobCount++
+            }
+            if (wantContact) {
+                var at = occCount
+                if (at == 4) {
+                    at = 0
+                    for (k in 1 until 4) if (occDist[k] > occDist[at]) at = k
+                    if (dist >= occDist[at]) continue
+                } else occCount++
+                occDist[at] = dist
+                val cap = minOf(r, height * 0.5f)
+                occA[at * 4] = x; occA[at * 4 + 1] = y0 + cap; occA[at * 4 + 2] = z; occA[at * 4 + 3] = r
+                occTop[at] = y1 - cap
+            }
+        }
+    }
+
+    private fun ensureFlatProgram(): Boolean {
+        if (flatProgram != 0) return true
+        if (flatFailed) return false
+        val p = plainProgramOf(Scene3dShaders.vert(paletteCap()), FLAT_SHADOW_FRAG, "3D flat shadows")
+        if (p == 0) { flatFailed = true; say("scene: the flat shadow shader did not build"); return false }
+        flatProgram = p
+        flatLocs = Locs(p, false)
+        uFlatShade = GLES20.glGetUniformLocation(p, "uShade")
+        return true
+    }
+
+    /**
+     * Draws every solid surface once more, squashed onto the floor. The shadow writes depth and is tested with LESS, so two pieces on one
+     * spot darken it once. Each casting surface costs one extra draw call.
+     */
+    private fun drawFlatShadows(toLight: FloatArray, frame: SceneFrame, fx: SceneRender) {
+        if (!ensureFlatProgram()) return
+        SceneGrounding.planar(Mat4.normalize(toLight.copyOf(3)), fx.shadowFloor + 0.01f, flatMat)
+        GLES20.glUseProgram(flatProgram)
+        cur = flatLocs
+        resetDrawCache()
+        GLES20.glUniformMatrix4fv(cur.uViewProj, 1, false, frame.viewProj, 0)
+        GLES20.glUniform1i(cur.uTex, 1)
+        GLES20.glUniform1f(uFlatShade, fx.dropShadowStrength)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glDepthFunc(GLES20.GL_LESS)
+        GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
+        GLES20.glPolygonOffset(-1f, -2f)
+        var c = false
+        for (s in opaque) {
+            if (!s.seen || s.mirror > 0f) continue
+            val owner = s.owner
+            if (owner != null && owner in noCast) continue
+            val model = s.model
+            val two = s.doubleSided
+            android.opengl.Matrix.multiplyMM(flatModel, 0, flatMat, 0, model, 0)
+            s.model = flatModel
+            s.doubleSided = true   // squashing turns some faces round
+            c = drawSurface(s, c)
+            s.model = model
+            s.doubleSided = two
+        }
+        GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+        GLES20.glDepthFunc(GLES20.GL_LEQUAL)
+        GLES20.glDisable(GLES20.GL_BLEND)
+    }
+
     /** 12.3.0 beta 49: this frame's time of day, null when the scene has none. */
     private var dayNow: DayNight.Moment? = null
     private val dayAmbient = FloatArray(3)
@@ -3168,6 +3344,11 @@ internal class Scene3dRenderer(
         GLES20.glUniform4f(l.uFog, fog?.color?.get(0) ?: 0f, fog?.color?.get(1) ?: 0f, fog?.color?.get(2) ?: 0f, fog?.density ?: 0f)
         GLES20.glUniform4f(l.uFogP, fog?.mode?.toFloat() ?: 0f, fog?.start ?: 0f, if (fog != null) 1f / (fog.end - fog.start).coerceAtLeast(0.1f) else 0f, fx.tonemap.toFloat())
         GLES20.glUniform4f(l.uFogH, fog?.height ?: 0f, fog?.heightBase ?: 0f, fog?.heightFalloff ?: 0f, fx.exposure - 1f)
+        GLES20.glUniform2f(l.uOccN, occCount.toFloat(), fx.contact * 0.8f)
+        if (occCount > 0) {
+            GLES20.glUniform4fv(l.uOccA, 4, occA, 0)
+            GLES20.glUniform1fv(l.uOccTop, 4, occTop, 0)
+        }
         val sun = state.lights.firstOrNull { it.directional }
         GLES20.glUniform4f(l.uFx, fx.lighting.toFloat(), fx.rim, if (fx.shadowFilter == 2) 1f else 0f, if (sun != null) fx.fogSun else 0f)
         if (sun != null) {
@@ -3428,7 +3609,19 @@ internal class Scene3dRenderer(
             dsSpec0 = Float.NaN; dsSpec1 = Float.NaN
             dsUnlit = Float.NaN; dsAlphaCut = Float.NaN; dsReflect = Float.NaN; dsHasTex = Float.NaN; dsSkin = Float.NaN
             dsVbo = -1; dsStride = -1; dsAttrSkin = -1; dsIbo = -1; dsTex = null
+            dsUvU = Float.NaN; dsUvV = Float.NaN; dsMatcap = Float.NaN
         }
+        var uvU = 0f
+        var uvV = 0f
+        if (s.scrollU != 0f || s.scrollV != 0f) {
+            val seconds = SceneClock.nowNs() / 1e9
+            uvU = ((seconds * s.scrollU) % 1.0).toFloat()
+            uvV = ((seconds * s.scrollV) % 1.0).toFloat()
+            customMoving = true
+        }
+        if (uvU != dsUvU || uvV != dsUvV) { GLES20.glUniform2f(cur.uUvOff, uvU, uvV); dsUvU = uvU; dsUvV = uvV }
+        val matcap = if (s.matcap) 1f else 0f
+        if (matcap != dsMatcap) { GLES20.glUniform1f(cur.uMatcap, matcap); dsMatcap = matcap }
         var calls = 1   // the draw itself
         // the matrices and the colour differ for almost every surface: always sent
         GLES20.glUniformMatrix4fv(cur.uModel, 1, false, s.model, 0)

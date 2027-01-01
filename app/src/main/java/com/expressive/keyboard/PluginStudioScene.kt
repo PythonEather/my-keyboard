@@ -688,7 +688,9 @@ private fun SceneViewport(
             patch(mapOf(
                 "fog" to fog?.toMap(), "tonemap" to render.tonemapName, "exposure" to render.exposure,
                 "lighting" to render.lightingName, "rim" to render.rim, "shadowFilter" to render.shadowFilterName,
-                "fogSun" to render.fogSun, "fogSky" to render.fogSky, "timeOfDay" to render.timeOfDay, "skybox" to skybox, "look" to render.look.toValue(),
+                "fogSun" to render.fogSun, "fogSky" to render.fogSky, "timeOfDay" to render.timeOfDay,
+                "dropShadows" to render.dropShadowName, "dropShadowStrength" to render.dropShadowStrength, "shadowFloor" to render.shadowFloor,
+                "contactShading" to render.contact, "skybox" to skybox, "look" to render.look.toValue(),
                 "quality" to render.quality, "shadows" to shadows, "gi" to gi, "ao" to ao, "bloom" to bloom,
                 "drawDistance" to render.drawDistance, "motionBlur" to render.motionBlur, "lod" to render.lod, "autoQuality" to render.autoQuality
             ))
@@ -1771,9 +1773,15 @@ private fun WorldEffect(name: String, hint: String, on: Boolean, set: (Boolean) 
 
 /** The two reflection settings of one object's material. */
 @Composable
-private fun ShineSliders(material: SceneMaterial, set: (String, Float) -> Unit) {
+private fun ShineSliders(material: SceneMaterial, set: (String, Any) -> Unit) {
     LookSlider(uiL("Reflection (shiny)", "Отражение (блеск)"), material.reflect ?: 0f, 0f..1f) { set("reflect", it) }
     LookSlider(uiL("Mirror (flat floor or water)", "Зеркало (плоский пол или вода)"), material.mirror ?: 0f, 0f..1f) { set("mirror", it) }
+    val scrollU = material.scroll?.get(0) ?: 0f
+    val scrollV = material.scroll?.get(1) ?: 0f
+    LookSlider(uiL("Picture scroll sideways", "Прокрутка картинки вбок"), scrollU, -1f..1f) { set("scroll", listOf(it, scrollV)) }
+    LookSlider(uiL("Picture scroll up and down", "Прокрутка картинки вверх-вниз"), scrollV, -1f..1f) { set("scroll", listOf(scrollU, it)) }
+    WorldEffect(uiL("Picture is a MatCap", "Картинка — MatCap"), uiL("Give the object a ball picture in Textures.", "Дайте объекту картинку шара в Textures."), material.matcap == true) { set("matcap", it) }
+    WorldEffect(uiL("Simple shadow", "Простая тень"), uiL("Used with blob or flat shadows.", "Для теней «пятно» и «плоские»."), material.dropShadow != false) { set("dropShadow", it) }
 }
 
 /** 12.3.0 beta 48: the kind of distance fog, and fog that lies low. */
@@ -1830,6 +1838,11 @@ internal fun WorldGraphics(render: SceneRender, onChange: (SceneRender) -> Unit)
         WorldTitle(uiL("Shadow edges", "Края теней"))
         WorldChoices(listOf(0 to uiL("Auto", "Авто"), 1 to uiL("Hard", "Жёсткие"), 2 to uiL("4-tap", "4 выборки"), 3 to uiL("Soft", "Мягкие")), render.shadowFilter) { onChange(render.copy(shadowFilter = it)) }
     }
+    WorldTitle(uiL("Simple shadows", "Простые тени"))
+    WorldChoices(listOf(0 to uiL("Off", "Выкл"), 1 to uiL("Blob", "Пятно"), 2 to uiL("Flat floor", "Плоские")), render.dropShadow) { onChange(render.copy(dropShadow = it)) }
+    if (render.dropShadow > 0) LookSlider(uiL("Simple shadow strength", "Сила простых теней"), render.dropShadowStrength, 0f..1f) { onChange(render.copy(dropShadowStrength = it)) }
+    if (render.dropShadow == 2) LookSlider(uiL("Shadow floor height", "Высота пола теней"), render.shadowFloor, -10f..10f) { onChange(render.copy(shadowFloor = it)) }
+    LookSlider(uiL("Contact shading", "Контактное затенение"), render.contact, 0f..1f) { onChange(render.copy(contact = it)) }
     LookSlider(uiL("Sun glow in fog", "Свет солнца в тумане"), render.fogSun, 0f..1f) { onChange(render.copy(fogSun = it)) }
     WorldEffect(uiL("Fog matches sky", "Туман под цвет неба"), uiL("Needs a sky.", "Нужно небо."), render.fogSky) { onChange(render.copy(fogSky = it)) }
     WorldEffect(uiL("Day and night", "День и ночь"), uiL("Sun, light and sky follow the hour.", "Солнце, свет и небо по времени суток."), render.timeOfDay >= 0f) {

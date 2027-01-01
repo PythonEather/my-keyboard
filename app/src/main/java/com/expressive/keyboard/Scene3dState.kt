@@ -92,11 +92,19 @@ class SceneMaterial(
     /** 12.2.0 beta 87: a glow picture a shader file reads with kbEmissive, or null. "" means none. */
     var emissiveMap: String? = null
 ) {
+    /** 12.3.0 beta 50: how fast the picture slides (u, v in pictures per second). A new array on each change. */
+    var scroll: FloatArray? = null
+    /** 12.3.0 beta 50: the picture is a MatCap: read by the direction of the surface as the camera sees it, and drawn unlit. */
+    var matcap: Boolean? = null
+    /** 12.3.0 beta 50: false = no simple (blob or flat) shadow for this object. */
+    var dropShadow: Boolean? = null
+
     /**
      * 12.1.0 beta 12: the colour arrays are shared, not copied. A patch always puts a new array into [color] and [emissive] (it never
      * writes into the old one), so a copy cannot be changed through the original.
      */
     fun copy() = SceneMaterial(color, emissive, specular, shininess, texture, unlit, doubleSided, alphaCut, reflect, mirror, slot, shader, normalMap, envMap, ormMap, emissiveMap)
+        .also { it.scroll = scroll; it.matcap = matcap; it.dropShadow = dropShadow }
 
     fun apply(m: Map<*, *>) {
         if (m.containsKey("slot")) slot = (m["slot"] as? String)?.takeIf { it.isNotBlank() } else if (m.isNotEmpty()) slot = null
@@ -110,6 +118,11 @@ class SceneMaterial(
         if (m.containsKey("mirror")) mirror = (m["mirror"] as? Number)?.toFloat()?.coerceIn(0f, 1f)
         if (m.containsKey("reflect")) reflect = (m["reflect"] as? Number)?.toFloat()?.coerceIn(0f, 1f)
         if (m.containsKey("alphaCut")) alphaCut = (m["alphaCut"] as? Number)?.toFloat()?.coerceIn(0f, 1f)
+        if (m.containsKey("scroll")) scroll = (m["scroll"] as? List<*>)?.let { l ->
+            FloatArray(2) { ((l.getOrNull(it) as? Number)?.toFloat() ?: 0f).coerceIn(-4f, 4f) }.takeIf { it[0] != 0f || it[1] != 0f }
+        }
+        if (m.containsKey("matcap")) matcap = m["matcap"] as? Boolean
+        if (m.containsKey("dropShadow")) dropShadow = m["dropShadow"] as? Boolean
         if (m.containsKey("shader")) shader = (m["shader"] as? String)?.let { ShaderHook.cleanPath(it) }
         if (m.containsKey("normalMap")) normalMap = m["normalMap"]?.toString()?.let { if (it.isBlank()) "" else GlTextures.cleanSrc(it) ?: "" }
         if (m.containsKey("envMap")) envMap = m["envMap"]?.toString()?.let { if (it.isBlank()) "" else GlTextures.cleanSrc(it) ?: "" }

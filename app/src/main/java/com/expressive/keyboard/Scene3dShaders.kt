@@ -17,7 +17,7 @@ internal object Scene3dShaders {
         val sb = StringBuilder()
         sb.append("attribute vec3 aPos;\nattribute vec3 aNormal;\nattribute vec2 aUv;\n")
         if (skin) sb.append("attribute vec4 aJoints;\nattribute vec4 aWeights;\nuniform float uSkin;\nuniform vec4 uPal[").append(palette * 3).append("];\n")
-        sb.append("uniform mat4 uViewProj;\nuniform mat4 uModel;\nuniform mat3 uNormalMat;\nvarying vec3 vWorld;\nvarying vec3 vNormal;\nvarying vec2 vUv;\n")
+        sb.append("uniform mat4 uViewProj;\nuniform mat4 uModel;\nuniform mat3 uNormalMat;\nvarying vec3 vWorld;\nvarying vec3 vNormal;\nvarying vec2 vUv;\nuniform vec2 uUvOff;\n")
         // 12.2.0 beta 94: the sun shadow coordinate is worked out for each vertex and interpolated, not for each pixel
         if (shadow) sb.append("uniform mat4 uShadowMat;\nuniform float uShadowOff;\nvarying vec3 vShadowP;\nvarying vec3 vShadowD;\n")
         sb.append("void main() {\n")
@@ -37,7 +37,7 @@ internal object Scene3dShaders {
         )
         sb.append("  vec4 w = uModel * lp;\n  vWorld = w.xyz;\n")
         if (shadow) sb.append("  vec3 nw = uNormalMat * ln;\n  vNormal = nw;\n").append(SHADOW_COORD) else sb.append("  vNormal = uNormalMat * ln;\n")
-        sb.append("  vUv = aUv;\n  gl_Position = uViewProj * w;\n}\n")
+        sb.append("  vUv = aUv + uUvOff;\n  gl_Position = uViewProj * w;\n}\n")
         return sb.toString()
     }
 
@@ -147,6 +147,28 @@ vec3 kbFogColor(vec3 base, vec3 eye, vec3 world) {
   s *= s; s *= s; s *= s;
   return mix(base, uSunCol, s * uFx.w);
 }
+uniform float uMatcap;
+uniform vec4 uOccA[4];   // x, low end, z, radius of the nearest objects
+uniform float uOccTop[4];
+uniform vec2 uOccN;      // how many, strength
+vec2 kbMatcapUv() {
+  vec3 n = normalize(vNormal);
+  vec3 v = normalize(uCamPos - vWorld);
+  vec3 r = normalize(cross(vec3(0.0, 1.0, 0.0), v + vec3(0.0, 0.0, 0.001)));
+  vec3 u = cross(v, r);
+  return vec2(dot(n, r), -dot(n, u)) * 0.49 + 0.5;
+}
+float kbContact(vec3 N, vec3 world) {
+  float keep = 1.0;
+  for (int i = 0; i < 4; i++) {
+    if (float(i) >= uOccN.x) break;
+    vec3 d = vec3(uOccA[i].x, clamp(world.y, uOccA[i].y, uOccTop[i]), uOccA[i].z) - world;
+    float l2 = max(dot(d, d), 0.0001);
+    float o = max(dot(N, d) * inversesqrt(l2), 0.0) * min(uOccA[i].w * uOccA[i].w / l2, 1.0);
+    keep *= 1.0 - o * uOccN.y;
+  }
+  return keep;
+}
 float kbShadowTap(vec2 uv, float z) {
   vec4 t = texture2D(uShadowMap, uv);
   float d = dot(t, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0));
@@ -224,6 +246,7 @@ void main() {
   vec4 base = uColor;
   if (uHasTex > 0.5) {
     vec4 t = texture2D(uTex, vUv);
+    if (uMatcap > 0.5) t = texture2D(uTex, kbMatcapUv());
     if (t.a > 0.001) t.rgb = t.rgb / t.a;
     base *= t;
   }
@@ -241,6 +264,7 @@ void main() {
     if (uGi > 0.5) lit += mix(uGround, uSky, N.y * 0.5 + 0.5);
     // ambient occlusion by height: less ambient light close to the ground
     lit *= 1.0 - uAo.x * (1.0 - clamp((vWorld.y - uAo.y) / uAo.z, 0.0, 1.0));
+    lit *= kbContact(N, vWorld);
     vec3 spec = vec3(0.0);
     for (int i = 0; i < MAXL; i++) {
       if (float(i) >= uLightCount) break;
@@ -301,6 +325,7 @@ void main() {
   mediump vec4 base = uColor;
   if (uHasTex > 0.5) {
     mediump vec4 t = texture2D(uTex, vUv);
+    if (uMatcap > 0.5) t = texture2D(uTex, kbMatcapUv());
     if (t.a > 0.001) t.rgb = t.rgb / t.a;
     base *= t;
   }
@@ -325,6 +350,7 @@ void main() {
     float aoHigh = 1.0 - uAo.x * (1.0 - clamp((vWorld.y - uAo.y) / uAo.z, 0.0, 1.0));
     mediump float ao = aoHigh;
     lit *= ao;
+    lit *= kbContact(N, vWorld);
     mediump vec3 spec = vec3(0.0);
     for (int i = 0; i < MAXL; i++) {
       if (float(i) >= uLightCount) break;

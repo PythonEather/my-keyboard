@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta50
+
+- **Simple shadows:** Blob or Flat floor shadows in the World panel, with strength and floor height.
+- **Contact shading:** darkens the ground and walls next to the four objects nearest the camera.
+- **Picture scroll:** two sliders per object, for water, lava and belts.
+- **MatCap:** a switch that draws an object's picture as a MatCap.
+
 ## 12.3.0beta49
 
 - **Lighting style:** Blinn-Phong, Lambert or Half-Lambert, and a rim light slider.
