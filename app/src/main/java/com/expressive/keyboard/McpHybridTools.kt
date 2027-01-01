@@ -63,7 +63,7 @@ internal object McpHybrid {
 
     private fun pick(w: StudioWriter, a: JSONObject): String {
         val o = open(w, a)
-        val state = SceneFile.parse(o.path, o.text)?.let { SceneSpec.parse(it) }?.initial
+        val state = SceneFile.parse(o.path, o.text)?.let { SceneParser.parse(it) }?.initial
             ?: throw McpError("E_ARGS", "The scene file cannot be read.", "Check it with read_file.")
         val width = max(1, a.optInt("width", 360)); val height = max(1, a.optInt("height", 640))
         val hit = ScenePick.at(state, width, height, a.optDouble("x", width / 2.0).toFloat(), a.optDouble("y", height / 2.0).toFloat())

@@ -9,9 +9,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private class Tile(val label: String, val argb: Long, val height: Float)
+private class MapTile(val label: String, val argb: Long, val height: Float)
 
-private val TILES = listOf(Tile("Grass", 0xFF4C8C3A, 0.2f), Tile("Path", 0xFFC2A36B, 0.22f), Tile("Water", 0xFF3A6EA5, 0.1f), Tile("Wall", 0xFF8E9399, 2f), Tile("Hill", 0xFF6B4A2B, 1f))
+private val TILES = listOf(MapTile("Grass", 0xFF4C8C3A, 0.2f), MapTile("Path", 0xFFC2A36B, 0.22f), MapTile("Water", 0xFF3A6EA5, 0.1f), MapTile("Wall", 0xFF8E9399, 2f), MapTile("Hill", 0xFF6B4A2B, 1f))
 private const val SIDE = 8
 private const val SIZE = 2f
 
