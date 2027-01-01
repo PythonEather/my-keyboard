@@ -1203,7 +1203,8 @@ object PluginRepository {
         for (p in act) for ((k, v) in p.icons) icons.putIfAbsent(k, v)
         IconStore.setManifestIcons(icons)
         IconStore.dropScripted(act.map { it.id }.toSet())
-        ScriptHost.reload(context, if (SimpleMode.active) emptyList() else act)
+        // the player app has no keyboard: its one game runs only in the game process
+        if (!BuildConfig.PLAYER) ScriptHost.reload(context, if (SimpleMode.active) emptyList() else act)
         val map = HashMap<String, String>()
         for (p in act) for ((k, v) in p.shortcuts) map.putIfAbsent(k.lowercase(), v)
         hasSymbolShortcuts = map.keys.any { k -> k.any { !it.isLetter() } }

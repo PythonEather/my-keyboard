@@ -303,7 +303,7 @@ internal object GameSessions {
         if (problem != null) {
             val crash = runCatching { File(app.filesDir, GAME_CRASH).takeIf { it.exists() }?.readText() }.getOrNull()
             ScriptHost.log(id, "✕ the game process $problem" + (crash?.let { "\n" + it.take(1500) } ?: ""))
-            Toast.makeText(app, gameText("The game stopped. Your keyboard is fine.", "Игра остановилась. Клавиатура работает."), Toast.LENGTH_LONG).show()
+            if (!BuildConfig.PLAYER) Toast.makeText(app, gameText("The game stopped. Your keyboard is fine.", "Игра остановилась. Клавиатура работает."), Toast.LENGTH_LONG).show()
         }
         ScriptHost.resumeAfterGame(id)
     }

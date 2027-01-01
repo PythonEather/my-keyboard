@@ -11,8 +11,12 @@ plugins {
 // an alpha or beta build is a test build (the word is split on purpose: the release workflow reads the first line that holds it)
 val testBuild = file("build.gradle.kts").readText().contains(Regex("version" + "Name\\s*=\\s*\"[^\"]*(alpha|beta)"))
 
+// 12.3.0 beta 33: -Pplayer builds a standalone game app (src/player/AndroidManifest.xml, game in assets/player/game.zip)
+val playerBuild = project.hasProperty("player")
+
 android {
     namespace = "com.expressive.keyboard"
+    if (playerBuild) sourceSets.getByName("main") { manifest.srcFile("src/player/AndroidManifest.xml") }
     // 12.2.0 beta 89: Compose 1.14 (material3 1.6.0-alpha03) is built against API 37.2 and refuses anything lower
     compileSdk {
         version = release(37) {
@@ -30,8 +34,13 @@ android {
         applicationId = "com.pythoneather.expressivekeyboardpro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 412
-        versionName = "12.3.0beta32"
+        versionCode = 413
+        versionName = "12.3.0beta33"
+        buildConfigField("boolean", "PLAYER", playerBuild.toString())
+        if (playerBuild) {
+            applicationId = (project.findProperty("playerId") as String?) ?: "com.pythoneather.pocketplayer"
+            manifestPlaceholders["playerLabel"] = (project.findProperty("playerName") as String?) ?: "PocketLight Player"
+        }
         // QuickJS is compiled with optimizations in every build type: debug builds used -O0 and ran scripts several times slower
         externalNativeBuild {
             ndkBuild {

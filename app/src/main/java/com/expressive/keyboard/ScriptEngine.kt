@@ -758,6 +758,7 @@ object ScriptHost {
 
     /** Keyboard process: the game ended, so the plugin starts again and reads what the game saved. */
     internal fun resumeAfterGame(id: String) {
+        if (BuildConfig.PLAYER) return
         val ctx = appContext ?: return
         if (deferred != null) return
         val p = PluginRepository.active.firstOrNull { it.id == id } ?: return
@@ -810,6 +811,8 @@ object ScriptHost {
     internal fun gameOpen(id: String, t: GameTrigger?, panelId: String?, exit: String, turn: Int, orient: String?) {
         val m = mods[id] ?: return
         if (t != null) when (t.kind) {
+            // player app: there is no toolbar, so press the game's toolbar button for the person
+            "auto" -> (m.buttons.entries.firstOrNull { it.value.first.toolbar } ?: m.buttons.entries.firstOrNull())?.let { runButton(id, it.key) }
             "button" -> runButton(id, t.id)
             "command" -> runCommand(id + "/" + t.id)
             "panel" -> m.panels[t.id]?.first?.let { panel ->
