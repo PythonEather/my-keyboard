@@ -74,6 +74,13 @@ private class PhysWorld(val owner: String, val handle: Long) {
     var alive = true
     val bindings = ArrayList<SceneBinding>()
     var maxBindings = 512
+    val terrains = ArrayList<TerrainBody>()
+}
+
+/** 12.3.0 beta 42: one terrain in a world: a static mesh body for each chunk. */
+private class TerrainBody(val live: DugTerrain.Live, val pos: FloatArray, val scale: FloatArray, val friction: Float, val restitution: Float) {
+    val ids = IntArray(live.chunkVersion.size) { -1 }
+    val seen = IntArray(live.chunkVersion.size) { -1 }
 }
 
 /**
@@ -229,8 +236,40 @@ internal object PluginPhysics {
         if (worlds.isEmpty()) dropSpare()
     }
 
+    private fun buildTerrain(w: PhysWorld, t: TerrainBody) {
+        val version = t.live.version
+        for (c in t.ids.indices) {
+            if (t.seen[c] >= t.live.chunkVersion[c]) continue
+            if (t.ids[c] >= 0) PhysicsNative.remove(w.handle, t.ids[c])
+            val (v, i) = Terrain.chunkCollision(t.live.data, c, t.pos, t.scale)
+            t.ids[c] = PhysicsNative.addMesh(w.handle, v, v.size / 3, i, i.size / 3, t.friction, t.restitution)
+            t.seen[c] = version
+        }
+    }
+
+    /**
+     * 12.3.0 beta 42: rebuilds the chunk bodies of a terrain that changed, and wakes the bodies within [radius] of (x, y, z),
+     * so a sleeping tank drops into a new hole.
+     */
+    fun terrainChanged(pluginId: String, live: DugTerrain.Live, x: Float, y: Float, z: Float, radius: Float) {
+        if (!PhysicsNative.available) return
+        synchronized(this) {
+            val near = IntArray(256)
+            for (w in worlds.values) {
+                if (w.owner != pluginId || !w.alive || w.terrains.none { it.live === live }) continue
+                val n = PhysicsNative.overlapSphere(w.handle, x, y, z, radius, near, near.size)
+                for (k in 0 until Math.min(n, near.size)) PhysicsNative.setProp(w.handle, near[k], 9, 1f, 0f, 0f)
+                for (t in w.terrains) if (t.live === live) buildTerrain(w, t)
+            }
+        }
+    }
+
     /** The `kb.physics` table of one mod. */
-    fun api(pluginId: String): LinkedHashMap<String, Any?> {
+    fun api(
+        pluginId: String,
+        terrainOf: ((String) -> DugTerrain.Live)? = null,
+        placeOf: ((Any?) -> Pair<FloatArray, FloatArray>)? = null
+    ): LinkedHashMap<String, Any?> {
         val p = LinkedHashMap<String, Any?>()
         fun def(name: String, body: (Array<Any?>) -> Any?) {
             p[name] = ScriptBinding(name) { a ->
@@ -350,6 +389,23 @@ internal object PluginPhysics {
             if (id < 0) return@def null
             bind(w, id, o["bind"], rotate = false)
             id
+        }
+        // 12.3.0 beta 42: addTerrain(world, path, { pos, scale }, { friction, restitution }): collision that follows digging
+        def("addTerrain") { a ->
+            val w = world(pluginId, a) ?: return@def false
+            val path = a.getOrNull(1) as? String ?: throw IllegalArgumentException("addTerrain(world, path, { pos, scale }): path is a terrain file")
+            val live = terrainOf?.invoke(path) ?: return@def false
+            val (pos, scale) = placeOf?.invoke(a.getOrNull(2)) ?: return@def false
+            val o = opts(a, 3)
+            w.terrains.removeAll { t ->
+                val same = t.live === live && t.pos.contentEquals(pos)
+                if (same) for (id in t.ids) if (id >= 0) PhysicsNative.remove(w.handle, id)
+                same
+            }
+            val t = TerrainBody(live, pos, scale, f(o["friction"], 0.6f), f(o["restitution"], 0f))
+            w.terrains.add(t)
+            buildTerrain(w, t)
+            t.ids.all { it >= 0 }
         }
         def("remove") { a ->
             val w = world(pluginId, a) ?: return@def false

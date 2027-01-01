@@ -31,7 +31,7 @@ class McpTerrainToolsTest {
     @Test
     fun theToolsHaveDescriptionDocAndSchema() {
         val tools = McpTerrains.tools(writer())
-        assertEquals(listOf("terrain_info", "make_terrain", "import_heightmap", "edit_terrain", "import_texture"), tools.map { it.name })
+        assertEquals(listOf("terrain_info", "make_terrain", "import_heightmap", "edit_terrain", "reset_dug_terrain", "import_texture"), tools.map { it.name })
         for (t in tools) { assertTrue(t.description.isNotBlank()); assertTrue(t.doc.isNotBlank()); JSONObject(t.schema) }
         assertTrue(tools[0].readOnly)
         assertTrue(tools.drop(1).none { it.readOnly })

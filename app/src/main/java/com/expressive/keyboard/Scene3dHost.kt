@@ -136,6 +136,10 @@ internal object SceneStore {
         }
     }
 
+    fun touch(prefix: String) {
+        for ((key, live) in map) if (key.startsWith(prefix)) synchronized(live) { live.version++ }
+    }
+
     fun drop(key: String) {
         map.remove(key)
     }

@@ -13,7 +13,7 @@ MCP (Model Context Protocol) lets an AI assistant call tools on your phone. Pock
 - A wrong token gets 401. After 10 wrong tokens in a minute every request gets 429 for the rest of the minute.
 - Tools that change a project work only while **Write** is on (MCP page, off by default). The public link goes through the PocketLight relay.
 - Team slots: the user can make up to 4 slots on the MCP page (A to D). Each slot has its own link, `/<slot token>/mcp`, and its own token. The first call on a slot is a request that the user accepts or rejects. A slot holds permissions: **scripts**, **scenes**, **assets** and **play**, and each permission belongs to one slot at a time. A slot sees only the tools its permissions allow, a refused call answers `E_DENIED`, and the slot's name goes on its notes, tasks and file locks. The main link is not a slot and keeps full access. The team tools (`team_board`, `post_note`, `read_notes`, `add_task`, `claim_task`, `set_task`) change only the team board, never a project, and need no Write switch.
-- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity, terrain), `edit_object`, `add_object`, `make_terrain`, `import_heightmap`, `edit_terrain` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `mesh_edit`, `make_texture`, `generate_texture`, `stamp_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound`, `voice_line`, `voice_feedback`, `voice_clear` and `import_texture`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod`, `restore_mod` and `export_apk`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.
+- Permissions: **scripts** is for `.lua`, `.js` and `plugin.json` files, `set_controls` and the PocketKey mod tools `write_mod` and `edit_mod`. **scenes** is for other text files (scene, map, entity, terrain), `edit_object`, `add_object`, `make_terrain`, `import_heightmap`, `edit_terrain`, `reset_dug_terrain` and the tools that set the texture or shader of an object or a material slot. **assets** is for `.frag`, `.vert`, `.glsl`, `.mesh.json` and `.sfx.json` files and for `import_model`, `mesh_edit`, `make_texture`, `generate_texture`, `stamp_texture`, `write_shader_graph`, `make_sfx`, `edit_sound`, `remix_sound`, `import_sound`, `voice_line`, `voice_feedback`, `voice_clear` and `import_texture`. `move_file` and `delete_file` need the permission of their file, and sounds, pictures and models (`.wav`, `.ogg`, `.mp3`, `.m4a`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.glb` and `.bin`) count as assets. **play** is for `play_project`, `stop_project`, `set_enabled`, `undo`, `run_mod`, `restore_mod` and `export_apk`. `lock_file` needs the permission of its file, `unlock_file` and `file_locks` are open, and reading is open to every slot.
 
 Test from Termux:
 
@@ -76,6 +76,7 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `make_terrain` | Make a terrain (changes a project) |
 | `import_heightmap` | Make a terrain from a height map picture (changes a project) |
 | `edit_terrain` | Shape a terrain with strokes (changes a project) |
+| `reset_dug_terrain` | Remove dug holes (changes a project) |
 | `import_texture` | Import pictures (changes a project) |
 | `scene_materials` | Look at the material slots and pictures of a scene file (read-only) |
 | `set_object_texture` | Put a picture on an object of a scene file (changes a project) |
@@ -1860,7 +1861,7 @@ Arguments (JSON schema):
 
 Makes a terrain file (terrain/<name>.json): hills, flat, island or valley land with a size, a number of points and a highest point. The same seed gives the same land. Needs the Write switch on the phone.
 
-shape is hills (the default), flat, island or valley. size is the metres across, 1 to 5000 (default 64). res is the points on a side, 2 to 200 (default 65); every point is a vertex, so 129 points make about 16,600 vertices. height is the highest point in metres (default 10). roughness is 0 to 1 (default 0.5) and seed a whole number (default 1). color is #RRGGBB for the ground. uv is tile (a picture repeats every 8 metres, the default) or stretch (one picture covers the whole terrain). Without path the file is terrain/<name>.json, with a number added when the name is taken; with path you choose the file, and a file that is already there is only replaced when you send replace: true. The answer reports the land and draws it in digits. To use it, name it in the models of a scene file (read_docs pocketlight, Terrain files) and add an object that uses that model; a picture goes on it with set_object_texture. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
+shape is hills (the default), flat, island or valley. size is the metres across, 1 to 5000 (default 64). res is the points on a side, 2 to 400 (default 65); every point is a vertex, so 129 points make about 16,600 vertices. height is the highest point in metres (default 10). roughness is 0 to 1 (default 0.5) and seed a whole number (default 1). color is #RRGGBB for the ground. uv is tile (a picture repeats every 8 metres, the default) or stretch (one picture covers the whole terrain). Without path the file is terrain/<name>.json, with a number added when the name is taken; with path you choose the file, and a file that is already there is only replaced when you send replace: true. The answer reports the land and draws it in digits. To use it, name it in the models of a scene file (read_docs pocketlight, Terrain files) and add an object that uses that model; a picture goes on it with set_object_texture. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
 
 Arguments (JSON schema):
 
@@ -1925,7 +1926,7 @@ Arguments (JSON schema):
 
 Makes a terrain file from a grey picture of the project (.png, .jpg or .webp): black is the lowest ground and white the highest. Needs the Write switch on the phone.
 
-picture is the path of a picture of the project, for example textures/hills.png; put one there first with import_texture or the Textures button of the Files tab. The top of the picture becomes the -z edge of the terrain and the left of the picture the -x edge. size is the metres across (default 64) and size_z the other side (default the same as size). res is the points on a side, 2 to 200 (default 129); a picture larger than 1024 pixels on a side is read at a smaller size. height is the height of white in metres (default 10) and low the height of black (default 0); invert swaps them. smooth is 0 to 8 light blur passes (default 1): a picture has only 256 grey levels, so a tall terrain shows steps, and smoothing rounds them. uv is tile or stretch as in make_terrain; stretch lets a ground picture cover the whole land. name, path and replace work as in make_terrain. The answer reports the land and draws it in digits. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
+picture is the path of a picture of the project, for example textures/hills.png; put one there first with import_texture or the Textures button of the Files tab. The top of the picture becomes the -z edge of the terrain and the left of the picture the -x edge. size is the metres across (default 64) and size_z the other side (default the same as size). res is the points on a side, 2 to 400 (default 129); a picture larger than 1024 pixels on a side is read at a smaller size. height is the height of white in metres (default 10) and low the height of black (default 0); invert swaps them. smooth is 0 to 8 light blur passes (default 1): a picture has only 256 grey levels, so a tall terrain shows steps, and smoothing rounds them. uv is tile or stretch as in make_terrain; stretch lets a ground picture cover the whole land. name, path and replace work as in make_terrain. The answer reports the land and draws it in digits. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
 
 Arguments (JSON schema):
 
@@ -1988,7 +1989,7 @@ Arguments (JSON schema):
 
 Changes the heights of a terrain file with brush strokes: raise, lower, smooth or flatten. Needs the Write switch on the phone.
 
-path is the terrain file. strokes is a list of up to 100 strokes, applied in order: { kind, x, z, radius, amount, strength, level }. x and z are metres from the centre of the terrain. kind is raise or lower (amount is the metres moved at the centre of the stroke, default 1), smooth (strength 0 to 1, default 0.5) or flatten (level is the height to pull toward, required; strength 0 to 1, default 1). radius is in metres (default 8) and a stroke fades out toward its edge. The file is written again with the same size, points, colour and uv. The answer says how many strokes changed the ground and draws the land in digits. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
+path is the terrain file. strokes is a list of up to 100 strokes, applied in order: { kind, x, z, radius, amount, strength, level }. x and z are metres from the centre of the terrain. kind is dig or fill (a hole or heap with a flat middle, amount in metres), raise or lower (amount is the metres moved at the centre of the stroke, default 1), smooth (strength 0 to 1, default 0.5) or flatten (level is the height to pull toward, required; strength 0 to 1, default 1). radius is in metres (default 8) and a stroke fades out toward its edge. The file is written again with the same size, points, colour and uv. The answer says how many strokes changed the ground and draws the land in digits. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.
 
 Arguments (JSON schema):
 
@@ -2050,6 +2051,10 @@ Arguments (JSON schema):
   ]
 }
 ```
+
+### `reset_dug_terrain`
+
+Removes the holes and heaps a game made in a terrain while it was played (`kb.terrainDig`). `project` and `path` (the terrain file) are required. The terrain file is not changed, and this cannot be undone. Needs the Write switch.
 
 ### `import_texture`
 

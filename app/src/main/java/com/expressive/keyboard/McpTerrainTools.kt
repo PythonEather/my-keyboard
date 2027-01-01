@@ -239,13 +239,15 @@ internal object McpTerrains {
                     "lower" -> Terrain.BRUSH_LOWER
                     "smooth" -> Terrain.BRUSH_SMOOTH
                     "flatten" -> Terrain.BRUSH_FLATTEN
-                    else -> bad("Stroke ${i + 1}: \"kind\" must be raise, lower, smooth or flatten (got \"$kindName\").", "Send kind as one of those four words.")
+                    "dig" -> Terrain.BRUSH_DIG
+                    "fill" -> Terrain.BRUSH_FILL
+                    else -> bad("Stroke ${i + 1}: \"kind\" must be raise, lower, smooth, flatten, dig or fill (got \"$kindName\").", "Send kind as one of those words.")
                 }
                 val x = (number(o, "x") ?: bad("Stroke ${i + 1} has no \"x\".", "x and z are metres from the centre of the terrain.")).toFloat()
                 val z = (number(o, "z") ?: bad("Stroke ${i + 1} has no \"z\".", "x and z are metres from the centre of the terrain.")).toFloat()
                 val radius = floatArg(o, "radius", 8f, 0.5f, 5000f)
                 val did = when (kind) {
-                    Terrain.BRUSH_RAISE, Terrain.BRUSH_LOWER -> Terrain.brush(d, kind, x, z, radius, 1f, floatArg(o, "amount", 1f, 0f, 1000f), 0f)
+                    Terrain.BRUSH_RAISE, Terrain.BRUSH_LOWER, Terrain.BRUSH_DIG, Terrain.BRUSH_FILL -> Terrain.brush(d, kind, x, z, radius, 1f, floatArg(o, "amount", 1f, 0f, 1000f), 0f)
                     Terrain.BRUSH_SMOOTH -> Terrain.brush(d, kind, x, z, radius, floatArg(o, "strength", 0.5f, 0f, 1f), 0f, 0f)
                     else -> {
                         val level = (number(o, "level") ?: bad("Stroke ${i + 1} (flatten) has no \"level\".", "level is the height in metres to pull the ground toward.")).toFloat()
@@ -305,6 +307,16 @@ internal object McpTerrains {
         }
     }
 
+    private fun resetDug(w: StudioWriter, a: JSONObject): String {
+        writable(w)
+        val (id, stored) = project(w, a)
+        val (path, _) = readTerrain(stored, a.optString("path"))
+        if (DugTerrain.root == null) bad("The game has not run since the app started.", "Call play_project once, then try again.")
+        DugTerrain.wipe(id, path)?.let { PluginPhysics.terrainChanged(id, it, 0f, 0f, 0f, 10_000f) }
+        GlSupport.touchScenes(id)
+        return "Removed the holes dug in $path while playing. The terrain file is unchanged."
+    }
+
     fun tools(w: StudioWriter): List<McpTool> = listOf(
         McpTool(
             "terrain_info", "Look at a terrain",
@@ -317,23 +329,30 @@ internal object McpTerrains {
             "make_terrain", "Make a terrain",
             "Makes a terrain file (terrain/<name>.json): hills, flat, island or valley land with a size, a number of points and a highest point. The same seed gives the same land. Needs the Write switch on the phone.",
             """{"type":"object","properties":{"project":{"type":"string"},"shape":{"type":"string","enum":["hills","flat","island","valley"]},"size":{"type":"number"},"res":{"type":"integer"},"height":{"type":"number"},"roughness":{"type":"number"},"seed":{"type":"integer"},"color":{"type":"string"},"uv":{"type":"string","enum":["tile","stretch"]},"name":{"type":"string"},"path":{"type":"string"},"replace":{"type":"boolean"}},"required":["project"]}""",
-            "shape is hills (the default), flat, island or valley. size is the metres across, 1 to 5000 (default 64). res is the points on a side, 2 to 200 (default 65); every point is a vertex, so 129 points make about 16,600 vertices. height is the highest point in metres (default 10). roughness is 0 to 1 (default 0.5) and seed a whole number (default 1). color is #RRGGBB for the ground. uv is tile (a picture repeats every 8 metres, the default) or stretch (one picture covers the whole terrain). Without path the file is terrain/<name>.json, with a number added when the name is taken; with path you choose the file, and a file that is already there is only replaced when you send replace: true. The answer reports the land and draws it in digits. To use it, name it in the models of a scene file (read_docs pocketlight, Terrain files) and add an object that uses that model; a picture goes on it with set_object_texture. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.",
+            "shape is hills (the default), flat, island or valley. size is the metres across, 1 to 5000 (default 64). res is the points on a side, 2 to 400 (default 65); every point is a vertex, so 129 points make about 16,600 vertices. height is the highest point in metres (default 10). roughness is 0 to 1 (default 0.5) and seed a whole number (default 1). color is #RRGGBB for the ground. uv is tile (a picture repeats every 8 metres, the default) or stretch (one picture covers the whole terrain). Without path the file is terrain/<name>.json, with a number added when the name is taken; with path you choose the file, and a file that is already there is only replaced when you send replace: true. The answer reports the land and draws it in digits. To use it, name it in the models of a scene file (read_docs pocketlight, Terrain files) and add an object that uses that model; a picture goes on it with set_object_texture. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.",
             readOnly = false
         ) { a -> makeTerrain(w, a) },
         McpTool(
             "import_heightmap", "Make a terrain from a height map picture",
             "Makes a terrain file from a grey picture of the project (.png, .jpg or .webp): black is the lowest ground and white the highest. Needs the Write switch on the phone.",
             """{"type":"object","properties":{"project":{"type":"string"},"picture":{"type":"string"},"size":{"type":"number"},"size_z":{"type":"number"},"res":{"type":"integer"},"height":{"type":"number"},"low":{"type":"number"},"invert":{"type":"boolean"},"smooth":{"type":"integer"},"uv":{"type":"string","enum":["tile","stretch"]},"name":{"type":"string"},"path":{"type":"string"},"replace":{"type":"boolean"}},"required":["project","picture"]}""",
-            "picture is the path of a picture of the project, for example textures/hills.png; put one there first with import_texture or the Textures button of the Files tab. The top of the picture becomes the -z edge of the terrain and the left of the picture the -x edge. size is the metres across (default 64) and size_z the other side (default the same as size). res is the points on a side, 2 to 200 (default 129); a picture larger than 1024 pixels on a side is read at a smaller size. height is the height of white in metres (default 10) and low the height of black (default 0); invert swaps them. smooth is 0 to 8 light blur passes (default 1): a picture has only 256 grey levels, so a tall terrain shows steps, and smoothing rounds them. uv is tile or stretch as in make_terrain; stretch lets a ground picture cover the whole land. name, path and replace work as in make_terrain. The answer reports the land and draws it in digits. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.",
+            "picture is the path of a picture of the project, for example textures/hills.png; put one there first with import_texture or the Textures button of the Files tab. The top of the picture becomes the -z edge of the terrain and the left of the picture the -x edge. size is the metres across (default 64) and size_z the other side (default the same as size). res is the points on a side, 2 to 400 (default 129); a picture larger than 1024 pixels on a side is read at a smaller size. height is the height of white in metres (default 10) and low the height of black (default 0); invert swaps them. smooth is 0 to 8 light blur passes (default 1): a picture has only 256 grey levels, so a tall terrain shows steps, and smoothing rounds them. uv is tile or stretch as in make_terrain; stretch lets a ground picture cover the whole land. name, path and replace work as in make_terrain. The answer reports the land and draws it in digits. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.",
             readOnly = false
         ) { a -> importHeightmap(w, a) },
         McpTool(
             "edit_terrain", "Shape a terrain with strokes",
             "Changes the heights of a terrain file with brush strokes: raise, lower, smooth or flatten. Needs the Write switch on the phone.",
-            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string"},"strokes":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["raise","lower","smooth","flatten"]},"x":{"type":"number"},"z":{"type":"number"},"radius":{"type":"number"},"amount":{"type":"number"},"strength":{"type":"number"},"level":{"type":"number"}},"required":["kind","x","z"]}}},"required":["project","path","strokes"]}""",
-            "path is the terrain file. strokes is a list of up to 100 strokes, applied in order: { kind, x, z, radius, amount, strength, level }. x and z are metres from the centre of the terrain. kind is raise or lower (amount is the metres moved at the centre of the stroke, default 1), smooth (strength 0 to 1, default 0.5) or flatten (level is the height to pull toward, required; strength 0 to 1, default 1). radius is in metres (default 8) and a stroke fades out toward its edge. The file is written again with the same size, points, colour and uv. The answer says how many strokes changed the ground and draws the land in digits. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.",
+            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string"},"strokes":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["raise","lower","smooth","flatten","dig","fill"]},"x":{"type":"number"},"z":{"type":"number"},"radius":{"type":"number"},"amount":{"type":"number"},"strength":{"type":"number"},"level":{"type":"number"}},"required":["kind","x","z"]}}},"required":["project","path","strokes"]}""",
+            "path is the terrain file. strokes is a list of up to 100 strokes, applied in order: { kind, x, z, radius, amount, strength, level }. x and z are metres from the centre of the terrain. kind is dig or fill (a hole or heap with a flat middle, amount in metres), raise or lower (amount is the metres moved at the centre of the stroke, default 1), smooth (strength 0 to 1, default 0.5) or flatten (level is the height to pull toward, required; strength 0 to 1, default 1). radius is in metres (default 8) and a stroke fades out toward its edge. The file is written again with the same size, points, colour and uv. The answer says how many strokes changed the ground and draws the land in digits. undo brings back the previous version. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.",
             readOnly = false
         ) { a -> editTerrain(w, a) },
+        McpTool(
+            "reset_dug_terrain", "Remove dug holes",
+            "Removes the holes and heaps a game made in a terrain while it was played (kb.terrainDig). The terrain file is not changed. Needs the Write switch on the phone.",
+            """{"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string"}},"required":["project","path"]}""",
+            "path is the terrain file. The saved holes of that terrain are deleted, so the next look shows the land as the file has it. This cannot be undone. Errors: `E_WRITE_OFF`, `E_ARGS`, `E_NOT_FOUND`.",
+            readOnly = false
+        ) { a -> resetDug(w, a) },
         McpTool(
             "import_texture", "Import pictures",
             "Adds ready-made pictures (.png, .jpg or .webp) to the project's textures folder, sent as base64. A height map or a ground picture can come this way. Needs the Write switch on the phone.",

@@ -249,6 +249,12 @@ object GlSupport {
     fun liveFor(key: String?): Map<String, FloatArray>? = if (key == null) null else live[key]
 
     /** kb.scene(id, patch): changes the live 3D scene of the gl layer with this key. Returns the pictures the objects now name, or null when there is no such scene. */
+    /** 12.3.0 beta 42: something the scenes of a plugin draw has changed outside them (dug terrain). */
+    fun touchScenes(pluginId: String) {
+        SceneStore.touch("$pluginId/")
+        liveVersion++
+    }
+
     fun patchScene(key: String, patch: Map<*, *>): List<String>? {
         val named = SceneStore.patch(key, patch) ?: return null
         liveVersion++

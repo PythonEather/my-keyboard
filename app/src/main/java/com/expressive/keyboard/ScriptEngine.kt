@@ -685,6 +685,9 @@ object ScriptHost {
             }
         }.onFailure { log(p.id, "✕ " + describe(it)) }.getOrNull() ?: return null
         m.runtime = runtime
+        // 12.3.0 beta 42: holes saved by an earlier run are back before the game draws or asks for a height
+        DugTerrain.root = java.io.File(context.filesDir, "terrain_dug")
+        DugTerrain.load(p.id) { path -> pluginText(context, m, path) }
         // 12.1.0 beta 19: a script that uses physics gets the library loaded on another thread now, not on the main thread at its first call
         if (src.contains("kb.physics")) PluginPhysics.warmUp()
         // 12.2.0 beta 73: the same for navigation meshes (kb.nav)
@@ -844,6 +847,7 @@ object ScriptHost {
         m.reverb.release()
         m.runtime.close()
         PluginPhysics.release(m.plugin.id)
+        DugTerrain.unload(m.plugin.id)
         PluginNav.release(m.plugin.id)
         PluginBake.release(m.plugin.id)
         PluginFnl.release(m.plugin.id)
@@ -2505,7 +2509,6 @@ object ScriptHost {
             else ScenePick.at(state, w, hgt, num(1), num(2))
         }
         // physics (Jolt): kb.physics.create / addBody / addCharacter / step ..., see PLUGINS.md "Physics". The library is loaded on the first call.
-        kb["physics"] = PluginPhysics.api(id)
         // navigation meshes (Recast + Detour): kb.nav.create / addMesh / addBoxes / bake / find ..., see POCKETLIGHT.md "Navigation meshes". The library is loaded on the first call.
         kb["nav"] = PluginNav.api(id)
         // lightmap baker: kb.bake.create / addSurface / addBoxes / addLight / run / status / texture ..., see POCKETLIGHT.md "Lightmap baker". The library is loaded on the first call.
@@ -2545,6 +2548,7 @@ object ScriptHost {
         val terrains = HashMap<String, Terrain.Data>()
         fun terrain(fn: String, raw: String): Terrain.Data {
             val path = WorldFiles.cleanPath(raw) ?: throw IllegalArgumentException("$fn: \"$raw\" is not a valid file name")
+            DugTerrain.get(id, path)?.let { return it.data }
             return terrains.getOrPut(path) {
                 val text = pluginText(ctx, m, path) ?: throw IllegalArgumentException("$fn: the mod has no file \"$path\"")
                 val problems = ArrayList<String>()
@@ -2558,6 +2562,37 @@ object ScriptHost {
             return SceneValues.vec3(list(o?.get("pos")), floatArrayOf(0f, 0f, 0f), false) to
                 SceneValues.vec3(list(o?.get("scale")), floatArrayOf(1f, 1f, 1f), true)
         }
+        // 12.3.0 beta 42: digging and filling while the game runs. The place is the same table terrainHeight takes.
+        fun liveTerrain(fn: String, raw: String): Pair<String, DugTerrain.Live> {
+            val path = WorldFiles.cleanPath(raw) ?: throw IllegalArgumentException("$fn: \"$raw\" is not a valid file name")
+            return path to DugTerrain.open(id, path, terrain(fn, raw))
+        }
+        fun digAt(fn: String, a: Array<Any?>, way: Float): Boolean {
+            fun n(i: Int, name: String) = (a.getOrNull(i) as? Number)?.toFloat()?.takeIf { it.isFinite() }
+                ?: throw IllegalArgumentException("$fn(path, x, z, radius, depth): $name is a number")
+            val x = n(1, "x"); val z = n(2, "z")
+            val radius = n(3, "radius").coerceIn(0f, 100f)
+            val depth = n(4, "depth").coerceIn(0f, 100f)
+            val (path, live) = liveTerrain(fn, str(a, 0))
+            val (pos, scale) = placeOf(a.getOrNull(5))
+            if (scale[0] == 0f || scale[1] == 0f || scale[2] == 0f) return false
+            val y = Terrain.worldHeight(live.data, x, z, pos, scale) ?: pos[1]
+            val done = DugTerrain.edit(id, path, live, (x - pos[0]) / scale[0], (z - pos[2]) / scale[2], radius, way * depth / scale[1], scale[0], scale[2])
+            if (done) {
+                PluginPhysics.terrainChanged(id, live, x, y, z, radius + depth + 2f)
+                GlSupport.touchScenes(id)
+            }
+            return done
+        }
+        def(kb, "terrainDig") { a -> digAt("terrainDig", a, 1f) }
+        def(kb, "terrainFill") { a -> digAt("terrainFill", a, -1f) }
+        def(kb, "terrainReset") { a ->
+            val path = WorldFiles.cleanPath(str(a, 0)) ?: throw IllegalArgumentException("terrainReset(path): not a valid file name")
+            DugTerrain.wipe(id, path)?.let { PluginPhysics.terrainChanged(id, it, 0f, 0f, 0f, 10_000f) }
+            GlSupport.touchScenes(id)
+            true
+        }
+        kb["physics"] = PluginPhysics.api(id, { raw -> liveTerrain("physics.addTerrain", raw).second }, { v -> placeOf(v) })
         def(kb, "terrainMesh") { a ->
             val d = terrain("terrainMesh", str(a, 0))
             val (pos, scale) = placeOf(a.getOrNull(1))
@@ -2593,7 +2628,7 @@ object ScriptHost {
         def(kb, "supports") { a ->
             when (str(a, 0)) {
                 "shader", "postEffect" -> ModShaders.supported
-                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "terrainNormal", "qualityTiers", "uiKit", "positionalAudio", "saveData", "animMachine", "particles3d", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "sceneLod", "screenOrientation" -> true
+                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "terrainNormal", "terrainDig", "qualityTiers", "uiKit", "positionalAudio", "saveData", "animMachine", "particles3d", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "sceneLod", "screenOrientation" -> true
                 "labelBlur" -> android.os.Build.VERSION.SDK_INT >= 31
                 "particles", "keyEffects", "pointer" -> true
                 "sensors" -> ModSensors.available(ctx)

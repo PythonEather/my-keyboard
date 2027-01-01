@@ -19,8 +19,10 @@ package com.expressive.keyboard
 object Terrain {
     const val FORMAT = "kb-terrain"
     const val MIN_RES = 2
-    /** 200 x 200 = 40,000 vertices: under the 65,535 a model part may hold on every phone. */
-    const val MAX_RES = 200
+    /** 12.3.0 beta 42: 400 points give 25 cm detail over 100 m. Above 65,535 vertices the model is cut into chunks. */
+    const val MAX_RES = 400
+    /** Grid squares on a side of one chunk. */
+    const val CHUNK = 40
     const val MAX_SIZE = 100_000f
     const val LIMIT_H = 10_000f
 
@@ -232,12 +234,23 @@ object Terrain {
 
     /** beta 68: the surface as the lists `kb.physics.addMesh` takes: the same vertices and triangles as [toModel], placed in the world. */
     fun collisionMesh(d: Data, pos: FloatArray, scale: FloatArray): Map<String, Any?> {
-        val part = toModel(d).parts[0]
-        val v = part.positions
+        val v = FloatArray(d.resX * d.resZ * 3)
+        for (iz in 0 until d.resZ) for (ix in 0 until d.resX) {
+            val i = (iz * d.resX + ix) * 3
+            v[i] = (ix / (d.resX - 1f) - 0.5f) * d.sizeX
+            v[i + 1] = d.at(ix, iz)
+            v[i + 2] = (iz / (d.resZ - 1f) - 0.5f) * d.sizeZ
+        }
         val vertices = List(v.size) { (pos[it % 3] + v[it] * scale[it % 3]).toDouble() }
         // a mirrored size turns the triangles over; swap two corners so the ground still faces up
         val flip = scale[0] * scale[2] < 0f
-        val idx = part.indices
+        val idx = IntArray((d.resX - 1) * (d.resZ - 1) * 6)
+        var n = 0
+        for (iz in 0 until d.resZ - 1) for (ix in 0 until d.resX - 1) {
+            val a = iz * d.resX + ix
+            val bb = a + d.resX
+            for (k in intArrayOf(a, bb, a + 1, bb, bb + 1, a + 1)) idx[n++] = k
+        }
         val indices = List(idx.size) { idx[if (flip && it % 3 != 0) (if (it % 3 == 1) it + 1 else it - 1) else it] }
         return linkedMapOf("vertices" to vertices, "indices" to indices)
     }
@@ -346,6 +359,39 @@ object Terrain {
     const val BRUSH_LOWER = 1
     const val BRUSH_SMOOTH = 2
     const val BRUSH_FLATTEN = 3
+    const val BRUSH_DIG = 4
+    const val BRUSH_FILL = 5
+
+    /** The shape of a hole: a flat bottom out to 0.6 of the radius, then a smooth wall. [t] is distance / radius. */
+    private fun bowl(t: Float): Float = if (t <= 0.6f) 1f else smooth((1f - t) / 0.4f)
+
+    /**
+     * 12.3.0 beta 42: lowers (amount above 0) or raises the ground around (cx, cz). [radius] is in world metres; [scaleX] and
+     * [scaleZ] are the size of the object in the scene. Returns the changed points as ix0, iz0, ix1, iz1, or null.
+     */
+    fun dig(d: Data, cx: Float, cz: Float, radius: Float, amount: Float, scaleX: Float, scaleZ: Float): IntArray? {
+        val sx = Math.abs(scaleX)
+        val sz = Math.abs(scaleZ)
+        if (!(radius > 0f) || amount == 0f || !amount.isFinite() || !cx.isFinite() || !cz.isFinite() || sx == 0f || sz == 0f) return null
+        // a hole smaller than a grid square still moves the nearest points
+        val r = Math.max(radius, Math.max(d.stepX * sx, d.stepZ * sz))
+        val ix0 = Math.max(0, Math.floor(((cx - r / sx) / d.sizeX + 0.5f) * (d.resX - 1).toDouble()).toInt())
+        val ix1 = Math.min(d.resX - 1, Math.ceil(((cx + r / sx) / d.sizeX + 0.5f) * (d.resX - 1).toDouble()).toInt())
+        val iz0 = Math.max(0, Math.floor(((cz - r / sz) / d.sizeZ + 0.5f) * (d.resZ - 1).toDouble()).toInt())
+        val iz1 = Math.min(d.resZ - 1, Math.ceil(((cz + r / sz) / d.sizeZ + 0.5f) * (d.resZ - 1).toDouble()).toInt())
+        var changed = false
+        for (iz in iz0..iz1) for (ix in ix0..ix1) {
+            val dx = ((ix / (d.resX - 1f) - 0.5f) * d.sizeX - cx) * sx
+            val dz = ((iz / (d.resZ - 1f) - 0.5f) * d.sizeZ - cz) * sz
+            val dist = Math.sqrt((dx * dx + dz * dz).toDouble()).toFloat()
+            if (dist >= r) continue
+            val i = iz * d.resX + ix
+            val old = d.heights[i]
+            val now = (old - amount * bowl(dist / r)).coerceIn(-LIMIT_H, LIMIT_H)
+            if (now != old) { d.heights[i] = now; changed = true }
+        }
+        return if (changed) intArrayOf(ix0, iz0, ix1, iz1) else null
+    }
 
     /**
      * Paints on [d] around (cx, cz) (the terrain's own metres): [radius] metres, [strength] 0..1 for one touch. Raise and lower move the
@@ -378,6 +424,8 @@ object Terrain {
                     old + (avg - old) * Math.min(1f, strength * w)
                 }
                 BRUSH_FLATTEN -> old + (level - old) * Math.min(1f, strength * w)
+                BRUSH_DIG -> old - strength * reach * bowl(dist / r)
+                BRUSH_FILL -> old + strength * reach * bowl(dist / r)
                 else -> old
             }.coerceIn(-LIMIT_H, LIMIT_H)
             if (now != old) { d.heights[i] = now; changed = true }
@@ -389,12 +437,12 @@ object Terrain {
 
     // ------------------------------------------------------------------------------------------------ the model
 
-    /** The mesh of a terrain: one part, two triangles for each square of the grid, smooth normals, uv in tiles of 8 metres (or 0..1 with uv stretch). */
-    fun toModel(d: Data): ModelData {
+    /** The points ix0..ix1, iz0..iz1 as one mesh part; the normals read the whole grid, so chunks join without a seam. */
+    private fun part(d: Data, ix0: Int, iz0: Int, ix1: Int, iz1: Int): ModelPart {
         val b = PartBuilder(ModelMaterial("terrain", floatArrayOf(d.color[0], d.color[1], d.color[2], 1f), floatArrayOf(0f, 0f, 0f), 0.05f, 8f))
         val sx = d.stepX
         val sz = d.stepZ
-        for (iz in 0 until d.resZ) for (ix in 0 until d.resX) {
+        for (iz in iz0..iz1) for (ix in ix0..ix1) {
             val x = (ix / (d.resX - 1f) - 0.5f) * d.sizeX
             val z = (iz / (d.resZ - 1f) - 0.5f) * d.sizeZ
             val dhx = (d.at(ix + 1, iz) - d.at(ix - 1, iz)) / ((if (ix == 0 || ix == d.resX - 1) 1f else 2f) * sx)
@@ -405,13 +453,39 @@ object Terrain {
             val vv = if (d.uvStretch) iz / (d.resZ - 1f) else z / 8f
             b.vertex(x, d.at(ix, iz), z, -dhx / len, 1f / len, -dhz / len, u, vv)
         }
-        for (iz in 0 until d.resZ - 1) for (ix in 0 until d.resX - 1) {
-            val a = iz * d.resX + ix
-            val bb = (iz + 1) * d.resX + ix
+        val w = ix1 - ix0 + 1
+        for (iz in 0 until iz1 - iz0) for (ix in 0 until ix1 - ix0) {
+            val a = iz * w + ix
+            val bb = (iz + 1) * w + ix
             b.tri(a, bb, a + 1)
             b.tri(bb, bb + 1, a + 1)
         }
-        return ModelData(listOf(b.build()))
+        return b.build()
+    }
+
+    fun chunksX(d: Data): Int = (d.resX - 2) / CHUNK + 1
+    fun chunksZ(d: Data): Int = (d.resZ - 2) / CHUNK + 1
+    fun chunkCount(d: Data): Int = chunksX(d) * chunksZ(d)
+
+    fun chunkPart(d: Data, c: Int): ModelPart {
+        val ix = (c % chunksX(d)) * CHUNK
+        val iz = (c / chunksX(d)) * CHUNK
+        return part(d, ix, iz, Math.min(ix + CHUNK, d.resX - 1), Math.min(iz + CHUNK, d.resZ - 1))
+    }
+
+    fun chunkParts(d: Data): List<ModelPart> = List(chunkCount(d)) { chunkPart(d, it) }
+
+    /** The mesh of a terrain: two triangles for each square of the grid, smooth normals, uv in tiles of 8 metres (or 0..1 with uv stretch). */
+    fun toModel(d: Data): ModelData =
+        ModelData(if (d.resX * d.resZ <= 65535) listOf(part(d, 0, 0, d.resX - 1, d.resZ - 1)) else chunkParts(d))
+
+    /** One chunk as the lists a physics mesh takes, placed in the world. */
+    fun chunkCollision(d: Data, c: Int, pos: FloatArray, scale: FloatArray): Pair<FloatArray, IntArray> {
+        val p = chunkPart(d, c)
+        val v = FloatArray(p.positions.size) { pos[it % 3] + p.positions[it] * scale[it % 3] }
+        val flip = scale[0] * scale[2] < 0f
+        val idx = p.indices
+        return v to IntArray(idx.size) { idx[if (flip && it % 3 != 0) (if (it % 3 == 1) it + 1 else it - 1) else it] }
     }
 
     /** The model a terrain file makes; throws a message the scene log shows when the file cannot be used. */

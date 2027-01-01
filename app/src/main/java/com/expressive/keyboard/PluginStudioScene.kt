@@ -579,6 +579,7 @@ private fun SceneViewport(
     /** beta 66: shows a changed terrain at once: the renderer reads the new heights from memory. */
     fun pushTerrain(path: String, d: Terrain.Data) {
         val text = StudioTerrain.put(plugin.id, path, d)
+        DugTerrain.forget(plugin.id, path)
         GlTextureFiles.registerBytes(plugin.id, path, text.toByteArray(Charsets.UTF_8))
         GlSupport.liveVersion++
     }
@@ -616,6 +617,7 @@ private fun SceneViewport(
         if (sf == null) { note = tr("A terrain is kept with a scene file. Open one first (Save scene makes one)."); return }
         val path = Terrain.freePath(label.lowercase(), projectFiles)
         val text = StudioTerrain.put(plugin.id, path, d)
+        DugTerrain.forget(plugin.id, path)
         GlTextureFiles.registerBytes(plugin.id, path, text.toByteArray(Charsets.UTF_8))
         onSaveSceneFile(path, text)
         val base = Terrain.nameOf(path).replace(Regex("[^A-Za-z0-9_.-]"), "_").ifEmpty { "terrain" }
@@ -1216,12 +1218,21 @@ private fun SceneViewport(
             Text(tr("Nothing selected."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
     }
+    val holesContext = LocalContext.current
+    fun resetHoles() {
+        val path = selected?.let { shown.objects[it] }?.let { terrainPathOf(it) } ?: return
+        DugTerrain.root = java.io.File(holesContext.filesDir, "terrain_dug")
+        DugTerrain.wipe(plugin.id, path)?.let { PluginPhysics.terrainChanged(plugin.id, it, 0f, 0f, 0f, 10_000f) }
+        GlSupport.touchScenes(plugin.id)
+        note = tr("The holes dug while playing are gone.")
+    }
     val terrainUi: @Composable () -> Unit = {
         val selTerrain = selected?.let { shown.objects[it] }?.let { terrainPathOf(it) } != null
         TerrainPanel(
             canCreate = sceneFile != null, selectedIsTerrain = selTerrain, brush = brush, onBrush = { brush = it; if (it >= 0) note = null },
             radius = brushRadius, onRadius = { brushRadius = it }, strength = brushStrength, onStrength = { brushStrength = it },
             onCreate = { shape, size, res, height, stretch -> createTerrain(shape, size, res, height, stretch) },
+            onResetHoles = { resetHoles() },
             onImport = { bytes, name, size, res, height, stretch -> importTerrain(bytes, name, size, res, height, stretch) }
         )
     }
@@ -1604,6 +1615,7 @@ private fun TerrainPanel(
     canCreate: Boolean, selectedIsTerrain: Boolean, brush: Int, onBrush: (Int) -> Unit,
     radius: Float, onRadius: (Float) -> Unit, strength: Float, onStrength: (Float) -> Unit,
     onCreate: (Int, Float, Int, Float, Boolean) -> Unit,
+    onResetHoles: () -> Unit,
     onImport: (ByteArray, String, Float, Int, Float, Boolean) -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
@@ -1650,7 +1662,7 @@ private fun TerrainPanel(
             }
             Text(tr("Detail"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(33 to "Low", 65 to "Medium", 129 to "High").forEach { (v, n) -> KitChip(selected = res == v, onClick = { res = v }, label = { Text(tr(n)) }) }
+                listOf(33 to "Low", 65 to "Medium", 129 to "High", 257 to "Very high", 400 to "Max").forEach { (v, n) -> KitChip(selected = res == v, onClick = { res = v }, label = { Text(tr(n)) }) }
             }
             Text(tr("Highest point (metres)"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1665,10 +1677,11 @@ private fun TerrainPanel(
             Text(tr("Brush"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
             if (!selectedIsTerrain) Text(tr("Select a terrain in the scene to paint it."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(-1 to "Off", Terrain.BRUSH_RAISE to "Raise", Terrain.BRUSH_LOWER to "Lower", Terrain.BRUSH_SMOOTH to "Smooth", Terrain.BRUSH_FLATTEN to "Flatten").forEach { (k, n) ->
+                listOf(-1 to "Off", Terrain.BRUSH_RAISE to "Raise", Terrain.BRUSH_LOWER to "Lower", Terrain.BRUSH_SMOOTH to "Smooth", Terrain.BRUSH_FLATTEN to "Flatten", Terrain.BRUSH_DIG to "Dig", Terrain.BRUSH_FILL to "Fill").forEach { (k, n) ->
                     KitChip(selected = brush == k, onClick = { onBrush(k) }, enabled = k < 0 || selectedIsTerrain, label = { Text(tr(n)) })
                 }
             }
+            KitSoftBtn(onClick = onResetHoles, enabled = selectedIsTerrain) { Text(tr("Reset dug holes")) }
             if (brush >= 0) {
                 Text(tr("Size {0} m", radius.toInt()), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
                 Slider(value = radius, onValueChange = onRadius, valueRange = 1f..40f)

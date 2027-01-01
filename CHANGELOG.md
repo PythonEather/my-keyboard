@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta42
+
+- **Digging while the game runs:** `kb.terrainDig`, `kb.terrainFill` and `kb.terrainReset`. Holes are saved and come back after a restart.
+- **Collision that follows:** `kb.physics.addTerrain` adds the terrain in chunks, and a dig rebuilds only the chunks it touched and wakes the bodies beside it.
+- **Finer terrain:** up to 400 points on a side (25 cm detail over 100 m). The Studio has new Very high and Max detail choices.
+- **Studio:** Dig and Fill terrain brushes, and a Reset dug holes button.
+- **MCP:** `edit_terrain` knows dig and fill, and the new `reset_dug_terrain` removes holes made while playing.
+- Not compiled before release and not tested on a phone yet.
+
 ## 12.3.0beta40
 
 - **Sprites in 3D scenes:** the new built-in model `sprite` is a picture that stands in the 3D world and faces the camera. Models hide it correctly.

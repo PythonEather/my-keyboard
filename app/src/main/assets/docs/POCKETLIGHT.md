@@ -168,7 +168,7 @@ terrain/hills.json
 ```
 
 - A terrain is a model file: `models: { ground: "terrain/hills.json" }`, then `{ id: "land", model: "ground" }`. It is centred on the origin in x and z; the heights are in y, in metres. One colour (the object's `material.color` changes it). Normals are smooth; the picture repeats every 8 metres, so a `material.texture` tiles.
-- `size` is metres (above 0, at most 100,000); `res` is the points on each side (2 to 200); `heights` must hold `res[0] * res[1]` numbers (each limited to ±10,000). A file that does not read is a problem in the log and the Studio file list.
+- `size` is metres (above 0, at most 100,000); `res` is the points on each side (2 to 400); `heights` must hold `res[0] * res[1]` numbers (each limited to ±10,000). A file that does not read is a problem in the log and the Studio file list.
 - The Studio's **Terrain** panel makes one (Hills, Flat, Island, Valley; size, detail, highest point) into the open scene file and paints the selected one with Raise, Lower, Smooth and Flatten brushes. A terrain lives in a scene file, so open or save one first. The brush changes the heights in memory and shows at once; Save scene keeps the link and the heights are written to the file; Update plugin installs them. The brush needs a terrain with rotation 0, 0, 0.
 - Check with `kb.supports("terrainFiles")`.
 
@@ -199,6 +199,28 @@ local deg = kb.terrainSlope("terrain/hills.json", x, z, place)   -- 0 is flat, 9
 ```
 
 Both read the same file and `place` as `kb.terrainHeight`. The normal is blended smoothly between the grid points (the drawn normals are made the same way), so a vehicle that tilts by it does not jump at the edge of a square. Leave `place` out for a terrain at the origin with size 1. Check `kb.supports("terrainNormal")`.
+
+## 5g. Digging and filling (new, 12.3.0 beta 42)
+
+A running game can change a terrain. The terrain file stays as it is; the holes are saved beside the app and are still there after a restart.
+
+```lua
+local place = { pos = {0, 0, 0}, scale = 1 }                 -- where the terrain object stands, not turned
+local world = kb.physics.create({})
+kb.physics.addTerrain(world, "terrain/hills.json", place)    -- collision that follows the digging
+kb.terrainDig("terrain/hills.json", 3, -2, 1.5, 0.5, place)  -- x, z, radius, depth in metres
+kb.terrainFill("terrain/hills.json", 3, -2, 1.5, 0.5, place)
+kb.terrainReset("terrain/hills.json")                        -- takes all holes away
+```
+
+- `kb.terrainDig` and `kb.terrainFill` return true when the ground moved. A radius smaller than one grid square counts as one square. Radius and depth are at most 100.
+- `kb.terrainHeight`, `terrainNormal`, `terrainSlope` and `terrainMesh` read the dug ground.
+- Use `kb.physics.addTerrain(world, path, place, { friction, restitution })` for collision. A mesh you add yourself with `addMesh` does not change. A dig wakes sleeping bodies next to it, so they drop in.
+- A terrain is drawn and collided in chunks of 40 x 40 squares, and only the changed chunks are rebuilt. A dug terrain has no lower-detail copies.
+- `res` may now be up to 400 (25 cm detail over 100 m). That is 160,000 points, which costs memory, load time and frame time: test it on the phone.
+- The holes are thrown away when the heights of the terrain file change.
+- By hand: the Terrain panel has Dig and Fill brushes (they change the file) and **Reset dug holes** (removes what was dug while playing).
+- Tunnels and caves are not possible. Check `kb.supports("terrainDig")`.
 
 ## 5f. Quality tiers (new, 12.1.0 beta 69)
 

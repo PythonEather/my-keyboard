@@ -122,6 +122,9 @@ internal class Scene3dRenderer(
         val lodIbos: IntArray = IntArray(0)
     ) {
         val hasLods: Boolean = lods.any { it != null }
+        /** 12.3.0 beta 42: set for dug terrain, whose parts are its chunks. */
+        var dugLive: DugTerrain.Live? = null
+        var dugSeen = 0
         /** 12.3.0 beta 40: the built-in `sprite` shape (see [SceneSprites]). */
         var sprite = false
         /** 12.3.0 beta 1: the model with its small flat pieces glued (shares the other parts with this one), and the glued parts themselves. */
@@ -348,6 +351,7 @@ internal class Scene3dRenderer(
     private fun lightLimit(): Int = minOf(lightCap, GlTier.current.lights)
     private val lightPos = FloatArray(Scene3dShaders.MAX_LIGHTS * 4)
     private val lightCol = FloatArray(Scene3dShaders.MAX_LIGHTS * 4)
+    private val DUG_ROOM = 50f
     private val models = HashMap<String, GpuModel>()
     /** 12.2.0 beta 61: the level an object drew last frame, by its id (only objects whose model has lower-detail copies are kept here). */
     private val lodLevels = HashMap<String, Int>()
@@ -1129,6 +1133,7 @@ internal class Scene3dRenderer(
             say("scene: no model \"$name\" (declare it in models: { $name: \"file.glb\" } or use cube, plane, quad, sphere, cylinder, sprite)")
             return null
         }
+        if (ms != null && Terrain.isTerrainPath(src)) DugTerrain.get(memPlugin(), src)?.let { return dugModel(name, ms, "$key|dug", it) }
         models[name]?.let { if (it.key == key) return it else { free(it); models.remove(name) } }
         if (key in failed) return null
         // 12.2.0 beta 60: a plugin that was stopped for memory loads nothing more
@@ -1149,9 +1154,11 @@ internal class Scene3dRenderer(
                 try { job.get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
             } else if (ms != null) ModelLoader.loadSpec(ms, fromPack, readFile) else ModelLoader.load(src, fromPack, readFile)
             val t0 = System.nanoTime()
-            val gpu = upload(key, data)
+            // a chunked terrain keeps its shape: lower-detail copies would open cracks between the chunks
+            val chunked = Terrain.isTerrainPath(src) && data.parts.size > 1
+            val gpu = upload(key, data, chunked)
             gpu.sprite = src == SceneSprites.MODEL
-            combine(key, data, gpu)
+            if (!chunked) combine(key, data, gpu)
             uploadNs += System.nanoTime() - t0
             models[name] = gpu
             noteModels("model \"$name\" was loaded (" + MemoryBudgetLogic.mb(gpu.parts.sumOf { it.bytes } + (gpu.glued?.parts?.sumOf { it.bytes } ?: 0L)) + " on the GPU)")
@@ -1161,6 +1168,52 @@ internal class Scene3dRenderer(
             say("scene: model $name: " + (t.message ?: t.javaClass.simpleName))
             null
         }
+    }
+
+    private fun plainSpec(ms: SceneModelSpec) = ms.rotate == null && ms.center == "none" && ms.fit == 0f && ms.scale == 1f
+
+    /** 12.3.0 beta 42: a dug terrain is made from the heights in memory, one part for each chunk; later digs only refill the changed ones. */
+    private fun dugModel(name: String, ms: SceneModelSpec, key: String, live: DugTerrain.Live): GpuModel? {
+        models[name]?.let { m ->
+            if (m.key == key && m.dugLive === live && (m.dugSeen == live.version || refill(m, ms, live))) return m
+            free(m)
+            models.remove(name)
+        }
+        if (key in failed || memStopped()) return null
+        return try {
+            val seen = live.version
+            var data = ModelData(Terrain.chunkParts(live.data))
+            if (!plainSpec(ms)) data = data.baked(ms.rotate, ms.center, ms.fit, ms.scale)
+            val up = upload(key, data, true)
+            // room above and below, so a hole or a heap is not culled away
+            val bounds = up.bounds.copyOf()
+            bounds[1] -= DUG_ROOM
+            bounds[4] += DUG_ROOM
+            val gpu = GpuModel(key, up.parts, null, up.clips, bounds)
+            gpu.dugLive = live
+            gpu.dugSeen = seen
+            models[name] = gpu
+            noteModels("dug terrain \"$name\" was built")
+            gpu
+        } catch (t: Throwable) {
+            failed.add(key)
+            say("scene: model $name: " + (t.message ?: t.javaClass.simpleName))
+            null
+        }
+    }
+
+    private fun refill(m: GpuModel, ms: SceneModelSpec, live: DugTerrain.Live): Boolean {
+        if (!plainSpec(ms) || m.parts.size != live.chunkVersion.size) return false
+        val version = live.version
+        for (c in m.parts.indices) {
+            if (live.chunkVersion[c] <= m.dugSeen) continue
+            val vbuf = VertexPack.pack(Terrain.chunkPart(live.data, c).interleaved(), false, m.parts[c].shortUv)
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, m.parts[c].vbo)
+            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, vbuf.limit(), vbuf, GLES20.GL_STATIC_DRAW)
+        }
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        m.dugSeen = version
+        return true
     }
 
     /** 12.2.0 beta 61: puts [indices] in the index buffer [ibo] (16 bit, or 32 bit when [wide]). Gives the bytes it takes on the GPU. */
@@ -1180,7 +1233,7 @@ internal class Scene3dRenderer(
         return ibuf.capacity()
     }
 
-    private fun upload(key: String, data: ModelData): GpuModel {
+    private fun upload(key: String, data: ModelData, keepAsIs: Boolean = false): GpuModel {
         val parts = ArrayList<GpuPart>()
         val wideOk = glVersion() >= 3 || uintOk()
         val sk = data.skeleton
@@ -1194,7 +1247,7 @@ internal class Scene3dRenderer(
         val lodParts = Array(MeshOptimize.LEVELS) { ArrayList<GpuPart>() }
         val lodUsed = BooleanArray(MeshOptimize.LEVELS)
         val lodIbos = ArrayList<Int>()
-        val optimizeOn = optimize && MeshOptimize.available()
+        val optimizeOn = optimize && !keepAsIs && MeshOptimize.available()
         val lodOn = optimizeOn
         for (src in data.parts) {
             var p = src
@@ -1261,7 +1314,7 @@ internal class Scene3dRenderer(
                 }
             }
             val full = GpuPart(ids[0], ids[1], indices.size, wide, m, tex, p.skinned, gpuBytes, shortUv)
-            if (MERGE_ON && asyncLoad && !p.skinned && vb.size / 8 <= MERGE_PART_VERTS) {
+            if (MERGE_ON && asyncLoad && !keepAsIs && !p.skinned && vb.size / 8 <= MERGE_PART_VERTS) {
                 full.cpuVerts = vb
                 full.cpuIdx = indices
             }
