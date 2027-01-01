@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -347,12 +350,16 @@ internal fun NavDialog(pkg: String, pluginId: String, onChange: (String) -> Unit
                         step("Water", file.water, 0.5f, 0.5f, 20f) { file.water = it; changed() }
                         step("Road", file.road, 0.1f, 0.1f, 5f) { file.road = it; changed() }
                         Text("Objects: tap to change the role", fontSize = 12.sp, color = dim)
-                        objects.forEach { id ->
-                            KitChip(
-                                selected = file.role(id) != "auto",
-                                onClick = { file.setRole(id, NavBake.ROLES[(NavBake.ROLES.indexOf(file.role(id)) + 1) % NavBake.ROLES.size]); dirty = true; rev++; rolesRev++ },
-                                label = { Text("$id: ${file.role(id)}") }
-                            )
+                        // built lazily: a button for each of thousands of objects at once froze the page on large scenes
+                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
+                            items(objects) { id ->
+                                @Suppress("UNUSED_VARIABLE") val again = rev
+                                KitChip(
+                                    selected = file.role(id) != "auto",
+                                    onClick = { file.setRole(id, NavBake.ROLES[(NavBake.ROLES.indexOf(file.role(id)) + 1) % NavBake.ROLES.size]); dirty = true; rev++; rolesRev++ },
+                                    label = { Text("$id: ${file.role(id)}") }
+                                )
+                            }
                         }
                     }
                 }

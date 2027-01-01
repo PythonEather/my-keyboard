@@ -1236,7 +1236,7 @@ private fun SceneViewport(
                 }
             )
         } else {
-            Text(tr("Nothing selected."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            Text(uiL("Tap an object in the scene or the list to edit it.", "Нажмите объект в сцене или списке, чтобы изменить его."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
     }
     val holesContext = LocalContext.current
@@ -1262,11 +1262,15 @@ private fun SceneViewport(
         // beta 66: what the objects cost the renderer (needs the real renderer, so the docked editor only)
         if (real) {
             EnvironmentPanel(shown.fog, shown.render) { f, r -> setEnvironment(f, r) }
-            OutlinedButton(onClick = { isoCamera() }) { Text(tr("2.5D camera")) }
+            terrainUi()
             ObjectLibraryPanel { placeLibrary(it) }
             TileMapPanel { placeLibrary(it) }
-            terrainUi()
-            ObjectCostPanel(selected) { selected = it; note = null }
+            var toolsOpen by remember { mutableStateOf(false) }
+            InspectorHeader(uiL("Tools", "Инструменты"), uiL("Camera angle, and which objects cost the most speed.", "Угол камеры и какие объекты тормозят сильнее."), toolsOpen) { toolsOpen = !toolsOpen }
+            if (toolsOpen) {
+                OutlinedButton(onClick = { isoCamera() }) { Text(tr("2.5D camera")) }
+                ObjectCostPanel(selected) { selected = it; note = null }
+            }
         }
     }
     val explorerUi: @Composable (Boolean) -> Unit = { compact ->
@@ -1570,9 +1574,9 @@ private fun LookSlider(label: String, value: Float, range: ClosedFloatingPointRa
 @Composable
 private fun EnvironmentPanel(fog: SceneFog?, render: SceneRender, onChange: (SceneFog?, SceneRender) -> Unit) {
     val cs = MaterialTheme.colorScheme
-    var open by remember { mutableStateOf(true) }
+    var open by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        KitSection(tr("Sky and fog"), Icons.Rounded.Cloud, open) { open = !open }
+        InspectorHeader(uiL("Sky and fog", "Небо и туман"), uiL("How the world looks far away: fog and sky colour.", "Как выглядит мир вдали: туман и цвет неба."), open) { open = !open }
         if (open) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("Fog"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -1620,7 +1624,7 @@ private fun ObjectLibraryPanel(startOpen: Boolean = false, onPlace: (ObjectLibra
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(startOpen) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        KitSection(tr("Object library"), Icons.Rounded.Category, open) { open = !open }
+        InspectorHeader(uiL("Add object", "Добавить объект"), uiL("Ready-made things to drop into your scene.", "Готовые предметы для сцены."), open) { open = !open }
         if (open) {
             Text(tr("Tap one to put it where the camera looks. Made of basic shapes, so nothing to load."), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1640,7 +1644,7 @@ private fun TerrainPanel(
     onImport: (ByteArray, String, Float, Int, Float, Boolean) -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    var open by remember { mutableStateOf(true) }
+    var open by remember { mutableStateOf(false) }
     var shape by remember { mutableIntStateOf(Terrain.SHAPE_HILLS) }
     var size by remember { mutableFloatStateOf(64f) }
     var res by remember { mutableIntStateOf(65) }
@@ -1668,7 +1672,7 @@ private fun TerrainPanel(
         }
     }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        KitSection(tr("Terrain"), Icons.Rounded.Landscape, open) { open = !open }
+        InspectorHeader(uiL("Terrain (the ground)", "Рельеф (земля)"), uiL("Make the ground your game stands on, then shape it with a brush.", "Создайте землю для игры и придайте ей форму кистью."), open) { open = !open }
         if (open) {
             if (!canCreate) Text(tr("A terrain is kept with a scene file: open one first (Save scene makes one)."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             Text(tr("Shape"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
@@ -1808,6 +1812,13 @@ private fun PropertiesPanel(
                 Icon(Icons.Rounded.Code, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(tr("Go to code"))
             }
         }
+        var transformOpen by remember { mutableStateOf(true) }
+        var animOpen by remember { mutableStateOf(false) }
+        var lookOpen by remember { mutableStateOf(true) }
+        var slotOpen by remember { mutableStateOf(false) }
+        var codeOpen by remember { mutableStateOf(true) }
+        InspectorHeader(uiL("Transform", "Положение"), uiL("Where the object is, how it is turned and how big it is.", "Где объект, как повёрнут и какого размера."), transformOpen) { transformOpen = !transformOpen }
+        if (transformOpen) {
         if (docked) {
             // beta 56: number fields like the Unity Inspector (tap to type, drag the letter to scrub)
             NumberRows(tr("Position"), obj.pos, max(0.01f, range / 400f), { setVec("pos", it) }, { writeVec("pos", it) })
@@ -1818,6 +1829,7 @@ private fun PropertiesPanel(
             VecRows(tr("Rotation"), obj.rot, -180f, 180f, { setVec("rot", it) }, { writeVec("rot", it) })
             VecRows(tr("Scale"), obj.scale, 0.01f, max(5f, (obj.scale.maxOrNull() ?: 1f) * 2f), { setVec("scale", it) }, { writeVec("scale", it) })
         }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Visible"), Modifier.weight(1f))
             Switch(checked = obj.visible, onCheckedChange = {
@@ -1825,6 +1837,8 @@ private fun PropertiesPanel(
                 if (updateCode && editable) onWrite(SceneSource.setBool(source, id, "visible", it, lua))
             })
         }
+        if (clips.isNotEmpty() || animFiles.isNotEmpty()) InspectorHeader(uiL("Animation", "Анимация"), uiL("Tap a clip to play it on this object.", "Нажмите клип, чтобы проиграть его."), animOpen) { animOpen = !animOpen }
+        if (animOpen) {
         if (clips.isNotEmpty()) {
             // the clips of the model: tap one to play it (live only: the code is not changed), tap it again to stop
             Text(tr("Animation"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
@@ -1851,8 +1865,11 @@ private fun PropertiesPanel(
                 for (f in animFiles) KitChip(selected = false, onClick = { onAddAnim(f) }, label = { Text(f.substringAfterLast('/'), maxLines = 1) })
             }
         }
-        // colour
+        }
+        InspectorHeader(uiL("Appearance", "Внешний вид"), uiL("The object's colour and picture.", "Цвет и картинка объекта."), lookOpen) { lookOpen = !lookOpen }
         val current = obj.material.color
+        if (lookOpen) {
+        // colour
         Text(tr("Colour"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("#e74c3c", "#e67e22", "#f1c40f", "#2ecc71", "#1abc9c", "#3498db", "#9b59b6", "#ecf0f1", "#95a5a6", "#34495e", "#2c3e50", "#000000").forEach { hex ->
@@ -1876,7 +1893,9 @@ private fun PropertiesPanel(
             for (pic in pictures) KitChip(selected = tex == pic, onClick = { onTexture(pic) }, label = { Text(pic.substringAfterLast('/'), maxLines = 1) })
         }
         if (pictures.isEmpty()) Text(tr("No pictures in the project yet. The Textures button of the Files tab adds or makes one."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-        Text(tr("Material slot"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+        }
+        InspectorHeader(uiL("Material slot (advanced)", "Слот материала (для опытных)"), uiL("One named look that many objects can share.", "Один именованный вид для многих объектов."), slotOpen) { slotOpen = !slotOpen }
+        if (slotOpen) {
         if (!canSlots) {
             Text(tr("A slot is a named material kept in a scene file. Open a scene file first (Save scene makes one)."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         } else {
@@ -1890,7 +1909,9 @@ private fun PropertiesPanel(
             }
             Text(tr("Save as slot keeps this object's picture and colour under that name. An existing slot of the same name changes, and every object that uses it with it."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
-        if (editable) {
+        }
+        if (editable) InspectorHeader(uiL("Code", "Код"), uiL("Your edits are written into the code. Tap Go to code to see the line.", "Изменения пишутся в код. «К коду» покажет строку."), codeOpen) { codeOpen = !codeOpen }
+        if (editable && codeOpen) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(tr("Update the code as I edit"))

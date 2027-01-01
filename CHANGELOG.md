@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta44
+
+- **Fixed:** the Nav page freezing on scenes with thousands of objects.
+- **Inspector:** foldable groups with a plain-language line in each, in the order selected object, terrain, add object, block builder, tools.
+- **Fixed:** the tile map (now Block builder) no longer runs off the side of the Inspector, and its Hill button no longer stacks its letters.
+
 ## 12.3.0beta43
 
 - **Nav page (Studio top bar):** a top-down map of a scene. Bake soldier and tank navmeshes on the phone and save them with the project, so the game does not bake at start.

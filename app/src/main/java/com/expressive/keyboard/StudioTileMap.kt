@@ -2,6 +2,8 @@ package com.expressive.keyboard
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,19 +23,22 @@ internal fun TileMapPanel(onPlace: (ObjectLibrary.Item) -> Unit) {
     var brush by remember { mutableIntStateOf(3) }
     val cells = remember { mutableStateListOf<Int>().apply { repeat(SIDE * SIDE) { add(0) } } }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Tile map (3D blocks)", style = MaterialTheme.typography.titleSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        var open by remember { mutableStateOf(false) }
+        InspectorHeader(uiL("Block builder", "Строитель блоков"), uiL("Paint squares, then place them as 3D blocks. This adds new objects; it does not change the ground.", "Раскрасьте клетки и поставьте их как 3D-блоки. Это новые объекты, земля не меняется."), open) { open = !open }
+        if (open) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TILES.forEachIndexed { i, t ->
-                Text(t.label, color = Color.White, modifier = Modifier.background(Color(t.argb)).clickable { brush = i }.padding(if (brush == i) 10.dp else 5.dp))
+                Text(t.label, color = Color.White, maxLines = 1, softWrap = false, modifier = Modifier.background(Color(t.argb)).clickable { brush = i }.padding(if (brush == i) 10.dp else 5.dp))
             }
         }
-        for (y in 0 until SIDE) Row {
-            for (x in 0 until SIDE) Box(Modifier.size(34.dp).padding(1.dp).background(Color(TILES[cells[y * SIDE + x]].argb)).clickable { cells[y * SIDE + x] = brush })
+        for (y in 0 until SIDE) Row(Modifier.fillMaxWidth()) {
+            for (x in 0 until SIDE) Box(Modifier.weight(1f).aspectRatio(1f).padding(1.dp).background(Color(TILES[cells[y * SIDE + x]].argb)).clickable { cells[y * SIDE + x] = brush })
         }
         Button(onClick = {
             val parts = tileParts(cells)
             onPlace(ObjectLibrary.Item("tilemap", "Tile map", parts))
-        }) { Text("Place tile map") }
+        }) { Text(uiL("Place blocks", "Поставить блоки")) }
+        }
     }
 }
 
