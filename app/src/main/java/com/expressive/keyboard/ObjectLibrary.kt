@@ -20,7 +20,8 @@ object ObjectLibrary {
 
     class Item(val key: String, val label: String, val parts: List<Part>) {
         /** Height, in metres, of the highest point (for putting a thing on top of another). */
-        val height: Float get() = parts.maxOf { it.pos[1] + it.scale[1] / 2f }
+        // a sprite stands on its position; the other shapes are centred on it
+        val height: Float get() = parts.maxOf { it.pos[1] + if (it.model == SceneSprites.MODEL) it.scale[1] else it.scale[1] / 2f }
     }
 
     private fun c(hex: Int) = floatArrayOf(((hex shr 16) and 0xFF) / 255f, ((hex shr 8) and 0xFF) / 255f, (hex and 0xFF) / 255f)
@@ -69,6 +70,9 @@ object ObjectLibrary {
         Item("lamp", "Lamp post", listOf(
             Part("cylinder", v(0f, 1.6f, 0f), v(0.14f, 3.2f, 0.14f), METAL),
             Part("sphere", v(0f, 3.4f, 0f), v(0.5f, 0.5f, 0.5f), c(0xFFE9A8), emissive = c(0xFFD36B))
+        )),
+        Item("sprite", "Sprite", listOf(
+            Part(SceneSprites.MODEL, v(0f, 0f, 0f), v(1f, 2f, 1f), c(0xFFFFFF))
         )),
         Item("crate", "Crate", listOf(
             Part("cube", v(0f, 0.5f, 0f), v(1f, 1f, 1f), WOOD)

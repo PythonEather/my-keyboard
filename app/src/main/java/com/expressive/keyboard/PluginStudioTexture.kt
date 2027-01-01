@@ -182,6 +182,7 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
     var makeColor by remember { mutableStateOf("#8B4A2B") }
     var makeColor2 by remember { mutableStateOf("#F2D9B0") }
     var vertical by remember { mutableStateOf(true) }
+    var seed by remember { mutableIntStateOf(1) }
 
     // ---- paint
     var paintSize by remember { mutableIntStateOf(64) }
@@ -252,6 +253,25 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
         val px = if (gradient) TextureMaker.gradient(makeSize, makeSize, c1, c2, vertical) else TextureMaker.flat(makeSize, makeSize, c1)
         val path = TextureMaker.freePath(makeName.ifBlank { if (gradient) "gradient" else "flat" }, names())
         put(path, PngWriter.encode(makeSize, makeSize, px), if (gradient) "made gradient" else "made flat")
+    }
+
+    fun generatePreset(preset: String) {
+        if (busy) return
+        busy = true
+        val side = TextureGen.roundPow2(makeSize)
+        val wanted = makeName.ifBlank { preset }
+        val usedSeed = seed
+        scope.launch {
+            val made = runCatching {
+                withContext(Dispatchers.Default) {
+                    val p = TexParams(preset, side, side, usedSeed, TextureGen.defaultPalette(preset), TextureGen.defaultScale(preset), 1, 1)
+                    PngWriter.encode(side, side, TextureGen.generate(p).albedo)
+                }
+            }
+            made.onSuccess { put(TextureMaker.freePath(wanted, names()), it, "generated $preset") }
+                .onFailure { message = it.message ?: it.toString() }
+            busy = false
+        }
     }
 
     Dialog(
@@ -428,6 +448,11 @@ internal fun TexturesDialog(pkg: String, pluginId: String, onChange: (String) ->
                                     UHex(makeColor2) { makeColor2 = it }
                                     UBtn(if (vertical) "Down" else "Right", false) { vertical = !vertical }
                                     UBtn(uiL("Gradient", "Градиент"), false) { generate(true) }
+                                }
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    UText(uiL("Generate", "Создать"))
+                                    UBtn(uiL("Variant $seed", "Вариант $seed"), false) { seed++ }
+                                    for (preset in TextureGen.PRESETS) UBtn(preset.replace('_', ' '), false, !busy) { generatePreset(preset) }
                                 }
                             }
                         }

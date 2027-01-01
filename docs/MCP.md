@@ -48,6 +48,9 @@ curl -s -X POST http://127.0.0.1:8765/<token>/mcp \
 | `physics_query` | Cast a ray or test a sphere (read-only) |
 | `physics_vehicles` | See vehicles and joints (read-only) |
 | `ui_kit` | In-game UI kit reference (read-only) |
+| `set_camera_25d` | Set a 2.5D camera (changes a project) |
+| `place_tile_map` | Place a tile map (changes a project) |
+| `scene_pick` | Test tap picking (read-only) |
 | `set_controls` | set controls (changes a project) |
 | `audio_kit` | Positional audio reference (read-only) |
 | `path_kit` | Pathfinding reference (read-only) |

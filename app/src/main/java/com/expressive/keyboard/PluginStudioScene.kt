@@ -673,6 +673,30 @@ private fun SceneViewport(
         }
     }
 
+    /** A fixed 2.5D view: a narrow lens looking down at the middle of the scene from one corner. */
+    fun isoCamera() {
+        val box = ScenePreview.bounds(worldNow, cache)
+        val cx = box?.let { (it[0] + it[3]) / 2f } ?: 0f
+        val cy = box?.let { (it[1] + it[4]) / 2f } ?: 0f
+        val cz = box?.let { (it[2] + it[5]) / 2f } ?: 0f
+        val extent = box?.let { maxOf(it[3] - it[0], it[4] - it[1], it[5] - it[2]) } ?: 10f
+        val d = (extent * 2.8f).coerceIn(8f, 2000f)
+        val cam = mapOf(
+            "pos" to listOf(cx + d * 0.579f, cy + d * 0.574f, cz + d * 0.579f),
+            "target" to listOf(cx, cy, cz), "fov" to 25f, "far" to d * 3f
+        )
+        val sf = sceneFile
+        if (sf != null) {
+            val st = shownNow.copy()
+            st.camera.apply(cam)
+            onSceneFileText(sceneFileTextOf(plugin, sf, SceneFile.nameOf(sf.path), currentSpec.models, st, projectText))
+            note = tr("2.5D camera set. Save scene keeps it.")
+        } else {
+            patch(mapOf("camera" to cam))
+            note = tr("2.5D camera set (live only).")
+        }
+    }
+
     /** beta 66: puts an item of the object library where the camera looks (on the terrain when there is one). */
     fun placeLibrary(item: ObjectLibrary.Item) {
         val w = vwNow
@@ -1206,7 +1230,9 @@ private fun SceneViewport(
         // beta 66: what the objects cost the renderer (needs the real renderer, so the docked editor only)
         if (real) {
             EnvironmentPanel(shown.fog, shown.render) { f, r -> setEnvironment(f, r) }
+            OutlinedButton(onClick = { isoCamera() }) { Text(tr("2.5D camera")) }
             ObjectLibraryPanel { placeLibrary(it) }
+            TileMapPanel { placeLibrary(it) }
             terrainUi()
             ObjectCostPanel(selected) { selected = it; note = null }
         }
