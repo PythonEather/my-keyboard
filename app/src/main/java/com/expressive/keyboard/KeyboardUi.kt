@@ -832,7 +832,7 @@ internal fun ScreenPanelLayer(keysPx: Int, palette: KeyPalette, font: FontFamily
 /** ✕ экрана мода: есть всегда, мод его не убирает. Если касания перехвачены, ✕ уже есть у их слоя — он закрывает и экран. */
 @Composable
 internal fun BoxScope.ScreenExitButton() {
-    if (ScriptHost.touchCapture) return
+    if (BuildConfig.PLAYER || ScriptHost.touchCapture) return   // a game app closes with Back
     val corner = when (ScriptHost.screenExit) {
         "topStart" -> Alignment.TopStart
         "bottomEnd" -> Alignment.BottomEnd

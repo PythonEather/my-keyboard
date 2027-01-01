@@ -131,6 +131,16 @@ def patch_manifest(xml, app_id, name, version, code, icon_ref, landscape, base_i
 
 # ---- the APK
 
+# used by the keyboard only, never by a game
+KEYBOARD_ONLY = ("assets/dict/", "assets/ml/", "assets/ja/", "assets/zh/", "assets/docs/", "assets/examples/")
+KEYBOARD_LIBS = ("libmaterialboard_swipe.so", "libmaterialboard_pt.so")
+
+
+def keyboard_only(n):
+    if n.startswith("assets/emoji/"):
+        return n != "assets/emoji/emoji.txt"           # kb.emoji search reads the list
+    return n.startswith(KEYBOARD_ONLY) or (n.startswith("lib/") and n.rsplit("/", 1)[-1] in KEYBOARD_LIBS)
+
 def icon_slot(apk):
     """(resource id, file inside the APK) of the empty icon the engine ships."""
     dump = subprocess.run([tool("aapt2"), "dump", "resources", apk], check=True, capture_output=True, text=True).stdout
@@ -177,7 +187,7 @@ def main():
             sys.exit("the engine has no code for " + a.abi + ", only " + ", ".join(sorted(abis)))
         for info in src.infolist():
             n = info.filename
-            if re.fullmatch(r"META-INF/(MANIFEST\.MF|.*\.(SF|RSA|DSA|EC))", n) or n == "assets/player/game.zip":
+            if re.fullmatch(r"META-INF/(MANIFEST\.MF|.*\.(SF|RSA|DSA|EC))", n) or n == "assets/player/game.zip" or keyboard_only(n):
                 continue
             if n.startswith("lib/") and n.split("/")[1] != a.abi:
                 continue

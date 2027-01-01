@@ -353,7 +353,7 @@ internal fun BoxScope.ScriptOverlayLayer() {
     }
     // выход всегда есть: клавиши под слоем мода не нажимаются, а мод может и не убрать перехват сам.
     // Угол выбирает мод (kb.captureTouches(true, { exit })), чтобы ✕ не лежал на его кнопках.
-    if (capture) {
+    if (capture && !BuildConfig.PLAYER) {
         val corner = when (exit) {
             "topStart" -> Alignment.TopStart
             "bottomEnd" -> Alignment.BottomEnd

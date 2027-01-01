@@ -1,6 +1,4 @@
 # Сервис клавиатуры и экран настроек вызываются системой по имени
--keep class com.expressive.keyboard.ComposeKeyboardService { *; }
--keep class com.expressive.keyboard.MainActivity { *; }
 -keepclasseswithmembers class com.expressive.keyboard.MeshAtlas { native <methods>; }
 -keepclasseswithmembers class com.expressive.keyboard.MeshReduce { native <methods>; }
 -keepclasseswithmembers class com.expressive.keyboard.MeshBoolean { native <methods>; }
@@ -39,8 +37,6 @@
 
 # SDK Anthropic (исправление текста Claude): Jackson сериализует модели запросов через рефлексию —
 # без этих правил R8 переименовывает классы и запрос не собирается («JsonMissing cannot be serialized»)
--keep class com.anthropic.** { *; }
--keep class com.fasterxml.jackson.** { *; }
 -keep class kotlin.Metadata { *; }
 -keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations
 -dontwarn com.fasterxml.jackson.**

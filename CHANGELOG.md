@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta38
+
+- **Smaller game apps:** keyboard-only data (dictionaries, swipe model, emoji pictures) is no longer packed into an exported game.
+- **Cleaner game screen:** a game app has no ✕ button. Use Back to close it.
+
 ## 12.3.0beta37
 
 - **Faster game builds:** an exported game is packed into a ready-made player instead of compiling the engine again. Export the game again to get the new build files.

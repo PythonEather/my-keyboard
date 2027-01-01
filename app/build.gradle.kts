@@ -43,8 +43,8 @@ android {
         applicationId = "com.pythoneather.expressivekeyboardpro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 417
-        versionName = "12.3.0beta37"
+        versionCode = 418
+        versionName = "12.3.0beta38"
         buildConfigField("boolean", "PLAYER", playerBuild.toString())
         if (playerBuild) {
             applicationId = (project.findProperty("playerId") as String?) ?: "com.pythoneather.pocketplayer"
@@ -123,6 +123,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (!playerBuild) proguardFile("proguard-keyboard.pro")
             // test versions keep real class names, so a stack in the slow-frame log can be read
             if (testBuild) proguardFile("proguard-beta.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
