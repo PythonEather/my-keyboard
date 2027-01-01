@@ -137,11 +137,12 @@ internal object SceneStore {
     fun has(key: String): Boolean = map.containsKey(key)
 
     /** The state to draw now. [prev] is returned unchanged when nothing happened since it was taken. */
-    fun read(key: String?, spec: SceneSpec, prev: SceneSnapshot?): SceneSnapshot {
+    fun read(key: String?, spec: SceneSpec, prev: SceneSnapshot?, resolve: Boolean = true): SceneSnapshot {
         val live = if (key == null) null else map[key]
         if (live == null) {
-            if (prev != null && prev.owner == null && prev.state === spec.initial) return prev
-            return SceneSnapshot(null, 0, spec.initial)
+            val first = if (resolve) spec.drawnInitial else spec.initial
+            if (prev != null && prev.owner == null && prev.state === first) return prev
+            return SceneSnapshot(null, 0, first)
         }
         synchronized(live) {
             if (prev != null && prev.owner === live && prev.version == live.version) return prev
@@ -149,6 +150,7 @@ internal object SceneStore {
                 // 12.1.0 beta 16: prev is dropped by the caller as soon as it has this one, so its map may be updated in place
                 if (BetaPrefs.sceneInPlace) live.state.copyReusingInPlace(prev.state) else live.state.copyReusing(prev.state)
             } else live.state.copy()
+            if (resolve && live.state.parented) SceneParents.resolve(live.state, state)
             return SceneSnapshot(live, live.version, state)
         }
     }

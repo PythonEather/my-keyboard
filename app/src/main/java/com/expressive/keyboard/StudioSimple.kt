@@ -152,13 +152,14 @@ internal fun SimpleAddGrid(onPlace: (ObjectLibrary.Item) -> Unit) {
 }
 
 @Composable
-private fun SimpleObjectRow(name: String, color: Color, visible: Boolean, selected: Boolean, onPick: () -> Unit, onEye: () -> Unit) {
+private fun SimpleObjectRow(name: String, color: Color, visible: Boolean, selected: Boolean, onPick: () -> Unit, depth: Int = 0, fold: Boolean? = null, onFold: () -> Unit = {}, onEye: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(3.dp)).background(if (selected) cs.primaryContainer else cs.surfaceVariant)
-            .clickable(onClick = onPick).padding(start = 10.dp),
+            .clickable(onClick = onPick).padding(start = (10 + 12 * minOf(depth, 6)).dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (fold != null) Text(if (fold) "▸" else "▾", Modifier.clickable(onClick = onFold).padding(6.dp))
         Box(Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)).background(color))
         Text(name, Modifier.weight(1f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         IconButton(onClick = onEye) {
@@ -173,13 +174,20 @@ internal fun SimpleObjects(objects: List<SceneObject>, selected: String?, onPick
     val cs = MaterialTheme.colorScheme
     val grid = objects.filter { GRID_ID.matches(it.id) }
     val rest = objects.filterNot { GRID_ID.matches(it.id) }
-    rest.take(80).forEach { o ->
+    var folded by remember { mutableStateOf(emptySet<String>()) }
+    val rows = SceneParents.tree(rest, folded)
+    rows.take(80).forEach { row ->
+        val o = row.o
         val c = o.material.color
-        SimpleObjectRow(o.id, if (c != null) Color(c[0], c[1], c[2]) else cs.outline, o.visible, o.id == selected, { onPick(o.id) }) {
+        SimpleObjectRow(
+            o.id, if (c != null) Color(c[0], c[1], c[2]) else cs.outline, o.visible, o.id == selected, { onPick(o.id) },
+            depth = row.depth, fold = if (row.hasChildren) o.id in folded else null,
+            onFold = { folded = if (o.id in folded) folded - o.id else folded + o.id }
+        ) {
             onShow(listOf(o.id), !o.visible)
         }
     }
-    if (rest.size > 80) Text("… " + (rest.size - 80) + " " + tr("more"), fontSize = 12.sp, color = cs.onSurfaceVariant)
+    if (rows.size > 80) Text("… " + (rows.size - 80) + " " + tr("more"), fontSize = 12.sp, color = cs.onSurfaceVariant)
     if (grid.isNotEmpty()) {
         val anyVisible = grid.any { it.visible }
         SimpleObjectRow(uiL("Grid lines", "Линии сетки") + " (" + grid.size + ")", cs.outline, anyVisible, false, {}) {

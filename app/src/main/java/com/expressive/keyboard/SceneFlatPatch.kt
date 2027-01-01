@@ -73,6 +73,10 @@ internal object SceneFlatPatch {
                 "rot" -> r.readVec3(o.rot, false)?.let { o.rot = it }
                 "scale" -> r.readVec3(o.scale, true)?.let { o.scale = it }
                 "visible" -> o.visible = r.readNotFalse()
+                "parent" -> {
+                    o.setParent(r.readValue())
+                    if (o.parent != null) s.parented = true
+                }
                 "material" -> {
                     val m = r.readValue() as? Map<*, *>
                     if (m != null) {

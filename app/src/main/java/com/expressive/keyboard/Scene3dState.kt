@@ -142,6 +142,9 @@ class SceneObject(
     /** Only in objects made for drawing: the place in [ShownObjects]. */
     @JvmField internal var slot: Int = -1
 
+    /** 12.3.0 beta 39: the id of the object this one is attached to; pos, rot and scale are then relative to it (see [SceneParents]). */
+    @JvmField var parent: String? = null
+
     /**
      * The clip a skinned model plays (`anim` of the object).
      * 12.1.0 beta 16: shared with the copies made for drawing. A patch puts a new state here and never writes into the old one.
@@ -160,7 +163,7 @@ class SceneObject(
      * 12.1.0 beta 16: material, anim and pose are shared the same way (a patch now puts a new material, animation state or pose map into
      * the object before it changes anything, see [apply] and SceneFlatPatch), so a copy is one small object, not five.
      */
-    fun copy(): SceneObject = SceneObject(id, model, pos, rot, scale, visible, material, anim, pose)
+    fun copy(): SceneObject = SceneObject(id, model, pos, rot, scale, visible, material, anim, pose).also { it.parent = parent }
 
     /**
      * 12.2.0 beta 31: makes this object, which an earlier list of `objects` named by the same id, look like one that SceneParser.objects has just
@@ -171,6 +174,7 @@ class SceneObject(
      */
     internal fun recycle(newModel: String) {
         model = newModel
+        parent = null
         pos = DEF_POS
         rot = DEF_ROT
         scale = DEF_SCALE
@@ -189,10 +193,16 @@ class SceneObject(
         if (m.containsKey("rot")) rot = SceneValues.vec3(m["rot"], rot)
         if (m.containsKey("scale")) scale = SceneValues.vec3(m["scale"], scale, spread = true)
         if (m.containsKey("visible")) visible = m["visible"] != false
+        if (m.containsKey("parent")) setParent(m["parent"])
         (m["material"] as? Map<*, *>)?.let { applyMaterial(it) }
         if (m.containsKey("anim")) applyAnim(m["anim"])
         if (m.containsKey("pose")) applyPose(m["pose"])
         rev = nextRev()
+    }
+
+    /** `parent: "id"` attaches; false, null or an empty text lets go. An object cannot be its own parent. */
+    internal fun setParent(v: Any?) {
+        parent = (v as? String)?.take(40)?.takeIf { it.isNotBlank() && it != id }
     }
 
     companion object {
@@ -278,6 +288,9 @@ class SceneState(
     @JvmField var listRev: Int = 0
     @JvmField var fromListRev: Int = -1
 
+    /** 12.3.0 beta 39: true once any object of this scene has had a parent. Scenes without one do no parent work at all. */
+    @JvmField var parented = false
+
     /** Only in the live state: which objects changed. [fromJournal] of a copy is how far it has read. */
     private var journal: SceneJournal? = null
     @JvmField var fromJournal: Long = -1L
@@ -296,6 +309,7 @@ class SceneState(
         return SceneState(camera.copy(), ambient.copyOf(), fog, lights, map).also {
             it.render = render
             it.particles = particles
+            it.parented = parented
             it.fromObjRev = objRev
             it.fromListRev = listRev
             it.fromJournal = j.end
@@ -412,6 +426,7 @@ class SceneState(
                 SceneParser.objects(o, spare).forEach { objects[it.id] = it }
                 spare.clear()
                 texList = null
+                if (!parented && objects.values.any { it.parent != null }) parented = true
             }
         }
     }
@@ -429,10 +444,11 @@ class SceneState(
         val existing = objects[id]
         if (existing != null) {
             existing.apply(fields)
+            if (existing.parent != null) parented = true
             changed(existing)
             if ((fields["material"] as? Map<*, *>)?.containsKey("texture") == true) texList = null
         } else if (fields["model"] is String) {
-            objects[id] = SceneObject(id, fields["model"] as String).also { it.apply(fields) }
+            objects[id] = SceneObject(id, fields["model"] as String).also { it.apply(fields); if (it.parent != null) parented = true }
             texList = null
             listRev++
         }
@@ -459,6 +475,9 @@ class SceneState(
 }
 
 class SceneSpec(val models: Map<String, SceneModelSpec>, val initial: SceneState) {
+    /** [initial] with children in their world places, for drawing a scene that is not live. */
+    val drawnInitial: SceneState by lazy { SceneParents.view(initial) }
+
     /** Files the models need: the model files themselves (the host also makes their folder's pictures and .mtl known). */
     fun modelFiles(): List<String> = models.values.flatMap { listOf(it.src) + it.anims }.filter { ModelLoader.isFile(it) }.distinct()
 }
@@ -497,6 +516,7 @@ object SceneParser {
         state.render = state.render.apply(m)
         state.lights = lights(m["lights"])
         objects(m["objects"] as? List<*>).forEach { state.objects[it.id] = it }
+        state.parented = state.objects.values.any { it.parent != null }
         if (m["particles"] is Map<*, *>) state.applyScene(mapOf("particles" to m["particles"]))
         return SceneSpec(models, state)
     }

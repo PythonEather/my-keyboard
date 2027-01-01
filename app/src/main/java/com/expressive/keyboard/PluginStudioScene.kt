@@ -365,6 +365,10 @@ private fun SceneViewport(
     var dragging by remember(layerKey) { mutableIntStateOf(StudioGizmo.NONE) }
     // the finger handler below lives as long as the layer, so it reads the current values through these
     val shownNow by rememberUpdatedState(shown)
+    // 12.3.0 beta 39: `shown` keeps the stored values (a child is relative to its parent); `world` is what is looked at
+    val world = remember(shown) { SceneParents.view(shown) }
+    val worldNow by rememberUpdatedState(world)
+    var folded by remember(layerKey) { mutableStateOf(emptySet<String>()) }
     // 12.2.0 beta 37: the flicker warning. Surfaces in the same place flicker; the scene is checked off the main thread, at most every 1.5 s, and
     // only when it changed. The last result is also what the MCP tool scene_flicker reads.
     val tickNow by rememberUpdatedState(tick)
@@ -377,7 +381,7 @@ private fun SceneViewport(
             var took = 0L
             if (t != seen) {
                 seen = t
-                val snap = shownNow
+                val snap = worldNow
                 val t0 = System.nanoTime()
                 val rep = try { withContext(Dispatchers.Default) { SceneFlicker.analyze(snap, cache) } } catch (e: Exception) { null }
                 took = (System.nanoTime() - t0) / 1_000_000L
@@ -437,7 +441,7 @@ private fun SceneViewport(
     /** The camera the picture is drawn with: the orbit camera, or the plugin's own. */
     fun cameraNow(): SceneCamera =
         if (useSceneCamera) shownNow.camera
-        else (holder.orbit ?: ScenePreview.frameAll(shownNow, cache).also { holder.orbit = it }).toCamera()
+        else (holder.orbit ?: ScenePreview.frameAll(worldNow, cache).also { holder.orbit = it }).toCamera()
 
     /** Tells what happened to the code after an edit: where it was written, or why it was not. */
     fun reportWrite(edit: SceneSource.Edit?, id: String) {
@@ -455,7 +459,7 @@ private fun SceneViewport(
     fun refresh() {
         val k = currentLayer.liveKey
         if (k != null && SceneStore.has(k)) {
-            val s = SceneStore.read(k, currentSpec, holder.snap)
+            val s = SceneStore.read(k, currentSpec, holder.snap, resolve = false)
             if (s !== holder.snap) { holder.snap = s; shown = s.state; tick++ }
         } else {
             shown = local.copy(); tick++
@@ -494,7 +498,7 @@ private fun SceneViewport(
         val w = vwNow
         val h = vhNow
         val fr = SceneFrame.of(cameraNow(), w.toFloat() / h)
-        val box = ScenePreview.bounds(shownNow, cache)
+        val box = ScenePreview.bounds(worldNow, cache)
         val floorY = box?.get(1) ?: 0f
         val extent = box?.let { bb -> max(bb[3] - bb[0], max(bb[4] - bb[1], bb[5] - bb[2])) } ?: 10f
         val cx = box?.let { (it[0] + it[3]) / 2f } ?: 0f
@@ -586,7 +590,7 @@ private fun SceneViewport(
         val ray = StudioGizmo.ray(SceneFrame.of(cameraNow(), w.toFloat() / h), w, h, px, py)
         var best: FloatArray? = null
         var bestD = Float.MAX_VALUE
-        for (o in shownNow.objects.values) {
+        for (o in worldNow.objects.values) {
             if (!o.visible) continue
             val tp = terrainPathOf(o) ?: continue
             val d = terrainData(tp) ?: continue
@@ -674,7 +678,7 @@ private fun SceneViewport(
         val w = vwNow
         val h = vhNow
         val fr = SceneFrame.of(cameraNow(), w.toFloat() / h)
-        val box = ScenePreview.bounds(shownNow, cache)
+        val box = ScenePreview.bounds(worldNow, cache)
         val floorY = box?.get(1) ?: 0f
         val at = terrainWorldHit(w / 2f, h * 0.6f)
             ?: StudioGizmo.floorPoint(fr, w, h, floorY, w / 2f, h * 0.6f)?.let { floatArrayOf(it[0], floorY, it[2]) }
@@ -720,7 +724,7 @@ private fun SceneViewport(
     // draw
     LaunchedEffect(layerKey, tick, camTick, animTick, selected, useSceneCamera, vw) {
         if (real) return@LaunchedEffect
-        val st = shown
+        val st = worldNow
         val result = StudioRenderGate.run {
             val cam = if (useSceneCamera) st.camera else {
                 val o = holder.orbit ?: ScenePreview.frameAll(st, cache).also { holder.orbit = it }
@@ -809,7 +813,7 @@ private fun SceneViewport(
         val w = vwNow
         val h = vhNow
         val ray = StudioGizmo.ray(SceneFrame.of(cameraNow(), w.toFloat() / h), w, h, x, y)
-        val boxes = shownNow.objects.values.filter { it.visible }.map { it.id to ScenePreview.objectBox(it, cache) }
+        val boxes = worldNow.objects.values.filter { it.visible }.map { it.id to ScenePreview.objectBox(it, cache) }
         return StudioGizmo.pickBoxes(ray, boxes)
     }
 
@@ -829,7 +833,7 @@ private fun SceneViewport(
             val now = withFrameMillis { it }
             val dt = ((now - last) / 1000f).coerceAtMost(0.1f)
             last = now
-            val o = holder.orbit ?: ScenePreview.frameAll(shownNow, cache).also { holder.orbit = it }
+            val o = holder.orbit ?: ScenePreview.frameAll(worldNow, cache).also { holder.orbit = it }
             o.fly(stickY, stickX, stickUp, dt * FLY_SPEEDS[speedLevel - 1])
             pushCamera()
             camTick++
@@ -850,7 +854,7 @@ private fun SceneViewport(
             KitChip(selected = useSceneCamera, onClick = { useSceneCamera = true; camTick++ }, label = { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Icon(Icons.Rounded.Videocam, null, Modifier.size(16.dp)); Text(tr("Plugin camera")) } })
             Spacer(Modifier.weight(1f))
             IconButton(onClick = {
-                holder.orbit = ScenePreview.frameAll(shown, cache, holder.orbit ?: ScenePreview.OrbitCamera())
+                holder.orbit = ScenePreview.frameAll(world, cache, holder.orbit ?: ScenePreview.OrbitCamera())
                 useSceneCamera = false; camTick++
             }) { Icon(Icons.Rounded.CenterFocusStrong, tr("Frame all")) }
         }
@@ -864,7 +868,7 @@ private fun SceneViewport(
                 .onGloballyPositioned { viewBounds = it.boundsInRoot() }
                 .pointerInput(layerKey, useSceneCamera, freeCam) {
                     if (useSceneCamera) return@pointerInput
-                    fun orbit() = holder.orbit ?: ScenePreview.frameAll(shownNow, cache).also { holder.orbit = it }
+                    fun orbit() = holder.orbit ?: ScenePreview.frameAll(worldNow, cache).also { holder.orbit = it }
                     if (!freeCam) detectTransformGestures { _, pan, zoom, _ ->
                         val o = orbit()
                         o.turn(pan.x * 0.4f, pan.y * 0.4f)
@@ -912,7 +916,8 @@ private fun SceneViewport(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (!gizmosNow || brushNow >= 0) return@awaitEachGesture
                         val id = selectedNow ?: return@awaitEachGesture
-                        val obj = shownNow.objects[id] ?: return@awaitEachGesture
+                        val obj = worldNow.objects[id] ?: return@awaitEachGesture
+                        val parentId = shownNow.objects[id]?.parent
                         if (!obj.visible) return@awaitEachGesture
                         val vs = viewSizeNow
                         if (vs.width <= 1 || vs.height <= 1) return@awaitEachGesture
@@ -938,7 +943,8 @@ private fun SceneViewport(
                         val origin = obj.pos.copyOf()
                         val rotNow = obj.rot.copyOf()
                         var last = start
-                        val extent = ScenePreview.bounds(shownNow, cache)?.let { b -> max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])) } ?: 10f
+                        var stored = start
+                        val extent = ScenePreview.bounds(worldNow, cache)?.let { b -> max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])) } ?: 10f
                         val step = if (!snapNow) 0f else when (mode) { StudioGizmo.MODE_ROTATE -> 15f; StudioGizmo.MODE_SCALE -> 0.1f; else -> StudioGizmo.niceStep(extent) }
                         dragging = handle
                         try {
@@ -956,13 +962,14 @@ private fun SceneViewport(
                                 }
                                 if (np != null && !np.contentEquals(last)) {
                                     last = np
-                                    patch(mapOf("objects" to mapOf(id to mapOf(field to np.toList()))))
+                                    stored = SceneParents.toLocal(shownNow.objects, parentId, field, np)
+                                    patch(mapOf("objects" to mapOf(id to mapOf(field to stored.toList()))))
                                 }
                             }
                         } finally {
                             dragging = StudioGizmo.NONE
                         }
-                        if (!last.contentEquals(start)) finishDrag(id, field, last)
+                        if (!last.contentEquals(start)) finishDrag(id, field, stored)
                     }
                 }
                 // beta 66: the terrain brush. It sees the touch before the move handles and the camera; a touch that misses the terrain is left to them.
@@ -971,7 +978,7 @@ private fun SceneViewport(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val kind = brushNow
                         if (kind < 0 || !inFileNow) return@awaitEachGesture
-                        val obj = selectedNow?.let { shownNow.objects[it] } ?: return@awaitEachGesture
+                        val obj = selectedNow?.let { worldNow.objects[it] } ?: return@awaitEachGesture
                         val path = terrainPathOf(obj) ?: return@awaitEachGesture
                         if (obj.rot.any { it != 0f }) { note = tr("Painting needs the terrain unturned (rotation 0, 0, 0)."); return@awaitEachGesture }
                         val data = terrainData(path) ?: return@awaitEachGesture
@@ -1023,7 +1030,7 @@ private fun SceneViewport(
                 val glItem = remember(layer) { layer.copy(x = 0f, y = 0f, w = 0f, h = 0f, alpha = 1f, rotation = 0f) }
                 GlItemLayer(glItem)
                 // the outline of the selected object: its box in the world, drawn over the picture
-                val outlined = selected?.let { shown.objects[it] }?.takeIf { it.visible }
+                val outlined = selected?.let { world.objects[it] }?.takeIf { it.visible }
                 if (outlined != null) Canvas(Modifier.fillMaxSize()) {
                     @Suppress("UNUSED_VARIABLE") val redraw = camTick + tick + dragging
                     val fr = SceneFrame.of(cameraNow(), vw.toFloat() / vh)
@@ -1035,7 +1042,7 @@ private fun SceneViewport(
                     }
                 }
             } else bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Low) }
-            val handlesOf = selected?.let { shown.objects[it] }?.takeIf { it.visible && gizmosOn }
+            val handlesOf = selected?.let { world.objects[it] }?.takeIf { it.visible && gizmosOn }
             if (handlesOf != null) {
                 Canvas(Modifier.fillMaxSize()) {
                     @Suppress("UNUSED_VARIABLE") val redraw = camTick + tick + dragging   // read here so that the handles are drawn again when the picture changes
@@ -1136,6 +1143,15 @@ private fun SceneViewport(
             }
         }
     }
+    fun setParent(id: String, parent: String?) {
+        val o = shownNow.objects[id] ?: return
+        if (sceneKeep?.mapIds?.contains(id) == true) {
+            note = uiL("This object comes from the map file, so it cannot have a parent.", "Этот объект из файла карты, у него не может быть родителя.")
+            return
+        }
+        patch(mapOf("objects" to mapOf(id to SceneParents.reparent(shownNow.objects, o, parent))))
+        note = uiL("Parent changed. Save scene keeps it.", "Родитель изменён. «Сохранить сцену» сохранит.")
+    }
     val propertiesUi: @Composable () -> Unit = {
         // ---- properties of the selected object
         val sel = selected?.let { shown.objects[it] }
@@ -1145,11 +1161,13 @@ private fun SceneViewport(
             plugin.files.keys.filter { f -> isGltfName(f) && f != selModel.src && f !in selModel.anims }.sorted().take(40)
         else emptyList()
         if (sel != null) {
+            ParentPicker(shown.objects, sel) { setParent(sel.id, it) }
+            if (sel.parent != null) Text(uiL("Position, rotation and scale are relative to the parent.", "Позиция, поворот и масштаб заданы относительно родителя."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             PropertiesPanel(
                 obj = sel, source = source, lua = lua, editable = editable, updateCode = updateCode,
                 onUpdateCode = { updateCode = it }, note = note,
                 clips = remember(tick, frame) { cache.clipsOf(sel.model).keys.toList() },
-                extent = ScenePreview.bounds(shown, cache)?.let { b -> max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])) } ?: 10f,
+                extent = ScenePreview.bounds(world, cache)?.let { b -> max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2])) } ?: 10f,
                 onPatch = { p -> patch(p) },
                 onWrite = { edit -> reportWrite(edit, sel.id) },
                 pictures = remember(projectFiles) { projectFiles.filter { TextureInspector.isPicture(it) }.sortedWith(compareBy({ !it.startsWith("textures/") }, { it })).take(40) },
@@ -1198,12 +1216,15 @@ private fun SceneViewport(
         if (!compact) Text(tr("Explorer"), style = MaterialTheme.typography.titleSmall)
         Column(if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(cs.surfaceContainerHigh)) {
             ExplorerHeader(tr("Objects") + " (" + shown.objects.size + ")")
-            shown.objects.values.take(80).forEach { o ->
+            val rows = SceneParents.tree(shown.objects.values, folded)
+            rows.take(80).forEach { row ->
+                val o = row.o
                 Row(
-                    Modifier.fillMaxWidth().clickable { selected = o.id; note = null }.background(if (o.id == selected) cs.primaryContainer else Color.Transparent).padding(horizontal = 12.dp, vertical = if (compact) 6.dp else 9.dp),
+                    Modifier.fillMaxWidth().clickable { selected = o.id; note = null }.background(if (o.id == selected) cs.primaryContainer else Color.Transparent).padding(start = (12 + 12 * minOf(row.depth, 6)).dp, end = 12.dp, top = if (compact) 6.dp else 9.dp, bottom = if (compact) 6.dp else 9.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val c = o.material.color
+                    if (row.hasChildren) Text(if (o.id in folded) "▸" else "▾", Modifier.clickable { folded = if (o.id in folded) folded - o.id else folded + o.id }.padding(horizontal = 4.dp))
                     Box(Modifier.size(14.dp).clip(RoundedCornerShape(4.dp)).background(if (c != null) Color(c[0], c[1], c[2]) else cs.outline))
                     Text(o.id, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                     if (!compact) Text(o.model, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
@@ -1212,7 +1233,7 @@ private fun SceneViewport(
                     }
                 }
             }
-            if (shown.objects.size > 80) Text("… " + (shown.objects.size - 80) + " " + tr("more"), Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            if (rows.size > 80) Text("… " + (rows.size - 80) + " " + tr("more"), Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             if (!compact) {
             ExplorerHeader(tr("Camera"))
             val cam = shown.camera
@@ -1270,7 +1291,11 @@ private fun SceneViewport(
                 note = uiL("This object comes from the map file, so delete it there.", "Этот объект из файла карты, удалите его там.")
                 return
             }
-            patch(mapOf("objects" to mapOf(id to null)))
+            // 12.3.0 beta 39: what hangs on the deleted object stays where it is, without a parent
+            val changes = LinkedHashMap<String, Any?>()
+            for (child in shownNow.objects.values) if (child.parent == id) changes[child.id] = SceneParents.reparent(shownNow.objects, child, null)
+            changes[id] = null
+            patch(mapOf("objects" to changes))
             selected = null
             note = if (sceneFile != null) uiL("Deleted. Save scene keeps it.", "Удалено. «Сохранить сцену» сохранит.")
                    else uiL("Deleted (live only). Save scene keeps it in a scene file.", "Удалено (только сейчас). «Сохранить сцену» запишет в файл.")
@@ -1299,7 +1324,7 @@ private fun SceneViewport(
                         }
                         DropdownMenuItem(text = { Text(tr("Plugin camera")) }, onClick = { useSceneCamera = true; camTick++; SimpleHud.cameraMenu = false })
                         DropdownMenuItem(text = { Text(tr("Frame all")) }, onClick = {
-                            holder.orbit = ScenePreview.frameAll(shown, cache, holder.orbit ?: ScenePreview.OrbitCamera())
+                            holder.orbit = ScenePreview.frameAll(world, cache, holder.orbit ?: ScenePreview.OrbitCamera())
                             useSceneCamera = false; camTick++; SimpleHud.cameraMenu = false
                         })
                         if (layers.size > 1) layers.forEach { l ->
@@ -1362,6 +1387,7 @@ private fun SceneViewport(
                                         onCopy = { copyObject(o) },
                                         onDelete = { deleteObject(o.id) }
                                     )
+                                    if (!more) ParentPicker(shown.objects, o) { setParent(o.id, it) }
                                     GlassPill(if (more) uiL("Fewer settings", "Меньше настроек") else uiL("More settings", "Ещё настройки"), Modifier.fillMaxWidth(), GlassChip) { more = !more }
                                     if (more) propertiesUi()
                                 }
@@ -1401,7 +1427,7 @@ private fun SceneViewport(
                                 if (real && freeCam && !useSceneCamera) DropdownMenuItem(text = { Text((if (false) "✓ " else "") + tr("Fly faster")) }, onClick = { if (speedLevel < FLY_SPEEDS.size) speedLevel++; viewMenu = false })
                                 if (real && freeCam && !useSceneCamera) DropdownMenuItem(text = { Text((if (false) "✓ " else "") + tr("Fly slower")) }, onClick = { if (speedLevel > 1) speedLevel--; viewMenu = false })
                                 DropdownMenuItem(text = { Text((if (useSceneCamera) "✓ " else "") + tr("Game camera")) }, onClick = { useSceneCamera = true; camTick++; viewMenu = false })
-                                DropdownMenuItem(text = { Text((if (false) "✓ " else "") + tr("Frame all")) }, onClick = { holder.orbit = ScenePreview.frameAll(shown, cache, holder.orbit ?: ScenePreview.OrbitCamera()); useSceneCamera = false; camTick++; viewMenu = false })
+                                DropdownMenuItem(text = { Text((if (false) "✓ " else "") + tr("Frame all")) }, onClick = { holder.orbit = ScenePreview.frameAll(world, cache, holder.orbit ?: ScenePreview.OrbitCamera()); useSceneCamera = false; camTick++; viewMenu = false })
                                 if (real) DropdownMenuItem(text = { Text((if (lookOpen) "✓ " else "") + tr("Look")) }, onClick = { lookOpen = !lookOpen; viewMenu = false })
                                 DropdownMenuItem(text = { Text((if (gizmosOn) "✓ " else "") + tr("Handles")) }, onClick = { gizmosOn = !gizmosOn; viewMenu = false })
                                 DropdownMenuItem(text = { Text((if (snapOn) "✓ " else "") + tr("Snap")) }, onClick = { snapOn = !snapOn; viewMenu = false })

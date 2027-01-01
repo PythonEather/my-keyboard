@@ -243,10 +243,23 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
         tool("file_locks", "Shows which files of a project are held by which AI, and the last files written over MCP with their versions and who wrote them. Send path to look at one file.", """$file""") { a, p, _ ->
             McpFileLocks.summary(p, a.optString("path"))
         },
-        tool("edit_object", "Moves, rotates, scales, hides or shows an object listed in a scene file.", """$file,"id":{"type":"string"},"pos":{"type":"array"},"rot":{"type":"array"},"scale":{},"visible":{"type":"boolean"},"agent":{"type":"string"}""") { a, p, s ->
+        tool("edit_object", "Moves, rotates, scales, hides, shows or attaches an object listed in a scene file. parent is the id of another object in the file (an empty text lets go); pos, rot and scale of an attached object are relative to its parent.", """$file,"id":{"type":"string"},"pos":{"type":"array"},"rot":{"type":"array"},"scale":{},"visible":{"type":"boolean"},"parent":{"type":"string"},"agent":{"type":"string"}""") { a, p, s ->
             scene(a, p, s) { list ->
                 val o = find(list, arg(a, "id")) ?: fail("That object is not in this scene file.", "It may come from the map or an entity: edit that file with replace_in_file.")
                 for (k in listOf("pos", "rot", "scale", "visible")) if (a.has(k)) o.put(k, a.get(k))
+                if (a.has("parent")) {
+                    val parent = a.optString("parent")
+                    if (parent.isEmpty()) o.remove("parent") else {
+                        var at: String = parent
+                        val seen = hashSetOf(arg(a, "id"))
+                        while (at.isNotEmpty()) {
+                            if (!seen.add(at)) fail("That parent would make a loop.", "Pick an object that is not under this one.")
+                            val next = find(list, at) ?: fail("The parent \"$at\" is not in this scene file.", "Use an id from scene_objects that the file itself lists.")
+                            at = next.optString("parent")
+                        }
+                        o.put("parent", parent)
+                    }
+                }
             }
         },
         tool("add_object", "Adds an object to a scene file. Copy the fields of an existing object (id, model, pos).", """$file,"object":{"type":"object"},"agent":{"type":"string"}""") { a, p, s ->

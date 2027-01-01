@@ -360,7 +360,7 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
 
     private fun sceneObjectsTool() = McpTool(
         "scene_objects", "List the objects of a scene file",
-        "Reads a scene file (scenes/<name>.json) the way the Studio opens it, with the linked map and the entities worked out, and lists its objects: id, model, position, rotation, scale, visible. Also gives the camera, the number of lights and any problems found in the file.",
+        "Reads a scene file (scenes/<name>.json) the way the Studio opens it, with the linked map and the entities worked out, and lists its objects: id, model, position, rotation, scale, visible. An object attached to another also has parent, and its position, rotation and scale are relative to it. Also gives the camera, the number of lights and any problems found in the file.",
         """{"type":"object","properties":{"project":{"type":"string","description":"The project id from list_projects."},"path":{"type":"string","description":"The scene file, for example scenes/house.json. Default: the first scene file of the project."},"offset":{"type":"integer","description":"Skip this many objects. Default 0."},"max_objects":{"type":"integer","description":"How many objects to return, 1 to 500. Default 100."}},"required":["project"],"additionalProperties":false}""",
         "Arguments: `project` (required), `path` (optional, default the first scene file), `offset` (default 0), `max_objects` (default 100, at most 500). The answer has `total` so you can page with `offset`. `problems` lists what is wrong in the file (a missing map, a bad entity name); an empty list means the file loaded cleanly.\n\nExample: `{\"name\":\"scene_objects\",\"arguments\":{\"project\":\"my.game\",\"path\":\"scenes/house.json\"}}`\n\nErrors: `E_NOT_FOUND`, `E_ARGS` (the path is not under `scenes/`), `E_FAILED` (the file is not valid scene JSON)."
     ) { a ->
@@ -403,6 +403,7 @@ class McpToolbox(private val host: StudioCommands, private val console: McpConso
                     j.put("id", oid ?: "")
                     (o["model"] as? String)?.let { j.put("model", it) }
                     if (oid != null) loaded.keep.entityOf[oid]?.let { j.put("entity", it.name) }
+                    (o["parent"] as? String)?.let { j.put("parent", it) }
                     floats(o["pos"])?.let { j.put("pos", it) }
                     floats(o["rot"])?.let { j.put("rot", it) }
                     floats(o["scale"])?.let { j.put("scale", it) }

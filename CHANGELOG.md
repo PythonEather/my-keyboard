@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta39
+
+- **Parent and child objects (3D):** give an object a `parent` and it moves, turns, scales and hides with it. Set it once; the game needs no per-frame code.
+- **Studio:** the object list is a tree you can fold, and **Parent** on the selected object changes where it hangs without moving it.
+- **Saving and MCP:** scene files keep `parent`, `edit_object` can set it and `scene_objects` shows it.
+
 ## 12.3.0beta38
 
 - **Smaller game apps:** keyboard-only data (dictionaries, swipe model, emoji pictures) is no longer packed into an exported game.

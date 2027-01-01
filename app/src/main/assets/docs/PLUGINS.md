@@ -734,6 +734,21 @@ A rule is `"speed > 0.1"` (also `>=`, `<`, `<=`, `==`, `!=`), `"grounded"`, `"!g
 
 Limits: 4 layers, 16 states and 64 transitions per layer, 8 clips in a blend state, 16 parameters. The log shows `anim: machine with N layers ...`, the first 12 changes (`anim: idle -> move (fade 0.20 s)`) and every mistake (unknown parameter, missing clip, bad rule). The Studio Inspector shows the state. MCP: `anim_kit` and `check_anim` (see docs/MCP.md).
 
+#### Parent and child objects (12.3.0 beta 39)
+
+An object with `parent = "<id>"` is attached to that object. Its `pos`, `rot` and `scale` are then relative to the parent, and it moves, turns, scales and hides with it. Set it once; later patches only move the parent.
+
+```lua
+kb.scene("world", { objects = { bar = { model = "cube", parent = "tank1", pos = { 0, 2, 0 }, scale = { 1.2, 0.1, 0.1 } } } })
+kb.scene("world", { objects = { tank1 = { pos = { 5, 0, 3 } } } })   -- the bar follows
+kb.scene("world", { objects = { bar = { parent = false } } })        -- let go: pos is now a world position
+```
+
+- A child of a parent that does not exist is not drawn. Removing a parent hides its children until an object with that id is back.
+- A child also turns with its parent. There is no face-the-camera option yet.
+- A parent with unequal scale does not slant a turned child; use equal scale on parents whose children turn.
+- A list of `objects` replaces everything, so every child in the list needs its `parent` again.
+
 #### 3D particles (`particles`, 12.1.0 beta 77)
 
 Smoke, sparks, dust and rain for 3D scenes. The engine moves the particles from fixed pools; the script only starts, moves and stops emitters. Check with `kb.supports("particles3d")` (`"particles"` is the older 2D effect).

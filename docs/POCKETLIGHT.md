@@ -1189,3 +1189,11 @@ While Test is open in the Studio, the MCP tools play_project, game_screenshot an
 ## Build a game as an APK (12.3.0 beta 37)
 
 A full-screen Lua game (`display` and the `screen` permission) can be its own app. On the project's page tap **Export**, then **APK build**, and set the name, package ID, version and icon. Unpack the `-apk.zip` into a GitHub repository, push, and run **Build game APK**. The engine is already built, so the workflow only packs and signs the game. For your own signing key add the repository secrets `GAME_KEY_BASE64` and `GAME_KEY_PASSWORD` (key alias `game`). Over MCP the tool `export_apk` saves the same `.zip` to Downloads.
+
+## Parent and child objects (12.3.0 beta 39)
+
+- A scene object can have a `parent` (another object's id). Its position, rotation and scale are relative to the parent.
+- The Studio lists objects as a tree. **Parent** on the selected object attaches or lets go and keeps the object where it stands. Deleting a parent keeps its children in place.
+- Scene files save `parent`. MCP `edit_object` sets it (stored values are not converted, so send relative pos, rot and scale too); `scene_objects` shows it.
+- Lua and JavaScript: see PLUGINS.md.
+- **Not tested.** Not compiled, run or tried on a phone before release.

@@ -371,7 +371,7 @@ Arguments (JSON schema):
 
 ### `scene_objects`
 
-Reads a scene file (scenes/<name>.json) the way the Studio opens it, with the linked map and the entities worked out, and lists its objects: id, model, position, rotation, scale, visible. Also gives the camera, the number of lights and any problems found in the file.
+Reads a scene file (scenes/<name>.json) the way the Studio opens it, with the linked map and the entities worked out, and lists its objects: id, model, position, rotation, scale, visible. An object attached to another also has parent, and its position, rotation and scale are relative to it. Also gives the camera, the number of lights and any problems found in the file.
 
 Arguments: `project` (required), `path` (optional, default the first scene file), `offset` (default 0), `max_objects` (default 100, at most 500). The answer has `total` so you can page with `offset`. `problems` lists what is wrong in the file (a missing map, a bad entity name); an empty list means the file loaded cleanly.
 
@@ -3116,9 +3116,9 @@ Arguments (JSON schema):
 
 ### `edit_object`
 
-Moves, rotates, scales, hides or shows an object listed in a scene file. Needs the Write switch on the phone.
+Moves, rotates, scales, hides, shows or attaches an object listed in a scene file. parent is the id of another object in the file (an empty text lets go); pos, rot and scale of an attached object are relative to its parent. Needs the Write switch on the phone.
 
-Moves, rotates, scales, hides or shows an object listed in a scene file.
+Moves, rotates, scales, hides, shows or attaches an object listed in a scene file. parent is the id of another object in the file (an empty text lets go); pos, rot and scale of an attached object are relative to its parent.
 
 Arguments (JSON schema):
 
@@ -3144,6 +3144,9 @@ Arguments (JSON schema):
     "scale": {},
     "visible": {
       "type": "boolean"
+    },
+    "parent": {
+      "type": "string"
     },
     "agent": {
       "type": "string"

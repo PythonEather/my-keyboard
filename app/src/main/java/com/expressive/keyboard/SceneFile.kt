@@ -113,6 +113,7 @@ object SceneFile {
         val m = LinkedHashMap<String, Any?>()
         m["id"] = o.id
         m["entity"] = e.name
+        o.parent?.let { m["parent"] = it }
         m["pos"] = o.pos.take(3)
         if (o.rot.any { it != 0f }) m["rot"] = o.rot.take(3)
         val rel = FloatArray(3) { if (e.scale[it] != 0f) o.scale[it] / e.scale[it] else o.scale[it] }
@@ -190,6 +191,7 @@ object SceneFile {
         val m = LinkedHashMap<String, Any?>()
         m["id"] = o.id
         m["model"] = o.model
+        o.parent?.let { m["parent"] = it }
         m["pos"] = o.pos.take(3)
         if (o.rot.any { it != 0f }) m["rot"] = o.rot.take(3)
         if (o.scale.any { it != 1f }) m["scale"] = o.scale.take(3)
