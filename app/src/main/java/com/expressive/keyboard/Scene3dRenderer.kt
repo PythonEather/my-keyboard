@@ -27,6 +27,9 @@ internal class Locs(p: Int, depthOnly: Boolean) {
     val uFog = if (depthOnly) -1 else u("uFog")
     val uFogP = if (depthOnly) -1 else u("uFogP")
     val uFogH = if (depthOnly) -1 else u("uFogH")
+    val uFx = if (depthOnly) -1 else u("uFx")
+    val uSunDir = if (depthOnly) -1 else u("uSunDir")
+    val uSunCol = if (depthOnly) -1 else u("uSunCol")
     val uLightPos = if (depthOnly) -1 else u("uLightPos")
     val uLightCol = if (depthOnly) -1 else u("uLightCol")
     val uLightCount = if (depthOnly) -1 else u("uLightCount")
@@ -1429,7 +1432,13 @@ internal class Scene3dRenderer(
         cutActive = false
         phaseMirror = false
         val now = SceneClock.nowNs()
-        val fx = state.render
+        // 12.3.0 beta 49: a time of day changes the sky here; the sun and the ambient light are changed where they are sent
+        val day = if (state.render.timeOfDay >= 0f) DayNight.at(state.render.timeOfDay) else null
+        dayNow = day
+        val fx = if (day == null) state.render else state.render.copy(
+            skyTop = day.top, skyHorizon = day.horizon, skyBottom = day.bottom,
+            sky = List(3) { state.render.sky[it] * day.ambientTint[it] }, ground = List(3) { state.render.ground[it] * day.ambientTint[it] }
+        )
         prepareLod(fx, frame)
         var sun = -1
         val lightsInUse = minOf(state.lights.size, lightLimit(), fx.lightMax)
@@ -1455,7 +1464,7 @@ internal class Scene3dRenderer(
         val sunBox: FloatArray? = if (fx.shadows && level < 2 && sun >= 0 && depthBuffer && ensureDepthProgram()) {
             val focus = shadowFocus
             for (k in 0 until 3) focus[k] = if (fx.shadowBaked) fx.shadowCenter[k] else frame.pos[k] + frame.forward[k] * fx.shadowArea * 0.6f
-            SceneEffects.sunMatrix(state.lights[sun].vector, focus, fx.shadowArea, shadowSize)
+            SceneEffects.sunMatrix(day?.sunDir ?: state.lights[sun].vector, focus, fx.shadowArea, shadowSize)
         } else null
         val tCollect = System.nanoTime()
         particleCount = 0
@@ -1556,9 +1565,8 @@ internal class Scene3dRenderer(
         GLES20.glUniform1i(cur.uTex, 1)
         GLES20.glUniformMatrix4fv(cur.uViewProj, 1, false, frame.viewProj, 0)
         GLES20.glUniform3fv(cur.uCamPos, 1, frame.pos, 0)
-        GLES20.glUniform3fv(cur.uAmbient, 1, state.ambient, 0)
-        val fog = state.fog
-        setFog(cur, fog, fx)
+        GLES20.glUniform3fv(cur.uAmbient, 1, ambientOf(state), 0)
+        setFog(cur, state, fx)
         val n = lightsInUse
         val lp = lightPos
         val lc = lightCol
@@ -1566,16 +1574,20 @@ internal class Scene3dRenderer(
         lc.fill(0f)
         for (i in 0 until n) {
             val l = state.lights[i]
-            var x = l.vector[0]
-            var y = l.vector[1]
-            var z = l.vector[2]
+            val dayLight = if (i == sun) day else null
+            var x = dayLight?.sunDir?.get(0) ?: l.vector[0]
+            var y = dayLight?.sunDir?.get(1) ?: l.vector[1]
+            var z = dayLight?.sunDir?.get(2) ?: l.vector[2]
             if (l.directional) {
                 // made one unit long here, so the shader does not have to do it for every pixel
                 val len = kotlin.math.sqrt(x * x + y * y + z * z)
                 if (len > 0.000001f) { x /= len; y /= len; z /= len }
             }
             lp[i * 4] = x; lp[i * 4 + 1] = y; lp[i * 4 + 2] = z; lp[i * 4 + 3] = if (l.directional) 0f else 1f
-            lc[i * 4] = l.color[0]; lc[i * 4 + 1] = l.color[1]; lc[i * 4 + 2] = l.color[2]; lc[i * 4 + 3] = l.range
+            lc[i * 4] = l.color[0] * (dayLight?.sunTint?.get(0) ?: 1f)
+            lc[i * 4 + 1] = l.color[1] * (dayLight?.sunTint?.get(1) ?: 1f)
+            lc[i * 4 + 2] = l.color[2] * (dayLight?.sunTint?.get(2) ?: 1f)
+            lc[i * 4 + 3] = l.range
         }
         GLES20.glUniform4fv(cur.uLightPos, Scene3dShaders.MAX_LIGHTS, lp, 0)
         GLES20.glUniform4fv(cur.uLightCol, Scene3dShaders.MAX_LIGHTS, lc, 0)
@@ -1679,8 +1691,7 @@ internal class Scene3dRenderer(
             dsVbo = -1
             dsIbo = -1
             dsLocs = null
-            val fogOf = state.fog
-            particleRenderer.draw(particleDraw, particleCount, frame, fogOf, depthBuffer)
+            particleRenderer.draw(particleDraw, particleCount, frame, fogOf(state, fx), depthBuffer)
             culling = false
             val why = particleRenderer.error
             if (why != null && why != particleError) {
@@ -2512,9 +2523,10 @@ internal class Scene3dRenderer(
         // the sun is the first directional light: its direction (toward the light) and its colour
         val sun = if (fx.skySun) state.lights.firstOrNull { it.directional } else null
         if (sun != null) {
-            val d = Mat4.normalize(sun.vector.copyOf(3))
+            val d = Mat4.normalize((dayNow?.sunDir ?: sun.vector).copyOf(3))
             GLES20.glUniform4f(skyLocs[5], d[0], d[1], d[2], 1f)
-            GLES20.glUniform3f(skyLocs[6], minOf(sun.color[0], 1.5f), minOf(sun.color[1], 1.5f), minOf(sun.color[2], 1.5f))
+            val tint = dayNow?.sunTint
+            GLES20.glUniform3f(skyLocs[6], minOf(sun.color[0] * (tint?.get(0) ?: 1f), 1.5f), minOf(sun.color[1] * (tint?.get(1) ?: 1f), 1.5f), minOf(sun.color[2] * (tint?.get(2) ?: 1f), 1.5f))
         } else {
             GLES20.glUniform4f(skyLocs[5], 0f, 1f, 0f, 0f)
             GLES20.glUniform3f(skyLocs[6], 0f, 0f, 0f)
@@ -3133,11 +3145,37 @@ internal class Scene3dRenderer(
         return c
     }
 
-    /** 12.3.0 beta 48: fog, height fog, tonemap and exposure of one program. */
-    private fun setFog(l: Locs, fog: SceneFog?, fx: SceneRender) {
+    /** 12.3.0 beta 49: this frame's time of day, null when the scene has none. */
+    private var dayNow: DayNight.Moment? = null
+    private val dayAmbient = FloatArray(3)
+
+    private fun ambientOf(state: SceneState): FloatArray {
+        val day = dayNow ?: return state.ambient
+        for (k in 0 until 3) dayAmbient[k] = state.ambient[k] * day.ambientTint[k]
+        return dayAmbient
+    }
+
+    /** The fog as it is drawn: its colour follows the sky with a time of day, or when the scene asks for it. */
+    private fun fogOf(state: SceneState, fx: SceneRender): SceneFog? {
+        val fog = state.fog ?: return null
+        if (dayNow == null && !(fx.fogSky && fx.skybox)) return fog
+        return fog.copy(color = floatArrayOf(fx.skyHorizon[0], fx.skyHorizon[1], fx.skyHorizon[2]))
+    }
+
+    /** Fog, height fog, tonemap, exposure and the 12.3.0 beta 49 style numbers of one program. */
+    private fun setFog(l: Locs, state: SceneState, fx: SceneRender) {
+        val fog = fogOf(state, fx)
         GLES20.glUniform4f(l.uFog, fog?.color?.get(0) ?: 0f, fog?.color?.get(1) ?: 0f, fog?.color?.get(2) ?: 0f, fog?.density ?: 0f)
         GLES20.glUniform4f(l.uFogP, fog?.mode?.toFloat() ?: 0f, fog?.start ?: 0f, if (fog != null) 1f / (fog.end - fog.start).coerceAtLeast(0.1f) else 0f, fx.tonemap.toFloat())
         GLES20.glUniform4f(l.uFogH, fog?.height ?: 0f, fog?.heightBase ?: 0f, fog?.heightFalloff ?: 0f, fx.exposure - 1f)
+        val sun = state.lights.firstOrNull { it.directional }
+        GLES20.glUniform4f(l.uFx, fx.lighting.toFloat(), fx.rim, if (fx.shadowFilter == 2) 1f else 0f, if (sun != null) fx.fogSun else 0f)
+        if (sun != null) {
+            val d = Mat4.normalize((dayNow?.sunDir ?: sun.vector).copyOf(3))
+            val t = dayNow?.sunTint
+            GLES20.glUniform3f(l.uSunDir, d[0], d[1], d[2])
+            GLES20.glUniform3f(l.uSunCol, minOf(sun.color[0] * (t?.get(0) ?: 1f), 1f), minOf(sun.color[1] * (t?.get(1) ?: 1f), 1f), minOf(sun.color[2] * (t?.get(2) ?: 1f), 1f))
+        }
     }
 
     /** The scene-wide numbers of a program of the main pass (the same ones the plain program gets, with the shadow and ambient occlusion state as the solid objects are drawn). */
@@ -3145,9 +3183,8 @@ internal class Scene3dRenderer(
         GLES20.glUniform1i(l.uTex, 1)
         GLES20.glUniformMatrix4fv(l.uViewProj, 1, false, frame.viewProj, 0)
         GLES20.glUniform3fv(l.uCamPos, 1, frame.pos, 0)
-        GLES20.glUniform3fv(l.uAmbient, 1, state.ambient, 0)
-        val fog = state.fog
-        setFog(l, fog, fx)
+        GLES20.glUniform3fv(l.uAmbient, 1, ambientOf(state), 0)
+        setFog(l, state, fx)
         GLES20.glUniform4fv(l.uLightPos, Scene3dShaders.MAX_LIGHTS, lightPos, 0)
         GLES20.glUniform4fv(l.uLightCol, Scene3dShaders.MAX_LIGHTS, lightCol, 0)
         GLES20.glUniform1f(l.uLightCount, n.toFloat())

@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta49
+
+- **Lighting style:** Blinn-Phong, Lambert or Half-Lambert, and a rim light slider.
+- **Shadow edges:** Auto, Hard, 4-tap or Soft.
+- **Fog:** sun glow in the fog, and fog that matches the sky.
+- **Day and night:** an hour slider that moves the sun and tints the light and sky.
+
 ## 12.3.0beta48
 
 - **Fog:** Linear, Exp and Exp2 types, plus height fog, in the World panel.

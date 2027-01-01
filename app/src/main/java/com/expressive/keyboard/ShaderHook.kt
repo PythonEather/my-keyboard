@@ -274,6 +274,8 @@ vec3 kbNormalMap(vec3 N, vec3 world, vec2 uv) { return N; }
         if (SHADE_LIGHT.containsMatchIn(plain)) {
             if (!lightBlock.containsMatchIn(hooked)) throw IllegalStateException("the built-in fragment shader has no place for the shadeLight call")
             hooked = lightBlock.replace(hooked) { LIGHT_CALL }
+            // 12.3.0 beta 49: the file adds up its lights itself, so the World panel's lighting style does not touch them
+            hooked = hooked.lines().filterNot { it.endsWith("// kb-style") }.joinToString("\n")
         }
         if (SHADE_FINISH.containsMatchIn(plain)) {
             if (!hooked.contains(FINISH_LINE)) throw IllegalStateException("the built-in fragment shader has no place for the shadeFinish call")

@@ -245,6 +245,8 @@ The keyboard keeps one **quality tier** for every 3D layer: Low, Medium or High.
 - **Height fog:** `height` (0 = off) is how thick the fog is at `heightBase`; `heightFalloff` is how fast it thins out upwards. It works with or without distance fog. The sky itself is not fogged.
 - **Tonemapping:** scene options `tonemap: "off" | "reinhard" | "aces"` and `exposure` (0.25 to 4, default 1). Done in the object shader with no extra pass. The sky, particles and `unlit` objects are not changed.
 - All of it is in the Studio's World panel: **Fog type**, **Height fog**, **Tonemapping**, **Exposure**.
+- **12.3.0 beta 49, style:** `lighting: "blinn" | "lambert" | "halfLambert"` (a shader file with `shadeLight` keeps its own lighting), `rim` (0 to 1, in the `gi` sky colour), `shadowFilter: "auto" | "hard" | "dither4" | "soft9"`, `fogSun` (0 to 1) and `fogSky` (true or false).
+- **Day and night:** `timeOfDay` (0 to 24, below 0 = off). It tints the scene's own sun and ambient light, moves the first sun light and sets the sky and fog colours. A game makes a cycle by changing it over time. Turn `skybox` on to see the sky.
 - The Studio's **Sky and fog** panel (docked editor) switches fog and sky on and off, sets how thick the fog is and picks a sky preset (the fog takes the horizon colour). The Baseplate and Flat terrain templates start with a day sky.
 
 ## 5d. The object library and the Cost panel (new, 12.1.0 beta 66)

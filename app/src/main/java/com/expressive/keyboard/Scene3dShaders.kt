@@ -135,6 +135,25 @@ vec3 kbTone(vec3 c) {
 }
 """
 
+    /** 12.3.0 beta 49: uFx: lighting style, rim light, 4-tap shadow (0 or 1), sun colour in the fog. All zero is the old picture. */
+    private const val STYLE_FN = """
+uniform vec4 uFx;
+uniform vec3 uSunDir;
+uniform vec3 uSunCol;
+float kbWrap(float d) { float w = d * 0.5 + 0.5; return w * w; }
+vec3 kbFogColor(vec3 base, vec3 eye, vec3 world) {
+  if (uFx.w <= 0.0) return base;
+  float s = max(dot(normalize(world - eye), uSunDir), 0.0);
+  s *= s; s *= s; s *= s;
+  return mix(base, uSunCol, s * uFx.w);
+}
+float kbShadowTap(vec2 uv, float z) {
+  vec4 t = texture2D(uShadowMap, uv);
+  float d = dot(t, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0));
+  return (z - 0.0015 > d) ? 1.0 : 0.0;
+}
+"""
+
     const val FRAG = """
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -167,7 +186,7 @@ uniform float uReflect;
 uniform sampler2D uShadowMap;
 uniform vec4 uShadow; // strength, texel, light index (-1: off); the offset is used by the vertex shader (uShadowOff)
 uniform vec3 uAo; // strength, ground height, fade height
-$FOG_FN$TONE_FN
+$FOG_FN$TONE_FN$STYLE_FN
 float sunShadow(vec3 N) {
   // beta 94: the coordinate comes from the vertex shader (N is kept so a shader file that calls sunShadow(N) still compiles)
   vec3 p = gl_FrontFacing ? vShadowP : vShadowP - 2.0 * vShadowD;
@@ -181,6 +200,14 @@ float sunShadow(vec3 N) {
     vec4 t1 = texture2D(uShadowMap, p.xy);
     float d1 = dot(t1, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0));
     return (p.z - 0.0015 > d1) ? 1.0 - uShadow.x : 1.0;
+  }
+  if (uFx.z > 0.5) {
+    // four reads on a circle turned differently for each pixel
+    float a = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    vec2 o = vec2(cos(a), sin(a)) * (uShadow.y * 1.5);
+    vec2 q = vec2(-o.y, o.x);
+    float hit = kbShadowTap(p.xy + o, p.z) + kbShadowTap(p.xy - o, p.z) + kbShadowTap(p.xy + q, p.z) + kbShadowTap(p.xy - q, p.z);
+    return 1.0 - uShadow.x * hit * 0.25;
   }
   float dark = 0.0;
   for (int x = -1; x <= 1; x++) {
@@ -240,6 +267,8 @@ void main() {
         vec3 H = normalize(L + V);
         spec += uLightCol[i].rgb * (pow(max(dot(N, H), 0.0), uSpec.y) * uSpec.x * att);
       }
+      if (uFx.x > 1.5) lit += uLightCol[i].rgb * ((kbWrap(dot(N, L)) - max(dot(N, L), 0.0)) * att); // kb-style
+      if (uFx.x > 0.5) spec = vec3(0.0); // kb-style
     }
     col = base.rgb * lit + spec;
   }
@@ -249,10 +278,14 @@ void main() {
     float edge = rim * rim * rim;
     col = mix(col, env, uReflect * (0.35 + 0.65 * edge));
   }
+  if (uFx.y > 0.0 && uUnlit < 0.5) {
+    float back = 1.0 - max(dot(N, V), 0.0);
+    col += uSky * (back * back * back * uFx.y);
+  }
   col += uEmissive;
   if (uUnlit < 0.5) col = kbTone(col);
   float fogK = kbFogKeep(uFog.a, uCamPos, vWorld);
-  col = mix(uFog.rgb, col, fogK);
+  col = mix(kbFogColor(uFog.rgb, uCamPos, vWorld), col, fogK);
   gl_FragColor = vec4(col * base.a, base.a);
 }
 """
@@ -321,6 +354,8 @@ void main() {
         mediump vec3 H = normalize(Lm + V);
         spec += lc * (pow(max(dot(N, H), 0.0), sp.y) * sp.x * am);
       }
+      if (uFx.x > 1.5) lit += lc * ((kbWrap(dot(N, Lm)) - max(dot(N, Lm), 0.0)) * am); // kb-style
+      if (uFx.x > 0.5) spec = vec3(0.0); // kb-style
     }
     col = base.rgb * lit + spec;
   }
@@ -333,12 +368,16 @@ void main() {
     mediump float edge = rim * rim * rim;
     col = mix(col, env, rf * (0.35 + 0.65 * edge));
   }
+  if (uFx.y > 0.0 && uUnlit < 0.5) {
+    float back = 1.0 - max(dot(N, V), 0.0);
+    col += uSky * (back * back * back * uFx.y);
+  }
   mediump vec3 em = uEmissive;
   col += em;
   if (uUnlit < 0.5) col = kbTone(col);
   float fogK = kbFogKeep(uFog.a, uCamPos, vWorld);
   mediump float fk = fogK;
-  mediump vec3 fogRgb = uFog.rgb;
+  mediump vec3 fogRgb = kbFogColor(uFog.rgb, uCamPos, vWorld);
   col = mix(fogRgb, col, fk);
   gl_FragColor = vec4(col * base.a, base.a);
 }

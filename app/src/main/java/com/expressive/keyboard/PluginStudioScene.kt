@@ -686,7 +686,9 @@ private fun SceneViewport(
             val ao: Any = if (render.ao) mapOf("strength" to render.aoStrength, "ground" to render.aoGround, "height" to render.aoHeight) else false
             val bloom: Any = if (render.bloom > 0) mapOf("level" to render.bloom, "strength" to render.bloomStrength, "threshold" to render.bloomThreshold) else false
             patch(mapOf(
-                "fog" to fog?.toMap(), "tonemap" to render.tonemapName, "exposure" to render.exposure, "skybox" to skybox, "look" to render.look.toValue(),
+                "fog" to fog?.toMap(), "tonemap" to render.tonemapName, "exposure" to render.exposure,
+                "lighting" to render.lightingName, "rim" to render.rim, "shadowFilter" to render.shadowFilterName,
+                "fogSun" to render.fogSun, "fogSky" to render.fogSky, "timeOfDay" to render.timeOfDay, "skybox" to skybox, "look" to render.look.toValue(),
                 "quality" to render.quality, "shadows" to shadows, "gi" to gi, "ao" to ao, "bloom" to bloom,
                 "drawDistance" to render.drawDistance, "motionBlur" to render.motionBlur, "lod" to render.lod, "autoQuality" to render.autoQuality
             ))
@@ -1820,6 +1822,20 @@ internal fun WorldGraphics(render: SceneRender, onChange: (SceneRender) -> Unit)
 
     WorldTitle(uiL("Motion blur (costs some speed)", "Размытие в движении (немного медленнее)"))
     WorldChoices(listOf(0f to uiL("Off", "Выкл"), 0.3f to uiL("Light", "Лёгкое"), 0.55f to uiL("Strong", "Сильное")), render.motionBlur) { onChange(render.copy(motionBlur = it)) }
+
+    WorldTitle(uiL("Lighting style", "Стиль освещения"))
+    WorldChoices(listOf(0 to "Blinn-Phong", 1 to "Lambert", 2 to "Half-Lambert"), render.lighting) { onChange(render.copy(lighting = it)) }
+    LookSlider(uiL("Rim light", "Контровой свет"), render.rim, 0f..1f) { onChange(render.copy(rim = it)) }
+    if (render.shadows) {
+        WorldTitle(uiL("Shadow edges", "Края теней"))
+        WorldChoices(listOf(0 to uiL("Auto", "Авто"), 1 to uiL("Hard", "Жёсткие"), 2 to uiL("4-tap", "4 выборки"), 3 to uiL("Soft", "Мягкие")), render.shadowFilter) { onChange(render.copy(shadowFilter = it)) }
+    }
+    LookSlider(uiL("Sun glow in fog", "Свет солнца в тумане"), render.fogSun, 0f..1f) { onChange(render.copy(fogSun = it)) }
+    WorldEffect(uiL("Fog matches sky", "Туман под цвет неба"), uiL("Needs a sky.", "Нужно небо."), render.fogSky) { onChange(render.copy(fogSky = it)) }
+    WorldEffect(uiL("Day and night", "День и ночь"), uiL("Sun, light and sky follow the hour.", "Солнце, свет и небо по времени суток."), render.timeOfDay >= 0f) {
+        onChange(if (it) render.copy(timeOfDay = 12f, skybox = true) else render.copy(timeOfDay = -1f))
+    }
+    if (render.timeOfDay >= 0f) LookSlider(uiL("Hour", "Час"), render.timeOfDay, 0f..23.9f) { onChange(render.copy(timeOfDay = it)) }
 
     WorldTitle(uiL("Tonemapping", "Тональная компрессия"))
     WorldChoices(listOf(0 to uiL("Off", "Выкл"), 1 to uiL("Soft", "Мягкая"), 2 to uiL("Film", "Кино")), render.tonemap) { onChange(render.copy(tonemap = it)) }

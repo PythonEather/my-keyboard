@@ -35,12 +35,29 @@ data class SceneRender(
     /** 12.3.0 beta 48: 0 = off, 1 = soft (Reinhard), 2 = film (ACES). Done in the object shader, no extra pass. */
     val tonemap: Int = 0,
     /** 12.3.0 beta 48: how bright lit objects are, 1 = as before. */
-    val exposure: Float = 1f
+    val exposure: Float = 1f,
+    /** 12.3.0 beta 49: 0 = Blinn-Phong (as before), 1 = Lambert (no highlight), 2 = half-Lambert (soft, no highlight). */
+    val lighting: Int = 0,
+    /** 12.3.0 beta 49: light on the edges of lit objects, 0 = off, in the sky colour of [sky]. */
+    val rim: Float = 0f,
+    /** 12.3.0 beta 49: shadow edge: 0 = by quality (as before), 1 = hard, 2 = 4-tap dithered, 3 = soft 9-tap. */
+    val shadowFilter: Int = 0,
+    /** 12.3.0 beta 49: how much the fog takes the sun's colour when you look toward it. */
+    val fogSun: Float = 0f,
+    /** 12.3.0 beta 49: the fog takes the horizon colour of the sky (only with a sky). */
+    val fogSky: Boolean = false,
+    /** 12.3.0 beta 49: hour of the day, 0 to 24; below 0 = off. Tints sun, ambient and sky, and moves the first sun light. */
+    val timeOfDay: Float = -1f
 ) {
+    val lightingName: String get() = when (lighting) { 1 -> "lambert"; 2 -> "halfLambert"; else -> "blinn" }
+    val shadowFilterName: String get() = when (shadowFilter) { 1 -> "hard"; 2 -> "dither4"; 3 -> "soft9"; else -> "auto" }
     val tonemapName: String get() = when (tonemap) { 1 -> "reinhard"; 2 -> "aces"; else -> "off" }
 
     /** A negative texel tells the shader to read the shadow picture once; only medium and high ask for the soft edge. */
-    fun shadowTexel(size: Int): Float = (if (quality == "medium" || quality == "high") 1f else -1f) / size
+    fun shadowTexel(size: Int): Float {
+        val soft = when (shadowFilter) { 1 -> false; 2, 3 -> true; else -> quality == "medium" || quality == "high" }
+        return (if (soft) 1f else -1f) / size
+    }
 
     /** Only the keys [m] names are changed. `shadows` and `gi` take true, false or a table of settings. */
     fun apply(m: Map<*, *>): SceneRender {
@@ -122,8 +139,68 @@ data class SceneRender(
         if (m.containsKey("motionBlur")) r = r.copy(motionBlur = SceneValues.num(m["motionBlur"], 0f).coerceIn(0f, 0.8f))
         if (m.containsKey("tonemap")) r = r.copy(tonemap = when ((m["tonemap"] as? String)?.lowercase()) { "reinhard" -> 1; "aces" -> 2; else -> 0 })
         if (m.containsKey("exposure")) r = r.copy(exposure = SceneValues.num(m["exposure"], 1f).coerceIn(0.25f, 4f))
+        if (m.containsKey("lighting")) r = r.copy(lighting = when ((m["lighting"] as? String)?.lowercase()) { "lambert" -> 1; "halflambert" -> 2; else -> 0 })
+        if (m.containsKey("rim")) r = r.copy(rim = SceneValues.num(m["rim"], 0f).coerceIn(0f, 1f))
+        if (m.containsKey("shadowFilter")) r = r.copy(shadowFilter = when ((m["shadowFilter"] as? String)?.lowercase()) { "hard" -> 1; "dither4" -> 2; "soft9" -> 3; else -> 0 })
+        if (m.containsKey("fogSun")) r = r.copy(fogSun = SceneValues.num(m["fogSun"], 0f).coerceIn(0f, 1f))
+        if (m.containsKey("fogSky")) r = r.copy(fogSky = m["fogSky"] == true)
+        if (m.containsKey("timeOfDay")) {
+            val h = SceneValues.num(m["timeOfDay"], -1f)
+            r = r.copy(timeOfDay = if (h < 0f) -1f else h % 24f)
+        }
         if (m.containsKey("look")) r = r.copy(look = SceneLook.from(m["look"], r.look))
         return r
+    }
+}
+
+/**
+ * 12.3.0 beta 49: what an hour of the day looks like. The tints multiply the scene's own sun and ambient light, so noon is the scene
+ * as its creator lit it. At night the "sun" is a dim moon. Pure Kotlin.
+ */
+object DayNight {
+    class Moment(
+        val sunDir: FloatArray, val sunTint: FloatArray, val ambientTint: FloatArray,
+        val top: List<Float>, val horizon: List<Float>, val bottom: List<Float>
+    )
+
+    private class Key(val hour: Float, val sun: List<Float>, val ambient: List<Float>, val sky: SkyPresets.Preset)
+
+    private val NIGHT = listOf(0.18f, 0.22f, 0.38f) to listOf(0.35f, 0.40f, 0.60f)
+    private val DAWN = listOf(1.00f, 0.62f, 0.40f) to listOf(0.75f, 0.65f, 0.70f)
+    private val NOON = listOf(1f, 1f, 1f) to listOf(1f, 1f, 1f)
+
+    private val keys by lazy {
+        fun k(h: Float, l: Pair<List<Float>, List<Float>>, s: SkyPresets.Preset) = Key(h, l.first, l.second, s)
+        listOf(
+            k(0f, NIGHT, SkyPresets.NIGHT), k(5f, NIGHT, SkyPresets.NIGHT), k(6.5f, DAWN, SkyPresets.SUNSET),
+            k(9f, NOON, SkyPresets.DAY), k(16f, NOON, SkyPresets.DAY), k(18f, DAWN, SkyPresets.SUNSET),
+            k(19.5f, NIGHT, SkyPresets.NIGHT), k(24f, NIGHT, SkyPresets.NIGHT)
+        )
+    }
+
+    fun at(hour: Float): Moment {
+        val h = hour.coerceIn(0f, 24f)
+        val i = keys.indexOfLast { it.hour <= h }.coerceIn(0, keys.size - 2)
+        val a = keys[i]
+        val b = keys[i + 1]
+        val t = ((h - a.hour) / (b.hour - a.hour)).coerceIn(0f, 1f)
+        fun mix(x: List<Float>, y: List<Float>) = List(3) { x[it] + (y[it] - x[it]) * t }
+        // sun from 6 to 18, moon for the rest; both rise on one side and set on the other
+        val arc = (((h - 6f + 24f) % 12f) / 12f) * Math.PI.toFloat()
+        val up = kotlin.math.sin(arc)
+        val x = kotlin.math.cos(arc)
+        val y = maxOf(up, 0.12f)
+        val z = 0.35f
+        val len = kotlin.math.sqrt(x * x + y * y + z * z)
+        // the light fades out at the horizon, so the swap from sun to moon does not show
+        val fade = (up / 0.25f).coerceIn(0f, 1f)
+        val sun = mix(a.sun, b.sun)
+        return Moment(
+            floatArrayOf(x / len, y / len, z / len),
+            floatArrayOf(sun[0] * fade, sun[1] * fade, sun[2] * fade),
+            mix(a.ambient, b.ambient).toFloatArray(),
+            mix(a.sky.top, b.sky.top), mix(a.sky.horizon, b.sky.horizon), mix(a.sky.bottom, b.sky.bottom)
+        )
     }
 }
 

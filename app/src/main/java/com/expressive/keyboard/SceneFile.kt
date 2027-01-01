@@ -180,6 +180,12 @@ object SceneFile {
         if (r.motionBlur > 0f) m["motionBlur"] = r.motionBlur
         if (r.tonemap > 0) m["tonemap"] = r.tonemapName
         if (r.exposure != 1f) m["exposure"] = r.exposure
+        if (r.lighting > 0) m["lighting"] = r.lightingName
+        if (r.rim > 0f) m["rim"] = r.rim
+        if (r.shadowFilter > 0) m["shadowFilter"] = r.shadowFilterName
+        if (r.fogSun > 0f) m["fogSun"] = r.fogSun
+        if (r.fogSky) m["fogSky"] = true
+        if (r.timeOfDay >= 0f) m["timeOfDay"] = r.timeOfDay
         if (r.quality.isNotEmpty()) m["quality"] = r.quality
         if (r.bloom > 0) m["bloom"] = linkedMapOf<String, Any?>("level" to r.bloom, "strength" to r.bloomStrength, "threshold" to r.bloomThreshold)
         else if (r.quality.isNotEmpty()) m["bloom"] = false
