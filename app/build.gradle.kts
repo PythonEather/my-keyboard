@@ -43,8 +43,8 @@ android {
         applicationId = "com.pythoneather.expressivekeyboardpro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 425
-        versionName = "12.3.0beta45"
+        versionCode = 426
+        versionName = "12.3.0beta46"
         buildConfigField("boolean", "PLAYER", playerBuild.toString())
         if (playerBuild) {
             applicationId = (project.findProperty("playerId") as String?) ?: "com.pythoneather.pocketplayer"

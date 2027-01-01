@@ -681,7 +681,15 @@ private fun SceneViewport(
             note = tr("Changed in the scene file text. Save scene keeps it.")
         } else {
             val skybox: Any = if (render.skybox) mapOf("top" to render.skyTop, "horizon" to render.skyHorizon, "bottom" to render.skyBottom, "sun" to render.skySun) else false
-            patch(mapOf("fog" to fog?.let { mapOf("color" to it.color.toList(), "density" to it.density) }, "skybox" to skybox, "look" to render.look.toValue()))
+            val shadows: Any = if (render.shadows) mapOf("strength" to render.shadowStrength, "size" to render.shadowSize, "area" to render.shadowArea, "baked" to render.shadowBaked, "center" to render.shadowCenter) else false
+            val gi: Any = if (render.gi) mapOf("sky" to render.sky, "ground" to render.ground) else false
+            val ao: Any = if (render.ao) mapOf("strength" to render.aoStrength, "ground" to render.aoGround, "height" to render.aoHeight) else false
+            val bloom: Any = if (render.bloom > 0) mapOf("level" to render.bloom, "strength" to render.bloomStrength, "threshold" to render.bloomThreshold) else false
+            patch(mapOf(
+                "fog" to fog?.let { mapOf("color" to it.color.toList(), "density" to it.density) }, "skybox" to skybox, "look" to render.look.toValue(),
+                "quality" to render.quality, "shadows" to shadows, "gi" to gi, "ao" to ao, "bloom" to bloom,
+                "drawDistance" to render.drawDistance, "lod" to render.lod, "autoQuality" to render.autoQuality
+            ))
             note = tr("Changed live only. Save scene keeps it in a scene file.")
         }
     }
@@ -1735,13 +1743,69 @@ private fun LookSlider(label: String, value: Float, range: ClosedFloatingPointRa
     Slider(value = v.coerceIn(range.start, range.endInclusive), onValueChange = { v = it }, onValueChangeFinished = { done(v) }, valueRange = range)
 }
 
+@Composable
+private fun WorldTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun <T> WorldChoices(items: List<Pair<T, String>>, selected: T, pick: (T) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        items.forEach { (v, n) -> KitChip(selected = v == selected, onClick = { pick(v) }, label = { Text(n) }) }
+    }
+}
+
+@Composable
+private fun WorldEffect(name: String, hint: String, on: Boolean, set: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyMedium)
+            Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = on, onCheckedChange = set)
+    }
+}
+
+/** Every graphics effect of the scene as a button or slider. */
+@Composable
+internal fun WorldGraphics(render: SceneRender, onChange: (SceneRender) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var colours by remember { mutableStateOf(false) }
+
+    WorldTitle(uiL("Graphics quality", "Качество графики"))
+    WorldChoices(listOf("" to uiL("Custom", "Своё"), "low" to uiL("Low", "Низкое"), "medium" to uiL("Medium", "Среднее"), "high" to uiL("High", "Высокое")), render.quality) {
+        onChange(if (it.isEmpty()) render.copy(quality = "", lightMax = 4) else render.apply(mapOf("quality" to it)))
+    }
+
+    WorldEffect(uiL("Shadows", "Тени"), uiL("Needs a sun light in the scene.", "Нужен солнечный свет в сцене."), render.shadows) { onChange(render.copy(shadows = it)) }
+    if (render.shadows) LookSlider(uiL("Shadow strength", "Сила теней"), render.shadowStrength, 0f..1f) { onChange(render.copy(shadowStrength = it)) }
+
+    WorldEffect(uiL("Soft ground shading", "Мягкая тень у земли"), uiL("Darkens where things meet the ground.", "Затемняет там, где предметы касаются земли."), render.ao) { onChange(render.copy(ao = it)) }
+    if (render.ao) LookSlider(uiL("Shading strength", "Сила затенения"), render.aoStrength, 0f..1f) { onChange(render.copy(aoStrength = it)) }
+
+    WorldEffect(uiL("Bounce light", "Отражённый свет"), uiL("Soft colour from the sky and the ground.", "Мягкий цвет от неба и земли."), render.gi) { onChange(render.copy(gi = it)) }
+
+    WorldTitle(uiL("Glow (bloom)", "Свечение (bloom)"))
+    WorldChoices(listOf(0 to uiL("Off", "Выкл"), 1 to uiL("Soft", "Мягкое"), 2 to uiL("Strong", "Сильное")), render.bloom) { onChange(render.copy(bloom = it)) }
+    if (render.bloom > 0) LookSlider(uiL("Glow strength", "Сила свечения"), render.bloomStrength, 0f..3f) { onChange(render.copy(bloomStrength = it)) }
+
+    WorldTitle(uiL("Draw distance", "Дальность прорисовки"))
+    WorldChoices(listOf(0f to uiL("All", "Всё"), 100f to "100", 300f to "300", 1000f to "1000"), render.drawDistance) { onChange(render.copy(drawDistance = it)) }
+
+    WorldEffect(uiL("Simpler far models", "Упрощать дальние модели"), uiL("Faster. Far things use less detail.", "Быстрее. Дальние предметы менее детальны."), render.lod) { onChange(render.copy(lod = it)) }
+    WorldEffect(uiL("Auto quality", "Автокачество"), uiL("Lowers quality when the game slows down.", "Снижает качество, когда игра тормозит."), render.autoQuality) { onChange(render.copy(autoQuality = it)) }
+
+    KitChip(selected = colours, onClick = { colours = !colours }, label = { Text(uiL("Colour controls", "Настройки цвета")) })
+    if (colours) LookPanel(render.look) { onChange(render.copy(look = it)) }
+}
+
 /** beta 67: fog (on or off, how thick) and the sky (on or off, a preset). */
 @Composable
 private fun EnvironmentPanel(fog: SceneFog?, render: SceneRender, onChange: (SceneFog?, SceneRender) -> Unit) {
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(cs.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        InspectorHeader(uiL("Sky and fog", "Небо и туман"), uiL("How the world looks far away: fog and sky colour.", "Как выглядит мир вдали: туман и цвет неба."), open) { open = !open }
+        InspectorHeader(uiL("World and graphics", "Мир и графика"), uiL("Sky, fog, shadows, glow and colour.", "Небо, туман, тени, свечение и цвет."), open) { open = !open }
         if (open) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("Fog"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -1779,6 +1843,7 @@ private fun EnvironmentPanel(fog: SceneFog?, render: SceneRender, onChange: (Sce
                 }
                 Text(tr("The sun's glow follows the first sun light of the scene."), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
             }
+            WorldGraphics(render) { onChange(fog, it) }
         }
     }
 }

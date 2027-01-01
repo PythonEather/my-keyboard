@@ -170,7 +170,7 @@ object SceneFile {
             val s = linkedMapOf<String, Any?>("strength" to r.shadowStrength, "size" to r.shadowSize, "area" to r.shadowArea)
             if (r.shadowBaked) { s["baked"] = true; s["center"] = r.shadowCenter }
             m["shadows"] = s
-        }
+        } else if (r.quality.isNotEmpty()) m["shadows"] = false
         if (r.gi) m["gi"] = linkedMapOf<String, Any?>("sky" to r.sky, "ground" to r.ground)
         if (r.ao) m["ao"] = linkedMapOf<String, Any?>("strength" to r.aoStrength, "ground" to r.aoGround, "height" to r.aoHeight)
         if (r.skybox) m["skybox"] = linkedMapOf<String, Any?>("top" to r.skyTop, "horizon" to r.skyHorizon, "bottom" to r.skyBottom, "sun" to r.skySun)

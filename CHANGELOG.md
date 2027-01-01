@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta46
+
+- **World panel:** graphics quality, shadows, soft ground shading, bounce light, glow, draw distance, simpler far models, auto quality and colour controls are now buttons and sliders. No code needed.
+- **Fixed:** shadows turned off under a quality preset stay off after saving.
+
 ## 12.3.0beta45
 
 - **Slimmer handles:** the move and size arrows start outside the object, the rings grow around it, and the ones you are not holding fade.

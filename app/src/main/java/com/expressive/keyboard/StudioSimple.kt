@@ -226,4 +226,5 @@ internal fun SimpleWorld(fog: SceneFog?, render: SceneRender, onChange: (SceneFo
     SimpleChoice(tr("Clean"), Modifier.fillMaxWidth(), selected = render.look.neutral) { onChange(fog, render.copy(look = SceneLook())) }
     SimpleChoice(tr("War Film"), Modifier.fillMaxWidth(), selected = render.look.preset == SceneLook.WAR_FILM.preset) { onChange(fog, render.copy(look = SceneLook.WAR_FILM)) }
     SimpleChoice(tr("Legacy Sunset"), Modifier.fillMaxWidth(), selected = render.look.preset == SceneLook.LEGACY_SUNSET.preset) { onChange(fog, render.copy(look = SceneLook.LEGACY_SUNSET)) }
+    WorldGraphics(render) { onChange(fog, it) }
 }
