@@ -2,6 +2,10 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta34
+
+- **Big projects import again:** a large project .zip could be exported but then refused on import ("larger than 8 MB together"). That limit is gone.
+
 ## 12.3.0beta33
 
 - **PocketLight player build (first step):** the engine can now be built as a standalone app that opens one PocketLight game, with no keyboard. The normal keyboard build works as before.

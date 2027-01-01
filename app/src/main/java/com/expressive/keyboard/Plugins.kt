@@ -794,14 +794,13 @@ object PluginParser {
                 if (!o.has("script")) o.put("script", readCapped(zf.getInputStream(e), 8L * 1024 * 1024, "The script is larger than 8 MB").toString(Charsets.UTF_8))
             }
             val f = JSONObject()
-            var small = 0L
             var media = 0L
             for ((name, e) in byName) {
                 if (name == "plugin.json" || name == "manifest.json" || name == main) continue
                 val big = e.size >= BIG_FILE || name.substringAfterLast('.', "").lowercase() in AUDIO_EXT
                 if (!big) {
-                    val data = readCapped(zf.getInputStream(e), 8L * 1024 * 1024 - small, "The small files of the archive are larger than 8 MB together")
-                    small += data.size
+                    // 12.3.0 beta 34: no total limit. A large game project could be exported but not imported again.
+                    val data = zf.getInputStream(e).use { it.readBytes() }
                     f.put(name, android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP))
                 } else {
                     mediaOut.mkdirs()
