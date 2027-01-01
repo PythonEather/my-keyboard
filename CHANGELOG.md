@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta35
+
+- **Export for APK:** in the Files page of the Studio, a full-screen Lua game saves as a .zip that GitHub builds into its own app.
+- **Media volume in player builds:** a standalone PocketLight game now uses the media volume instead of the system sounds.
+- **Load screen in player builds:** "Made with PocketLight" shows while the game loads.
+
 ## 12.3.0beta34
 
 - **Big projects import again:** a large project .zip could be exported but then refused on import ("larger than 8 MB together"). That limit is gone.

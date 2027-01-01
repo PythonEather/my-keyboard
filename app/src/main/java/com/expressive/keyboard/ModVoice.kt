@@ -161,8 +161,9 @@ internal class ModVoice(
     private fun create(): MediaPlayer {
         val mp = MediaPlayer()
         mp.setAudioAttributes(
-            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+            // a player build is a game: media volume, not the system sounds
+            AudioAttributes.Builder().setUsage(if (BuildConfig.PLAYER) AudioAttributes.USAGE_GAME else AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(if (BuildConfig.PLAYER) AudioAttributes.CONTENT_TYPE_MUSIC else AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
         )
         mp.setDataSource(path)
         mp.isLooping = loop && !gapless

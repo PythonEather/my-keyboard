@@ -141,7 +141,7 @@ internal fun NextCodePage(tfv: TextFieldValue, editable: Boolean, error: SyntaxC
 }
 
 @Composable
-internal fun NextFilesPage(pkg: String, editable: Boolean, onChange: (String) -> Unit, onOpenMain: () -> Unit, onOpenScene: (String) -> Unit, onZip: () -> Unit, onMore: () -> Unit, onView: (String) -> Unit) {
+internal fun NextFilesPage(pkg: String, editable: Boolean, onChange: (String) -> Unit, onOpenMain: () -> Unit, onOpenScene: (String) -> Unit, onZip: () -> Unit, onExport: () -> Unit, onMore: () -> Unit, onView: (String) -> Unit) {
     var open by remember { mutableStateOf<String?>(null) }
     var text by remember { mutableStateOf("") }
     var note by remember { mutableStateOf<String?>(null) }
@@ -212,6 +212,7 @@ internal fun NextFilesPage(pkg: String, editable: Boolean, onChange: (String) ->
         }
         Acts {
             Act(Icons.Rounded.Archive, "Build zip", main = true, onClick = onZip)
+            Act(Icons.Rounded.Archive, "Export APK", onClick = onExport)
             Act(Icons.Rounded.Apps, "All file tools", onClick = onMore)
         }
     }

@@ -412,6 +412,32 @@ internal fun PluginStudioDialog(
         }
     }
 
+    // 12.3.0 beta 35: Export for APK, the same files as Build .zip plus the workflow that builds them
+    val gameLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    val full = PluginPackage.write(pkg, PluginPackage.mainPath(pkg), tfv.text)
+                    val z = PluginPackage.toZip(full) { mark -> PluginParser.mediaFile(context, id, mark)?.readBytes() }
+                    require(z.missing.isEmpty()) { "missing files: " + z.missing.joinToString(", ") }
+                    context.contentResolver.openOutputStream(uri, "wt")?.use {
+                        GameExport.write(z.bytes, plugin.name, id, android.os.Build.SUPPORTED_ABIS[0], it)
+                    } ?: error("cannot open file")
+                }
+            }
+            val msg = r.fold(
+                { if (GameExport.usesTyping(tfv.text)) uiL("Exported. Typing calls do nothing in an APK", "Экспортировано. Вызовы набора текста в APK не работают") else uiL("Exported for APK", "Экспортировано для APK") },
+                { uiL("Could not export: ", "Не удалось экспортировать: ") + it.message }
+            )
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+        }
+    }
+    fun exportGame() {
+        val why = GameExport.problem(plugin)
+        if (why != null) Toast.makeText(context, why, Toast.LENGTH_LONG).show()
+        else gameLauncher.launch(id.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "game" } + "-apk.zip")
+    }
+
     fun requestClose() { if (dirty) confirmClose = true else onClose() }
 
     // tab codes: 0 Code, 1 Scene, 2 Log, 3 Patch, 4 Shell, 5 Files (plugins with files only, after Code)
@@ -604,7 +630,8 @@ internal fun PluginStudioDialog(
                 onBuildZip = {
                     val stem = id.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "plugin" }
                     zipLauncher.launch("$stem.zip")
-                }
+                },
+                onExportGame = { exportGame() }
             )
             tab == 2 -> StudioLogTab(plugin, tfv.text, onJump = { jumpToLine(it) })
             tab == 3 -> StudioPatchTab(
@@ -638,7 +665,7 @@ internal fun PluginStudioDialog(
                     0 -> NextCodePage(tfv, editable, syntax, { edit(it) }, { jumpToLine(it) }, vScroll)
                     5 -> NextFilesPage(pkg, editable, { pkg = it }, { tab = 0 }, { openSceneFile(it) }, {
                         zipLauncher.launch(id.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "plugin" } + ".zip")
-                    }, { allFiles = true }, { openProjectFile(it) })
+                    }, { exportGame() }, { allFiles = true }, { openProjectFile(it) })
                     10 -> StudioOpenPage(
                         pkg, editable, openPaths, openPath,
                         onPick = { openPath = it },

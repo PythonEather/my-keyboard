@@ -602,7 +602,53 @@ open class LuaGameActivity : GameActivity() {
         GameProc.gameCreated()
         if (savedInstanceState == null) GameProc.prepare(this, intent)
         super.onCreate(savedInstanceState)
-        if (!isFinishing) window.decorView.postDelayed({ if (!isFinishing && !isDestroyed) GameProc.start(this) }, 60L)
+        if (isFinishing) return
+        if (!BuildConfig.PLAYER) {
+            window.decorView.postDelayed({ if (!isFinishing && !isDestroyed) GameProc.start(this) }, 60L)
+            return
+        }
+        // the volume buttons move the media volume, also while nothing plays
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
+        val splash = pocketLightSplash()
+        window.decorView.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            // loads on this thread: the logo stays on screen until the game is ready
+            GameProc.start(this)
+            splash.postDelayed({
+                splash.animate().alpha(0f).setDuration(300L).withEndAction { (splash.parent as? android.view.ViewGroup)?.removeView(splash) }
+            }, 400L)
+        }, 1400L)
+    }
+
+    /** 12.3.0 beta 35: "Made with PocketLight" over a player build while the game loads. */
+    private fun pocketLightSplash(): android.view.View {
+        val dp = resources.displayMetrics.density
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            alpha = 0f
+        }
+        box.addView(android.widget.TextView(this).apply {
+            text = "Made with"
+            textSize = 14f
+            setTextColor(0xFF9AA0A6.toInt())
+        })
+        box.addView(
+            android.widget.ImageView(this).apply {
+                setImageResource(R.drawable.pocketlight_logo)
+                adjustViewBounds = true
+                contentDescription = "PocketLight"
+            },
+            android.widget.LinearLayout.LayoutParams((220 * dp).toInt(), android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (12 * dp).toInt() }
+        )
+        val splash = android.widget.FrameLayout(this).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            isClickable = true   // no touches reach the game behind the logo
+            addView(box, android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        addContentView(splash, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+        box.animate().alpha(1f).setDuration(500L)
+        return splash
     }
 
     override fun onDestroy() {

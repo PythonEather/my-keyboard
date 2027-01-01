@@ -1966,8 +1966,8 @@ object ScriptHost {
                 val track = android.media.AudioTrack.Builder()
                     .setAudioAttributes(
                         android.media.AudioAttributes.Builder()
-                            .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+                            .setUsage(if (BuildConfig.PLAYER) android.media.AudioAttributes.USAGE_GAME else android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setContentType(if (BuildConfig.PLAYER) android.media.AudioAttributes.CONTENT_TYPE_MUSIC else android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
                     )
                     .setAudioFormat(
                         android.media.AudioFormat.Builder().setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
