@@ -21,7 +21,7 @@ class ObjectLibraryTest {
             // the lowest upright part is at the ground (slanted parts, a ramp or a roof, and wheels turned on their side are left out)
             val upright = it.parts.filter { p -> p.rot[0] == 0f && p.rot[2] == 0f }
             if (upright.isNotEmpty()) {
-                val low = upright.minOf { p -> p.pos[1] - p.scale[1] / 2f }
+                val low = upright.minOf { p -> if (p.model == SceneSprites.MODEL) p.pos[1] else p.pos[1] - p.scale[1] / 2f }
                 assertTrue(it.key + " " + low, low > -0.06f && low < 0.3f)
             }
             assertTrue(it.key, it.height >= 0.29f)

@@ -87,6 +87,12 @@ internal object SceneStore {
         }
     }
 
+    /** The scene as the game has it now, or null. */
+    fun peek(key: String): SceneState? {
+        val live = map[key] ?: return null
+        synchronized(live) { return live.state.copy() }
+    }
+
     /** Like [reset], but starts from [keep] (a played state) when there is one. */
     fun resetKeeping(key: String, spec: SceneSpec, stamp: Int, keep: SceneState?) {
         if (map.size >= MAX && !map.containsKey(key)) map.clear()
