@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta47
+
+- **Motion blur:** Off, Light or Strong in the World panel. It is off unless you turn it on.
+- **Reflections:** Reflection and Mirror sliders for the selected object. No code needed.
+
 ## 12.3.0beta46
 
 - **World panel:** graphics quality, shadows, soft ground shading, bounce light, glow, draw distance, simpler far models, auto quality and colour controls are now buttons and sliders. No code needed.

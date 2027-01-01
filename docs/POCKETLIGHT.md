@@ -274,7 +274,7 @@ A template is a project: a plugin with its files. A project made from one is a n
 
 **Proposal for experimental:**
 
-- Scene options `shadows`, `gi`, `culling`, `drawDistance`, `lod`, `ao`, `autoQuality`, and the material fields `reflect` and `mirror`.
+- Scene options `shadows`, `gi`, `culling`, `drawDistance`, `lod`, `ao`, `autoQuality`, `motionBlur` (0 to 0.8), and the material fields `reflect` and `mirror`.
 - Sharing depth with a shader (the `uViewProj` family of uniforms).
 - `kb.physics` (Jolt). **Decided:** experimental for now.
 - Tile sets for big meshes (`glTiles`).

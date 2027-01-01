@@ -177,6 +177,7 @@ object SceneFile {
         if (r.autoQuality) m["autoQuality"] = true
         if (r.cullingSet) m["culling"] = r.culling
         if (r.drawDistance > 0f) m["drawDistance"] = r.drawDistance
+        if (r.motionBlur > 0f) m["motionBlur"] = r.motionBlur
         if (r.quality.isNotEmpty()) m["quality"] = r.quality
         if (r.bloom > 0) m["bloom"] = linkedMapOf<String, Any?>("level" to r.bloom, "strength" to r.bloomStrength, "threshold" to r.bloomThreshold)
         else if (r.quality.isNotEmpty()) m["bloom"] = false

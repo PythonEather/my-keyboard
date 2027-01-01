@@ -246,6 +246,7 @@ internal class Scene3dRenderer(
     private val quality = AutoQuality()
     private val bloomPass = Scene3dBloom()
     private val lookPass = Scene3dLook()
+    private val blurPass = Scene3dBlur()
     private var lastFrameNs = 0L
     /** What the baked shadow picture was drawn from. */
     private var bakedKey = 0
@@ -432,6 +433,7 @@ internal class Scene3dRenderer(
         shadow.release()
         bloomPass.release()
         lookPass.release()
+        blurPass.release()
         particleRenderer.release()
         particleError = null
         bakedKey = 0
@@ -1698,6 +1700,11 @@ internal class Scene3dRenderer(
             if (depthBuffer) GlInvalidate.depth(glVersion())
             unbindVao()
             lookPass.draw(fx.look)
+        }
+        if (fx.motionBlur > 0f && level == 0) {
+            if (depthBuffer) GlInvalidate.depth(glVersion())
+            unbindVao()
+            blurPass.draw(fx.motionBlur)
         }
         if (blendOn) {
             GLES20.glEnable(GLES20.GL_BLEND)

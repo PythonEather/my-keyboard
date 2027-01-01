@@ -688,7 +688,7 @@ private fun SceneViewport(
             patch(mapOf(
                 "fog" to fog?.let { mapOf("color" to it.color.toList(), "density" to it.density) }, "skybox" to skybox, "look" to render.look.toValue(),
                 "quality" to render.quality, "shadows" to shadows, "gi" to gi, "ao" to ao, "bloom" to bloom,
-                "drawDistance" to render.drawDistance, "lod" to render.lod, "autoQuality" to render.autoQuality
+                "drawDistance" to render.drawDistance, "motionBlur" to render.motionBlur, "lod" to render.lod, "autoQuality" to render.autoQuality
             ))
             note = tr("Changed live only. Save scene keeps it in a scene file.")
         }
@@ -1621,6 +1621,7 @@ private fun SceneViewport(
                                         onCopy = { copyObject(o) },
                                         onDelete = { deleteObject(o.id) }
                                     )
+                                    ShineSliders(o.material) { key, v -> change(o.id, mapOf("material" to mapOf(key to v))) }
                                     if (!more) ParentPicker(shown.objects, o) { setParent(o.id, it) }
                                     GlassPill(if (more) uiL("Fewer settings", "Меньше настроек") else uiL("More settings", "Ещё настройки"), Modifier.fillMaxWidth(), GlassChip) { more = !more }
                                     if (more) propertiesUi()
@@ -1766,6 +1767,13 @@ private fun WorldEffect(name: String, hint: String, on: Boolean, set: (Boolean) 
     }
 }
 
+/** The two reflection settings of one object's material. */
+@Composable
+private fun ShineSliders(material: SceneMaterial, set: (String, Float) -> Unit) {
+    LookSlider(uiL("Reflection (shiny)", "Отражение (блеск)"), material.reflect ?: 0f, 0f..1f) { set("reflect", it) }
+    LookSlider(uiL("Mirror (flat floor or water)", "Зеркало (плоский пол или вода)"), material.mirror ?: 0f, 0f..1f) { set("mirror", it) }
+}
+
 /** Every graphics effect of the scene as a button or slider. */
 @Composable
 internal fun WorldGraphics(render: SceneRender, onChange: (SceneRender) -> Unit) {
@@ -1788,6 +1796,9 @@ internal fun WorldGraphics(render: SceneRender, onChange: (SceneRender) -> Unit)
     WorldTitle(uiL("Glow (bloom)", "Свечение (bloom)"))
     WorldChoices(listOf(0 to uiL("Off", "Выкл"), 1 to uiL("Soft", "Мягкое"), 2 to uiL("Strong", "Сильное")), render.bloom) { onChange(render.copy(bloom = it)) }
     if (render.bloom > 0) LookSlider(uiL("Glow strength", "Сила свечения"), render.bloomStrength, 0f..3f) { onChange(render.copy(bloomStrength = it)) }
+
+    WorldTitle(uiL("Motion blur (costs some speed)", "Размытие в движении (немного медленнее)"))
+    WorldChoices(listOf(0f to uiL("Off", "Выкл"), 0.3f to uiL("Light", "Лёгкое"), 0.55f to uiL("Strong", "Сильное")), render.motionBlur) { onChange(render.copy(motionBlur = it)) }
 
     WorldTitle(uiL("Draw distance", "Дальность прорисовки"))
     WorldChoices(listOf(0f to uiL("All", "Всё"), 100f to "100", 300f to "300", 1000f to "1000"), render.drawDistance) { onChange(render.copy(drawDistance = it)) }
@@ -2114,6 +2125,7 @@ private fun PropertiesPanel(
                 )
             }
         }
+        ShineSliders(obj.material) { key, v -> onPatch(mapOf("objects" to mapOf(id to mapOf("material" to mapOf(key to v))))) }
         // 12.2.0 beta 6, Textures: the picture on this object, and its material slot
         Text(tr("Picture"), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
         val tex = obj.material.texture

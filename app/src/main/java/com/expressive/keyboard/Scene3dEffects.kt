@@ -29,7 +29,9 @@ data class SceneRender(
     val bloom: Int = 0, val bloomStrength: Float = 0.7f, val bloomThreshold: Float = 0.75f,
     val lightMax: Int = 4,
     /** 12.3.0 beta 1: the colour grade over the whole scene. */
-    val look: SceneLook = SceneLook()
+    val look: SceneLook = SceneLook(),
+    /** 12.3.0 beta 47: 0 = off, up to 0.8: how much of the last frame stays on the next one. */
+    val motionBlur: Float = 0f
 ) {
     /** A negative texel tells the shader to read the shadow picture once; only medium and high ask for the soft edge. */
     fun shadowTexel(size: Int): Float = (if (quality == "medium" || quality == "high") 1f else -1f) / size
@@ -111,6 +113,7 @@ data class SceneRender(
         if (m.containsKey("culling")) r = r.copy(culling = m["culling"] == true, cullingSet = true)
         if (m.containsKey("drawDistance")) r = r.copy(drawDistance = SceneValues.num(m["drawDistance"], 0f).coerceIn(0f, 100000f))
         if (m.containsKey("lod")) r = r.copy(lod = m["lod"] != false)
+        if (m.containsKey("motionBlur")) r = r.copy(motionBlur = SceneValues.num(m["motionBlur"], 0f).coerceIn(0f, 0.8f))
         if (m.containsKey("look")) r = r.copy(look = SceneLook.from(m["look"], r.look))
         return r
     }
