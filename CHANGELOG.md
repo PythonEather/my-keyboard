@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta40
+
+- **Sprites in 3D scenes:** the new built-in model `sprite` is a picture that stands in the 3D world and faces the camera. Models hide it correctly.
+- Not tested on a phone yet.
+
 ## 12.3.0beta39
 
 - **Parent and child objects (3D):** give an object a `parent` and it moves, turns, scales and hides with it. Set it once; the game needs no per-frame code.

@@ -122,6 +122,8 @@ internal class Scene3dRenderer(
         val lodIbos: IntArray = IntArray(0)
     ) {
         val hasLods: Boolean = lods.any { it != null }
+        /** 12.3.0 beta 40: the built-in `sprite` shape (see [SceneSprites]). */
+        var sprite = false
         /** 12.3.0 beta 1: the model with its small flat pieces glued (shares the other parts with this one), and the glued parts themselves. */
         var combined: GpuModel? = null
         var glued: GpuModel? = null
@@ -361,6 +363,8 @@ internal class Scene3dRenderer(
     /** The pictures this scene uses (inside models and named by objects): the texture pool must keep them. */
     fun textureSpecs(): Collection<GlTexSpec> = specs.values
 
+    private var spriteCount = 0
+
     private fun say(msg: String) {
         if (reported.size > 64) reported.clear()
         if (reported.add(msg)) report(msg)
@@ -438,6 +442,8 @@ internal class Scene3dRenderer(
         clusters.clear()   // 12.2.0 beta 97: the buffers go with the context
         mergeRecs.clear()
         mergeLine = null
+        spriteLine = null
+        spriteCount = 0
         vaos.clear()
         instVaos.clear()
         boundVao = 0
@@ -1120,7 +1126,7 @@ internal class Scene3dRenderer(
             key = "prim:$name"
             src = name
         } else {
-            say("scene: no model \"$name\" (declare it in models: { $name: \"file.glb\" } or use cube, plane, quad, sphere, cylinder)")
+            say("scene: no model \"$name\" (declare it in models: { $name: \"file.glb\" } or use cube, plane, quad, sphere, cylinder, sprite)")
             return null
         }
         models[name]?.let { if (it.key == key) return it else { free(it); models.remove(name) } }
@@ -1144,6 +1150,7 @@ internal class Scene3dRenderer(
             } else if (ms != null) ModelLoader.loadSpec(ms, fromPack, readFile) else ModelLoader.load(src, fromPack, readFile)
             val t0 = System.nanoTime()
             val gpu = upload(key, data)
+            gpu.sprite = src == SceneSprites.MODEL
             combine(key, data, gpu)
             uploadNs += System.nanoTime() - t0
             models[name] = gpu
@@ -1709,7 +1716,8 @@ internal class Scene3dRenderer(
             if (visited++ >= cap) break
             if (!o.visible) continue
             val gpu = resolved.getOrPut(o.model) { gpuModel(o.model, spec) } ?: continue
-            val model = Mat4.trs(o.pos, o.rot, o.scale)
+            val turn = if (gpu.sprite) floatArrayOf(o.rot[0], SceneSprites.yaw(frame.forward), o.rot[2]) else o.rot
+            val model = Mat4.trs(o.pos, turn, o.scale)
             val normal = Mat4.normalMatrix(model)
             val dx = o.pos[0] - cam[0]
             val dy = o.pos[1] - cam[1]
@@ -1738,7 +1746,7 @@ internal class Scene3dRenderer(
                 val s = Surface(
                     p, model, normal, color, emissive,
                     ov.specular ?: m?.specular ?: 0.2f, ov.shininess ?: m?.shininess ?: 32f, tex,
-                    ov.unlit ?: false, ov.doubleSided ?: m?.doubleSided ?: false, ov.alphaCut ?: m?.alphaCut ?: 0f,
+                    ov.unlit ?: gpu.sprite, ov.doubleSided ?: m?.doubleSided ?: false, ov.alphaCut ?: m?.alphaCut ?: if (gpu.sprite) SceneSprites.ALPHA_CUT else 0f,
                     color[3] < 0.999f || m?.translucent == true, dist,
                     if (p.skinned) rows else null, ov.reflect ?: 0f, seen, ov.mirror ?: 0f
                 )
@@ -1812,6 +1820,9 @@ internal class Scene3dRenderer(
         if (visible != null) stages.hidden += state.objects.size - visible.size
         val base: Collection<SceneObject> = visible ?: state.objects.values
         val source: Collection<SceneObject> = base
+        val spriteYaw = SceneSprites.yaw(frame.forward)
+        val spriteRot = FloatArray(3)
+        var sprites = 0
         for (o in source) {
             if (visited++ >= cap) break
             if (!o.visible) { stages.hidden++; continue }
@@ -1822,7 +1833,12 @@ internal class Scene3dRenderer(
             val pad = if (sk != null) 0.6f else 0.02f
             // rewrite step 1: matrices and spheres are remembered in the object and worked out again only when it moves or changes model
             val memo = o.memo ?: ObjMemo().also { o.memo = it }
-            memo.update(o.pos, o.rot, o.scale, gpu.bounds, pad)
+            var turn = o.rot
+            if (gpu.sprite) {
+                spriteRot[0] = o.rot[0]; spriteRot[1] = spriteYaw; spriteRot[2] = o.rot[2]
+                turn = spriteRot
+            }
+            memo.update(o.pos, turn, o.scale, gpu.bounds, pad)
             // 12.1.0 beta 27: draw distance, taken to the nearest edge of the object, so a big ground plane is not dropped while you stand on it
             if (dd > 0f) {
                 val ex = o.pos[0] - cam[0]
@@ -1856,6 +1872,7 @@ internal class Scene3dRenderer(
                     continue
                 }
             }
+            if (gpu.sprite) sprites++
             val normal = memo.normal
             val dx = o.pos[0] - cam[0]
             val dy = o.pos[1] - cam[1]
@@ -1886,9 +1903,9 @@ internal class Scene3dRenderer(
                     val isTranslucent = color[3] < 0.999f || m?.translucent == true
                     val spec1 = ov.specular ?: m?.specular ?: 0.2f
                     val shine = ov.shininess ?: m?.shininess ?: 32f
-                    val unlit = ov.unlit ?: false
+                    val unlit = ov.unlit ?: gpu.sprite
                     val twoSided = ov.doubleSided ?: m?.doubleSided ?: false
-                    val cut = ov.alphaCut ?: m?.alphaCut ?: 0f
+                    val cut = ov.alphaCut ?: m?.alphaCut ?: if (gpu.sprite) SceneSprites.ALPHA_CUT else 0f
                     val s = if (particle) surfaceFor(used++, p, model, normal, color, emissive, spec1, shine, tex, unlit, twoSided, cut, isTranslucent, dist, null, ov.reflect ?: 0f, seen, ov.mirror ?: 0f)
                     else Surface(p, model, normal, color, emissive, spec1, shine, tex, unlit, twoSided, cut, isTranslucent, dist, null, ov.reflect ?: 0f, seen, ov.mirror ?: 0f)
                     s.owner = o.id
@@ -1914,6 +1931,10 @@ internal class Scene3dRenderer(
                 s.inGroup = false
                 if (s.translucent) translucent.add(s) else enqueue(s)
             }
+        }
+        if (sprites != spriteCount) {
+            spriteCount = sprites
+            spriteLine = if (sprites == 0) null else "3D sprites: $sprites drawn"
         }
         for (c in clusters) for (b in c.batches) {
             val box = b.bounds
@@ -2033,7 +2054,7 @@ internal class Scene3dRenderer(
 
     private fun mergeable(o: SceneObject, gpu: GpuModel): Boolean {
         val ov = o.material
-        if (gpu.skeleton != null || ov.shader != null || (ov.mirror ?: 0f) > 0f || gpu.parts.isEmpty()) return false
+        if (gpu.sprite || gpu.skeleton != null || ov.shader != null || (ov.mirror ?: 0f) > 0f || gpu.parts.isEmpty()) return false
         return gpu.parts.all { it.cpuVerts != null && mergeKey(o, it) != null }
     }
 
@@ -2333,6 +2354,7 @@ internal class Scene3dRenderer(
         @Volatile var lastInstDraws = 0
         /** 12.2.0 beta 97: how much is merged now, for the diagnostic report (null: nothing). */
         @Volatile var mergeLine: String? = null
+        @Volatile var spriteLine: String? = null
 
         /** 12.2.0 beta 99: kept after the game screen is closed, so that a report made afterwards still has it. */
         @Volatile var stageLine: String? = null

@@ -3160,9 +3160,9 @@ Arguments (JSON schema):
 
 ### `add_object`
 
-Adds an object to a scene file. Copy the fields of an existing object (id, model, pos). Needs the Write switch on the phone.
+Adds an object to a scene file. Copy the fields of an existing object (id, model, pos). model "sprite" is a flat picture that faces the camera (material.texture; pos is its feet). Needs the Write switch on the phone.
 
-Adds an object to a scene file. Copy the fields of an existing object (id, model, pos).
+Adds an object to a scene file. Copy the fields of an existing object (id, model, pos). model "sprite" is a flat picture that faces the camera (material.texture; pos is its feet).
 
 Arguments (JSON schema):
 

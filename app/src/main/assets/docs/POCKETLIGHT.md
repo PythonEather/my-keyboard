@@ -1131,3 +1131,17 @@ A full-screen Lua game (`display` and the `screen` permission) can be its own ap
 - Scene files save `parent`. MCP `edit_object` sets it (stored values are not converted, so send relative pos, rot and scale too); `scene_objects` shows it.
 - Lua and JavaScript: see PLUGINS.md.
 - **Not tested.** Not compiled, run or tried on a phone before release.
+
+## Sprites in 3D scenes (12.3.0 beta 40)
+
+`sprite` is a built-in shape, like `quad`: a flat picture standing in the 3D world. It is 1 wide and 1 high (use `scale`), `pos` is where its
+feet are, and it turns to face the camera while staying upright. Models in front hide it and it hides what is behind it.
+
+    { "id": "tree1", "model": "sprite", "pos": [3, 0, -8], "scale": [2, 3, 1],
+      "material": { "texture": "pictures/tree.png" } }
+
+- Give it a PNG with a see-through background. Pixels under half alpha are left out (`material.alphaCut` changes that); soft edges are not blended.
+- It keeps the picture's colours (unlit). Set `material.unlit: false` to light it.
+- The object's own y rotation is ignored.
+- `add_object` and `edit_object` (MCP) take it like any other model. The diagnostics report has a `3D sprites` line.
+- Not yet: sprite sheets, tile maps, a fixed 2.5D camera and tap picking. **Not tested on a phone.**

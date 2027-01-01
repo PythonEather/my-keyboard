@@ -228,12 +228,13 @@ internal fun faceNormal(ax: Float, ay: Float, az: Float, bx: Float, by: Float, b
 // ====================================================================== built-in shapes
 
 object Primitives {
-    val NAMES = setOf("cube", "plane", "sphere", "cylinder", "quad")
+    val NAMES = setOf("cube", "plane", "sphere", "cylinder", "quad", SceneSprites.MODEL)
 
     fun byName(name: String): ModelData? = when (name) {
         "cube" -> cube()
         "plane" -> plane()
         "quad" -> quad()
+        SceneSprites.MODEL -> sprite()
         "sphere" -> sphere(24, 16)
         "cylinder" -> cylinder(24)
         else -> null
@@ -284,6 +285,18 @@ object Primitives {
         b.vertex(h, -h, 0f, 0f, 0f, 1f, 1f, 0f)
         b.vertex(h, h, 0f, 0f, 0f, 1f, 1f, 1f)
         b.vertex(-h, h, 0f, 0f, 0f, 1f, 0f, 1f)
+        b.tri(0, 1, 2); b.tri(0, 2, 3)
+        return one(b)
+    }
+
+    /** [quad] standing on the origin (y 0..1), so a sprite's position is where its feet are. */
+    fun sprite(): ModelData {
+        val b = PartBuilder(null)
+        val h = 0.5f
+        b.vertex(-h, 0f, 0f, 0f, 0f, 1f, 0f, 0f)
+        b.vertex(h, 0f, 0f, 0f, 0f, 1f, 1f, 0f)
+        b.vertex(h, 1f, 0f, 0f, 0f, 1f, 1f, 1f)
+        b.vertex(-h, 1f, 0f, 0f, 0f, 1f, 0f, 1f)
         b.tri(0, 1, 2); b.tri(0, 2, 3)
         return one(b)
     }

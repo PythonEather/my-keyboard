@@ -262,7 +262,7 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
                 }
             }
         },
-        tool("add_object", "Adds an object to a scene file. Copy the fields of an existing object (id, model, pos).", """$file,"object":{"type":"object"},"agent":{"type":"string"}""") { a, p, s ->
+        tool("add_object", "Adds an object to a scene file. Copy the fields of an existing object (id, model, pos). model \"sprite\" is a flat picture that faces the camera (material.texture; pos is its feet).", """$file,"object":{"type":"object"},"agent":{"type":"string"}""") { a, p, s ->
             scene(a, p, s) { list ->
                 val o = a.optJSONObject("object") ?: fail("Missing \"object\".", "Send an object with an id.")
                 val id = o.optString("id")
