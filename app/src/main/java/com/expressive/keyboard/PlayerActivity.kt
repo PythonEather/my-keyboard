@@ -40,7 +40,7 @@ class PlayerActivity : Activity() {
             finish()
             return
         }
-        message("Loading…")
+        message("")   // plain black: the logo screen of the game is the loading screen
         val app = applicationContext
         KeyboardPrefs.ensureInit(app)
         BetaPrefs.init(app)

@@ -1,4 +1,5 @@
 import java.util.Properties
+import java.util.zip.ZipFile
 import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
@@ -13,6 +14,14 @@ val testBuild = file("build.gradle.kts").readText().contains(Regex("version" + "
 
 // 12.3.0 beta 33: -Pplayer builds a standalone game app (src/player/AndroidManifest.xml, game in assets/player/game.zip)
 val playerBuild = project.hasProperty("player")
+// a landscape game opens sideways from the first frame
+val playerLandscape = playerBuild && runCatching {
+    ZipFile(file("src/main/assets/player/game.zip")).use { zip ->
+        val text = zip.getEntry("plugin.json")?.let { zip.getInputStream(it).readBytes().decodeToString() } ?: ""
+        !Regex("\"orientation\"\\s*:\\s*\"(portrait|any)\"").containsMatchIn(text) &&
+            Regex("\"(display|orientation)\"\\s*:\\s*\"landscape").containsMatchIn(text)
+    }
+}.getOrDefault(false)
 
 android {
     namespace = "com.expressive.keyboard"
@@ -34,12 +43,17 @@ android {
         applicationId = "com.pythoneather.expressivekeyboardpro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 415
-        versionName = "12.3.0beta35"
+        versionCode = 416
+        versionName = "12.3.0beta36"
         buildConfigField("boolean", "PLAYER", playerBuild.toString())
         if (playerBuild) {
             applicationId = (project.findProperty("playerId") as String?) ?: "com.pythoneather.pocketplayer"
             manifestPlaceholders["playerLabel"] = (project.findProperty("playerName") as String?) ?: "PocketLight Player"
+            manifestPlaceholders["playerOrientation"] = if (playerLandscape) "sensorLandscape" else "unspecified"
+            manifestPlaceholders["playerIcon"] =
+                if (file("src/main/res/mipmap-xxxhdpi/ic_player.png").exists()) "@mipmap/ic_player" else "@mipmap/ic_launcher_flower"
+            (project.findProperty("playerCode") as String?)?.let { versionCode = it.toInt() }
+            (project.findProperty("playerVersion") as String?)?.let { versionName = it }
         }
         // QuickJS is compiled with optimizations in every build type: debug builds used -O0 and ran scripts several times slower
         externalNativeBuild {

@@ -222,11 +222,13 @@ internal object GameHost {
             val (w, h) = displayPx(ctx)
             w > h
         }.getOrDefault(false)
-        val ask = orientationFor(turn, orient, held)
+        // beta 36: a player build turns the real screen for a landscape game, never only the picture
+        val sideways = BuildConfig.PLAYER && orient != "portrait" && orient != "any" && (turn != 0 || orient == "landscape")
+        val ask = if (sideways) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else orientationFor(turn, orient, held)
         // beta 32: with the GL-pass switch on, a landscape game on an upright phone opens in the upright "locked" class and draws itself turned
         // beta 33: the switch is on by default and is the only way to turn the picture; the beta 31 way (TextureView for every layer) is gone.
         // Without smooth scaling (which holds the turning pass) nothing is turned by the app and Android turns the screen as before.
-        val glOn = BetaPrefs.gameTurnGl && BetaPrefs.glSmoothScale
+        val glOn = !BuildConfig.PLAYER && BetaPrefs.gameTurnGl && BetaPrefs.glSmoothScale
         val picture = pictureTurnFor(ask, held, glOn)
         val glTurn = glTurnFor(picture, glOn, BetaPrefs.glSmoothScale)
         val chosen = if (picture != 0) "locked" else kindFor(ask)

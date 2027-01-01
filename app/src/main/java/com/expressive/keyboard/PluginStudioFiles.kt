@@ -59,7 +59,6 @@ internal fun StudioFilesTab(
     /** beta 63: opens a scene file (scenes/<name>.json) in the Scene tab. */
     onOpenScene: (String) -> Unit = {},
     onBuildZip: () -> Unit,
-    onExportGame: () -> Unit,
     plugin: KeyboardPlugin,
     showTextures: Boolean = true,
     showSounds: Boolean = true,
@@ -106,7 +105,6 @@ internal fun StudioFilesTab(
                 KitSoftBtn(onClick = { adding = NewKind.FILE }) { Icon(Icons.Rounded.Description, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("New file")) }
             }
             KitSoftBtn(onClick = onBuildZip) { Icon(Icons.Rounded.Archive, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("Build .zip")) }
-            KitSoftBtn(onClick = onExportGame) { Text(uiL("Export for APK", "Экспорт для APK")) }
         }
         // 12.1.0 beta 50: packs the models of the installed plugin (what a game start reads), not unsaved Studio edits
         if (plugin.files.keys.any { PackStore.isModel(it) }) {

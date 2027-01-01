@@ -35,7 +35,18 @@ internal object GameExport {
     /** The name goes into a shell command of the workflow, so only plain characters stay. */
     private fun appName(name: String) = name.filter { it.isLetterOrDigit() || it in " -_.!" }.trim().ifEmpty { "PocketLight Game" }
 
-    fun write(gameZip: ByteArray, name: String, pluginId: String, abi: String, out: OutputStream) {
+    /** What the APK is called and numbered. [icon] is a PNG, or null for the PocketLight flower. */
+    class Spec(val name: String, val appId: String, val version: String, val code: Int, val abi: String, val icon: ByteArray?)
+
+    private val APP_ID = Regex("[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+")
+
+    fun validId(id: String) = APP_ID.matches(id)
+
+    /** Both go into a shell command too. */
+    fun cleanVersion(v: String) = v.filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "._-" }.ifEmpty { "1.0" }
+
+    fun write(gameZip: ByteArray, spec: Spec, out: OutputStream) {
+        require(validId(spec.appId)) { "bad package ID" }
         val game = ByteArrayOutputStream()
         ZipInputStream(ByteArrayInputStream(gameZip)).use { from ->
             ZipOutputStream(game).use { to ->
@@ -50,12 +61,15 @@ internal object GameExport {
         }
         ZipOutputStream(out).use { z ->
             fun put(path: String, data: ByteArray) { z.putNextEntry(ZipEntry(path)); z.write(data); z.closeEntry() }
-            put(".github/workflows/build.yml", workflow(appName(name), appId(name, pluginId), abi).toByteArray(Charsets.UTF_8))
+            put(".github/workflows/build.yml", workflow(spec).toByteArray(Charsets.UTF_8))
             put("game.zip", game.toByteArray())
+            spec.icon?.let { put("icon.png", it) }
         }
     }
 
-    private fun workflow(name: String, id: String, abi: String) = """
+    private const val D = "$"
+
+    private fun workflow(spec: Spec) = """
         |name: Build game APK
         |
         |on:
@@ -85,13 +99,32 @@ internal object GameExport {
         |        run: |
         |          mkdir -p app/src/main/assets/player
         |          cp _game/game.zip app/src/main/assets/player/game.zip
+        |          if [ -f _game/icon.png ]; then
+        |            mkdir -p app/src/main/res/mipmap-xxxhdpi
+        |            cp _game/icon.png app/src/main/res/mipmap-xxxhdpi/ic_player.png
+        |          fi
+        |
+        |      - name: Signing key
+        |        env:
+        |          KEY: ${D}{{ secrets.GAME_KEY_BASE64 }}
+        |          PASS: ${D}{{ secrets.GAME_KEY_PASSWORD }}
+        |        run: |
+        |          if [ -z "${D}KEY" ]; then
+        |            echo "::warning::No GAME_KEY_BASE64 secret, so this APK is signed with the PUBLIC test key. Do not share it."
+        |            exit 0
+        |          fi
+        |          echo "${D}KEY" | base64 -d > game.keystore
+        |          keytool -list -keystore game.keystore -storepass "${D}PASS" -alias game > /dev/null
+        |          printf '\nRELEASE_STORE_FILE=game.keystore\nRELEASE_STORE_PASSWORD=%s\nRELEASE_KEY_ALIAS=game\nRELEASE_KEY_PASSWORD=%s\n' "${D}PASS" "${D}PASS" >> local.properties
         |
         |      - name: Build APK
         |        run: >
         |          ./gradlew assembleRelease --stacktrace -Pplayer
-        |          "-PplayerName=$name"
-        |          -PplayerId=$id
-        |          -Pabi=$abi
+        |          "-PplayerName=${appName(spec.name)}"
+        |          -PplayerId=${spec.appId}
+        |          -PplayerVersion=${cleanVersion(spec.version)}
+        |          -PplayerCode=${spec.code}
+        |          -Pabi=${spec.abi}
         |
         |      - name: Upload APK
         |        uses: actions/upload-artifact@v4

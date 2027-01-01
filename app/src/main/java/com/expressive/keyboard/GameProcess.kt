@@ -630,8 +630,10 @@ open class LuaGameActivity : GameActivity() {
         }
         box.addView(android.widget.TextView(this).apply {
             text = "Made with"
-            textSize = 14f
-            setTextColor(0xFF9AA0A6.toInt())
+            textSize = 15f
+            letterSpacing = 0.25f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(0xFFB8C0CC.toInt())
         })
         box.addView(
             android.widget.ImageView(this).apply {
@@ -639,11 +641,22 @@ open class LuaGameActivity : GameActivity() {
                 adjustViewBounds = true
                 contentDescription = "PocketLight"
             },
-            android.widget.LinearLayout.LayoutParams((220 * dp).toInt(), android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (12 * dp).toInt() }
+            android.widget.LinearLayout.LayoutParams((260 * dp).toInt(), android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (14 * dp).toInt() }
         )
         val splash = android.widget.FrameLayout(this).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
             isClickable = true   // no touches reach the game behind the logo
+            // a soft blue light behind the logo
+            addView(
+                android.view.View(context).apply {
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT
+                        gradientRadius = 180 * dp
+                        colors = intArrayOf(0x338CB4F0, 0x008CB4F0)
+                    }
+                },
+                android.widget.FrameLayout.LayoutParams((360 * dp).toInt(), (360 * dp).toInt(), android.view.Gravity.CENTER)
+            )
             addView(box, android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
         }
         addContentView(splash, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))

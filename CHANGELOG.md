@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta36
+
+- **True landscape in player builds:** a landscape game now turns the real screen, from the load screen on.
+- **Better load screen:** "Made with" is centred, the logo is bigger with a soft glow, and the plain "Loading…" text is gone.
+- **One Export button** on a project's page: Project (.zip) or APK build. The APK export button left the Studio.
+- **Your own app:** set the name, icon, package ID and version, and sign it with your own key.
+
 ## 12.3.0beta35
 
 - **Export for APK:** in the Files page of the Studio, a full-screen Lua game saves as a .zip that GitHub builds into its own app.

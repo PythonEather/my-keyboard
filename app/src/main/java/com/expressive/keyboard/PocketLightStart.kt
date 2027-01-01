@@ -717,6 +717,7 @@ private fun ProjectPage(
     val context = LocalContext.current
     var confirmDelete by remember(p.id) { mutableStateOf(false) }
     var makeTemplate by remember(p.id) { mutableStateOf(false) }
+    var exporting by remember(p.id) { mutableStateOf(false) }
     val enabled = PluginRepository.isEnabled(p.id)
     val scenes = p.files.keys.count { SceneFile.isScenePath(it) }
     val lua = p.scriptEngine == PluginScriptEngine.LUA
@@ -774,10 +775,7 @@ private fun ProjectPage(
                     .onFailure { Toast.makeText(context, it.message ?: "", Toast.LENGTH_LONG).show() }
             }
             ActionButton(Icons.Rounded.Description, uiL("Make template", "Сделать шаблоном"), Modifier.weight(1f)) { makeTemplate = true }
-            ActionButton(Icons.Rounded.Share, uiL("Export .zip", "Экспорт .zip"), Modifier.weight(1f)) {
-                val stored = storedOrToast() ?: return@ActionButton
-                onExport(stored)
-            }
+            ActionButton(Icons.Rounded.Share, uiL("Export", "Экспорт"), Modifier.weight(1f)) { exporting = true }
             ActionButton(Icons.Rounded.Delete, uiL("Delete", "Удалить"), Modifier.weight(1f), danger = true) { confirmDelete = true }
         }
         Text(
@@ -788,6 +786,12 @@ private fun ProjectPage(
             color = SC_MUTED, fontSize = 12.sp
         )
     }
+
+    // always composed, so the file picker can answer after the dialog has closed
+    GameExportDialogs(
+        p, show = exporting, onClose = { exporting = false },
+        onProject = { storedOrToast()?.let { onExport(it) } }
+    )
 
     if (confirmDelete) {
         AlertDialog(
