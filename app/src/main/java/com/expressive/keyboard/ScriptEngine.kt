@@ -2495,15 +2495,6 @@ object ScriptHost {
             return true
         }
         kb["scene"] = ScriptBinding("scene", sceneFlat) { a -> sceneCall(a) }
-        // kb.scenePick(id, x, y, width, height): the id of the object under a tap, or nil
-        kb["scenePick"] = ScriptBinding("scenePick") { a ->
-            fun num(i: Int) = (a.getOrNull(i) as? Number)?.toFloat() ?: 0f
-            val state = SceneStore.peek(GlSupport.liveKey(id, str(a, 0)))
-            val w = num(3).toInt()
-            val hgt = num(4).toInt()
-            if (state == null || w <= 0 || hgt <= 0) null
-            else ScenePick.at(state, w, hgt, num(1), num(2))
-        }
         // physics (Jolt): kb.physics.create / addBody / addCharacter / step ..., see PLUGINS.md "Physics". The library is loaded on the first call.
         kb["physics"] = PluginPhysics.api(id)
         // navigation meshes (Recast + Detour): kb.nav.create / addMesh / addBoxes / bake / find ..., see POCKETLIGHT.md "Navigation meshes". The library is loaded on the first call.

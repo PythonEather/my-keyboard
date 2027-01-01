@@ -1211,7 +1211,3 @@ feet are, and it turns to face the camera while staying upright. Models in front
 - The object's own y rotation is ignored.
 - `add_object` and `edit_object` (MCP) take it like any other model. The diagnostics report has a `3D sprites` line.
 - Not yet: sprite sheets, tile maps, a fixed 2.5D camera and tap picking. **Not tested on a phone.**
-
-### Tap picking (`kb.scenePick`, 12.3.0 beta 41)
-
-`kb.scenePick(sceneId, x, y, width, height)` gives the id of the nearest object under the point, or nil. x and y are measured from the top left of the scene view, width and height are its size. Each object counts as an unrotated box of its scale.

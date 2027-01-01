@@ -284,7 +284,6 @@ internal fun PluginStudioDialog(
     var confirmClose by remember { mutableStateOf(false) }
     var versionsOpen by remember { mutableStateOf(false) }
     var texturing by remember { mutableStateOf(false) }
-    var handTools by remember { mutableStateOf(false) }
     // 12.3.0 beta 16: the Atlas editor, shown only for 2D projects
     var atlasEditing by remember { mutableStateOf(false) }
     // 12.2.0 beta 22: the Sound Lab
@@ -739,7 +738,6 @@ internal fun PluginStudioDialog(
             build.add(RibbonItem("Import", Icons.Rounded.FileOpen) { importingModel = true })
             if (usesAtlas || project2d) build.add(RibbonItem("Sprites", Icons.Rounded.GridOn) { atlasEditing = true })
             look.add(RibbonItem("Textures", Icons.Rounded.Image) { texturing = true })
-            look.add(RibbonItem("Tools", Icons.Rounded.Build) { handTools = true })
             look.add(RibbonItem("Shader", Icons.Rounded.AutoAwesome, shaderOpen) { shaderOpen = !shaderOpen; tab = 1 })
             audio.add(RibbonItem("Sound", Icons.Rounded.GraphicEq) { soundLab = true })
             audio.add(RibbonItem(if (voiceOpen > 0) "Voice ($voiceOpen)" else "Voice", Icons.Rounded.Mic) { voiceActing = true })
@@ -808,7 +806,6 @@ internal fun PluginStudioDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
         MaterialTheme(colorScheme = StudioNewDark, shapes = StudioNewShapes) {
-        if (handTools) HandToolsDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { handTools = false })
         if (texturing) TexturesDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { texturing = false })
         if (atlasEditing) AtlasEditorDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { atlasEditing = false })
         if (soundLab) SoundLabDialog(pkg = pkg, pluginId = plugin.id, onChange = { pkg = it }, onClose = { soundLab = false })
