@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta52
+
+- **Fixed:** editing a scene no longer turns into a slideshow. The project was read from scratch several times after every change, and the whole scene was copied on every step. World sliders now save after you let go.
+- **New:** safe graphics, on the project page (PocketLight, My projects). It turns shadows, bloom, ambient occlusion, contact shading, motion blur and similar effects off without opening the scene. Your settings are kept. MCP: `set_enabled` with `safe_graphics`. Not tested on a phone.
+
 ## 12.3.0beta51
 
 - **Fixed:** in games that build their scene in code, objects you move, turn, resize, recolour, hide, add or delete now stay that way, also when the game places them at random. They are kept in `studio/objects.json`, and a button brings the game's own objects back. Things the game keeps moving still move, shifted to where you put them.

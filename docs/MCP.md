@@ -3556,9 +3556,9 @@ Arguments (JSON schema):
 
 ### `set_enabled`
 
-Switches a project on (it runs on the keyboard) or off. Needs the Write switch on the phone.
+Switches a project on (it runs on the keyboard) or off. safe_graphics turns its heavy scene effects off or back on. Needs the Write switch on the phone.
 
-Switches a project on (it runs on the keyboard) or off.
+Switches a project on (it runs on the keyboard) or off. safe_graphics turns its heavy scene effects off or back on.
 
 Arguments (JSON schema):
 
@@ -3570,6 +3570,9 @@ Arguments (JSON schema):
       "type": "string"
     },
     "enabled": {
+      "type": "boolean"
+    },
+    "safe_graphics": {
       "type": "boolean"
     }
   },

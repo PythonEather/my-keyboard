@@ -499,6 +499,8 @@ internal fun PluginStudioDialog(
         }
     }
     fun worldFrom(text: String) {
+        SafeGraphics.init(context.filesDir)
+        if (SafeGraphics.load(plugin.id)) GlSupport.touchScenes(plugin.id)
         val world = if (isPkg) SceneWorldFile.decode(runCatching { PluginPackage.read(text, SceneWorldFile.PATH) }.getOrNull()) else null
         if (SceneWorld.set(plugin.id, world)) GlSupport.touchScenes(plugin.id)
         SceneEdits.load(plugin.id, if (isPkg) runCatching { PluginPackage.read(text, SceneEdits.PATH) }.getOrNull() else null)

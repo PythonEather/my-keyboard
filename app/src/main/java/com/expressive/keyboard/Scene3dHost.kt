@@ -18,13 +18,34 @@ object SceneHost {
 
 /** 12.3.0 beta 51: world settings a creator set in the Studio, by plugin id. They win over what the game's code says. */
 internal object SceneWorld {
+    /** The creator's choices (studio/world.json). */
+    private val kept = ConcurrentHashMap<String, Map<String, Any?>>()
+    private val safe = ConcurrentHashMap<String, Boolean>()
+    /** What is laid over the scenes: [kept], with [SafeGraphics.OFF] on top for a plugin in safe graphics. */
     private val map = ConcurrentHashMap<String, Map<String, Any?>>()
 
     fun of(pluginId: String): Map<String, Any?>? = map[pluginId]
 
     /** True when something changed (the scenes then have to be drawn again). */
-    fun set(pluginId: String, world: Map<String, Any?>?): Boolean =
-        if (world.isNullOrEmpty()) map.remove(pluginId) != null else map.put(pluginId, world) != world
+    @Synchronized fun set(pluginId: String, world: Map<String, Any?>?): Boolean {
+        if (world.isNullOrEmpty()) kept.remove(pluginId) else kept[pluginId] = world
+        return lay(pluginId)
+    }
+
+    @Synchronized fun setSafe(pluginId: String, on: Boolean): Boolean {
+        if (on) safe[pluginId] = true else safe.remove(pluginId)
+        return lay(pluginId)
+    }
+
+    private fun lay(pluginId: String): Boolean {
+        val own = kept[pluginId]
+        val over = if (safe.containsKey(pluginId)) own.orEmpty() + SafeGraphics.OFF else own
+        if (over == null) return map.remove(pluginId) != null
+        // the same instance stays while nothing changes: the GL thread compares it
+        if (map[pluginId] == over) return false
+        map[pluginId] = over
+        return true
+    }
 }
 
 /** What the GL thread drew its last frame from: the same snapshot is reused until a patch arrives. */

@@ -86,6 +86,8 @@ internal class AndroidStudioCommands(private val app: Context) : StudioCommands 
 }
 
 internal class AndroidStudioWriter(private val app: Context) : StudioWriter {
+    init { SafeGraphics.init(app.filesDir) }
+
     private val snaps = PluginSnapshots(java.io.File(app.filesDir, "plugin_snapshots"))
     private fun find(id: String) = PluginRepository.plugins.firstOrNull { it.id == id && !it.builtIn }
     override fun allowed() = McpRuntime.writeOn

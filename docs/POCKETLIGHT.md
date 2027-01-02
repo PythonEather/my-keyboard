@@ -1301,3 +1301,7 @@ feet are, and it turns to face the camera while staying upright. Models in front
 - Objects added in the Studio are solid boxes in every physics world and in navmeshes that the script fills. `"collider": false` in the object's `add` table turns that off.
 - A navmesh from `kb.nav.load` is rebaked with the changes on the next `find`.
 - `kb.sceneEdits(layer)` returns `{ [id] = { pos, rot, scale, visible, was, gone, added } }` (only what was changed). Use it when your script does its own collision.
+
+## Safe graphics (12.3.0 beta 52)
+
+The way back when a scene is too heavy to open. On the project page (PocketLight, My projects, the project) tap **Safe graphics**, or call `set_enabled` with `safe_graphics: true` over MCP. Shadows, blob and flat shadows, contact shading, bloom, ambient occlusion, sky and ground light, motion blur, rim light, edge shine, sun-coloured fog and the quality preset are then off, over whatever the code, the scene file or the World panel ask for. Fog, sky, looks, materials and custom shaders are not changed. Nothing in the project is rewritten, except that a scene file saved while it is on stores what you see. The log says `safe graphics on` or `off`. Not tested on a phone.

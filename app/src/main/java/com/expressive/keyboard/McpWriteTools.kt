@@ -298,7 +298,13 @@ fun mcpWriteTools(host: StudioCommands, w: StudioWriter, play: McpPlay = McpPlay
                 list.put(o)
             }
         },
-        tool("set_enabled", "Switches a project on (it runs on the keyboard) or off.", """"enabled":{"type":"boolean"}""") { a, p, _ ->
+        tool("set_enabled", "Switches a project on (it runs on the keyboard) or off. safe_graphics turns its heavy scene effects off or back on.", """"enabled":{"type":"boolean"},"safe_graphics":{"type":"boolean"}""") { a, p, _ ->
+            (a.opt("safe_graphics") as? Boolean)?.let { safe ->
+                if (!SafeGraphics.set(p, safe)) fail("Could not save safe graphics.", "Open the Studio once, then try again.")
+                GlSupport.touchScenes(p)
+                ScriptHost.log(p, "safe graphics " + if (safe) "on" else "off")
+                if (!a.has("enabled")) return@tool "Safe graphics for $p is now ${if (safe) "on" else "off"}."
+            }
             val on = a.opt("enabled") as? Boolean ?: fail("Missing \"enabled\".", "Send true or false.")
             w.setEnabled(p, on); "$p is now ${if (on) "on" else "off"}."
         },

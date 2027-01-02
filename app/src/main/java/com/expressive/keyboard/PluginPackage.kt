@@ -31,12 +31,35 @@ object PluginPackage {
     /** A file name inside the package: the same rule as for maps and entities. */
     fun cleanPath(raw: String): String? = WorldFiles.cleanPath(raw)
 
+    // 12.3.0 beta 52: the last projects read are kept parsed. The Studio reads the same text many times after every edit, and parsing a
+    // project with models in it takes seconds on a small phone. Nothing changes a kept map: callers get a copy and copy "files" too.
+    private class Parsed(val text: String, val map: Map<String, Any?>)
+    private val recent = ArrayList<java.lang.ref.SoftReference<Parsed>>()
+
+    private fun recall(stored: String): Map<String, Any?>? = synchronized(recent) {
+        recent.firstNotNullOfOrNull { r -> r.get()?.takeIf { it.text == stored }?.map }
+    }
+
+    private fun keep(stored: String, map: Map<String, Any?>) {
+        synchronized(recent) {
+            recent.removeAll { val p = it.get(); p == null || p.text == stored }
+            recent.add(0, java.lang.ref.SoftReference(Parsed(stored, map)))
+            while (recent.size > 3) recent.removeAt(recent.lastIndex)
+        }
+    }
+
     @Suppress("UNCHECKED_CAST")
     private fun parse(stored: String): LinkedHashMap<String, Any?> {
+        recall(stored)?.let { return LinkedHashMap(it) }
         val v = try { MiniJson.parse(stored.removePrefix("\uFEFF")) } catch (e: Exception) { throw IllegalArgumentException("The plugin is not valid JSON: ${e.message}") }
         require(v is Map<*, *>) { "The plugin must be a JSON object" }
-        return LinkedHashMap(v as Map<String, Any?>)
+        val map = v as Map<String, Any?>
+        keep(stored, map)
+        return LinkedHashMap(map)
     }
+
+    /** Writes [o] and keeps it as the parsed form of the new text, so the next read does not parse it. [o] must not change after this. */
+    private fun written(o: Map<String, Any?>): String = JsonOut.write(o, 0).also { keep(it, o) }
 
     @Suppress("UNCHECKED_CAST")
     private fun filesOf(o: Map<String, Any?>): LinkedHashMap<String, Any?> =
@@ -109,7 +132,7 @@ object PluginPackage {
         }
         if (path == mainPath(o)) {
             o[SKIP] = text
-            return JsonOut.write(o, 0)
+            return written(o)
         }
         val files = filesOf(o)
         require(files.containsKey(path)) { "There is no file \"$path\"" }
@@ -117,7 +140,7 @@ object PluginPackage {
         require((files[path] as? String)?.startsWith(MEDIA_MARK) != true) { "\"$path\" is too big to edit here" }
         files[path] = encode(text)
         o["files"] = files
-        return JsonOut.write(o, 0)
+        return written(o)
     }
 
     /** A new text file. */
@@ -131,7 +154,7 @@ object PluginPackage {
         require(!files.containsKey(clean)) { "\"$clean\" already exists" }
         files[clean] = encode(text)
         o["files"] = files
-        return JsonOut.write(o, 0)
+        return written(o)
     }
 
     /** The longest file Import model takes (12.2.0 beta 4). The project keeps it as base64 text inside its JSON, so a bigger one goes in a .zip instead. */
@@ -151,7 +174,7 @@ object PluginPackage {
         require(replace || !files.containsKey(clean)) { "\"$clean\" already exists" }
         files[clean] = Base64.getEncoder().encodeToString(data)
         o["files"] = files
-        return JsonOut.write(o, 0)
+        return written(o)
     }
 
     /**
@@ -184,7 +207,7 @@ object PluginPackage {
         val files = filesOf(o)
         require(files.remove(path) != null) { "There is no file \"$path\"" }
         if (files.isEmpty()) o.remove("files") else o["files"] = files
-        return JsonOut.write(o, 0)
+        return written(o)
     }
 
     /**
@@ -204,7 +227,7 @@ object PluginPackage {
         val raw = files.remove(from)
         files[clean] = raw
         o["files"] = files
-        return JsonOut.write(o, 0)
+        return written(o)
     }
 
     /** The bytes of a stored file (a model, a picture, a text), for the Studio preview; null if it is missing or a big file kept on disk. */
@@ -240,7 +263,7 @@ object PluginPackage {
         files["maps/start.json"] = encode(WorldFiles.newMapText("start"))
         files["entities/marker.json"] = encode(WorldFiles.newEntityText("marker"))
         o["files"] = files
-        return JsonOut.write(o, 0)
+        return written(o)
     }
 
     private const val LUA_STARTER = "-- main script. The map is a separate file: maps/start.json (open it in the Files tab).\n" +

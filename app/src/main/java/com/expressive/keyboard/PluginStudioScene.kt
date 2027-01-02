@@ -426,7 +426,17 @@ private fun SceneViewport(
     var editsTick by remember(layerKey) { mutableIntStateOf(0) }
     var editsPending by remember(layerKey) { mutableStateOf(false) }
     fun editsKey(): String? = currentLayer.liveKey?.takeIf { sceneFileNow == null && canSaveScene }
+    // 12.3.0 beta 52: world settings are shown at once and written after a pause, not on every step of a slider
+    var worldPending by remember(layerKey) { mutableStateOf<Map<String, Any?>?>(null) }
+    var worldTick by remember(layerKey) { mutableIntStateOf(0) }
+    fun writeWorld() {
+        val w = worldPending ?: return
+        worldPending = null
+        onSaveSceneFile(SceneWorldFile.PATH, SceneWorldFile.encode(w))
+    }
+    LaunchedEffect(worldTick) { if (worldTick > 0) { delay(400); writeWorld() } }
     fun writeEdits() {
+        writeWorld()
         if (!editsPending) return
         editsPending = false
         onSaveSceneFile(SceneEdits.PATH, SceneEdits.encode(plugin.id))
@@ -525,8 +535,8 @@ private fun SceneViewport(
             }
             editsChanged()
         }
+        // the last snapshot is kept: only the objects this patch touched are copied, not the whole scene
         if (k != null && SceneStore.has(k)) GlSupport.patchScene(k, p) else local.apply(p)
-        holder.snap = null
         refresh()
     }
 
@@ -732,11 +742,12 @@ private fun SceneViewport(
         editsChanged()
     }
 
-    fun keptWorld(): Map<String, Any?> = SceneWorldFile.decode(projectText(SceneWorldFile.PATH)).orEmpty()
+    fun keptWorld(): Map<String, Any?> = worldPending ?: SceneWorldFile.decode(projectText(SceneWorldFile.PATH)).orEmpty()
 
     /** Writes studio/world.json (an empty map clears it) and shows it at once. */
     fun keepWorld(world: Map<String, Any?>) {
-        onSaveSceneFile(SceneWorldFile.PATH, SceneWorldFile.encode(world))
+        worldPending = world
+        worldTick++
         if (SceneWorld.set(plugin.id, world)) GlSupport.touchScenes(plugin.id)
     }
 
@@ -766,6 +777,7 @@ private fun SceneViewport(
             patch(worldMap(fog, render))
             note = tr("Changed live only. Save scene keeps it in a scene file.")
         }
+        if (SafeGraphics.isOn(plugin.id)) note = uiL("Safe graphics is on, so heavy effects stay off. Turn it off on the project page.", "Включена безопасная графика: тяжёлые эффекты выключены. Отключите её на странице проекта.")
     }
 
     /** A fixed 2.5D view: a narrow lens looking down at the middle of the scene from one corner. */

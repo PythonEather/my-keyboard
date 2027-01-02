@@ -764,6 +764,21 @@ private fun ProjectPage(
         ) {
             Text(if (enabled) uiL("Turn off in the keyboard", "Выключить в клавиатуре") else uiL("Play: turn on in the keyboard", "Играть: включить в клавиатуре"))
         }
+        // 12.3.0 beta 52: recovery without opening the scene
+        var safe by remember(p.id) { SafeGraphics.init(context.filesDir); mutableStateOf(SafeGraphics.isOn(p.id)) }
+        OutlinedButton(
+            onClick = {
+                if (SafeGraphics.set(p.id, !safe)) {
+                    safe = !safe
+                    GlSupport.touchScenes(p.id)
+                    ScriptHost.log(p.id, "safe graphics " + if (safe) "on" else "off")
+                } else Toast.makeText(context, uiL("Could not save the switch", "Не удалось сохранить переключатель"), Toast.LENGTH_LONG).show()
+            },
+            modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(23.dp),
+            border = BorderStroke(1.dp, SC_BLUE), colors = ButtonDefaults.outlinedButtonColors(contentColor = SC_BLUE)
+        ) {
+            Text(if (safe) uiL("Safe graphics: ON (tap to turn off)", "Безопасная графика: ВКЛ (нажмите, чтобы выключить)") else uiL("Scene crashes or lags? Safe graphics", "Сцена падает или тормозит? Безопасная графика"))
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             ActionButton(Icons.Rounded.ContentCopy, uiL("Duplicate", "Дублировать"), Modifier.weight(1f)) {
                 val stored = storedOrToast() ?: return@ActionButton

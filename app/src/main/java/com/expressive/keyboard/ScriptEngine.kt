@@ -1041,6 +1041,8 @@ object ScriptHost {
                 if (parsed is OverlayItem.Gl) {
                     val withPlugin = parsed.copy(pluginId = m.plugin.id)
                     if (parsed.scene != null && worldRead.add(m)) appContext?.let { c ->
+                        SafeGraphics.init(c.filesDir)
+                        SafeGraphics.load(m.plugin.id)
                         SceneWorld.set(m.plugin.id, runCatching { SceneWorldFile.decode(pluginText(c, m, SceneWorldFile.PATH)) }.getOrNull())
                         SceneEdits.load(m.plugin.id, runCatching { pluginText(c, m, SceneEdits.PATH) }.getOrNull())
                     }
