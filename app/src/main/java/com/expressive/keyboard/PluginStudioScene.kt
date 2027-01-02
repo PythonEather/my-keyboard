@@ -1906,6 +1906,14 @@ internal fun FogOptions(fog: SceneFog, onChange: (SceneFog) -> Unit) {
         onChange(fog.copy(height = if (it) 0.05f else 0f))
     }
     LookSlider(uiL("Ground mist (moving)", "Дымка у земли (движется)"), fog.mist, 0f..1f) { onChange(fog.copy(mist = it)) }
+    WorldEffect(uiL("Vertex fog", "Туман по вершинам"), uiL("Cheaper fog, worked out at the corners. Big flat pieces can look uneven.", "Дешевле: считается по углам. Большие плоские части могут выглядеть неровно."), fog.vertex) { onChange(fog.copy(vertex = it)) }
+    WorldEffect(uiL("Fog cards", "Клочья тумана"), uiL("Six soft patches round the middle of the map. Off removes every card.", "Шесть мягких клочьев вокруг центра карты. Выключение убирает все."), fog.cards.isNotEmpty()) {
+        onChange(fog.copy(cards = if (it) FogCard.ring(fog.heightBase) else emptyList()))
+    }
+    if (fog.cards.isNotEmpty()) {
+        LookSlider(uiL("Fog card size", "Размер клочьев"), fog.cards[0].size, 1f..40f) { v -> onChange(fog.copy(cards = fog.cards.map { it.copy(size = v) })) }
+        LookSlider(uiL("Fog card thickness", "Плотность клочьев"), fog.cards[0].alpha, 0.05f..1f) { v -> onChange(fog.copy(cards = fog.cards.map { it.copy(alpha = v) })) }
+    }
     if (fog.height > 0f || fog.mist > 0f) LookSlider(uiL("Ground level", "Уровень земли"), fog.heightBase, -20f..50f) { onChange(fog.copy(heightBase = it)) }
     if (fog.height > 0f) {
         LookSlider(uiL("Height fog amount", "Густота тумана по высоте"), fog.height, 0.01f..0.5f) { onChange(fog.copy(height = it)) }

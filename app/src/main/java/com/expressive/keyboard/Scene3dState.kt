@@ -277,6 +277,21 @@ class SceneObject(
     }
 }
 
+/** 12.3.0 beta 59: one soft see-through patch of fog that always faces the camera. */
+data class FogCard(val x: Float, val y: Float, val z: Float, val size: Float, val r: Float, val g: Float, val b: Float, val alpha: Float) {
+    fun toMap(): LinkedHashMap<String, Any?> = linkedMapOf("pos" to listOf(x, y, z), "size" to size, "color" to listOf(r, g, b), "alpha" to alpha)
+
+    companion object {
+        const val MAX = 64
+
+        /** Six cards round the middle of the map, for the Studio switch. */
+        fun ring(ground: Float): List<FogCard> = List(6) { i ->
+            val a = i * Math.PI / 3.0
+            FogCard((kotlin.math.cos(a) * 7.0).toFloat(), ground + 1f, (kotlin.math.sin(a) * 7.0).toFloat(), 8f, 0.75f, 0.78f, 0.82f, 0.25f)
+        }
+    }
+}
+
 /**
  * Distance fog and height fog. [mode] is how distance fog grows: [EXP2] (the old one), [EXP] or [LINEAR] (from [start] to [end]).
  * [height] above 0 adds fog that lies low: thickest at [heightBase], thinner upwards by [heightFalloff].
@@ -286,7 +301,11 @@ data class SceneFog(
     val mode: Int = EXP2, val start: Float = 10f, val end: Float = 60f,
     val height: Float = 0f, val heightBase: Float = 0f, val heightFalloff: Float = 0.2f,
     /** 12.3.0 beta 51: 0 = off, up to 1: moving mist just above [heightBase]. */
-    val mist: Float = 0f
+    val mist: Float = 0f,
+    /** 12.3.0 beta 59: fog worked out at the corners of triangles, not at every pixel. Off by default. */
+    val vertex: Boolean = false,
+    /** 12.3.0 beta 59: soft patches of fog placed in the world. None by default. */
+    val cards: List<FogCard> = emptyList()
 ) {
     /** What a scene file or a patch writes. Keys at their old meaning are left out. */
     fun toMap(): LinkedHashMap<String, Any?> {
@@ -295,6 +314,8 @@ data class SceneFog(
         if (mode == LINEAR) { m["mode"] = "linear"; m["start"] = start; m["end"] = end }
         if (height > 0f) { m["height"] = height; m["heightBase"] = heightBase; m["heightFalloff"] = heightFalloff }
         if (mist > 0f) { m["mist"] = mist; m["heightBase"] = heightBase }
+        if (vertex) m["vertex"] = true
+        if (cards.isNotEmpty()) m["cards"] = cards.map { it.toMap() }
         return m
     }
 
@@ -634,10 +655,12 @@ object SceneParser {
 
     fun fog(v: Any?): SceneFog? {
         val m = v as? Map<*, *> ?: return null
-        val d = SceneValues.num(m["density"], 0.05f).coerceIn(0f, 10f)
+        val cards = (m["cards"] as? List<*>)?.mapNotNull { fogCard(it) }?.take(FogCard.MAX) ?: emptyList()
+        // cards on their own add no distance fog
+        val d = SceneValues.num(m["density"], if (cards.isEmpty()) 0.05f else 0f).coerceIn(0f, 10f)
         val height = SceneValues.num(m["height"], 0f).coerceIn(0f, 10f)
         val mist = SceneValues.num(m["mist"], 0f).coerceIn(0f, 1f)
-        if (d <= 0f && height <= 0f && mist <= 0f) return null
+        if (d <= 0f && height <= 0f && mist <= 0f && cards.isEmpty()) return null
         val c = SceneValues.color(m["color"], floatArrayOf(0f, 0f, 0f, 1f))
         val mode = when ((m["mode"] as? String)?.lowercase()) {
             "exp" -> SceneFog.EXP
@@ -650,7 +673,22 @@ object SceneParser {
             floatArrayOf(c[0], c[1], c[2]), d, mode, start, end, height,
             SceneValues.num(m["heightBase"], 0f).coerceIn(-100000f, 100000f),
             SceneValues.num(m["heightFalloff"], 0.2f).coerceIn(0.001f, 10f),
-            mist
+            mist,
+            (m["vertex"] as? Boolean) == true,
+            cards
+        )
+    }
+
+    private fun fogCard(v: Any?): FogCard? {
+        val m = v as? Map<*, *> ?: return null
+        val p = m["pos"] as? List<*> ?: return null
+        if (p.size < 3) return null
+        val c = SceneValues.color(m["color"], floatArrayOf(0.75f, 0.78f, 0.82f, 1f))
+        return FogCard(
+            SceneValues.num(p[0], 0f), SceneValues.num(p[1], 0f), SceneValues.num(p[2], 0f),
+            SceneValues.num(m["size"], 4f).coerceIn(0.1f, 200f),
+            c[0], c[1], c[2],
+            SceneValues.num(m["alpha"], 0.25f).coerceIn(0f, 1f)
         )
     }
 

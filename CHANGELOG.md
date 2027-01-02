@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta59
+
+- **New:** vertex fog for games, a cheaper kind of fog. Off by default.
+- **New:** fog cards, soft patches of fog you can place in a scene. Off by default.
+
 ## 12.3.0beta58
 
 - **Fixed:** loading a project's files no longer holds several copies of the whole project in memory at once.

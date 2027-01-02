@@ -576,8 +576,8 @@ internal class Scene3dRenderer(
         if (palCap >= 0) return palCap
         val v = IntArray(1)
         GLES20.glGetIntegerv(GLES20.GL_MAX_VERTEX_UNIFORM_VECTORS, v, 0)
-        // 12.2.0 beta 94: the vertex shader also holds the sun matrix and its push now (5 more vectors), so the reserve is 24
-        palCap = ((v[0] - 24) / 3).coerceIn(0, Skeleton.MAX_PALETTE)
+        // the reserve covers the matrices, the sun shadow numbers and the vertex fog numbers
+        palCap = ((v[0] - 32) / 3).coerceIn(0, Skeleton.MAX_PALETTE)
         return palCap
     }
 
@@ -1738,6 +1738,15 @@ internal class Scene3dRenderer(
             GLES20.glDepthMask(true)
         }
         endCut()
+        val cardFog = fogOf(state, fx)
+        if (cardFog != null && cardFog.cards.isNotEmpty()) {
+            unbindVao()
+            dsVbo = -1
+            dsIbo = -1
+            dsLocs = null
+            drawFogCards(cardFog, frame, depthBuffer)
+            culling = false
+        }
         if (particleCount > 0) {
             // 12.2.0 beta 117: the particles, in one batch, after everything else and before the glow. The renderer uses its own program and
             // buffers, so the draw cache and the vertex array are let go first, and culling is left off
@@ -1817,6 +1826,33 @@ internal class Scene3dRenderer(
 
     private val particleDraw = ParticleDraw(ParticleCaps.HARD_TOTAL)
     private val particleRenderer = ParticleRenderer()
+    private var cardDraw: ParticleDraw? = null
+
+    /** 12.3.0 beta 59: fog cards are drawn as soft particles that stand still. One fades out as the camera gets close to it. */
+    private fun drawFogCards(fog: SceneFog, frame: SceneFrame, depthBuffer: Boolean) {
+        val out = cardDraw ?: ParticleDraw(FogCard.MAX).also { cardDraw = it }
+        var n = 0
+        for (c in fog.cards) {
+            if (n >= out.capacity) break
+            val dx = c.x - frame.pos[0]
+            val dy = c.y - frame.pos[1]
+            val dz = c.z - frame.pos[2]
+            val dist = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+            val a = c.alpha * ((dist - c.size * 0.25f) / (c.size * 0.5f)).coerceIn(0f, 1f)
+            if (a <= 0.004f) continue
+            out.x[n] = c.x; out.y[n] = c.y; out.z[n] = c.z
+            out.size[n] = c.size
+            out.rot[n] = 0f
+            out.color[n * 4] = c.r; out.color[n * 4 + 1] = c.g; out.color[n * 4 + 2] = c.b; out.color[n * 4 + 3] = a
+            out.shape[n] = ParticleShape.SOFT.ordinal
+            out.blend[n] = ParticleBlend.ALPHA.ordinal
+            out.sheet[n] = ParticleSheet.NONE.ordinal
+            out.frame[n] = 0
+            n++
+        }
+        out.n = n
+        particleRenderer.draw(out, n, frame, fog, depthBuffer)
+    }
     private var particleCount = 0
     private var particlesActive = false
     private var particleError: String? = null
@@ -3442,7 +3478,8 @@ internal class Scene3dRenderer(
     private fun setFog(l: Locs, state: SceneState, fx: SceneRender) {
         val fog = fogOf(state, fx)
         GLES20.glUniform4f(l.uFog, fog?.color?.get(0) ?: 0f, fog?.color?.get(1) ?: 0f, fog?.color?.get(2) ?: 0f, fog?.density ?: 0f)
-        GLES20.glUniform4f(l.uFogP, fog?.mode?.toFloat() ?: 0f, fog?.start ?: 0f, if (fog != null) 1f / (fog.end - fog.start).coerceAtLeast(0.1f) else 0f, fx.tonemap.toFloat())
+        val fogMode = (fog?.mode ?: 0) + (if (fog?.vertex == true) 10 else 0)
+        GLES20.glUniform4f(l.uFogP, fogMode.toFloat(), fog?.start ?: 0f, if (fog != null) 1f / (fog.end - fog.start).coerceAtLeast(0.1f) else 0f, fx.tonemap.toFloat())
         GLES20.glUniform4f(l.uFogH, fog?.height ?: 0f, fog?.heightBase ?: 0f, fog?.heightFalloff ?: 0f, fx.exposure - 1f)
         // 12.3.0 beta 51: ground mist drifts, so a scene with it is drawn every frame
         val mist = fog?.mist ?: 0f

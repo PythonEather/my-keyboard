@@ -20,6 +20,7 @@ internal object Scene3dShaders {
         sb.append("uniform mat4 uViewProj;\nuniform mat4 uModel;\nuniform mat3 uNormalMat;\nvarying vec3 vWorld;\nvarying vec3 vNormal;\nvarying vec2 vUv;\nuniform vec2 uUvOff;\n")
         // 12.2.0 beta 94: the sun shadow coordinate is worked out for each vertex and interpolated, not for each pixel
         if (shadow) sb.append("uniform mat4 uShadowMat;\nuniform float uShadowOff;\nvarying vec3 vShadowP;\nvarying vec3 vShadowD;\n")
+        if (shadow) sb.append(VFOG_DECL.replace("OUT", "varying"))
         sb.append("void main() {\n")
         sb.append("  vec4 lp = vec4(aPos, 1.0);\n  vec3 ln = aNormal;\n")
         if (skin) sb.append(
@@ -37,6 +38,7 @@ internal object Scene3dShaders {
         )
         sb.append("  vec4 w = uModel * lp;\n  vWorld = w.xyz;\n")
         if (shadow) sb.append("  vec3 nw = uNormalMat * ln;\n  vNormal = nw;\n").append(SHADOW_COORD) else sb.append("  vNormal = uNormalMat * ln;\n")
+        if (shadow) sb.append(VFOG_MAIN)
         sb.append("  vUv = aUv + uUvOff;\n  gl_Position = uViewProj * w;\n}\n")
         return sb.toString()
     }
@@ -58,6 +60,16 @@ internal object Scene3dShaders {
     vShadowD = vec3(0.0);
   }
 """
+
+    /**
+     * 12.3.0 beta 59: vertex fog. kbFogKeep is worked out for each vertex when the fog mode has 10 added to it; -1 tells the fragment
+     * shader to work it out itself. A phone without highp in the fragment shader always does the latter (the uniforms would not match).
+     */
+    private val VFOG_DECL: String
+        get() = "OUT float vFogK;\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nuniform vec4 uFog;\nuniform vec3 uCamPos;\n" + FOG_FN + "#endif\n"
+
+    private const val VFOG_MAIN = "  vFogK = -1.0;\n#ifdef GL_FRAGMENT_PRECISION_HIGH\n" +
+        "  if (uFogP.x > 9.5) vFogK = kbFogKeep(uFog.a, uCamPos, w.xyz);\n#endif\n"
 
     /**
      * 12.2.0 beta 94: the shadow pass of a surface with an alpha cut (leaves, fences): the same packed depth, but a pixel the picture makes
@@ -112,8 +124,9 @@ float kbFogKeep(float density, vec3 eye, vec3 world) {
   float dist = length(eye - world);
   float t = density * dist;
   float keep;
-  if (uFogP.x < 0.5) keep = exp(-t * t);
-  else if (uFogP.x < 1.5) keep = exp(-t);
+  float mode = uFogP.x > 9.5 ? uFogP.x - 10.0 : uFogP.x;
+  if (mode < 0.5) keep = exp(-t * t);
+  else if (mode < 1.5) keep = exp(-t);
   else keep = 1.0 - step(0.0000001, density) * clamp((dist - uFogP.y) * uFogP.z, 0.0, 1.0);
   if (uFogH.x > 0.0) {
     // exponential height fog added up along the line from the eye to the surface
@@ -196,6 +209,7 @@ varying vec3 vNormal;
 varying vec2 vUv;
 varying vec3 vShadowP;
 varying vec3 vShadowD;
+varying float vFogK;
 uniform vec3 uCamPos;
 uniform vec3 uAmbient;
 uniform vec4 uFog;
@@ -317,7 +331,7 @@ void main() {
   }
   col += uEmissive;
   if (uUnlit < 0.5) col = kbTone(col);
-  float fogK = kbFogKeep(uFog.a, uCamPos, vWorld);
+  float fogK = vFogK >= 0.0 ? vFogK : kbFogKeep(uFog.a, uCamPos, vWorld);
   col = mix(kbFogColor(uFog.rgb, uCamPos, vWorld), col, fogK);
   gl_FragColor = vec4(col * base.a, base.a);
 }
@@ -411,7 +425,7 @@ void main() {
   mediump vec3 em = uEmissive;
   col += em;
   if (uUnlit < 0.5) col = kbTone(col);
-  float fogK = kbFogKeep(uFog.a, uCamPos, vWorld);
+  float fogK = vFogK >= 0.0 ? vFogK : kbFogKeep(uFog.a, uCamPos, vWorld);
   mediump float fk = fogK;
   mediump vec3 fogRgb = kbFogColor(uFog.rgb, uCamPos, vWorld);
   col = mix(fogRgb, col, fk);
@@ -462,12 +476,12 @@ out vec3 vShadowD;
 flat out vec4 vColor;
 flat out vec3 vEmissive;
 flat out vec2 vSpec;
-void main() {
+${VFOG_DECL.replace("OUT", "out")}void main() {
   vec4 w = mat4(iM0, iM1, iM2, iM3) * vec4(aPos, 1.0);
   vWorld = w.xyz;
   vec3 nw = mat3(iN0, iN1, iN2) * aNormal;
   vNormal = nw;
-$SHADOW_COORD  vUv = aUv;
+$SHADOW_COORD$VFOG_MAIN  vUv = aUv;
   vColor = iColor;
   vEmissive = iEmSpec.rgb;
   vSpec = vec2(iEmSpec.a, iShin);
@@ -496,6 +510,7 @@ $SHADOW_COORD  vUv = aUv;
         .replace("varying vec2 vUv;", "in vec2 vUv;")
         .replace("varying vec3 vShadowP;", "in vec3 vShadowP;")
         .replace("varying vec3 vShadowD;", "in vec3 vShadowD;")
+        .replace("varying float vFogK;", "in float vFogK;")
         .replace("uniform vec4 uColor;", "flat in vec4 vColor;")
         .replace("uniform vec3 uEmissive;", "flat in vec3 vEmissive;")
         .replace("uniform vec2 uSpec;", "flat in vec2 vSpec;")

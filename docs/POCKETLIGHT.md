@@ -1281,6 +1281,15 @@ feet are, and it turns to face the camera while staying upright. Models in front
 - Scene option `edgeShine` (0 to 1), **Shine at edges** in the World panel: stronger highlights at grazing angles. Blinn-Phong lighting only.
 - `fog.mist` (0 to 1), **Ground mist** in the fog settings: drifting mist about 1.25 units deep above `fog.heightBase`. It needs fog switched on and redraws the scene every frame.
 
+## 12.3.0 beta 59: vertex fog and fog cards
+
+Both are off unless a game turns them on. Set them inside `fog`, in a scene file or in `kb.scene`.
+
+- `fog.vertex = true` (**Vertex fog** in the fog settings): fog is worked out at the corners of triangles, which costs the graphics chip less. Very large triangles can look uneven. A shader file built on the engine's lighting follows it too.
+- `fog.cards`: up to 64 soft see-through patches that face the camera and fade out when you get close. Each is `{pos = {x, y, z}, size = 8, color = {0.75, 0.78, 0.82}, alpha = 0.25}`. With cards and no `density`, there is no distance fog. In the Studio, **Fog cards** places six around the middle of the map.
+- Big overlapping cards cost the graphics chip a lot, so use few.
+- Check with `kb.supports("vertexFog")` and `kb.supports("fogCards")`.
+
 ## 12.3.0 beta 51: object changes in a game made by code
 
 - In the Studio, a change to an object of a scene that the game's code makes is kept in `studio/objects.json`: position, rotation, size, visibility, parent, material, added and deleted objects. Press **Save**.
