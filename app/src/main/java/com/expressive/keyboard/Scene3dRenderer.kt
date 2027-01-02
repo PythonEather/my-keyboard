@@ -315,6 +315,8 @@ internal class Scene3dRenderer(
         var first = 0
         var seenCount = 0
         var total = 0
+        /** Instances at the start of the group that are outside the shadow box: the shadow pass leaves them out. */
+        var shadowSkip = 0
         /** 12.1.0 beta 14 (see-through steps only): true = its items are drawn one by one, in this place of the order. */
         var plain = false
         /** 12.2.0 beta 60: which record of the material buffer holds this group's settings this frame. */
@@ -2122,6 +2124,9 @@ internal class Scene3dRenderer(
         var breaks = 0
         var frame = 0
         var cluster: Cluster? = null
+        /** The drawing copy and model last examined: a copy is replaced, never edited, when its object changes. */
+        var obj: SceneObject? = null
+        var gpu: GpuModel? = null
     }
 
     private data class MergeKey(
@@ -2172,6 +2177,9 @@ internal class Scene3dRenderer(
         h = mix(h, m.alphaCut ?: -1f)
         h = mix(h, m.reflect ?: -1f)
         h = mix(h, m.envMap?.hashCode() ?: -1)
+        h = mix(h, m.normalMap?.hashCode() ?: -1)
+        h = mix(h, m.ormMap?.hashCode() ?: -1)
+        h = mix(h, m.emissiveMap?.hashCode() ?: -1)
         h = mix(h, m.matcap?.hashCode() ?: -1)
         h = mix(h, m.scroll?.contentHashCode() ?: -1)
         h = mix(h, m.dropShadow?.hashCode() ?: -1)
@@ -2187,7 +2195,7 @@ internal class Scene3dRenderer(
         val e = ov.emissive ?: m?.emissive ?: NO_EMISSIVE
         val own = ov.texture
         val tex = when {
-            own == null -> p.texture
+            own == null -> if (ov.color != null && m?.palette == true) null else p.texture
             own.isEmpty() -> null
             else -> texSpec(own)
         }
@@ -2201,6 +2209,7 @@ internal class Scene3dRenderer(
         val ov = o.material
         if (gpu.sprite || gpu.skeleton != null || ov.shader != null || (ov.mirror ?: 0f) > 0f || gpu.parts.isEmpty()) return false
         if (ov.matcap == true || ov.scroll != null) return false
+        if (!ov.normalMap.isNullOrEmpty() || !ov.ormMap.isNullOrEmpty() || !ov.emissiveMap.isNullOrEmpty()) return false
         if (!ov.envMap.isNullOrEmpty() && (ov.reflect ?: 0f) > 0f) return false
         // 12.3.0 beta 50: with flat shadows, things that cast none stay out of the merged buffers, so a merged floor never casts onto itself
         if (flatShadows) {
@@ -2279,8 +2288,12 @@ internal class Scene3dRenderer(
             if (!o.visible) continue
             val gpu = models[o.model] ?: continue
             val rec = mergeRecs.getOrPut(o.id) { MergeRec() }
-            val sig = mergeSig(o, gpu)
             rec.frame = mergeFrame
+            // the same copy and model as last frame: nothing to work out
+            val same = o === rec.obj && gpu === rec.gpu
+            rec.obj = o
+            rec.gpu = gpu
+            val sig = if (same) rec.sig else mergeSig(o, gpu)
             if (sig != rec.sig) {
                 rec.sig = sig
                 rec.still = 0
@@ -2512,13 +2525,13 @@ internal class Scene3dRenderer(
         /** 12.2.0 beta 99: kept after the game screen is closed, so that a report made afterwards still has it. */
         @Volatile var stageLine: String? = null
         /** 12.2.0 beta 97: a part with more vertices than this is not merged (its CPU copy is not kept). */
-        /** 12.2.0 beta 100: off. On a phone it merged next to nothing, and looking for changes cost about 4 ms of every frame. */
-        private const val MERGE_ON = false
-        private const val MERGE_PART_VERTS = 600
+        /** 12.3.0 beta 53: on again. Only an object that a patch replaced is examined again (see updateMerge); beta 100 had turned it off. */
+        private const val MERGE_ON = true
+        private const val MERGE_PART_VERTS = 1000
         private const val MERGE_STILL = 45
         private const val MERGE_EVERY = 30
-        private const val MERGE_CELL = 6f
-        private const val MERGE_MIN_SAVED = 4
+        private const val MERGE_CELL = 12f
+        private const val MERGE_MIN_SAVED = 2
         private const val MERGE_INSTANCED_FROM = 8
         private const val MERGE_VERTS_PER_PASS = 20000
         /** 12.2.0 beta 60: where the settings of the instanced groups come from now, for the diagnostic report. */
@@ -2992,12 +3005,16 @@ internal class Scene3dRenderer(
             g.first = cursor
             var n = 0
             val items = g.items
-            for (j in 0 until items.size) {
-                val s = items[j]
-                s.inGroup = true
-                if (!s.seen) continue
-                InstanceLayout.write(instData, (cursor + n) * InstanceLayout.FLOATS, s.model, s.normal, s.color, s.emissive, s.specular, s.shininess)
-                n++
+            // in view: first the ones that cast no shadow into the box, then the ones that do
+            for (pass in 0..1) {
+                for (j in 0 until items.size) {
+                    val s = items[j]
+                    s.inGroup = true
+                    if (!s.seen || s.inSun != (pass == 1)) continue
+                    InstanceLayout.write(instData, (cursor + n) * InstanceLayout.FLOATS, s.model, s.normal, s.color, s.emissive, s.specular, s.shininess)
+                    n++
+                }
+                if (pass == 0) g.shadowSkip = n
             }
             g.seenCount = n
             for (j in 0 until items.size) {
@@ -3180,11 +3197,11 @@ internal class Scene3dRenderer(
         }
     }
 
-    private fun drawGroup(g: InstGroup, count: Int) {
+    private fun drawGroup(g: InstGroup, count: Int, from: Int = 0) {
         val p = g.part
         val setup = bindInstVao(p)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, instVbo)
-        val base = g.first * InstanceLayout.BYTES
+        val base = (g.first + from) * InstanceLayout.BYTES
         for (k in InstanceLayout.LOCS.indices) {
             GLES20.glVertexAttribPointer(InstanceLayout.LOCS[k], InstanceLayout.SIZES[k], GLES20.GL_FLOAT, false, InstanceLayout.BYTES, base + InstanceLayout.OFFSETS[k] * 4)
         }
@@ -3218,7 +3235,7 @@ internal class Scene3dRenderer(
                 if (tex != null) bindTexture(tex, instDepthCutLocs.uTex, 1)
             }
             c = applyCull(g.doubleSided, c)
-            drawGroup(g, g.total)
+            if (g.total > g.shadowSkip) drawGroup(g, g.total - g.shadowSkip, g.shadowSkip)
         }
         instEnd()
         GLES20.glUseProgram(depthProgram)

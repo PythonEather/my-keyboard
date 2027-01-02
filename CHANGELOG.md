@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta53
+
+- **Changed:** still objects in 3D games are merged into shared buffers again, so different small models with matching materials need fewer draw calls. Only objects that change are examined again.
+- **Fixed:** batched objects outside the shadow area are no longer drawn into the shadow.
+
 ## 12.3.0beta52
 
 - **Fixed:** editing a scene no longer turns into a slideshow. The project was read from scratch several times after every change, and the whole scene was copied on every step. World sliders now save after you let go.
