@@ -42,6 +42,15 @@ internal object BetaPrefs {
     /** 12.3.0 beta 10: full-screen Lua games back inside the keyboard's process. Off by default. */
     const val LEGACY_GAME_PROCESS = "legacy_game_process"
     const val GL_TIER = "gl_tier"
+    /** 12.3.0 beta 57: which view GL layers use: "auto", "surface", "top" or "texture". */
+    const val GL_VIEW = "gl_view_mode"
+    /** 12.3.0 beta 57: 3D frame rate: "game", "60" or "30". */
+    const val GL_FRAME_RATE = "gl_frame_rate"
+    /** 12.3.0 beta 57: SurfaceView layers take vsync on their own thread. On by default. */
+    const val GL_OWN_VSYNC = "gl_own_vsync"
+    /** 12.3.0 beta 57: timers of a game that runs in its own process do not run in the keyboard. On by default. */
+    const val HOLD_GAME_TIMERS = "hold_game_timers"
+    private const val GAME_PLUGINS = "game_process_plugins"
     /** 12.2.0 beta 36: PocketLight scenes (3D layers made by kb.scene) are always drawn at 100% resolution: layer scale 1 and no resolution step down. Off by default. */
     const val SCENE_FULL_RES = "scene_full_res"
     /** 12.2.0 beta 63: Snippets (the person's own text shortcuts in the suggestion strip). On by default; with none saved it does nothing. */
@@ -230,6 +239,17 @@ internal object BetaPrefs {
     val glTier: String get() = sp?.getString(GL_TIER, "auto") ?: "auto"
     /** 12.2.0 beta 36: see [SCENE_FULL_RES]. Read on every frame of a scene layer, so it is one preference lookup and nothing more. */
     val sceneFullRes: Boolean get() = b(SCENE_FULL_RES, false)
+    val glView: String get() = sp?.getString(GL_VIEW, "auto") ?: "auto"
+    val glFrameRate: String get() = sp?.getString(GL_FRAME_RATE, "game") ?: "game"
+    val glOwnVsync: Boolean get() = b(GL_OWN_VSYNC, true)
+    val holdGameTimers: Boolean get() = b(HOLD_GAME_TIMERS, true)
+    fun isGamePlugin(id: String): Boolean = sp?.getStringSet(GAME_PLUGINS, null)?.contains(id) == true
+    fun addGamePlugin(context: Context, id: String) {
+        if (isGamePlugin(id)) return
+        val next = HashSet(prefs(context).getStringSet(GAME_PLUGINS, null) ?: emptySet<String>())
+        next.add(id)
+        prefs(context).edit().putStringSet(GAME_PLUGINS, next).apply()
+    }
     /** 12.1.0 alpha 22: "is the field empty" is asked on the helper thread, and picking a suggestion does not ask the app what stands before the cursor when the keyboard already knows. Alpha 23: the word before the previous one is asked on the helper thread, and the shortcut check on a space waits at most 40 ms. Always on since 12.1.0 beta 29. */
     val fieldWaitsOffMain: Boolean get() = true
     /** 12.1.0 alpha 22: the check of the input-method subtype when a field opens (two calls to Android) runs on a background thread. Always on since 12.1.0 beta 29. */

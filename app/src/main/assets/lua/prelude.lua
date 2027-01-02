@@ -197,6 +197,24 @@ do
     local function corner(c, size)
         return c.x < 0 and size.width + c.x - c.w or c.x, c.y < 0 and size.height + c.y - c.h or c.y
     end
+    -- 12.3.0 beta 57: the knobs of sticks and sliders are a group of their own inside the controls' group, so that
+    -- moving one sends only the knobs again
+    local function moves(c) return c.kind == "stick" or c.kind == "slider" end
+    function Kit:drawKnobs()
+        if not self.running then return end
+        local size, out = kb.keyboardSize(), {}
+        for _, c in ipairs(self.list) do
+            local x, y = corner(c, size)
+            local cx, cy = x + c.w / 2, y + c.h / 2
+            if c.kind == "stick" then
+                local k = c.r * 0.45
+                out[#out + 1] = { type = "circle", x = cx + c.vx * (c.r - k) - k, y = cy + c.vy * (c.r - k) - k, w = k * 2, h = k * 2, color = "#C0FFFFFF" }
+            elseif c.kind == "slider" then
+                out[#out + 1] = { type = "circle", x = cx + c.vx * (c.w / 2 - 22) - 20, y = cy - 20, w = 40, h = 40, color = "#C0FFFFFF" }
+            end
+        end
+        if #out > 0 then kb.defineGroup(self.key .. "#knobs", out) end
+    end
     function Kit:draw()
         if not self.running then return end
         local size, out = kb.keyboardSize(), {}
@@ -211,20 +229,22 @@ do
             else
                 put({ type = "rect", x = x, y = y, w = c.w, h = c.h, radius = 12, color = c.kind == "pedal" and back or "#60000000" })
             end
-            if c.kind == "stick" then
-                local k = c.r * 0.45
-                put({ type = "circle", x = cx + c.vx * (c.r - k) - k, y = cy + c.vy * (c.r - k) - k, w = k * 2, h = k * 2, color = "#C0FFFFFF" })
-            elseif c.kind == "slider" then
-                put({ type = "circle", x = cx + c.vx * (c.w / 2 - 22) - 20, y = cy - 20, w = 40, h = 40, color = "#C0FFFFFF" })
-            elseif c.kind == "gauge" then
+            if c.kind == "gauge" then
                 local a = math.rad(135 + 270 * math.max(0, math.min(1, c.value / c.max)))
                 put({ type = "line", x = cx, y = cy, x2 = cx + math.cos(a) * c.r * 0.85, y2 = cy + math.sin(a) * c.r * 0.85, width = 3, color = "#FF5040" })
                 text(cx, cy + c.r * 0.45, math.floor(c.value + 0.5) .. " " .. c.label, 11)
-            else
+            elseif not moves(c) then
                 text(cx, cy, c.label)
             end
         end
+        for _, c in ipairs(self.list) do
+            if moves(c) then
+                put({ type = "group", key = self.key .. "#knobs" })
+                break
+            end
+        end
         kb.defineGroup(self.key, out)
+        self:drawKnobs()
     end
     local function move(c, e, size)
         local x, y = corner(c, size)
@@ -236,14 +256,16 @@ do
         end
     end
     function Kit:touch(e)
-        local size, changed = kb.keyboardSize(), false
+        local size, changed, knobs = kb.keyboardSize(), false, false
+        local function mark(c) if moves(c) then knobs = true else changed = true end end
         for _, c in ipairs(self.list) do
             if c.kind ~= "gauge" then
                 if e.type == "down" and not c.finger then
                     local x, y = corner(c, size)
                     if e.x >= x and e.x <= x + c.w and e.y >= y and e.y <= y + c.h then
-                        c.finger, changed = e.pointer, true
+                        c.finger = e.pointer
                         move(c, e, size)
+                        mark(c)
                         if c.press then c.press() end
                     end
                 elseif c.finger == e.pointer then
@@ -251,15 +273,15 @@ do
                     if e.type == "move" then
                         local vx, vy = c.vx, c.vy
                         move(c, e, size)
-                        if c.vx ~= vx or c.vy ~= vy then changed = true end
+                        if c.vx ~= vx or c.vy ~= vy then mark(c) end
                     else
                         c.finger, c.vx, c.vy = nil, 0, 0
-                        changed = true
+                        mark(c)
                     end
                 end
             end
         end
-        if changed then self:draw() end
+        if changed then self:draw() elseif knobs then self:drawKnobs() end
     end
     function Kit:down(id) return self.byId[id] ~= nil and self.byId[id].finger ~= nil end
     function Kit:value(id)
@@ -290,6 +312,7 @@ do
         for _, c in ipairs(self.list) do c.finger, c.vx, c.vy = nil, 0, 0 end
         kb.captureTouches(false)
         kb.removeGroup(self.key)
+        kb.removeGroup(self.key .. "#knobs")
     end
     kb.ui = { new = function(key) return setmetatable({ key = key or "ui", list = {}, byId = {} }, Kit) end }
 end

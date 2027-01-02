@@ -220,6 +220,36 @@ private fun DiagnosticsReports(settings: KeyboardSettings) {
             "Scenes made with kb.scene are always drawn at 100% resolution: the scale the game asked for counts as 1, and the resolution governor, the heat and the quality tier cannot lower it. Other 3D layers are not changed. Frames get longer on a weak phone, so use it to compare picture quality or to measure the real cost of full resolution. The report says when it is on",
             BetaPrefs.SCENE_FULL_RES, false
         )
+        // 12.3.0 beta 57: frame rate, view kind and vsync clock. A change rebuilds the keyboard's GL layers and restarts the pacing numbers
+        fun glChanged() {
+            GlPacing.reset()
+            GlSurfaceProbe.reset()
+            GlSupport.restartTick.intValue++
+        }
+        var rate by remember { mutableStateOf(BetaPrefs.glFrameRate) }
+        ChoiceItem(
+            Icons.Rounded.Speed, "3D frame rate",
+            "Game decides: a game can ask for 30 or 60 with kb.frameRate, otherwise 60. 60 or 30 here overrides every game. 30 is steadier for heavy scenes. The heat of the phone and the Low quality tier can still lower it. Scripts tick as before: only drawing changes",
+            listOf("game" to "Game decides", "60" to "60 fps", "30" to "30 fps"), rate,
+            { rate = it; BetaPrefs.setString(context, BetaPrefs.GL_FRAME_RATE, it); glChanged() }
+        )
+        var view by remember { mutableStateOf(BetaPrefs.glView) }
+        ChoiceItem(
+            Icons.Rounded.Speed, "3D view (test)",
+            "Auto: SurfaceView in the full-screen game, TextureView inside the keyboard. Surface: SurfaceView behind the keys (it did not show before). Surface on top: SurfaceView above the keyboard window, it can cover the keys, for testing only. Texture: TextureView everywhere, except a game whose picture is turned. Close and reopen the keyboard or game after a change, then send a report",
+            listOf("auto" to "Auto", "surface" to "Surface", "top" to "Surface on top", "texture" to "Texture"), view,
+            { view = it; BetaPrefs.setString(context, BetaPrefs.GL_VIEW, it); glChanged() }
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Own vsync clock for SurfaceView",
+            "Drawing gets the screen refresh signal on its own thread, not through the main thread. Turn off to compare with the old clock. Takes effect when the game opens again",
+            BetaPrefs.GL_OWN_VSYNC, true, { glChanged() }
+        )
+        BetaToggle(
+            Icons.Rounded.Speed, "Hold game timers in the keyboard",
+            "After a full-screen game has run in its own process once, its timers stop running inside the keyboard. Timers started by its toolbar button, command or panel still run. Turn off if a game no longer opens by itself or its keyboard extras stop",
+            BetaPrefs.HOLD_GAME_TIMERS, true
+        )
     }
 
     // 12.1.0 beta 79: the rendering test switches became the default way or were removed; the profiler and the old game window stay

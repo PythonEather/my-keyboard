@@ -227,6 +227,18 @@ private fun classicSeedColorScheme(seed: Color, dark: Boolean): ColorScheme {
 
 /** A real Material 3 scheme (HCT, Google's material-color-utilities) from one seed colour. */
 fun seedColorScheme(seed: Color, dark: Boolean, style: String = "TONAL_SPOT", contrast: String = "STANDARD"): ColorScheme {
+    // 12.3.0 beta 57: the same input always gives the same colours, so each one is worked out once per process
+    val key = "${seed.toArgb()}|$dark|$style|$contrast"
+    seedSchemes[key]?.let { return it }
+    val made = buildSeedColorScheme(seed, dark, style, contrast)
+    if (seedSchemes.size >= 32) seedSchemes.clear()
+    seedSchemes[key] = made
+    return made
+}
+
+private val seedSchemes = java.util.concurrent.ConcurrentHashMap<String, ColorScheme>()
+
+private fun buildSeedColorScheme(seed: Color, dark: Boolean, style: String, contrast: String): ColorScheme {
     val hct = Hct.fromInt(seed.toArgb())
     val level = when (contrast) { "MEDIUM" -> 0.5; "HIGH" -> 1.0; else -> 0.0 }
     val s: DynamicScheme = when (style) {

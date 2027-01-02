@@ -1,25 +1,29 @@
 package com.expressive.keyboard
 
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
+import android.os.Process
 import android.view.Choreographer
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 /**
- * The display's vsync as a clock for the GL threads. A TextureView shows a new frame when the main thread draws its next UI frame, so a
- * frame that is ready at a random moment waits for that moment anyway, and sleeping to a frame rate makes the picture judder. A GL thread
- * waits here for the Choreographer tick (it comes on the main thread), draws, and the frame is ready for the next UI frame.
- * The Choreographer callback is posted only while a GL thread is waiting, so a paused or idle layer costs nothing.
+ * The display's vsync as a clock for the GL threads. A GL thread waits here for the Choreographer tick, draws, and the frame is ready for
+ * the next screen refresh. The Choreographer callback is posted only while a GL thread is waiting, so a paused or idle layer costs nothing.
+ *
+ * There are two clocks. The main one gets its tick on the main thread (a TextureView shows a frame when the main thread draws, so it stays
+ * with that). The own one (12.3.0 beta 57) gets it on a small thread of its own: a SurfaceView does not need the main thread to show a
+ * frame, so a busy main thread (a script tick, a garbage collection it waits on) cannot delay the signal through its message queue.
  */
-internal object GlVsync {
+internal class VsyncClock(handlerOf: () -> Handler) {
+    private val handler by lazy(handlerOf)
     private val lock = ReentrantLock()
     private val ticked = lock.newCondition()
     private var tick = 0L
     private var lastNs = 0L
     private var armed = false
-    private val main = Handler(Looper.getMainLooper())
     private val callback = Choreographer.FrameCallback { ts -> onFrame(ts) }
 
     /** The length of one display frame in ns, learned from the ticks (16.7 ms until the first ones arrive). */
@@ -29,7 +33,7 @@ internal object GlVsync {
 
     /**
      * Waits for the next vsync and returns its time on the System.nanoTime clock. Returns 0 when no vsync came within [timeoutMs]
-     * (the main thread is stuck or the display is off) or the thread was interrupted: the caller then falls back to a timed wait.
+     * (the thread of the clock is stuck or the display is off) or the thread was interrupted: the caller then falls back to a timed wait.
      */
     fun await(timeoutMs: Long): Long {
         lock.lock()
@@ -37,7 +41,8 @@ internal object GlVsync {
             val start = tick
             if (!armed) {
                 armed = true
-                main.post {
+                handler.post {
+                    // the Choreographer of the thread this runs on
                     val c = Choreographer.getInstance()
                     c.removeFrameCallback(callback)
                     c.postFrameCallback(callback)
@@ -70,4 +75,15 @@ internal object GlVsync {
             ticked.signalAll()
         }
     }
+}
+
+internal object GlVsync {
+    private val main = VsyncClock { Handler(Looper.getMainLooper()) }
+    private val own = VsyncClock {
+        val t = HandlerThread("gl-vsync", Process.THREAD_PRIORITY_DISPLAY)
+        t.start()
+        Handler(t.looper)
+    }
+
+    fun clock(ownThread: Boolean): VsyncClock = if (ownThread) own else main
 }

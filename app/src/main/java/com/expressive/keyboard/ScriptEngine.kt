@@ -754,6 +754,8 @@ object ScriptHost {
     /** Keyboard process: the plugin's game now runs elsewhere, so its timers, sounds and memory here are given up. */
     private fun suspendForGame(id: String) {
         val old = mods[id] ?: return
+        // 12.3.0 beta 57: remembered, so that its timers can be held in the keyboard from now on
+        appContext?.let { BetaPrefs.addGamePlugin(it, id) }
         stop(old)
         val next = LinkedHashMap(mods)
         next.remove(id)
@@ -845,6 +847,7 @@ object ScriptHost {
         m.timers.values.forEach(main::removeCallbacks)
         m.timers.clear()
         m.parked.clear()
+        GlSupport.gameFps.remove(m.plugin.id)
         m.players.values.forEach { runCatching { it.stop() } }
         m.players.clear()
         m.reverb.release()
@@ -1602,6 +1605,8 @@ object ScriptHost {
 
     /** 12.3.0 beta 10: what the person pressed, while its handler runs; kb.screenOpen keeps it for the game process. */
     private var trigger: GameTrigger? = null
+    /** 12.3.0 beta 57: a timer that came from the person's own action is running. */
+    private var userTimer = false
 
     private fun <T> withTrigger(t: GameTrigger?, block: () -> T): T {
         val old = trigger
@@ -2026,6 +2031,13 @@ object ScriptHost {
 
     /** A text file of the mod's archive (a map, an entity …); null if the mod has no such file. */
     private fun pluginText(ctx: Context, m: Mod, path: String): String? {
+        // 12.3.0 beta 57: a file kept as media is read as text straight from disk, without a trip through base64
+        val stored = m.plugin.files[path] ?: return null
+        if (stored.startsWith(PluginParser.MEDIA_MARK)) {
+            val f = PluginParser.mediaFile(ctx, m.plugin.id, stored) ?: throw IllegalArgumentException("file \"$path\" is missing")
+            require(f.length() <= WorldFiles.MAX_FILE_CHARS) { "file \"$path\" is larger than 4 MB" }
+            return f.readText(Charsets.UTF_8)
+        }
         val b64 = fileBase64(ctx, m, path) ?: return null
         val bytes = runCatching { android.util.Base64.decode(b64.substringAfter("base64,", b64), android.util.Base64.DEFAULT) }.getOrNull() ?: return null
         require(bytes.size <= WorldFiles.MAX_FILE_CHARS) { "file \"$path\" is larger than 4 MB" }
@@ -2686,12 +2698,20 @@ object ScriptHost {
         }
         // 12.1.0 beta 53: the PocketLight engine number of this app (docs/POCKETLIGHT.md). A plugin that needs more asks for it in "engine".
         def(kb, "engine") { PocketLightContract.ENGINE }
+        // 12.3.0 beta 57: kb.frameRate(30 or 60) asks for a 3D frame rate, another number takes the wish back; with no number it only reads
+        def(kb, "frameRate") { a ->
+            if (a.isNotEmpty()) {
+                val want = num(a, 0, 0.0).toInt()
+                if (want == 30 || want == 60) GlSupport.gameFps[id] = want else GlSupport.gameFps.remove(id)
+            }
+            GlSupport.gameFps[id] ?: 60
+        }
         // 12.1.0 beta 69: the quality tier in force now: "low", "medium" or "high" (it can change while the game runs)
         def(kb, "quality") { GlTier.current.id }
         def(kb, "supports") { a ->
             when (str(a, 0)) {
                 "shader", "postEffect" -> ModShaders.supported
-                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "terrainNormal", "terrainDig", "navBake", "qualityTiers", "uiKit", "positionalAudio", "saveData", "animMachine", "particles3d", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "sceneLod", "screenOrientation" -> true
+                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "terrainNormal", "terrainDig", "navBake", "qualityTiers", "uiKit", "frameRate", "positionalAudio", "saveData", "animMachine", "particles3d", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "sceneLod", "screenOrientation" -> true
                 "labelBlur" -> android.os.Build.VERSION.SDK_INT >= 31
                 "particles", "keyEffects", "pointer" -> true
                 "sensors" -> ModSensors.available(ctx)
@@ -2983,6 +3003,8 @@ object ScriptHost {
             require(mods.values.sumOf { it.timers.size } < MAX_TIMERS * 2) { "too many timers across all mods" }
             val delay = num(a, 1, 0.0).toLong().coerceIn(if (repeat) 50L else 0L, 24 * 3600_000L)
             val tid = m.nextTimer++
+            // 12.3.0 beta 57: a timer the person's own action started (button, command, panel), or started by such a timer
+            val fromUser = trigger != null || userTimer
             val r = object : Runnable {
                 override fun run() {
                     if (mods[id] !== m) return
@@ -2993,8 +3015,19 @@ object ScriptHost {
                         if (m.timers.containsKey(tid)) m.parked += this
                         return
                     }
+                    // 12.3.0 beta 57: the keyboard's copy of a full-screen game does not run the game's own timers
+                    if (!fromUser && !GameProc.isGame && id != studioPlugin && BetaPrefs.holdGameTimers && BetaPrefs.isGamePlugin(id)) {
+                        if (m.timers.containsKey(tid)) m.parked += this
+                        return
+                    }
                     if (!repeat) m.timers.remove(tid)
-                    exec(m, CALL_BUDGET_MS, "timer") { m.runtime.call(fn, emptyArray()) }
+                    val before = userTimer
+                    userTimer = fromUser
+                    try {
+                        exec(m, CALL_BUDGET_MS, "timer") { m.runtime.call(fn, emptyArray()) }
+                    } finally {
+                        userTimer = before
+                    }
                     if (repeat && m.timers.containsKey(tid)) main.postDelayed(this, delay)
                 }
             }

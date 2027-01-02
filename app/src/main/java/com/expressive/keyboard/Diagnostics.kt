@@ -376,6 +376,8 @@ internal object Diag {
             ShaderTimes.line()?.let { append(it).append('\n') }
             PluginPhysics.line()?.let { append(it).append('\n') }
             GlViewKind.line()?.let { append(it).append('\n') }
+            GlPacing.line()?.let { append(it).append('\n') }
+            GlSurfaceProbe.line()?.let { append(it).append('\n') }
             GameHost.line()?.let { append(it).append('\n') }
             DictLoadStats.lines().takeIf { it.isNotEmpty() }?.let { l ->
                 append("Word lists (this run):\n")

@@ -87,6 +87,9 @@ object GlSupport {
     /** Bumped whenever live uniforms or cached meshes change: a renderer with a static shader redraws only when this moves. */
     @Volatile var liveVersion = 0
 
+    /** 12.3.0 beta 57: the frame rate a game asked for with kb.frameRate, by plugin id. */
+    val gameFps = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
     /** 12.1.0 beta 9: while a kb.bench run is on, the scene numbers of every frame are added up here and saved in the run's line. */
     @Volatile @JvmField var benchOn = false
     private val benchLock = Any()
@@ -566,6 +569,10 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     private fun forcedFull(item: OverlayItem.Gl): Boolean = item.scene != null && BetaPrefs.sceneFullRes
     private fun scaleOf(item: OverlayItem.Gl): Float = if (forcedFull(item)) 1f else item.scale
     private var lastShownNs = 0L
+    // 12.3.0 beta 57: a SurfaceView shows frames without the main thread, so it can take its vsync on a thread of its own
+    private val ownClock = drawTarget !is SurfaceTexture && BetaPrefs.glOwnVsync
+    /** The loop passed over an idle stretch: the frames it did not draw then are not missed ones. */
+    private var idled = false
     // 12.2.0 beta 30: what the flight recorder (PerfRecorder) takes from each frame. Written and read on the GL thread only.
     /** Idle passes the loop made since the last drawn frame (nothing had changed, so it waited for the script). */
     private var skipRun = 0
@@ -861,6 +868,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
                 // 12.2.0 beta 30: lastShownNs stays. The old code reset it here, which dropped the frame after every idle pass from the 3D frame
                 // stats. The next frame's gap now says how long the scene stood still, and skipRun says how many passes that was.
                 skipRun++
+                idled = true
                 LockSupport.parkNanos(16_000_000L)
                 continue
             }
@@ -894,6 +902,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
                 )
             }
             lastShownNs = shown
+            GlPacing.frame(!changed, ownClock, effectiveFps(p.item))
             if (FrameCost.on) FrameCost.gl(cost)
             govern(p.item, cost)
             pace(effectiveFps(p.item))
@@ -911,24 +920,40 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
     private fun pace(fps: Int) {
         val target = 1_000_000_000L / max(1, fps)
         val now = System.nanoTime()
+        val clock = GlVsync.clock(ownClock)
+        val steady = due != 0L && !idled
+        idled = false
         due = if (due == 0L) now + target else due + target
-        if (due < now - target) due = now
-        val half = GlVsync.periodNs / 2
+        if (due < now - target) {
+            if (steady) GlPacing.missed((now - due) / clock.periodNs)
+            due = now
+        }
+        val half = clock.periodNs / 2
         while (alive && !paused) {
-            val v = GlVsync.await(80L)
+            val v = clock.await(80L)
             if (v == 0L) {
-                // no vsync (main thread stuck, display off): a plain timed wait, so the layer never stalls
+                // no vsync (clock thread stuck, display off): a plain timed wait, so the layer never stalls
+                GlPacing.timeout()
                 val left = due - System.nanoTime()
                 if (left > 0L) LockSupport.parkNanos(left)
                 return
             }
-            if (v >= due - half) return
+            if (v >= due - half) {
+                GlPacing.woke(System.nanoTime() - v)
+                if (steady) GlPacing.missed((v - due + half) / clock.periodNs)
+                return
+            }
         }
     }
 
     /** The mod's fps, lowered by the heat of the phone (unless the layer set autoQuality: false). */
     private fun effectiveFps(item: OverlayItem.Gl): Int {
-        val asked = 60   // beta 79: every 3D layer asks for 60 fps, whatever fps its plugin set
+        // beta 79: the fps field of a layer does not slow drawing. 12.3.0 beta 57: the Diagnostics setting decides; on "game" a game may ask with kb.frameRate
+        val asked = when (BetaPrefs.glFrameRate) {
+            "30" -> 30
+            "60" -> 60
+            else -> GlSupport.gameFps[item.pluginId.orEmpty()] ?: 60
+        }
         return if (item.auto) min(min(asked, GlThermal.fpsCap()), GlTier.current.fpsCap) else asked   // beta 69: the tier has a frame-rate ceiling too
     }
 
@@ -1736,6 +1761,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         val tSwap = System.nanoTime()
         val swapped = EGL14.eglSwapBuffers(display, surface)
         recSwapNs = System.nanoTime() - tSwap   // 12.2.0 beta 30: a swap that waits means the GPU is behind (PerfRecorder)
+        if (drawTarget !is SurfaceTexture) GlSurfaceProbe.swap(swapped)
         if (!swapped) {
             val err = EGL14.eglGetError()
             if (err == EGL14.EGL_BAD_SURFACE || err == EGL14.EGL_BAD_NATIVE_WINDOW || err == EGL14.EGL_CONTEXT_LOST) return false
@@ -2126,7 +2152,30 @@ internal class GlSurfaceView(context: Context) : SurfaceView(context), SurfaceHo
 
     override fun surfaceCreated(sh: SurfaceHolder) {}
 
+    /** 12.3.0 beta 57: true when this view was put above the window (the "on top" view setting). */
+    var onTop = false
+
+    /** 12.3.0 beta 57: where the view ended up and what stands around it, for the report. */
+    private fun probe(): String {
+        val wraps = StringBuilder()
+        var p: Any? = parent
+        while (p is View) {
+            val v: View = p
+            if (v.alpha < 1f || v.layerType != View.LAYER_TYPE_NONE) {
+                wraps.append(' ').append(v.javaClass.simpleName).append("(alpha ").append(v.alpha).append(", layer type ").append(v.layerType).append(')')
+            }
+            p = v.parent
+        }
+        val at = IntArray(2)
+        getLocationOnScreen(at)
+        val format = (rootView.layoutParams as? android.view.WindowManager.LayoutParams)?.format
+        return (if (onTop) "on top of the window" else "behind the window") + ", view " + width + "x" + height + " at " + at[0] + "," + at[1] +
+            ", shown " + isShown + ", surface valid " + holder.surface.isValid + ", window pixel format " + format +
+            ", parents with alpha or a layer:" + (if (wraps.isEmpty()) " none" else wraps.toString())
+    }
+
     override fun surfaceChanged(sh: SurfaceHolder, format: Int, w: Int, h: Int) {
+        postDelayed({ if (renderer != null) GlSurfaceProbe.view = probe() }, 600L)
         // the size of the surface follows the buffer size the renderer asked for, so it is not used as the size of the view
         if (renderer != null) return
         val r = GlRenderer(sh.surface, context.applicationContext) { bw, bh -> post { sh.setFixedSize(bw, bh) } }
@@ -2167,11 +2216,30 @@ internal fun BoxScope.GlItemLayer(item: OverlayItem.Gl) {
     if (GlTurn.hosts(item)) return
     val d = LocalDensity.current.density
     val place = if (item.w > 0f && item.h > 0f) Modifier.offset(item.x.dp, item.y.dp).size(item.w.dp, item.h.dp) else Modifier.matchParentSize()
+    // 12.3.0 beta 57: the view setting. "auto" = SurfaceView in the game screen, TextureView in the keyboard window (it did not show there, beta 23)
+    val mode = BetaPrefs.glView
+    val forced = mode == "surface" || mode == "top"
+    // a forced SurfaceView without alpha or rotation gets no graphics layer around it
+    val plain = forced && item.alpha >= 0.999f && item.rotation == 0f
     AndroidView<View>(
-        // 12.1.0 beta 28: a SurfaceView only in the game screen; in the keyboard window it does not show (beta 23), so layers there keep the TextureView.
-        // Beta 31: not in a game screen whose picture the app turns itself (a SurfaceView cannot be turned)
-        factory = { if (BetaPrefs.glSurfaceView && ScriptHost.screenInActivity && GameHost.pictureTurn == 0) GlSurfaceView(it) else GlTextureView(it) },
-        modifier = place.graphicsLayer {
+        // Beta 31: no SurfaceView in a game screen whose picture the app turns itself (a SurfaceView cannot be turned)
+        factory = {
+            val surface = when (mode) {
+                "texture" -> false
+                "surface", "top" -> true
+                else -> ScriptHost.screenInActivity
+            }
+            if (surface && GameHost.pictureTurn == 0) {
+                GlSurfaceView(it).also { v ->
+                    // must be set before the view is attached. Never in the game screen: it would cover the game's controls
+                    if (mode == "top" && !ScriptHost.screenInActivity) {
+                        v.setZOrderOnTop(true)
+                        v.onTop = true
+                    }
+                }
+            } else GlTextureView(it)
+        },
+        modifier = if (plain) place else place.graphicsLayer {
             alpha = item.alpha
             rotationZ = item.rotation
         },
