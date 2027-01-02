@@ -119,6 +119,20 @@ class World2dCore(val width: Int, val height: Int) {
     private val softPool = arrayOfNulls<Sprites>(POOL)
     private val props = ArrayList<Prop>()
 
+    // the kept sprites of the props without a parent, see stillProps
+    private var stillStamp = 0
+    private var keptStamp = -1
+    private val keptView = DoubleArray(12)
+    private val nowView = DoubleArray(12)
+    private var keptCount = 0
+    private var keptSoft = 0
+    private var keptRect = FloatArray(0)
+    private var keptUvs = FloatArray(0)
+    private var keptColors = FloatArray(0)
+    private var keptExtras = FloatArray(0)
+    private var keptDepths = FloatArray(0)
+    private var keptSofts = BooleanArray(0)
+
     private var fogOn = false
     /** per cell: 0 never seen, 1 seen before, 2 in sight now */
     private var fog = ByteArray(0)
@@ -177,6 +191,7 @@ class World2dCore(val width: Int, val height: Int) {
                     if (cell in solid.indices) { solid[cell] = on; mapVersion++ }
                 }
                 TERRAIN -> {
+                    stillStamp++
                     val cell = int()
                     val level = int()
                     val road = int() != 0
@@ -215,6 +230,7 @@ class World2dCore(val width: Int, val height: Int) {
                     u.bar = next()
                 }
                 PROP -> {
+                    stillStamp++
                     val p = prop(int())
                     p.alive = true
                     p.parent = int()
@@ -229,8 +245,12 @@ class World2dCore(val width: Int, val height: Int) {
                     p.sheet = if (p.flags and GLYPH != 0) sheet else sheet.coerceIn(1, MAX_SHEETS)
                     p.lift = next()
                 }
-                PROP_GONE -> prop(int()).alive = false
+                PROP_GONE -> {
+                    prop(int()).alive = false
+                    stillStamp++
+                }
                 SHEET -> {
+                    stillStamp++
                     val id = int()
                     val cols = int()
                     val rows = int()
@@ -288,6 +308,7 @@ class World2dCore(val width: Int, val height: Int) {
                     anims[id] = Anim(fps, loop, IntArray(int()) { int() })
                 }
                 FOG -> {
+                    stillStamp++
                     val on = int() != 0
                     val count = int()
                     sources = DoubleArray(count * 3) { next() }
@@ -483,7 +504,7 @@ class World2dCore(val width: Int, val height: Int) {
         }
         if (fogOn) {
             fogWait -= dt
-            if (fogWait <= 0.0) { fogWait = 0.2; look(); dirty = true }
+            if (fogWait <= 0.0) { fogWait = 0.2; look(); dirty = true; stillStamp++ }
         }
         val sprites = if (dirty || redraw) draw(view) else null
         dirty = false
@@ -558,14 +579,7 @@ class World2dCore(val width: Int, val height: Int) {
         u0: Float = 0f, v0: Float = 1f, u1: Float = 1f, v1: Float = 0f,
         angle: Double = 0.0, alpha: Float = 1f, sheet: Int = 1, soft: Boolean = false, add: Boolean = false, unlit: Boolean = false,
     ) {
-        if (count == depths.size) {
-            depths = depths.copyOf(count * 2)
-            rect = rect.copyOf(count * 8)
-            uvs = uvs.copyOf(count * 8)
-            colors = colors.copyOf(count * 8)
-            extras = extras.copyOf(count * 8)
-            softs = softs.copyOf(count * 2)
-        }
+        if (count == depths.size) grow()
         val a = count * 4
         rect[a] = x.toFloat(); rect[a + 1] = y.toFloat(); rect[a + 2] = w.toFloat(); rect[a + 3] = h.toFloat()
         uvs[a] = u0; uvs[a + 1] = v0; uvs[a + 2] = u1; uvs[a + 3] = v1
@@ -575,6 +589,16 @@ class World2dCore(val width: Int, val height: Int) {
         softs[count] = soft
         if (soft) softCount++
         count++
+    }
+
+    private fun grow() {
+        val room = depths.size * 2
+        depths = depths.copyOf(room)
+        rect = rect.copyOf(room * 4)
+        uvs = uvs.copyOf(room * 4)
+        colors = colors.copyOf(room * 4)
+        extras = extras.copyOf(room * 4)
+        softs = softs.copyOf(room)
     }
 
     private fun sheetReady(v: View, sheet: Int): Boolean = if (sheet == 1) v.atlas else sheetCols[sheet] > 0
@@ -661,58 +685,8 @@ class World2dCore(val width: Int, val height: Int) {
                 sprite(px - s * 0.4, top + s * 0.1, s * 0.8, s * 0.8, z, u.r, u.g, u.b, 2f, alpha = u.alpha, soft = soft)
             }
         }
-        for (p in props) {
-            if (!p.alive || p.alpha <= 0f) continue
-            val px: Double
-            val py: Double
-            var z: Double
-            val lifted: Double
-            val hill: Double
-            if (p.parent >= 0) {
-                val u = walkers.getOrNull(p.parent)
-                if (u == null || !u.alive || hidden(u)) continue
-                lifted = u.lift + p.lift
-                hill = groundAt(u.x, u.y)
-                px = screenX(v, u.x, u.y) + screenX(v, p.x, p.y)
-                py = screenY(v, u.x, u.y) + screenY(v, p.x, p.y) - (if (v.iso) u.size * t * 0.5 else 0.0) - (lifted + hill) * t
-                z = depthOf(v, u.x, u.y) - 0.001
-            } else {
-                if (p.flags and TOP == 0 && fogAt(p.x.toInt(), p.y.toInt()) != 2) continue
-                lifted = p.lift
-                hill = groundAt(p.x, p.y)
-                px = screenX(v, p.x, p.y)
-                py = screenY(v, p.x, p.y) - (lifted + hill) * t
-                z = depthOf(v, p.x, p.y)
-            }
-            val w = p.w * t
-            val h = p.h * t
-            val reach = Math.max(w, h)
-            if (Math.abs(px - v.camx) >= halfw + reach || Math.abs(py - v.camy) >= halfh + reach) continue
-            val shadowZ = if (hill > 0.0) z + 0.12 / (if (v.iso) width + height else height) else SHADOW_Z
-            z = if (p.flags and TOP != 0) -0.93 else z.coerceIn(-0.9, 0.92)
-            if (p.flags and GLYPH != 0) {
-                val lo = p.frame.toFloat()
-                val hi = p.sheet.toFloat()
-                sprite(px - w * 0.5, py - h * 0.5, w, h, z, p.r, p.g, p.b, 5f, lo, hi, lo, hi, p.angle, p.alpha, 1, p.alpha < 1f, false, true)
-                continue
-            }
-            val glow = p.flags and GLOW != 0
-            val soft = glow || p.flags and SOFT != 0 || p.alpha < 1f
-            val pictured = p.frame > 0 && sheetReady(v, p.sheet)
-            val kind = if (p.flags and RECT != 0) 0f else if (glow) 4f else 2f
-            if (p.flags and SHADOW != 0) {
-                val far = t * (0.1 + lifted)
-                val sx = px + v.sunx * far
-                val sy = py + lifted * t + v.suny * far
-                if (pictured) picture(v, sx, sy, w, h, shadowZ, p.frame, p.sheet, p.flags and FLIP != 0, 0f, 0f, 0f, p.angle, 0.38f * p.alpha, true)
-                else sprite(sx - w * 0.5, sy - h * 0.5, w, h, shadowZ, 0f, 0f, 0f, kind, angle = p.angle, alpha = 0.38f * p.alpha, soft = true)
-            }
-            if (pictured) {
-                picture(v, px, py, w, h, z, p.frame, p.sheet, p.flags and FLIP != 0, p.r, p.g, p.b, p.angle, p.alpha, soft, glow)
-            } else {
-                sprite(px - w * 0.5, py - h * 0.5, w, h, z, p.r, p.g, p.b, kind, angle = p.angle, alpha = p.alpha, soft = soft, add = glow, unlit = glow)
-            }
-        }
+        stillProps(v, halfw, halfh)
+        for (p in props) if (p.parent >= 0) drawProp(v, p, halfw, halfh)
         if (fogOn) drawFog(v)
         if (miniSize > 0.0 && miniN > 0) drawMini(v)
         val box = v.box
@@ -731,6 +705,112 @@ class World2dCore(val width: Int, val height: Int) {
         }
         if (count == softCount) sprite(0.0, 0.0, 0.001, 0.0, 0.0, 1f, 1f, 1f, 0f)   // an empty mesh is refused
         return publish()
+    }
+
+    /** 12.3.0 beta 56: props without a parent are drawn again only when one of them, the fog, the ground or the view changed. */
+    private fun stillProps(v: View, halfw: Double, halfh: Double) {
+        val now = nowView
+        now[0] = v.camx; now[1] = v.camy; now[2] = v.zoom; now[3] = v.vw; now[4] = v.vh; now[5] = v.tile
+        now[6] = if (v.iso) 1.0 else 0.0; now[7] = v.cols.toDouble(); now[8] = v.rows.toDouble()
+        now[9] = if (v.atlas) 1.0 else 0.0; now[10] = v.sunx; now[11] = v.suny
+        if (keptStamp == stillStamp && now.contentEquals(keptView)) {
+            putKept()
+            return
+        }
+        val from = count
+        val softFrom = softCount
+        for (p in props) if (p.parent < 0) drawProp(v, p, halfw, halfh)
+        keep(from, softCount - softFrom)
+        now.copyInto(keptView)
+        keptStamp = stillStamp
+    }
+
+    private fun keep(from: Int, soft: Int) {
+        val n = count - from
+        if (keptDepths.size < n) {
+            val room = depths.size
+            keptRect = FloatArray(room * 4)
+            keptUvs = FloatArray(room * 4)
+            keptColors = FloatArray(room * 4)
+            keptExtras = FloatArray(room * 4)
+            keptDepths = FloatArray(room)
+            keptSofts = BooleanArray(room)
+        }
+        System.arraycopy(rect, from * 4, keptRect, 0, n * 4)
+        System.arraycopy(uvs, from * 4, keptUvs, 0, n * 4)
+        System.arraycopy(colors, from * 4, keptColors, 0, n * 4)
+        System.arraycopy(extras, from * 4, keptExtras, 0, n * 4)
+        System.arraycopy(depths, from, keptDepths, 0, n)
+        System.arraycopy(softs, from, keptSofts, 0, n)
+        keptCount = n
+        keptSoft = soft
+    }
+
+    private fun putKept() {
+        val n = keptCount
+        while (count + n > depths.size) grow()
+        System.arraycopy(keptRect, 0, rect, count * 4, n * 4)
+        System.arraycopy(keptUvs, 0, uvs, count * 4, n * 4)
+        System.arraycopy(keptColors, 0, colors, count * 4, n * 4)
+        System.arraycopy(keptExtras, 0, extras, count * 4, n * 4)
+        System.arraycopy(keptDepths, 0, depths, count, n)
+        System.arraycopy(keptSofts, 0, softs, count, n)
+        count += n
+        softCount += keptSoft
+    }
+
+    private fun drawProp(v: View, p: Prop, halfw: Double, halfh: Double) {
+        val t = v.tile
+        if (!p.alive || p.alpha <= 0f) return
+        val px: Double
+        val py: Double
+        var z: Double
+        val lifted: Double
+        val hill: Double
+        if (p.parent >= 0) {
+            val u = walkers.getOrNull(p.parent)
+            if (u == null || !u.alive || hidden(u)) return
+            lifted = u.lift + p.lift
+            hill = groundAt(u.x, u.y)
+            px = screenX(v, u.x, u.y) + screenX(v, p.x, p.y)
+            py = screenY(v, u.x, u.y) + screenY(v, p.x, p.y) - (if (v.iso) u.size * t * 0.5 else 0.0) - (lifted + hill) * t
+            z = depthOf(v, u.x, u.y) - 0.001
+        } else {
+            if (p.flags and TOP == 0 && fogAt(p.x.toInt(), p.y.toInt()) != 2) return
+            lifted = p.lift
+            hill = groundAt(p.x, p.y)
+            px = screenX(v, p.x, p.y)
+            py = screenY(v, p.x, p.y) - (lifted + hill) * t
+            z = depthOf(v, p.x, p.y)
+        }
+        val w = p.w * t
+        val h = p.h * t
+        val reach = Math.max(w, h)
+        if (Math.abs(px - v.camx) >= halfw + reach || Math.abs(py - v.camy) >= halfh + reach) return
+        val shadowZ = if (hill > 0.0) z + 0.12 / (if (v.iso) width + height else height) else SHADOW_Z
+        z = if (p.flags and TOP != 0) -0.93 else z.coerceIn(-0.9, 0.92)
+        if (p.flags and GLYPH != 0) {
+            val lo = p.frame.toFloat()
+            val hi = p.sheet.toFloat()
+            sprite(px - w * 0.5, py - h * 0.5, w, h, z, p.r, p.g, p.b, 5f, lo, hi, lo, hi, p.angle, p.alpha, 1, p.alpha < 1f, false, true)
+            return
+        }
+        val glow = p.flags and GLOW != 0
+        val soft = glow || p.flags and SOFT != 0 || p.alpha < 1f
+        val pictured = p.frame > 0 && sheetReady(v, p.sheet)
+        val kind = if (p.flags and RECT != 0) 0f else if (glow) 4f else 2f
+        if (p.flags and SHADOW != 0) {
+            val far = t * (0.1 + lifted)
+            val sx = px + v.sunx * far
+            val sy = py + lifted * t + v.suny * far
+            if (pictured) picture(v, sx, sy, w, h, shadowZ, p.frame, p.sheet, p.flags and FLIP != 0, 0f, 0f, 0f, p.angle, 0.38f * p.alpha, true)
+            else sprite(sx - w * 0.5, sy - h * 0.5, w, h, shadowZ, 0f, 0f, 0f, kind, angle = p.angle, alpha = 0.38f * p.alpha, soft = true)
+        }
+        if (pictured) {
+            picture(v, px, py, w, h, z, p.frame, p.sheet, p.flags and FLIP != 0, p.r, p.g, p.b, p.angle, p.alpha, soft, glow)
+        } else {
+            sprite(px - w * 0.5, py - h * 0.5, w, h, z, p.r, p.g, p.b, kind, angle = p.angle, alpha = p.alpha, soft = soft, add = glow, unlit = glow)
+        }
     }
 
     /** Dark tiles over what is not in sight: black where never seen, half dark where seen before. */

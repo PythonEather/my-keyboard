@@ -58,13 +58,22 @@ internal class ObjMemo {
     var reach = 0f
         private set
 
-    /** [b] is the model's box (min xyz, max xyz), [grow] the share of its longest side added around it for the view tests. */
-    fun update(pos: FloatArray, rot: FloatArray, scale: FloatArray, b: FloatArray, grow: Float) {
+    /** 12.3.0 beta 56: the block of space this object was filed in while out of view; dropped when it changes. */
+    var cell: CullCell? = null
+
+    /** True when the remembered matrices and sphere still belong to these values. */
+    fun same(pos: FloatArray, rot: FloatArray, scale: FloatArray, b: FloatArray): Boolean {
         val k = key
-        if (box === b &&
+        return box === b &&
             k[0] == pos[0] && k[1] == pos[1] && k[2] == pos[2] && k[3] == rot[0] && k[4] == rot[1] && k[5] == rot[2] &&
             k[6] == scale[0] && k[7] == scale[1] && k[8] == scale[2]
-        ) return
+    }
+
+    /** [b] is the model's box (min xyz, max xyz), [grow] the share of its longest side added around it for the view tests. */
+    fun update(pos: FloatArray, rot: FloatArray, scale: FloatArray, b: FloatArray, grow: Float) {
+        if (same(pos, rot, scale, b)) return
+        val k = key
+        cell = null
         box = b
         k[0] = pos[0]; k[1] = pos[1]; k[2] = pos[2]; k[3] = rot[0]; k[4] = rot[1]; k[5] = rot[2]
         k[6] = scale[0]; k[7] = scale[1]; k[8] = scale[2]

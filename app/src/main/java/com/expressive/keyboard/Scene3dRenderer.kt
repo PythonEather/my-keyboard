@@ -367,6 +367,7 @@ internal class Scene3dRenderer(
     private val frustum = Frustum()
     /** 12.2.0 beta 94: the box of the sun's shadow map, as a view, to tell which objects can cast into it. */
     private val sunFrustum = Frustum()
+    private val cullCells = CullCells()
     /** 12.2.0 beta 94: -1 not looked up yet this frame, 0 there is no mirror floor, 1 there is one. */
     private var mirrorFloorSeen = -1
     /** 12.1.0 beta 22: read when the 3D program is built (see ensureProgram), so a scene never changes its look in the middle of a run. */
@@ -1942,6 +1943,7 @@ internal class Scene3dRenderer(
         mirrorFloorSeen = -1
         if (sunBox != null) sunFrustum.set(sunBox)
         if (cull) frustum.set(frame.viewProj)
+        cullCells.nextFrame()
         var moving = false
         var used = 0
         val cam = frame.pos
@@ -1975,6 +1977,14 @@ internal class Scene3dRenderer(
             val pad = if (sk != null) 0.6f else 0.02f
             // rewrite step 1: matrices and spheres are remembered in the object and worked out again only when it moves or changes model
             val memo = o.memo ?: ObjMemo().also { o.memo = it }
+            // 12.3.0 beta 56: an unchanged object in a block that is wholly out of view needs no tests of its own
+            val cell = memo.cell
+            if (cull && cell != null && memo.same(o.pos, o.rot, o.scale, gpu.bounds) &&
+                cullCells.outside(cell, frustum, if (sunBox != null) sunFrustum else null) && !(depthBuffer && mirrorFloorExists(state))
+            ) {
+                stages.outOfView++
+                continue
+            }
             var turn = o.rot
             if (gpu.sprite) {
                 spriteRot[0] = o.rot[0]; spriteRot[1] = spriteYaw; spriteRot[2] = o.rot[2]
@@ -2010,6 +2020,10 @@ internal class Scene3dRenderer(
                 seen = frustum.visibleAt(frame.viewProj, model, gpu.bounds, pad, memo.x, memo.y, memo.z, memo.radius)
                 if (!seen && !(sunBox != null && inSun) && !(depthBuffer && mirrorFloorExists(state))) {
                     if (sk != null && o.anim.isMoving(now, gpu.clips)) moving = true
+                    // models with bones, sprites and particles keep their own tests
+                    if (memo.cell == null && sk == null && !gpu.sprite && !o.id.startsWith("~p")) {
+                        memo.cell = cullCells.of(memo.x, memo.y, memo.z, memo.radius)
+                    }
                     stages.outOfView++
                     continue
                 }

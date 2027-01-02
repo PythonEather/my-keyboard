@@ -247,8 +247,15 @@ do
                         if c.press then c.press() end
                     end
                 elseif c.finger == e.pointer then
-                    if e.type == "move" then move(c, e, size) else c.finger, c.vx, c.vy = nil, 0, 0 end
-                    changed = true
+                    -- 12.3.0 beta 56: every finger that is down sends "move", also one that stayed put: redraw only for a change
+                    if e.type == "move" then
+                        local vx, vy = c.vx, c.vy
+                        move(c, e, size)
+                        if c.vx ~= vx or c.vy ~= vy then changed = true end
+                    else
+                        c.finger, c.vx, c.vy = nil, 0, 0
+                        changed = true
+                    end
                 end
             end
         end

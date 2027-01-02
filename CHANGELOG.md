@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta56
+
+- **Faster:** on-screen controls are redrawn only when a finger goes down or up, or a stick or slider moves.
+- **Faster:** 3D objects far out of view are skipped by blocks of space.
+- **Faster:** in 2D, sprites without a parent are not rebuilt while they and the camera stay put.
+
 ## 12.3.0beta55
 
 - **Faster:** one attached object no longer makes every scene change check all objects.
