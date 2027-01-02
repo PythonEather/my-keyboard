@@ -149,7 +149,7 @@ internal object SceneParents {
      * Puts the children of [drawn], a copy for drawing of [live], into their world places. A child that is already right is left
      * alone, so a scene that stands still makes no new objects.
      */
-    fun resolve(live: SceneState, drawn: SceneState) {
+    fun resolve(live: SceneState, drawn: SceneState, moveInPlace: Boolean = false) {
         val out = drawn.objects
         for (v in live.children()) {
             if (v.parent == null) continue
@@ -164,6 +164,17 @@ internal object SceneParents {
             val visible = w?.visible ?: false
             if (d.visible == visible && d.pos.contentEquals(pos) && d.rot.contentEquals(rot) && d.scale.contentEquals(scale)) {
                 d.placedKey = key
+                continue
+            }
+            // 12.3.0 beta 62, fast lane: only the world place changed, so the drawn copy stays
+            if (moveInPlace && d.model == v.model && d.visible == visible && d.material === v.material && d.anim === v.anim && d.pose === v.pose && d.parent == v.parent) {
+                d.pos = pos
+                d.rot = rot
+                d.scale = scale
+                d.srcRev = v.rev
+                d.placedKey = key
+                d.rev = SceneObject.nextRev()
+                SceneObject.reusedCopies++
                 continue
             }
             val c = v.copy()

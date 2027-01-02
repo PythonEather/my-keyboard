@@ -202,6 +202,16 @@ class JointPose(
 /** A clip being played: the time at [nowNs] is [offset] + seconds since [startNs] × [speed]. */
 class ClipPlay(val clip: String, val speed: Float, val loop: Boolean, val startNs: Long, val offset: Float) {
     fun timeAt(nowNs: Long): Float = offset + (nowNs - startNs) / 1_000_000_000f * speed
+
+    /** 12.3.0 beta 62: the length of the clip, written by the drawing thread once it has looked at it; below 0 while not known. */
+    @Volatile var duration = -1f
+
+    /** [timeAt], but a clip that plays once does not run on past its ends, so turning it round starts at once. */
+    fun settledTimeAt(nowNs: Long): Float {
+        val t = timeAt(nowNs)
+        val d = duration
+        return if (!loop && d > 0f) t.coerceIn(0f, d) else t
+    }
 }
 
 /** What an object is playing: the current clip and, while it fades into it, the one before. */
@@ -269,7 +279,7 @@ class AnimPlayState {
         } else {
             val speed = if (m.containsKey("speed")) SceneValues.num(m["speed"], c.speed).coerceIn(-100f, 100f) else c.speed
             val loop = if (m.containsKey("loop")) m["loop"] != false else c.loop
-            if (time != null || speed != c.speed || loop != c.loop) cur = ClipPlay(name, speed, loop, nowNs, time ?: c.timeAt(nowNs))
+            if (time != null || speed != c.speed || loop != c.loop) cur = ClipPlay(name, speed, loop, nowNs, time ?: c.settledTimeAt(nowNs))
         }
     }
 
@@ -287,6 +297,7 @@ class AnimPlayState {
         val c = cur ?: return false
         if (c.speed == 0f) return false
         val clip = clips[c.clip] ?: return false
+        c.duration = clip.duration
         if (clip.duration <= 0f) return false
         if (c.loop) return true
         val t = c.timeAt(nowNs)

@@ -226,6 +226,12 @@ private fun DiagnosticsReports(settings: KeyboardSettings) {
             "PocketLight scenes work out the positions of moved objects on spare cores. The picture stays the same. It helps only when many objects move at once, and may help very little. Compare two reports, one with it on and one with it off",
             BetaPrefs.SCENE_MORE_CORES, false
         )
+        // 12.3.0 beta 62
+        BetaToggle(
+            Icons.Rounded.Speed, "Fast lane for moving objects (test)",
+            "PocketLight scenes do less work for objects that move, turn or grow: their drawing copy is used again, they are not checked for merging, and a move without a turn only shifts the object. The picture stays the same. Compare two reports, one with it on and one with it off",
+            BetaPrefs.SCENE_FAST_LANE, false
+        )
         // 12.3.0 beta 57: frame rate, view kind and vsync clock. A change rebuilds the keyboard's GL layers and restarts the pacing numbers
         fun glChanged() {
             GlPacing.reset()

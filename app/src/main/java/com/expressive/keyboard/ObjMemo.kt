@@ -69,26 +69,47 @@ internal class ObjMemo {
             k[6] == scale[0] && k[7] == scale[1] && k[8] == scale[2]
     }
 
-    /** [b] is the model's box (min xyz, max xyz), [grow] the share of its longest side added around it for the view tests. */
-    fun update(pos: FloatArray, rot: FloatArray, scale: FloatArray, b: FloatArray, grow: Float) {
+    /**
+     * [b] is the model's box (min xyz, max xyz), [grow] the share of its longest side added around it for the view tests.
+     * [quick] (12.3.0 beta 62, fast lane): the same results with less work. A move without a turn or a new size only shifts the
+     * matrix and the centre, and the normal matrix comes from the matrix itself instead of being inverted.
+     */
+    fun update(pos: FloatArray, rot: FloatArray, scale: FloatArray, b: FloatArray, grow: Float, quick: Boolean = false) {
         if (same(pos, rot, scale, b)) return
         val k = key
         cell = null
+        if (quick && box === b && k[3] == rot[0] && k[4] == rot[1] && k[5] == rot[2] && k[6] == scale[0] && k[7] == scale[1] && k[8] == scale[2]) {
+            k[0] = pos[0]; k[1] = pos[1]; k[2] = pos[2]
+            model[12] = pos[0]; model[13] = pos[1]; model[14] = pos[2]
+            centre(b)
+            return
+        }
         box = b
         k[0] = pos[0]; k[1] = pos[1]; k[2] = pos[2]; k[3] = rot[0]; k[4] = rot[1]; k[5] = rot[2]
         k[6] = scale[0]; k[7] = scale[1]; k[8] = scale[2]
         Mat4.trsDirectInto(pos, rot, scale, model)
-        Mat4.normalMatrixInto(model, normal)
+        val sx = scale[0]
+        val sy = scale[1]
+        val sz = scale[2]
         val m = model
+        if (quick && abs(sx * sy * sz) > 1e-6f) {
+            // the matrix is a turn times a size, so its inverse transpose is each column divided by its size squared
+            val a = 1f / (sx * sx)
+            val c = 1f / (sy * sy)
+            val d = 1f / (sz * sz)
+            normal[0] = m[0] * a; normal[1] = m[1] * a; normal[2] = m[2] * a
+            normal[3] = m[4] * c; normal[4] = m[5] * c; normal[5] = m[6] * c
+            normal[6] = m[8] * d; normal[7] = m[9] * d; normal[8] = m[10] * d
+        } else {
+            Mat4.normalMatrixInto(model, normal)
+        }
+        centre(b)
         val lx = (b[0] + b[3]) * 0.5f
         val ly = (b[1] + b[4]) * 0.5f
         val lz = (b[2] + b[5]) * 0.5f
         val hx = (b[3] - b[0]) * 0.5f
         val hy = (b[4] - b[1]) * 0.5f
         val hz = (b[5] - b[2]) * 0.5f
-        x = m[0] * lx + m[4] * ly + m[8] * lz + m[12]
-        y = m[1] * lx + m[5] * ly + m[9] * lz + m[13]
-        z = m[2] * lx + m[6] * ly + m[10] * lz + m[14]
         val pad = grow * max(b[3] - b[0], max(b[4] - b[1], b[5] - b[2]))
         val px = hx + pad
         val py = hy + pad
@@ -99,5 +120,16 @@ internal class ObjMemo {
         radius = sqrt(px * px + py * py + pz * pz) * sqrt(max(s0, max(s1, s2)))
         maxScale = max(abs(scale[0]), max(abs(scale[1]), abs(scale[2])))
         reach = (sqrt(hx * hx + hy * hy + hz * hz) + sqrt(lx * lx + ly * ly + lz * lz)) * maxScale
+    }
+
+    /** The centre of the box [b] through [model]. */
+    private fun centre(b: FloatArray) {
+        val m = model
+        val lx = (b[0] + b[3]) * 0.5f
+        val ly = (b[1] + b[4]) * 0.5f
+        val lz = (b[2] + b[5]) * 0.5f
+        x = m[0] * lx + m[4] * ly + m[8] * lz + m[12]
+        y = m[1] * lx + m[5] * ly + m[9] * lz + m[13]
+        z = m[2] * lx + m[6] * ly + m[10] * lz + m[14]
     }
 }

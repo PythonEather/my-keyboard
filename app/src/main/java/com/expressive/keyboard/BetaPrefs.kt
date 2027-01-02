@@ -55,6 +55,8 @@ internal object BetaPrefs {
     const val SCENE_FULL_RES = "scene_full_res"
     /** 12.3.0 beta 61: the matrices of moved 3D objects are worked out on spare cores. Off by default. */
     const val SCENE_MORE_CORES = "scene_more_cores"
+    /** 12.3.0 beta 62: moving objects keep their drawing copy, are not looked at for merging, and a move without a turn only moves the matrix. */
+    const val SCENE_FAST_LANE = "scene_fast_lane"
     /** 12.2.0 beta 63: Snippets (the person's own text shortcuts in the suggestion strip). On by default; with none saved it does nothing. */
     const val SNIPPETS = "snippets_on"
     /** 12.2.0 beta 63: the snippets as a JSON list of {trigger, text}. Part of the full backup like every preference. */
@@ -242,6 +244,7 @@ internal object BetaPrefs {
     /** 12.2.0 beta 36: see [SCENE_FULL_RES]. Read on every frame of a scene layer, so it is one preference lookup and nothing more. */
     val sceneFullRes: Boolean get() = b(SCENE_FULL_RES, false)
     val sceneMoreCores: Boolean get() = b(SCENE_MORE_CORES, false)
+    val sceneFastLane: Boolean get() = b(SCENE_FAST_LANE, false)
     val glView: String get() = sp?.getString(GL_VIEW, "auto") ?: "auto"
     val glFrameRate: String get() = sp?.getString(GL_FRAME_RATE, "game") ?: "game"
     val glOwnVsync: Boolean get() = b(GL_OWN_VSYNC, true)

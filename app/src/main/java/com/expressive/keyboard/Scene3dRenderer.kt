@@ -1556,7 +1556,10 @@ internal class Scene3dRenderer(
         lastInstDraws = 0
         frameObjects = opaque.size + translucent.size
         MeshOptimizeStats.frame(frameLod1, frameLod2)
-        if (opaque.isEmpty() && translucent.isEmpty() && particleCount == 0) return moving
+        if (opaque.isEmpty() && translucent.isEmpty() && particleCount == 0) {
+            drawBareSky(fx, state, frame, depthBuffer, blendOn)
+            return moving
+        }
         if (!BetaPrefs.sceneFast) gatherGrounding(state, fx, frame, depthBuffer)   // 12.3.0 beta 55: collectFast gathers as it goes
         sortFarToNear(translucent)
         // near things first: the pixels behind them are then skipped (moved up from the main pass in alpha 17: the instances are packed in this order)
@@ -2030,6 +2033,7 @@ internal class Scene3dRenderer(
         var visited = 0
         val reuse = BetaPrefs.sceneReuseOn
         dsOn = reuse   // 12.1.0 beta 13: the same switch also turns off the skipping of repeated GL state in drawSurface
+        fastLane = BetaPrefs.sceneFastLane
         val tMerge = System.nanoTime()
         val visible = shownOf(state)
         if (MERGE_ON) updateMerge(state, visible)
@@ -2075,7 +2079,7 @@ internal class Scene3dRenderer(
                 spriteRot[0] = o.rot[0]; spriteRot[1] = spriteYaw; spriteRot[2] = o.rot[2]
                 turn = spriteRot
             }
-            memo.update(o.pos, turn, o.scale, gpu.bounds, pad)
+            memo.update(o.pos, turn, o.scale, gpu.bounds, pad, fastLane)
             // 12.1.0 beta 27: draw distance, taken to the nearest edge of the object, so a big ground plane is not dropped while you stand on it
             if (dd > 0f) {
                 val ex = o.pos[0] - cam[0]
@@ -2251,7 +2255,7 @@ internal class Scene3dRenderer(
                         turn = r
                     }
                     if (!memo.same(o.pos, turn, o.scale, gpu.bounds)) {
-                        memo.update(o.pos, turn, o.scale, gpu.bounds, if (gpu.skeleton != null) 0.6f else 0.02f)
+                        memo.update(o.pos, turn, o.scale, gpu.bounds, if (gpu.skeleton != null) 0.6f else 0.02f, fastLane)
                         done++
                     }
                 }
@@ -2282,6 +2286,25 @@ internal class Scene3dRenderer(
         /** The drawing copy and model last examined: a copy is replaced, never edited, when its object changes. */
         var obj: SceneObject? = null
         var gpu: GpuModel? = null
+        /** 12.3.0 beta 62: [SceneObject.rev] of [obj] then: with the fast lane a copy is edited, and gets a new number. */
+        var rev = 0
+        /** False while [sig] is out of date because the object was moving (fast lane). */
+        var hashed = false
+        private var pos: FloatArray? = null
+        private var rot: FloatArray? = null
+        private var scale: FloatArray? = null
+
+        /** True when [o] stands, turns or is sized differently from the last time this was asked. */
+        fun moved(o: SceneObject): Boolean {
+            val p = pos
+            val r = rot
+            val s = scale
+            pos = o.pos
+            rot = o.rot
+            scale = o.scale
+            if (p == null || r == null || s == null) return false
+            return !(p.contentEquals(o.pos) && r.contentEquals(o.rot) && s.contentEquals(o.scale))
+        }
     }
 
     private data class MergeKey(
@@ -2307,6 +2330,8 @@ internal class Scene3dRenderer(
     private val scenePrep = ScenePrep()
     private var prepWait = 0
     private var prepBroken = false
+    /** 12.3.0 beta 62: the fast lane switch, read once a frame before the objects are walked. */
+    private var fastLane = false
     private val clusters = ArrayList<Cluster>()
     private var mergeFrame = 0
     private var mergeGen = 0
@@ -2457,12 +2482,23 @@ internal class Scene3dRenderer(
             val rec = mergeRecs.getOrPut(o.id) { MergeRec() }
             rec.frame = mergeFrame
             // the same copy and model as last frame: nothing to work out
-            val same = o === rec.obj && gpu === rec.gpu
+            val same = o === rec.obj && o.rev == rec.rev && gpu === rec.gpu
             rec.obj = o
+            rec.rev = o.rev
             rec.gpu = gpu
-            val sig = if (same) rec.sig else mergeSig(o, gpu)
-            if (sig != rec.sig) {
+            var changed = false
+            if (fastLane && !same && rec.moved(o)) {
+                // 12.3.0 beta 62: a moving object cannot be merged, so its look is not hashed until it stops
+                rec.hashed = false
+                changed = true
+            } else if (!same || !rec.hashed) {
+                val sig = mergeSig(o, gpu)
+                // after a move there is no old number to compare with
+                changed = rec.hashed && sig != rec.sig
                 rec.sig = sig
+                rec.hashed = true
+            }
+            if (changed) {
                 rec.still = 0
                 rec.cluster?.let { rec.breaks++; (broken ?: HashSet<Cluster>().also { s -> broken = s }).add(it) }
             } else rec.still++
@@ -2775,6 +2811,31 @@ internal class Scene3dRenderer(
         skyProg = p
         skyLocs = IntArray(SKY_UNIFORMS.size) { GLES20.glGetUniformLocation(p, SKY_UNIFORMS[it]) }
         return true
+    }
+
+    /** 12.3.0 beta 62: a frame with no object and no particle still has its sky and fog cards; without them what is behind the layer shows through. */
+    private fun drawBareSky(fx: SceneRender, state: SceneState, frame: SceneFrame, depthBuffer: Boolean, blendOn: Boolean) {
+        val cardFog = fogOf(state, fx)
+        val cards = cardFog != null && cardFog.cards.isNotEmpty()
+        if (!fx.skybox && !cards) return
+        if (fx.skybox) drawSky(fx, state, frame, false)
+        if (cardFog != null && cards) {
+            unbindVao()
+            drawFogCards(cardFog, frame, depthBuffer)
+        }
+        resetDrawCache()
+        GLES20.glDepthMask(true)
+        GLES20.glDepthFunc(GLES20.GL_LESS)
+        if (blendOn) {
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        } else {
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+        unbindVao()
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+        for (a in 0..4) GLES20.glDisableVertexAttribArray(a)
     }
 
     /**

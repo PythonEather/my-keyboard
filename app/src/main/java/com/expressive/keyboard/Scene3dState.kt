@@ -182,6 +182,22 @@ class SceneObject(
     fun copy(): SceneObject = SceneObject(id, model, pos, rot, scale, visible, material, anim, pose).also { it.parent = parent }
 
     /**
+     * 12.3.0 beta 62, only for a copy made for drawing (fast lane): takes the new place, turn and size of [from] into this copy, so no new
+     * copy is made. The arrays are shared like in [copy]. [rev] is new, so the renderer sees that this copy changed. False, and nothing is
+     * touched, when anything else differs: then a new copy is needed.
+     */
+    internal fun takeTransform(from: SceneObject): Boolean {
+        if (model != from.model || visible != from.visible || material !== from.material || anim !== from.anim || pose !== from.pose || parent != from.parent) return false
+        pos = from.pos
+        rot = from.rot
+        scale = from.scale
+        srcRev = from.rev
+        rev = nextRev()
+        reusedCopies++
+        return true
+    }
+
+    /**
      * 12.2.0 beta 31: makes this object, which an earlier list of `objects` named by the same id, look like one that SceneParser.objects has just
      * made (the same defaults as the constructor), so the new list is read into it and not into a new object.
      * pos, rot and scale get the shared default arrays: nothing writes into the arrays of a scene object (a patch puts a new array, see above), so
@@ -232,6 +248,8 @@ class SceneObject(
         private val DEF_ROT = floatArrayOf(0f, 0f, 0f)
         private val DEF_SCALE = floatArrayOf(1f, 1f, 1f)
         fun nextRev(): Int = revCounter.incrementAndGet()
+        /** 12.3.0 beta 62: how often [takeTransform] saved a copy (for the report; drawing threads only, so a lost count does no harm). */
+        @Volatile var reusedCopies = 0L
         // 12.3.0 beta 55: goes up when any object gets another parent (see SceneState.children)
         private val parentChanges = java.util.concurrent.atomic.AtomicInteger()
         fun parentStamp(): Int = parentChanges.get()
@@ -441,11 +459,11 @@ class SceneState(
      * [prev] must not be used after this call (its map is the one the new state holds, and some of its objects are replaced). The
      * GL thread, the only reader of the snapshots of its layer, drops [prev] as soon as it has the new one.
      */
-    fun copyReusingInPlace(prev: SceneState): SceneState =
-        (copyChanged(prev) ?: copyWalking(prev)).also { it.indexed = true }
+    fun copyReusingInPlace(prev: SceneState, moveInPlace: Boolean = false): SceneState =
+        (copyChanged(prev, moveInPlace) ?: copyWalking(prev, moveInPlace)).also { it.indexed = true }
 
     /** Takes over only the objects the journal names. Null when that is not possible (the list changed, or too much happened). */
-    private fun copyChanged(prev: SceneState): SceneState? {
+    private fun copyChanged(prev: SceneState, moveInPlace: Boolean): SceneState? {
         val j = journal ?: return null
         if (prev.fromObjRev == objRev || prev.fromListRev < replacedRev || !j.holds(prev.fromJournal)) return null
         // 12.3.0 beta 54: objects added or removed one by one are in the journal too, so the map is not built again for them
@@ -474,6 +492,8 @@ class SceneState(
                 continue
             }
             if (old.srcRev == v.rev) continue
+            // fast lane: only the place changed, so the drawn copy stays and the list of visible objects needs nothing
+            if (moveInPlace && old.takeTransform(v)) continue
             val c = v.copy().also { it.srcRev = v.rev; it.memo = old.memo }
             po[v.id] = c
             if (index?.replace(old, c) == false) { index = null; remake = true }
@@ -487,7 +507,7 @@ class SceneState(
     /** The [listRev] at which a whole list of objects last replaced them; the journal does not say what changed there. */
     private var replacedRev = 0
 
-    private fun copyWalking(prev: SceneState): SceneState {
+    private fun copyWalking(prev: SceneState, moveInPlace: Boolean): SceneState {
         if (prev.fromObjRev != objRev && prev.objects.size == objects.size) {
             val po = prev.objects
             val it = po.entries.iterator()
@@ -495,7 +515,7 @@ class SceneState(
             for ((k, v) in objects) {
                 val e = it.next()
                 if (e.key != k) { same = false; break }
-                if (e.value.srcRev != v.rev) e.setValue(v.copy().also { c -> c.srcRev = v.rev; c.memo = e.value.memo })
+                if (e.value.srcRev != v.rev && !(moveInPlace && e.value.takeTransform(v))) e.setValue(v.copy().also { c -> c.srcRev = v.rev; c.memo = e.value.memo })
             }
             // an entry replaced above before a difference was seen is still right: it is a copy of the live object as it is now
             if (same) return snapshot(po)

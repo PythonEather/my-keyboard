@@ -1727,7 +1727,7 @@ private class GlRenderer(private val drawTarget: Any, private val app: Context, 
         if (scene != null) {
             val timedSnap = GlSupport.perfVisible.value || GlSupport.benchOn || PerfRecorder.on
             val tSnap = if (timedSnap) System.nanoTime() else 0L
-            val snap = SceneStore.read(item.liveKey, scene, sceneSnap)
+            val snap = SceneStore.read(item.liveKey, scene, sceneSnap, moveInPlace = BetaPrefs.sceneFastLane)
             snapNs = if (timedSnap) System.nanoTime() - tSnap else 0L
             sceneSnap = snap
             sceneState = snap.state

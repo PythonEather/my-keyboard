@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta62
+
+- **New:** a test switch, Fast lane for moving objects (Diagnostics, Graphics quality). Moving 3D objects need less work. Off by default.
+- **New:** an example plugin, Benchmark: moving parts (`bench_moving_parts.lua`).
+- **Fixed:** a 3D scene with nothing to draw still shows its sky and fog cards, not what is behind it.
+- **Fixed:** a finished animation that plays once starts back at once when its speed is turned negative.
+
 ## 12.3.0beta61
 
 - **Faster:** 3D scenes with many objects should use less CPU.
