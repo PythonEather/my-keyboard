@@ -26,7 +26,60 @@ internal object TaskPool {
         }, "kb-task-" + number.incrementAndGet(), 2L * 1024 * 1024).apply { isDaemon = true }
     }.apply { allowCoreThreadTimeOut(true) }
 
-    fun post(job: () -> Unit) = pool.execute { job() }
+    // 12.3.0 beta 65: three lanes; only one task runs at a time while memory is short
+    private val lanes = TaskLanes({ job -> pool.execute { job() } }, { if (MemGuard.tight()) 1 else threads })
+
+    fun post(lane: Int, job: () -> Unit) = lanes.post(lane, job)
+}
+
+/**
+ * 12.3.0 beta 65: a high, a normal and a low waiting line in front of the threads. [cap] is how many jobs may run now. With two or
+ * more threads, low jobs never take all of them, so a high job does not wait behind long background work.
+ */
+internal class TaskLanes(private val execute: (() -> Unit) -> Unit, private val cap: () -> Int) {
+    private class Job(val lane: Int, val queued: Long, val work: () -> Unit)
+
+    private val lines = Array(3) { ArrayDeque<Job>() }
+    private var running = 0
+    private var runningLow = 0
+
+    fun post(lane: Int, work: () -> Unit) {
+        synchronized(this) { lines[lane].addLast(Job(lane, System.nanoTime(), work)) }
+        pump()
+    }
+
+    private fun next(): Job? {
+        val limit = cap().coerceAtLeast(1)
+        if (running >= limit) return null
+        val lane = (HIGH..LOW).firstOrNull { lines[it].isNotEmpty() && (it != LOW || runningLow < (limit - 1).coerceAtLeast(1)) } ?: return null
+        running++
+        if (lane == LOW) runningLow++
+        return lines[lane].removeFirst()
+    }
+
+    private fun pump() {
+        while (true) {
+            val job = synchronized(this) { next() } ?: return
+            execute {
+                EngineCounters.waited(job.lane, System.nanoTime() - job.queued)
+                try {
+                    job.work()
+                } finally {
+                    synchronized(this) {
+                        running--
+                        if (job.lane == LOW) runningLow--
+                    }
+                    pump()
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val HIGH = 0
+        const val NORMAL = 1
+        const val LOW = 2
+    }
 }
 
 /**
@@ -50,18 +103,31 @@ internal class PluginTasks(private val assets: AssetManager) {
     /** True once for a task that was not cancelled: its result may be handed to the plugin. */
     fun finish(id: Int): Boolean = open.remove(id) != null
 
-    fun cancel(id: Int): Boolean = open.remove(id) != null
+    fun cancel(id: Int): Boolean {
+        val had = open.remove(id) != null
+        if (had) EngineCounters.tasksDropped.incrementAndGet()
+        return had
+    }
+
+    /** 12.3.0 beta 65, `kb.taskNewWorld`: everything asked for the old world is dropped. Returns how many tasks that was. */
+    fun newWorld(): Int {
+        var n = 0
+        for (id in open.keys.toList()) if (cancel(id)) n++
+        return n
+    }
 
     /** Queues one run of [source]. [done] is called on a task thread. Returns the id of the task. */
-    fun start(file: String, source: String, input: Any?, budgetMs: Long, done: (Int, Any?, String?) -> Unit): Int {
+    fun start(file: String, source: String, input: Any?, budgetMs: Long, lane: Int, done: (Int, Any?, String?) -> Unit): Int {
         val id = next++
         open[id] = true
-        TaskPool.post {
+        EngineCounters.tasksQueued.incrementAndGet()
+        TaskPool.post(lane) {
             // cancelled, or the plugin was stopped, while it waited
             if (!open.containsKey(id)) return@post
             var result: Any? = null
             var error: String? = null
             var used: Worker? = null
+            val began = System.nanoTime()
             try {
                 val w = take(file) ?: make(file, source, budgetMs)
                 used = w
@@ -72,6 +138,8 @@ internal class PluginTasks(private val assets: AssetManager) {
                 // a state that failed or ran out of time is not used again
                 used?.let { w -> runCatching { w.runtime.close() } }
             }
+            EngineCounters.ran(System.nanoTime() - began)
+            (if (error == null) EngineCounters.tasksDone else EngineCounters.tasksFailed).incrementAndGet()
             done(id, result, error)
         }
         return id
@@ -102,6 +170,13 @@ internal class PluginTasks(private val assets: AssetManager) {
     }
 
     private fun give(w: Worker) {
+        if (MemGuard.tight()) {
+            // short of memory: this state and the spare ones go
+            val spare = synchronized(lock) { ArrayList(idle).also { idle.clear() } }
+            spare.forEach { it.runtime.close() }
+            w.runtime.close()
+            return
+        }
         val drop: Worker? = synchronized(lock) {
             if (closed) {
                 w
@@ -115,6 +190,7 @@ internal class PluginTasks(private val assets: AssetManager) {
 
     /** The plugin stops: nothing waiting starts, nothing running reports back, and a running state is closed when it ends. */
     fun close() {
+        EngineCounters.tasksDropped.addAndGet(open.size.toLong())
         open.clear()
         val all = synchronized(lock) {
             closed = true

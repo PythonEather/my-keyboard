@@ -1285,7 +1285,7 @@ internal class Scene3dRenderer(
         val version = live.version
         for (c in m.parts.indices) {
             if (live.chunkVersion[c] <= m.dugSeen) continue
-            val vbuf = VertexPack.pack(Terrain.chunkPart(live.data, c).interleaved(), false, m.parts[c].shortUv)
+            val vbuf = VertexPack.pack(Terrain.chunkPart(live.data, c).interleaved(), false, m.parts[c].shortUv, scratch = true)
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, m.parts[c].vbo)
             GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, vbuf.limit(), vbuf, GLES20.GL_STATIC_DRAW)
         }

@@ -82,6 +82,9 @@ private class PhysWorld(val owner: String, val handle: Long) {
     var maxBindings = 512
     val follow = ColliderFollow()
     val terrains = ArrayList<TerrainBody>()
+    // 12.3.0 beta 65: digs wait here until the chunks are rebuilt: x, y, z, radius of what has to wake
+    val wakes = ArrayList<FloatArray>()
+    var terrainBuiltAt = 0L
     /** The body of the objects added in the Studio, -1 when there is none. */
     var addedBody = -1
     // 12.3.0 beta 55: kept from call to call, so a step or a ray leaves nothing behind
@@ -267,6 +270,7 @@ internal object PluginPhysics {
             t.move?.all(v)
             t.ids[c] = PhysicsNative.addMesh(w.handle, v, v.size / 3, i, i.size / 3, t.friction, t.restitution)
             t.seen[c] = version
+            EngineCounters.chunkBuilds.incrementAndGet()
         }
     }
 
@@ -277,14 +281,55 @@ internal object PluginPhysics {
     fun terrainChanged(pluginId: String, live: DugTerrain.Live, x: Float, y: Float, z: Float, radius: Float) {
         if (!PhysicsNative.available) return
         synchronized(this) {
-            val near = IntArray(256)
+            EngineCounters.digs.incrementAndGet()
             for (w in worlds.values) {
                 if (w.owner != pluginId || !w.alive || w.terrains.none { it.live === live }) continue
-                val n = PhysicsNative.overlapSphere(w.handle, x, y, z, radius, near, near.size)
-                for (k in 0 until Math.min(n, near.size)) PhysicsNative.setProp(w.handle, near[k], 9, 1f, 0f, 0f)
-                for (t in w.terrains) if (t.live === live) { t.move = SceneTerrain.move(pluginId, SceneTerrain.Ref(t.path, t.pos, t.scale)); buildTerrain(w, t) }
+                addWake(w.wakes, x, y, z, radius)
+                // the first dig after a quiet moment is built at once, the ones that follow closely are merged
+                if (System.nanoTime() - w.terrainBuiltAt >= TERRAIN_GAP_NS) flushTerrain(w) else EngineCounters.digsHeld.incrementAndGet()
             }
         }
+    }
+
+    private const val TERRAIN_GAP_NS = 60_000_000L
+    private const val MAX_WAKES = 16
+
+    private fun addWake(list: ArrayList<FloatArray>, x: Float, y: Float, z: Float, r: Float) {
+        fun covers(a: FloatArray, b: FloatArray): Boolean {
+            val dx = a[0] - b[0]; val dy = a[1] - b[1]; val dz = a[2] - b[2]
+            return Math.sqrt((dx * dx + dy * dy + dz * dz).toDouble()) + b[3] <= a[3]
+        }
+        val next = floatArrayOf(x, y, z, r)
+        if (list.any { covers(it, next) }) return
+        list.removeAll { covers(next, it) }
+        list.add(next)
+        if (list.size <= MAX_WAKES) return
+        // too many places: one sphere around all of them
+        val cx = list.sumOf { it[0].toDouble() }.toFloat() / list.size
+        val cy = list.sumOf { it[1].toDouble() }.toFloat() / list.size
+        val cz = list.sumOf { it[2].toDouble() }.toFloat() / list.size
+        val all = list.maxOf {
+            val dx = it[0] - cx; val dy = it[1] - cy; val dz = it[2] - cz
+            Math.sqrt((dx * dx + dy * dy + dz * dz).toDouble()).toFloat() + it[3]
+        }
+        list.clear()
+        list.add(floatArrayOf(cx, cy, cz, all))
+    }
+
+    /** Rebuilds the chunk bodies that digs changed and wakes what rests near them. Only under this object's lock. */
+    private fun flushTerrain(w: PhysWorld) {
+        if (w.wakes.isEmpty() || !w.alive) return
+        val near = IntArray(256)
+        for (s in w.wakes) {
+            val n = PhysicsNative.overlapSphere(w.handle, s[0], s[1], s[2], s[3], near, near.size)
+            for (k in 0 until Math.min(n, near.size)) PhysicsNative.setProp(w.handle, near[k], 9, 1f, 0f, 0f)
+        }
+        w.wakes.clear()
+        for (t in w.terrains) {
+            t.move = SceneTerrain.move(w.owner, SceneTerrain.Ref(t.path, t.pos, t.scale))
+            buildTerrain(w, t)
+        }
+        w.terrainBuiltAt = System.nanoTime()
     }
 
     /** The `kb.physics` table of one mod. */
@@ -498,7 +543,8 @@ internal object PluginPhysics {
         }
         // advances the world by dt seconds (fixed 1/60 s steps inside, at most 5 per call) and moves the bound scene objects
         def("step") { a ->
-            val w = world(pluginId, a) ?: return@def 0
+            // a step may wait a moment for more digs; every other call rebuilds first
+            val w = world(pluginId, a, mayWait = true) ?: return@def 0
             follow(pluginId, w)
             val n = PhysicsNative.step(w.handle, f(a.getOrNull(1), 1f / 60f))
             if (n > 0) syncScene(w)
@@ -1039,10 +1085,12 @@ internal object PluginPhysics {
         return id
     }
 
-    private fun world(pluginId: String, a: Array<Any?>): PhysWorld? {
+    private fun world(pluginId: String, a: Array<Any?>, mayWait: Boolean = false): PhysWorld? {
         val id = int(a.getOrNull(0)) ?: return null
         val w = worlds[id] ?: return null
-        return if (w.owner == pluginId && w.alive) w else null
+        if (w.owner != pluginId || !w.alive) return null
+        if (w.wakes.isNotEmpty() && (!mayWait || System.nanoTime() - w.terrainBuiltAt >= TERRAIN_GAP_NS)) flushTerrain(w)
+        return w
     }
 
     private fun bind(w: PhysWorld, id: Int, spec: Any?, rotate: Boolean) {

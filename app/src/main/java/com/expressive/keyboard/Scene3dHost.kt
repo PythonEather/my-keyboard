@@ -214,6 +214,30 @@ internal object SceneStore {
         }
     }
 
+    /** 12.3.0 beta 65: -1 when there is no such scene or root object. */
+    internal fun rig(key: String, root: String?, ids: Array<String>): Int {
+        val live = map[key] ?: return -1
+        live.lock.withLock {
+            val objects = live.state.objects
+            if (root != null && root !in objects) return -1
+            var changed = 0
+            for (id in ids) {
+                val o = objects[id] ?: continue
+                if (id == root || o.parent == root) continue
+                // a root that hangs under this part would make a loop
+                if (root != null && SceneParents.isUnder(objects, root, id)) continue
+                live.state.applyObjectEntry(id, SceneParents.reparent(objects, o, root))
+                changed++
+            }
+            if (changed > 0) {
+                SceneEdits.lay(key, live.state)
+                live.version++
+                EngineCounters.rigged.addAndGet(changed.toLong())
+            }
+            return changed
+        }
+    }
+
     fun touch(prefix: String) {
         for ((key, live) in map) if (key.startsWith(prefix)) live.lock.withLock { live.version++ }
     }

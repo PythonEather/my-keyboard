@@ -28,10 +28,12 @@ internal object VertexPack {
     }
 
     /** [v] in the packed form, ready for glBufferData (position 0, limit = its size in bytes). */
-    fun pack(v: FloatArray, skinned: Boolean, shortUv: Boolean): ByteBuffer {
+    fun pack(v: FloatArray, skinned: Boolean, shortUv: Boolean, scratch: Boolean = false): ByteBuffer {
         val floats = if (skinned) 16 else 8
         val count = v.size / floats
-        val out = ByteBuffer.allocateDirect(count * stride(shortUv, skinned)).order(ByteOrder.nativeOrder())
+        val size = count * stride(shortUv, skinned)
+        // 12.3.0 beta 65: a buffer that is uploaded and dropped at once can be the thread's spare one
+        val out = if (scratch) ScratchPool.direct(size) else ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
         var o = 0
         repeat(count) {
             out.putFloat(v[o]).putFloat(v[o + 1]).putFloat(v[o + 2])

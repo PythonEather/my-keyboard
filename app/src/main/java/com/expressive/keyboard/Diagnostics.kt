@@ -378,6 +378,7 @@ internal object Diag {
             PackStore.pictureLine()?.let { append(it).append('\n') }
             ShaderTimes.line()?.let { append(it).append('\n') }
             PluginPhysics.line()?.let { append(it).append('\n') }
+            EngineCounters.line()?.let { append(it).append('\n') }
             GlViewKind.line()?.let { append(it).append('\n') }
             GlPacing.line()?.let { append(it).append('\n') }
             GlSurfaceProbe.line()?.let { append(it).append('\n') }

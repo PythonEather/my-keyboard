@@ -278,6 +278,12 @@ object GlSupport {
         return moved
     }
 
+    internal fun rigScene(key: String, root: String?, ids: Array<String>): Int {
+        val changed = SceneStore.rig(key, root, ids)
+        if (changed > 0) liveVersion++
+        return changed
+    }
+
     /** A new kb.overlay: the scene starts again from its description. */
     fun resetScene(key: String, spec: SceneSpec) {
         SceneStore.reset(key, spec)

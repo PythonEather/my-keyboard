@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta65
+
+- **New:** rigs. `kb.sceneRig` attaches parts to a vehicle or character once; moving the root then carries them. Works in any 3D game.
+- **Faster:** objects with a parent are placed with less work and less memory cleanup, in every game that uses `parent`.
+- **New:** task lanes (high, normal, low) for `kb.task`, and `kb.taskNewWorld` to drop results meant for an old match or level.
+- **Faster:** many quick digs in the ground are now merged before the physics ground is rebuilt.
+- **Better:** when memory is short, background tasks run one at a time and spare memory is let go.
+- **New:** the diagnostics report counts tasks, digs, rigs and buffer reuse.
+
 ## 12.3.0beta64
 
 - **New:** background tasks. `kb.task` runs a Lua file on other CPU cores and hands the result back, so heavy work does not stop the game. A game has to use it to gain from it.

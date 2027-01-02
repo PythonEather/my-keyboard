@@ -39,8 +39,35 @@ internal object SceneParents {
     private fun safe(v: Float) = if (abs(v) < 0.000001f) 1f else v
     private fun matrix(r: FloatArray) = Mat4.rotation(r[0], r[1], r[2])
 
-    private fun combine(p: Xf, c: SceneObject): Xf {
-        val m = matrix(p.rot)
+    /** A parent's world place with its turn as a matrix, worked out once for all its children. */
+    private class Node(val x: Xf, val m: FloatArray)
+
+    private fun one(s: FloatArray) = s[0] == 1f && s[1] == 1f && s[2] == 1f
+
+    private fun node(map: Map<String, SceneObject>, o: SceneObject, cache: HashMap<String, Node>): Node = cache[o.id] ?: run {
+        val p = o.parent
+        val x = if (p == null) own(o) else node(map, map.getValue(p), cache).let { combine(it.x, it.m, o) }
+        EngineCounters.parentsSolved.incrementAndGet()
+        Node(x, matrix(x.rot)).also { cache[o.id] = it }
+    }
+
+    /** 12.3.0 beta 65: [worldOf] for many children of the same parents. [o] has a parent. */
+    private fun cachedWorld(map: Map<String, SceneObject>, o: SceneObject, cache: HashMap<String, Node>): Xf? {
+        // a missing parent or a loop, found the same way as in worldOf
+        var at = o
+        var n = 0
+        while (true) {
+            val p = at.parent ?: break
+            at = map[p] ?: return null
+            if (++n >= MAX_DEPTH) return own(o)
+        }
+        val up = node(map, map.getValue(o.parent!!), cache)
+        return combine(up.x, up.m, o)
+    }
+
+    private fun combine(p: Xf, c: SceneObject): Xf = combine(p, matrix(p.rot), c)
+
+    private fun combine(p: Xf, m: FloatArray, c: SceneObject): Xf {
         val x = c.pos[0] * p.scale[0]
         val y = c.pos[1] * p.scale[1]
         val z = c.pos[2] * p.scale[2]
@@ -54,7 +81,12 @@ internal object SceneParents {
             zero(c.rot) -> p.rot
             else -> euler(Mat4.multiply(m, matrix(c.rot)))
         }
-        val scale = floatArrayOf(p.scale[0] * c.scale[0], p.scale[1] * c.scale[1], p.scale[2] * c.scale[2])
+        // nothing writes into these arrays, so one that does not change is shared
+        val scale = when {
+            one(c.scale) -> p.scale
+            one(p.scale) -> c.scale
+            else -> floatArrayOf(p.scale[0] * c.scale[0], p.scale[1] * c.scale[1], p.scale[2] * c.scale[2])
+        }
         return Xf(pos, rot, scale, p.visible && c.visible)
     }
 
@@ -151,13 +183,15 @@ internal object SceneParents {
      */
     fun resolve(live: SceneState, drawn: SceneState, moveInPlace: Boolean = false) {
         val out = drawn.objects
+        var cache: HashMap<String, Node>? = null
         for (v in live.children()) {
             if (v.parent == null) continue
             val d = out[v.id] ?: continue
             // 12.3.0 beta 55: nothing in the chain changed since this drawn object was placed
             val key = chainKey(live.objects, v)
             if (d.placedKey == key) continue
-            val w = worldOf(live.objects, v)
+            val w = cachedWorld(live.objects, v, cache ?: HashMap<String, Node>().also { cache = it })
+            EngineCounters.childrenPlaced.incrementAndGet()
             val pos = w?.pos ?: v.pos
             val rot = w?.rot ?: v.rot
             val scale = w?.scale ?: v.scale

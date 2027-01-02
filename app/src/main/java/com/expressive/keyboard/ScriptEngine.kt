@@ -2608,6 +2608,19 @@ object ScriptHost {
                 }
             }
         }
+        // 12.3.0 beta 65, rigs: kb.sceneRig(id, root, parts) hangs the parts on the root object where they stand now. From then on a move
+        // or turn of the root carries them. A nil root lets them go, again where they stand. Returns how many changed, or false.
+        def(kb, "sceneRig") { a ->
+            val gid = str(a, 0)
+            val root = (a.getOrNull(1) as? CharSequence)?.toString()?.takeIf { it.isNotEmpty() }
+            val parts = fromJs(a.getOrNull(2)) as? List<*>
+            if (parts == null) false
+            else {
+                if (parts.size > SceneMove.MAX_IDS) throw IllegalArgumentException("sceneRig: ${SceneMove.MAX_IDS} parts at most")
+                val changed = GlSupport.rigScene(GlSupport.liveKey(id, gid), root, Array(parts.size) { parts[it]?.toString() ?: "" })
+                if (changed < 0) false else changed
+            }
+        }
         // kb.scenePick(id, x, y, width, height): the id of the object under a tap, or nil
         kb["scenePick"] = ScriptBinding("scenePick") { a ->
             fun num(i: Int) = (a.getOrNull(i) as? Number)?.toFloat() ?: 0f
@@ -2783,7 +2796,7 @@ object ScriptHost {
         def(kb, "supports") { a ->
             when (str(a, 0)) {
                 "shader", "postEffect" -> ModShaders.supported
-                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "terrainNormal", "terrainDig", "navBake", "qualityTiers", "uiKit", "frameRate", "positionalAudio", "saveData", "animMachine", "particles3d", "imageSettings", "scene3d", "sceneMove", "task", "scene3dSkin", "sceneDrawDistance", "sceneLod", "vertexFog", "fogCards", "gouraud", "screenOrientation" -> true
+                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "terrainNormal", "terrainDig", "navBake", "qualityTiers", "uiKit", "frameRate", "positionalAudio", "saveData", "animMachine", "particles3d", "imageSettings", "scene3d", "sceneMove", "sceneRig", "task", "taskLanes", "scene3dSkin", "sceneDrawDistance", "sceneLod", "vertexFog", "fogCards", "gouraud", "screenOrientation" -> true
                 "labelBlur" -> android.os.Build.VERSION.SDK_INT >= 31
                 "particles", "keyEffects", "pointer" -> true
                 "sensors" -> ModSensors.available(ctx)
@@ -2948,14 +2961,21 @@ object ScriptHost {
                 ?: throw IllegalArgumentException("kb.task: the plugin has no file \"$name\"")
             val input = fromJs(a.getOrNull(1))
             val budget = num(a, 3, PluginTasks.DEFAULT_MS.toDouble()).toLong().coerceIn(100L, PluginTasks.MAX_MS)
+            // 12.3.0 beta 65: the lane, as the 4th or 5th value
+            val lane = when ((a.getOrNull(4) as? CharSequence ?: a.getOrNull(3) as? CharSequence)?.toString()) {
+                "high" -> TaskLanes.HIGH
+                "low" -> TaskLanes.LOW
+                else -> TaskLanes.NORMAL
+            }
             val tasks = m.tasks ?: PluginTasks(ctx.assets).also { m.tasks = it }
             require(!tasks.full) { "kb.task: ${PluginTasks.MAX_PENDING} tasks are waiting already" }
             val fromUser = trigger != null || userTimer
-            tasks.start(name, source, input, budget) { taskId, result, error ->
+            tasks.start(name, source, input, budget, lane) { taskId, result, error ->
                 main.post { deliverTask(m, tasks, taskId, done, result, error, fromUser) }
             }
         }
         def(kb, "taskCancel") { a -> m.tasks?.cancel(num(a, 0, -1.0).toInt()) == true }
+        def(kb, "taskNewWorld") { _ -> m.tasks?.newWorld() ?: 0 }
 
         // --- файлы из архива плагина
         def(kb, "asset") { a ->

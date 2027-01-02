@@ -105,6 +105,28 @@ pos[1] = pos[1] + 0.1          -- x of link1
 kb.sceneMove("world", "links", pos)
 ```
 
+### Rigs: `kb.sceneRig` (12.3.0 beta 65)
+
+An object with a `parent` keeps its place relative to that object (since 12.3.0 beta 39). `kb.sceneRig` attaches many parts in one call, where they stand now:
+
+- `kb.sceneRig(id, root, parts)`: `id` is the gl element, `root` the object id of the body, `parts` a list of object ids. Returns how many changed, or `false` when the scene or the root does not exist.
+- Then move or turn only the root (`kb.scene` or `kb.sceneMove`). Hiding the root hides its parts.
+- A part's `pos` and `rot` are now **relative to its parent**. To spin a wheel or turn a turret, set that part's `rot`. A part can be the parent of others (gun on turret on hull).
+- `kb.sceneRig(id, nil, parts)` lets the parts go where they stand.
+- Keep the root's scale equal on all three axes if parts are turned. Check with `kb.supports("sceneRig")`.
+
+```lua
+kb.sceneRig("world", "car", { "wheelFL", "wheelFR", "wheelBL", "wheelBR" })
+kb.scene("world", { objects = { car = { pos = { x, y, z }, rot = { 0, yaw, 0 } } } })
+```
+
+### Task lanes and new worlds (12.3.0 beta 65)
+
+- `kb.task(file, input, done, ms, lane)`: `lane` is `"high"`, `"normal"` (the default) or `"low"`. It may also be the 4th value when you give no `ms`. With two or more threads, low tasks never take all of them.
+- `kb.taskNewWorld()`: call it when a new match or level starts. Every task asked for before it is dropped: waiting ones never run, running ones never report. Returns how many. A stopped or restarted plugin drops its tasks by itself.
+- While memory is short (under 450 MB free on the phone, or this process over 750 MB) one task runs at a time and spare task states are closed.
+- Digs that follow each other within 60 ms are merged before the physics ground is rebuilt. A ray or other physics call still sees the newest ground.
+
 ### Background tasks: `kb.task` (12.3.0 beta 64)
 
 Runs heavy work (building terrain, finding paths, sorting big lists) on other CPU cores, so the game does not stop while it runs.
