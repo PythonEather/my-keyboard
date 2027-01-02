@@ -1107,15 +1107,19 @@ internal object PluginPhysics {
         val out = syncPoses
         PhysicsNative.poses(w.handle, ids, n, out)
         val perLayer = LinkedHashMap<String, LinkedHashMap<String, Any?>>()
+        val keys = HashMap<String, String>()
         for ((i, b) in w.bindings.withIndex()) {
             val o = i * 7
             if (out[o + 6] == 0f && out[o] == 0f && out[o + 1] == 0f && out[o + 2] == 0f) continue  // the body is gone
+            val x = out[o] + b.offset[0]
+            val y = out[o + 1] + b.offset[1]
+            val z = out[o + 2] + b.offset[2]
+            val e = if (b.rotate) euler(out[o + 3], out[o + 4], out[o + 5], out[o + 6]) else null
+            // 12.3.0 beta 54: a resting body's object is already in place, so it is not marked as changed
+            if (SceneStore.holds(keys.getOrPut(b.layer) { GlSupport.liveKey(w.owner, b.layer) }, b.obj, x, y, z, e)) continue
             val item = LinkedHashMap<String, Any?>()
-            item["pos"] = listOf(out[o] + b.offset[0], out[o + 1] + b.offset[1], out[o + 2] + b.offset[2])
-            if (b.rotate) {
-                val e = euler(out[o + 3], out[o + 4], out[o + 5], out[o + 6])
-                item["rot"] = listOf(e[0], e[1], e[2])
-            }
+            item["pos"] = listOf(x, y, z)
+            if (e != null) item["rot"] = listOf(e[0], e[1], e[2])
             perLayer.getOrPut(b.layer) { LinkedHashMap() }[b.obj] = item
         }
         for ((layer, objects) in perLayer) {

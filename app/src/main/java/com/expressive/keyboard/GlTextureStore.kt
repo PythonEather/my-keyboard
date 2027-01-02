@@ -15,7 +15,7 @@ import android.util.Base64
  */
 internal object GlTextureFiles {
     /** [stamp] changes when the file changes (plugin updated), so a texture uploaded earlier is replaced. */
-    class Source(val stamp: Int, val load: () -> ByteArray?)
+    class Source(val stamp: Int, val from: String? = null, val load: () -> ByteArray?)
 
     private const val MAX = 640
     private val map: MutableMap<String, Source> = java.util.Collections.synchronizedMap(
@@ -28,13 +28,17 @@ internal object GlTextureFiles {
     fun register(ctx: Context, plugin: KeyboardPlugin, path: String): Boolean {
         GlTextures.userOption(path)?.let { return registerUser(ctx.applicationContext, plugin, path, it) }
         // 12.2.0 beta 77: a picture a mod made while it runs (kb.bake.texture) is known by registerBytes, so it is not "a file missing from the .zip"
-        val stored = plugin.files[path] ?: return map.containsKey(plugin.id + "/" + path)
+        val key = plugin.id + "/" + path
+        val stored = plugin.files[path] ?: return map.containsKey(key)
+        // 12.3.0 beta 54: kb.scene asks for the same pictures again and again; the very same text as last time needs no work
+        // (a big file kept on disk is still looked at, it can change by itself)
+        if (!stored.startsWith(PluginParser.MEDIA_MARK) && map[key]?.from === stored) return true
         val app = ctx.applicationContext
         var stamp = (if (BetaPrefs.textureQuickStamp) quickStamp(stored) else stored.hashCode()) * 31 + stored.length
         if (stored.startsWith(PluginParser.MEDIA_MARK)) {
             PluginParser.mediaFile(app, plugin.id, stored)?.let { stamp = stamp * 31 + it.length().toInt() + it.lastModified().toInt() }
         }
-        map[plugin.id + "/" + path] = Source(stamp) { read(app, plugin, path, stored) }
+        map[key] = Source(stamp, stored) { read(app, plugin, path, stored) }
         return true
     }
 

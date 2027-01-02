@@ -2016,8 +2016,20 @@ internal class Scene3dRenderer(
             val dist = dx * dx + dy * dy + dz * dz
             var rows: FloatArray? = null
             if (sk != null) {
-                rows = Skinning.packRows(Skinning.palette(sk, gpu.clips, o.anim, o.pose, now))
-                if (o.anim.isMoving(now, gpu.clips)) moving = true
+                val anim = o.anim
+                val animating = anim.isMoving(now, gpu.clips)
+                if (animating) moving = true
+                // a pose that holds still is worked out once (a state machine is always asked)
+                val still = !animating && anim.machine == null
+                if (still && memo.restGpu === gpu && memo.restCur === anim.cur && memo.restPrev === anim.prev && memo.restPose === o.pose) rows = memo.restRows
+                if (rows == null) {
+                    rows = Skinning.packRows(Skinning.palette(sk, gpu.clips, anim, o.pose, now))
+                    memo.restRows = if (still) rows else null
+                    memo.restGpu = gpu
+                    memo.restCur = anim.cur
+                    memo.restPrev = anim.prev
+                    memo.restPose = o.pose
+                }
             }
             val ov = o.material
             val parts = lodPartsOf(modelFor(gpu, ov), o, model, cam, share)

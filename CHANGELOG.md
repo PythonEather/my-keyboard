@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta54
+
+- **Faster:** `kb.scene` no longer registers unchanged pictures again.
+- **Faster:** adding or removing objects no longer rebuilds the whole drawing list or searches every object for pictures.
+- **Faster:** physics leaves resting objects alone.
+- **Faster:** an animated model that holds still works out its skeleton once.
+
 ## 12.3.0beta53
 
 - **Changed:** still objects in 3D games are merged into shared buffers again, so different small models with matching materials need fewer draw calls. Only objects that change are examined again.

@@ -16,6 +16,12 @@ internal class ObjMemo {
     val normal = FloatArray(9)
     /** What the renderer keeps for this object between frames (its surfaces). Only the renderer reads it. */
     var kept: Any? = null
+    /** 12.3.0 beta 54: the joint rows of a pose that holds still, and what they were worked out from. */
+    var restRows: FloatArray? = null
+    var restGpu: Any? = null
+    var restCur: Any? = null
+    var restPrev: Any? = null
+    var restPose: Any? = null
     /** The centre of the model's box in the world. */
     var x = 0f
         private set

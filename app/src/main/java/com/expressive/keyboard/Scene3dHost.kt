@@ -207,6 +207,17 @@ internal object SceneStore {
 
     fun has(key: String): Boolean = map.containsKey(key)
 
+    /** True when a move to this place would change nothing: the object is there already, or there is no such object to move. */
+    fun holds(key: String, id: String, x: Float, y: Float, z: Float, rot: FloatArray?): Boolean {
+        val live = map[key] ?: return true
+        synchronized(live) {
+            val o = live.state.objects[id] ?: return true
+            fun near(a: Float, b: Float) = kotlin.math.abs(a - b) <= 0.00001f
+            return near(o.pos[0], x) && near(o.pos[1], y) && near(o.pos[2], z) &&
+                (rot == null || (near(o.rot[0], rot[0]) && near(o.rot[1], rot[1]) && near(o.rot[2], rot[2])))
+        }
+    }
+
     /** The state to draw now. [prev] is returned unchanged when nothing happened since it was taken. */
     fun read(key: String?, spec: SceneSpec, prev: SceneSnapshot?, resolve: Boolean = true): SceneSnapshot {
         val live = if (key == null) null else map[key]

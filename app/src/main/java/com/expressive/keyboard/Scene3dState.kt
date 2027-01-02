@@ -397,20 +397,30 @@ class SceneState(
     /** Takes over only the objects the journal names. Null when that is not possible (the list changed, or too much happened). */
     private fun copyChanged(prev: SceneState): SceneState? {
         val j = journal ?: return null
-        if (prev.fromObjRev == objRev || prev.fromListRev != listRev || prev.objects.size != objects.size || !j.holds(prev.fromJournal)) return null
+        if (prev.fromObjRev == objRev || prev.fromListRev < replacedRev || !j.holds(prev.fromJournal)) return null
+        // 12.3.0 beta 54: objects added or removed one by one are in the journal too, so the map is not built again for them
+        val listChanged = prev.fromListRev != listRev
+        if (!listChanged && prev.objects.size != objects.size) return null
         val po = prev.objects
-        val index = prev.shown
+        val index = if (listChanged) null else prev.shown
         var at = prev.fromJournal
         while (at < j.end) {
             val v = j.get(at++)
-            val old = po[v.id] ?: return null
+            // removed, or another object has the id now: the drawn one goes, and a newer one is added at the end, as in the live map
+            if (objects[v.id] !== v) { if (!listChanged) return null; po.remove(v.id); continue }
+            val old = po[v.id]
+            if (old == null) { if (!listChanged) return null; po[v.id] = v.copy().also { it.srcRev = v.rev }; continue }
             if (old.srcRev == v.rev) continue
             val c = v.copy().also { it.srcRev = v.rev; it.memo = old.memo }
             po[v.id] = c
             if (index != null && !index.replace(old, c)) return null
         }
+        if (po.size != objects.size) return null
         return snapshot(po).also { it.shown = index }
     }
+
+    /** The [listRev] at which a whole list of objects last replaced them; the journal does not say what changed there. */
+    private var replacedRev = 0
 
     private fun copyWalking(prev: SceneState): SceneState {
         if (prev.fromObjRev != objRev && prev.objects.size == objects.size) {
@@ -460,6 +470,7 @@ class SceneState(
             }
             is List<*> -> {
                 listRev++
+                replacedRev = listRev
                 // 12.2.0 beta 31: the old objects wait in [spare] while the list is read, so an id the list names again is read into its old object
                 // (SceneParser.objects takes it from there) and not into a new one. What is left over is dropped, as before.
                 spare.clear()
@@ -476,8 +487,10 @@ class SceneState(
     /** One entry of an `objects` map that is not an existing object with a map of fields (which SceneFlatPatch reads straight into place). */
     internal fun applyObjectEntry(id: String, v: Any?) {
         if (v == null) {
-            if (objects.remove(id) != null) {
-                texList = null
+            val gone = objects.remove(id)
+            if (gone != null) {
+                // the list of pictures stays: naming one that no object uses any more does no harm
+                journal?.add(gone)
                 listRev++
             }
             return
@@ -490,8 +503,12 @@ class SceneState(
             changed(existing)
             if ((fields["material"] as? Map<*, *>)?.containsKey("texture") == true) texList = null
         } else if (fields["model"] is String) {
-            objects[id] = SceneObject(id, fields["model"] as String).also { it.apply(fields); if (it.parent != null) parented = true }
-            texList = null
+            val made = SceneObject(id, fields["model"] as String).also { it.apply(fields); if (it.parent != null) parented = true }
+            objects[id] = made
+            journal?.add(made)
+            // the pictures are only looked up again when this object brings a new one
+            val picture = made.material.texture
+            if (!picture.isNullOrEmpty() && texList?.contains(picture) == false) texList = null
             listRev++
         }
     }
