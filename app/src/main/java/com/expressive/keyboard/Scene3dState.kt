@@ -452,20 +452,35 @@ class SceneState(
         val listChanged = prev.fromListRev != listRev
         if (!listChanged && prev.objects.size != objects.size) return null
         val po = prev.objects
-        val index = if (listChanged) null else prev.shown
+        // 12.3.0 beta 61: the list of visible objects follows adds and removes too
+        var index = prev.shown
+        var remake = false
         var at = prev.fromJournal
         while (at < j.end) {
             val v = j.get(at++)
             // removed, or another object has the id now: the drawn one goes, and a newer one is added at the end, as in the live map
-            if (objects[v.id] !== v) { if (!listChanged) return null; po.remove(v.id); continue }
+            if (objects[v.id] !== v) {
+                if (!listChanged) return null
+                val gone = po.remove(v.id)
+                if (gone != null && index?.remove(gone) == false) { index = null; remake = true }
+                continue
+            }
             val old = po[v.id]
-            if (old == null) { if (!listChanged) return null; po[v.id] = v.copy().also { it.srcRev = v.rev }; continue }
+            if (old == null) {
+                if (!listChanged) return null
+                val added = v.copy().also { it.srcRev = v.rev }
+                po[v.id] = added
+                index?.add(added)
+                continue
+            }
             if (old.srcRev == v.rev) continue
             val c = v.copy().also { it.srcRev = v.rev; it.memo = old.memo }
             po[v.id] = c
-            if (index != null && !index.replace(old, c)) return null
+            if (index?.replace(old, c) == false) { index = null; remake = true }
         }
         if (po.size != objects.size) return null
+        // made again at once: a game that spawns things in every patch would never give the renderer a quiet moment to do it
+        if (remake) index = ShownObjects(po)
         return snapshot(po).also { it.shown = index }
     }
 

@@ -371,6 +371,7 @@ internal object Diag {
             MeshOptimizeStats.line()?.let { append(it).append('\n') }
             PackStore.line()?.let { append(it).append('\n') }
             Scene3dRenderer.mergeLine?.let { append(it).append('\n') }
+            Scene3dRenderer.prepLine?.let { append(it).append('\n') }
             Scene3dRenderer.spriteLine?.let { append(it).append('\n') }
             Scene3dRenderer.stageLine?.let { append(it) }
             PackStore.pictureLine()?.let { append(it).append('\n') }

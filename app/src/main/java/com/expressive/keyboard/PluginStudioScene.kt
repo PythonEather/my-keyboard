@@ -1948,7 +1948,7 @@ internal fun WorldGraphics(render: SceneRender, onChange: (SceneRender) -> Unit)
     WorldChoices(listOf(0f to uiL("Off", "Выкл"), 0.3f to uiL("Light", "Лёгкое"), 0.55f to uiL("Strong", "Сильное")), render.motionBlur) { onChange(render.copy(motionBlur = it)) }
 
     WorldTitle(uiL("Lighting style", "Стиль освещения"))
-    WorldChoices(listOf(0 to "Blinn-Phong", 1 to "Lambert", 2 to "Half-Lambert"), render.lighting) { onChange(render.copy(lighting = it)) }
+    WorldChoices(listOf(0 to "Blinn-Phong", 1 to "Lambert", 2 to "Half-Lambert", 3 to "Gouraud"), render.lighting) { onChange(render.copy(lighting = it)) }
     LookSlider(uiL("Rim light", "Контровой свет"), render.rim, 0f..1f) { onChange(render.copy(rim = it)) }
     if (render.lighting == 0) LookSlider(uiL("Shine at edges", "Блеск по краям"), render.edgeShine, 0f..1f) { onChange(render.copy(edgeShine = it)) }
     if (render.shadows) {

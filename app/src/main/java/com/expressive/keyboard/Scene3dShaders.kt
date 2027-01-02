@@ -12,7 +12,7 @@ internal object Scene3dShaders {
      * The vertex shader. A skinned part is moved by up to 4 joint matrices before the object's own matrix: [palette] is how many joints
      * the phone's vertex shader can hold (3 rows of a vec4 each), 0 for none. [uSkin] is 0 for plain parts, which do not use the joints.
      */
-    fun vert(palette: Int, shadow: Boolean = false): String {
+    fun vert(palette: Int, shadow: Boolean = false, gouraud: Boolean = false): String {
         val skin = palette > 0
         val sb = StringBuilder()
         sb.append("attribute vec3 aPos;\nattribute vec3 aNormal;\nattribute vec2 aUv;\n")
@@ -21,6 +21,7 @@ internal object Scene3dShaders {
         // 12.2.0 beta 94: the sun shadow coordinate is worked out for each vertex and interpolated, not for each pixel
         if (shadow) sb.append("uniform mat4 uShadowMat;\nuniform float uShadowOff;\nvarying vec3 vShadowP;\nvarying vec3 vShadowD;\n")
         if (shadow) sb.append(VFOG_DECL.replace("OUT", "varying"))
+        if (shadow && gouraud) sb.append(GOURAUD_DECL.replace("OUT", "varying"))
         sb.append("void main() {\n")
         sb.append("  vec4 lp = vec4(aPos, 1.0);\n  vec3 ln = aNormal;\n")
         if (skin) sb.append(
@@ -39,6 +40,7 @@ internal object Scene3dShaders {
         sb.append("  vec4 w = uModel * lp;\n  vWorld = w.xyz;\n")
         if (shadow) sb.append("  vec3 nw = uNormalMat * ln;\n  vNormal = nw;\n").append(SHADOW_COORD) else sb.append("  vNormal = uNormalMat * ln;\n")
         if (shadow) sb.append(VFOG_MAIN)
+        if (shadow && gouraud) sb.append(GOURAUD_MAIN)
         sb.append("  vUv = aUv + uUvOff;\n  gl_Position = uViewProj * w;\n}\n")
         return sb.toString()
     }
@@ -70,6 +72,37 @@ internal object Scene3dShaders {
 
     private const val VFOG_MAIN = "  vFogK = -1.0;\n#ifdef GL_FRAGMENT_PRECISION_HIGH\n" +
         "  if (uFogP.x > 9.5) vFogK = kbFogKeep(uFog.a, uCamPos, w.xyz);\n#endif\n"
+
+    /**
+     * 12.3.0 beta 60: Gouraud lighting, the lights added up at each vertex. The light that casts the shadow is kept apart (vSunLit),
+     * so the fragment shader can still darken it. The names and the fall-off are the ones of [FRAG].
+     */
+    private const val GOURAUD_DECL = "uniform vec4 uLightPos[$MAX_LIGHTS];\nuniform vec4 uLightCol[$MAX_LIGHTS];\nuniform float uLightCount;\n" +
+        "uniform vec4 uShadow;\nOUT vec3 vLit;\nOUT vec3 vSunLit;\n"
+
+    private const val GOURAUD_MAIN = """  vLit = vec3(0.0);
+  vSunLit = vec3(0.0);
+  vec3 gn = normalize(nw);
+  for (int i = 0; i < $MAX_LIGHTS; i++) {
+    if (float(i) >= uLightCount) break;
+    vec3 L = uLightPos[i].xyz;
+    float att = 1.0;
+    if (uLightPos[i].w >= 0.5) {
+      vec3 d = uLightPos[i].xyz - w.xyz;
+      float dist = length(d);
+      L = d / max(dist, 0.0001);
+      float r = uLightCol[i].w;
+      if (r > 0.0) {
+        float x = clamp(1.0 - (dist * dist) / (r * r), 0.0, 1.0);
+        att = x * x;
+      } else {
+        att = 1.0 / (1.0 + dist * dist);
+      }
+    }
+    vec3 one = uLightCol[i].rgb * (max(dot(gn, L), 0.0) * att);
+    if (abs(float(i) - uShadow.z) < 0.5) vSunLit += one; else vLit += one;
+  }
+"""
 
     /**
      * 12.2.0 beta 94: the shadow pass of a surface with an alpha cut (leaves, fences): the same packed depth, but a pixel the picture makes
@@ -210,6 +243,10 @@ varying vec2 vUv;
 varying vec3 vShadowP;
 varying vec3 vShadowD;
 varying float vFogK;
+#ifdef KB_GOURAUD
+varying vec3 vLit;
+varying vec3 vSunLit;
+#endif
 uniform vec3 uCamPos;
 uniform vec3 uAmbient;
 uniform vec4 uFog;
@@ -288,6 +325,12 @@ void main() {
     lit *= 1.0 - uAo.x * (1.0 - clamp((vWorld.y - uAo.y) / uAo.z, 0.0, 1.0));
     lit *= kbContact(N, vWorld);
     vec3 spec = vec3(0.0);
+#ifdef KB_GOURAUD
+    if (gl_FrontFacing) {
+      lit += vLit;
+      if (uShadow.z >= 0.0) lit += vSunLit * sunShadow(N);
+    } else
+#endif
     for (int i = 0; i < MAXL; i++) {
       if (float(i) >= uLightCount) break;
       vec3 L;
@@ -375,6 +418,12 @@ void main() {
     lit *= ao;
     lit *= kbContact(N, vWorld);
     mediump vec3 spec = vec3(0.0);
+#ifdef KB_GOURAUD
+    if (gl_FrontFacing) {
+      lit += vLit;
+      if (uShadow.z >= 0.0) lit += vSunLit * sunShadow(Nh);
+    } else
+#endif
     for (int i = 0; i < MAXL; i++) {
       if (float(i) >= uLightCount) break;
       vec3 L;
@@ -437,10 +486,10 @@ void main() {
      * 12.1.0 beta 22: [FRAG] with the fast shadow switch applied. Fast shadows read the shadow picture once per pixel instead of nine times
      * (the 3x3 filter): harder edges, a ninth of the reads. The text is the same as [FRAG] unless [fastShadow] is true.
      */
-    fun frag(fastShadow: Boolean = false, mediump: Boolean = false, cutout: Boolean = false): String {
+    fun frag(fastShadow: Boolean = false, mediump: Boolean = false, cutout: Boolean = false, gouraud: Boolean = false): String {
         val src = if (mediump) FRAG_MP else FRAG
         // 12.2.0 beta 94: only the cutout variant has the alpha test (`discard`), so a pixel of a solid surface can be hidden before it is shaded
-        val defs = (if (fastShadow) "\n#define FAST_SHADOW" else "") + (if (cutout) "\n#define KB_CUTOUT" else "")
+        val defs = (if (fastShadow) "\n#define FAST_SHADOW" else "") + (if (cutout) "\n#define KB_CUTOUT" else "") + (if (gouraud) "\n#define KB_GOURAUD" else "")
         return if (defs.isEmpty()) src else src.replace("#define MAXL 8", "#define MAXL 8$defs")
     }
 
@@ -451,7 +500,7 @@ void main() {
      * numbers come per instance (attributes with divisor 1, see [InstanceLayout]) instead of as uniforms. Only plain parts: no joints.
      * The colour and the numbers leave as `flat` values, they are the same over a whole triangle.
      */
-    fun instVert(): String = """#version 300 es
+    fun instVert(gouraud: Boolean = false): String = """#version 300 es
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUv;
@@ -476,12 +525,12 @@ out vec3 vShadowD;
 flat out vec4 vColor;
 flat out vec3 vEmissive;
 flat out vec2 vSpec;
-${VFOG_DECL.replace("OUT", "out")}void main() {
+${VFOG_DECL.replace("OUT", "out")}${if (gouraud) GOURAUD_DECL.replace("OUT", "out") else ""}void main() {
   vec4 w = mat4(iM0, iM1, iM2, iM3) * vec4(aPos, 1.0);
   vWorld = w.xyz;
   vec3 nw = mat3(iN0, iN1, iN2) * aNormal;
   vNormal = nw;
-$SHADOW_COORD$VFOG_MAIN  vUv = aUv;
+$SHADOW_COORD$VFOG_MAIN${if (gouraud) GOURAUD_MAIN else ""}  vUv = aUv;
   vColor = iColor;
   vEmissive = iEmSpec.rgb;
   vSpec = vec2(iEmSpec.a, iShin);
@@ -494,8 +543,8 @@ $SHADOW_COORD$VFOG_MAIN  vUv = aUv;
      * (`in`, `texture`, an output variable), with the colour, the emissive colour and the specular numbers read from the vertex shader
      * instead of from uniforms. The names are the same as in the plain shader, except those three, which start with `v`.
      */
-    fun instFrag(fastShadow: Boolean = false, mediump: Boolean = false, ubo: Boolean = false, cutout: Boolean = false): String =
-        instFromPlain(frag(fastShadow, mediump, cutout), ubo)
+    fun instFrag(fastShadow: Boolean = false, mediump: Boolean = false, ubo: Boolean = false, cutout: Boolean = false, gouraud: Boolean = false): String =
+        instFromPlain(frag(fastShadow, mediump, cutout, gouraud), ubo)
 
     /**
      * 12.2.0 beta 75: [instFrag]'s change of words as a function of any plain fragment shader text, so the fragment shader of a shader file
@@ -511,6 +560,8 @@ $SHADOW_COORD$VFOG_MAIN  vUv = aUv;
         .replace("varying vec3 vShadowP;", "in vec3 vShadowP;")
         .replace("varying vec3 vShadowD;", "in vec3 vShadowD;")
         .replace("varying float vFogK;", "in float vFogK;")
+        .replace("varying vec3 vLit;", "in vec3 vLit;")
+        .replace("varying vec3 vSunLit;", "in vec3 vSunLit;")
         .replace("uniform vec4 uColor;", "flat in vec4 vColor;")
         .replace("uniform vec3 uEmissive;", "flat in vec3 vEmissive;")
         .replace("uniform vec2 uSpec;", "flat in vec2 vSpec;")

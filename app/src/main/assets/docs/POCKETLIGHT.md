@@ -1224,6 +1224,26 @@ Both are off unless a game turns them on. Set them inside `fog`, in a scene file
 - Big overlapping cards cost the graphics chip a lot, so use few.
 - Check with `kb.supports("vertexFog")` and `kb.supports("fogCards")`.
 
+## 12.3.0 beta 61: less CPU work for 3D scenes
+
+Nothing to change in a game.
+
+- Merging of still objects now rests when it saves few draw calls, and is tried again later. The report then says merging is resting.
+- The list of visible objects stays when a game adds or removes objects, so hidden objects are still skipped without being walked.
+- A test switch, **Use more cores for 3D** (Diagnostics page, Graphics quality), works out the positions of moved objects on spare cores. Off by default. The report line starts with `3D extra cores`. AI assistants see it with `read_perf`, view `report`.
+- Tested: not compiled or run on a phone when written. Unit tests: `SceneCpuBeta61Test`, `SceneInPlaceTest`.
+
+## 12.3.0 beta 60: Gouraud lighting
+
+Off unless a game asks for it: `lighting = "gouraud"` in a scene file or `kb.scene`, or **Gouraud** in the lighting choice of the World panel.
+
+- The lights are added up at the corners of triangles, not at every pixel. It costs the graphics chip less and looks soft, with no highlights.
+- Big flat pieces with few corners show lamps badly. Cut a large floor into smaller pieces if a lamp should make a round spot on it.
+- Sun shadows still work. The back side of a two-sided surface, and objects with their own shader file or a reflection picture, are lit per pixel as Lambert.
+- It needs OpenGL ES 3 with 256 vertex uniform vectors. Other phones show Lambert.
+- Switching it while a game runs builds the shaders again, which can cause one short pause.
+- Check with `kb.supports("gouraud")`.
+
 ## 12.3.0 beta 51: object changes in a game made by code
 
 - In the Studio, a change to an object of a scene that the game's code makes is kept in `studio/objects.json`: position, rotation, size, visibility, parent, material, added and deleted objects. Press **Save**.

@@ -220,6 +220,12 @@ private fun DiagnosticsReports(settings: KeyboardSettings) {
             "Scenes made with kb.scene are always drawn at 100% resolution: the scale the game asked for counts as 1, and the resolution governor, the heat and the quality tier cannot lower it. Other 3D layers are not changed. Frames get longer on a weak phone, so use it to compare picture quality or to measure the real cost of full resolution. The report says when it is on",
             BetaPrefs.SCENE_FULL_RES, false
         )
+        // 12.3.0 beta 61
+        BetaToggle(
+            Icons.Rounded.Speed, "Use more cores for 3D (test)",
+            "PocketLight scenes work out the positions of moved objects on spare cores. The picture stays the same. It helps only when many objects move at once, and may help very little. Compare two reports, one with it on and one with it off",
+            BetaPrefs.SCENE_MORE_CORES, false
+        )
         // 12.3.0 beta 57: frame rate, view kind and vsync clock. A change rebuilds the keyboard's GL layers and restarts the pacing numbers
         fun glChanged() {
             GlPacing.reset()

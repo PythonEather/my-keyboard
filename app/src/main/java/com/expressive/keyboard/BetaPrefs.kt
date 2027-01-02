@@ -53,6 +53,8 @@ internal object BetaPrefs {
     private const val GAME_PLUGINS = "game_process_plugins"
     /** 12.2.0 beta 36: PocketLight scenes (3D layers made by kb.scene) are always drawn at 100% resolution: layer scale 1 and no resolution step down. Off by default. */
     const val SCENE_FULL_RES = "scene_full_res"
+    /** 12.3.0 beta 61: the matrices of moved 3D objects are worked out on spare cores. Off by default. */
+    const val SCENE_MORE_CORES = "scene_more_cores"
     /** 12.2.0 beta 63: Snippets (the person's own text shortcuts in the suggestion strip). On by default; with none saved it does nothing. */
     const val SNIPPETS = "snippets_on"
     /** 12.2.0 beta 63: the snippets as a JSON list of {trigger, text}. Part of the full backup like every preference. */
@@ -239,6 +241,7 @@ internal object BetaPrefs {
     val glTier: String get() = sp?.getString(GL_TIER, "auto") ?: "auto"
     /** 12.2.0 beta 36: see [SCENE_FULL_RES]. Read on every frame of a scene layer, so it is one preference lookup and nothing more. */
     val sceneFullRes: Boolean get() = b(SCENE_FULL_RES, false)
+    val sceneMoreCores: Boolean get() = b(SCENE_MORE_CORES, false)
     val glView: String get() = sp?.getString(GL_VIEW, "auto") ?: "auto"
     val glFrameRate: String get() = sp?.getString(GL_FRAME_RATE, "game") ?: "game"
     val glOwnVsync: Boolean get() = b(GL_OWN_VSYNC, true)

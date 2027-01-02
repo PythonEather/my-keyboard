@@ -373,6 +373,29 @@ internal class Scene3dRenderer(
     /** 12.1.0 beta 22: read when the 3D program is built (see ensureProgram), so a scene never changes its look in the middle of a run. */
     private var fastShadow = false
     private var lightCap = Scene3dShaders.MAX_LIGHTS
+    /** 12.3.0 beta 60: the built-in programs in use were made for Gouraud lighting. */
+    private var gouraud = false
+    private var gouraudRefused = false
+
+    /** The vertex shader needs room for the lights next to the joints: OpenGL ES 3 phones with 256 uniform vectors or more. */
+    private fun gouraudFits(): Boolean {
+        if (gouraudRefused || glVersion() < 3) return false
+        val v = IntArray(1)
+        GLES20.glGetIntegerv(GLES20.GL_MAX_VERTEX_UNIFORM_VECTORS, v, 0)
+        return v[0] >= 256
+    }
+
+    /** A scene changed to or from Gouraud lighting: the built-in programs are made again. Shader files keep their own lighting. */
+    private fun switchGouraud(on: Boolean) {
+        gouraud = on
+        if (program != 0) GLES20.glDeleteProgram(program)
+        program = 0; programFailed = false; mainLocs = Locs.NONE; cur = Locs.NONE
+        if (cutProgram != 0) GLES20.glDeleteProgram(cutProgram)
+        cutProgram = 0; cutFailed = false; cutLocs = Locs.NONE; cutActive = false
+        dropInstPrograms()
+        instFailed = false
+        warmedSpec = null
+    }
 
     /** 12.1.0 beta 69: lights shaded per pixel now: the program's cap, cut to the quality tier. The shader stops at the count it is given, so fewer lights cost less. */
     private fun lightLimit(): Int = minOf(lightCap, GlTier.current.lights)
@@ -476,7 +499,9 @@ internal class Scene3dRenderer(
         models.clear()
         clusters.clear()   // 12.2.0 beta 97: the buffers go with the context
         mergeRecs.clear()
+        mergeRest.reset()
         mergeLine = null
+        prepLine = null
         spriteLine = null
         spriteCount = 0
         vaos.clear()
@@ -590,10 +615,10 @@ internal class Scene3dRenderer(
     private fun testFrag(inst: Boolean, ubo: Boolean = false, cutout: Boolean = false): String {
         if (!variantActive()) {
             SceneShaderApplied.variant = if (variantOff) "refused by the phone, normal shader used" else ""
-            return if (inst) Scene3dShaders.instFrag(fastShadow, false, ubo, cutout) else Scene3dShaders.frag(fastShadow, false, cutout)
+            return if (inst) Scene3dShaders.instFrag(fastShadow, false, ubo, cutout, gouraud) else Scene3dShaders.frag(fastShadow, false, cutout, gouraud)
         }
         SceneShaderApplied.variant = "16 bit lighting"
-        return if (inst) Scene3dShaders.instFrag(fastShadow, true, ubo, cutout) else Scene3dShaders.frag(fastShadow, true, cutout)
+        return if (inst) Scene3dShaders.instFrag(fastShadow, true, ubo, cutout, gouraud) else Scene3dShaders.frag(fastShadow, true, cutout, gouraud)
     }
 
     private fun ensureProgram(): Boolean {
@@ -610,7 +635,8 @@ internal class Scene3dRenderer(
         lightCap = Scene3dShaders.MAX_LIGHTS   // beta 93: how many a scene uses comes from its quality preset
         SceneShaderApplied.fastShadow = fastShadow
         SceneShaderApplied.lights = lightCap
-        val vert = Scene3dShaders.vert(paletteCap(), true)   // 12.2.0 beta 94: with the shadow coordinate
+        SceneShaderApplied.gouraud = gouraud
+        val vert = Scene3dShaders.vert(paletteCap(), true, gouraud)   // 12.2.0 beta 94: with the shadow coordinate
         val frag = testFrag(false)
         val key = binaryKey(vert, frag)
         var p = fromCache(key, "3D scene")
@@ -618,6 +644,14 @@ internal class Scene3dRenderer(
             val vs = compile(GLES20.GL_VERTEX_SHADER, vert)
             val fs = if (vs != 0) compile(GLES20.GL_FRAGMENT_SHADER, frag) else 0
             if (vs == 0 || fs == 0) {
+                if (gouraud) {
+                    if (vs != 0) GLES20.glDeleteShader(vs)
+                    if (fs != 0) GLES20.glDeleteShader(fs)
+                    gouraud = false
+                    gouraudRefused = true
+                    say("scene: the Gouraud shader was refused, light is worked out per pixel")
+                    return buildProgram()
+                }
                 if (variantActive()) {
                     if (vs != 0) GLES20.glDeleteShader(vs)
                     if (fs != 0) GLES20.glDeleteShader(fs)
@@ -645,6 +679,12 @@ internal class Scene3dRenderer(
             if (ok[0] == 0) {
                 say("scene: the 3D shader did not link: " + GLES20.glGetProgramInfoLog(p).trim())
                 GLES20.glDeleteProgram(p)
+                if (gouraud) {
+                    gouraud = false
+                    gouraudRefused = true
+                    say("scene: the Gouraud shader was refused, light is worked out per pixel")
+                    return buildProgram()
+                }
                 if (variantActive()) {
                     variantOff = true
                     say("scene: the test shader was refused, the normal one is used")
@@ -743,9 +783,9 @@ internal class Scene3dRenderer(
     }
 
     private fun buildCutProgram(): Boolean {
-        val vert = Scene3dShaders.vert(paletteCap(), true)
-        var p = plainProgramOf(vert, Scene3dShaders.frag(fastShadow, variantActive(), true), "3D scene cutout")
-        if (p == 0 && variantActive()) p = plainProgramOf(vert, Scene3dShaders.frag(fastShadow, false, true), "3D scene cutout")
+        val vert = Scene3dShaders.vert(paletteCap(), true, gouraud)
+        var p = plainProgramOf(vert, Scene3dShaders.frag(fastShadow, variantActive(), true, gouraud), "3D scene cutout")
+        if (p == 0 && variantActive()) p = plainProgramOf(vert, Scene3dShaders.frag(fastShadow, false, true, gouraud), "3D scene cutout")
         if (p == 0) {
             cutFailed = true
             say("scene: the cutout shader did not build, surfaces with an alpha cut are drawn without it")
@@ -1461,6 +1501,8 @@ internal class Scene3dRenderer(
         noteObjects(state.objects.size)
         if (memStopped()) return false
         sync(spec)
+        val wantGouraud = state.render.lighting == 3 && gouraudFits()
+        if (wantGouraud != gouraud) switchGouraud(wantGouraud)
         if (!ensureProgram()) return false
         cur = mainLocs
         cutActive = false
@@ -1486,6 +1528,8 @@ internal class Scene3dRenderer(
         val inst = depthBuffer && wantInstancing()
         if (warmedSpec !== spec) {
             warmedSpec = spec
+            mergeRest.reset()
+            prepWait = 0
             warmUp(state, fx.shadows && depthBuffer, inst)
         }
         val cap = Int.MAX_VALUE
@@ -1987,17 +2031,22 @@ internal class Scene3dRenderer(
         val reuse = BetaPrefs.sceneReuseOn
         dsOn = reuse   // 12.1.0 beta 13: the same switch also turns off the skipping of repeated GL state in drawSurface
         val tMerge = System.nanoTime()
-        if (MERGE_ON) updateMerge(state)
+        val visible = shownOf(state)
+        if (MERGE_ON) updateMerge(state, visible)
         stages.mergeNs = System.nanoTime() - tMerge
         particleStep(state, now)
         val grounding = beginGrounding(fx, depthBuffer)
-        val visible = shownOf(state)
         if (visible != null) stages.hidden += state.objects.size - visible.size
         val base: Collection<SceneObject> = visible ?: state.objects.values
         val source: Collection<SceneObject> = base
         val spriteYaw = SceneSprites.yaw(frame.forward)
         val spriteRot = FloatArray(3)
         var sprites = 0
+        if (visible != null && BetaPrefs.sceneMoreCores) {
+            prepareOnCores(visible, spriteYaw)
+        } else {
+            prepLine = null
+        }
         for (o in source) {
             if (visited++ >= cap) break
             if (!o.visible) { stages.hidden++; continue }
@@ -2178,6 +2227,44 @@ internal class Scene3dRenderer(
         return moving
     }
 
+    /**
+     * 12.3.0 beta 61: works out the matrices of moved objects on spare cores before the object loop, which then finds them ready.
+     * It only fills each object's own memo, so the loop gives the same picture with or without it. When few objects moved it
+     * costs more than it saves, so it waits a while before the next try.
+     */
+    private fun prepareOnCores(visible: ArrayList<SceneObject>, spriteYaw: Float) {
+        if (prepBroken || scenePrep.workers == 0 || visible.size < PREP_MIN_OBJECTS) return
+        if (prepWait > 0) { prepWait--; return }
+        try {
+            val moved = scenePrep.run(visible.size) { from, to ->
+                var done = 0
+                var spriteRot: FloatArray? = null
+                for (i in from until to) {
+                    val o = visible[i]
+                    // [models] is only written by this GL thread, which waits here until every part is done
+                    val gpu = models[o.model] ?: continue
+                    val memo = o.memo ?: ObjMemo().also { o.memo = it }
+                    var turn = o.rot
+                    if (gpu.sprite) {
+                        val r = spriteRot ?: FloatArray(3).also { spriteRot = it }
+                        r[0] = o.rot[0]; r[1] = spriteYaw; r[2] = o.rot[2]
+                        turn = r
+                    }
+                    if (!memo.same(o.pos, turn, o.scale, gpu.bounds)) {
+                        memo.update(o.pos, turn, o.scale, gpu.bounds, if (gpu.skeleton != null) 0.6f else 0.02f)
+                        done++
+                    }
+                }
+                done
+            }
+            if (moved < PREP_MIN_MOVED) prepWait = PREP_WAIT
+            prepLine = "3D extra cores: ${scenePrep.workers} helpers, $moved moved objects in the last shared pass"
+        } catch (e: Exception) {
+            prepBroken = true
+            prepLine = "3D extra cores: switched off after an error (${e.cause?.javaClass?.simpleName})"
+        }
+    }
+
     // ------------------------------------------------------------------ 12.2.0 beta 97: still objects are merged
 
     /*
@@ -2209,11 +2296,17 @@ internal class Scene3dRenderer(
 
     private class Cluster(val ids: List<String>, val batches: List<Batch>) {
         var present = 0
+        /** Draw calls this cluster saves: its surfaces less its buffers. */
+        var saved = 0
     }
 
     private class Piece(val verts: FloatArray, val indices: IntArray, val model: FloatArray, val normal: FloatArray)
 
     private val mergeRecs = HashMap<String, MergeRec>()
+    private val mergeRest = MergeRest()
+    private val scenePrep = ScenePrep()
+    private var prepWait = 0
+    private var prepBroken = false
     private val clusters = ArrayList<Cluster>()
     private var mergeFrame = 0
     private var mergeGen = 0
@@ -2315,6 +2408,7 @@ internal class Scene3dRenderer(
         if (!asyncLoad) return "Merging is off in this view\n"
         if (ObjectProfile.on) return "Merging is off while the per-object cost measuring is on\n"
         if (mirrorFloorExists(state)) return "Merging is off because the scene has a mirror floor\n"
+        if (mergeRest.resting) return "Merging is resting: it saved too few draw calls, and is tried again later\n"
         val count = LinkedHashMap<String, Int>()
         fun add(why: String) { count[why] = (count[why] ?: 0) + 1 }
         val ready = ArrayList<GpuModel>()
@@ -2343,17 +2437,22 @@ internal class Scene3dRenderer(
     }
 
     /** Looks for changes before anything is skipped, then now and then merges what has been still. */
-    private fun updateMerge(state: SceneState) {
+    private fun updateMerge(state: SceneState, visible: ArrayList<SceneObject>?) {
         // a mirror floor draws objects upside down one by one, and the Studio's cost view wants each object: nothing is merged then
         if (!asyncLoad || ObjectProfile.on || mirrorFloorExists(state)) {
             if (clusters.isNotEmpty() || mergeRecs.isNotEmpty()) dropClusters()
             return
         }
+        // 12.3.0 beta 61: merging that saved too little is off for a while
+        if (mergeRest.skip()) return
+        val walked: Collection<SceneObject> = visible ?: state.objects.values
+        var seen = 0
         mergeFrame++
         for (c in clusters) c.present = 0
         var broken: HashSet<Cluster>? = null
-        for (o in state.objects.values) {
+        for (o in walked) {
             if (!o.visible) continue
+            seen++
             val gpu = models[o.model] ?: continue
             val rec = mergeRecs.getOrPut(o.id) { MergeRec() }
             rec.frame = mergeFrame
@@ -2379,13 +2478,16 @@ internal class Scene3dRenderer(
             dropCluster(c)
         }
         if (mergeRecs.size > state.objects.size * 2 + 64) mergeRecs.values.removeAll { it.frame != mergeFrame && it.cluster == null }
-        if (mergeFrame % MERGE_EVERY == 0) buildClusters(state)
+        if (mergeFrame % MERGE_EVERY == 0) buildClusters(walked)
+        var saved = 0
+        for (c in clusters) saved += c.saved
+        if (mergeRest.measure(saved, seen)) dropClusters()
     }
 
-    private fun buildClusters(state: SceneState) {
+    private fun buildClusters(walked: Collection<SceneObject>) {
         val cells = HashMap<Long, ArrayList<SceneObject>>()
         val uses = HashMap<GpuPart, Int>()
-        for (o in state.objects.values) {
+        for (o in walked) {
             if (!o.visible) continue
             val rec = mergeRecs[o.id] ?: continue
             if (rec.cluster != null || rec.still < MERGE_STILL || rec.breaks >= 2) continue
@@ -2435,6 +2537,7 @@ internal class Scene3dRenderer(
                 }
             }
             val c = Cluster(ids, batches)
+            c.saved = surfaces - batches.size
             clusters.add(c)
             stages.built++
             for (id in ids) mergeRecs[id]?.cluster = c
@@ -2589,6 +2692,11 @@ internal class Scene3dRenderer(
         /** 12.2.0 beta 97: how much is merged now, for the diagnostic report (null: nothing). */
         @Volatile var mergeLine: String? = null
         @Volatile var spriteLine: String? = null
+        /** 12.3.0 beta 61: what the spare cores did, for the diagnostic report (null: the switch is off). */
+        @Volatile var prepLine: String? = null
+        private const val PREP_MIN_OBJECTS = 256
+        private const val PREP_MIN_MOVED = 48
+        private const val PREP_WAIT = 30
 
         /** 12.2.0 beta 99: kept after the game screen is closed, so that a report made afterwards still has it. */
         @Volatile var stageLine: String? = null
@@ -2737,7 +2845,7 @@ internal class Scene3dRenderer(
     private fun buildInstPrograms(): Boolean {
         if (instProgram != 0 && instDepthProgram != 0) return true
         val what = "3D scene instanced"
-        val vert = Scene3dShaders.instVert()
+        val vert = Scene3dShaders.instVert(gouraud)
         // 12.2.0 beta 60: the group settings come from a uniform block, unless the phone refused it before
         val useUbo = !uboOff && glVersion() >= 3
         val frag = testFrag(true, useUbo)
@@ -2817,7 +2925,7 @@ internal class Scene3dRenderer(
     private fun ensureInstCutProgram(): Boolean {
         if (instCutProgram != 0) return true
         if (instCutFailed || instProgram == 0) return false
-        val vert = Scene3dShaders.instVert()
+        val vert = Scene3dShaders.instVert(gouraud)
         val frag = testFrag(true, matUboOn, true)
         val key = binaryKey(vert, frag)
         var p = fromCache(key, "3D scene instanced cutout")
@@ -3493,7 +3601,9 @@ internal class Scene3dRenderer(
             GLES20.glUniform1fv(l.uOccTop, 4, occTop, 0)
         }
         val sun = state.lights.firstOrNull { it.directional }
-        GLES20.glUniform4f(l.uFx, fx.lighting.toFloat(), fx.rim, if (fx.shadowFilter == 2) 1f else 0f, if (sun != null) fx.fogSun else 0f)
+        // Gouraud (3) has no highlight: what is still lit per pixel (back faces, shader files) is lit as Lambert
+        val style = if (fx.lighting == 3) 1 else fx.lighting
+        GLES20.glUniform4f(l.uFx, style.toFloat(), fx.rim, if (fx.shadowFilter == 2) 1f else 0f, if (sun != null) fx.fogSun else 0f)
         if (sun != null) {
             val d = Mat4.normalize((dayNow?.sunDir ?: sun.vector).copyOf(3))
             val t = dayNow?.sunTint
@@ -3849,10 +3959,11 @@ internal object SceneShaderApplied {
     @Volatile @JvmField var fastShadow: Boolean? = null
     @Volatile @JvmField var lights = 0
     @Volatile @JvmField var variant = ""
+    @Volatile @JvmField var gouraud = false
 
     fun line(): String? {
         val f = fastShadow ?: return null
-        return "3D scene shader: sun shadows ${if (f) "one read (fast)" else "nine reads"}, up to $lights lights" + (if (variant.isNotEmpty()) ", test variant: $variant" else "")
+        return "3D scene shader: sun shadows ${if (f) "one read (fast)" else "nine reads"}, up to $lights lights" + (if (gouraud) ", Gouraud" else "") + (if (variant.isNotEmpty()) ", test variant: $variant" else "")
     }
 }
 

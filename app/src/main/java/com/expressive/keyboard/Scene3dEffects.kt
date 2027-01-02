@@ -36,7 +36,7 @@ data class SceneRender(
     val tonemap: Int = 0,
     /** 12.3.0 beta 48: how bright lit objects are, 1 = as before. */
     val exposure: Float = 1f,
-    /** 12.3.0 beta 49: 0 = Blinn-Phong (as before), 1 = Lambert (no highlight), 2 = half-Lambert (soft, no highlight). */
+    /** 12.3.0 beta 49: 0 = Blinn-Phong (as before), 1 = Lambert (no highlight), 2 = half-Lambert (soft, no highlight), 3 = Gouraud (light per vertex, no highlight). */
     val lighting: Int = 0,
     /** 12.3.0 beta 49: light on the edges of lit objects, 0 = off, in the sky colour of [sky]. */
     val rim: Float = 0f,
@@ -59,7 +59,7 @@ data class SceneRender(
     val edgeShine: Float = 0f
 ) {
     val dropShadowName: String get() = when (dropShadow) { 1 -> "blob"; 2 -> "flat"; else -> "off" }
-    val lightingName: String get() = when (lighting) { 1 -> "lambert"; 2 -> "halfLambert"; else -> "blinn" }
+    val lightingName: String get() = when (lighting) { 1 -> "lambert"; 2 -> "halfLambert"; 3 -> "gouraud"; else -> "blinn" }
     val shadowFilterName: String get() = when (shadowFilter) { 1 -> "hard"; 2 -> "dither4"; 3 -> "soft9"; else -> "auto" }
     val tonemapName: String get() = when (tonemap) { 1 -> "reinhard"; 2 -> "aces"; else -> "off" }
 
@@ -149,7 +149,7 @@ data class SceneRender(
         if (m.containsKey("motionBlur")) r = r.copy(motionBlur = SceneValues.num(m["motionBlur"], 0f).coerceIn(0f, 0.8f))
         if (m.containsKey("tonemap")) r = r.copy(tonemap = when ((m["tonemap"] as? String)?.lowercase()) { "reinhard" -> 1; "aces" -> 2; else -> 0 })
         if (m.containsKey("exposure")) r = r.copy(exposure = SceneValues.num(m["exposure"], 1f).coerceIn(0.25f, 4f))
-        if (m.containsKey("lighting")) r = r.copy(lighting = when ((m["lighting"] as? String)?.lowercase()) { "lambert" -> 1; "halflambert" -> 2; else -> 0 })
+        if (m.containsKey("lighting")) r = r.copy(lighting = when ((m["lighting"] as? String)?.lowercase()) { "lambert" -> 1; "halflambert" -> 2; "gouraud" -> 3; else -> 0 })
         if (m.containsKey("rim")) r = r.copy(rim = SceneValues.num(m["rim"], 0f).coerceIn(0f, 1f))
         if (m.containsKey("shadowFilter")) r = r.copy(shadowFilter = when ((m["shadowFilter"] as? String)?.lowercase()) { "hard" -> 1; "dither4" -> 2; "soft9" -> 3; else -> 0 })
         if (m.containsKey("fogSun")) r = r.copy(fogSun = SceneValues.num(m["fogSun"], 0f).coerceIn(0f, 1f))

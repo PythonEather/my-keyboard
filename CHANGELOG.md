@@ -2,6 +2,15 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta61
+
+- **Faster:** 3D scenes with many objects should use less CPU.
+- **New:** a test switch, Use more cores for 3D. Off by default.
+
+## 12.3.0beta60
+
+- **New:** Gouraud lighting for games, a softer and cheaper kind of light. Off by default.
+
 ## 12.3.0beta59
 
 - **New:** vertex fog for games, a cheaper kind of fog. Off by default.
