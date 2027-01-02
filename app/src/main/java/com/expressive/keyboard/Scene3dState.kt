@@ -523,6 +523,27 @@ class SceneState(
         return copyReusing(prev)
     }
 
+    /**
+     * 12.3.0 beta 63: gives the objects named by [ids] their new pos and rot from flat lists (see [SceneMove]). An id that
+     * names no object is passed over. Returns how many objects changed.
+     */
+    internal fun move(ids: Array<String>, pos: List<*>?, rot: List<*>?): Int {
+        var moved = 0
+        for (i in ids.indices) {
+            val o = objects[ids[i]] ?: continue
+            val p = SceneMove.triple(pos, i, o.pos)
+            val r = SceneMove.triple(rot, i, o.rot)
+            if (p === o.pos && r === o.rot) continue
+            o.pos = p
+            o.rot = r
+            o.rev = SceneObject.nextRev()
+            changed(o)
+            moved++
+        }
+        if (moved > 0) objRev++
+        return moved
+    }
+
     /** Changes only what the patch names. `objects` is a map id → fields (null removes one), or a list that replaces all of them. */
     fun apply(patch: Map<*, *>) {
         applyScene(patch)

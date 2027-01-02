@@ -271,6 +271,13 @@ object GlSupport {
         return named
     }
 
+    /** 12.3.0 beta 63: like [patchScene], for the bulk move of `kb.sceneMove`. */
+    internal fun moveScene(key: String, ids: Array<String>, pos: List<*>?, rot: List<*>?): Int {
+        val moved = SceneStore.move(key, ids, pos, rot)
+        if (moved > 0) liveVersion++
+        return moved
+    }
+
     /** A new kb.overlay: the scene starts again from its description. */
     fun resetScene(key: String, spec: SceneSpec) {
         SceneStore.reset(key, spec)

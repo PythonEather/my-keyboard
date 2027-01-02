@@ -372,8 +372,7 @@ internal object Diag {
             PackStore.line()?.let { append(it).append('\n') }
             Scene3dRenderer.mergeLine?.let { append(it).append('\n') }
             Scene3dRenderer.prepLine?.let { append(it).append('\n') }
-            append("3D fast lane for moving objects: ").append(if (BetaPrefs.sceneFastLane) "on" else "off")
-                .append(", drawing copies used again: ").append(SceneObject.reusedCopies).append('\n')
+            append("3D fast lane for moving objects: drawing copies used again: ").append(SceneObject.reusedCopies).append('\n')
             Scene3dRenderer.spriteLine?.let { append(it).append('\n') }
             Scene3dRenderer.stageLine?.let { append(it) }
             PackStore.pictureLine()?.let { append(it).append('\n') }

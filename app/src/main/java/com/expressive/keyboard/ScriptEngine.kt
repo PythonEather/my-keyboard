@@ -2536,6 +2536,40 @@ object ScriptHost {
             return true
         }
         kb["scene"] = ScriptBinding("scene", sceneFlat) { a -> sceneCall(a) }
+        // 12.3.0 beta 63, bulk move: kb.sceneGroup(id, name, ids) remembers a list of object ids of a layer; kb.sceneMove(id, name, pos, rot)
+        // then moves them all with flat lists of numbers, three per object in the order of the ids (see SceneMove). Nil for ids forgets a group.
+        val moveGroups = HashMap<String, Array<String>>()
+        def(kb, "sceneGroup") { a ->
+            val gid = str(a, 0)
+            val name = str(a, 1)
+            val list = fromJs(a.getOrNull(2)) as? List<*>
+            val key = gid + "\n" + name
+            if (gid.isEmpty() || name.isEmpty()) false
+            else if (list == null) moveGroups.remove(key) != null
+            else {
+                if (list.size > SceneMove.MAX_IDS) throw IllegalArgumentException("sceneGroup: ${SceneMove.MAX_IDS} ids at most")
+                if (key !in moveGroups && moveGroups.size >= SceneMove.MAX_GROUPS) throw IllegalArgumentException("sceneGroup: ${SceneMove.MAX_GROUPS} groups at most")
+                moveGroups[key] = Array(list.size) { list[it]?.toString() ?: "" }
+                true
+            }
+        }
+        def(kb, "sceneMove") { a ->
+            val pushT0 = System.nanoTime()
+            val gid = str(a, 0)
+            val ids = moveGroups[gid + "\n" + str(a, 1)]
+            val pos = fromJs(a.getOrNull(2)) as? List<*>
+            val rot = fromJs(a.getOrNull(3)) as? List<*>
+            if (ids == null || (pos == null && rot == null)) false
+            else {
+                val moved = GlSupport.moveScene(GlSupport.liveKey(id, gid), ids, pos, rot)
+                if (moved < 0) false
+                else {
+                    // counted with the kb.scene calls of the tick recorder
+                    PerfTicks.push(System.nanoTime() - pushT0, moved, 0)
+                    true
+                }
+            }
+        }
         // kb.scenePick(id, x, y, width, height): the id of the object under a tap, or nil
         kb["scenePick"] = ScriptBinding("scenePick") { a ->
             fun num(i: Int) = (a.getOrNull(i) as? Number)?.toFloat() ?: 0f
@@ -2711,7 +2745,7 @@ object ScriptHost {
         def(kb, "supports") { a ->
             when (str(a, 0)) {
                 "shader", "postEffect" -> ModShaders.supported
-                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "terrainNormal", "terrainDig", "navBake", "qualityTiers", "uiKit", "frameRate", "positionalAudio", "saveData", "animMachine", "particles3d", "imageSettings", "scene3d", "scene3dSkin", "sceneDrawDistance", "sceneLod", "vertexFog", "fogCards", "gouraud", "screenOrientation" -> true
+                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "terrainNormal", "terrainDig", "navBake", "qualityTiers", "uiKit", "frameRate", "positionalAudio", "saveData", "animMachine", "particles3d", "imageSettings", "scene3d", "sceneMove", "scene3dSkin", "sceneDrawDistance", "sceneLod", "vertexFog", "fogCards", "gouraud", "screenOrientation" -> true
                 "labelBlur" -> android.os.Build.VERSION.SDK_INT >= 31
                 "particles", "keyEffects", "pointer" -> true
                 "sensors" -> ModSensors.available(ctx)

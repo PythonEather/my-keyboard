@@ -201,6 +201,19 @@ internal object SceneStore {
         }
     }
 
+    /** 12.3.0 beta 63: the bulk move of [SceneState.move] on the live scene. -1 when no scene has this key. */
+    internal fun move(key: String, ids: Array<String>, pos: List<*>?, rot: List<*>?): Int {
+        val live = map[key] ?: return -1
+        live.lock.withLock {
+            val moved = live.state.move(ids, pos, rot)
+            if (moved > 0) {
+                SceneEdits.lay(key, live.state)
+                live.version++
+            }
+            return moved
+        }
+    }
+
     fun touch(prefix: String) {
         for ((key, live) in map) if (key.startsWith(prefix)) live.lock.withLock { live.version++ }
     }

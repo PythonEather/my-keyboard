@@ -2,6 +2,12 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta63
+
+- **New:** bulk move. `kb.sceneGroup` and `kb.sceneMove` move hundreds of 3D objects with two lists of numbers, so a script makes no table per object. A game has to use the new calls to gain from it.
+- **Changed:** these are now always on, and their switches are gone: Use more cores for 3D, Fast lane for moving objects, Own vsync clock for SurfaceView, Hold game timers in the keyboard.
+- **Changed:** the moving parts benchmark runs twice by itself, the old way and with bulk move.
+
 ## 12.3.0beta62
 
 - **New:** a test switch, Fast lane for moving objects (Diagnostics, Graphics quality). Moving 3D objects need less work. Off by default.

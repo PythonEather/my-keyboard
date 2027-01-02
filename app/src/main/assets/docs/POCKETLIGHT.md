@@ -87,6 +87,24 @@ Model sources: a built-in shape (`cube`, `plane`, `sphere`, `cylinder`, `quad`),
 - `objects` is either a map `id -> fields` (an unknown id with a `model` adds an object, `null` removes one) or a list that replaces all objects.
 - A new `kb.overlay` starts the scene again from its description.
 
+### Moving many objects: `kb.sceneGroup` and `kb.sceneMove` (12.3.0 beta 63)
+
+For hundreds of objects that move all the time, such as track links, wheels or a swarm.
+
+- `kb.sceneGroup(id, name, ids)` remembers a list of object ids (text) of the layer under a name. Call it once. `nil` for `ids` forgets the group.
+- `kb.sceneMove(id, name, pos, rot)` moves them. `pos` and `rot` are flat lists of numbers, three per object, in the order of `ids`. Either one may be `nil` to leave it as it is.
+- Keep the two lists and write into them again each tick, so the script makes no new tables.
+- An id that names no object is passed over. Returns `false` for an unknown layer or group.
+- Only `pos` and `rot` are moved. Everything else stays with `kb.scene`.
+- At most 20,000 ids in a group and 256 groups in a plugin. Check with `kb.supports("sceneMove")`.
+
+```lua
+kb.sceneGroup("world", "links", { "link1", "link2" })
+local pos = { 0, 0, 0,  1, 0, 0 }
+pos[1] = pos[1] + 0.1          -- x of link1
+kb.sceneMove("world", "links", pos)
+```
+
 ### Animation
 
 `anim` and `pose` work on `.glb` / `.gltf` models with a skin. Up to 64 bones per skin, 4 bones per vertex, 64 clips per file. Not in engine 1: morph targets, normal maps, bloom and other post effects.
@@ -1230,7 +1248,7 @@ Nothing to change in a game.
 
 - Merging of still objects now rests when it saves few draw calls, and is tried again later. The report then says merging is resting.
 - The list of visible objects stays when a game adds or removes objects, so hidden objects are still skipped without being walked.
-- A test switch, **Use more cores for 3D** (Diagnostics page, Graphics quality), works out the positions of moved objects on spare cores. Off by default. The report line starts with `3D extra cores`. AI assistants see it with `read_perf`, view `report`.
+- The positions of moved objects are worked out on spare cores. Always on since 12.3.0 beta 63. The report line starts with `3D extra cores`. AI assistants see it with `read_perf`, view `report`.
 - Tested: not compiled or run on a phone when written. Unit tests: `SceneCpuBeta61Test`, `SceneInPlaceTest`.
 
 ## 12.3.0 beta 60: Gouraud lighting

@@ -220,18 +220,6 @@ private fun DiagnosticsReports(settings: KeyboardSettings) {
             "Scenes made with kb.scene are always drawn at 100% resolution: the scale the game asked for counts as 1, and the resolution governor, the heat and the quality tier cannot lower it. Other 3D layers are not changed. Frames get longer on a weak phone, so use it to compare picture quality or to measure the real cost of full resolution. The report says when it is on",
             BetaPrefs.SCENE_FULL_RES, false
         )
-        // 12.3.0 beta 61
-        BetaToggle(
-            Icons.Rounded.Speed, "Use more cores for 3D (test)",
-            "PocketLight scenes work out the positions of moved objects on spare cores. The picture stays the same. It helps only when many objects move at once, and may help very little. Compare two reports, one with it on and one with it off",
-            BetaPrefs.SCENE_MORE_CORES, false
-        )
-        // 12.3.0 beta 62
-        BetaToggle(
-            Icons.Rounded.Speed, "Fast lane for moving objects (test)",
-            "PocketLight scenes do less work for objects that move, turn or grow: their drawing copy is used again, they are not checked for merging, and a move without a turn only shifts the object. The picture stays the same. Compare two reports, one with it on and one with it off",
-            BetaPrefs.SCENE_FAST_LANE, false
-        )
         // 12.3.0 beta 57: frame rate, view kind and vsync clock. A change rebuilds the keyboard's GL layers and restarts the pacing numbers
         fun glChanged() {
             GlPacing.reset()
@@ -251,16 +239,6 @@ private fun DiagnosticsReports(settings: KeyboardSettings) {
             "Auto: SurfaceView in the full-screen game, TextureView inside the keyboard. Surface: SurfaceView behind the keys (it did not show before). Surface on top: SurfaceView above the keyboard window, it can cover the keys, for testing only. Texture: TextureView everywhere, except a game whose picture is turned. Close and reopen the keyboard or game after a change, then send a report",
             listOf("auto" to "Auto", "surface" to "Surface", "top" to "Surface on top", "texture" to "Texture"), view,
             { view = it; BetaPrefs.setString(context, BetaPrefs.GL_VIEW, it); glChanged() }
-        )
-        BetaToggle(
-            Icons.Rounded.Speed, "Own vsync clock for SurfaceView",
-            "Drawing gets the screen refresh signal on its own thread, not through the main thread. Turn off to compare with the old clock. Takes effect when the game opens again",
-            BetaPrefs.GL_OWN_VSYNC, true, { glChanged() }
-        )
-        BetaToggle(
-            Icons.Rounded.Speed, "Hold game timers in the keyboard",
-            "After a full-screen game has run in its own process once, its timers stop running inside the keyboard. Timers started by its toolbar button, command or panel still run. Turn off if a game no longer opens by itself or its keyboard extras stop",
-            BetaPrefs.HOLD_GAME_TIMERS, true
         )
     }
 

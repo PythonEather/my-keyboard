@@ -46,17 +46,9 @@ internal object BetaPrefs {
     const val GL_VIEW = "gl_view_mode"
     /** 12.3.0 beta 57: 3D frame rate: "game", "60" or "30". */
     const val GL_FRAME_RATE = "gl_frame_rate"
-    /** 12.3.0 beta 57: SurfaceView layers take vsync on their own thread. On by default. */
-    const val GL_OWN_VSYNC = "gl_own_vsync"
-    /** 12.3.0 beta 57: timers of a game that runs in its own process do not run in the keyboard. On by default. */
-    const val HOLD_GAME_TIMERS = "hold_game_timers"
     private const val GAME_PLUGINS = "game_process_plugins"
     /** 12.2.0 beta 36: PocketLight scenes (3D layers made by kb.scene) are always drawn at 100% resolution: layer scale 1 and no resolution step down. Off by default. */
     const val SCENE_FULL_RES = "scene_full_res"
-    /** 12.3.0 beta 61: the matrices of moved 3D objects are worked out on spare cores. Off by default. */
-    const val SCENE_MORE_CORES = "scene_more_cores"
-    /** 12.3.0 beta 62: moving objects keep their drawing copy, are not looked at for merging, and a move without a turn only moves the matrix. */
-    const val SCENE_FAST_LANE = "scene_fast_lane"
     /** 12.2.0 beta 63: Snippets (the person's own text shortcuts in the suggestion strip). On by default; with none saved it does nothing. */
     const val SNIPPETS = "snippets_on"
     /** 12.2.0 beta 63: the snippets as a JSON list of {trigger, text}. Part of the full backup like every preference. */
@@ -243,12 +235,16 @@ internal object BetaPrefs {
     val glTier: String get() = sp?.getString(GL_TIER, "auto") ?: "auto"
     /** 12.2.0 beta 36: see [SCENE_FULL_RES]. Read on every frame of a scene layer, so it is one preference lookup and nothing more. */
     val sceneFullRes: Boolean get() = b(SCENE_FULL_RES, false)
-    val sceneMoreCores: Boolean get() = b(SCENE_MORE_CORES, false)
-    val sceneFastLane: Boolean get() = b(SCENE_FAST_LANE, false)
+    /** 12.3.0 beta 61: the matrices of moved 3D objects are worked out on spare cores. Always on since 12.3.0 beta 63. */
+    val sceneMoreCores: Boolean get() = true
+    /** 12.3.0 beta 62: moving objects keep their drawing copy, are not looked at for merging, and a move without a turn only moves the matrix. Always on since 12.3.0 beta 63. */
+    val sceneFastLane: Boolean get() = true
     val glView: String get() = sp?.getString(GL_VIEW, "auto") ?: "auto"
     val glFrameRate: String get() = sp?.getString(GL_FRAME_RATE, "game") ?: "game"
-    val glOwnVsync: Boolean get() = b(GL_OWN_VSYNC, true)
-    val holdGameTimers: Boolean get() = b(HOLD_GAME_TIMERS, true)
+    /** 12.3.0 beta 57: SurfaceView layers take vsync on their own thread. Always on since 12.3.0 beta 63. */
+    val glOwnVsync: Boolean get() = true
+    /** 12.3.0 beta 57: timers of a game that runs in its own process do not run in the keyboard. Always on since 12.3.0 beta 63. */
+    val holdGameTimers: Boolean get() = true
     fun isGamePlugin(id: String): Boolean = sp?.getStringSet(GAME_PLUGINS, null)?.contains(id) == true
     fun addGamePlugin(context: Context, id: String) {
         if (isGamePlugin(id)) return
