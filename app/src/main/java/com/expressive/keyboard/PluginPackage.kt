@@ -35,6 +35,7 @@ object PluginPackage {
     // project with models in it takes seconds on a small phone. Nothing changes a kept map: callers get a copy and copy "files" too.
     private class Parsed(val text: String, val map: Map<String, Any?>)
     private val recent = ArrayList<java.lang.ref.SoftReference<Parsed>>()
+    private const val KEPT_CHARS = 8_000_000L
 
     private fun recall(stored: String): Map<String, Any?>? = synchronized(recent) {
         recent.firstNotNullOfOrNull { r -> r.get()?.takeIf { it.text == stored }?.map }
@@ -44,7 +45,8 @@ object PluginPackage {
         synchronized(recent) {
             recent.removeAll { val p = it.get(); p == null || p.text == stored }
             recent.add(0, java.lang.ref.SoftReference(Parsed(stored, map)))
-            while (recent.size > 3) recent.removeAt(recent.lastIndex)
+            // 12.3.0beta58: three copies of a big project filled the heap; big ones are kept one at a time
+            while (recent.size > 3 || (recent.size > 1 && recent.sumOf { (it.get()?.text?.length ?: 0).toLong() } > KEPT_CHARS)) recent.removeAt(recent.lastIndex)
         }
     }
 

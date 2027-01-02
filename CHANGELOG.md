@@ -2,6 +2,13 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta58
+
+- **Fixed:** loading a project's files no longer holds several copies of the whole project in memory at once.
+- **Fixed:** big projects are kept parsed one at a time instead of up to three.
+- **Faster:** your templates load in the background on the PocketLight start page.
+- **New:** the report shows how much plugin file data is held in memory.
+
 ## 12.3.0beta57
 
 - **New:** "3D frame rate" setting in Diagnostics (Game decides, 60 or 30), and `kb.frameRate` for games.

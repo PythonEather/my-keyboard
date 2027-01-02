@@ -1,6 +1,8 @@
 package com.expressive.keyboard
 
 import android.net.Uri
+import android.util.JsonReader
+import android.util.JsonToken
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,7 +16,6 @@ import java.io.FileOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 /*
  * 12.2.0 beta 107: a saved project must survive a crash in the middle of a save, and the list must not keep every file of
@@ -59,13 +60,37 @@ internal object SafeSave {
 
 /** The "files" of a stored plugin. The names are kept; the contents are read from disk only when something asks for one. */
 internal class LazyFiles(private val source: File, private val names: Set<String>, private val stamp: String) : Map<String, String> {
-    private val loaded: Map<String, String> by lazy {
-        runCatching {
-            val out = HashMap<String, String>()
-            JSONObject(source.readText().removePrefix("\uFEFF")).optJSONObject("files")
-                ?.let { f -> f.keys().forEach { k -> out[k] = f.optString(k) } }
-            out
-        }.getOrDefault(HashMap())
+    // 12.3.0beta58: read as a stream. The old way held the raw text, the parsed JSON and the file map all at once.
+    private val reading = lazy { runCatching { readFiles() }.getOrDefault(HashMap()) }
+    private val loaded: Map<String, String> by reading
+
+    /** Characters of file text held in memory now, 0 while nothing was asked for. */
+    fun heldChars(): Long = if (reading.isInitialized()) loaded.values.sumOf { it.length.toLong() } else 0L
+
+    private fun readFiles(): HashMap<String, String> {
+        val out = HashMap<String, String>()
+        source.bufferedReader().use { r ->
+            r.mark(1)
+            if (r.read() != 0xFEFF) r.reset()
+            JsonReader(r).use { j ->
+                j.isLenient = true
+                j.beginObject()
+                while (j.hasNext()) {
+                    if (j.nextName() == "files" && j.peek() == JsonToken.BEGIN_OBJECT) {
+                        j.beginObject()
+                        while (j.hasNext()) {
+                            val name = j.nextName()
+                            when (j.peek()) {
+                                JsonToken.STRING, JsonToken.NUMBER -> out[name] = j.nextString()
+                                else -> j.skipValue()
+                            }
+                        }
+                        j.endObject()
+                    } else j.skipValue()
+                }
+            }
+        }
+        return out
     }
 
     override val size: Int get() = names.size
@@ -82,6 +107,14 @@ internal class LazyFiles(private val source: File, private val names: Set<String
         this === other || (other is LazyFiles && other.source == source && other.stamp == stamp)
 
     override fun hashCode(): Int = 31 * source.path.hashCode() + stamp.hashCode()
+}
+
+/** One report line: the plugin file text this process is holding. */
+internal fun pluginFilesHeldLine(): String {
+    val held = PluginRepository.plugins.mapNotNull { p ->
+        (p.files as? LazyFiles)?.heldChars()?.takeIf { it > 0 }?.let { p.id + " " + (it / 100_000L) / 10.0 + " MB" }
+    }
+    return "Plugin files held in memory: " + if (held.isEmpty()) "none" else held.joinToString(", ")
 }
 
 /** Copies a stored file to a place the person picks, without reading it into memory. */

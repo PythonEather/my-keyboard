@@ -57,6 +57,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -178,18 +179,21 @@ private fun StartBody(plugins: List<KeyboardPlugin>, onClose: () -> Unit, onOpen
     var exportStored by remember { mutableStateOf<Pair<String, String>?>(null) }   // file name stem, stored JSON
     var busy by remember { mutableStateOf(false) }
 
-    val mine = remember(templatesRev) { TemplateStore.list(context) }
-    val mineEntries = remember(mine) {
-        mine.mapNotNull { (file, stored) ->
-            val info = PocketLightTemplates.info(stored) ?: return@mapNotNull null
-            val isMap = info.scenes > 0
-            Entry(
-                "t:$file", info.title, info.body.ifBlank { if (isMap) "A 3D map template" else "A game template" },
-                PocketLightTemplates.Look(0xFF2A3350.toInt(), 0xFF3F4C75.toInt(), 0xFF4A5568.toInt(), grid = false, pad = false, walls = false),
-                if (isMap) PocketLightTemplates.Group.MAP else PocketLightTemplates.Group.GAME, null, file, stored
-            )
+    // 12.3.0beta58: templates are big JSON files, so they are read and parsed off the main thread. null = still reading.
+    val mineRead by produceState<List<Entry>?>(null, templatesRev) {
+        value = withContext(Dispatchers.IO) {
+            TemplateStore.list(context).mapNotNull { (file, stored) ->
+                val info = PocketLightTemplates.info(stored) ?: return@mapNotNull null
+                val isMap = info.scenes > 0
+                Entry(
+                    "t:$file", info.title, info.body.ifBlank { if (isMap) "A 3D map template" else "A game template" },
+                    PocketLightTemplates.Look(0xFF2A3350.toInt(), 0xFF3F4C75.toInt(), 0xFF4A5568.toInt(), grid = false, pad = false, walls = false),
+                    if (isMap) PocketLightTemplates.Group.MAP else PocketLightTemplates.Group.GAME, null, file, stored
+                )
+            }
         }
     }
+    val mineEntries = mineRead.orEmpty()
     val builtInEntries = remember {
         PocketLightTemplates.BUILT_IN.map { Entry("b:" + it.id, uiL(it.title, it.ruTitle), uiL(it.body, it.ruBody), it.look, it.group, it, null, null) }
     }
@@ -290,7 +294,7 @@ private fun StartBody(plugins: List<KeyboardPlugin>, onClose: () -> Unit, onOpen
                     }
                 }
                 else -> {
-                    if (mineEntries.isEmpty()) {
+                    if (mineRead != null && mineEntries.isEmpty()) {
                         EmptyNote(
                             uiL(
                                 "No templates of your own yet. Open one of your projects and press Make template, or use Import.",

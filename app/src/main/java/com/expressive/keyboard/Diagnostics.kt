@@ -365,7 +365,8 @@ internal object Diag {
             LiveMonitor.reportBlock()?.let { append("===== THE PHONE (live monitor) =====\n").append(it).append("\n\n") }
             PerfTicks.reportBlock()?.let { append("===== SCRIPT TICKS =====\n").append(it).append("\n\n") }
             append("===== MEMORY, LOADS AND BACKUP =====\n")
-            append(PluginMemory.reportBlock()).append("\n\n")
+            append(PluginMemory.reportBlock()).append("\n")
+            append(pluginFilesHeldLine()).append("\n\n")
             append("3D batching (beta 60, always on since beta 63): sorted by material, material buffer ").append(Scene3dRenderer.materialBuffer).append("\n")
             MeshOptimizeStats.line()?.let { append(it).append('\n') }
             PackStore.line()?.let { append(it).append('\n') }
