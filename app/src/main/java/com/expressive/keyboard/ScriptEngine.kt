@@ -155,6 +155,8 @@ private class Mod(val plugin: KeyboardPlugin) {
     var sceneTextures: Collection<String>? = null
     var sceneTexturesAt = 0L
     lateinit var runtime: PluginScriptRuntime
+    /** 12.3.0 beta 64: the background tasks of this plugin (kb.task); made on the first one. */
+    var tasks: PluginTasks? = null
     val handlers = HashMap<String, MutableList<PluginScriptFunction>>()
     val commands = HashMap<String, PluginScriptFunction>()
     val buttons = LinkedHashMap<String, Pair<ScriptButton, PluginScriptFunction?>>()
@@ -562,6 +564,40 @@ object ScriptHost {
         else -> t.message ?: t.javaClass.simpleName
     }
 
+    /**
+     * 12.3.0 beta 64: hands the result of a task to the plugin, on the keyboard thread. It is kept as a timer of the plugin, so that
+     * while the keyboard is hidden it is parked and woken the same way as one.
+     */
+    private fun deliverTask(
+        m: Mod, tasks: PluginTasks, taskId: Int, done: PluginScriptFunction, result: Any?, error: String?, fromUser: Boolean
+    ) {
+        val id = m.plugin.id
+        if (mods[id] !== m || m.stopped || !tasks.pending(taskId)) return
+        val tid = m.nextTimer++
+        val r = object : Runnable {
+            override fun run() {
+                if (mods[id] !== m) return
+                val allowed = if (id == studioPlugin) studioRuns(m) else visible
+                if (!allowed) {
+                    if (m.timers.containsKey(tid)) m.parked += this
+                    return
+                }
+                m.timers.remove(tid)
+                if (!tasks.finish(taskId)) return
+                if (error != null) log(id, "✕ " + error + "  [task]")
+                val before = userTimer
+                userTimer = fromUser
+                try {
+                    exec(m, CALL_BUDGET_MS, "task") { m.runtime.call(done, arrayOf(result, error)) }
+                } finally {
+                    userTimer = before
+                }
+            }
+        }
+        m.timers[tid] = r
+        r.run()
+    }
+
     private fun <T> exec(m: Mod, budgetMs: Long, what: String = "", block: () -> T): Result<T> {
         // обычный вызов (300 мс) мод может расширить в манифесте: "callBudgetMs"; загрузка (2 с) остаётся как есть
         val budget = if (budgetMs == CALL_BUDGET_MS) maxOf(budgetMs, m.plugin.callBudgetMs.toLong()) else budgetMs
@@ -851,6 +887,8 @@ object ScriptHost {
         m.players.values.forEach { runCatching { it.stop() } }
         m.players.clear()
         m.reverb.release()
+        m.tasks?.close()
+        m.tasks = null
         m.runtime.close()
         PluginPhysics.release(m.plugin.id)
         DugTerrain.unload(m.plugin.id)
@@ -2745,7 +2783,7 @@ object ScriptHost {
         def(kb, "supports") { a ->
             when (str(a, 0)) {
                 "shader", "postEffect" -> ModShaders.supported
-                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "terrainNormal", "terrainDig", "navBake", "qualityTiers", "uiKit", "frameRate", "positionalAudio", "saveData", "animMachine", "particles3d", "imageSettings", "scene3d", "sceneMove", "scene3dSkin", "sceneDrawDistance", "sceneLod", "vertexFog", "fogCards", "gouraud", "screenOrientation" -> true
+                "gl", "batch", "groups", "panZoom", "glFeedback", "glInstancing", "glDebug", "glQuality", "glTextures", "glData", "glCull", "glBigMesh", "glTiles", "bigScript", "worldFiles", "sceneFiles", "sceneMapLink", "terrainFiles", "terrainCollision", "terrainNormal", "terrainDig", "navBake", "qualityTiers", "uiKit", "frameRate", "positionalAudio", "saveData", "animMachine", "particles3d", "imageSettings", "scene3d", "sceneMove", "task", "scene3dSkin", "sceneDrawDistance", "sceneLod", "vertexFog", "fogCards", "gouraud", "screenOrientation" -> true
                 "labelBlur" -> android.os.Build.VERSION.SDK_INT >= 31
                 "particles", "keyEffects", "pointer" -> true
                 "sensors" -> ModSensors.available(ctx)
@@ -2899,6 +2937,25 @@ object ScriptHost {
         // --- иконки
         def(kb, "setIcon") { a -> IconStore.setPluginIcon(id, str(a, 0), str(a, 1)); Unit }
         def(kb, "resetIcon") { a -> IconStore.setPluginIcon(id, str(a, 0), ""); Unit }
+
+        // 12.3.0 beta 64, tasks: kb.task(file, input, function(result, err), ms) runs a Lua file on a background thread (see PluginTasks)
+        def(kb, "task") { a ->
+            val name = str(a, 0)
+            val done = a.getOrNull(2).scriptFunction()
+                ?: throw IllegalArgumentException("kb.task(file, input, function(result, err) ... end)")
+            // a file of the plugin, or for a one-file plugin the task's code itself
+            val source: String = (if (m.plugin.files.containsKey(name)) pluginText(ctx, m, name) else name.takeIf { "onTask" in it })
+                ?: throw IllegalArgumentException("kb.task: the plugin has no file \"$name\"")
+            val input = fromJs(a.getOrNull(1))
+            val budget = num(a, 3, PluginTasks.DEFAULT_MS.toDouble()).toLong().coerceIn(100L, PluginTasks.MAX_MS)
+            val tasks = m.tasks ?: PluginTasks(ctx.assets).also { m.tasks = it }
+            require(!tasks.full) { "kb.task: ${PluginTasks.MAX_PENDING} tasks are waiting already" }
+            val fromUser = trigger != null || userTimer
+            tasks.start(name, source, input, budget) { taskId, result, error ->
+                main.post { deliverTask(m, tasks, taskId, done, result, error, fromUser) }
+            }
+        }
+        def(kb, "taskCancel") { a -> m.tasks?.cancel(num(a, 0, -1.0).toInt()) == true }
 
         // --- файлы из архива плагина
         def(kb, "asset") { a ->

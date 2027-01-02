@@ -105,6 +105,38 @@ pos[1] = pos[1] + 0.1          -- x of link1
 kb.sceneMove("world", "links", pos)
 ```
 
+### Background tasks: `kb.task` (12.3.0 beta 64)
+
+Runs heavy work (building terrain, finding paths, sorting big lists) on other CPU cores, so the game does not stop while it runs.
+
+- `kb.task(file, input, done, ms)` runs the Lua file `file` of the plugin with `input`. Later `done(result, err)` is called in the plugin: `err` is `nil` when it worked. Returns the id of the task.
+- The task file calls `kb.onTask(function(input) ... return result end)`.
+- A one-file plugin may give the code itself instead of a file name (text that contains `onTask`).
+- `ms` is the time limit, 10000 by default and 60000 at most.
+- A task has its own Lua state. It sees none of the plugin's variables, and only numbers, text, booleans and tables of them go in and out. Keep them small where you can: they are copied.
+- Inside a task there are only the Lua basics and `kb.json`, `kb.vec3`, `kb.quat`, `kb.mat4`, `kb.clock` and `kb.noise`. No drawing, scene, storage or `print`.
+- Up to three tasks run at once (fewer on a phone with few cores); the others wait in order. At most 32 may be waiting in a plugin. A task state may use 48 MB.
+- `kb.taskCancel(id)` drops the result; a task that has already started still runs to its end.
+- While the keyboard is hidden, results wait until it shows again.
+- Do not count on variables of a task file being kept from one task to the next. Check with `kb.supports("task")`.
+
+```lua
+-- tasks/terrain.lua
+kb.onTask(function(input)
+    local heights = {}
+    for i = 1, input.size * input.size do heights[i] = (i % 7) * 0.1 end
+    return heights
+end)
+```
+
+```lua
+-- main.lua
+kb.task("tasks/terrain.lua", { size = 128 }, function(heights, err)
+    if err then kb.toast(err) return end
+    -- use heights
+end)
+```
+
 ### Animation
 
 `anim` and `pose` work on `.glb` / `.gltf` models with a skin. Up to 64 bones per skin, 4 bones per vertex, 64 clips per file. Not in engine 1: morph targets, normal maps, bloom and other post effects.

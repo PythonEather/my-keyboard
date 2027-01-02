@@ -46,11 +46,11 @@ internal object LuaGcClosed {
     }
 }
 
-internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScriptRuntime {
+internal class LuaPluginRuntime(private val assets: AssetManager, private val limitMb: Int = 0) : PluginScriptRuntime {
     // 12.1.0 alpha 29: what the native runtime is made with is read once, here (Diagnostics -> Performance): bit 1 = the VM checks the time limit itself, bit 2 = pooled small blocks
     private var handle = nativeCreate(
         (if (BetaPrefs.luaFastDeadline) 1 else 0) or (if (BetaPrefs.luaPool) 2 else 0),
-        if (BetaPrefs.luaMemScale) memoryLimitMb() else 0
+        if (limitMb > 0) limitMb else if (BetaPrefs.luaMemScale) memoryLimitMb() else 0
     ).also { check(it != 0L) { "Could not create Lua runtime" } }
     private var deadline = Long.MAX_VALUE
     private var closePending = false
@@ -95,6 +95,15 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
         // the JavaScript prelude passed in is for JS engines: a Lua plugin gets its own helpers
         val luaPrelude = assets.open("lua/prelude.lua").bufferedReader().use { it.readText() }
         run(EVAL, luaPrelude, "kb-prelude.lua")
+        run(EVAL, source, filename)
+    }
+
+    /** 12.3.0 beta 64: a state for a task thread: the bridge and the script only, without the prelude and the keyboard's functions. */
+    fun loadBare(bindings: Map<String, Any?>, source: String, filename: String) {
+        val bootstrap = assets.open("lua/plugin-bridge.lua").bufferedReader().use { it.readText() }
+        run(BOOTSTRAP, bootstrap, "lua-bridge.lua")
+        install(encode(bindings))
+        run(EVAL, BARE_HARDENING, "kb-task-prelude.lua")
         run(EVAL, source, filename)
     }
 
@@ -354,6 +363,15 @@ internal class LuaPluginRuntime(private val assets: AssetManager) : PluginScript
             return memLimitMb
         }
 
+        /** The same rule as in prelude.lua: load() takes text only, because precompiled chunks can crash the VM. */
+        const val BARE_HARDENING = """
+local raw_load = load
+load = function(chunk, name, _, env)
+    if env == nil then env = _ENV end
+    return raw_load(chunk, name or "=load", "t", env)
+end
+print = function() end
+"""
         const val BOOTSTRAP = 0
         const val EVAL = 1
         const val GC_PAUSE_TIGHT = 130

@@ -2,6 +2,11 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta64
+
+- **New:** background tasks. `kb.task` runs a Lua file on other CPU cores and hands the result back, so heavy work does not stop the game. A game has to use it to gain from it.
+- **New:** an example plugin, Benchmark: tasks (`task_demo.lua`).
+
 ## 12.3.0beta63
 
 - **New:** bulk move. `kb.sceneGroup` and `kb.sceneMove` move hundreds of 3D objects with two lists of numbers, so a script makes no table per object. A game has to use the new calls to gain from it.
