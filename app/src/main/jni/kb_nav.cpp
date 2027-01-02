@@ -198,6 +198,14 @@ int addBoxes(Nav& n, const float* d, int count) {
     return 0;
 }
 
+bool clearShapes(Nav& n) {
+    std::lock_guard<std::mutex> lk(n.mu);
+    if (n.state.load() == kBaking) return false;
+    std::vector<float>().swap(n.verts);
+    std::vector<int>().swap(n.tris);
+    return true;
+}
+
 bool clear(Nav& n) {
     std::lock_guard<std::mutex> lk(n.mu);
     if (n.state.load() == kBaking) return false;

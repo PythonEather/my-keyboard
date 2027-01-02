@@ -23,6 +23,7 @@
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/TransformedShape.h>
 #include <Jolt/Physics/Constraints/FixedConstraint.h>
 #include <Jolt/Physics/Constraints/PointConstraint.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
@@ -135,6 +136,7 @@ struct Slot {
     float wantX = 0, wantZ = 0, jump = 0, vy = 0, stepUp = 0.4f;
     bool onGround = false;
     std::shared_ptr<MeshJob> job;  // kPending only
+    ShapeRefC first;               // static body the creator resized: its shape as the script made it
 };
 
 // 12.2.0 beta 86: a contact also keeps its normal (from body a to body b), the penetration depth and how fast the two bodies approach
@@ -229,6 +231,7 @@ public:
         s.kind = kFree;
         s.body = BodyID();
         s.ch.reset();
+        s.first = nullptr;
         s.gen = (uint16_t)((s.gen + 1) & 0x7FFF);
         if (s.gen == 0) s.gen = 1;
         bodies_--;
@@ -259,31 +262,172 @@ public:
     }
 
     int addBoxes(const float* d, int n, float friction, float restitution) {
-        if (!d || n < 1 || n > Limits::kMaxBoxes) return -1;
+        ShapeRefC shape = boxesShape(d, n);
+        return shape == nullptr ? -1 : addStatic(shape, friction, restitution);
+    }
+
+    // 12.3.0 beta 51: a static body gets a new shape and keeps its id, so that scenery follows what the creator moved
+    bool replaceShape(int id, const ShapeRefC& shape) {
+        Slot* s = getAny(id);
+        if (!s || s->kind != kBody || shape == nullptr) return false;
+        BodyInterface& bi = sys_.GetBodyInterface();
+        if (bi.GetMotionType(s->body) != EMotionType::Static) return false;
+        AABox before = bi.GetTransformedShape(s->body).GetWorldSpaceBounds();
+        bi.SetShape(s->body, shape.GetPtr(), false, EActivation::DontActivate);
+        wake(before);
+        wake(bi.GetTransformedShape(s->body).GetWorldSpaceBounds());
+        dirty_ = true;
+        return true;
+    }
+
+    // what rested on the old or rests in the new place is woken
+    void wake(const AABox& box) {
+        sys_.GetBodyInterface().ActivateBodiesInAABox(box, BroadPhaseLayerFilter(), ObjectLayerFilter());
+    }
+
+    bool replaceBoxes(int id, const float* d, int n) { return replaceShape(id, boxesShape(d, n)); }
+
+    bool replaceMesh(int id, const float* v, int nv, const int* idx, int nt) {
+        if (!v || !idx || nv < 3 || nt < 1 || nv > Limits::kMaxVerts || nt > Limits::kMaxTris) return false;
+        VertexList verts;
+        IndexedTriangleList tris;
+        for (int i = 0; i < nv; i++) {
+            if (!fin3(v[i * 3], v[i * 3 + 1], v[i * 3 + 2])) return false;
+            verts.push_back(Float3(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]));
+        }
+        for (int i = 0; i < nt; i++) {
+            int a = idx[i * 3], b = idx[i * 3 + 1], c = idx[i * 3 + 2];
+            if (a < 0 || b < 0 || c < 0 || a >= nv || b >= nv || c >= nv) return false;
+            if (a == b || b == c || a == c) continue;
+            tris.push_back(IndexedTriangle((uint32)a, (uint32)b, (uint32)c));
+        }
+        if (tris.empty()) return false;
+        MeshShapeSettings ms(verts, tris);
+        ShapeSettings::ShapeResult r = ms.Create();
+        return !r.HasError() && replaceShape(id, r.Get().GetPtr());
+    }
+
+    // position, size factors and turn of a static body, always counted from the shape the script made
+    bool poseStatic(int id, const float* d) {
+        Slot* s = getAny(id);
+        if (!s || s->kind != kBody || !d) return false;
+        for (int k = 0; k < 9; k++) if (!fin(d[k])) return false;
+        BodyInterface& bi = sys_.GetBodyInterface();
+        if (bi.GetMotionType(s->body) != EMotionType::Static) return false;
+        if (s->first == nullptr) s->first = bi.GetShape(s->body);
+        ShapeRefC shape = s->first;
+        Vec3 scale(d[3], d[4], d[5]);
+        if (!scale.IsClose(Vec3::sReplicate(1.0f))) {
+            shape = stretched(s->first, scale);
+            if (shape == nullptr) return false;
+        }
+        wake(bi.GetTransformedShape(s->body).GetWorldSpaceBounds());
+        bi.SetShape(s->body, shape.GetPtr(), false, EActivation::DontActivate);
+        bi.SetPositionAndRotation(s->body, RVec3(d[0], d[1], d[2]), eulerQuat(d[6], d[7], d[8]), EActivation::DontActivate);
+        wake(bi.GetTransformedShape(s->body).GetWorldSpaceBounds());
+        dirty_ = true;
+        return true;
+    }
+
+    // a shape stretched by any factors. Where Jolt cannot scale it (an uneven ball or capsule, a turned part), each part is
+    // rebuilt as a solid hull of its stretched surface
+    static ShapeRefC stretched(const Shape* sh, Vec3 scale) {
+        if (sh->IsValidScale(scale)) {
+            auto r = sh->ScaleShape(scale);
+            if (!r.HasError()) return r.Get();
+        }
+        AllHitCollisionCollector<TransformedShapeCollector> parts;
+        sh->CollectTransformedShapes(AABox::sBiggest(), sh->GetCenterOfMass(), Quat::sIdentity(), Vec3::sReplicate(1.0f), SubShapeIDCreator(), parts, ShapeFilter());
+        StaticCompoundShapeSettings all;
+        ShapeRefC only;
+        int made = 0;
+        for (const TransformedShape& part : parts.mHits) {
+            const Shape* leaf = part.mShape.GetPtr();
+            Vec3 at = Vec3(part.mShapePositionCOM);
+            Quat turn = part.mShapeRotation;
+            Array<Vec3> points;
+            EShapeSubType type = leaf->GetSubType();
+            if (type == EShapeSubType::Sphere || type == EShapeSubType::Capsule) {
+                float radius, half = 0.0f;
+                if (type == EShapeSubType::Sphere) radius = static_cast<const SphereShape*>(leaf)->GetRadius();
+                else {
+                    radius = static_cast<const CapsuleShape*>(leaf)->GetRadius();
+                    half = static_cast<const CapsuleShape*>(leaf)->GetHalfHeightOfCylinder();
+                }
+                // 200 points spread evenly over a ball; a capsule is the same ball at both ends
+                const int n = 200;
+                for (int i = 0; i < n; i++) {
+                    float y = 1.0f - 2.0f * (i + 0.5f) / n;
+                    float ring = std::sqrt(std::max(0.0f, 1.0f - y * y));
+                    float a = 2.399963f * i;
+                    Vec3 p(std::cos(a) * ring * radius, y * radius, std::sin(a) * ring * radius);
+                    if (half > 0.0f) p += Vec3(0, y >= 0 ? half : -half, 0);
+                    points.push_back(at + turn * p);
+                }
+            } else {
+                Shape::GetTrianglesContext ctx;
+                leaf->GetTrianglesStart(ctx, AABox::sBiggest(), at, turn, Vec3::sReplicate(1.0f));
+                Float3 tri[3 * Shape::cGetTrianglesMinTrianglesRequested];
+                for (;;) {
+                    int n = leaf->GetTrianglesNext(ctx, Shape::cGetTrianglesMinTrianglesRequested, tri);
+                    if (n <= 0) break;
+                    for (int i = 0; i < n * 3; i++) points.push_back(Vec3(tri[i]));
+                }
+            }
+            for (Vec3& p : points) p *= scale;
+            if (points.size() < 4) return nullptr;
+            ConvexHullShapeSettings hull(points, 0.005f);
+            auto r = hull.Create();
+            if (r.HasError()) return nullptr;
+            only = r.Get();
+            all.AddShape(Vec3::sZero(), Quat::sIdentity(), only.GetPtr());
+            made++;
+        }
+        if (made == 0) return nullptr;
+        if (made == 1) return only;
+        auto r = all.Create();
+        return r.HasError() ? nullptr : ShapeRefC(r.Get());
+    }
+
+    // centre and half sizes of what a static body fills
+    bool staticBounds(int id, float* out) {
+        Slot* s = getAny(id);
+        if (!s || s->kind != kBody) return false;
+        BodyInterface& bi = sys_.GetBodyInterface();
+        if (bi.GetMotionType(s->body) != EMotionType::Static) return false;
+        AABox box = bi.GetTransformedShape(s->body).GetWorldSpaceBounds();
+        Vec3 c = box.GetCenter(), e = box.GetExtent();
+        out[0] = c.GetX(); out[1] = c.GetY(); out[2] = c.GetZ();
+        out[3] = e.GetX(); out[4] = e.GetY(); out[5] = e.GetZ();
+        return true;
+    }
+
+    ShapeRefC boxesShape(const float* d, int n) {
+        if (!d || n < 1 || n > Limits::kMaxBoxes) return nullptr;
         StaticCompoundShapeSettings cs;
         Ref<Shape> single;
         for (int i = 0; i < n; i++) {
             const float* b = d + i * 9;
-            for (int k = 0; k < 9; k++) if (!fin(b[k])) return -1;
-            if (!size(b[3]) || !size(b[4]) || !size(b[5])) return -1;
+            for (int k = 0; k < 9; k++) if (!fin(b[k])) return nullptr;
+            if (!size(b[3]) || !size(b[4]) || !size(b[5])) return nullptr;
             Vec3 half(b[3], b[4], b[5]);
             BoxShapeSettings bs(half, std::min(cDefaultConvexRadius, half.ReduceMin()));
             ShapeSettings::ShapeResult r = bs.Create();
-            if (r.HasError()) return -1;
+            if (r.HasError()) return nullptr;
             Quat q = eulerQuat(b[6], b[7], b[8]);
             if (n == 1) {
                 RotatedTranslatedShapeSettings rt(Vec3(b[0], b[1], b[2]), q, r.Get());
                 ShapeSettings::ShapeResult rr = rt.Create();
-                if (rr.HasError()) return -1;
+                if (rr.HasError()) return nullptr;
                 single = rr.Get();
             } else {
                 cs.AddShape(Vec3(b[0], b[1], b[2]), q, r.Get());
             }
         }
-        if (n == 1) return addStatic(single, friction, restitution);
+        if (n == 1) return single.GetPtr();
         ShapeSettings::ShapeResult r = cs.Create();
-        if (r.HasError()) return -1;
-        return addStatic(r.Get(), friction, restitution);
+        if (r.HasError()) return nullptr;
+        return r.Get().GetPtr();
     }
 
     int addMesh(const float* v, int nv, const int* idx, int nt, float friction, float restitution) {
@@ -1280,6 +1424,10 @@ void setBackground(World* w, bool on) { if (w) w->setBackground(on); }
 void setSkipWait(World* w, bool on) { if (w) w->setSkipWait(on); }
 int addBoxes(World* w, const float* b, int n, float f, float r) { return w ? w->addBoxes(b, n, f, r) : -1; }
 int addMesh(World* w, const float* v, int nv, const int* i, int nt, float f, float r) { return w ? w->addMesh(v, nv, i, nt, f, r) : -1; }
+bool replaceBoxes(World* w, int id, const float* b, int n) { return w && w->replaceBoxes(id, b, n); }
+bool replaceMesh(World* w, int id, const float* v, int nv, const int* i, int nt) { return w && w->replaceMesh(id, v, nv, i, nt); }
+bool poseStatic(World* w, int id, const float* data) { return w && w->poseStatic(id, data); }
+bool staticBounds(World* w, int id, float* out) { return w && w->staticBounds(id, out); }
 int addBody(World* w, int sh, float a, float b, float c, int m, const float* p, const float* r, const float* pr) {
     return w ? w->addBody(sh, a, b, c, m, p, r, pr) : -1;
 }

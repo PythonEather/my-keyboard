@@ -1040,6 +1040,10 @@ object ScriptHost {
             OverlayItem.parse(v)?.let { parsed ->
                 if (parsed is OverlayItem.Gl) {
                     val withPlugin = parsed.copy(pluginId = m.plugin.id)
+                    if (parsed.scene != null && worldRead.add(m)) appContext?.let { c ->
+                        SceneWorld.set(m.plugin.id, runCatching { SceneWorldFile.decode(pluginText(c, m, SceneWorldFile.PATH)) }.getOrNull())
+                        SceneEdits.load(m.plugin.id, runCatching { pluginText(c, m, SceneEdits.PATH) }.getOrNull())
+                    }
                     // a scene layer with no shader of its own: the stand-in is made unique, so that errors and logs are told apart
                     val g = if (withPlugin.scene != null && SceneHost.isDefaultBackground(withPlugin.frag)) {
                         withPlugin.copy(frag = SceneHost.BACKGROUND_FRAG + "// " + m.plugin.id + "/" + (withPlugin.id ?: "") + "\n")
@@ -1105,6 +1109,7 @@ object ScriptHost {
 
     private val glCapWarned = HashSet<String>()
 
+    private val worldRead: MutableSet<Mod> = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Mod, Boolean>())
     /** The loads (one per start of a plugin) whose first scene layer was already kept for the Studio. */
     private val sceneKept: MutableSet<Mod> = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Mod, Boolean>())
 
@@ -2533,6 +2538,18 @@ object ScriptHost {
             for (p in problems.take(8)) log(id, "⚠ " + p)
             e?.let { WorldFiles.entityToScript(it) }
         }
+        // 12.3.0 beta 51: the creator's Studio changes, read before the script builds its collision
+        SceneEdits.load(id, runCatching { pluginText(ctx, m, SceneEdits.PATH) }.getOrNull())
+        def(kb, "sceneEdits") { a -> SceneEdits.report(id, str(a, 0)) }
+        // the object as it really is now, Studio changes included: read this instead of keeping your own copy of a position
+        def(kb, "sceneGet") { a ->
+            SceneStore.objectNow(GlSupport.liveKey(id, str(a, 0)), str(a, 1))?.let { o ->
+                linkedMapOf<String, Any?>(
+                    "id" to o.id, "model" to o.model, "pos" to o.pos.toList(), "rot" to o.rot.toList(),
+                    "scale" to o.scale.toList(), "visible" to o.visible, "parent" to o.parent
+                )
+            }
+        }
         // 12.1.0 beta 63: a scene saved by the Plugin Studio (scenes/<name>.json): the scene fields, ready for the `scene` of a gl element
         def(kb, "loadScene") { a ->
             val path = WorldFiles.cleanPath(str(a, 0)) ?: throw IllegalArgumentException("loadScene: \"${str(a, 0)}\" is not a valid file name")
@@ -2581,8 +2598,17 @@ object ScriptHost {
             val (path, live) = liveTerrain(fn, str(a, 0))
             val (pos, scale) = placeOf(a.getOrNull(5))
             if (scale[0] == 0f || scale[1] == 0f || scale[2] == 0f) return false
-            val y = Terrain.worldHeight(live.data, x, z, pos, scale) ?: pos[1]
-            val done = DugTerrain.edit(id, path, live, (x - pos[0]) / scale[0], (z - pos[2]) / scale[2], radius, way * depth / scale[1], scale[0], scale[2])
+            val ref = SceneTerrain.Ref(path, pos, scale)
+            val move = SceneTerrain.move(id, ref)
+            if (move?.gone == true) return false
+            val hit = move?.let { SceneTerrain.hit(it, live.data, ref, x, z) ?: return false }
+            val gx = hit?.point?.get(0) ?: x
+            val gz = hit?.point?.get(2) ?: z
+            val y = hit?.y ?: Terrain.worldHeight(live.data, x, z, pos, scale) ?: pos[1]
+            val done = DugTerrain.edit(
+                id, path, live, (gx - pos[0]) / scale[0], (gz - pos[2]) / scale[2],
+                radius / (move?.growX ?: 1f), way * depth / (move?.growY ?: 1f) / scale[1], scale[0], scale[2]
+            )
             if (done) {
                 PluginPhysics.terrainChanged(id, live, x, y, z, radius + depth + 2f)
                 GlSupport.touchScenes(id)
@@ -2598,17 +2624,29 @@ object ScriptHost {
             true
         }
         kb["physics"] = PluginPhysics.api(id, { raw -> liveTerrain("physics.addTerrain", raw).second }, { v -> placeOf(v) })
+        // terrain questions follow the terrain object the creator moved (see SceneTerrain)
+        fun terrainRef(path: String, place: Any?): SceneTerrain.Ref {
+            val (pos, scale) = placeOf(place)
+            return SceneTerrain.Ref(WorldFiles.cleanPath(path) ?: path, pos, scale)
+        }
         def(kb, "terrainMesh") { a ->
             val d = terrain("terrainMesh", str(a, 0))
-            val (pos, scale) = placeOf(a.getOrNull(1))
-            Terrain.collisionMesh(d, pos, scale)
+            val r = terrainRef(str(a, 0), a.getOrNull(1))
+            // "terrain" and "at" tell addMesh which object this mesh belongs to
+            LinkedHashMap(Terrain.collisionMesh(d, r.pos, r.scale)).also { out ->
+                out["terrain"] = r.path
+                out["at"] = listOf(r.pos[0], r.pos[1], r.pos[2], r.scale[0], r.scale[1], r.scale[2])
+            }
         }
         def(kb, "terrainHeight") { a ->
             val d = terrain("terrainHeight", str(a, 0))
             val x = (a.getOrNull(1) as? Number)?.toFloat() ?: throw IllegalArgumentException("terrainHeight(path, x, z): x is a number")
             val z = (a.getOrNull(2) as? Number)?.toFloat() ?: throw IllegalArgumentException("terrainHeight(path, x, z): z is a number")
-            val (pos, scale) = placeOf(a.getOrNull(3))
-            Terrain.worldHeight(d, x, z, pos, scale)?.toDouble()
+            val r = terrainRef(str(a, 0), a.getOrNull(3))
+            val move = SceneTerrain.move(id, r)
+            if (move == null) Terrain.worldHeight(d, x, z, r.pos, r.scale)?.toDouble()
+            else if (move.gone) null
+            else SceneTerrain.hit(move, d, r, x, z)?.y?.toDouble()
         }
         // 12.2.0 beta 31: how the land leans at a point. terrainNormal gives { x, y, z } (a unit vector, y is up) for a tank's pitch and roll;
         // terrainSlope gives degrees (0 flat, 90 a wall). Both are nil outside the terrain, and read the same file and place as terrainHeight.
@@ -2616,15 +2654,15 @@ object ScriptHost {
             val d = terrain("terrainNormal", str(a, 0))
             val x = (a.getOrNull(1) as? Number)?.toFloat() ?: throw IllegalArgumentException("terrainNormal(path, x, z): x is a number")
             val z = (a.getOrNull(2) as? Number)?.toFloat() ?: throw IllegalArgumentException("terrainNormal(path, x, z): z is a number")
-            val (pos, scale) = placeOf(a.getOrNull(3))
-            Terrain.worldNormal(d, x, z, pos, scale)?.let { n -> linkedMapOf<String, Any?>("x" to n[0].toDouble(), "y" to n[1].toDouble(), "z" to n[2].toDouble()) }
+            val r = terrainRef(str(a, 0), a.getOrNull(3))
+            SceneTerrain.normalAt(id, d, r, x, z)?.let { n -> linkedMapOf<String, Any?>("x" to n[0].toDouble(), "y" to n[1].toDouble(), "z" to n[2].toDouble()) }
         }
         def(kb, "terrainSlope") { a ->
             val d = terrain("terrainSlope", str(a, 0))
             val x = (a.getOrNull(1) as? Number)?.toFloat() ?: throw IllegalArgumentException("terrainSlope(path, x, z): x is a number")
             val z = (a.getOrNull(2) as? Number)?.toFloat() ?: throw IllegalArgumentException("terrainSlope(path, x, z): z is a number")
-            val (pos, scale) = placeOf(a.getOrNull(3))
-            Terrain.worldSlope(d, x, z, pos, scale)?.toDouble()
+            val r = terrainRef(str(a, 0), a.getOrNull(3))
+            SceneTerrain.normalAt(id, d, r, x, z)?.let { n -> Math.toDegrees(Math.acos(n[1].coerceIn(-1f, 1f).toDouble())) }
         }
         // 12.1.0 beta 53: the PocketLight engine number of this app (docs/POCKETLIGHT.md). A plugin that needs more asks for it in "engine".
         def(kb, "engine") { PocketLightContract.ENGINE }

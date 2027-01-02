@@ -276,7 +276,8 @@ internal object NavBake {
     /** [geometry] read from the scene file of a project. Throws with a plain reason. */
     fun sceneGeometry(
         scenePath: String, roles: Map<String, String>, climb: Float,
-        readText: (String) -> String?, readBytes: (String) -> ByteArray?, terrain: (String) -> Terrain.Data?
+        readText: (String) -> String?, readBytes: (String) -> ByteArray?, terrain: (String) -> Terrain.Data?,
+        edit: (SceneState) -> Unit = {}
     ): Geometry {
         val text = readText(scenePath) ?: throw IllegalStateException("there is no scene file \"$scenePath\"")
         val problems = ArrayList<String>()
@@ -285,7 +286,7 @@ internal object NavBake {
         val spec = SceneParser.parse(loaded.scene) ?: throw IllegalStateException("\"$scenePath\" cannot be read")
         val cache = ScenePreview.ModelCache(spec, readBytes)
         return geometry(
-            SceneParents.view(spec.initial), roles, climb,
+            SceneParents.view(spec.initial.copy().also(edit)), roles, climb,
             { o -> spec.models[o.model]?.src?.takeIf { Terrain.isTerrainPath(it) } }, terrain, { cache.get(it) }
         )
     }

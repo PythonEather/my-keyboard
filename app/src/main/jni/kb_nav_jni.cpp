@@ -135,6 +135,11 @@ FN(jfloatArray, polygons)(JNIEnv* e, jclass, jlong h) {
     return out;
 }
 
+FN(jboolean, clearShapes)(JNIEnv*, jclass, jlong h) {
+    kbn::Nav* n = N(h);
+    return (n && kbn::clearShapes(*n)) ? JNI_TRUE : JNI_FALSE;
+}
+
 FN(jboolean, clear)(JNIEnv*, jclass, jlong h) {
     kbn::Nav* n = N(h);
     return (n && kbn::clear(*n)) ? JNI_TRUE : JNI_FALSE;

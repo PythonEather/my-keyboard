@@ -107,6 +107,7 @@ void main() {
     const val FOG_FN = """
 uniform vec4 uFogP;
 uniform vec4 uFogH;
+uniform vec4 uKbMist; // amount, ground level, two drift phases
 float kbFogKeep(float density, vec3 eye, vec3 world) {
   float dist = length(eye - world);
   float t = density * dist;
@@ -120,6 +121,12 @@ float kbFogKeep(float density, vec3 eye, vec3 world) {
     float atEye = exp(clamp((uFogH.y - eye.y) * uFogH.z, -20.0, 20.0));
     float ray = abs(dy) > 0.01 ? (1.0 - exp(clamp(-dy, -20.0, 20.0))) / dy : 1.0;
     keep *= exp(-min(uFogH.x * dist * atEye * ray, 20.0));
+  }
+  if (uKbMist.x > 0.0) {
+    // patchy mist about 1.25 units deep that drifts; thinner close to the eye
+    float low = clamp(1.0 - (world.y - uKbMist.y) * 0.8, 0.0, 1.0);
+    float swirl = 0.65 + 0.35 * sin(world.x * 0.7 + uKbMist.z) * sin(world.z * 0.55 + uKbMist.w);
+    keep *= 1.0 - uKbMist.x * low * swirl * clamp(dist * 0.12, 0.0, 1.0);
   }
   return keep;
 }
@@ -148,6 +155,7 @@ vec3 kbFogColor(vec3 base, vec3 eye, vec3 world) {
   return mix(base, uSunCol, s * uFx.w);
 }
 uniform float uMatcap;
+uniform float uKbEdge;
 uniform vec4 uOccA[4];   // x, low end, z, radius of the nearest objects
 uniform float uOccTop[4];
 uniform vec2 uOccN;      // how many, strength
@@ -294,6 +302,7 @@ void main() {
       if (uFx.x > 1.5) lit += uLightCol[i].rgb * ((kbWrap(dot(N, L)) - max(dot(N, L), 0.0)) * att); // kb-style
       if (uFx.x > 0.5) spec = vec3(0.0); // kb-style
     }
+    if (uKbEdge > 0.0) { float g = 1.0 - max(dot(N, V), 0.0); g *= g; spec *= 1.0 + uKbEdge * 6.0 * g * g; } // kb-style
     col = base.rgb * lit + spec;
   }
   if (uReflect > 0.0 && uUnlit < 0.5) {
@@ -383,6 +392,7 @@ void main() {
       if (uFx.x > 1.5) lit += lc * ((kbWrap(dot(N, Lm)) - max(dot(N, Lm), 0.0)) * am); // kb-style
       if (uFx.x > 0.5) spec = vec3(0.0); // kb-style
     }
+    if (uKbEdge > 0.0) { mediump float g = 1.0 - max(dot(N, V), 0.0); g *= g; spec *= 1.0 + uKbEdge * 6.0 * g * g; } // kb-style
     col = base.rgb * lit + spec;
   }
   if (uReflect > 0.0 && uUnlit < 0.5) {

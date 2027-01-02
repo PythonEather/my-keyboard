@@ -234,8 +234,15 @@ internal fun PluginStudioDialog(
         tfv = TextFieldValue(r.second)
         loaded = true
     }
+    // beta 63: the scene file open in the Scene tab (no code runs), its text, and a number that goes up when the text is replaced
+    var sceneFilePath by remember(id) { mutableStateOf<String?>(null) }
+    var sceneFileText by remember(id) { mutableStateOf("") }
+    var sceneFileRev by remember(id) { mutableIntStateOf(0) }
+    // 12.3.0 beta 51: scene changes that are not in the plugin's files yet count as unsaved too
+    var sceneEdited by remember(id) { mutableStateOf(false) }
+    var askPlay by remember(id) { mutableStateOf(false) }
     val pkgDirty = isPkg && pkg != pkgSaved
-    val dirty = loaded && (tfv.text != saved || pkgDirty)
+    val dirty = loaded && (tfv.text != saved || pkgDirty || sceneEdited)
     val tooBig = tfv.text.length > EDITOR_LIMIT
 
     // beta 66: terrains held in memory for the scene view are let go when the Studio closes
@@ -338,7 +345,22 @@ internal fun PluginStudioDialog(
         scope.launch { vScroll.animateScrollTo(((target - 4).coerceAtLeast(0) * lineHeightPx).toInt()) }
     }
 
-    fun saveAndRun(text: String = tfv.text, closeAfter: Boolean = false, force: Boolean = false) {
+    /** Puts the open scene file's changes into the plugin's files. False when that failed. */
+    fun flushScene(): Boolean {
+        val open = sceneFilePath
+        if (!sceneEdited || open == null) return true
+        return try {
+            val there = PluginPackage.list(pkg).any { it.path == open }
+            pkg = if (there) PluginPackage.write(pkg, open, sceneFileText) else PluginPackage.add(pkg, open, sceneFileText)
+            sceneEdited = false
+            true
+        } catch (e: Exception) {
+            Toast.makeText(context, tr("Could not save the scene: {0}", e.message ?: ""), Toast.LENGTH_LONG).show()
+            false
+        }
+    }
+
+    fun saveAndRun(text: String = tfv.text, closeAfter: Boolean = false, force: Boolean = false, then: () -> Unit = {}) {
         scope.launch {
             // beta 66: a script that does not compile is not saved and run; the popup says where, and Save anyway still saves it
             if (!force) {
@@ -350,6 +372,7 @@ internal fun PluginStudioDialog(
                     return@launch
                 }
             }
+            if (!flushScene()) return@launch
             // for a package the saved versions hold the whole stored plugin, for a single script only its text
             val previous = if (isPkg) pkgSaved else saved
             val r = withContext(Dispatchers.IO) {
@@ -373,6 +396,7 @@ internal fun PluginStudioDialog(
                     else -> tr("Saved and reloaded")
                 }
                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                then()
                 if (closeAfter) onClose()
             }.onFailure {
                 status = it.message ?: it.toString()
@@ -384,6 +408,7 @@ internal fun PluginStudioDialog(
 
     fun restore(text: String) {
         history += tfv.text
+        sceneEdited = false
         if (isPkg) {
             val script = runCatching { PluginPackage.read(text, PluginPackage.mainPath(text)) }.getOrNull() ?: tfv.text
             pkg = text
@@ -421,10 +446,6 @@ internal fun PluginStudioDialog(
     val tabNames = mapOf(0 to tr("Code"), 1 to tr("Scene"), 2 to tr("Log"), 3 to tr("Patch"), 4 to tr("Shell"), 5 to tr("Files"))
     // the files of the plugin for the Project panel of the docked editor
     val projectFiles = remember(pkg, isPkg) { if (isPkg) runCatching { PluginPackage.list(pkg) }.getOrDefault(emptyList()).map { it.path }.sorted() else emptyList() }
-    // beta 63: the scene file open in the Scene tab (no code runs), its text, and a number that goes up when the text is replaced
-    var sceneFilePath by remember(id) { mutableStateOf<String?>(null) }
-    var sceneFileText by remember(id) { mutableStateOf("") }
-    var sceneFileRev by remember(id) { mutableIntStateOf(0) }
     // 12.2.0 beta 66: when the MCP installs a new version of this project, read it again at once (like Roblox Studio), so the scene,
     // the code and the Project panel show it without closing the Studio. Unsaved edits here are never thrown away.
     val externalRev = StudioExternal.rev
@@ -445,7 +466,7 @@ internal fun PluginStudioDialog(
         val newPkg = r.first
         val newScript = r.second
         if (newScript == saved && (newPkg == null || newPkg == pkgSaved)) return@LaunchedEffect
-        if (tfv.text != saved || (isPkg && pkg != pkgSaved)) {
+        if (tfv.text != saved || (isPkg && pkg != pkgSaved) || sceneEdited) {
             Toast.makeText(context, tr("The project was changed from outside, but you have unsaved edits here. Save & Run keeps yours."), Toast.LENGTH_LONG).show()
             return@LaunchedEffect
         }
@@ -463,7 +484,7 @@ internal fun PluginStudioDialog(
         val text = runCatching { PluginPackage.read(pkg, path) }.getOrNull()
         if (text == null) { Toast.makeText(context, tr("This file is not text: it cannot be edited here"), Toast.LENGTH_SHORT).show(); return }
         StudioMapEdits.clear(id)   // beta 68: a file opened again starts from what is saved
-        sceneFilePath = path; sceneFileText = text; sceneFileRev++
+        sceneFilePath = path; sceneFileText = text; sceneFileRev++; sceneEdited = false
         mapRequest = null; tab = 1
     }
     /** Writes a scene file into the plugin's files (made new, or replaced). The plugin changes when Update plugin is pressed. */
@@ -471,12 +492,21 @@ internal fun PluginStudioDialog(
         return try {
             val exists = PluginPackage.list(pkg).any { it.path == path }
             pkg = if (exists) PluginPackage.write(pkg, path, text) else PluginPackage.add(pkg, path, text)
-            if (sceneFilePath == path) sceneFileText = text
+            if (sceneFilePath == path) { sceneFileText = text; sceneEdited = false }
             tr("Saved to {0}. Update plugin keeps it, and kb.loadScene(\"{0}\") reads it.", path)
         } catch (e: Exception) {
             tr("Could not save the scene: {0}", e.message ?: "")
         }
     }
+    fun worldFrom(text: String) {
+        val world = if (isPkg) SceneWorldFile.decode(runCatching { PluginPackage.read(text, SceneWorldFile.PATH) }.getOrNull()) else null
+        if (SceneWorld.set(plugin.id, world)) GlSupport.touchScenes(plugin.id)
+        SceneEdits.load(plugin.id, if (isPkg) runCatching { PluginPackage.read(text, SceneEdits.PATH) }.getOrNull() else null)
+    }
+    LaunchedEffect(plugin.id, pkg, loaded) { if (loaded) worldFrom(pkg) }
+    val savedNow by androidx.compose.runtime.rememberUpdatedState(pkgSaved)
+    val loadedNow by androidx.compose.runtime.rememberUpdatedState(loaded)
+    DisposableEffect(plugin.id) { onDispose { if (loadedNow) worldFrom(savedNow) } }
     // beta 64: a project made from a template opens on its scene file (once the files are loaded)
     var startSceneDone by remember(id) { mutableStateOf(false) }
     LaunchedEffect(loaded, startScene) {
@@ -540,7 +570,7 @@ internal fun PluginStudioDialog(
                 shaderFiles = projectFiles.filter { ShaderHook.cleanPath(it) != null },
                 pictureFiles = projectFiles.filter { f -> f.substringAfterLast('.', "").lowercase().let { it == "png" || it == "jpg" || it == "jpeg" || it == "webp" } },
                 editable = editable,
-                onSceneText = { sceneFileText = it; sceneFileRev++ },
+                onSceneText = { sceneFileText = it; sceneFileRev++; sceneEdited = true },
                 onOpenShader = { requestPath = it; requestRev++ },
                 modifier = Modifier.fillMaxHeight()
             )
@@ -564,9 +594,10 @@ internal fun PluginStudioDialog(
                 onGoToLine = { jumpToLine(it) },
                 docked = unity, projectFiles = projectFiles, onOpenFile = { openProjectFile(it) },
                 sceneFile = sceneFilePath?.let { StudioSceneFile(it, sceneFileText, sceneFileRev) },
-                onSceneFileText = { sceneFileText = it; sceneFileRev++ },
+                onSceneFileText = { sceneFileText = it; sceneFileRev++; sceneEdited = true },
                 onSaveSceneFile = { p, t -> saveSceneFile(p, t) },
-                onCloseSceneFile = { sceneFilePath = null; StudioMapEdits.clear(id) },
+                onCloseSceneFile = { if (flushScene()) { sceneFilePath = null; StudioMapEdits.clear(id) } },
+                onSaveProject = { saveAndRun() },
                 canSaveScene = isPkg && editable,
                 projectText = { p -> if (isPkg) runCatching { PluginPackage.read(pkg, p) }.getOrNull() else null },
                 sidePanel = if (unity && isPkg && shaderOpen) shaderPanelContent else null,
@@ -702,7 +733,8 @@ internal fun PluginStudioDialog(
             }
             if (StudioRuntime.session) GlassPill(tr("Stop"), Modifier.height(32.dp), color = GlassRed, enabled = loaded) { ScriptHost.studioStop() }
             GlassPill(tr(if (playingNow) "Pause" else "Play"), Modifier.widthIn(min = 72.dp).height(32.dp), color = GlassGreen, enabled = loaded) {
-                if (!StudioRuntime.session) ScriptHost.studioPlay()
+                if (!playingNow && dirty) askPlay = true
+                else if (!StudioRuntime.session) ScriptHost.studioPlay()
                 else if (playingNow) ScriptHost.studioPause()
                 else StudioRuntime.playing = true
             }
@@ -936,12 +968,43 @@ internal fun PluginStudioDialog(
         }
     }
 
+    if (askPlay) {
+        KitDialog(
+            onDismissRequest = { askPlay = false },
+            title = { Text(tr("Save before playing?")) },
+            text = { Text(tr("Play runs the saved game. Your new changes are not in it yet.")) },
+            confirmButton = {
+                KitSoftBtn(onClick = {
+                    askPlay = false
+                    val game = plugin.display != null
+                    if (StudioRuntime.session) ScriptHost.studioStop()
+                    saveAndRun(then = {
+                        if (!game) { StudioRuntime.session = true; StudioRuntime.playing = true }
+                        else scope.launch {
+                            // the saved game needs a moment to be loaded again
+                            kotlinx.coroutines.delay(900)
+                            if (!StudioRuntime.session) ScriptHost.studioPlay()
+                        }
+                    })
+                }) { Text(tr("Save & Play")) }
+            },
+            dismissButton = {
+                Row {
+                    KitSoftBtn(onClick = { askPlay = false }) { Text(tr("Cancel")) }
+                    KitSoftBtn(onClick = {
+                        askPlay = false
+                        if (!StudioRuntime.session) ScriptHost.studioPlay() else StudioRuntime.playing = true
+                    }) { Text(tr("Play old version")) }
+                }
+            }
+        )
+    }
     if (confirmClose) {
         KitDialog(
             onDismissRequest = { confirmClose = false },
-            title = { Text(tr("Close without saving?")) },
-            text = { Text(tr("The changes in the editor are not saved.")) },
-            confirmButton = { KitSoftBtn(onClick = { confirmClose = false; saveAndRun(closeAfter = true) }) { Text(tr("Save & Run")) } },
+            title = { Text(tr("Save your changes?")) },
+            text = { Text(tr("If you discard them, they are gone.")) },
+            confirmButton = { KitSoftBtn(onClick = { confirmClose = false; saveAndRun(closeAfter = true) }) { Text(tr("Save & close")) } },
             dismissButton = {
                 Row {
                     KitSoftBtn(onClick = { confirmClose = false }) { Text(tr("Keep editing")) }

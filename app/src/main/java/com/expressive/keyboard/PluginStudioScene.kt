@@ -159,6 +159,7 @@ internal fun StudioSceneTab(
     sceneFile: StudioSceneFile? = null,
     onSceneFileText: (String) -> Unit = {},
     onSaveSceneFile: (String, String) -> String = { _, _ -> "" },
+    onSaveProject: () -> Unit = {},
     onCloseSceneFile: () -> Unit = {},
     canSaveScene: Boolean = true,
     /** beta 68: the text of a file of the project as it is now in the Studio, or null. */
@@ -236,7 +237,7 @@ internal fun StudioSceneTab(
                     onPickLayer = { layerId = it }, selectRequest = selectRequest, onSelectRequestHandled = onSelectRequestHandled,
                     onSourceEdit = onSourceEdit, onGoToLine = onGoToLine,
                     docked = true, projectFiles = projectFiles, onOpenFile = onOpenFile,
-                    sceneFile = sceneFile, onSceneFileText = onSceneFileText, onSaveSceneFile = onSaveSceneFile,
+                    sceneFile = sceneFile, onSceneFileText = onSceneFileText, onSaveSceneFile = onSaveSceneFile, onSaveProject = onSaveProject,
                     onCloseSceneFile = onCloseSceneFile, canSaveScene = canSaveScene, projectText = projectText,
                     sidePanel = sidePanel, simple = simple
                 )
@@ -267,7 +268,7 @@ internal fun StudioSceneTab(
                 plugin = plugin, source = source, lua = lua, editable = viewEditable, layer = layer, layers = sceneLayers,
                 onPickLayer = { layerId = it }, selectRequest = selectRequest, onSelectRequestHandled = onSelectRequestHandled,
                 onSourceEdit = onSourceEdit, onGoToLine = onGoToLine,
-                sceneFile = sceneFile, onSceneFileText = onSceneFileText, onSaveSceneFile = onSaveSceneFile,
+                sceneFile = sceneFile, onSceneFileText = onSceneFileText, onSaveSceneFile = onSaveSceneFile, onSaveProject = onSaveProject,
                 onCloseSceneFile = onCloseSceneFile, canSaveScene = canSaveScene, projectText = projectText
             )
         }
@@ -304,7 +305,7 @@ private fun SceneViewport(
     onSourceEdit: (String) -> Unit, onGoToLine: (Int) -> Unit,
     docked: Boolean = false, projectFiles: List<String> = emptyList(), onOpenFile: (String) -> Unit = {},
     sceneFile: StudioSceneFile? = null, onSceneFileText: (String) -> Unit = {}, onSaveSceneFile: (String, String) -> String = { _, _ -> "" },
-    onCloseSceneFile: () -> Unit = {}, canSaveScene: Boolean = true, projectText: (String) -> String? = { null },
+    onCloseSceneFile: () -> Unit = {}, onSaveProject: () -> Unit = {}, canSaveScene: Boolean = true, projectText: (String) -> String? = { null },
     sidePanel: (@Composable () -> Unit)? = null,
     simple: Boolean = false
 ) {
@@ -420,6 +421,21 @@ private fun SceneViewport(
     val gizmosNow by rememberUpdatedState(gizmosOn)
     val modeNow by rememberUpdatedState(gizmoMode)
 
+    // 12.3.0 beta 51: in a scene the game's code makes, changes to single objects are kept in studio/objects.json
+    val sceneFileNow by rememberUpdatedState(sceneFile)
+    var editsTick by remember(layerKey) { mutableIntStateOf(0) }
+    var editsPending by remember(layerKey) { mutableStateOf(false) }
+    fun editsKey(): String? = currentLayer.liveKey?.takeIf { sceneFileNow == null && canSaveScene }
+    fun writeEdits() {
+        if (!editsPending) return
+        editsPending = false
+        onSaveSceneFile(SceneEdits.PATH, SceneEdits.encode(plugin.id))
+    }
+    fun editsChanged() { editsPending = true; editsTick++ }
+    // written a moment after the last change, not on every step of a drag
+    LaunchedEffect(editsTick) { if (editsTick > 0) { delay(300); writeEdits() } }
+    DisposableEffect(layerKey) { onDispose { writeEdits() } }
+
     fun isLive(): Boolean { val k = currentLayer.liveKey; return k != null && SceneStore.has(k) }
 
     // beta 56: the real renderer reads the scene from the live store. When the plugin is not running the Studio makes the scene
@@ -455,6 +471,7 @@ private fun SceneViewport(
     /** Tells what happened to the code after an edit: where it was written, or why it was not. */
     fun reportWrite(edit: SceneSource.Edit?, id: String) {
         if (edit != null) { onSourceEditNow(edit.source); note = tr("Written to line {0} of the code. Save & Run keeps it.", edit.line) }
+        else if (editsKey() != null) note = uiL("Kept. Press Save to use it in the game.", "Запомнено. Нажмите «Сохранить», чтобы это было в игре.")
         else note = if (SceneSource.lineOf(sourceNow, id, lua) == null)
             tr("«{0}» is not written as a plain {1} in the code (made by a loop or a formula?), so the change is live only", id, "{ id: \"…\" }")
         else tr("That value in the code is a formula, not plain numbers, so the change is live only")
@@ -462,7 +479,8 @@ private fun SceneViewport(
 
     /** A finger let go of a move handle: the new position goes into the code, like a slider's does. */
     fun finishDrag(id: String, field: String, v: FloatArray) {
-        if (updateCodeNow && editableNow) reportWrite(SceneSource.setVec3(sourceNow, id, field, v, lua), id) else note = null
+        if (updateCodeNow && editableNow) reportWrite(SceneSource.setVec3(sourceNow, id, field, v, lua), id)
+        else note = if (editsKey() != null) uiL("Kept. Press Save to use it in the game.", "Запомнено. Нажмите «Сохранить», чтобы это было в игре.") else null
     }
 
     fun refresh() {
@@ -471,9 +489,11 @@ private fun SceneViewport(
             val s = SceneStore.read(k, currentSpec, holder.snap, resolve = false)
             if (s !== holder.snap) { holder.snap = s; shown = s.state; tick++ }
         } else {
-            shown = local.copy(); tick++
+            shown = local.copy().also { c -> SceneWorld.of(plugin.id)?.let { c.apply(it) } }; tick++
         }
     }
+    // 12.3.0 beta 51: a scene that is not running shows the kept world settings too
+    LaunchedEffect(layerKey) { delay(200); refresh() }
 
     // 12.2.0 beta 66: Reset scene (toolbar) puts the scene back to its first state, e.g. after a game left its progress in it
     val resetTickNow = StudioRuntime.resetTick
@@ -493,6 +513,18 @@ private fun SceneViewport(
     /** Changes the live scene (what the keyboard draws) or, when the scene is not running, the preview's own copy. */
     fun patch(p: Map<String, Any?>) {
         val k = currentLayer.liveKey
+        val keptIn = editsKey()
+        val changes = p["objects"] as? Map<*, *>
+        if (keptIn != null && changes != null) {
+            // the project's file may be newer than what is in memory (a game restarted with the installed one)
+            if (!editsPending) SceneEdits.load(plugin.id, projectText(SceneEdits.PATH))
+            // recorded before the scene changes: the game's own value is needed
+            for ((id, v) in changes) {
+                val name = id.toString()
+                SceneEdits.record(keptIn, name, SceneStore.objectNow(keptIn, name) ?: local.objects[name], v, SceneStore.runOf(keptIn, name))
+            }
+            editsChanged()
+        }
         if (k != null && SceneStore.has(k)) GlSupport.patchScene(k, p) else local.apply(p)
         holder.snap = null
         refresh()
@@ -532,9 +564,12 @@ private fun SceneViewport(
         if (known != null) {
             patch(mapOf("objects" to mapOf(id to mapOf("model" to known, "pos" to pos.toList()))))
             pendingSelect = id
-            if (!writeCode) { note = if (sceneFile != null) tr("Added «{0}». Save scene keeps it.", id) else tr("Added «{0}» to the scene (live only).", id); return }
+            if (!writeCode) { note = if (sceneFile != null) tr("Added «{0}». Save scene keeps it.", id) else uiL("Added. Press Save to use it in the game.", "Добавлено. Нажмите «Сохранить», чтобы это было в игре."); return }
             val e = SceneSource.addObject(sourceNow, id, known, pos, lua)
-            if (e != null) { onSourceEditNow(e.source); note = tr("Added «{0}» to the scene and to the code (line {1}). Save & Run keeps it.", id, e.line) }
+            if (e != null) {
+                editsKey()?.let { SceneEdits.forget(it, id); editsChanged() }   // the code makes it now
+                onSourceEditNow(e.source); note = tr("Added «{0}» to the scene and to the code (line {1}). Save & Run keeps it.", id, e.line)
+            }
             else note = tr("Added «{0}» to the scene (live only): the code has no plain list of objects to put it in.", id)
             return
         }
@@ -667,33 +702,68 @@ private fun SceneViewport(
     }
 
 
+    /** The world settings as a patch names them. */
+    fun worldMap(fog: SceneFog?, render: SceneRender): Map<String, Any?> {
+        val skybox: Any = if (render.skybox) mapOf("top" to render.skyTop, "horizon" to render.skyHorizon, "bottom" to render.skyBottom, "sun" to render.skySun) else false
+        val shadows: Any = if (render.shadows) mapOf("strength" to render.shadowStrength, "size" to render.shadowSize, "area" to render.shadowArea, "baked" to render.shadowBaked, "center" to render.shadowCenter) else false
+        val gi: Any = if (render.gi) mapOf("sky" to render.sky, "ground" to render.ground) else false
+        val ao: Any = if (render.ao) mapOf("strength" to render.aoStrength, "ground" to render.aoGround, "height" to render.aoHeight) else false
+        val bloom: Any = if (render.bloom > 0) mapOf("level" to render.bloom, "strength" to render.bloomStrength, "threshold" to render.bloomThreshold) else false
+        return mapOf(
+            "fog" to fog?.toMap(), "tonemap" to render.tonemapName, "exposure" to render.exposure,
+            "lighting" to render.lightingName, "rim" to render.rim, "shadowFilter" to render.shadowFilterName,
+            "fogSun" to render.fogSun, "fogSky" to render.fogSky, "timeOfDay" to render.timeOfDay,
+            "dropShadows" to render.dropShadowName, "dropShadowStrength" to render.dropShadowStrength, "shadowFloor" to render.shadowFloor,
+            "contactShading" to render.contact, "edgeShine" to render.edgeShine, "skybox" to skybox, "look" to render.look.toValue(),
+            "quality" to render.quality, "shadows" to shadows, "gi" to gi, "ao" to ao, "bloom" to bloom,
+            "drawDistance" to render.drawDistance, "motionBlur" to render.motionBlur, "lod" to render.lod, "autoQuality" to render.autoQuality
+        )
+    }
+
+    /** Takes the kept object changes off this scene. */
+    fun dropEdits() {
+        val k = currentLayer.liveKey ?: return
+        val back = SceneStore.peek(k)?.let { SceneEdits.undo(k, it) }.orEmpty()
+        SceneEdits.clear(k)
+        SceneStore.forgetRuns(k)
+        if (back.isNotEmpty()) GlSupport.patchScene(k, mapOf("objects" to back))
+        holder.snap = null
+        refresh()
+        editsChanged()
+    }
+
+    fun keptWorld(): Map<String, Any?> = SceneWorldFile.decode(projectText(SceneWorldFile.PATH)).orEmpty()
+
+    /** Writes studio/world.json (an empty map clears it) and shows it at once. */
+    fun keepWorld(world: Map<String, Any?>) {
+        onSaveSceneFile(SceneWorldFile.PATH, SceneWorldFile.encode(world))
+        if (SceneWorld.set(plugin.id, world)) GlSupport.touchScenes(plugin.id)
+    }
+
     /**
-     * beta 67: fog and sky. In an open scene file they are written into the file text; in a running scene they change live only
-     * (Save scene keeps them).
+     * beta 67: fog and sky. In an open scene file they are written into the file text. In a running scene, 12.3.0 beta 51 keeps what was
+     * changed in studio/world.json, which wins over the game's code.
      */
     fun setEnvironment(fog: SceneFog?, render: SceneRender) {
+        val before = worldMap(shown.fog, shown.render)
+        // "off" is written as false: a null would not survive the file
+        val changed = worldMap(fog, render).filter { before[it.key] != it.value }.mapValues { it.value ?: false }
         val sf = sceneFile
         if (sf != null) {
             val st = shownNow.copy()
             st.fog = fog
             st.render = render
             onSceneFileText(sceneFileTextOf(plugin, sf, SceneFile.nameOf(sf.path), currentSpec.models, st, projectText))
+            val kept = keptWorld()
+            if (kept.keys.any { it in changed }) keepWorld(kept.filterKeys { it !in changed })
             note = tr("Changed in the scene file text. Save scene keeps it.")
+        } else if (canSaveScene) {
+            if (changed.isEmpty()) return
+            keepWorld(keptWorld() + changed)
+            refresh()
+            note = tr("World settings changed. Press Save to keep them in the game.")
         } else {
-            val skybox: Any = if (render.skybox) mapOf("top" to render.skyTop, "horizon" to render.skyHorizon, "bottom" to render.skyBottom, "sun" to render.skySun) else false
-            val shadows: Any = if (render.shadows) mapOf("strength" to render.shadowStrength, "size" to render.shadowSize, "area" to render.shadowArea, "baked" to render.shadowBaked, "center" to render.shadowCenter) else false
-            val gi: Any = if (render.gi) mapOf("sky" to render.sky, "ground" to render.ground) else false
-            val ao: Any = if (render.ao) mapOf("strength" to render.aoStrength, "ground" to render.aoGround, "height" to render.aoHeight) else false
-            val bloom: Any = if (render.bloom > 0) mapOf("level" to render.bloom, "strength" to render.bloomStrength, "threshold" to render.bloomThreshold) else false
-            patch(mapOf(
-                "fog" to fog?.toMap(), "tonemap" to render.tonemapName, "exposure" to render.exposure,
-                "lighting" to render.lightingName, "rim" to render.rim, "shadowFilter" to render.shadowFilterName,
-                "fogSun" to render.fogSun, "fogSky" to render.fogSky, "timeOfDay" to render.timeOfDay,
-                "dropShadows" to render.dropShadowName, "dropShadowStrength" to render.dropShadowStrength, "shadowFloor" to render.shadowFloor,
-                "contactShading" to render.contact, "skybox" to skybox, "look" to render.look.toValue(),
-                "quality" to render.quality, "shadows" to shadows, "gi" to gi, "ao" to ao, "bloom" to bloom,
-                "drawDistance" to render.drawDistance, "motionBlur" to render.motionBlur, "lod" to render.lod, "autoQuality" to render.autoQuality
-            ))
+            patch(worldMap(fog, render))
             note = tr("Changed live only. Save scene keeps it in a scene file.")
         }
     }
@@ -742,7 +812,7 @@ private fun SceneViewport(
             note = tr("Added «{0}». Save scene keeps it.", base)
         } else {
             patch(mapOf("objects" to placed))
-            note = tr("Added «{0}» to the scene (live only). Save scene keeps it in a scene file.", base)
+            note = uiL("Added. Press Save to use it in the game.", "Добавлено. Нажмите «Сохранить», чтобы это было в игре.")
         }
         pendingSelect = base + "_1"
     }
@@ -803,6 +873,9 @@ private fun SceneViewport(
             } else note = tr("Could not save the moved objects into {0}.", mp)
         }
         if (sceneFile == null) savedAs = target
+        writeEdits()
+        // 12.3.0 beta 51: one press saves the plugin too
+        onSaveProject()
     }
 
     // ---- 12.2.0 beta 6, Textures: a picture on the selected object, and material slots of the scene file
@@ -1397,6 +1470,14 @@ private fun SceneViewport(
                 slotNames = sceneKeep?.slots?.keys?.toList().orEmpty(),
                 canSlots = sceneFile != null && sceneKeep != null,
                 onUseSlot = { useSlot(sel.id, it) },
+                mode = editsTick.let { editsKey()?.let { k -> SceneEdits.of(k)?.get(sel.id)?.mode } },
+                onMode = editsKey()?.takeIf { k -> SceneEdits.of(k)?.get(sel.id)?.to?.let { "pos" in it || "rot" in it } == true }?.let { k ->
+                    { value: String? ->
+                        SceneEdits.setMode(k, sel.id, value)
+                        GlSupport.patchScene(k, mapOf<String, Any?>())
+                        editsChanged()
+                    }
+                },
                 onMakeSlot = { makeSlot(sel.id, it) },
                 docked = docked,
                 animFiles = animFiles,
@@ -1437,6 +1518,12 @@ private fun SceneViewport(
         // beta 66: what the objects cost the renderer (needs the real renderer, so the docked editor only)
         if (real) {
             EnvironmentPanel(shown.fog, shown.render) { f, r -> setEnvironment(f, r) }
+            if (canSaveScene && keptWorld().isNotEmpty()) KitSoftBtn(onClick = { keepWorld(emptyMap()); refresh() }) {
+                Text(uiL("Use the game's own settings", "Вернуть настройки игры"))
+            }
+            if (editsKey()?.let { SceneEdits.of(it) } != null) KitSoftBtn(onClick = { dropEdits() }) {
+                Text(uiL("Use the game's own objects", "Вернуть объекты игры"))
+            }
             terrainUi()
             ObjectLibraryPanel { placeLibrary(it) }
             TileMapPanel { placeLibrary(it) }
@@ -1521,7 +1608,7 @@ private fun SceneViewport(
             change(id, fields)
             selected = id
             note = if (sceneFile != null) uiL("Copied. Save scene keeps it.", "Скопировано. «Сохранить сцену» сохранит.")
-                   else uiL("Copied (live only). Save scene keeps it in a scene file.", "Скопировано (только сейчас). «Сохранить сцену» запишет в файл.")
+                   else uiL("Copied. Press Save to use it in the game.", "Скопировано. Нажмите «Сохранить», чтобы это было в игре.")
         }
         fun deleteObject(id: String) {
             if (sceneKeep?.mapIds?.contains(id) == true) {
@@ -1535,7 +1622,7 @@ private fun SceneViewport(
             patch(mapOf("objects" to changes))
             selected = null
             note = if (sceneFile != null) uiL("Deleted. Save scene keeps it.", "Удалено. «Сохранить сцену» сохранит.")
-                   else uiL("Deleted (live only). Save scene keeps it in a scene file.", "Удалено (только сейчас). «Сохранить сцену» запишет в файл.")
+                   else uiL("Deleted. Press Save to use it in the game.", "Удалено. Нажмите «Сохранить», чтобы это было в игре.")
         }
         Box(Modifier.fillMaxSize()) {
             viewportUi(Modifier.fillMaxSize())
@@ -1610,7 +1697,15 @@ private fun SceneViewport(
                             "objects" -> SimpleObjects(shown.objects.values.toList(), selected, { tapped(it); if (!multiOn) panel = null }) { ids, visible ->
                                 patch(mapOf("objects" to ids.associateWith { mapOf("visible" to visible) }))
                             }
-                            "world" -> SimpleWorld(shown.fog, shown.render) { f, r -> setEnvironment(f, r) }
+                            "world" -> {
+                                SimpleWorld(shown.fog, shown.render) { f, r -> setEnvironment(f, r) }
+                                if (canSaveScene && keptWorld().isNotEmpty()) KitSoftBtn(onClick = { keepWorld(emptyMap()); refresh() }) {
+                                    Text(uiL("Use the game's own settings", "Вернуть настройки игры"))
+                                }
+                                if (editsKey()?.let { SceneEdits.of(it) } != null) KitSoftBtn(onClick = { dropEdits() }) {
+                                    Text(uiL("Use the game's own objects", "Вернуть объекты игры"))
+                                }
+                            }
                             else -> {
                                 val o = selected?.let { shown.objects[it] }
                                 if (o != null) {
@@ -1798,9 +1893,10 @@ internal fun FogOptions(fog: SceneFog, onChange: (SceneFog) -> Unit) {
     WorldEffect(uiL("Height fog", "Туман по высоте"), uiL("Fog that lies low in valleys.", "Туман, лежащий в низинах."), fog.height > 0f) {
         onChange(fog.copy(height = if (it) 0.05f else 0f))
     }
+    LookSlider(uiL("Ground mist (moving)", "Дымка у земли (движется)"), fog.mist, 0f..1f) { onChange(fog.copy(mist = it)) }
+    if (fog.height > 0f || fog.mist > 0f) LookSlider(uiL("Ground level", "Уровень земли"), fog.heightBase, -20f..50f) { onChange(fog.copy(heightBase = it)) }
     if (fog.height > 0f) {
         LookSlider(uiL("Height fog amount", "Густота тумана по высоте"), fog.height, 0.01f..0.5f) { onChange(fog.copy(height = it)) }
-        LookSlider(uiL("Ground level", "Уровень земли"), fog.heightBase, -20f..50f) { onChange(fog.copy(heightBase = it)) }
         LookSlider(uiL("Thins out upwards", "Редеет с высотой"), fog.heightFalloff, 0.02f..1f) { onChange(fog.copy(heightFalloff = it)) }
     }
 }
@@ -1834,6 +1930,7 @@ internal fun WorldGraphics(render: SceneRender, onChange: (SceneRender) -> Unit)
     WorldTitle(uiL("Lighting style", "Стиль освещения"))
     WorldChoices(listOf(0 to "Blinn-Phong", 1 to "Lambert", 2 to "Half-Lambert"), render.lighting) { onChange(render.copy(lighting = it)) }
     LookSlider(uiL("Rim light", "Контровой свет"), render.rim, 0f..1f) { onChange(render.copy(rim = it)) }
+    if (render.lighting == 0) LookSlider(uiL("Shine at edges", "Блеск по краям"), render.edgeShine, 0f..1f) { onChange(render.copy(edgeShine = it)) }
     if (render.shadows) {
         WorldTitle(uiL("Shadow edges", "Края теней"))
         WorldChoices(listOf(0 to uiL("Auto", "Авто"), 1 to uiL("Hard", "Жёсткие"), 2 to uiL("4-tap", "4 выборки"), 3 to uiL("Soft", "Мягкие")), render.shadowFilter) { onChange(render.copy(shadowFilter = it)) }
@@ -2089,7 +2186,8 @@ private fun PropertiesPanel(
     onPatch: (Map<String, Any?>) -> Unit, onWrite: (SceneSource.Edit?) -> Unit, onGoToLine: () -> Unit,
     animFiles: List<String> = emptyList(), onAddAnim: (String) -> Unit = {}, docked: Boolean = false,
     pictures: List<String> = emptyList(), onTexture: (String?) -> Unit = {},
-    slotNames: List<String> = emptyList(), canSlots: Boolean = false, onUseSlot: (String) -> Unit = {}, onMakeSlot: (String) -> Unit = {}
+    slotNames: List<String> = emptyList(), canSlots: Boolean = false, onUseSlot: (String) -> Unit = {}, onMakeSlot: (String) -> Unit = {},
+    mode: String? = null, onMode: ((String?) -> Unit)? = null
 ) {
     val cs = MaterialTheme.colorScheme
     val id = obj.id
@@ -2132,6 +2230,14 @@ private fun PropertiesPanel(
                 onPatch(mapOf("objects" to mapOf(id to mapOf("visible" to it))))
                 if (updateCode && editable) onWrite(SceneSource.setBool(source, id, "visible", it, lua))
             })
+        }
+        if (onMode != null) {
+            Text(uiL("While playing", "Во время игры"), style = MaterialTheme.typography.bodySmall)
+            Row {
+                listOf(null to uiL("Auto", "Авто"), "stay" to uiL("Stays", "Стоит"), "move" to uiL("Moves", "Движется")).forEach { (value, label) ->
+                    KitSoftBtn(onClick = { onMode(value) }) { Text(if (mode == value) "✓ $label" else label) }
+                }
+            }
         }
         if (clips.isNotEmpty() || animFiles.isNotEmpty()) InspectorHeader(uiL("Animation", "Анимация"), uiL("Tap a clip to play it on this object.", "Нажмите клип, чтобы проиграть его."), animOpen) { animOpen = !animOpen }
         if (animOpen) {

@@ -68,6 +68,30 @@ FN(jint, addBoxes)(JNIEnv* e, jclass, jlong h, jfloatArray data, jint count, jfl
     if (!floats(e, data, count * 9, d)) return -1;
     return kbp::addBoxes(W(h), d.data(), count, friction, rest);
 }
+FN(jboolean, replaceBoxes)(JNIEnv* e, jclass, jlong h, jint id, jfloatArray data, jint count) {
+    if (count < 1 || count > kbp::Limits::kMaxBoxes) return JNI_FALSE;
+    std::vector<float> d;
+    if (!floats(e, data, count * 9, d)) return JNI_FALSE;
+    return kbp::replaceBoxes(W(h), id, d.data(), count) ? JNI_TRUE : JNI_FALSE;
+}
+FN(jboolean, replaceMesh)(JNIEnv* e, jclass, jlong h, jint id, jfloatArray verts, jint nVerts, jintArray idx, jint nTris) {
+    if (nVerts < 3 || nVerts > kbp::Limits::kMaxVerts || nTris < 1 || nTris > kbp::Limits::kMaxTris) return JNI_FALSE;
+    std::vector<float> v;
+    std::vector<int> i;
+    if (!floats(e, verts, nVerts * 3, v) || !ints(e, idx, nTris * 3, i)) return JNI_FALSE;
+    return kbp::replaceMesh(W(h), id, v.data(), nVerts, i.data(), nTris) ? JNI_TRUE : JNI_FALSE;
+}
+FN(jboolean, poseStatic)(JNIEnv* e, jclass, jlong h, jint id, jfloatArray data) {
+    std::vector<float> d;
+    if (!floats(e, data, 9, d)) return JNI_FALSE;
+    return kbp::poseStatic(W(h), id, d.data()) ? JNI_TRUE : JNI_FALSE;
+}
+FN(jboolean, staticBounds)(JNIEnv* e, jclass, jlong h, jint id, jfloatArray out) {
+    float b[6];
+    if (!out || e->GetArrayLength(out) < 6 || !kbp::staticBounds(W(h), id, b)) return JNI_FALSE;
+    e->SetFloatArrayRegion(out, 0, 6, b);
+    return JNI_TRUE;
+}
 FN(jint, addMesh)(JNIEnv* e, jclass, jlong h, jfloatArray verts, jint nVerts, jintArray idx, jint nTris, jfloat friction, jfloat rest) {
     if (nVerts < 3 || nVerts > kbp::Limits::kMaxVerts || nTris < 1 || nTris > kbp::Limits::kMaxTris) return -1;
     std::vector<float> v;

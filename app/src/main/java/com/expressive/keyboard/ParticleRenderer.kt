@@ -34,6 +34,7 @@ internal class ParticleRenderer {
     private var uFogD = -1
     private var uFogP = -1
     private var uFogH = -1
+    private var uKbMist = -1
     private var uFogCol = -1
     private var uAdd = -1
     private var uTex = -1
@@ -97,6 +98,8 @@ internal class ParticleRenderer {
         GLES20.glUniform1f(uFogD, fog?.density ?: 0f)
         GLES20.glUniform4f(uFogP, fog?.mode?.toFloat() ?: 0f, fog?.start ?: 0f, if (fog != null) 1f / (fog.end - fog.start).coerceAtLeast(0.1f) else 0f, 0f)
         GLES20.glUniform4f(uFogH, fog?.height ?: 0f, fog?.heightBase ?: 0f, fog?.heightFalloff ?: 0f, 0f)
+        val mistTime = SceneClock.nowNs() / 1e9
+        GLES20.glUniform4f(uKbMist, fog?.mist ?: 0f, fog?.heightBase ?: 0f, ((mistTime * 0.45) % (2.0 * Math.PI)).toFloat(), ((mistTime * 0.3) % (2.0 * Math.PI)).toFloat())
         val fogColor = fog?.color
         if (fogColor != null) GLES20.glUniform3f(uFogCol, fogColor[0], fogColor[1], fogColor[2]) else GLES20.glUniform3f(uFogCol, 0f, 0f, 0f)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
@@ -271,6 +274,7 @@ internal class ParticleRenderer {
         uFogD = GLES20.glGetUniformLocation(p, "uFogD")
         uFogP = GLES20.glGetUniformLocation(p, "uFogP")
         uFogH = GLES20.glGetUniformLocation(p, "uFogH")
+        uKbMist = GLES20.glGetUniformLocation(p, "uKbMist")
         uFogCol = GLES20.glGetUniformLocation(p, "uFogCol")
         uAdd = GLES20.glGetUniformLocation(p, "uAdd")
         uTex = GLES20.glGetUniformLocation(p, "uTex")

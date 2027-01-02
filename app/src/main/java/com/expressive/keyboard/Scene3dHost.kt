@@ -16,6 +16,17 @@ object SceneHost {
     fun isDefaultBackground(frag: String): Boolean = frag.startsWith(BACKGROUND_MARK)
 }
 
+/** 12.3.0 beta 51: world settings a creator set in the Studio, by plugin id. They win over what the game's code says. */
+internal object SceneWorld {
+    private val map = ConcurrentHashMap<String, Map<String, Any?>>()
+
+    fun of(pluginId: String): Map<String, Any?>? = map[pluginId]
+
+    /** True when something changed (the scenes then have to be drawn again). */
+    fun set(pluginId: String, world: Map<String, Any?>?): Boolean =
+        if (world.isNullOrEmpty()) map.remove(pluginId) != null else map.put(pluginId, world) != world
+}
+
 /** What the GL thread drew its last frame from: the same snapshot is reused until a patch arrives. */
 internal class SceneSnapshot(val owner: Any?, val version: Int, val state: SceneState)
 
@@ -69,10 +80,22 @@ internal object SceneStore {
 
     private const val MAX = 64
     private val map = ConcurrentHashMap<String, Live>()
+    /** 12.3.0 beta 51: goes up when a scene is made anew. */
+    @Volatile var generation = 0
+        private set
+
+    /** A copy of every live scene of the plugin, by layer id. */
+    fun states(pluginId: String): Map<String, SceneState> {
+        val out = LinkedHashMap<String, SceneState>()
+        for (key in map.keys) if (key.startsWith("$pluginId/")) peek(key)?.let { out[key.substringAfter('/')] = it }
+        return out
+    }
 
     fun reset(key: String, spec: SceneSpec, stamp: Int = 0) {
+        generation++
+        SceneTerrain.models(key, spec)
         if (map.size >= MAX && !map.containsKey(key)) map.clear()
-        map[key] = Live(spec.initial.copy(), stamp)
+        map[key] = Live(spec.initial.copy().also { SceneEdits.lay(key, it) }, stamp)
     }
 
     /**
@@ -93,11 +116,26 @@ internal object SceneStore {
         synchronized(live) { return live.state.copy() }
     }
 
+    /** 12.3.0 beta 51: one object as the scene has it now, or null. */
+    fun objectNow(key: String, id: String): SceneObject? {
+        val live = map[key] ?: return null
+        synchronized(live) { return live.state.objects[id]?.copy() }
+    }
+
+    fun runOf(key: String, id: String): SceneEdits.Run? = map[key]?.state?.kept?.getOrPut(id) { SceneEdits.Run() }
+
+    fun gameValue(key: String, id: String, name: String): Any? = map[key]?.state?.kept?.get(id)?.game?.get(name)
+
+    fun forgetRuns(key: String) { map[key]?.state?.kept?.clear() }
+
     /** Like [reset], but starts from [keep] (a played state) when there is one. */
     fun resetKeeping(key: String, spec: SceneSpec, stamp: Int, keep: SceneState?) {
         if (map.size >= MAX && !map.containsKey(key)) map.clear()
+        generation++
+        SceneTerrain.models(key, spec)
         val live = Live((keep ?: spec.initial).copy(), stamp)
         if (keep != null) live.version = 1
+        SceneEdits.lay(key, live.state)
         map[key] = live
     }
 
@@ -112,6 +150,7 @@ internal object SceneStore {
         synchronized(live) {
             val t1 = if (timed) System.nanoTime() else 0L
             live.state.apply(patch)
+            SceneEdits.lay(key, live.state)
             live.version++
             val t2 = if (timed) System.nanoTime() else 0L
             val tex = live.state.textureSources()
@@ -128,6 +167,7 @@ internal object SceneStore {
         synchronized(live) {
             val t1 = if (timed) System.nanoTime() else 0L
             SceneFlatPatch.apply(r, live.state)
+            SceneEdits.lay(key, live.state)
             live.version++
             val t2 = if (timed) System.nanoTime() else 0L
             val tex = live.state.textureSources()
@@ -149,8 +189,14 @@ internal object SceneStore {
     /** The state to draw now. [prev] is returned unchanged when nothing happened since it was taken. */
     fun read(key: String?, spec: SceneSpec, prev: SceneSnapshot?, resolve: Boolean = true): SceneSnapshot {
         val live = if (key == null) null else map[key]
+        val over = key?.let { SceneWorld.of(it.substringBefore('/')) }
         if (live == null) {
             val first = if (resolve) spec.drawnInitial else spec.initial
+            if (over != null) {
+                val which = System.identityHashCode(spec)
+                if (prev != null && prev.owner === over && prev.version == which) return prev
+                return SceneSnapshot(over, which, first.copy().also { it.apply(over) })
+            }
             if (prev != null && prev.owner == null && prev.state === first) return prev
             return SceneSnapshot(null, 0, first)
         }
@@ -161,6 +207,8 @@ internal object SceneStore {
                 if (BetaPrefs.sceneInPlace) live.state.copyReusingInPlace(prev.state) else live.state.copyReusing(prev.state)
             } else live.state.copy()
             if (resolve && live.state.parented) SceneParents.resolve(live.state, state)
+            // laid over the copy only: the live scene keeps what the game wrote, so taking a setting back brings that back
+            if (over != null) state.apply(over)
             return SceneSnapshot(live, live.version, state)
         }
     }

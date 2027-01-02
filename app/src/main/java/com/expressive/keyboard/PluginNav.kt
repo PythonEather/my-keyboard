@@ -20,6 +20,7 @@ internal object NavNative {
     @JvmStatic external fun addMeshD(h: Long, verts: DoubleArray, idx: DoubleArray): Int
     @JvmStatic external fun addBoxes(h: Long, data: FloatArray, count: Int): Int
     @JvmStatic external fun clear(h: Long): Boolean
+    @JvmStatic external fun clearShapes(h: Long): Boolean
     @JvmStatic external fun bake(h: Long, wait: Boolean): Int
     @JvmStatic external fun status(h: Long, out: IntArray)
     @JvmStatic external fun errorText(h: Long): String?
@@ -40,13 +41,18 @@ internal object NavNative {
 
 internal class NavWorld(val owner: String, val handle: Long) {
     var alive = true
+    val follow = ColliderFollow()
+    /** The geometry changed while a bake ran: put it in on a later call. */
+    var stale = false
     /** true once the end of the last bake (ready or failed) was written to the plugin log */
     var reported = true
     var findLogged = 0
     var findFailLogged = 0
     var findSlowLogged = 0
     /** Set by kb.nav.load: puts the scene as it is now (with dug terrain) back into the navmesh, before a rebake. */
-    var refill: (() -> Unit)? = null
+    var refill: (() -> Boolean)? = null
+    var editSeen = -1
+    var addedHash = 0
 }
 
 /**
@@ -96,6 +102,49 @@ internal object PluginNav {
         else -> "bad arguments"
     }
 
+    /** 12.3.0 beta 51: the script's geometry again, with the creator's changes. True when it changed. */
+    private fun follow(pluginId: String, w: NavWorld): Boolean {
+        var changed = false
+        val all = LinkedHashMap<ColliderFollow.Rec, Any>()
+        w.follow.sync(pluginId, object : ColliderFollow.Send {
+            override fun boxes(rec: ColliderFollow.Rec, data: FloatArray) { all[rec] = data; changed = true }
+            override fun mesh(rec: ColliderFollow.Rec, verts: FloatArray, idx: IntArray) { all[rec] = verts to idx; changed = true }
+        })
+        val added = ColliderFollow.addedBoxes(pluginId)
+        val hash = added?.contentHashCode() ?: 0
+        // a loaded bake with no script geometry gets added objects through its refill instead
+        if (hash != w.addedHash && w.follow.recs.isNotEmpty()) changed = true
+        if (!changed && !w.stale) return false
+        w.stale = !NavNative.clearShapes(w.handle)   // refused while a bake runs
+        if (w.stale) return false
+        addScript(w, all)
+        w.addedHash = hash
+        if (added != null) NavNative.addBoxes(w.handle, added, added.size / 9)
+        return true
+    }
+
+    private fun addScript(w: NavWorld, all: Map<ColliderFollow.Rec, Any>) {
+        for (r in w.follow.recs.values) {
+            val now = all[r]
+            val boxes = r.boxes
+            if (boxes != null) {
+                val all9 = (now as? FloatArray) ?: w.follow.current(r)
+                // a deleted box must not be in the bake at all: far below the map it would stretch its height range and break it
+                val keep = (0 until all9.size / 9).filter { all9[it * 9 + 1] != ColliderFollow.GONE_Y }
+                if (keep.isEmpty()) continue
+                val d = if (keep.size * 9 == all9.size) all9 else FloatArray(keep.size * 9) { all9[keep[it / 9] * 9 + it % 9] }
+                NavNative.addBoxes(w.handle, d, keep.size)
+            } else {
+                @Suppress("UNCHECKED_CAST")
+                val pair = (now as? Pair<FloatArray, IntArray>) ?: w.follow.currentMesh(r)
+                if (pair != null && pair.second.size == 3 && pair.first[1] == ColliderFollow.GONE_Y) continue
+                val v = pair?.first?.let { f -> DoubleArray(f.size) { f[it].toDouble() } } ?: r.verts as DoubleArray
+                val i = pair?.second?.let { n -> DoubleArray(n.size) { n[it].toDouble() } } ?: r.indices as DoubleArray
+                NavNative.addMeshD(w.handle, v, i)
+            }
+        }
+    }
+
     /** The `kb.nav` table of one mod. */
     fun api(
         pluginId: String, readText: (String) -> String? = { null }, readBytes: (String) -> ByteArray? = { null },
@@ -122,10 +171,17 @@ internal object PluginNav {
             val w = NavWorld(pluginId, h)
             NavNative.setCosts(h, file.costs())
             if (file.scene.isNotEmpty()) w.refill = {
-                val geo = NavBake.sceneGeometry(file.scene, file.roles, unit.climb, readText, readBytes, terrain)
-                NavNative.clear(h)
-                NavBake.fill(h, geo, file, unit)
+                val geo = NavBake.sceneGeometry(file.scene, file.roles, unit.climb, readText, readBytes, terrain) { state ->
+                    for (layer in SceneEdits.layers(pluginId)) SceneEdits.lay("$pluginId/$layer", state)
+                }
+                val done = NavNative.clear(h)
+                if (done) {
+                    NavBake.fill(h, geo, file, unit)
+                    addScript(w, emptyMap())
+                }
+                done
             }
+            w.editSeen = if (SceneEdits.has(pluginId)) -1 else SceneEdits.version
             navs[id] = w
             ScriptHost.log(pluginId, "nav: loaded $path ($name), ${unit.polygons} polygons" + if (unit.stale) " (the bake is older than the drawings: bake again)" else "")
             id
@@ -170,7 +226,12 @@ internal object PluginNav {
             val v = doubles(m["vertices"]) ?: throw IllegalArgumentException("addMesh(nav, { vertices, indices }): vertices is a flat list of numbers")
             val idx = doubles(m["indices"]) ?: throw IllegalArgumentException("addMesh(nav, { vertices, indices }): indices is a flat list of numbers")
             if (v.size < 9 || v.size % 3 != 0 || idx.size < 3 || idx.size % 3 != 0) throw IllegalArgumentException("addMesh: vertices and indices come in threes")
-            geometryResult("addMesh", NavNative.addMeshD(w.handle, v, idx))
+            val out = geometryResult("addMesh", NavNative.addMeshD(w.handle, v, idx))
+            w.follow.add(ColliderFollow.Rec(w.follow.recs.size, verts = v.copyOf(), indices = idx.copyOf()).also { rec ->
+                val link = ColliderFollow.link(m)
+                if (link != null) rec.links = arrayOf(link) else rec.terrain = SceneTerrain.refOf(m)
+            })
+            out
         }
         // solid boxes: [{ pos = [x, y, z], size = [hx, hy, hz] (half sizes), rot = [rx, ry, rz] degrees }, ...] (the same boxes as kb.physics.addBoxes)
         def("addBoxes") { a ->
@@ -185,16 +246,22 @@ internal object PluginNav {
                 val rot = vec(m["rot"]) ?: floatArrayOf(0f, 0f, 0f)
                 for (k in 0..2) { data[i * 9 + k] = pos[k]; data[i * 9 + 3 + k] = size[k]; data[i * 9 + 6 + k] = rot[k] }
             }
-            geometryResult("addBoxes", NavNative.addBoxes(w.handle, data, list.size))
+            val out = geometryResult("addBoxes", NavNative.addBoxes(w.handle, data, list.size))
+            w.follow.add(ColliderFollow.Rec(w.follow.recs.size, boxes = data).also { rec ->
+                rec.links = Array(list.size) { ColliderFollow.link(list[it] as? Map<*, *>) }
+            })
+            out
         }
         // forgets the geometry that was added (the baked navmesh stays); false while a bake runs
         def("clear") { a ->
             val w = nav(pluginId, a) ?: return@def false
+            w.follow.recs.clear()
             NavNative.clear(w.handle)
         }
         // starts the bake on a background thread and returns at once; true when it started, false when one is already running
         def("bake") { a ->
             val w = nav(pluginId, a) ?: return@def false
+            follow(pluginId, w)
             val rc = NavNative.bake(w.handle, false)
             if (rc == 0) {
                 w.reported = false
@@ -237,6 +304,13 @@ internal object PluginNav {
         // a path: find(nav, start, goal, { extents = [2, 4, 2], maxPoints = 64 }) gives { points = [[x, y, z], ...], length, reached, ms } or { error }
         def("find") { a ->
             val w = nav(pluginId, a) ?: return@def null
+            var rebuild = follow(pluginId, w)
+            val refill = w.refill
+            if (refill != null && w.editSeen != SceneEdits.version) {
+                val seen = SceneEdits.version
+                if (refill()) { w.editSeen = seen; rebuild = true }
+            }
+            if (rebuild) NavNative.bake(w.handle, false)   // the old navmesh serves until the new one is ready
             val s = vec(a.getOrNull(1)) ?: throw IllegalArgumentException("find(nav, start, goal, opts): start is [x, y, z]")
             val g = vec(a.getOrNull(2)) ?: throw IllegalArgumentException("find(nav, start, goal, opts): goal is [x, y, z]")
             val o = opts(a, 3)

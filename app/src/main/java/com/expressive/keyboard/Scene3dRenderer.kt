@@ -27,6 +27,8 @@ internal class Locs(p: Int, depthOnly: Boolean) {
     val uFog = if (depthOnly) -1 else u("uFog")
     val uFogP = if (depthOnly) -1 else u("uFogP")
     val uFogH = if (depthOnly) -1 else u("uFogH")
+    val uKbMist = if (depthOnly) -1 else u("uKbMist")
+    val uKbEdge = if (depthOnly) -1 else u("uKbEdge")
     val uFx = if (depthOnly) -1 else u("uFx")
     val uUvOff = if (depthOnly) -1 else u("uUvOff")
     val uMatcap = if (depthOnly) -1 else u("uMatcap")
@@ -855,6 +857,11 @@ internal class Scene3dRenderer(
     private var spShadowSize = 0
     private var spLights = 0
 
+    /** 12.3.0 beta 51: a lit surface with a reflection amount and an environment picture, but no shader file, gets the engine's own reflection shader. */
+    private fun useEnvShader(s: Surface) {
+        if (s.shader == null && s.envMap != null && s.reflect > 0f && !s.unlit) s.shader = ShaderHook.ENV_BUILTIN
+    }
+
     /** Seconds for `time` in a shader file. It starts again every hour, so a float keeps its small steps. */
     private fun customTime(): Float = ((SceneClock.nowNs() / 1_000_000L) % 3_600_000L) / 1000f
 
@@ -869,7 +876,8 @@ internal class Scene3dRenderer(
         val stamp = stampOf(path)
         if (customTried[path] == stamp) return have
         customTried[path] = stamp
-        val bytes = try { readFile(path) } catch (t: Throwable) { null }
+        val bytes = if (path == ShaderHook.ENV_BUILTIN) StarterShaders.ENV_REFLECT.toByteArray(Charsets.UTF_8)
+            else try { readFile(path) } catch (t: Throwable) { null }
         if (bytes == null) {
             say("scene: shader $path: there is no such file in the plugin" + (if (have != null) ", the last version is used" else ", the built-in shader is used"))
             shaderResult(path, stamp, false, listOf(ShaderHook.Problem(null, "there is no such file in the plugin")))
@@ -1187,6 +1195,7 @@ internal class Scene3dRenderer(
             if (!chunked) combine(key, data, gpu)
             uploadNs += System.nanoTime() - t0
             models[name] = gpu
+            SceneBounds.put(memPlugin(), name, gpu.bounds)
             noteModels("model \"$name\" was loaded (" + MemoryBudgetLogic.mb(gpu.parts.sumOf { it.bytes } + (gpu.glued?.parts?.sumOf { it.bytes } ?: 0L)) + " on the GPU)")
             gpu
         } catch (t: Throwable) {
@@ -1411,7 +1420,10 @@ internal class Scene3dRenderer(
             if (ensureDepthCutProgram()) plain.add(depthCutProgram)
         }
         val files = HashSet<String>()
-        for (o in state.objects.values) o.material.shader?.let { files.add(it) }
+        for (o in state.objects.values) {
+            o.material.shader?.let { files.add(it) }
+            if (o.material.shader == null && !o.material.envMap.isNullOrEmpty() && (o.material.reflect ?: 0f) > 0f) files.add(ShaderHook.ENV_BUILTIN)
+        }
         for (path in files) customFor(path)?.let { plain.add(it.program) }
         if (inst && ensureInstPrograms()) {
             ensureInstCutProgram()
@@ -1743,9 +1755,15 @@ internal class Scene3dRenderer(
         // auto quality drops the glow first when frames come late
         if (fx.bloom > 0 && level == 0) {
             // the glow switches framebuffers: the depth is dropped first
-            if (depthBuffer) GlInvalidate.depth(glVersion())
             unbindVao()
-            bloomPass.draw(fx.bloom, fx.bloomStrength, fx.bloomThreshold)
+            // 12.3.0 beta 51: the sky and solid fog do not glow, however bright; a lamp of the same colour in front of them does
+            val fog = fogOf(state, fx)
+            bloomPass.draw(
+                fx.bloom, fx.bloomStrength, fx.bloomThreshold,
+                if (fx.skybox) arrayOf(fx.skyTop, fx.skyHorizon, fx.skyBottom) else null, fog?.color,
+                depthBuffer, solidFogZ(fog, state.camera)
+            )
+            if (depthBuffer) GlInvalidate.depth(glVersion())
         }
         // 12.3.0 beta 1: the scene's own look, over everything it drew
         if (!fx.look.neutral) {
@@ -1871,6 +1889,7 @@ internal class Scene3dRenderer(
                 s.envMap = ov.envMap?.takeIf { it.isNotEmpty() }
                 s.ormMap = ov.ormMap?.takeIf { it.isNotEmpty() }
                 s.emissiveMap = ov.emissiveMap?.takeIf { it.isNotEmpty() }
+                useEnvShader(s)
                 if (s.translucent) translucent.add(s) else opaque.add(s)
             }
         }
@@ -2032,6 +2051,7 @@ internal class Scene3dRenderer(
                     s.envMap = ov.envMap?.takeIf { it.isNotEmpty() }
                     s.ormMap = ov.ormMap?.takeIf { it.isNotEmpty() }
                     s.emissiveMap = ov.emissiveMap?.takeIf { it.isNotEmpty() }
+                    useEnvShader(s)
                     list.add(s)
                 }
                 kept = Kept(parts, ov, keptGen, list)
@@ -2151,6 +2171,7 @@ internal class Scene3dRenderer(
         h = mix(h, m.doubleSided?.hashCode() ?: -1)
         h = mix(h, m.alphaCut ?: -1f)
         h = mix(h, m.reflect ?: -1f)
+        h = mix(h, m.envMap?.hashCode() ?: -1)
         h = mix(h, m.matcap?.hashCode() ?: -1)
         h = mix(h, m.scroll?.contentHashCode() ?: -1)
         h = mix(h, m.dropShadow?.hashCode() ?: -1)
@@ -2180,6 +2201,7 @@ internal class Scene3dRenderer(
         val ov = o.material
         if (gpu.sprite || gpu.skeleton != null || ov.shader != null || (ov.mirror ?: 0f) > 0f || gpu.parts.isEmpty()) return false
         if (ov.matcap == true || ov.scroll != null) return false
+        if (!ov.envMap.isNullOrEmpty() && (ov.reflect ?: 0f) > 0f) return false
         // 12.3.0 beta 50: with flat shadows, things that cast none stay out of the merged buffers, so a merged floor never casts onto itself
         if (flatShadows) {
             if (ov.dropShadow == false) return false
@@ -3338,12 +3360,38 @@ internal class Scene3dRenderer(
         return fog.copy(color = floatArrayOf(fx.skyHorizon[0], fx.skyHorizon[1], fx.skyHorizon[2]))
     }
 
+    /** Clip space depth from which the fog hides four fifths of a surface. */
+    private fun solidFogZ(fog: SceneFog?, camera: SceneCamera): Float {
+        if (fog == null) return Scene3dBloom.SKY_Z
+        var d = Float.MAX_VALUE
+        if (fog.density > 0f) d = when (fog.mode) {
+            0 -> 1.269f / fog.density
+            1 -> 1.609f / fog.density
+            else -> fog.start + 0.8f * (fog.end - fog.start)
+        }
+        if (fog.height > 0f) {
+            val atEye = kotlin.math.exp(((fog.heightBase - camera.pos[1]) * fog.heightFalloff).coerceIn(-20f, 20f))
+            d = minOf(d, 1.609f / (fog.height * atEye))
+        }
+        val near = camera.near
+        val far = camera.far
+        if (d >= far || far <= near) return Scene3dBloom.SKY_Z
+        val depth = far / (far - near) * (1f - near / maxOf(d, near))
+        return (depth * 2f - 1f).coerceIn(-1f, Scene3dBloom.SKY_Z)
+    }
+
     /** Fog, height fog, tonemap, exposure and the 12.3.0 beta 49 style numbers of one program. */
     private fun setFog(l: Locs, state: SceneState, fx: SceneRender) {
         val fog = fogOf(state, fx)
         GLES20.glUniform4f(l.uFog, fog?.color?.get(0) ?: 0f, fog?.color?.get(1) ?: 0f, fog?.color?.get(2) ?: 0f, fog?.density ?: 0f)
         GLES20.glUniform4f(l.uFogP, fog?.mode?.toFloat() ?: 0f, fog?.start ?: 0f, if (fog != null) 1f / (fog.end - fog.start).coerceAtLeast(0.1f) else 0f, fx.tonemap.toFloat())
         GLES20.glUniform4f(l.uFogH, fog?.height ?: 0f, fog?.heightBase ?: 0f, fog?.heightFalloff ?: 0f, fx.exposure - 1f)
+        // 12.3.0 beta 51: ground mist drifts, so a scene with it is drawn every frame
+        val mist = fog?.mist ?: 0f
+        if (mist > 0f) customMoving = true
+        val seconds = SceneClock.nowNs() / 1e9
+        GLES20.glUniform4f(l.uKbMist, mist, fog?.heightBase ?: 0f, ((seconds * 0.45) % (2.0 * Math.PI)).toFloat(), ((seconds * 0.3) % (2.0 * Math.PI)).toFloat())
+        GLES20.glUniform1f(l.uKbEdge, fx.edgeShine)
         GLES20.glUniform2f(l.uOccN, occCount.toFloat(), fx.contact * 0.8f)
         if (occCount > 0) {
             GLES20.glUniform4fv(l.uOccA, 4, occA, 0)

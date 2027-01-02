@@ -2,6 +2,23 @@
 
 Expressive Keyboard Pro, an independent fork. Each version's full notes are in `release-notes/` and on its GitHub release.
 
+## 12.3.0beta51
+
+- **Fixed:** in games that build their scene in code, objects you move, turn, resize, recolour, hide, add or delete now stay that way, also when the game places them at random. They are kept in `studio/objects.json`, and a button brings the game's own objects back. Things the game keeps moving still move, shifted to where you put them.
+- **Fixed:** the game's collision (`kb.physics` and `kb.nav` boxes and meshes) moves, turns, resizes and disappears with the object you edit, also off-centre parts, round shapes, hulls, compound bodies and random maps.
+- **New:** collision can be linked to an object (`object = "id"`, or `false` to stay put). `kb.sceneGet` reads an object as it is now.
+- **Fixed:** terrain collision, height, slope and digging follow an edited terrain. Loaded navmeshes rebake with your changes.
+- **Fixed:** objects you add in the Studio are solid, and uneven balls and capsules keep their stretched shape. No limit on edited objects.
+- **Fixed:** a lamp with the same colour as the sky or nearby fog glows.
+- **New:** an edited object has a While playing choice in the Inspector: Auto, Stays or Moves.
+- **New:** `kb.sceneEdits(layer)` lets a game with its own collision read what you changed.
+- **Fixed:** World settings now work in games that build their scene in code. Only what you change is kept, in `studio/world.json`. A new button goes back to the game's own settings.
+- **Fixed:** bloom no longer makes the sky and fog glow, with day and night on or off, and lamps still glow at noon.
+- **Saving:** scene changes count as unsaved, Play asks to save first, closing asks too, and the scene's Save button saves the whole plugin.
+- **Reflection pictures:** give any object a reflection picture in Materials and raise its Reflection slider. No shader file needed. Edges reflect more.
+- **Shine at edges:** a World panel slider that makes highlights stronger where you look along a surface.
+- **Ground mist:** moving mist near the ground, also over particles, in the fog settings.
+
 ## 12.3.0beta50
 
 - **Simple shadows:** Blob or Flat floor shadows in the World panel, with strength and floor height.

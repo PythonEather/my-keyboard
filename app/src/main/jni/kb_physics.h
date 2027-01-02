@@ -45,6 +45,11 @@ int addMesh(World* w, const float* verts, int nVerts, const int* idx, int nTris,
 int addBody(World* w, int shape, float a, float b, float c, int motion, const float* pos, const float* rotDeg, const float* params);
 int addCharacter(World* w, float radius, float height, const float* pos, float maxSlopeDeg, float stepHeight);
 bool remove(World* w, int id);
+// 12.3.0 beta 51: new shape or place for a static body, its id stays
+bool replaceBoxes(World* w, int id, const float* boxes, int count);
+bool replaceMesh(World* w, int id, const float* verts, int nVerts, const int* idx, int nTris);
+bool poseStatic(World* w, int id, const float* data);   // position, size factors, turn
+bool staticBounds(World* w, int id, float* out);        // centre, half sizes
 
 bool characterMove(World* w, int id, float vx, float vz, float jumpSpeed);
 // out: x, y, z, vx, vy, vz, ground (0 air, 1 ground, 2 too steep)

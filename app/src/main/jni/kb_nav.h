@@ -83,6 +83,8 @@ void polygons(Nav& n, std::vector<float>& out);
 
 // Forgets the geometry (not the baked navmesh). False when a bake is running.
 bool clear(Nav& n);
+// 12.3.0 beta 51: only the triangles (blockers, areas and links stay)
+bool clearShapes(Nav& n);
 
 // Starts a bake: 0 started (or finished, when wait is true), -1 no geometry, -2 a bake is already running.
 int bake(const Ref& r, bool wait);

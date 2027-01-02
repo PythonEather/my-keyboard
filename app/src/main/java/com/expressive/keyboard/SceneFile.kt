@@ -190,6 +190,7 @@ object SceneFile {
         if (r.dropShadowStrength != 0.5f) m["dropShadowStrength"] = r.dropShadowStrength
         if (r.shadowFloor != 0f) m["shadowFloor"] = r.shadowFloor
         if (r.contact > 0f) m["contactShading"] = r.contact
+        if (r.edgeShine > 0f) m["edgeShine"] = r.edgeShine
         if (r.quality.isNotEmpty()) m["quality"] = r.quality
         if (r.bloom > 0) m["bloom"] = linkedMapOf<String, Any?>("level" to r.bloom, "strength" to r.bloomStrength, "threshold" to r.bloomThreshold)
         else if (r.quality.isNotEmpty()) m["bloom"] = false
@@ -222,7 +223,7 @@ object SceneFile {
         return material(x)
     }
 
-    private fun material(x: SceneMaterial): Map<String, Any?>? {
+    internal fun material(x: SceneMaterial): Map<String, Any?>? {
         val m = LinkedHashMap<String, Any?>()
         x.color?.let { m["color"] = rgba(it) }
         x.emissive?.let { m["emissive"] = rgba(it) }

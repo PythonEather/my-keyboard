@@ -54,7 +54,9 @@ data class SceneRender(
     /** 12.3.0 beta 50: the height of the floor the flat shadows lie on. */
     val shadowFloor: Float = 0f,
     /** 12.3.0 beta 50: darkening near the four closest objects, 0 = off. */
-    val contact: Float = 0f
+    val contact: Float = 0f,
+    /** 12.3.0 beta 51: highlights get stronger where you look along a surface (Fresnel), 0 = off. */
+    val edgeShine: Float = 0f
 ) {
     val dropShadowName: String get() = when (dropShadow) { 1 -> "blob"; 2 -> "flat"; else -> "off" }
     val lightingName: String get() = when (lighting) { 1 -> "lambert"; 2 -> "halfLambert"; else -> "blinn" }
@@ -160,6 +162,7 @@ data class SceneRender(
         if (m.containsKey("dropShadowStrength")) r = r.copy(dropShadowStrength = SceneValues.num(m["dropShadowStrength"], 0.5f).coerceIn(0f, 1f))
         if (m.containsKey("shadowFloor")) r = r.copy(shadowFloor = SceneValues.num(m["shadowFloor"], 0f).coerceIn(-1000f, 1000f))
         if (m.containsKey("contactShading")) r = r.copy(contact = SceneValues.num(m["contactShading"], 0f).coerceIn(0f, 1f))
+        if (m.containsKey("edgeShine")) r = r.copy(edgeShine = SceneValues.num(m["edgeShine"], 0f).coerceIn(0f, 1f))
         if (m.containsKey("look")) r = r.copy(look = SceneLook.from(m["look"], r.look))
         return r
     }

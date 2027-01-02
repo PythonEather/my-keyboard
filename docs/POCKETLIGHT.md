@@ -1268,3 +1268,36 @@ feet are, and it turns to face the camera while staying upright. Models in front
 - `contactShading` works for the four objects nearest the camera and shows on lit surfaces (it darkens ambient light only).
 - Material fields, also under the selected object: `scroll` (`[u, v]` pictures per second), `matcap` (true: the object's picture is read as a MatCap and drawn unlit), `dropShadow` (false: no simple shadow). Objects with `scroll` or `matcap` are not instanced or merged.
 - Not tested: not compiled or run by the author.
+
+## World settings in code-built games, and saving (12.3.0 beta 51)
+
+- A World panel change in a running game's scene is written into `studio/world.json` of the plugin (only the changed keys, same names as the scene options). The engine lays it over every scene of that plugin, so it wins over the game's code. **Use the game's own settings** clears it. Object changes are kept too, see below.
+- With `timeOfDay` on, the bloom threshold is raised above the brightness of the sky (at most 0.98).
+- Play with unsaved changes asks first. The scene's Save button saves the plugin.
+
+## 12.3.0 beta 51: reflection pictures, edge shine, ground mist
+
+- A lit object with `material.envMap` (a 2:1 picture, or a cube map as a 6:1 strip or 4:3 cross) and `material.reflect` above 0 shows the picture. No shader file is needed. In the Studio: **Materials > Env map** (or **Reflection picture**), then the **Reflection** slider. An object with its own shader file keeps that file's look.
+- Scene option `edgeShine` (0 to 1), **Shine at edges** in the World panel: stronger highlights at grazing angles. Blinn-Phong lighting only.
+- `fog.mist` (0 to 1), **Ground mist** in the fog settings: drifting mist about 1.25 units deep above `fog.heightBase`. It needs fog switched on and redraws the scene every frame.
+
+## 12.3.0 beta 51: object changes in a game made by code
+
+- In the Studio, a change to an object of a scene that the game's code makes is kept in `studio/objects.json`: position, rotation, size, visibility, parent, material, added and deleted objects. Press **Save**.
+- Each field is kept with the value the game had (`from`) and yours (`to`). Yours wins. Collision follows, see below. Positions your own script stores stay where the code put them: read `kb.sceneEdits`.
+- **Use the game's own objects** removes the kept changes. A deleted object comes back on the next start.
+
+### Studio changes and your game (12.3.0 beta 51)
+
+- The Studio's value wins over the game's. An object the game changes three or more times in one run (pos, rot) keeps moving, shifted by your change.
+- Static `kb.physics` and `kb.nav` boxes and meshes belong to the scene object whose real size holds them and fits best. They follow it when it is edited. Terrain triangles flat under an object stay.
+- The Inspector's **While playing** choice (Auto, Stays, Moves) overrides the automatic guess.
+- Over MCP: change `studio/objects.json` with `write_file` or `replace_in_file`. Shape: `{ "<layer id>": { "<object id>": { "from": { "pos": [x,y,z] }, "to": { "pos": [x,y,z] }, "mode": "stay" } } }`. `mode` is `"stay"`, `"move"` or left out (Auto). It is read on the next Play.
+- Static `addBody`, `addHull` and `addCompound` bodies follow too. An uneven stretch turns a ball or capsule into a solid hull of the same stretched shape.
+- `addTerrain` bodies, and `terrainHeight`, `terrainNormal`, `terrainSlope`, `terrainDig` and `terrainFill`, follow the terrain object with the same file, pos and scale.
+- A mesh from `terrainMesh`, passed on to `addMesh` with its `terrain` and `at` keys, follows that terrain.
+- Link collision to an object: `object = "id"` (add `layer = "..."` if two layers share the id) on a box of `addBoxes`, or in the options of `addMesh`, `addBody`, `addHull`, `addCompound`. `object = false` never moves. Without a link the object is guessed from position. The log says how many parts were linked, fixed and guessed.
+- `kb.sceneGet(layer, id)` returns `{ id, model, pos, rot, scale, visible, parent }` as it is now. Read it instead of keeping your own copy of a position.
+- Objects added in the Studio are solid boxes in every physics world and in navmeshes that the script fills. `"collider": false` in the object's `add` table turns that off.
+- A navmesh from `kb.nav.load` is rebaked with the changes on the next `find`.
+- `kb.sceneEdits(layer)` returns `{ [id] = { pos, rot, scale, visible, was, gone, added } }` (only what was changed). Use it when your script does its own collision.

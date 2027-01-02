@@ -112,7 +112,7 @@ internal fun MaterialStrip(
                     val m = pickedSlot ?: return@Act
                     change { p, x -> MaterialList.giveToSlot(p, x, o, m) }
                 }
-                for ((field, label) in listOf("normalMap" to "Bump picture", "envMap" to "Mirror picture")) Box {
+                for ((field, label) in listOf("normalMap" to "Bump picture", "envMap" to "Reflection picture")) Box {
                     Act(Icons.Rounded.Image, label, enabled = canRemove) { menuField = field }
                     PictureMenu(menuField == field, pictureFiles, onDismiss = { menuField = null }) { pic ->
                         val tt = t ?: return@PictureMenu

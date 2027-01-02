@@ -29,6 +29,12 @@ internal object PhysicsNative {
     @JvmStatic external fun addBoxes(h: Long, data: FloatArray, count: Int, friction: Float, restitution: Float): Int
     @JvmStatic external fun addMesh(h: Long, verts: FloatArray, nVerts: Int, idx: IntArray, nTris: Int, friction: Float, restitution: Float): Int
     @JvmStatic external fun addMeshD(h: Long, verts: DoubleArray, idx: DoubleArray, friction: Float, restitution: Float): Int
+    @JvmStatic external fun replaceBoxes(h: Long, id: Int, data: FloatArray, count: Int): Boolean
+    @JvmStatic external fun replaceMesh(h: Long, id: Int, verts: FloatArray, nVerts: Int, idx: IntArray, nTris: Int): Boolean
+    /** Moves, turns and resizes a static body from its first shape: [data] is position, size factors, turn. */
+    @JvmStatic external fun poseStatic(h: Long, id: Int, data: FloatArray): Boolean
+    /** [out]: centre and half sizes of the space a static body fills. */
+    @JvmStatic external fun staticBounds(h: Long, id: Int, out: FloatArray): Boolean
     @JvmStatic external fun addBody(h: Long, shape: Int, a: Float, b: Float, c: Float, motion: Int, pos: FloatArray, rot: FloatArray, params: FloatArray): Int
     @JvmStatic external fun addCharacter(h: Long, radius: Float, height: Float, pos: FloatArray, slopeDeg: Float, stepHeight: Float): Int
     @JvmStatic external fun remove(h: Long, id: Int): Boolean
@@ -74,13 +80,20 @@ private class PhysWorld(val owner: String, val handle: Long) {
     var alive = true
     val bindings = ArrayList<SceneBinding>()
     var maxBindings = 512
+    val follow = ColliderFollow()
     val terrains = ArrayList<TerrainBody>()
+    /** The body of the objects added in the Studio, -1 when there is none. */
+    var addedBody = -1
+    var addedStamp = ""
 }
 
 /** 12.3.0 beta 42: one terrain in a world: a static mesh body for each chunk. */
 private class TerrainBody(val live: DugTerrain.Live, val pos: FloatArray, val scale: FloatArray, val friction: Float, val restitution: Float) {
     val ids = IntArray(live.chunkVersion.size) { -1 }
     val seen = IntArray(live.chunkVersion.size) { -1 }
+    var path = ""
+    var move: SceneTerrain.Move? = null
+    var moveStamp = ""
 }
 
 /**
@@ -242,6 +255,7 @@ internal object PluginPhysics {
             if (t.seen[c] >= t.live.chunkVersion[c]) continue
             if (t.ids[c] >= 0) PhysicsNative.remove(w.handle, t.ids[c])
             val (v, i) = Terrain.chunkCollision(t.live.data, c, t.pos, t.scale)
+            t.move?.all(v)
             t.ids[c] = PhysicsNative.addMesh(w.handle, v, v.size / 3, i, i.size / 3, t.friction, t.restitution)
             t.seen[c] = version
         }
@@ -259,7 +273,7 @@ internal object PluginPhysics {
                 if (w.owner != pluginId || !w.alive || w.terrains.none { it.live === live }) continue
                 val n = PhysicsNative.overlapSphere(w.handle, x, y, z, radius, near, near.size)
                 for (k in 0 until Math.min(n, near.size)) PhysicsNative.setProp(w.handle, near[k], 9, 1f, 0f, 0f)
-                for (t in w.terrains) if (t.live === live) buildTerrain(w, t)
+                for (t in w.terrains) if (t.live === live) { t.move = SceneTerrain.move(pluginId, SceneTerrain.Ref(t.path, t.pos, t.scale)); buildTerrain(w, t) }
             }
         }
     }
@@ -315,6 +329,10 @@ internal object PluginPhysics {
             }
             val o = opts(a, 2)
             val id = PhysicsNative.addBoxes(w.handle, data, list.size, f(o["friction"], 0.6f), f(o["restitution"], 0f))
+            if (id >= 0) w.follow.add(ColliderFollow.Rec(id, boxes = data).also { rec ->
+                val all = ColliderFollow.link(o)
+                rec.links = Array(list.size) { ColliderFollow.link(list[it] as? Map<*, *>) ?: all }
+            })
             if (id < 0) null else id
         }
         // a static triangle mesh (terrain, buildings): { vertices: [x, y, z, ...], indices: [a, b, c, ...] }
@@ -334,6 +352,7 @@ internal object PluginPhysics {
                 val t1 = System.nanoTime()
                 val id = PhysicsNative.addMeshD(w.handle, packedV, packedI, f(o["friction"], 0.6f), f(o["restitution"], 0f))
                 if (id == -2) throw IllegalArgumentException("addMesh(world, { vertices, indices }): vertices and indices are flat lists of finite numbers")
+                if (id >= 0) w.follow.add(ColliderFollow.Rec(id, verts = packedV.copyOf(), indices = packedI.copyOf()).also { meshLinks(it, m, o) })
                 noteMesh(t1 - meshT0, System.nanoTime() - t1, packedV.size / 3, packedI.size / 3,
                     "converted in native code (${packedV.size} vertex numbers, ${packedI.size} indices; the native call includes the conversion)")
                 return@def if (id < 0) null else id
@@ -356,6 +375,7 @@ internal object PluginPhysics {
                 "blocking GCs in the process meanwhile ${gcStat("art.gc.blocking-gc-count") - gcN0} (${gcStat("art.gc.blocking-gc-time") - gcMs0} ms)"
             val id = PhysicsNative.addMesh(w.handle, v, v.size / 3, idx, idx.size / 3, f(o["friction"], 0.6f), f(o["restitution"], 0f))
             noteMesh(meshT1 - meshT0, System.nanoTime() - meshT1, v.size / 3, idx.size / 3, detail)
+            if (id >= 0) w.follow.add(ColliderFollow.Rec(id, verts = v.copyOf(), indices = idx.copyOf()).also { meshLinks(it, m, o) })
             if (id < 0) null else id
         }
         def("addBody") { a ->
@@ -378,6 +398,7 @@ internal object PluginPhysics {
             val id = PhysicsNative.addBody(w.handle, shape, size[0], size.getOrElse(1) { 0f }, size.getOrElse(2) { 0f }, motion, pos, rot, params)
             if (id < 0) return@def null
             bind(w, id, o["bind"], rotate = true)
+            if (motion == 0) followBody(w, id, pos, rot, ColliderFollow.link(o))
             id
         }
         // a character that walks on the scenery (slopes, stairs, moving ground); its position is its feet
@@ -403,6 +424,8 @@ internal object PluginPhysics {
                 same
             }
             val t = TerrainBody(live, pos, scale, f(o["friction"], 0.6f), f(o["restitution"], 0f))
+            t.path = WorldFiles.cleanPath(path) ?: path
+            t.move = SceneTerrain.move(pluginId, SceneTerrain.Ref(t.path, pos, scale))
             w.terrains.add(t)
             buildTerrain(w, t)
             t.ids.all { it >= 0 }
@@ -411,6 +434,7 @@ internal object PluginPhysics {
             val w = world(pluginId, a) ?: return@def false
             val id = int(a.getOrNull(1)) ?: return@def false
             w.bindings.removeAll { it.id == id }
+            w.follow.recs.remove(id)
             PhysicsNative.remove(w.handle, id)
         }
         // character: wanted horizontal velocity (m/s) and a jump speed (m/s up, 0 = no jump); gravity and ground contact are handled inside
@@ -466,6 +490,7 @@ internal object PluginPhysics {
         // advances the world by dt seconds (fixed 1/60 s steps inside, at most 5 per call) and moves the bound scene objects
         def("step") { a ->
             val w = world(pluginId, a) ?: return@def 0
+            follow(pluginId, w)
             val n = PhysicsNative.step(w.handle, f(a.getOrNull(1), 1f / 60f))
             if (n > 0) syncScene(w)
             n
@@ -501,6 +526,7 @@ internal object PluginPhysics {
         }
         def("raycast") { a ->
             val w = world(pluginId, a) ?: return@def null
+            follow(pluginId, w)
             val o = vec(a.getOrNull(1)) ?: return@def null
             val d = vec(a.getOrNull(2)) ?: return@def null
             val out = small
@@ -620,6 +646,7 @@ internal object PluginPhysics {
         // every body on a ray, nearest first: raycastAll(world, origin, direction, maxDistance, maxHits)
         def("raycastAll") { a ->
             val w = world(pluginId, a) ?: return@def emptyList<Any?>()
+            follow(pluginId, w)
             val o = vec(a.getOrNull(1)) ?: return@def emptyList<Any?>()
             val d = vec(a.getOrNull(2)) ?: return@def emptyList<Any?>()
             val max = (int(a.getOrNull(4)) ?: 32).coerceIn(1, 256)
@@ -634,6 +661,7 @@ internal object PluginPhysics {
         // the ids of the bodies that touch a sphere: overlapSphere(world, center, radius, maxBodies)
         def("overlapSphere") { a ->
             val w = world(pluginId, a) ?: return@def emptyList<Any?>()
+            follow(pluginId, w)
             val c = vec(a.getOrNull(1)) ?: return@def emptyList<Any?>()
             val max = (int(a.getOrNull(3)) ?: 64).coerceIn(1, 1024)
             val ids = IntArray(max)
@@ -646,9 +674,13 @@ internal object PluginPhysics {
             val o = opts(a, 1)
             val pts = numbers(o["points"]) ?: throw IllegalArgumentException("addHull(world, { points = [x, y, z, ...] }): points is a flat list of numbers")
             if (pts.size < 12 || pts.size % 3 != 0 || pts.size > 12288) throw IllegalArgumentException("addHull: 4 to 4096 points, three numbers each")
-            val id = PhysicsNative.addHull(w.handle, pts, pts.size / 3, motionOf(o, "addHull"), vec(o["pos"]) ?: floatArrayOf(0f, 0f, 0f), vec(o["rot"]) ?: floatArrayOf(0f, 0f, 0f), bodyParams(o))
+            val motion = motionOf(o, "addHull")
+            val pos = vec(o["pos"]) ?: floatArrayOf(0f, 0f, 0f)
+            val rot = vec(o["rot"]) ?: floatArrayOf(0f, 0f, 0f)
+            val id = PhysicsNative.addHull(w.handle, pts, pts.size / 3, motion, pos, rot, bodyParams(o))
             if (id < 0) return@def null
             bind(w, id, o["bind"], rotate = true)
+            if (motion == 0) followBody(w, id, pos, rot, ColliderFollow.link(o))
             id
         }
         // one body made of boxes: { boxes = [{ pos, size, rot }, ...], motion, pos, rot, friction, mass, ... }
@@ -665,9 +697,13 @@ internal object PluginPhysics {
                 val rot = vec(m["rot"]) ?: floatArrayOf(0f, 0f, 0f)
                 for (k in 0..2) { data[i * 9 + k] = pos[k]; data[i * 9 + 3 + k] = size[k]; data[i * 9 + 6 + k] = rot[k] }
             }
-            val id = PhysicsNative.addCompound(w.handle, data, list.size, motionOf(o, "addCompound"), vec(o["pos"]) ?: floatArrayOf(0f, 0f, 0f), vec(o["rot"]) ?: floatArrayOf(0f, 0f, 0f), bodyParams(o))
+            val motion = motionOf(o, "addCompound")
+            val pos = vec(o["pos"]) ?: floatArrayOf(0f, 0f, 0f)
+            val rot = vec(o["rot"]) ?: floatArrayOf(0f, 0f, 0f)
+            val id = PhysicsNative.addCompound(w.handle, data, list.size, motion, pos, rot, bodyParams(o))
             if (id < 0) return@def null
             bind(w, id, o["bind"], rotate = true)
+            if (motion == 0) followBody(w, id, pos, rot, ColliderFollow.link(o))
             id
         }
         // joins two bodies: { type = "fixed" | "point" | "hinge" | "slider" | "distance" | "cone" | "swingtwist", a, b (nothing = the world), point, axis, limits = [min, max],
@@ -1005,6 +1041,60 @@ internal object PluginPhysics {
         val obj = m["object"] as? String ?: return
         if (w.bindings.size >= w.maxBindings) return
         w.bindings += SceneBinding(id, layer, obj, vec(m["offset"]) ?: floatArrayOf(0f, 0f, 0f), rotate && m["rotate"] != false)
+    }
+
+    /** A single static body is followed by the space it really fills, whatever its shape. */
+    private fun followBody(w: PhysWorld, id: Int, pos: FloatArray, rot: FloatArray, link: String?) {
+        val b = FloatArray(6)
+        if (!PhysicsNative.staticBounds(w.handle, id, b)) return
+        w.follow.add(ColliderFollow.Rec(
+            id, boxes = floatArrayOf(b[0], b[1], b[2], b[3], b[4], b[5], 0f, 0f, 0f),
+            origin = floatArrayOf(pos[0], pos[1], pos[2], rot[0], rot[1], rot[2])
+        ).also { it.links = arrayOf(link) })
+    }
+
+    private fun meshLinks(rec: ColliderFollow.Rec, mesh: Map<String, Any?>, opts: Map<String, Any?>) {
+        val link = ColliderFollow.link(mesh) ?: ColliderFollow.link(opts)
+        if (link != null) rec.links = arrayOf(link) else rec.terrain = SceneTerrain.refOf(mesh)
+    }
+
+    /** Terrain bodies and the objects added in the Studio. */
+    private fun followScene(pluginId: String, w: PhysWorld) {
+        val stamp = "${SceneEdits.version}/${SceneEdits.layout}/${SceneStore.generation}/${SceneBounds.version}"
+        if (stamp == w.addedStamp) return
+        if (SceneEdits.has(pluginId) && SceneStore.states(pluginId).isEmpty()) return   // asked again
+        w.addedStamp = stamp
+        for (t in w.terrains) {
+            val move = SceneTerrain.move(pluginId, SceneTerrain.Ref(t.path, t.pos, t.scale))
+            val now = move?.let { "${it.to.pos.contentToString()}${it.to.rot.contentToString()}${it.to.scale.contentToString()}${it.gone}" }.orEmpty()
+            if (now == t.moveStamp) continue
+            t.moveStamp = now
+            t.move = move
+            t.seen.fill(-1)
+            buildTerrain(w, t)
+        }
+        val boxes = ColliderFollow.addedBoxes(pluginId)
+        if (boxes == null) {
+            if (w.addedBody >= 0) { PhysicsNative.remove(w.handle, w.addedBody); w.addedBody = -1 }
+        } else if (w.addedBody < 0) {
+            w.addedBody = PhysicsNative.addBoxes(w.handle, boxes, boxes.size / 9, 0.6f, 0f)
+        } else PhysicsNative.replaceBoxes(w.handle, w.addedBody, boxes, boxes.size / 9)
+    }
+
+    /** 12.3.0 beta 51: moves the scenery with the objects the creator edited. */
+    private fun follow(pluginId: String, w: PhysWorld) {
+        followScene(pluginId, w)
+        w.follow.sync(pluginId, object : ColliderFollow.Send {
+            override fun boxes(rec: ColliderFollow.Rec, data: FloatArray) {
+                PhysicsNative.replaceBoxes(w.handle, rec.id, data, data.size / 9)
+            }
+            override fun pose(rec: ColliderFollow.Rec, data: FloatArray) {
+                PhysicsNative.poseStatic(w.handle, rec.id, data)
+            }
+            override fun mesh(rec: ColliderFollow.Rec, verts: FloatArray, idx: IntArray) {
+                PhysicsNative.replaceMesh(w.handle, rec.id, verts, verts.size / 3, idx, idx.size / 3)
+            }
+        })
     }
 
     /** One scene patch per layer with every bound object's new pose: `kb.scene` is not called once per object. */

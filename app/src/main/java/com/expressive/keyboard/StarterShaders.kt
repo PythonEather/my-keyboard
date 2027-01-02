@@ -7,6 +7,17 @@ package com.expressive.keyboard
 internal object StarterShaders {
     val NAMES = listOf("toon", "pbr_lite")
 
+    /** 12.3.0 beta 51: used for objects with a reflection picture and no shader file (see [ShaderHook.ENV_BUILTIN]). Not offered to MCP. */
+    const val ENV_REFLECT = """// kb: ownreflect
+vec3 shadeFinish(vec3 base, vec3 lit, vec3 normal, vec3 view, float time) {
+  if (uReflect <= 0.0) return lit;
+  float e = 1.0 - max(dot(normal, view), 0.0);
+  float fresnel = e * e * e * e * e;
+  vec3 env = kbEnv(reflect(-view, normal), 0.0);
+  return mix(lit, env, uReflect * mix(0.5, 1.0, fresnel));
+}
+"""
+
     fun text(name: String): String? = when (name) {
         "toon" -> TOON
         "pbr_lite" -> PBR_LITE

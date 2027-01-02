@@ -23,6 +23,10 @@ package com.expressive.keyboard
  */
 internal object ShaderHook {
     const val MAX_CHARS = 16_000
+    /** 12.3.0 beta 51: the name of the engine's own reflection-picture shader. [cleanPath] refuses it, so no project file can have it. */
+    const val ENV_BUILTIN = "kb:env-reflect"
+    /** The line `// kb: ownreflect`: the file does the reflection itself, so the built-in sky and ground reflection is not added on top. */
+    private val OWN_REFLECT = Regex("""(?m)^\s*//\s*kb:\s*ownreflect\b""")
     const val SIGNATURE = "vec4 shade(vec4 base, vec3 world, vec3 normal, vec2 uv, float time)"
 
     /**
@@ -282,6 +286,8 @@ vec3 kbNormalMap(vec3 N, vec3 world, vec2 uv) { return N; }
             hooked = hooked.replace(FINISH_LINE, FINISH_CALL + FINISH_LINE)
         }
         if (SHADE.containsMatchIn(plain)) hooked = hooked.replace(HOOK_LINE, HOOK_CALL + HOOK_LINE)
+        // uReflect is never above 1, so this switches the built-in reflection off
+        if (OWN_REFLECT.containsMatchIn(code)) hooked = hooked.replace(FINISH_LINE, "  if (uReflect > 2.0) {")
         // 12.2.0 beta 75: the derivatives extension has to come before any code; the helpers come after the engine's uniforms and before the file
         val pre = (if (wantsNormal) "#extension GL_OES_standard_derivatives : enable\n" else "") + head +
             (if (wantsNormal) NORMAL_HELPER else "") + (if (wantsEnv) ENV_HELPER else "") +

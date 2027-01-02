@@ -48,7 +48,7 @@ internal object StudioSceneCache {
         } else withPlugin
     }
 
-    private fun toKotlin(v: Any?): Any? = when (v) {
+    fun toKotlin(v: Any?): Any? = when (v) {
         JSONObject.NULL -> null
         is JSONObject -> LinkedHashMap<String, Any?>().also { m -> for (k in v.keys()) m[k] = toKotlin(v.opt(k)) }
         is JSONArray -> (0 until v.length()).map { toKotlin(v.opt(it)) }
