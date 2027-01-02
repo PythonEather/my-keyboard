@@ -1,5 +1,8 @@
 package com.expressive.keyboard
 
+/** The bytes, numbers and characters of one value in the arguments of a Lua call. */
+internal class FlatSlice(val bytes: ByteArray, val nums: DoubleArray, val chars: CharArray)
+
 /**
  * 12.1.0 beta 15: the reader of the flat arguments of a Lua host call, moved out of LuaPluginRuntime so that it needs no Android class
  * and is tested on a plain JVM. What it reads is described in "Lua -> Java, flat" in plugin_lua.c:
@@ -51,6 +54,32 @@ internal class FlatReader(private val functionOf: (Int) -> Any?) {
         bi = markB
         ni = markN
         ci = markC
+    }
+
+    // 12.3.0 beta 55: the raw form of a value, to tell that a call sends the very same thing again without reading it
+    private var valueB = 0
+    private var valueN = 0
+    private var valueC = 0
+
+    fun markValue() {
+        valueB = bi
+        valueN = ni
+        valueC = ci
+    }
+
+    /** What was read since [markValue]. */
+    fun sliceSinceMark(): FlatSlice = FlatSlice(bytes.copyOfRange(valueB, bi), nums.copyOfRange(valueN, ni), chars.copyOfRange(valueC, ci))
+
+    /** Steps over the next value and returns true when it is the same as [s]; else stays where it is. */
+    fun skipIfSame(s: FlatSlice): Boolean {
+        if (bi + s.bytes.size > bytes.size || ni + s.nums.size > nums.size || ci + s.chars.size > chars.size) return false
+        for (i in s.bytes.indices) if (bytes[bi + i] != s.bytes[i]) return false
+        for (i in s.nums.indices) if (nums[ni + i].toRawBits() != s.nums[i].toRawBits()) return false
+        for (i in s.chars.indices) if (chars[ci + i] != s.chars[i]) return false
+        bi += s.bytes.size
+        ni += s.nums.size
+        ci += s.chars.size
+        return true
     }
 
     /** The tag of the next value, not read yet. */

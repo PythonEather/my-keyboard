@@ -238,20 +238,22 @@ internal object ReportDiagnosis {
             var worked = 0
             var late = 0
             var unsure = 0
+            var mixed = 0
             for (f in big) {
                 when {
                     f.cpuMs < 0.0 -> unsure++
                     f.drawMs < 0.7 * f.gapMs -> late++
                     f.cpuMs < 0.35 * f.drawMs -> starved++
                     f.cpuMs >= 0.65 * f.drawMs -> worked++
-                    else -> unsure++
+                    else -> mixed++
                 }
             }
             val ev = ArrayList<String>()
             ev.add(big.size.toString() + " frames took 100 ms or more (worst " + f0(worst.gapMs) + " ms on \"" + worst.layer + "\").")
             ev.add(
                 "What they were: " + starved + " waiting (the thread did little CPU work), " + worked + " real CPU work, " + late +
-                    " late with a short draw (the thread was not running yet), " + unsure + " not classifiable."
+                    " late with a short draw (the thread was not running yet), " +
+                    (if (mixed > 0) "$mixed part own work and part waiting, " else "") + unsure + " not classifiable."
             )
             ev.add(
                 "Worst frame: draw " + f0(worst.drawMs) + " ms (scene preparation " + f0(worst.prepMs) + " ms)" +
@@ -285,6 +287,11 @@ internal object ReportDiagnosis {
                     tag = "MEASURED"
                     fix.add("The draw itself was short, so the frame was late before drawing started: the script did not hand over a scene in time, or the CPU was busy elsewhere.")
                     next = "Compare with the script ticker finding; its worst tick shows whether the script stalled."
+                }
+                mixed > 0 -> {
+                    tag = "INFERRED"
+                    fix.add("These frames were part the GL thread's own work and part waiting, so neither explains them alone. Check the worst frames list for a garbage collection in the same second, or a first-time load.")
+                    next = "Play again and compare the worst frames: freezes only in the first seconds of a run point to loading."
                 }
                 else -> {
                     tag = "INFERRED"

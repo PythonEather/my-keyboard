@@ -22,6 +22,26 @@ internal class ObjMemo {
     var restCur: Any? = null
     var restPrev: Any? = null
     var restPose: Any? = null
+    // 12.3.0 beta 55: the ground footprint for simple shadows, kept while the object stands still
+    private var footBox: FloatArray? = null
+    private var footPos: FloatArray? = null
+    private var footScale: FloatArray? = null
+    private var footYaw = 0f
+    private var foot: FloatArray? = null
+
+    /** [SceneGrounding.footprint], worked out again only when its inputs change. pos and scale arrays are never written into. */
+    fun footprint(b: FloatArray, pos: FloatArray, yaw: Float, scale: FloatArray): FloatArray {
+        val known = foot
+        if (known != null && footBox === b && footPos === pos && footScale === scale && footYaw == yaw) return known
+        val out = known ?: FloatArray(7).also { foot = it }
+        SceneGrounding.footprint(b, pos, yaw, scale, out)
+        footBox = b
+        footPos = pos
+        footScale = scale
+        footYaw = yaw
+        return out
+    }
+
     /** The centre of the model's box in the world. */
     var x = 0f
         private set

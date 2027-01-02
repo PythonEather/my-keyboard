@@ -1,6 +1,8 @@
 package com.expressive.keyboard
 
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /*
  * The part of the built-in 3D engine that sits between a mod and the GL thread: the live state of every scene (what
@@ -97,6 +99,8 @@ internal object SceneCallStats {
 internal object SceneStore {
     private class Live(val state: SceneState, val stamp: Int = 0) {
         var version = 0
+        /** 12.3.0 beta 55: a lock that can be tried, see [read]. */
+        val lock = ReentrantLock()
     }
 
     private const val MAX = 64
@@ -125,7 +129,7 @@ internal object SceneStore {
      */
     fun playedState(key: String, stamp: Int): SceneState? {
         val live = map[key] ?: return null
-        synchronized(live) {
+        live.lock.withLock {
             if (live.stamp != stamp || live.version == 0) return null
             return live.state.copy()
         }
@@ -134,13 +138,13 @@ internal object SceneStore {
     /** The scene as the game has it now, or null. */
     fun peek(key: String): SceneState? {
         val live = map[key] ?: return null
-        synchronized(live) { return live.state.copy() }
+        live.lock.withLock { return live.state.copy() }
     }
 
     /** 12.3.0 beta 51: one object as the scene has it now, or null. */
     fun objectNow(key: String, id: String): SceneObject? {
         val live = map[key] ?: return null
-        synchronized(live) { return live.state.objects[id]?.copy() }
+        live.lock.withLock { return live.state.objects[id]?.copy() }
     }
 
     fun runOf(key: String, id: String): SceneEdits.Run? = map[key]?.state?.kept?.getOrPut(id) { SceneEdits.Run() }
@@ -168,7 +172,7 @@ internal object SceneStore {
         val live = map[key] ?: return null
         val timed = SceneCallStats.on
         val t0 = if (timed) System.nanoTime() else 0L
-        synchronized(live) {
+        live.lock.withLock {
             val t1 = if (timed) System.nanoTime() else 0L
             live.state.apply(patch)
             SceneEdits.lay(key, live.state)
@@ -185,7 +189,7 @@ internal object SceneStore {
         val live = map[key] ?: return null
         val timed = SceneCallStats.on
         val t0 = if (timed) System.nanoTime() else 0L
-        synchronized(live) {
+        live.lock.withLock {
             val t1 = if (timed) System.nanoTime() else 0L
             SceneFlatPatch.apply(r, live.state)
             SceneEdits.lay(key, live.state)
@@ -198,7 +202,7 @@ internal object SceneStore {
     }
 
     fun touch(prefix: String) {
-        for ((key, live) in map) if (key.startsWith(prefix)) synchronized(live) { live.version++ }
+        for ((key, live) in map) if (key.startsWith(prefix)) live.lock.withLock { live.version++ }
     }
 
     fun drop(key: String) {
@@ -210,7 +214,7 @@ internal object SceneStore {
     /** True when a move to this place would change nothing: the object is there already, or there is no such object to move. */
     fun holds(key: String, id: String, x: Float, y: Float, z: Float, rot: FloatArray?): Boolean {
         val live = map[key] ?: return true
-        synchronized(live) {
+        live.lock.withLock {
             val o = live.state.objects[id] ?: return true
             fun near(a: Float, b: Float) = kotlin.math.abs(a - b) <= 0.00001f
             return near(o.pos[0], x) && near(o.pos[1], y) && near(o.pos[2], z) &&
@@ -232,7 +236,13 @@ internal object SceneStore {
             if (prev != null && prev.owner == null && prev.state === first) return prev
             return SceneSnapshot(null, 0, first)
         }
-        synchronized(live) {
+        // 12.3.0 beta 55: while the script is applying a patch, the last picture is drawn again instead of waiting for it
+        // (the patch ends by asking for another frame)
+        if (!live.lock.tryLock()) {
+            if (prev != null && prev.owner === live) return prev
+            live.lock.lock()
+        }
+        try {
             if (prev != null && prev.owner === live && prev.version == live.version) return prev
             val state = if (prev != null && prev.owner === live && BetaPrefs.sceneReuseOn) {
                 // 12.1.0 beta 16: prev is dropped by the caller as soon as it has this one, so its map may be updated in place
@@ -242,6 +252,8 @@ internal object SceneStore {
             // laid over the copy only: the live scene keeps what the game wrote, so taking a setting back brings that back
             if (over != null) state.apply(over)
             return SceneSnapshot(live, live.version, state)
+        } finally {
+            live.lock.unlock()
         }
     }
 }

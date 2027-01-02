@@ -84,7 +84,13 @@ private class PhysWorld(val owner: String, val handle: Long) {
     val terrains = ArrayList<TerrainBody>()
     /** The body of the objects added in the Studio, -1 when there is none. */
     var addedBody = -1
-    var addedStamp = ""
+    // 12.3.0 beta 55: kept from call to call, so a step or a ray leaves nothing behind
+    var stampEdits = -1
+    var stampLayout = -1
+    var stampScenes = -1
+    var stampBounds = -1
+    var send: ColliderFollow.Send? = null
+    val layerKeys = HashMap<String, String>()
 }
 
 /** 12.3.0 beta 42: one terrain in a world: a static mesh body for each chunk. */
@@ -121,6 +127,9 @@ internal object PluginPhysics {
     private val vehicleValues by lazy { FloatArray(4 + 12 * 16) }
     private var syncIds = IntArray(0)
     private var syncPoses = FloatArray(0)
+    private val rayFrom = FloatArray(3)
+    private val rayDir = FloatArray(3)
+    private val syncTurn = FloatArray(3)
 
     /**
      * 12.1.0 beta 19: loads the physics library (Jolt) on another thread. The library is loaded the first time a mod uses physics, and on the
@@ -527,8 +536,9 @@ internal object PluginPhysics {
         def("raycast") { a ->
             val w = world(pluginId, a) ?: return@def null
             follow(pluginId, w)
-            val o = vec(a.getOrNull(1)) ?: return@def null
-            val d = vec(a.getOrNull(2)) ?: return@def null
+            val o = rayFrom
+            val d = rayDir
+            if (!vecInto(a.getOrNull(1), o) || !vecInto(a.getOrNull(2), d)) return@def null
             val out = small
             val id = PhysicsNative.raycast(w.handle, o[0], o[1], o[2], d[0], d[1], d[2], f(a.getOrNull(3), 100f), out)
             if (id < 0) null else mapOf(
@@ -1060,10 +1070,16 @@ internal object PluginPhysics {
 
     /** Terrain bodies and the objects added in the Studio. */
     private fun followScene(pluginId: String, w: PhysWorld) {
-        val stamp = "${SceneEdits.version}/${SceneEdits.layout}/${SceneStore.generation}/${SceneBounds.version}"
-        if (stamp == w.addedStamp) return
+        val edits = SceneEdits.version
+        val layout = SceneEdits.layout
+        val scenes = SceneStore.generation
+        val bounds = SceneBounds.version
+        if (edits == w.stampEdits && layout == w.stampLayout && scenes == w.stampScenes && bounds == w.stampBounds) return
         if (SceneEdits.has(pluginId) && SceneStore.states(pluginId).isEmpty()) return   // asked again
-        w.addedStamp = stamp
+        w.stampEdits = edits
+        w.stampLayout = layout
+        w.stampScenes = scenes
+        w.stampBounds = bounds
         for (t in w.terrains) {
             val move = SceneTerrain.move(pluginId, SceneTerrain.Ref(t.path, t.pos, t.scale))
             val now = move?.let { "${it.to.pos.contentToString()}${it.to.rot.contentToString()}${it.to.scale.contentToString()}${it.gone}" }.orEmpty()
@@ -1084,7 +1100,7 @@ internal object PluginPhysics {
     /** 12.3.0 beta 51: moves the scenery with the objects the creator edited. */
     private fun follow(pluginId: String, w: PhysWorld) {
         followScene(pluginId, w)
-        w.follow.sync(pluginId, object : ColliderFollow.Send {
+        val send = w.send ?: object : ColliderFollow.Send {
             override fun boxes(rec: ColliderFollow.Rec, data: FloatArray) {
                 PhysicsNative.replaceBoxes(w.handle, rec.id, data, data.size / 9)
             }
@@ -1094,7 +1110,8 @@ internal object PluginPhysics {
             override fun mesh(rec: ColliderFollow.Rec, verts: FloatArray, idx: IntArray) {
                 PhysicsNative.replaceMesh(w.handle, rec.id, verts, verts.size / 3, idx, idx.size / 3)
             }
-        })
+        }.also { w.send = it }
+        w.follow.sync(pluginId, send)
     }
 
     /** One scene patch per layer with every bound object's new pose: `kb.scene` is not called once per object. */
@@ -1106,31 +1123,34 @@ internal object PluginPhysics {
         for (i in 0 until n) ids[i] = w.bindings[i].id
         val out = syncPoses
         PhysicsNative.poses(w.handle, ids, n, out)
-        val perLayer = LinkedHashMap<String, LinkedHashMap<String, Any?>>()
-        val keys = HashMap<String, String>()
-        for ((i, b) in w.bindings.withIndex()) {
+        var perLayer: LinkedHashMap<String, LinkedHashMap<String, Any?>>? = null
+        for (i in 0 until n) {
+            val b = w.bindings[i]
             val o = i * 7
             if (out[o + 6] == 0f && out[o] == 0f && out[o + 1] == 0f && out[o + 2] == 0f) continue  // the body is gone
             val x = out[o] + b.offset[0]
             val y = out[o + 1] + b.offset[1]
             val z = out[o + 2] + b.offset[2]
-            val e = if (b.rotate) euler(out[o + 3], out[o + 4], out[o + 5], out[o + 6]) else null
+            val e = if (b.rotate) syncTurn.also { eulerInto(out[o + 3], out[o + 4], out[o + 5], out[o + 6], it) } else null
             // 12.3.0 beta 54: a resting body's object is already in place, so it is not marked as changed
-            if (SceneStore.holds(keys.getOrPut(b.layer) { GlSupport.liveKey(w.owner, b.layer) }, b.obj, x, y, z, e)) continue
+            if (SceneStore.holds(w.layerKeys.getOrPut(b.layer) { GlSupport.liveKey(w.owner, b.layer) }, b.obj, x, y, z, e)) continue
             val item = LinkedHashMap<String, Any?>()
             item["pos"] = listOf(x, y, z)
             if (e != null) item["rot"] = listOf(e[0], e[1], e[2])
-            perLayer.getOrPut(b.layer) { LinkedHashMap() }[b.obj] = item
+            val layers = perLayer ?: LinkedHashMap<String, LinkedHashMap<String, Any?>>().also { perLayer = it }
+            layers.getOrPut(b.layer) { LinkedHashMap() }[b.obj] = item
         }
-        for ((layer, objects) in perLayer) {
-            GlSupport.patchScene(GlSupport.liveKey(w.owner, layer), mapOf("objects" to objects))
+        perLayer?.let { layers ->
+            for ((layer, objects) in layers) GlSupport.patchScene(GlSupport.liveKey(w.owner, layer), mapOf("objects" to objects))
         }
     }
 
     /** Quaternion -> degrees [x, y, z] in the order of the 3D scene (R = Ry * Rx * Rz, see Mat4.rotation). */
-    fun euler(qx: Float, qy: Float, qz: Float, qw: Float): FloatArray {
+    fun euler(qx: Float, qy: Float, qz: Float, qw: Float): FloatArray = FloatArray(3).also { eulerInto(qx, qy, qz, qw, it) }
+
+    private fun eulerInto(qx: Float, qy: Float, qz: Float, qw: Float, out: FloatArray) {
         val n = kotlin.math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw)
-        if (n < 1e-8f) return floatArrayOf(0f, 0f, 0f)
+        if (n < 1e-8f) { out[0] = 0f; out[1] = 0f; out[2] = 0f; return }
         val x = qx / n; val y = qy / n; val z = qz / n; val w = qw / n
         val r02 = 2f * (x * z + y * w)
         val r10 = 2f * (x * y + z * w)
@@ -1141,11 +1161,14 @@ internal object PluginPhysics {
         val k = (180.0 / PI).toFloat()
         val sx = (-r12).coerceIn(-1f, 1f)
         val ex = asin(sx)
-        return if (abs(sx) > 0.999999f) {
+        out[0] = ex * k
+        if (abs(sx) > 0.999999f) {
             // looking straight up or down: the turn around Y and Z cannot be told apart, all of it goes to Y
-            floatArrayOf(ex * k, atan2(-r20, 1f - 2f * (y * y + z * z)) * k, 0f)
+            out[1] = atan2(-r20, 1f - 2f * (y * y + z * z)) * k
+            out[2] = 0f
         } else {
-            floatArrayOf(ex * k, atan2(r02, r22) * k, atan2(r10, r11) * k)
+            out[1] = atan2(r02, r22) * k
+            out[2] = atan2(r10, r11) * k
         }
     }
 
@@ -1214,4 +1237,17 @@ internal object PluginPhysics {
     }
 
     private fun vec(v: Any?): FloatArray? = numbers(v)?.takeIf { it.size >= 3 }?.copyOf(3)
+
+    /** Like [vec], but into [out] and with no array made. False when [v] is not at least three finite numbers. */
+    private fun vecInto(v: Any?, out: FloatArray): Boolean {
+        val list = ScriptHost.fromJs(v) as? List<*> ?: return false
+        if (list.size < 3) return false
+        val packed = (list as? PackedNumbers)?.data
+        for (i in 0 until list.size) {
+            val x = if (packed != null) packed[i].toFloat() else (ScriptHost.fromJs(list[i]) as? Number)?.toFloat() ?: return false
+            if (!x.isFinite()) return false
+            if (i < 3) out[i] = x
+        }
+        return true
+    }
 }

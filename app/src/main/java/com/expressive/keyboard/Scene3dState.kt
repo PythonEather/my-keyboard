@@ -155,6 +155,9 @@ class SceneObject(
     /** Only in objects made for drawing: the place in [ShownObjects]. */
     @JvmField internal var slot: Int = -1
 
+    /** 12.3.0 beta 55, only in objects made for drawing: the newest rev in the parent chain when this one was put in its world place. */
+    @JvmField internal var placedKey: Int = 0
+
     /** 12.3.0 beta 39: the id of the object this one is attached to; pos, rot and scale are then relative to it (see [SceneParents]). */
     @JvmField var parent: String? = null
 
@@ -215,7 +218,11 @@ class SceneObject(
 
     /** `parent: "id"` attaches; false, null or an empty text lets go. An object cannot be its own parent. */
     internal fun setParent(v: Any?) {
-        parent = (v as? String)?.take(40)?.takeIf { it.isNotBlank() && it != id }
+        val next = (v as? String)?.take(40)?.takeIf { it.isNotBlank() && it != id }
+        if (next != parent) {
+            parent = next
+            parentChanges.incrementAndGet()
+        }
     }
 
     companion object {
@@ -225,6 +232,9 @@ class SceneObject(
         private val DEF_ROT = floatArrayOf(0f, 0f, 0f)
         private val DEF_SCALE = floatArrayOf(1f, 1f, 1f)
         fun nextRev(): Int = revCounter.incrementAndGet()
+        // 12.3.0 beta 55: goes up when any object gets another parent (see SceneState.children)
+        private val parentChanges = java.util.concurrent.atomic.AtomicInteger()
+        fun parentStamp(): Int = parentChanges.get()
     }
 
     /** 12.1.0 beta 16: a material patch changes a new material, because the old one may be shared with copies made for drawing. */
@@ -340,6 +350,25 @@ class SceneState(
     /** Only in copies for drawing. [indexed]: the copy is updated in place from one patch to the next, so [shown] pays off. */
     @JvmField internal var indexed = false
     @JvmField internal var shown: ShownObjects? = null
+
+    // 12.3.0 beta 55: the objects that have a parent, so that one attached object does not make every patch look at all of them
+    private var kids: ArrayList<SceneObject>? = null
+    private var kidsListRev = -1
+    private var kidsParentStamp = -1
+    private var kidsSize = -1
+
+    internal fun children(): List<SceneObject> {
+        val stamp = SceneObject.parentStamp()
+        val known = kids
+        if (known != null && kidsListRev == listRev && kidsParentStamp == stamp && kidsSize == objects.size) return known
+        val out = known ?: ArrayList<SceneObject>().also { kids = it }
+        out.clear()
+        for (o in objects.values) if (o.parent != null) out.add(o)
+        kidsListRev = listRev
+        kidsParentStamp = stamp
+        kidsSize = objects.size
+        return out
+    }
 
     /** A patch changed an object that was already there. */
     internal fun changed(o: SceneObject) {

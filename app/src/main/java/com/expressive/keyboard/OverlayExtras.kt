@@ -258,23 +258,49 @@ internal object GlBatch {
 /** Sets of elements sent once with kb.defineGroup and drawn by reference: { type: "group", key, x, y, scale, rotation, alpha, world }. */
 object OverlayGroups {
     private const val MAX_GROUPS = 64
+
+    /** 12.3.0 beta 55: what a Lua plugin sent for a group, and the elements made from it. */
+    private class Raw(val slice: FlatSlice, val items: List<OverlayItem>)
+    private val raws = java.util.concurrent.ConcurrentHashMap<String, Raw>()
+
     private val map: MutableMap<String, List<OverlayItem>> = java.util.Collections.synchronizedMap(
         object : LinkedHashMap<String, List<OverlayItem>>(16, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<OverlayItem>>?): Boolean = size > MAX_GROUPS
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<OverlayItem>>?): Boolean {
+                val drop = size > MAX_GROUPS
+                if (drop && eldest != null) raws.remove(eldest.key)
+                return drop
+            }
         }
     )
+
+    /** True when the next value of [r] is what this group was last made from; the reader has then stepped over it. */
+    internal fun unchanged(owner: String, key: String, r: FlatReader): Boolean {
+        val full = owner + "/" + key
+        val raw = raws[full] ?: return false
+        if (map[full] !== raw.items) return false
+        return r.skipIfSame(raw.slice)
+    }
 
     /** Compose state read by the drawing code, so a changed group redraws the layer without recomposing anything. */
     private val tick = mutableIntStateOf(0)
     val version: Int get() = tick.intValue
 
-    fun put(owner: String, key: String, items: List<OverlayItem>) {
-        map[owner + "/" + key] = items
-        tick.intValue++
+    internal fun put(owner: String, key: String, items: List<OverlayItem>, slice: FlatSlice? = null) {
+        val full = owner + "/" + key
+        val old = map[full]
+        // 12.3.0 beta 55: equal elements keep the old list and draw nothing again
+        val same = old != null && old == items
+        val now = if (old != null && same) old else items
+        if (!same) {
+            map[full] = now
+            tick.intValue++
+        }
+        if (slice != null) raws[full] = Raw(slice, now) else raws.remove(full)
     }
 
     fun remove(owner: String, key: String): Boolean {
         val had = map.remove(owner + "/" + key) != null
+        raws.remove(owner + "/" + key)
         if (had) tick.intValue++
         return had
     }
@@ -283,6 +309,7 @@ object OverlayGroups {
 
     fun clear() {
         map.clear()
+        raws.clear()
         tick.intValue++
     }
 }

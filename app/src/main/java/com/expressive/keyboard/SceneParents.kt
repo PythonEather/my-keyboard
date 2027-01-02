@@ -151,15 +151,21 @@ internal object SceneParents {
      */
     fun resolve(live: SceneState, drawn: SceneState) {
         val out = drawn.objects
-        for (v in live.objects.values) {
+        for (v in live.children()) {
             if (v.parent == null) continue
             val d = out[v.id] ?: continue
+            // 12.3.0 beta 55: nothing in the chain changed since this drawn object was placed
+            val key = chainKey(live.objects, v)
+            if (d.placedKey == key) continue
             val w = worldOf(live.objects, v)
             val pos = w?.pos ?: v.pos
             val rot = w?.rot ?: v.rot
             val scale = w?.scale ?: v.scale
             val visible = w?.visible ?: false
-            if (d.visible == visible && d.pos.contentEquals(pos) && d.rot.contentEquals(rot) && d.scale.contentEquals(scale)) continue
+            if (d.visible == visible && d.pos.contentEquals(pos) && d.rot.contentEquals(rot) && d.scale.contentEquals(scale)) {
+                d.placedKey = key
+                continue
+            }
             val c = v.copy()
             c.srcRev = v.rev
             c.memo = d.memo
@@ -167,9 +173,23 @@ internal object SceneParents {
             c.rot = rot
             c.scale = scale
             c.visible = visible
+            c.placedKey = key
             out[v.id] = c
             if (drawn.shown?.replace(d, c) == false) drawn.shown = null
         }
+    }
+
+    /** The newest rev of [o] and its parents, or -1 when a parent is missing. Allocates nothing. */
+    private fun chainKey(map: Map<String, SceneObject>, o: SceneObject): Int {
+        var key = o.rev
+        var at = o
+        var n = 0
+        while (n++ < MAX_DEPTH) {
+            val p = at.parent ?: return key
+            at = map[p] ?: return -1
+            if (at.rev > key) key = at.rev
+        }
+        return key
     }
 
     class Row(val o: SceneObject, val depth: Int, val hasChildren: Boolean)

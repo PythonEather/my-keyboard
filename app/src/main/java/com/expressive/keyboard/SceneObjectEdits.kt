@@ -20,6 +20,10 @@ internal object SceneEdits {
         val game: MutableMap<String, Any?> = java.util.Collections.synchronizedMap(HashMap<String, Any?>())
         val applied: MutableMap<String, Any?> = java.util.Collections.synchronizedMap(HashMap<String, Any?>())
         val moves: MutableMap<String, Int> = java.util.Collections.synchronizedMap(HashMap<String, Int>())
+        // 12.3.0 beta 55: what was last looked at, so an object and an edit that did not change are not compared again
+        @Volatile var seenObject: SceneObject? = null
+        @Volatile var seenRev = 0
+        @Volatile var seenEdit: Edit? = null
         fun forget(name: String) { game.remove(name); applied.remove(name); moves.remove(name) }
     }
 
@@ -174,10 +178,16 @@ internal object SceneEdits {
         var out: LinkedHashMap<String, Any?>? = null
         for ((id, e) in edits) {
             val o = state.objects[id]
-            val change: Map<String, Any?>? = when {
-                o == null -> e.add
-                e.gone -> if (o.visible) mapOf("visible" to false) else null
-                else -> held(o, e, state.kept.getOrPut(id) { Run() })
+            val change: Map<String, Any?>?
+            if (o == null) change = e.add
+            else {
+                val run = state.kept.getOrPut(id) { Run() }
+                if (run.seenObject === o && run.seenRev == o.rev && run.seenEdit === e) continue
+                change = if (e.gone) { if (o.visible) mapOf("visible" to false) else null } else held(o, e, run)
+                run.seenObject = o
+                run.seenEdit = e
+                // a change is about to be applied, which gives the object a new rev: it is looked at once more next time
+                run.seenRev = if (change == null) o.rev else 0
             }
             if (change != null) (out ?: LinkedHashMap<String, Any?>().also { out = it })[id] = change
         }

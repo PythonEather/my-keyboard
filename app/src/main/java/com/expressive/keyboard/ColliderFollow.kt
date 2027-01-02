@@ -60,12 +60,16 @@ internal class ColliderFollow {
     }
 
     val recs = LinkedHashMap<Int, Rec>()
-    private var stamp = ""
+    // 12.3.0 beta 55: numbers, not a text made on every physics step and ray
+    private var stampEdits = -1
+    private var stampLayout = -1
+    private var stampScenes = -1
+    private var stampBounds = -1
     private var ownerStamp = ""
 
     fun add(rec: Rec) {
         recs[rec.id] = rec
-        stamp = ""   // looked at again on the next sync
+        stampEdits = -1   // looked at again on the next sync
     }
 
     private class Thing(
@@ -111,15 +115,20 @@ internal class ColliderFollow {
 
     /** True when something was sent to [send]. Cheap when nothing changed. */
     fun sync(pluginId: String, send: Send): Boolean {
-        last.keys.retainAll(recs.values.toSet())
-        lastMesh.keys.retainAll(recs.values.toSet())
-        if (recs.isEmpty()) return false
-        val now = "${SceneEdits.version}/${SceneEdits.layout}/${SceneStore.generation}/${SceneBounds.version}"
-        if (now == stamp) return false
-        if (!SceneEdits.has(pluginId) && recs.values.none { it.changed }) { stamp = now; return false }
+        if (recs.isEmpty()) { last.clear(); lastMesh.clear(); return false }
+        val edits = SceneEdits.version
+        val layout = SceneEdits.layout
+        val scenes = SceneStore.generation
+        val bounds = SceneBounds.version
+        if (edits == stampEdits && layout == stampLayout && scenes == stampScenes && bounds == stampBounds) return false
+        fun seen() { stampEdits = edits; stampLayout = layout; stampScenes = scenes; stampBounds = bounds }
+        if (!SceneEdits.has(pluginId) && recs.values.none { it.changed }) { seen(); return false }
         val states = SceneStore.states(pluginId)
         if (states.isEmpty()) return false   // the scene is not made yet: asked again
-        stamp = now
+        seen()
+        val kept = recs.values.toSet()
+        last.keys.retainAll(kept)
+        lastMesh.keys.retainAll(kept)
         val owners = "${SceneEdits.layout}/${SceneStore.generation}/${SceneBounds.version}"
         if (owners != ownerStamp) { ownerStamp = owners; for (r in recs.values) r.owners = null }
         val world = build(pluginId, states)

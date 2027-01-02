@@ -1512,7 +1512,7 @@ internal class Scene3dRenderer(
         frameObjects = opaque.size + translucent.size
         MeshOptimizeStats.frame(frameLod1, frameLod2)
         if (opaque.isEmpty() && translucent.isEmpty() && particleCount == 0) return moving
-        gatherGrounding(state, fx, frame, depthBuffer)
+        if (!BetaPrefs.sceneFast) gatherGrounding(state, fx, frame, depthBuffer)   // 12.3.0 beta 55: collectFast gathers as it goes
         sortFarToNear(translucent)
         // near things first: the pixels behind them are then skipped (moved up from the main pass in alpha 17: the instances are packed in this order)
         // 12.2.0 beta 60 (always, since beta 63): grouped by material first and near to far inside a material
@@ -1952,6 +1952,7 @@ internal class Scene3dRenderer(
         if (MERGE_ON) updateMerge(state)
         stages.mergeNs = System.nanoTime() - tMerge
         particleStep(state, now)
+        val grounding = beginGrounding(fx, depthBuffer)
         val visible = shownOf(state)
         if (visible != null) stages.hidden += state.objects.size - visible.size
         val base: Collection<SceneObject> = visible ?: state.objects.values
@@ -1962,8 +1963,13 @@ internal class Scene3dRenderer(
         for (o in source) {
             if (visited++ >= cap) break
             if (!o.visible) { stages.hidden++; continue }
-            if (clusters.isNotEmpty() && mergeRecs[o.id]?.cluster != null) { stages.merged++; continue }   // drawn with its cluster below
+            if (clusters.isNotEmpty() && mergeRecs[o.id]?.cluster != null) {   // drawn with its cluster below
+                if (grounding) models[o.model]?.let { groundOne(o, it, fx, cam, depthBuffer) }
+                stages.merged++
+                continue
+            }
             val gpu = resolvedMap.getOrPut(o.model) { gpuModel(o.model, spec) } ?: continue
+            if (grounding) groundOne(o, gpu, fx, cam, depthBuffer)
             val sk = gpu.skeleton
             // animations move limbs outside the resting box, so skinned models get a wider one
             val pad = if (sk != null) 0.6f else 0.02f
@@ -3264,7 +3270,6 @@ internal class Scene3dRenderer(
     private val occTop = FloatArray(4)
     private val occDist = FloatArray(4)
     private var occCount = 0
-    private val foot = FloatArray(7)
     private val noCast = HashSet<String>()
     private var dsUvU = 0f
     private var dsUvV = 0f
@@ -3276,51 +3281,61 @@ internal class Scene3dRenderer(
     private val flatMat = FloatArray(16)
     private val flatModel = FloatArray(16)
 
-    /** One walk over the visible objects: blob places, the four nearest occluders and who casts no flat shadow. Nothing when all are off. */
-    private fun gatherGrounding(state: SceneState, fx: SceneRender, frame: SceneFrame, depthBuffer: Boolean) {
+    /** Empties what the last frame gathered. False when simple shadows and contact shading are all off. */
+    private fun beginGrounding(fx: SceneRender, depthBuffer: Boolean): Boolean {
         blobCount = 0
         occCount = 0
         noCast.clear()
-        val wantBlobs = depthBuffer && fx.dropShadow == 1
-        val wantFlat = depthBuffer && fx.dropShadow == 2
-        val wantContact = fx.contact > 0f
-        if (!wantBlobs && !wantFlat && !wantContact) return
+        return (depthBuffer && (fx.dropShadow == 1 || fx.dropShadow == 2)) || fx.contact > 0f
+    }
+
+    /** The second walk, only for the old collect path: blob places, the four nearest occluders and who casts no flat shadow. */
+    private fun gatherGrounding(state: SceneState, fx: SceneRender, frame: SceneFrame, depthBuffer: Boolean) {
+        if (!beginGrounding(fx, depthBuffer)) return
         val list: Collection<SceneObject> = state.shown?.visible() ?: state.objects.values
-        val cam = frame.pos
         for (o in list) {
             if (!o.visible) continue
             val gpu = models[o.model] ?: continue
-            SceneGrounding.footprint(gpu.bounds, o.pos, if (gpu.sprite) 0f else o.rot[1], o.scale, foot)
-            val x = foot[0]
-            val y0 = foot[1]
-            val z = foot[2]
-            val r = foot[3]
-            val y1 = foot[4]
-            val height = y1 - y0
-            val off = SceneGrounding.isFlat(foot[5], height, foot[6])
-            val casts = !off && o.material.dropShadow != false
-            if (wantFlat && (!casts || y1 < fx.shadowFloor)) noCast.add(o.id)
-            if (off) continue
-            val dx = x - cam[0]
-            val dz = z - cam[2]
-            val dist = dx * dx + dz * dz
-            if (wantBlobs && casts && blobCount < MAX_BLOBS && dist < BLOB_DISTANCE * BLOB_DISTANCE) {
-                val i = blobCount * 4
-                blobs[i] = x; blobs[i + 1] = y0 + 0.02f; blobs[i + 2] = z; blobs[i + 3] = r * 1.15f
-                blobCount++
-            }
-            if (wantContact) {
-                var at = occCount
-                if (at == 4) {
-                    at = 0
-                    for (k in 1 until 4) if (occDist[k] > occDist[at]) at = k
-                    if (dist >= occDist[at]) continue
-                } else occCount++
-                occDist[at] = dist
-                val cap = minOf(r, height * 0.5f)
-                occA[at * 4] = x; occA[at * 4 + 1] = y0 + cap; occA[at * 4 + 2] = z; occA[at * 4 + 3] = r
-                occTop[at] = y1 - cap
-            }
+            groundOne(o, gpu, fx, frame.pos, depthBuffer)
+        }
+    }
+
+    /** 12.3.0 beta 55: one visible object. Its place on the ground is worked out again only when it moves, turns or is scaled. */
+    private fun groundOne(o: SceneObject, gpu: GpuModel, fx: SceneRender, cam: FloatArray, depthBuffer: Boolean) {
+        val wantBlobs = depthBuffer && fx.dropShadow == 1
+        val wantFlat = depthBuffer && fx.dropShadow == 2
+        val wantContact = fx.contact > 0f
+        val memo = o.memo ?: ObjMemo().also { o.memo = it }
+        val foot = memo.footprint(gpu.bounds, o.pos, if (gpu.sprite) 0f else o.rot[1], o.scale)
+        val x = foot[0]
+        val y0 = foot[1]
+        val z = foot[2]
+        val r = foot[3]
+        val y1 = foot[4]
+        val height = y1 - y0
+        val off = SceneGrounding.isFlat(foot[5], height, foot[6])
+        val casts = !off && o.material.dropShadow != false
+        if (wantFlat && (!casts || y1 < fx.shadowFloor)) noCast.add(o.id)
+        if (off) return
+        val dx = x - cam[0]
+        val dz = z - cam[2]
+        val dist = dx * dx + dz * dz
+        if (wantBlobs && casts && blobCount < MAX_BLOBS && dist < BLOB_DISTANCE * BLOB_DISTANCE) {
+            val i = blobCount * 4
+            blobs[i] = x; blobs[i + 1] = y0 + 0.02f; blobs[i + 2] = z; blobs[i + 3] = r * 1.15f
+            blobCount++
+        }
+        if (wantContact) {
+            var at = occCount
+            if (at == 4) {
+                at = 0
+                for (k in 1 until 4) if (occDist[k] > occDist[at]) at = k
+                if (dist >= occDist[at]) return
+            } else occCount++
+            occDist[at] = dist
+            val cap = minOf(r, height * 0.5f)
+            occA[at * 4] = x; occA[at * 4 + 1] = y0 + cap; occA[at * 4 + 2] = z; occA[at * 4 + 3] = r
+            occTop[at] = y1 - cap
         }
     }
 

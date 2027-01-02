@@ -151,6 +151,9 @@ private class PillOptions(val animIn: String, val animOut: String, val timeoutMs
 private class Mod(val plugin: KeyboardPlugin) {
     /** 12.2.0 beta 60: when the Lua heap of this plugin was last counted (uptime ms). */
     var heapAt = 0L
+    /** 12.3.0 beta 55: the scene pictures last made known after a kb.scene call, and when. */
+    var sceneTextures: Collection<String>? = null
+    var sceneTexturesAt = 0L
     lateinit var runtime: PluginScriptRuntime
     val handlers = HashMap<String, MutableList<PluginScriptFunction>>()
     val commands = HashMap<String, PluginScriptFunction>()
@@ -1003,10 +1006,22 @@ object ScriptHost {
 
     /** [registerSceneTextures] with its time counted (only while timings are on) for the numbers of kb.scene calls. */
     private fun registerSceneTexturesTimed(m: Mod, sources: Collection<String>) {
-        if (!SceneCallStats.on) { registerSceneTextures(m, sources); return }
+        if (!SceneCallStats.on) { registerChangedSceneTextures(m, sources); return }
         val t = System.nanoTime()
-        registerSceneTextures(m, sources)
+        registerChangedSceneTextures(m, sources)
         SceneCallStats.addRegister(System.nanoTime() - t)
+    }
+
+    /**
+     * 12.3.0 beta 55: the same list of pictures as last time is looked at once a second only, not after every kb.scene call. A picture
+     * kept as a file on disk (or chosen by the user) can change by itself, which is why it is still looked at.
+     */
+    private fun registerChangedSceneTextures(m: Mod, sources: Collection<String>) {
+        val now = SystemClock.uptimeMillis()
+        if (now - m.sceneTexturesAt < 1000L && sources == m.sceneTextures) return
+        m.sceneTextures = sources
+        m.sceneTexturesAt = now
+        registerSceneTextures(m, sources)
     }
 
     /** Pictures a scene's objects name (at the start and after every kb.scene): made known to the GL thread; a missing one is written to the log once. */
@@ -2342,8 +2357,11 @@ object ScriptHost {
             r.readTag()
             val key = r.readText().take(64)
             if (key.isBlank()) return ScriptBinding.NOT_HANDLED
+            // 12.3.0 beta 55: the same group sent again is not read again
+            if (OverlayGroups.unchanged(id, key, r)) return true
+            r.markValue()
             val items = OverlayFlat.read(r) ?: return ScriptBinding.NOT_HANDLED
-            OverlayGroups.put(id, key, items)
+            OverlayGroups.put(id, key, items, r.sliceSinceMark())
             return true
         }
         kb["defineGroup"] = ScriptBinding("defineGroup", groupFlat) { a ->
